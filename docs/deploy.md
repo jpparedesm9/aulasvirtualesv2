@@ -130,7 +130,7 @@ Requisitos comunes a los tres destinos:
 
 ### Docker Compose (servidor único)
 
-El servicio `frontend` de `infra/docker-compose.prod.yml` construye `frontend/Dockerfile` (`node:24-alpine`, salida `standalone`, usuario sin privilegios, healthcheck
+El servicio `frontend` del compose retirado `infra/docker-compose.prod.yml` (ver §1) construye `frontend/Dockerfile` (`node:24-alpine`, salida `standalone`, usuario sin privilegios, healthcheck
 `GET /api/health`). No publica puertos: solo Caddy lo alcanza, con `reverse_proxy` balanceado entre réplicas (`frontend_upstream` en el `Caddyfile`, health check activo a
 `/api/health` de cada réplica). Recibe `API_BASE_URL=http://app:8080`, `BFF_PROXY_TOKEN=${PROXY_TOKEN}`, `CLIENT_IP_HEADER=x-forwarded-for` (Caddy añade la IP real al final),
 `COOKIE_SECURE=true` y `STORAGE_ORIGINS` (por defecto `https://s3.<dominio-base>`). `FRONTEND_REPLICAS` (por defecto 2) fija las réplicas.
@@ -427,7 +427,7 @@ Decisión: `memory/decisions/0027-video-bunny-subida-directa-reproduccion-firmad
   `media_video` y función `media_video_tenant(text)` `SECURITY DEFINER`, con las que el webhook (que llega sin host) encuentra la institución de
   un vídeo. La política solo la cumple el **dueño de `media_video`** (`pg_get_userbyid(relowner)`); el rol de runtime (`aulas_app`) nunca la
   cumple.
-- **Quién es el dueño en producción.** En la topología de servidor único (`infra/docker-compose.prod.yml`) el dueño es `aulas`, el
+- **Quién es el dueño en producción.** En la topología de servidor único (compose retirado `infra/docker-compose.prod.yml`, ver §1) el dueño es `aulas`, el
   `POSTGRES_USER` de la imagen oficial de PostgreSQL, que **es SUPERUSER**: allí `media_video_tenant` funciona por privilegio (un superusuario
   se salta la RLS) y `definer_lookup` no interviene. La política existe para un dueño **no** superusuario (p. ej. Cloud SQL, §2.2), donde un
   `SECURITY DEFINER` sujeto a `FORCE ROW LEVEL SECURITY` no vería ninguna fila; ese camino está probado en `MediaVideoTenantLookupRlsTest`
@@ -499,8 +499,8 @@ clave real (límite de 10/min).
 Asigna `MEDIA_CDN_ORIGINS` (`vars` de `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc`, hoy vacía) a `https://<cdn-host>`; el portal muestra el
 valor exacto en «Configuración del Worker público». Redespliega **ambos** Workers (`aulasvirtuales-frontend` y `aulasvirtuales-admin`; con
 `CLOUDFLARE_ACCOUNT_ID` exportada, wrangler tiene dos cuentas). Solo sirve para las miniaturas; el reproductor
-(`player.mediadelivery.net`) y la subida TUS (`video.bunnycdn.com`) ya están fijos en la CSP. En la topología de servidor único la variable viaja
-por `infra/docker-compose.prod.yml` (`MEDIA_CDN_ORIGINS`, vacía por defecto; también figura en `infra/.env.example`).
+(`player.mediadelivery.net`) y la subida TUS (`video.bunnycdn.com`) ya están fijos en la CSP. En la topología de servidor único la variable viajaba
+por el compose retirado `infra/docker-compose.prod.yml` (`MEDIA_CDN_ORIGINS`, vacía por defecto; también figura en `infra/.env.example`).
 
 ### 9.5 Variables y tareas periódicas
 
@@ -1205,7 +1205,7 @@ Todas viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla)
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
-| `PUBLIC_API_BASE_URL` | `https://api.${APP_BASE_DOMAIN}` | Base pública de la API: de ella sale la URL del webhook de PayPal (`<base>/api/webhooks/paypal`). Declarada en `app` y `platform-app` (`infra/compose.prod.yml`), en `app` de `infra/docker-compose.prod.yml` y en `infra/.env.example`. Debe ser el host por el que PayPal alcanza la API pública. |
+| `PUBLIC_API_BASE_URL` | `https://api.${APP_BASE_DOMAIN}` | Base pública de la API: de ella sale la URL del webhook de PayPal (`<base>/api/webhooks/paypal`). Declarada en `app` y `platform-app` (`infra/compose.prod.yml`) y en `infra/.env.example`. Debe ser el host por el que PayPal alcanza la API pública. |
 | `BILLING_PAYPAL_API_BASE_URL` | vacío | Solo pruebas: base de la API de PayPal (vacío = la del modo `sandbox`/`live`). En producción, vacío. |
 | `SETTINGS_MASTER_KEY` | (obligatoria) | Cifra las credenciales de PayPal guardadas en el portal (como las de Bunny y correo). |
 | `APP_BILLING_ENFORCE_PLAN` | `true` | Propiedad `app.billing.enforce-plan` (Spring la lee como variable de entorno por enlace relajado). `false` desactiva **todos** los límites del plan (tope de usuarios, IA, venta de cursos): el plan y el estado siguen siendo los reales pero no limitan. **No fijarla nunca en producción**; existe para pruebas y transiciones. |
@@ -2181,7 +2181,7 @@ Los hace el operador del servicio, en `https://video-api.kiwikoders.com`, antes 
 
 ### 33.2 Despliegue de AulasVirtuales
 
-**Variables nuevas.** Backend, todas opcionales (valor por defecto entre paréntesis; el compose productivo no las lista, igual que las de Bunny, y se leen del entorno del contenedor `app` si se definen): `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL` (`https://api.<APP_BASE_DOMAIN>`), `MEDIA_VIDEOSERVICE_PLAYBACK_TTL` (`PT2H`; el servicio admite hasta `PT24H` y con más el arranque falla), `MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY` (`PT10M`) y `MEDIA_VIDEOSERVICE_INDEX_ENABLED` (`true`, indexación de embeddings del conocimiento del vídeo). Frontend: **`VIDEO_SERVICE_ORIGINS`**, lista separada por espacios de orígenes que entra en `frame-src` y `connect-src` de la CSP: `"https://video.kiwikoders.com https://<endpoint del bucket R2>"` (el endpoint S3 de la cuenta, `https://<account>.r2.cloudflarestorage.com`, o el dominio público del bucket si el perfil lo usa). Vive como `vars` en `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc` (hoy `""`: hay que rellenarla en los dos) y en `infra/docker-compose.prod.yml` (se lee de `infra/.env.example`/`.env`, vacía por defecto = sin servicio de vídeo). Los secretos del servicio **no** son variables.
+**Variables nuevas.** Backend, todas opcionales (valor por defecto entre paréntesis; el compose productivo no las lista, igual que las de Bunny, y se leen del entorno del contenedor `app` si se definen): `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL` (`https://api.<APP_BASE_DOMAIN>`), `MEDIA_VIDEOSERVICE_PLAYBACK_TTL` (`PT2H`; el servicio admite hasta `PT24H` y con más el arranque falla), `MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY` (`PT10M`) y `MEDIA_VIDEOSERVICE_INDEX_ENABLED` (`true`, indexación de embeddings del conocimiento del vídeo). Frontend: **`VIDEO_SERVICE_ORIGINS`**, lista separada por espacios de orígenes que entra en `frame-src` y `connect-src` de la CSP: `"https://video.kiwikoders.com https://<endpoint del bucket R2>"` (el endpoint S3 de la cuenta, `https://<account>.r2.cloudflarestorage.com`, o el dominio público del bucket si el perfil lo usa). Vive como `vars` en `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc` (hoy `""`: hay que rellenarla en los dos) y en el compose retirado `infra/docker-compose.prod.yml` (se leía de `infra/.env.example`/`.env`, vacía por defecto = sin servicio de vídeo). Los secretos del servicio **no** son variables.
 
 **Orden: backend primero, frontend inmediatamente después, configuración del servicio al final.**
 
@@ -2279,7 +2279,7 @@ En el panel de RealtimeKit (webhooks del app) registrar **un** webhook:
 
 ### 34.3 Configuración de AulasVirtuales
 
-**Variables de entorno.** Backend, opcional: `CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL` (por defecto `https://api.${APP_BASE_DOMAIN}`; solo la lee la consola para componer la URL del webhook de 34.2). **Ni `compose.prod.yml` ni el compose productivo la pasan** (igual que `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL`): solo hace falta definirla en el entorno del contenedor `app` si la URL pública del API no es `api.<dominio>`. Frontend, **`REALTIMEKIT_ORIGINS`**: lista (espacios o comas) de orígenes de red de RealtimeKit que la CSP de **`/meet/*`** añade a `connect-src` (cada `https://` y su gemela `wss://`; **la gemela `wss://` ya va escrita explícitamente en el valor provisional, no hace falta repetirla**: la lista se deduplica), `media-src` (`blob:`) y `worker-src` (`'self' blob:`); en el resto de rutas la CSP **no cambia** (tampoco `img-src`, `font-src` ni `style-src`). Vive como `vars` en `frontend/wrangler.jsonc` (el Worker público; `wrangler.admin.jsonc` no la necesita) y, para el despliegue con Docker, en `infra/docker-compose.prod.yml` (servicio `frontend`) leyéndola de `infra/.env` (plantilla en `infra/.env.example`; vacía = la sala no conecta). El proxy (`frontend/src/proxy.ts`) además relaja `Permissions-Policy` en `/meet/*` (`camera=(self), microphone=(self), display-capture=(self), geolocation=()`); en el resto sigue `camera=(), microphone=(), geolocation=()`.
+**Variables de entorno.** Backend, opcional: `CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL` (por defecto `https://api.${APP_BASE_DOMAIN}`; solo la lee la consola para componer la URL del webhook de 34.2). **`infra/compose.prod.yml` no la pasa** (igual que `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL`): solo hace falta definirla en el entorno del contenedor `app` si la URL pública del API no es `api.<dominio>`. Frontend, **`REALTIMEKIT_ORIGINS`**: lista (espacios o comas) de orígenes de red de RealtimeKit que la CSP de **`/meet/*`** añade a `connect-src` (cada `https://` y su gemela `wss://`; **la gemela `wss://` ya va escrita explícitamente en el valor provisional, no hace falta repetirla**: la lista se deduplica), `media-src` (`blob:`) y `worker-src` (`'self' blob:`); en el resto de rutas la CSP **no cambia** (tampoco `img-src`, `font-src` ni `style-src`). Vive como `vars` en `frontend/wrangler.jsonc` (el Worker público; `wrangler.admin.jsonc` no la necesita) y, en el despliegue de servidor único (compose retirado `infra/docker-compose.prod.yml`, servicio `frontend`; ver §1), leyéndola de `infra/.env` (plantilla en `infra/.env.example`; vacía = la sala no conecta). El proxy (`frontend/src/proxy.ts`) además relaja `Permissions-Policy` en `/meet/*` (`camera=(self), microphone=(self), display-capture=(self), geolocation=()`); en el resto sigue `camera=(), microphone=(), geolocation=()`.
 
 > **El valor actual es PROVISIONAL:** `https://*.realtime.cloudflare.com wss://*.realtime.cloudflare.com`. La documentación de Cloudflare no lista los orígenes que usa el kit. **Cómo confirmarlo en staging:** abrir `/meet/<id>` con la consola del navegador abierta (pestañas Consola y Red), entrar a la sala y anotar todo origen bloqueado por la CSP («Refused to connect…», «Refused to load the worker…»); añadir cada uno a `REALTIMEKIT_ORIGINS` en `wrangler.jsonc` (y `infra/.env`), redesplegar el Worker público y repetir hasta que la sala conecte sin infracciones. **Vigilar también `style-src`** (solo `nonce`): si el kit (componentes web) inyecta `<style>` sin nonce, la sala se vería rota y haría falta ampliar `style-src` en `/meet/*` (cambio de código en `frontend/src/lib/security/csp.ts`, hoy no previsto). Dejar la lista final anotada aquí y en el ADR.
 
