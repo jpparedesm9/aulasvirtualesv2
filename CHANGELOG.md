@@ -7,6 +7,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v1.1.2 (2026-11-05)
+
+- backend: la bandeja de grabaciones de RealtimeKit se lee, prueba y vacía con la clave R2 de la bandeja (ajustes), no con la del bucket principal; sin copia servidor-a-servidor con clave propia (streaming). Corrige «Probar conexión» (`inbox-unreachable`) y la importación de grabaciones. Sin migraciones; solo backend.
+
 ## v1.1.1 (2026-11-05)
 
 - frontend: navegación del curso (ADR-0098). `/courses` es una sola lista con alternador «Mis cursos / Todos los cursos», búsqueda y categoría compartidas, sin cursos repetidos; la lista de unidades cambia de unidad sin recargar la página (Atrás funciona) y la página de la unidad gana «Unidad anterior» y «Siguiente unidad»; en el aula «Volver a {unidad}» lleva a la unidad del recurso, el título del curso a la rejilla y el índice enlaza a la página de cada unidad. Sin cambios de backend ni de migraciones: se publica solo en los Workers.

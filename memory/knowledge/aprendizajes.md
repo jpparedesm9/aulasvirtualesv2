@@ -748,3 +748,7 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Patrón tri-estado para un campo opcional al editar:** un envoltorio (`SectionBody(UUID sectionId)` → `EventService.SectionChange`) distingue «ausente» (envoltorio nulo = sin cambio), «quitar» (`{"section":{"sectionId":null}}`) y «poner» (`{"section":{"sectionId":"…"}}`), sin `Optional` en los records ni banderas aparte; es el mismo patrón que `CohortChange`.
 - **Un E2E que registra su propia institución corre contra `make up` sin preparación:** `playwright.config.ts` reutiliza el frontend del contenedor en `:3000` (`reuseExistingServer`) y la institución se crea por la API pública en `:8080`.
 
+
+- **Bandeja RealtimeKit y credenciales R2 (2026-11-05):** una clave R2 limitada a un bucket no ve otro; la bandeja se lee/borra con SU clave (la de los ajustes), no con la del backend. La clave de la bandeja necesita Object Read & Write (leer y borrar al importar). Relacionado: [[0095-reuniones-realtimekit-grabadas-a-r2]].
+
+- **Bandeja RealtimeKit y credenciales R2 (2026-11-05):** una clave R2 limitada a un bucket no ve otro; la bandeja se lee/borra con SU clave (la de los ajustes), no con la del backend. La clave de la bandeja necesita Object Read & Write (leer y borrar al importar). Relacionado: [[0095-reuniones-realtimekit-grabadas-a-r2]].

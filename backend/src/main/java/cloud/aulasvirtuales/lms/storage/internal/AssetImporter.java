@@ -71,33 +71,41 @@ class AssetImporter {
         this.http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(connectTimeout).build();
     }
 
-    Asset fromBucket(String sourceBucket, String sourceKey, ImportRequest r) {
+    Asset fromBucket(String sourceBucket, String sourceKey, String accessKey, String secretKey, ImportRequest r) {
         validate(r);
-        ObjectStorage.ObjectMeta source = storage.headObject(sourceBucket, sourceKey).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        UUID id = UUID.randomUUID();
-        String key = canonicalKey(id, r);
-        try {
+        try (ObjectStorage.Source src = storage.openSource(sourceBucket, accessKey, secretKey)) {
+            ObjectStorage.ObjectMeta source = src.head(sourceKey).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            UUID id = UUID.randomUUID();
+            String key = canonicalKey(id, r);
             try {
-                storage.copyObject(sourceBucket, sourceKey, key, r.contentType());
-            } catch (ObjectStorage.CopyUnsupportedException e) {
-                log.info("El almacenamiento no copia entre buckets; se pasa el objeto por streaming");
-                try (InputStream in = storage.getObject(sourceBucket, sourceKey)) {
-                    storage.putStream(key, r.contentType(), in, source.sizeBytes());
-                } catch (IOException io) {
-                    throw new java.io.UncheckedIOException(io);
+                boolean copied = false;
+                if (src.canServerSideCopy()) {
+                    try {
+                        storage.copyObject(sourceBucket, sourceKey, key, r.contentType());
+                        copied = true;
+                    } catch (ObjectStorage.CopyUnsupportedException e) {
+                        log.info("El almacenamiento no copia entre buckets; se pasa el objeto por streaming");
+                    }
                 }
+                if (!copied) {
+                    try (InputStream in = src.get(sourceKey)) {
+                        storage.putStream(key, r.contentType(), in, source.sizeBytes());
+                    } catch (IOException io) {
+                        throw new java.io.UncheckedIOException(io);
+                    }
+                }
+            } catch (RuntimeException e) {
+                deleteDestinationQuietly(key);
+                throw e;
             }
-        } catch (RuntimeException e) {
-            deleteDestinationQuietly(key);
-            throw e;
+            Asset asset = register(id, key, r, source.sizeBytes());
+            try {
+                src.delete(sourceKey);
+            } catch (RuntimeException e) {
+                log.warn("No se pudo borrar el objeto de origen {}/{} tras importarlo: {}", sourceBucket, sourceKey, e.toString());
+            }
+            return asset;
         }
-        Asset asset = register(id, key, r, source.sizeBytes());
-        try {
-            storage.deleteObject(sourceBucket, sourceKey);
-        } catch (RuntimeException e) {
-            log.warn("No se pudo borrar el objeto de origen {}/{} tras importarlo: {}", sourceBucket, sourceKey, e.toString());
-        }
-        return asset;
     }
 
     Asset fromUrl(URI url, ImportRequest r) {

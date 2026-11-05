@@ -120,8 +120,8 @@ public class AssetService implements Assets {
     /** Todo el trabajo con el almacenamiento va fuera de transacción; el insert final abre la suya (ver {@link AssetImporter}). */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public AssetView importFromBucket(String sourceBucket, String sourceKey, ImportRequest request) {
-        return view(importer.fromBucket(sourceBucket, sourceKey, request));
+    public AssetView importFromBucket(String sourceBucket, String sourceKey, String accessKey, String secretKey, ImportRequest request) {
+        return view(importer.fromBucket(sourceBucket, sourceKey, accessKey, secretKey, request));
     }
 
     @Override
@@ -131,9 +131,9 @@ public class AssetService implements Assets {
     }
 
     @Override
-    public boolean bucketReachable(String bucket) {
-        try {
-            return storage.headBucket(bucket);
+    public boolean bucketReachable(String bucket, String accessKey, String secretKey) {
+        try (ObjectStorage.Source source = storage.openSource(bucket, accessKey, secretKey)) {
+            return source.reachable();
         } catch (RuntimeException e) {
             return false;
         }

@@ -46,4 +46,35 @@ public interface ObjectStorage {
     void deleteObject(String bucket, String key);
     /** ¿Existe el bucket y hay acceso a él? Lanza ante cualquier fallo; el llamante decide. */
     boolean headBucket(String bucket);
+
+    /**
+     * Acceso a un bucket de origen (la bandeja de RealtimeKit). Con {@code accessKey}/{@code secretKey} usa ESAS credenciales (la bandeja
+     * suele tener una clave R2 limitada solo a ese bucket, distinta de la del bucket principal); sin ellas, las del backend.
+     */
+    interface Source extends AutoCloseable {
+        /** ¿Existe el bucket y estas credenciales llegan a él? Nunca lanza. */
+        boolean reachable();
+        Optional<ObjectMeta> head(String key);
+        InputStream get(String key);
+        void delete(String key);
+        /** Solo es posible la copia servidor-a-servidor si el origen se lee con las mismas credenciales que el destino. */
+        boolean canServerSideCopy();
+        String bucket();
+        @Override void close();
+    }
+
+    default Source openSource(String bucket, String accessKey, String secretKey) {
+        ObjectStorage self = this;
+        return new Source() {
+            @Override public boolean reachable() {
+                try { return self.headBucket(bucket); } catch (RuntimeException e) { return false; }
+            }
+            @Override public Optional<ObjectMeta> head(String key) { return self.headObject(bucket, key); }
+            @Override public InputStream get(String key) { return self.getObject(bucket, key); }
+            @Override public void delete(String key) { self.deleteObject(bucket, key); }
+            @Override public boolean canServerSideCopy() { return true; }
+            @Override public String bucket() { return bucket; }
+            @Override public void close() { }
+        };
+    }
 }

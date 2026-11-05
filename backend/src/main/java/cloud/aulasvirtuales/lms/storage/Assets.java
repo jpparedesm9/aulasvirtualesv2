@@ -48,7 +48,15 @@ public interface Assets {
      * copia entre buckets), comprueba el destino y solo entonces inserta la fila; por último borra el origen (un fallo allí solo se registra).
      * 404 si el origen no existe, sin crear nada. No aplica cuotas ni tope de tamaño: eso es de quien publica el asset.
      */
-    AssetView importFromBucket(String sourceBucket, String sourceKey, ImportRequest request);
+    default AssetView importFromBucket(String sourceBucket, String sourceKey, ImportRequest request) {
+        return importFromBucket(sourceBucket, sourceKey, null, null, request);
+    }
+    /**
+     * Como {@link #importFromBucket(String, String, ImportRequest)} pero leyendo el origen con las credenciales dadas (la clave R2 de la
+     * bandeja, que puede no tener acceso al bucket principal). Sin credenciales (nulas o en blanco) usa las del backend. Con credenciales
+     * propias no hay copia servidor-a-servidor: se pasa por streaming.
+     */
+    AssetView importFromBucket(String sourceBucket, String sourceKey, String accessKey, String secretKey, ImportRequest request);
     /**
      * Descarga {@code url} por streaming (sin cargarla en memoria) al bucket principal y crea el asset {@code READY}. Solo https (http solo
      * hacia el propio equipo en desarrollo), sin redirecciones, respuesta 200, máximo 5 GiB y 30 min; sin lista blanca de servidores: el
@@ -56,7 +64,9 @@ public interface Assets {
      */
     AssetView importFromUrl(java.net.URI url, ImportRequest request);
     /** ¿Existe el bucket y hay acceso a él? Falso ante cualquier error (probador de conexión). */
-    boolean bucketReachable(String bucket);
+    default boolean bucketReachable(String bucket) { return bucketReachable(bucket, null, null); }
+    /** Como {@link #bucketReachable(String)} con las credenciales dadas (en blanco = las del backend). */
+    boolean bucketReachable(String bucket, String accessKey, String secretKey);
     /** Orígenes de storage que el frontend necesita para su CSP. */
     StorageEndpoints endpoints();
 }

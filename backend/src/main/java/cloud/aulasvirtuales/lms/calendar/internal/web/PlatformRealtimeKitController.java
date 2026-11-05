@@ -76,9 +76,9 @@ public class PlatformRealtimeKitController {
 
     /**
      * «Probar conexión»: {@code apiOk} = la cuenta, la app y el token existen y están autorizados; {@code inboxOk} = el BACKEND alcanza el
-     * bucket de la bandeja. Ojo: {@link Assets#bucketReachable} usa las credenciales de almacenamiento del propio backend (la misma cuenta
-     * R2 que el bucket principal), no las credenciales de la bandeja de los ajustes: comprueba que el backend podrá importar de ese bucket,
-     * no que RealtimeKit pueda subir a él. {@code error} es un código fijo, nunca el mensaje de una excepción.
+     * bucket de la bandeja. Ojo: {@link Assets#bucketReachable} usa las credenciales de la bandeja de los ajustes (la clave R2 limitada a ese
+     * bucket), las mismas con las que el backend importará de él: comprueba que el bucket existe y que esa clave lo lee, no que RealtimeKit
+     * pueda subir a él. {@code error} es un código fijo, nunca el mensaje de una excepción.
      */
     @PostMapping("/test")
     public TestResult test(@Valid @RequestBody(required = false) RealtimeKitUpdate body) {
@@ -93,7 +93,7 @@ public class PlatformRealtimeKitController {
     private TestResult run(RealtimeKitConfig c) {
         if (!c.isConfigured()) return new TestResult(false, false, NOT_CONFIGURED);
         boolean apiOk = client.probe(c);
-        boolean inboxOk = assets.bucketReachable(c.inboxBucket());
+        boolean inboxOk = assets.bucketReachable(c.inboxBucket(), c.inboxAccessKey(), c.inboxSecretKey());
         String error = !apiOk ? API_UNREACHABLE : !inboxOk ? INBOX_UNREACHABLE : null;
         return new TestResult(apiOk, inboxOk, error);
     }

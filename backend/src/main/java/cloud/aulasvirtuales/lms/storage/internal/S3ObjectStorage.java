@@ -218,4 +218,43 @@ public class S3ObjectStorage implements ObjectStorage {
         }
         return base.endsWith("/") ? base + key : base + "/" + key;
     }
+
+    @Override
+    public Source openSource(String bucket, String accessKey, String secretKey) {
+        if (accessKey == null || accessKey.isBlank() || secretKey == null || secretKey.isBlank()) return ObjectStorage.super.openSource(bucket, accessKey, secretKey);
+        StorageProperties p = clients.requireConfigured().props();
+        S3Clients.Holder own = S3Clients.build(new StorageProperties(p.endpoint(), p.region(), p.bucket(), accessKey, secretKey, p.pathStyle(),
+                p.publicBaseUrl(), p.maxUploadBytes(), p.conditionalPut()));
+        var s3 = own.s3();
+        return new Source() {
+            @Override public boolean reachable() {
+                try {
+                    s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
+                    return true;
+                } catch (RuntimeException e) {
+                    // una clave R2 limitada a objetos puede no poder hacer HeadBucket pero sí listar/leer: se prueba con un listado de 1
+                    try {
+                        s3.listObjectsV2(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder().bucket(bucket).maxKeys(1).build());
+                        return true;
+                    } catch (RuntimeException e2) {
+                        return false;
+                    }
+                }
+            }
+            @Override public Optional<ObjectMeta> head(String key) {
+                try {
+                    HeadObjectResponse r = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
+                    return Optional.of(new ObjectMeta(r.contentLength(), r.contentType(), r.eTag()));
+                } catch (S3Exception e) {
+                    if (e.statusCode() == 404 || isCode(e, "NoSuchKey") || isCode(e, "NotFound")) return Optional.empty();
+                    throw e;
+                }
+            }
+            @Override public InputStream get(String key) { return s3.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build()); }
+            @Override public void delete(String key) { s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build()); }
+            @Override public boolean canServerSideCopy() { return false; }
+            @Override public String bucket() { return bucket; }
+            @Override public void close() { own.close(); }
+        };
+    }
 }

@@ -132,7 +132,7 @@ class RecordingImportJob {
         AssetView view = null;
         if (row.inboxKey() != null && !row.inboxKey().isBlank()) {   // sin clave de bandeja no hay nada que mirar allí: directo a la API
             try {
-                view = assets.importFromBucket(cfg.inboxBucket(), row.inboxKey(), request);
+                view = assets.importFromBucket(cfg.inboxBucket(), row.inboxKey(), cfg.inboxAccessKey(), cfg.inboxSecretKey(), request);
             } catch (DomainException e) {
                 if (e.code() != ErrorCode.NOT_FOUND) {
                     attempt(row, "import-failed", e);
