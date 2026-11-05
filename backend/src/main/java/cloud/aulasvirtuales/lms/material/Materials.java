@@ -78,6 +78,13 @@ public interface Materials {
      * si no cabe. Transaccional por sí misma: quien llama no necesita (ni debe tener) una transacción larga. Devuelve el id del ítem.
      */
     UUID publishRecording(UUID courseId, UUID sectionId, UUID assetId, String title, long sizeBytes, Integer durationSeconds, UUID createdBy);
+
+    /**
+     * Como {@link #publishRecording} pero para el sistema (la importación de una grabación termina sin ningún usuario en sesión): no exige
+     * permiso de edición y el ítem nace {@code PUBLISHED} (visible a los estudiantes de inmediato) y no en borrador. Mismas reglas de
+     * sección, cuota e idempotencia; {@code createdBy} es el docente que creó el evento.
+     */
+    UUID publishRecordingAsSystem(UUID courseId, UUID sectionId, UUID assetId, String title, long sizeBytes, Integer durationSeconds, UUID createdBy);
     /** ¿Tiene la institución actual activadas las reuniones en vídeo? {@code false} si el superadmin nunca la ha tocado. */
     boolean meetingsEnabled();
 }

@@ -874,12 +874,29 @@ public class MaterialService implements Materials {
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public UUID publishRecording(UUID courseId, UUID sectionId, UUID assetId, String title, long sizeBytes, Integer durationSeconds, UUID createdBy) {
+        return publishRecording(courseId, sectionId, assetId, title, sizeBytes, durationSeconds, createdBy, false);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public UUID publishRecordingAsSystem(UUID courseId, UUID sectionId, UUID assetId, String title, long sizeBytes, Integer durationSeconds, UUID createdBy) {
+        return publishRecording(courseId, sectionId, assetId, title, sizeBytes, durationSeconds, createdBy, true);
+    }
+
+    private UUID publishRecording(UUID courseId, UUID sectionId, UUID assetId, String title, long sizeBytes, Integer durationSeconds, UUID createdBy,
+                                  boolean system) {
         String name = requireTitle(title);
         try {
             return tx.execute(st -> {
                 // antes de pedir permisos: una sección de otro curso es 404 para quien no puede editar aquel curso, sin delatar que existe
                 if (!courseId.equals(sections.findCourseId(sectionId).orElse(null))) throw new DomainException(ErrorCode.NOT_FOUND);
-                CourseSection s = lockedEditableSection(sectionId);
+                CourseSection s;
+                if (system) {   // sin usuario en sesión: no hay permiso que comprobar, solo el bloqueo del curso
+                    lockCourse(courseId);
+                    s = section(sectionId);
+                } else {
+                    s = lockedEditableSection(sectionId);
+                }
                 Optional<VideoView> existing = videos.findByAsset(assetId);
                 if (existing.isPresent()) return publishedItemOf(existing.get().id(), courseId);   // reintento tras una caída: el mismo ítem
                 assets.find(assetId).filter(a -> "READY".equals(a.status()) && AssetPurpose.COURSE_VIDEO.name().equals(a.purpose()))
@@ -888,7 +905,9 @@ public class MaterialService implements Materials {
                 quotas.checkVideoUpload(sizeBytes);
                 VideoView v = videos.registerS3(assetId, name, sizeBytes, createdBy);
                 videos.markS3Ready(v.id(), sizeBytes, durationSeconds);   // el flush de su consulta lleva el índice único media_video_asset_uq
-                return items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), createdBy, ItemBlock.LIVE)).getId();
+                CourseItem item = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), createdBy, ItemBlock.LIVE));
+                if (system) item.publish(Instant.now());
+                return item.getId();
             });
         } catch (DataIntegrityViolationException e) {
             if (!String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage()).contains("media_video_asset_uq")) throw e;

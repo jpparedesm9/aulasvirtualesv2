@@ -7,6 +7,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v1.1.4 (2026-11-05)
+
+- backend: las grabaciones de reuniones se publican solas. Al quedar `READY`, si el evento tiene curso y unidad, la grabación se publica como vídeo en «Clases síncronas» de esa unidad, visible a los estudiantes de inmediato (`Materials.publishRecordingAsSystem`, sin usuario en sesión, ítem `PUBLISHED`). Si falla (cuota de vídeo, unidad borrada) queda `READY` para publicarla a mano. Sin migraciones; solo backend.
+
 ## v1.1.3 (2026-11-05)
 
 - frontend: «Entrar a la reunión» es un enlace normal (carga completa) y no una navegación suave de Next: la sala recibe su CSP (orígenes de RealtimeKit) y el permiso de cámara y micrófono. Sin cambios de backend ni de migraciones: se publica solo en los Workers.

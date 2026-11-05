@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient;
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient.RecordingStatus;
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfig;
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfigProvider;
+import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -63,10 +64,11 @@ class RecordingImportJob {
 
     private final RecordingStore recordings; private final EventStore events; private final Assets assets; private final RealtimeKitClient client;
     private final RealtimeKitConfigProvider config; private final RecordingSourceFallback fallback; private final EventNotifier notifier;
-    private final CalendarClock clock; private final TransactionTemplate tx, isolated;
+    private final CalendarClock clock; private final TransactionTemplate tx, isolated; private final Materials materials;
 
     RecordingImportJob(RecordingStore recordings, EventStore events, Assets assets, RealtimeKitClient client, RealtimeKitConfigProvider config,
-                       RecordingSourceFallback fallback, EventNotifier notifier, CalendarClock clock, PlatformTransactionManager txm) {
+                       RecordingSourceFallback fallback, EventNotifier notifier, CalendarClock clock, PlatformTransactionManager txm, Materials materials) {
+        this.materials = materials;
         this.recordings = recordings; this.events = events; this.assets = assets; this.client = client; this.config = config;
         this.fallback = fallback; this.notifier = notifier; this.clock = clock; this.tx = new TransactionTemplate(txm);
         this.isolated = new TransactionTemplate(txm);
@@ -118,6 +120,7 @@ class RecordingImportJob {
         } catch (RuntimeException e) {
             log.warn("Aviso de grabación lista no publicado para {} ({})", row.id(), e.getClass().getSimpleName());
         }
+        autoPublish(row, event, assetId);
     }
 
     private Row claim(UUID id) {
@@ -154,6 +157,23 @@ class RecordingImportJob {
             return null;
         }
         return assetId;
+    }
+
+    /**
+     * Publica sola la grabación READY en la unidad del evento (visible a los estudiantes), si el evento tiene curso y unidad. Es de cortesía y va
+     * aparte, como el aviso: un fallo (cuota de vídeo llena, unidad borrada…) se registra y la grabación queda READY para publicarla a mano.
+     */
+    private void autoPublish(Row row, EventStore.Row event, UUID assetId) {
+        if (event.courseId() == null || event.sectionId() == null) return;
+        try {
+            long size = row.sizeBytes() != null ? row.sizeBytes() : assets.find(assetId).map(AssetView::sizeBytes).orElse(0L);
+            String title = event.title().length() > MAX_TITLE ? event.title().substring(0, MAX_TITLE).trim() : event.title();
+            UUID itemId = materials.publishRecordingAsSystem(event.courseId(), event.sectionId(), assetId, title, size, row.durationSeconds(), event.createdBy());
+            tx.executeWithoutResult(s -> recordings.setPublished(row.id(), itemId));
+            log.info("Grabación {} publicada sola en la unidad del evento {}", row.id(), event.id());
+        } catch (RuntimeException e) {
+            log.warn("Grabación {} no se publicó sola ({}): queda lista para publicar a mano", row.id(), e.getClass().getSimpleName());
+        }
     }
 
     /**

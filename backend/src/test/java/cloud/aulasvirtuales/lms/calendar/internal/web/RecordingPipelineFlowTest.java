@@ -195,4 +195,25 @@ class RecordingPipelineFlowTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<List<Object>>json(api.get(student, material + "?view=student"), "$.sections[?(@.id=='" + sectionId + "')].items[*].id"))
                 .as("el alumno no ve el vídeo hasta que el docente publica el ítem").isEmpty();
     }
+
+    @Test
+    void eventWithUnitPublishesTheRecordingForStudentsBySelf() {
+        // un evento de la unidad «Semana 1»: al quedar READY la grabación se publica sola, sin que el docente pulse nada
+        String unitEvent = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/events",
+                MEETING.replace("\"meetingProvider\"", "\"section\":{\"sectionId\":\"" + sectionId + "\"},\"meetingProvider\"")), "$.id");
+        meetingId = UUID.randomUUID();
+        superuser(j -> j.update("UPDATE event SET meeting_id = ? WHERE id = ?", meetingId, UUID.fromString(unitEvent)));
+        UUID rtkRecording = UUID.randomUUID();
+        storage.putIn(INBOX, t.tenantId() + "/" + unitEvent + "/auto.mp4", "application/octet-stream", new byte[] {5, 6, 7});
+
+        deliver(webhook(rtkRecording, "UPLOADED", ",\"outputFileName\":\"auto.mp4\",\"fileSize\":3,\"duration\":90,"
+                + "\"startedTime\":\"2026-11-03T15:00:05Z\",\"stoppedTime\":\"2026-11-03T15:01:35Z\""));
+        awaitTrue(() -> recording(rtkRecording).get("published_item_id") != null, "la grabación se publica sola");
+
+        UUID itemId = (UUID) recording(rtkRecording).get("published_item_id");
+        assertThat(recording(rtkRecording).get("status")).isEqualTo("READY");
+        String material = "/api/tenant/courses/" + courseId + "/material";
+        assertThat(TenantApi.<List<Object>>json(api.get(student, material + "?view=student"), "$.sections[?(@.id=='" + sectionId + "')].items[*].id"))
+                .as("el alumno ve el vídeo en la unidad").contains(itemId.toString());
+    }
 }
