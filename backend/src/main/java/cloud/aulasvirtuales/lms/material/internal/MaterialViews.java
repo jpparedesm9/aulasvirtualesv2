@@ -117,7 +117,7 @@ public class MaterialViews {
         this.knowledge = knowledge;
     }
 
-    /** Curso completo; con {@code studentView} solo queda lo que un estudiante ve en {@code now}. */
+    /** Curso completo; con {@code studentView} solo queda lo que un estudiante ve en {@code now} (más las unidades programadas a futuro, como marcador bloqueado sin ítems). */
     public CourseMaterialView course(UUID courseId, boolean canEdit, List<CourseSection> sections, List<CourseItem> items,
                                      boolean studentView, Instant now) {
         Refs refs = refs(items);
@@ -126,7 +126,12 @@ public class MaterialViews {
         List<SectionView> out = new ArrayList<>();
         for (CourseSection s : sections) {
             boolean sectionLive = s.liveAt(now);
-            if (studentView && !sectionLive) continue;
+            if (studentView && !sectionLive) {
+                // Unidad programada a futuro: marcador bloqueado (sin ítems) para mostrar «Se abre el …»; el borrador nunca se emite.
+                if (s.getStatus() == PublicationStatus.SCHEDULED && s.getPublishAt() != null && s.getPublishAt().isAfter(now))
+                    out.add(new SectionView(s.getId(), s.getTitle(), s.getSummary(), s.getPosition(), s.getStatus(), s.getPublishAt(), false, List.of()));
+                continue;
+            }
             List<ItemView> views = new ArrayList<>();
             for (CourseItem i : bySection.getOrDefault(s.getId(), List.of())) {
                 boolean live = sectionLive && i.liveAt(now);

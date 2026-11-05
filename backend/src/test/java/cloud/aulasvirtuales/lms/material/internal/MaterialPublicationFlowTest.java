@@ -105,10 +105,14 @@ class MaterialPublicationFlowTest extends MaterialFlowSupport {
         for (boolean viewAs : new boolean[] {false, true}) {
             String body = getMaterial(student, viewAs).getResponse().getContentAsString();
             assertThat(body).contains("Unidad visible", "Item publicado")
-                    .doesNotContain("secreto", "Item en seccion", hiddenItem, scheduledItem, draft, scheduled);
+                    .doesNotContain("secreto", "Item en seccion", hiddenItem, scheduledItem, draft);
         }
-        assertThat(getMaterial(student, false)).bodyJson().extractingPath("$.sections.length()").isEqualTo(1);
+        // la unidad programada a futuro llega solo como marcador bloqueado (sin ítems); el borrador no llega
+        assertThat(getMaterial(student, false)).bodyJson().extractingPath("$.sections.length()").isEqualTo(2);
         assertThat(getMaterial(student, false)).bodyJson().extractingPath("$.sections[0].items.length()").isEqualTo(1);
+        assertThat(getMaterial(student, false)).bodyJson().extractingPath("$.sections[1].id").isEqualTo(scheduled);
+        assertThat(getMaterial(student, false)).bodyJson().extractingPath("$.sections[1].visibleToStudents").isEqualTo(false);
+        assertThat(getMaterial(student, false)).bodyJson().extractingPath("$.sections[1].items.length()").isEqualTo(0);
         // el docente sí ve todo, y la vista de estudiante del docente coincide con la del estudiante
         assertThat(getMaterial(teacher, false)).bodyJson().extractingPath("$.sections.length()").isEqualTo(3);
         assertThat(getMaterial(teacher, false)).bodyJson().extractingPath("$.sections[0].items.length()").isEqualTo(3);

@@ -11,6 +11,7 @@ import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -144,5 +145,59 @@ class MaterialBlocksFlowTest extends MaterialFlowSupport {
         String s = section("Unidad 1");
         linkIn(s, "uno", "RESOURCES");
         assertThat(getMaterial(teacher, false)).hasStatusOk().bodyJson().extractingPath("$.sections[0].items[0].block").isEqualTo("RESOURCES");
+    }
+
+    /** Programa la unidad para dentro de dos horas; devuelve la fecha enviada. */
+    private String schedule(String sectionId) {
+        String when = Instant.now().plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).toString();
+        assertThat(api.put(teacher, "/api/tenant/sections/" + sectionId + "/publication",
+                "{\"status\":\"SCHEDULED\",\"publishAt\":\"%s\"}".formatted(when))).hasStatusOk();
+        return when;
+    }
+
+    @Test
+    void studentViewListsFutureScheduledSectionAsLockedPlaceholder() throws Exception {
+        String open = section("Unidad abierta");
+        publishSection(open);
+        String locked = section("Unidad futura");
+        linkIn(locked, "secreto", "RESOURCES");
+        String when = schedule(locked);
+
+        var view = getMaterial(student, false);
+        assertThat(view).bodyJson().extractingPath("$.sections.length()").isEqualTo(2);
+        assertThat(view).bodyJson().extractingPath("$.sections[1].id").isEqualTo(locked);
+        assertThat(view).bodyJson().extractingPath("$.sections[1].title").isEqualTo("Unidad futura");
+        assertThat(view).bodyJson().extractingPath("$.sections[1].status").isEqualTo("SCHEDULED");
+        assertThat(view).bodyJson().extractingPath("$.sections[1].visibleToStudents").isEqualTo(false);
+        assertThat(view).bodyJson().extractingPath("$.sections[1].items.length()").isEqualTo(0);
+        assertThat(Instant.parse(TenantApi.json(view, "$.sections[1].publishAt"))).isEqualTo(Instant.parse(when));
+        assertThat(view.getResponse().getContentAsString()).doesNotContain("secreto");
+        // la docente en vista de estudiante ve lo mismo
+        assertThat(getMaterial(teacher, true)).bodyJson().extractingPath("$.sections[1].visibleToStudents").isEqualTo(false);
+    }
+
+    @Test
+    void studentViewStillHidesDraftSections() {
+        section("Borrador");
+        String locked = section("Futura");
+        schedule(locked);
+        assertThat(getMaterial(student, false)).bodyJson().extractingPath("$.sections.length()").isEqualTo(1);
+        assertThat(getMaterial(student, false)).bodyJson().extractingPath("$.sections[0].title").isEqualTo("Futura");
+        assertThat(getMaterial(teacher, false)).bodyJson().extractingPath("$.sections.length()").isEqualTo(2);
+    }
+
+    @Test
+    void progressIgnoresLockedPlaceholders() throws Exception {
+        String open = section("Unidad abierta");
+        publishSection(open);
+        publishItem(link(open, "Lectura", "https://example.org/l"));
+        String locked = section("Unidad futura");
+        publishItem(link(locked, "Oculta", "https://example.org/o"));
+        schedule(locked);
+
+        var mine = api.get(student, "/api/tenant/courses/" + courseId + "/progress");
+        assertThat(mine).hasStatusOk();
+        assertThat(TenantApi.<Integer>json(mine, "$.course.total")).isEqualTo(1);
+        assertThat(mine.getResponse().getContentAsString()).doesNotContain(locked);
     }
 }
