@@ -1,6 +1,6 @@
 ---
 tipo: guia
-actualizado: 2026-10-16
+actualizado: 2026-11-05
 tags: [decision, guia]
 ---
 
@@ -84,3 +84,4 @@ Volver a [[00-index]].
 - [[0088-video-service-herencia-de-embeddings-por-text-hash]] — el trozo con el mismo `text_hash` hereda su embedding
 - [[0089-video-service-busqueda-en-videos-con-puerta-de-ia]] — búsqueda en vídeos con el mismo gating de IA que el foro
 - [[0090-video-service-barrido-de-abandonados-ampliado]] — el barrido incluye los `FAILED` por caducidad
+- [[0097-curso-por-unidades-y-apartados]] — unidad = sección; cinco apartados fijos (`course_item.block`, V40); clases = eventos con `event.section_id`; Unidades como pestaña por defecto (enmienda a 0070) y editor por apartados (enmienda a 0054); marcadores bloqueados; numeración por posición; ficha 314/321 KB (aceptada, 2026-11-05)

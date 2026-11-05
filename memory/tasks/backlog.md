@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-11-04
+actualizado: 2026-11-05
 tags: [tarea, backlog]
 ---
 
@@ -976,3 +976,30 @@ Procedimiento: `docs/deploy.md` §6.12. Resultados: `memory/knowledge/infra-prod
 - [ ] **Restauración completa cronometrada** (CT desechable o local) y anotar el RTO real; repetirla cada trimestre.
 - [ ] Prueba de alerta (parar un servicio 2 minutos), primer `make deploy-workers` real (no se ha ejecutado nunca) y las pruebas E2E que suben archivos contra el bucket de desarrollo.
 - [ ] Al terminar, cerrar los pendientes antiguos: «ampliar disco», «CT 103 a `vzdump`» y «copia de `SETTINGS_MASTER_KEY`» ([[infra-produccion]]).
+
+## Curso por unidades: no objetivos y menores (2026-11-05)
+Decisión en [[0097-curso-por-unidades-y-apartados]]; spec `docs/superpowers/specs/2026-11-04-curso-por-unidades-diseno.md` §2. Estado en [[estado-actual]].
+
+**No objetivos de la entrega (spec §2)**
+- [ ] Cuestionarios con intentos y tiempo («2 intentos permitidos», «40 min»): no hay motor de cuestionarios; hoy Evaluación admite tareas y foros.
+- [ ] Metadatos del proyecto interdisciplinario («Integra: Matemática, Ciencias…», rúbrica): no hay modelo de rúbricas ni de asignaturas integradas.
+- [ ] Entradas «Calificaciones» y «Mensajes»: no existen el libro de calificaciones ni la mensajería («Mis logros» ya vive en el perfil).
+- [ ] Bloqueo secuencial («no abres la 3 sin terminar la 2»): no hay acceso condicional; hoy «Bloqueada» = programada.
+- [ ] Fecha de cierre editable de la unidad («Cierra el 21 nov»): hoy se deriva de las entregas de sus tareas y actividades.
+- [ ] Progreso en las tarjetas de «Mis cursos» del catálogo (una lectura más por curso).
+- [ ] Numeración sin huecos: hoy «Unidad n» = posición del servidor + 1, así que un borrador intermedio deja «Unidad 1» y «Unidad 3» al estudiante (decisión §11.2).
+
+**Menores diferidos de las revisiones**
+- [ ] Pruebas HTTP de las altas de actividad del foro y de tarea con `block` (hoy solo a nivel de la SPI `Materials.create`).
+- [ ] El relleno de V40 (`FORUM`/`ASSIGNMENT` → `ACTIVITIES`) no tiene prueba propia: Flyway lo aplica antes de las pruebas.
+- [ ] `EventStore.Row` tiene 24 componentes posicionales: refactor pendiente.
+- [ ] Sin prueba de cambiar la unidad de un evento con alcance `THIS` (lo permite la decisión de la tarea 3).
+- [ ] Se pierde el foco al alternar «Editar contenido» / «Ver unidades» en la pestaña Unidades.
+- [ ] El nombre accesible del enlace de la tarjeta de unidad es todo el texto concatenado; mejor `aria-labelledby` (antetítulo + título).
+- [ ] `?edit=1` y `?unit=` se quedan en la dirección (al cambiar de pestaña o al remontar, el editor vuelve a abrirse o a revelar la unidad).
+- [ ] La prop `now?` de `UnitView` («solo pruebas») no se usa en las pruebas: quitarla o usarla.
+- [ ] El diálogo de evento de un curso pide el material del editor (y lo sondea mientras haya vídeos pendientes) también desde la pestaña Calendario.
+- [ ] El submenú «Apartado» usa `menuitemcheckbox` para una elección de una entre cinco: el patrón de radio (`DropdownMenuRadioGroup`) encaja mejor.
+- [ ] Falta una prueba de soltar un ítem en otra unidad (el código calcula contra la sección destino).
+- [ ] Ruido de `canvas getContext` de jsdom en las pruebas con axe (`block-list`, `content-editor`).
+- [ ] E2E desfasados por la rejilla como portada en `frontend/e2e/material-flows.spec.ts`: «the student viewer fits a phone screen» busca el ítem en la ficha (falla; debe entrar a la unidad o al aula) y «the teacher builds the content…» espera la pestaña «Contenido» y «Nueva unidad» sin «Editar contenido» (se omite sin S3, así que no se ve).

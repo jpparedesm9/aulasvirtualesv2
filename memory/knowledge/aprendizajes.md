@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-04
+actualizado: 2026-11-05
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -732,4 +732,12 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Compose lee `infra/.env` sin que se le pida** para resolver `${...}`: en el servidor antiguo era el `.env` de producción. Los scripts pasan `--env-file` explícito (que sustituye al archivo implícito) y `APP_VERSION` sin valor por defecto hace que cualquier `docker compose` suelto falle en vez de levantar `latest`.
 - **`up -d` a secas deja UNA réplica de `app`** cuando no hay `deploy.replicas`: recrear `app` a mano exige `--scale app=2`; por eso `docs/deploy.md` usa `deploy.sh` o el comando completo de §6.5.4.
 - **El nombre del proyecto de Compose se deriva del directorio:** un `infra/compose.dev.yml` en cualquier checkout se llamaría `infra` y chocaría con otros proyectos del mismo anfitrión (huérfanos, volumen `infra_pgdata`); `name: aulasvirtuales-dev` lo fija. En producción `name: infra` conserva los nombres existentes.
+
+## 2026-11-05 — Curso por unidades y apartados ([[0097-curso-por-unidades-y-apartados]])
+- **Traducir una posición de una sublista a la lista densa: excluir siempre el ítem que se mueve.** La lista de un apartado es la de la unidad filtrada por `block`; mover al índice `k` del apartado se traduce a la posición del `k`-ésimo ítem de ese apartado en la unidad, pero ambas listas deben calcularse **sin el ítem movido**, porque `SortableList.onMove`, `applyItemMove` y `MaterialService.moveItem` lo quitan y luego lo insertan. Calcularlas con él da un desfase de uno al bajar un ítem dentro de la misma unidad con otro apartado en medio (`toSectionPosition` en `lib/material/blocks.ts`, con su prueba de ese caso).
+- **`next/dynamic` frente a `React.lazy` bajo `check-bundle.mjs`:** el script solo ve los chunks de `next/dynamic` (react-loadable-manifest) y los cuenta en la ruta; los de `React.lazy` no. Lo que no se monta al cargar va en `React.lazy` y deja de contar; lo que se monta al cargar cuenta aunque sea perezoso (REGLA del propio script). Para que la ficha no pasara de 321 KB hubo que mover a `React.lazy` los cuatro diálogos de «Agregar» (archivo/vídeo, enlace, foro, tarea), el editor Markdown del foro dentro de su diálogo y el cuerpo de «Buscar en el contenido» (se pinta al desplegarse). Ficha medida: 314 KB (259 + 54).
+- **`<li role="presentation">` dentro de un `<ul>` falla axe** («ul must only directly contain li»): el subtítulo de apartado dentro de la lista de la unidad en el índice del aula quedó como `<li>` normal con un `<p>` de antetítulo (el lector de pantalla lo cuenta como un elemento más; aceptado).
+- **SPI de Spring Modulith para leer entre módulos:** el calendario necesita título, posición y si la unidad está viva para `EventView.section`, pero no puede tocar las entidades JPA de `material` (`ModularityTest`). Se resolvió con una consulta de solo lectura en la interfaz pública `Materials.section(UUID, Instant)` → `SectionRef(id, courseId, title, position, live)`, igual que `Cohorts` en la fase 3C.
+- **Patrón tri-estado para un campo opcional al editar:** un envoltorio (`SectionBody(UUID sectionId)` → `EventService.SectionChange`) distingue «ausente» (envoltorio nulo = sin cambio), «quitar» (`{"section":{"sectionId":null}}`) y «poner» (`{"section":{"sectionId":"…"}}`), sin `Optional` en los records ni banderas aparte; es el mismo patrón que `CohortChange`.
+- **Un E2E que registra su propia institución corre contra `make up` sin preparación:** `playwright.config.ts` reutiliza el frontend del contenedor en `:3000` (`reuseExistingServer`) y la institución se crea por la API pública en `:8080`.
 

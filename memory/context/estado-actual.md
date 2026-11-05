@@ -2,11 +2,33 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-04
-tags: [contexto, estado, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
+actualizado: 2026-11-05
+tags: [contexto, estado, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Curso por unidades y apartados (2026-11-05) — EN RAMA `worktree-feat-curso-por-unidades`, PENDIENTE DE REVISIÓN FINAL, FUSIÓN Y DESPLIEGUE
+
+Spec `docs/superpowers/specs/2026-11-04-curso-por-unidades-diseno.md` · plan `docs/superpowers/plans/2026-11-04-curso-por-unidades.md` (10 tareas, todas hechas) · ADR [[0097-curso-por-unidades-y-apartados]] (enmienda [[0070-ficha-del-curso-estilo-skool-comunidad-como-portada]] y [[0054-editor-docente-compacto]]). Base `main` `06d2f28f`; commits `17861768..HEAD`.
+
+**Qué se construyó (tareas 1–10):**
+1. **Backend:** V40 (`-- compat: additive`) con `course_item.block` (`RESOURCES|ACTIVITIES|ASSESSMENT|PROJECT|LIVE`, relleno `FORUM`/`ASSIGNMENT` → `ACTIVITIES`) y `event.section_id` (FK `ON DELETE SET NULL`); `block` en todas las altas (`CreateItem`, `CreateVideoUpload`, SPI `Materials.create` de foro y tarea) y en `move`; SPI `Materials.section(id, at)` → `SectionRef`.
+2. La vista de estudiante incluye las unidades programadas a futuro como **marcadores bloqueados** (sin ítems; los borradores siguen ocultos).
+3. Unidad opcional en los eventos (tri-estado `SectionChange`; 422 si la unidad es de otro curso o el evento es de la institución); `EventView.section` nulo si quien mira no ve la unidad; publicar una grabación propone la unidad del evento y crea el ítem en `LIVE`.
+4. Frontend: tipos, `lib/material/blocks.ts` (`BLOCKS`, `BLOCK_META`, `groupByBlock`, `toSectionPosition`, `unitTitle`, `isLockedSection`) y copia «unidad».
+5. **Rejilla de unidades** como pestaña por defecto de la ficha («Unidades»; adiós `CourseHome`), con estado y progreso por tarjeta, «Avance del curso», «Buscar en el contenido» plegado y «Editar contenido» para quien edita.
+6. **Página de la unidad** `/courses/{id}/units/{sectionId}`: lista de unidades a la izquierda, cabecera con avance y lo próximo, cuatro tarjetas de apartado y la de **Clases síncronas** (próximas, «Unirse», grabaciones); el diálogo de evento gana «Unidad».
+7. Índice del aula agrupado por apartado; el orden de lectura (`flattenItems`, «Continuar») sigue ese orden.
+8. **Editor por apartados** (`content/block-list.tsx`): «Agregar» por apartado, arrastre entre apartados y unidades, submenú «Apartado», clases de la unidad con Editar/Borrar y «Nueva clase», `?unit=`.
+9. Insignia «Unidad n · título» en las tarjetas del calendario y unidad propuesta al publicar grabaciones.
+10. Presupuesto medido, E2E, ADR y memoria.
+
+**Pruebas (2026-11-05, en la rama completa):** frontend `pnpm test` 326 archivos / 3912 pruebas en verde, `typecheck` y `lint` limpios, `pnpm build` con presupuesto OK; backend `./mvnw -q verify` exit 0: 350 clases, 3006 pruebas, 0 fallos, 0 errores (incluidos `V18MigrationTest`, `ModularityTest` y `MigrationHeaderTest`); E2E `pnpm e2e --grep unidades` contra `make up`: «unidades: crear, agregar en dos apartados, publicar y verla como estudiante» **pasa** (docente: «Editar contenido», «Nueva unidad», enlace con el «Agregar» de Recursos y tarea con el de Evaluación, publicar; estudiante: tarjeta «Unidad 1», página de la unidad con cada ítem en su apartado, axe en la rejilla y en la página).
+
+**Bundle (gzip, inicial + lazy):** `/tenant/courses/[id]` 314 KB (259 + 54; límite 321 sin cambios) · `/tenant/courses/[id]/units/[sectionId]` 262 KB (247 + 15) · `/tenant/courses/[id]/learn` 273 KB (246 + 27).
+
+**No verificado:** revisión a ojo a 800 y 1440 px (la hace el controlador sobre `make up`); producción (rama sin fusionar, V40 sin aplicar allí). Dos E2E anteriores de `material-flows.spec.ts` quedaron desfasados por la rejilla como portada (el del móvil falla; el del docente se omite sin S3). No objetivos y menores diferidos en [[backlog]] («Curso por unidades: no objetivos y menores»); aprendizajes en [[aprendizajes]].
 
 ## Docker para programadores, despliegue por `git` y respaldos de la BD (2026-11-04) — FUSIONADO EN `main`; `v1.0.1` DESPLEGADA EN PRODUCCIÓN (2026-11-05 01:05 UTC, tras `v1.0.0` a las 00:33); MINIO ELIMINADO
 

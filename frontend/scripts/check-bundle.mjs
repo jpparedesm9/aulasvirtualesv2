@@ -43,6 +43,9 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // Editor por apartados (spec 2026-11-04-curso-por-unidades §6): los cuatro diálogos de «Agregar» (y el editor Markdown del foro dentro del suyo) solo se montan
 // al elegir su opción, así que pasan de `next/dynamic` a `React.lazy` y dejan de contar; las clases de la unidad (lugar, Editar/Borrar) sí cuentan. Medido 313 KB
 // (259 inicial + 54 lazy); límite 321 sin cambios.
+// Curso por unidades y apartados (ADR-0097, memory/decisions/0097-curso-por-unidades-y-apartados.md), medido 2026-11-05 con la rama completa: la ficha con la
+// rejilla de unidades como pestaña por defecto 314 KB (259 inicial + 54 lazy), la página de la unidad /tenant/courses/[id]/units/[sectionId] 262 KB
+// (247 + 15) y el aula /tenant/courses/[id]/learn 273 KB (246 + 27). Límite de la ficha 321 sin cambios; las otras dos bajo el límite general de 300.
 // Sala de la reunión (RealtimeKit, spec reuniones §7.5): el kit son componentes web (≈585 KB gzip lazy, `next/dynamic` con `ssr: false` desde `meet-room.tsx`) y
 // no se puede recortar; la ruta es pantalla completa y se abre aparte. Medido 764 KB (179 inicial + 585 lazy), límite +10 %.
 const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 310, '/tenant/courses/[id]': 321, '/tenant/design': 305 };

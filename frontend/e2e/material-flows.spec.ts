@@ -159,3 +159,70 @@ test('the student viewer fits a phone screen', async ({ browser, page, tenant })
   await expectAccessible(phone);
   await ctx.close();
 });
+
+/** «Agregar» de un apartado de «Unidad 1» en el editor por apartados. */
+async function addFromBlock(page: Page, block: string, option: string) {
+  await page.getByRole('button', { name: `Agregar a «${block}» de «Unidad 1»` }).click();
+  await page.getByRole('menuitem', { name: option }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+test('unidades: crear, agregar en dos apartados, publicar y verla como estudiante', async ({ page, browser, tenant }) => {
+  await login(page, tenant);
+  await page.goto(`http://${tenant.host}/courses`);
+  const studentId = await createUser(page, tenant, 'alumna-unidades');
+  const course = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: 'UNI101', fullName: 'Curso por unidades' });
+  await call(page, 'POST', `tenant/courses/${course.id}/enrollments`, { userIds: [studentId], roleCode: 'student' });
+
+  // Docente: la rejilla de Unidades es la portada; «Editar contenido» abre el editor por apartados.
+  await page.goto(`http://${tenant.host}/courses/${course.id}`);
+  await expect(page.getByRole('tab', { name: 'Unidades' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Editar contenido' }).click();
+  await page.getByRole('button', { name: 'Nueva unidad' }).click();
+  await expect(page.getByRole('button', { name: 'Renombrar «Unidad 1»' })).toBeVisible();
+
+  // Un enlace con el «Agregar» de Recursos y una tarea con el de Evaluación: cada uno cae en su apartado.
+  let dialog = await addFromBlock(page, 'Recursos de aprendizaje', 'Enlace o vídeo de YouTube');
+  await dialog.getByRole('textbox', { name: /Dirección/ }).fill('https://example.org/lectura');
+  await dialog.getByRole('textbox', { name: 'Título' }).fill('Lectura base');
+  await dialog.getByRole('button', { name: 'Agregar' }).click();
+  await expect(dialog).toHaveCount(0);
+  const resources = page.getByRole('list', { name: 'Recursos de aprendizaje de «Unidad 1»' });
+  await expect(resources).toContainText('Lectura base');
+
+  dialog = await addFromBlock(page, 'Evaluación de la unidad', 'Tarea');
+  await dialog.getByRole('textbox', { name: /^Título/ }).fill('Ensayo final');
+  await dialog.getByRole('textbox', { name: /^Enunciado/ }).fill('Escribe un ensayo sobre la unidad.');
+  await dialog.getByRole('textbox', { name: /^Puntaje máximo/ }).fill('10');
+  await dialog.getByRole('button', { name: 'Crear tarea' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Evaluación de la unidad de «Unidad 1»' })).toContainText('Ensayo final');
+  await expect(resources).not.toContainText('Ensayo final');
+
+  await publish(page, 'Acciones de la unidad «Unidad 1»');
+  for (const title of ['Lectura base', 'Ensayo final']) await publish(page, `Acciones de «${title}»`);
+
+  // Estudiante: ve la tarjeta «Unidad 1» en la rejilla, entra a la unidad y encuentra cada ítem en su apartado.
+  const ctx = await browser.newContext();
+  const student = await ctx.newPage();
+  await loginAs(student, tenant, 'alumna-unidades');
+  await student.goto(`http://${tenant.host}/courses/${course.id}`);
+  await expect(student.getByRole('heading', { name: 'Mis unidades de estudio' })).toBeVisible();
+  const card = student.getByRole('link', { name: /Unidad 1/ });
+  await expect(card).toBeVisible();
+  await settled(student);
+  await expectAccessible(student);
+
+  await card.click();
+  await student.waitForURL(new RegExp(`/courses/${course.id}/units/[^/?]+`));
+  await expect(student.getByRole('heading', { level: 1, name: 'Unidad 1' })).toBeVisible();
+  const studentResources = student.getByRole('region', { name: 'Recursos de aprendizaje' });
+  await expect(studentResources.getByRole('button', { name: /Lectura base/ })).toBeVisible();
+  await expect(student.getByRole('region', { name: 'Evaluación de la unidad' }).getByRole('button', { name: /Ensayo final/ })).toBeVisible();
+  await expect(studentResources).not.toContainText('Ensayo final');
+  await settled(student);
+  await expectAccessible(student);
+  await ctx.close();
+});
