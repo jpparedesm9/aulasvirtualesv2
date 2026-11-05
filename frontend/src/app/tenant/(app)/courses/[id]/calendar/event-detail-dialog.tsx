@@ -67,7 +67,7 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, meetingsE
                 <Button variant="ghost" size="sm" className="justify-self-start" aria-expanded={showRecordings} onClick={() => setShowRecordings((v) => !v)}>
                   {showRecordings ? t('recordings.hide') : t('recordings.show')}
                 </Button>
-                {showRecordings ? <LazyRecordingsPanel eventId={event.id} courseId={event.courseId} eventTitle={event.title} timezone={timezone} /> : null}
+                {showRecordings ? <LazyRecordingsPanel eventId={event.id} courseId={event.courseId} eventTitle={event.title} timezone={timezone} defaultSectionId={event.section?.id} /> : null}
               </div>
             ) : null}
             <div className="flex flex-wrap items-center gap-3">

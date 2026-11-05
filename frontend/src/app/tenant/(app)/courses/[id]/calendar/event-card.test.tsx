@@ -71,6 +71,30 @@ describe('EventCard cohort', () => {
   });
 });
 
+describe('EventCard unit', () => {
+  it('labels an event of a unit with its number and title', () => {
+    card({ section: { id: 's2', title: 'Funciones lineales', position: 1 } });
+    expect(screen.getByText('Unidad 2 · Funciones lineales')).toBeInTheDocument();
+  });
+
+  it('a generic unit title shows only «Unidad n»', () => {
+    card({ section: { id: 's3', title: 'Sección 3', position: 2 } });
+    expect(screen.getByText('Unidad 3')).toBeInTheDocument();
+    expect(screen.queryByText(/Sección 3/)).toBeNull();
+  });
+
+  it('an event without a unit has no label', () => {
+    card();
+    expect(screen.queryByText(/Unidad/)).toBeNull();
+  });
+
+  it('in the institution calendar it sits next to the course name', () => {
+    card({ section: { id: 's2', title: 'Funciones lineales', position: 1 } }, undefined, { showCourseName: true });
+    expect(screen.getByText('Matemática')).toBeInTheDocument();
+    expect(screen.getByText('Unidad 2 · Funciones lineales')).toBeInTheDocument();
+  });
+});
+
 describe('EventCard attendance', () => {
   it('shows the attendance buttons when the viewer can answer', () => {
     card({ attendance: { going: 1, notGoing: 0, mine: null, canRespond: true } });

@@ -14,9 +14,11 @@ const EMPTY_RECORDING = 'rtk-errored';
 
 /**
  * Grabaciones de la reunión de un evento (solo para quien lo edita): estado, inicio, duración y tamaño de cada una y, según su estado, «Ver»,
- * «Publicar en el curso…» o «Eliminar». Se refresca sola mientras alguna sigue en curso. El enlace firmado de «Ver» solo vive en el diálogo.
+ * «Publicar en el curso…» (con la unidad del evento, `defaultSectionId`, propuesta) o «Eliminar». Se refresca sola mientras alguna sigue en curso. El enlace firmado de «Ver» solo vive en el diálogo.
  */
-export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone }: { eventId: string; courseId: string | null; eventTitle?: string; timezone?: string }) {
+export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone, defaultSectionId }: {
+  eventId: string; courseId: string | null; eventTitle?: string; timezone?: string; defaultSectionId?: string;
+}) {
   const t = useTranslations('calendar.recordings');
   const tc = useTranslations('common');
   const locale = useLocale();
@@ -77,7 +79,7 @@ export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone }
         ) : null}
       </Dialog>
       {publishing && courseId !== null ? (
-        <PublishRecordingDialog eventId={eventId} courseId={courseId} recording={publishing} eventTitle={eventTitle} timezone={timezone} onClose={() => setPublishing(null)} />
+        <PublishRecordingDialog eventId={eventId} courseId={courseId} recording={publishing} eventTitle={eventTitle} timezone={timezone} defaultSectionId={defaultSectionId} onClose={() => setPublishing(null)} />
       ) : null}
       <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
         {deleting ? (

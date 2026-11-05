@@ -11,17 +11,18 @@ const TITLE_MAX = 200;
 
 /**
  * «Publicar en el curso…»: elige la sección (las del contenido del curso) y el título (por defecto «<evento> — <fecha>») y crea el vídeo del curso
- * con la grabación. Al terminar muestra «Publicada» con el enlace al ítem; los errores del servidor (ya publicada, sin espacio…) salen como alerta.
+ * con la grabación. La sección parte de `defaultSectionId` (la unidad del evento) y se puede cambiar. Al terminar muestra «Publicada» con el
+ * enlace al ítem; los errores del servidor (ya publicada, sin espacio…) salen como alerta.
  */
-export function PublishRecordingDialog({ eventId, courseId, recording, eventTitle, timezone, onClose }: {
-  eventId: string; courseId: string; recording: RecordingView; eventTitle: string; timezone?: string; onClose: () => void;
+export function PublishRecordingDialog({ eventId, courseId, recording, eventTitle, timezone, defaultSectionId = '', onClose }: {
+  eventId: string; courseId: string; recording: RecordingView; eventTitle: string; timezone?: string; defaultSectionId?: string; onClose: () => void;
 }) {
   const t = useTranslations('calendar.recordings');
   const tc = useTranslations('common');
   const locale = useLocale();
   const material = useCourseMaterial(courseId, 'editor');
   const publish = usePublishRecording(eventId, courseId);
-  const [sectionId, setSectionId] = useState('');
+  const [sectionId, setSectionId] = useState(defaultSectionId);
   const [title, setTitle] = useState(() => (recording.startedAt ? t('defaultTitle', { title: eventTitle, date: mediumDate(recording.startedAt, locale, timezone) }) : eventTitle).slice(0, TITLE_MAX));
   const [itemId, setItemId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

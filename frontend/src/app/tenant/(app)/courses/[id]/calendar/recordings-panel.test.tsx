@@ -25,7 +25,10 @@ beforeEach(() => {
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     calls.push({ url, method, body });
     if (url.endsWith('/tenant/events/e1/recordings') && method === 'GET') return Response.json(recordings);
-    if (url.includes('/material')) return Response.json({ courseId: 'c1', canEdit: true, sections: [{ id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [] }] });
+    if (url.includes('/material')) return Response.json({ courseId: 'c1', canEdit: true, sections: [
+      { id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [] },
+      { id: 's2', title: 'Funciones lineales', summary: '', position: 1, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [] },
+    ] });
     if (failWith) return Response.json({ status: failWith.status, code: failWith.code, title: 'x' }, { status: failWith.status });
     if (url.endsWith('/recordings/r1/playback')) return Response.json({ url: PLAYBACK_URL, expiresAt: '2026-11-03T17:00:00Z' });
     if (url.endsWith('/recordings/r1/publish') && method === 'POST') { recordings = [rec({ publishedItemId: 'i9' })]; return Response.json({ itemId: 'i9' }, { status: 201 }); }
@@ -34,7 +37,8 @@ beforeEach(() => {
   });
 });
 
-const panel = (props: { courseId?: string | null } = {}) => render(<RecordingsPanel eventId="e1" courseId={props.courseId === undefined ? 'c1' : props.courseId} eventTitle="Clase en vivo" />);
+const panel = (props: { courseId?: string | null; defaultSectionId?: string } = {}) =>
+  render(<RecordingsPanel eventId="e1" courseId={props.courseId === undefined ? 'c1' : props.courseId} eventTitle="Clase en vivo" defaultSectionId={props.defaultSectionId} />);
 const row = async () => (await screen.findAllByRole('listitem'))[0] as HTMLElement;
 
 describe('RecordingsPanel', () => {
@@ -103,6 +107,28 @@ describe('RecordingsPanel', () => {
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({ url: '/bff/tenant/events/e1/recordings/r1/publish', body: { sectionId: 's1', title: 'Clase en vivo — 3 nov 2026' } });
     // La lista se vuelve a pedir: la fila ya figura como publicada.
     await waitFor(() => expect(count('GET', '/tenant/events/e1/recordings')).toBeGreaterThanOrEqual(2));
+  });
+
+  it('publish proposes the unit of the event and it can still be changed', async () => {
+    panel({ defaultSectionId: 's2' });
+    await userEvent.click(await screen.findByRole('button', { name: /^Publicar en el curso… grabación del 3 nov$/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar en el curso' });
+    const section = await within(dialog).findByRole('combobox', { name: /^Sección/ });
+    expect(section).toHaveTextContent('Funciones lineales');
+    expect(within(dialog).getByRole('button', { name: 'Publicar' })).toBeEnabled();
+    await userEvent.click(section);
+    await userEvent.click(await screen.findByRole('option', { name: 'Unidad 1' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Publicar' }));
+    await within(dialog).findByRole('link', { name: 'Ver en el curso' });
+    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({ sectionId: 's1' });
+  });
+
+  it('publish without a unit leaves the section to choose', async () => {
+    panel();
+    await userEvent.click(await screen.findByRole('button', { name: /^Publicar en el curso… grabación del 3 nov$/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar en el curso' });
+    await within(dialog).findByRole('combobox', { name: /^Sección/ });
+    expect(within(dialog).getByRole('button', { name: 'Publicar' })).toBeDisabled();
   });
 
   it('publishing refreshes the course material so the new video shows up without waiting', async () => {
