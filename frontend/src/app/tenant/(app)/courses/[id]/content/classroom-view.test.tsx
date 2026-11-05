@@ -90,12 +90,18 @@ describe('ClassroomView', () => {
     expect(screen.getByText('Unidad 2 · Recursos de aprendizaje', { selector: 'p' })).toBeInTheDocument();
   });
 
-  it('«Siguiente» no entra en una unidad programada (marcador)', async () => {
-    const locked = lockedSection('s2', 'Unidad 2', 1, '2030-01-01T00:00:00Z');
-    mockApi({ material: { ...material, sections: [material.sections[0]!, locked] } });
-    nav.query = 'item=c';
+  it('«Siguiente» sigue el orden del índice por apartado y no entra en una unidad programada', async () => {
+    const [first] = material.sections;
+    const mixed = { ...first!, items: [link('a', 'Primero', 0), { ...link('x', 'Actividad', 1), block: 'ACTIVITIES' as const }, link('b', 'Segundo', 2)] };
+    const locked = { ...lockedSection('s2', 'Unidad 2', 1, '2030-01-01T00:00:00Z'), items: [{ ...link('z', 'Oculto', 0), sectionId: 's2' }] };
+    mockApi({ material: { ...material, sections: [mixed, locked] } });
+    nav.query = 'item=a';
     render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
-    expect(await screen.findByRole('heading', { name: 'Tercero', level: 2 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Primero', level: 2 })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    expect(await screen.findByRole('heading', { name: 'Segundo', level: 2 })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    expect(await screen.findByRole('heading', { name: 'Actividad', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Siguiente/ })).toBeDisabled();
   });
 

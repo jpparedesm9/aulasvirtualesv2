@@ -22,6 +22,11 @@ describe('material outline', () => {
     expect(flattenItems(material.sections).map((f) => f.item.id)).toEqual(['a', 'b', 'c']);
   });
 
+  it('reading order follows the block-grouped index, not the server order', () => {
+    const mixed = section('s1', 'Unidad 1', 0, [item('a', 's1', 'A', 0), { ...item('x', 's1', 'X', 1), block: 'ACTIVITIES' }, item('b', 's1', 'B', 2)]);
+    expect(flattenItems([mixed]).map((f) => f.item.id)).toEqual(['a', 'b', 'x']);
+  });
+
   it('filters by title ignoring case and accents', () => {
     expect(filterByTitle(material.sections, 'algebra').map((s) => s.items.map((i) => i.id))).toEqual([['a']]);
     expect(filterByTitle(material.sections, 'UNIDAD 2')[0]!.items).toHaveLength(1);
