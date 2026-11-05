@@ -5,6 +5,9 @@ import type { EventView } from '@/lib/calendar/types';
 export const AHEAD_DAYS = 60;
 export const PAST_DAYS = 30;
 
+/** La ventana de «Unirse» (y cuál es la próxima clase) se reevalúa cada minuto. */
+export const TICK_MS = 60_000;
+
 /** «Unirse» se ofrece desde 15 minutos antes del inicio. */
 const JOIN_LEAD_MS = 15 * 60_000;
 

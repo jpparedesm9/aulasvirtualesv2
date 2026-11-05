@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils/cn';
 import { DeadlineCard } from './deadline-card';
 import { EventCard } from './event-card';
 import { EventDetailDialog } from './event-detail-dialog';
-import { AHEAD_DAYS, PAST_DAYS, addDays, dayHeading, dayKey, startOfDay } from './format';
+import { AHEAD_DAYS, PAST_DAYS, TICK_MS, addDays, dayHeading, dayKey, startOfDay } from './format';
 import { LazyEventDialog, LazyMonthView } from './lazy';
 import { gridRange, monthOf } from './month';
 import { type CalendarView, useCalendarView } from './use-calendar-view';
@@ -22,8 +22,6 @@ type Entry = { kind: 'EVENT'; at: string; e: EventView } | { kind: 'DEADLINE'; a
 
 // Viven en `format.ts` (la rejilla de unidades los usa sin arrastrar el calendario a su chunk); se reexportan para quien los busque aquí.
 export { AHEAD_DAYS, PAST_DAYS };
-/** La ventana de «Unirse» se reevalúa cada minuto. */
-const TICK_MS = 60_000;
 
 export interface CalendarTabProps {
   /** Sin curso: el calendario de toda la institución. */

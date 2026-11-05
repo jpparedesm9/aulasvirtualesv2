@@ -595,6 +595,19 @@ describe('EventDialog', () => {
       expect(posted[0]).not.toHaveProperty('section');
     });
 
+    it('shows the unit of the edited event even when it is not among the loaded units', async () => {
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ section: { id: 's9', title: 'Estadística', position: 8 } })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      // Ya antes de que lleguen las unidades del curso.
+      expect(unitSelect()).toHaveTextContent('Estadística');
+      await waitFor(() => expect(materialUrls).toHaveLength(1));
+      expect(unitSelect()).toHaveTextContent('Estadística');
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Otro');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ title: 'Otro' });
+    });
+
     it('editing without touching the unit does not send it; changing it does', async () => {
       const inUnit = event({ section: { id: 's2', title: 'Funciones lineales', position: 1 } });
       const { unmount } = render(<EventDialog meetingsEnabled={false} courseId="c1" event={inUnit} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);

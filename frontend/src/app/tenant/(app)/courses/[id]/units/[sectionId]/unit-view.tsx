@@ -1,7 +1,7 @@
 'use client';
 import { Pencil } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, Link } from '@/components/ui';
 import type { CourseDto, CourseMaterialDto, MaterialSectionDto } from '@/lib/api/types';
 import { useCalendarRange } from '@/lib/calendar/hooks';
@@ -10,7 +10,7 @@ import { isoToZonedLocal } from '@/lib/calendar/zoned';
 import { groupByBlock, unitTitle } from '@/lib/material/blocks';
 import { useCourseMaterial, type MaterialView } from '@/lib/material/hooks';
 import { useCourseProgress } from '@/lib/progress/hooks';
-import { AHEAD_DAYS, addDays, startOfDay } from '../../calendar/format';
+import { AHEAD_DAYS, TICK_MS, addDays, startOfDay } from '../../calendar/format';
 import { BlockCard } from './block-card';
 import { LiveBlock } from './live-block';
 import { UnitsRail } from './units-rail';
@@ -28,18 +28,21 @@ export interface UnitViewProps {
   initialMaterial: CourseMaterialDto;
   /** Migas («Cursos › {curso} › {unidad}»): las pinta el servidor, que es quien puede leer el curso. */
   breadcrumbs: ReactNode;
+  /** Solo pruebas: «ahora» fijo (sin reloj). */
+  now?: number;
 }
 
 /** Los cuatro apartados de ítems, en el orden de la rejilla; «Clases síncronas» cierra la segunda fila con su propia tarjeta. */
 const ITEM_BLOCKS = ['RESOURCES', 'ACTIVITIES', 'ASSESSMENT', 'PROJECT'] as const;
 
-/** Lo más cercano de la unidad: la próxima clase o la próxima entrega de uno de sus ítems. */
+/** Lo más cercano de la unidad: la próxima clase (o la que está en curso) o la próxima entrega de uno de sus ítems. */
 function nextUp(section: MaterialSectionDto, page: CalendarPage | undefined, now: number): { kind: 'class' | 'due'; at: string } | null {
   const ids = new Set(section.items.map((i) => i.id));
   const candidates = [
-    ...(page?.events ?? []).filter((e) => e.section?.id === section.id).map((e) => ({ kind: 'class' as const, at: e.startsAt })),
-    ...(page?.deadlines ?? []).filter((d) => ids.has(d.itemId)).map((d) => ({ kind: 'due' as const, at: d.at })),
-  ].filter((c) => Date.parse(c.at) >= now);
+    // Una clase cuenta hasta que termina (la que está en curso sigue siendo «la próxima»); una entrega, hasta su fecha.
+    ...(page?.events ?? []).filter((e) => e.section?.id === section.id && Date.parse(e.endsAt) >= now).map((e) => ({ kind: 'class' as const, at: e.startsAt })),
+    ...(page?.deadlines ?? []).filter((d) => ids.has(d.itemId) && Date.parse(d.at) >= now).map((d) => ({ kind: 'due' as const, at: d.at })),
+  ];
   return candidates.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0] ?? null;
 }
 
@@ -47,14 +50,22 @@ function nextUp(section: MaterialSectionDto, page: CalendarPage | undefined, now
  * Página de una unidad: la lista de unidades a la izquierda y, a la derecha, la cabecera (curso · Unidad n, título, resumen, avance y lo
  * próximo) y las cinco tarjetas: Recursos · Actividades · Evaluación en la primera fila; Proyecto (dos columnas) y Clases síncronas en la segunda.
  */
-export function UnitView({ courseId, course, sectionId, view, canEdit, timezone, initialMaterial, breadcrumbs }: UnitViewProps) {
+export function UnitView({ courseId, course, sectionId, view, canEdit, timezone, initialMaterial, breadcrumbs, now: fixedNow }: UnitViewProps) {
   const t = useTranslations('units');
   const locale = useLocale();
   const material = useCourseMaterial(courseId, view, true, initialMaterial).data ?? initialMaterial;
   const progress = useCourseProgress(courseId).data;
-  // «Ahora» fijo durante la vida de la página. El rango es el de la agenda del calendario (misma clave de caché).
-  const [now] = useState(() => Date.now());
-  const today = isoToZonedLocal(new Date(now).toISOString(), timezone).slice(0, 10);
+  // El reloj avanza cada minuto, como la pestaña Calendario: «Unirse» aparece al abrirse su ventana y una clase terminada deja de ser la próxima.
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (fixedNow !== undefined) return;
+    const id = window.setInterval(() => setTick(Date.now()), TICK_MS);
+    return () => window.clearInterval(id);
+  }, [fixedNow]);
+  const now = fixedNow ?? tick;
+  // El rango es el de la agenda del calendario al abrir la página (misma clave de caché; no cambia con cada minuto).
+  const [opened] = useState(() => fixedNow ?? Date.now());
+  const today = isoToZonedLocal(new Date(opened).toISOString(), timezone).slice(0, 10);
   const { data: page } = useCalendarRange(startOfDay(today, timezone), startOfDay(addDays(today, AHEAD_DAYS), timezone), courseId);
   // Si una recarga ya no trae la unidad (la borraron), se sigue mostrando la leída en el servidor.
   const section = material.sections.find((s) => s.id === sectionId) ?? initialMaterial.sections.find((s) => s.id === sectionId)!;

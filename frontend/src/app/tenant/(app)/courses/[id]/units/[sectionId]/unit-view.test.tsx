@@ -1,7 +1,7 @@
 import type { CourseDto, CourseMaterialDto } from '@/lib/api/types';
 import type { CalendarPage } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, within } from '@/test/render';
+import { act, renderWithProviders as render, screen, within } from '@/test/render';
 import { deadline, event } from '../../calendar/fixtures';
 import { item, lockedSection, material, page, progress, section } from '../fixtures';
 import { UnitView } from './unit-view';
@@ -109,6 +109,39 @@ describe('UnitView', () => {
     mockApi();
     view({ canEdit: true });
     expect(within(screen.getByRole('navigation', { name: 'Unidades' })).getByRole('link', { name: /Unidad 1/ })).toHaveAttribute('href', '/courses/c1/units/s1?preview=1');
+  });
+
+  describe('clock', () => {
+    // «Clase en vivo» de la unidad: 15:00Z–16:00Z del 3 de noviembre de 2026; «Unirse» desde las 14:45Z.
+    const live = () => mockApi(page({ events: [event({ section: unit })] }));
+    // Solo el reloj y el intervalo: las esperas de Testing Library y de React Query siguen con temporizadores reales.
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] }));
+    afterEach(() => vi.useRealTimers());
+
+    it('offers «Unirse» once the join window opens, without reloading', async () => {
+      vi.setSystemTime(new Date('2026-11-03T14:40:00Z'));
+      live();
+      view();
+      const region = screen.getByRole('region', { name: 'Clases síncronas' });
+      expect(await within(region).findByRole('heading', { level: 3, name: 'Clase en vivo' })).toBeInTheDocument();
+      expect(within(region).queryByRole('link', { name: 'Unirse' })).toBeNull();
+      act(() => { vi.advanceTimersByTime(6 * 60_000); });
+      expect(within(region).getByRole('link', { name: 'Unirse' })).toHaveAttribute('href', 'https://zoom.us/j/1');
+    });
+
+    it('a class in progress is still the current one: «Unirse» and the header chip', async () => {
+      vi.setSystemTime(new Date('2026-11-03T15:30:00Z'));
+      live();
+      view();
+      const region = screen.getByRole('region', { name: 'Clases síncronas' });
+      expect(await within(region).findByRole('heading', { level: 3, name: 'Clase en vivo' })).toBeInTheDocument();
+      expect(within(region).getByRole('link', { name: 'Unirse' })).toBeInTheDocument();
+      expect(screen.getByText(/^Próxima clase:/)).toBeInTheDocument();
+      // Al terminar deja de ser la próxima clase.
+      act(() => { vi.advanceTimersByTime(31 * 60_000); });
+      expect(within(region).queryByRole('heading', { level: 3, name: 'Clase en vivo' })).toBeNull();
+      expect(within(region).getByText('No hay clases programadas')).toBeInTheDocument();
+    });
   });
 
   it('has no axe violations', async () => {

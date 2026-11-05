@@ -54,7 +54,9 @@ export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled,
   const [scope, setScope] = useState<EditScope>('THIS');
   const cohortsQuery = useEligibleCohorts(courseId);
   // Las unidades del curso para «Unidad» (vista de editor: también borradores y programadas). Un evento de la institución no tiene unidad.
-  const sections = useCourseMaterial(courseId ?? '', 'editor', !!courseId).data?.sections ?? [];
+  // La unidad del evento que no esté entre las cargadas (o mientras cargan) se añade a las opciones para que siga seleccionada, como la cohorte.
+  const sectionOptions = (useCourseMaterial(courseId ?? '', 'editor', !!courseId).data?.sections ?? []).map((s) => ({ value: s.id, label: unitTitle(s, tu).heading }));
+  if (event?.section && !sectionOptions.some((o) => o.value === event.section?.id)) sectionOptions.unshift({ value: event.section.id, label: unitTitle(event.section, tu).heading });
   const [rec, setRec] = useState<RecurrenceDraft>(() => recurrenceDraftFrom(series, eventDay));
   const [recSubmitted, setRecSubmitted] = useState(false);
   const [cover, setCover] = useState<PickedCover | null>(null);
@@ -224,7 +226,7 @@ export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled,
           {courseId ? (
             <Field htmlFor="event-section" label={t('form.section')}>
               <Select id="event-section" value={draft.sectionId || NO_SECTION} onValueChange={(v) => set('sectionId', v === NO_SECTION ? '' : v)} disabled={busy}
-                options={[{ value: NO_SECTION, label: t('form.sectionNone') }, ...sections.map((s) => ({ value: s.id, label: unitTitle(s, tu).heading }))]} />
+                options={[{ value: NO_SECTION, label: t('form.sectionNone') }, ...sectionOptions]} />
             </Field>
           ) : null}
           <div className="grid gap-6 sm:grid-cols-2">
