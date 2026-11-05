@@ -7,6 +7,12 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v1.1.0 (2026-11-05)
+
+- backend: curso organizado por unidades y apartados (ADR-0097). Migración **V40** (`-- compat: additive`): columna `course_item.block` (`RESOURCES | ACTIVITIES | ASSESSMENT | PROJECT | LIVE`, relleno por institución) y `event.section_id` opcional con índice parcial; `block` en todas las altas de ítems y en `move`; SPI `Materials.section`; la vista de estudiante incluye las unidades programadas como marcadores bloqueados (sin ítems ni resumen); `EventView.section` oculto al estudiante si la unidad no está publicada; las grabaciones se publican en «Clases síncronas» y proponen la unidad del evento.
+- frontend: la ficha del curso abre en la pestaña «Unidades» (rejilla con progreso y estado); página nueva `/courses/{id}/units/{unidad}` con los cinco apartados y las clases en vivo («Unirse a la clase», grabaciones); índice del aula agrupado por apartado con el orden de lectura coherente; editor del docente por apartados («Agregar» por apartado, submenú «Apartado», «Nueva clase», `?unit=`); campo «Unidad» en el diálogo de evento e insignia en el calendario; búsqueda del contenido plegada bajo la rejilla. Presupuesto: ficha 314/321 KB, unidad 262/300 KB, aula 273/300 KB. Componentes `DropdownMenuSub*` y `DropdownMenuCheckboxItem` en el design system.
+- docs: spec `docs/superpowers/specs/2026-11-04-curso-por-unidades-diseno.md`, plan y ADR-0097; memoria actualizada; E2E «unidades» en `frontend/e2e/material-flows.spec.ts`.
+
 ## v1.0.1 (2026-11-05)
 
 - infra: el humo de `deploy.sh` pide `/.well-known/jwks.json` con el `Host` del dominio base; en `v1.0.0` daba 404 y el script terminaba con error aunque el despliegue estaba sano.
