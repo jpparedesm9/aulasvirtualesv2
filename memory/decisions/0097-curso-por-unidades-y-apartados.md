@@ -81,6 +81,8 @@ partir la unidad en apartados, enlazar las clases con la unidad y mostrar al est
   los parámetros de seguimiento (`src^=`).
 - Revisión a ojo hecha por el controlador sobre `make up` (ficha, página de unidad, editor y aula, docente y estudiante, sin errores de
   consola); de ella salieron el antetítulo del aula «Unidad n · {apartado}» (siempre el número) y el rótulo visible «Avance del curso».
-- **No verificado**: nada se ha probado en producción (rama sin fusionar ni desplegar, V40 sin aplicar allí); el E2E del docente con S3
-  real. El relleno de V40 no tiene prueba propia (Flyway lo aplica antes de las pruebas).
+- **Producción (2026-11-05, 11:04–11:06 UTC):** fusionado en `main` (`107da155`) y desplegado como `v1.1.0` con `deploy.sh` (código 0, Flyway
+  V39 → V40, `.previous=v1.0.1`, Workers `510fbf06`/`d289440c`, humo público correcto). El relleno de V40 no tenía filas que mover (sin
+  `FORUM`/`ASSIGNMENT` en producción). **No verificado**: el flujo real en producción con una sesión de docente o estudiante (la revisión a ojo
+  fue en `demo.localhost:3000`); el E2E del docente con S3 real. El relleno de V40 no tiene prueba propia (Flyway lo aplica antes de las pruebas).
 - Menores diferidos de las revisiones en [[backlog]]; aprendizajes en [[aprendizajes]]; estado en [[estado-actual]].

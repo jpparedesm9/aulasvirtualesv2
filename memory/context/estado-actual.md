@@ -8,7 +8,9 @@ tags: [contexto, estado, unidades, apartados, despliegue, docker, respaldos, reu
 
 # Estado actual
 
-## Curso por unidades y apartados (2026-11-05) — EN RAMA `worktree-feat-curso-por-unidades`, PENDIENTE DE REVISIÓN FINAL, FUSIÓN Y DESPLIEGUE
+## Curso por unidades y apartados (2026-11-05) — FUSIONADO EN `main` (`107da155`) Y DESPLEGADO EN PRODUCCIÓN COMO `v1.1.0`
+
+**Despliegue (2026-11-05, 11:04–11:06 UTC):** rama fusionada en `main` por fast-forward (`3aa0be02`), `CHANGELOG.md` con `v1.1.0` (`107da155`), etiqueta anotada `v1.1.0` empujada. `deploy.sh v1.1.0 --yes` en `tmux` en el CT 103: código 0, respaldo `pre-deploy-v1.1.0`, imagen construida en el CT, **Flyway V39 → V40** (aditiva; el relleno por institución no tenía filas `FORUM`/`ASSIGNMENT` que mover: producción solo tiene 6 ítems `VIDEO`, todos en `RESOURCES`, y 4 eventos sin unidad), `app` ×2 (`infra-app-3`, `infra-app-4`) + `platform-app` + `postgres` + `caddy` sanos, humo de solo lectura correcto, Caddy sin recrear, `.previous=v1.0.1`. Workers: `aulasvirtuales-frontend` `510fbf06` y `aulasvirtuales-admin` `d289440c`. Humo público: `api` readiness `UP`, apex 200, `testing` login 200, la ruta `/courses/{id}/units/{unidad}` responde (307 a autenticación), `admin` → Access 302. **No probado en producción con una sesión real** (ni docente ni estudiante): la revisión a ojo se hizo en `demo.localhost:3000`. Vuelta atrás: `rollback.sh` (V40 es aditiva, así que puede volver a `v1.0.1` sin restaurar la base).
 
 Spec `docs/superpowers/specs/2026-11-04-curso-por-unidades-diseno.md` · plan `docs/superpowers/plans/2026-11-04-curso-por-unidades.md` (10 tareas, todas hechas) · ADR [[0097-curso-por-unidades-y-apartados]] (enmienda [[0070-ficha-del-curso-estilo-skool-comunidad-como-portada]] y [[0054-editor-docente-compacto]]). Base `main` `06d2f28f`; commits `17861768..HEAD`.
 
