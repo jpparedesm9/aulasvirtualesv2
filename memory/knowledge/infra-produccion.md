@@ -85,11 +85,11 @@ Decisión: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]]. Operación:
 ### Registro (se rellena en la puesta en marcha, plan Tarea 11)
 | Dato | Valor |
 |---|---|
-| Primer `backup.sh manual` correcto y comprobado en el bucket | _por rellenar_ |
-| Tamaño de `aulas` y duración del volcado (confirmar o ajustar las 6 h) | _por rellenar_ |
-| Última prueba de restauración (fecha, quién, desde qué dump) | _por rellenar_ |
+| Primer `backup.sh manual` correcto y comprobado en el bucket | 2026-11-05 00:31 UTC: correcto **en local**; **sin bucket aún** (`BACKUP_REMOTE` vacío; bucket R2 y Bucket Lock pendientes del usuario) |
+| Tamaño de `aulas` y duración del volcado (confirmar o ajustar las 6 h) | volcado cifrado 8,3 MB en 2 s; las 6 h sobran |
+| Última prueba de restauración (fecha, quién, desde qué dump) | 2026-11-05 00:32 UTC, `restore-check.sh` en producción con la clave de verificación: Flyway 39 y mismas filas (tenant 2, course 2, asset 4, event 4); **no** es la restauración completa cronometrada |
 | RTO medido (restauración completa cronometrada; repetir cada trimestre) | _por rellenar_ |
-| Primer despliegue con `deploy.sh` (etiqueta, fecha, resultado) | _por rellenar_ |
+| Primer despliegue con `deploy.sh` (etiqueta, fecha, resultado) | `v1.0.0`, 2026-11-05 00:33–00:41 UTC: imagen construida en el CT, Flyway 39 sin cambios, `app` ×2 + `platform-app` + `postgres` + `caddy` sanos y URLs públicas bien; **el script terminó con error en el humo** (defecto: `jwks.json` sin `Host` de plataforma da 404), corregido en `v1.0.1`; sin rollback automático ni necesidad de él |
 | Bucket Lock disponible en la cuenta de Cloudflare (sí/no; si no, segundo bucket en otra cuenta) | _por rellenar_ |
 
 Volver a [[00-index]] · [[estado-actual]] · [[backlog]]

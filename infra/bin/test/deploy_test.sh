@@ -194,7 +194,7 @@ t "[ok] una sola línea APP_VERSION" env_lines_is 1
 t "[ok] el .env se escribe antes del primer up" has '^#state up: env=v0\.0\.2 proc=v0\.0\.2$'
 t "[ok] humo: readiness de app" has 'exec -T app curl -fsS http://localhost:8080/actuator/health/readiness'
 t "[ok] humo: readiness de platform-app" has 'exec -T platform-app curl -fsS http://localhost:8080/actuator/health/readiness'
-t "[ok] humo: jwks.json desde app" has 'exec -T app curl -fsS http://localhost:8080/\.well-known/jwks\.json'
+t "[ok] humo: jwks.json desde app con el Host de plataforma (APP_BASE_DOMAIN)" has 'exec -T app curl -fsS -H Host: example\.test http://localhost:8080/\.well-known/jwks\.json'
 t "[ok] humo: readiness por Caddy en api.<dominio>" has '^curl .*https://api\.example\.test/actuator/health/readiness'
 t "[ok] el humo es de solo lectura: no ejecuta smoke.sh" nolines 'smoke'
 t "[ok] el humo no hace POST" nolines '^curl .*(-X|--request|--data|-d )'

@@ -183,9 +183,13 @@ smoke_edge() {
 # platform-app, JWKS desde app y, si hay dominio, readiness por Caddy. Las pruebas lo sustituyen
 # con un docker/curl falsos.
 smoke_check() {
+  local host
+  host="$(env_value APP_BASE_DOMAIN)"
   readiness_ok app || { log "humo: app no responde en /actuator/health/readiness"; return 1; }
   readiness_ok platform-app || { log "humo: platform-app no responde en /actuator/health/readiness"; return 1; }
-  compose exec -T app curl -fsS http://localhost:8080/.well-known/jwks.json </dev/null >/dev/null 2>&1 \
+  # JWKS es un endpoint de PLATAFORMA: sin la cabecera Host del dominio base el API responde 404 (visto en el primer
+  # despliegue real). El BFF y Caddy la mandan; aquí se manda a mano.
+  compose exec -T app curl -fsS -H "Host: ${host:-localhost}" http://localhost:8080/.well-known/jwks.json </dev/null >/dev/null 2>&1 \
     || { log "humo: app no sirve /.well-known/jwks.json"; return 1; }
   smoke_edge || { log "humo: Caddy no responde en https://api.$(env_value APP_BASE_DOMAIN)/actuator/health/readiness"; return 1; }
   return 0
