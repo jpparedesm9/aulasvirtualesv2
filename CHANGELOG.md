@@ -7,6 +7,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v1.1.7 (2026-11-05)
+
+- frontend: el calendario tiene columna lateral izquierda con «Nuevo evento», minicalendario (salta a cualquier día y sincroniza agenda y mes), filtros, «Suscribirse» y zona horaria; en móvil el minicalendario es un desplegable. La pestaña Calendario del curso ya no muestra la tarjeta del curso y usa todo el ancho. Sin cambios de backend: se publica solo en los Workers.
+
 ## v1.1.6 (2026-11-05)
 
 - frontend: «Entrar a la reunión» abre la sala en una pestaña nueva (`target="_blank"`, `rel="noopener"`); sigue siendo una carga completa, así que la sala recibe su CSP. Sin cambios de backend: se publica solo en los Workers.
