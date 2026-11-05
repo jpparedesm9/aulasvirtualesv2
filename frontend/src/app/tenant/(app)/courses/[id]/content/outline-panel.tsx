@@ -1,5 +1,6 @@
 'use client';
-import { Check, ChevronDown, CircleDot } from 'lucide-react';
+import { Check, ChevronDown, CircleDot, LayoutGrid } from 'lucide-react';
+import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
@@ -17,6 +18,8 @@ export interface OutlinePanelProps {
   onSelect: (itemId: string) => void;
   /** Todas las secciones abiertas (p. ej. mientras se busca por título). */
   forceOpen?: boolean;
+  /** Con esta función cada unidad lleva, junto a su título, un enlace a su página (el aula del estudiante). */
+  unitHref?: (sectionId: string) => string;
 }
 
 /** Porcentaje visto de un vídeo con duración conocida; 0 (sin barra) si no hay seguimiento, duración o posición. */
@@ -29,7 +32,7 @@ function watchedPercent(item: MaterialItemDto, progress: CourseProgress | undefi
 }
 
 /** Índice del curso: unidades plegables (las programadas, que solo son marcador, no se pintan) con las filas agrupadas por apartado (la del ítem actual abierta), filas con miniatura, duración y estado en texto. */
-export function OutlinePanel({ sections: all, progress, currentId, onSelect, forceOpen = false }: OutlinePanelProps) {
+export function OutlinePanel({ sections: all, progress, currentId, onSelect, forceOpen = false, unitHref }: OutlinePanelProps) {
   const t = useTranslations('material');
   const tu = useTranslations('units');
   const base = useId();
@@ -58,13 +61,18 @@ export function OutlinePanel({ sections: all, progress, currentId, onSelect, for
         const listId = `${base}-${s.id}`;
         return (
           <section key={s.id}>
-            <h3>
+            <h3 className="flex items-center gap-1">
               <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setManual((m) => ({ ...m, [s.id]: !open }))}
-                className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm font-semibold text-fg-primary focus-visible:focus-ring">
+                className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-left text-sm font-semibold text-fg-primary focus-visible:focus-ring">
                 <ChevronDown aria-hidden strokeWidth={1.75} className={cn('size-icon shrink-0 text-fg-muted transition-transform duration-200 motion-reduce:transition-none', open ? 'rotate-0' : '-rotate-90')} />
                 <span className="min-w-0 flex-1 truncate">{unitTitle(s, tu).heading}</span>
                 {counts ? <span className="shrink-0 text-xs font-normal tabular-nums text-fg-muted">{t('sectionProgress', { done: counts.done, total: counts.total })}</span> : null}
               </button>
+              {unitHref ? (
+                <NextLink href={unitHref(s.id)} title={tu('openUnit')} className="inline-flex size-control-sm shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-fill-subtle hover:text-fg-primary focus-visible:focus-ring">
+                  <LayoutGrid aria-hidden strokeWidth={1.75} className="size-icon-sm" /><span className="sr-only">{tu('openUnitNamed', { unit: unitTitle(s, tu).heading })}</span>
+                </NextLink>
+              ) : null}
             </h3>
             <ul id={listId} aria-label={s.title} hidden={!open} className="grid gap-1">
               {BLOCKS.flatMap((block) => {

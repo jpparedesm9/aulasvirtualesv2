@@ -55,13 +55,6 @@ describe('/courses/[id]/units/[sectionId]', () => {
     expect(mocks.requireSession).toHaveBeenCalledTimes(1);
     expect(mocks.requireSession.mock.calls[0]?.[0]).toBe('/courses/c1/units/s2');
     expect(result).toMatchObject({ courseId: 'c1', sectionId: 's2', view: 'student', canEdit: false, timezone: 'America/Guayaquil', initialMaterial: units, course: { shortName: 'MAT' } });
-    // Migas: «Cursos › MAT › Funciones lineales».
-    expect((result.breadcrumbs as { props: Record<string, unknown> }).props).toMatchObject({ courseId: 'c1', trail: [{ label: 'Funciones lineales' }] });
-  });
-
-  it('names a generic unit «Unidad n» in the breadcrumbs', async () => {
-    const result = await props('s1');
-    expect((result.breadcrumbs as { props: { trail: unknown } }).props.trail).toEqual([{ label: 'Unidad 1' }]);
   });
 
   it('keeps ?preview=1 in the return path after signing in', async () => {

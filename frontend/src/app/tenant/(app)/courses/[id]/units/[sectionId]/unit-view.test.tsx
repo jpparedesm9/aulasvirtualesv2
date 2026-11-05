@@ -1,14 +1,15 @@
 import type { CourseDto, CourseMaterialDto } from '@/lib/api/types';
 import type { CalendarPage } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { act, renderWithProviders as render, screen, within } from '@/test/render';
+import { act, cleanup, fireEvent, renderWithProviders as render, screen, within } from '@/test/render';
 import { deadline, event } from '../../calendar/fixtures';
 import { item, lockedSection, material, page, progress, section } from '../fixtures';
 import { UnitView } from './unit-view';
 
+const nav = vi.hoisted(() => ({ path: '/courses/c1/units/s2' }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/courses/c1/units/s2',
+  usePathname: () => nav.path,
   useSearchParams: () => new URLSearchParams(''),
 }));
 
@@ -34,11 +35,93 @@ function mockApi(cal: CalendarPage = page({ deadlines: [deadline({ itemId: 'c', 
   });
 }
 
-const view = (over: Partial<Parameters<typeof UnitView>[0]> = {}) =>
-  render(<UnitView courseId="c1" course={course} sectionId="s2" view="student" canEdit={false} timezone="America/Guayaquil" initialMaterial={units} breadcrumbs={<nav aria-label="Ruta">migas</nav>} {...over} />);
+const view = (over: Partial<Parameters<typeof UnitView>[0]> = {}) => {
+  // En producción la ruta es la de la página abierta; aquí sigue a `sectionId` salvo que una prueba la mueva a propósito.
+  nav.path = `/courses/c1/units/${over.sectionId ?? 's2'}`;
+  return render(<UnitView courseId="c1" course={course} sectionId="s2" view="student" canEdit={false} timezone="America/Guayaquil" initialMaterial={units} {...over} />);
+};
 
 describe('UnitView', () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it('pinta las migas «Cursos › código › unidad»', () => {
+    mockApi();
+    view();
+    const crumbs = screen.getByRole('navigation', { name: 'Ruta de navegación' });
+    expect(within(crumbs).getByRole('link', { name: 'Cursos' })).toHaveAttribute('href', '/courses');
+    expect(within(crumbs).getByRole('link', { name: 'MAT' })).toHaveAttribute('href', '/courses/c1');
+    expect(within(crumbs).getByText('Funciones lineales')).toHaveAttribute('aria-current', 'page');
+  });
+
+  describe('cambio de unidad sin recargar', () => {
+    it('un clic en la lista cambia la ruta con pushState y no navega', async () => {
+      mockApi();
+      const push = vi.spyOn(window.history, 'pushState');
+      const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      view();
+      const link = within(screen.getByRole('navigation', { name: 'Unidades' })).getByRole('link', { name: /Unidad 1/ });
+      const notPrevented = fireEvent.click(link);
+      expect(notPrevented).toBe(false);
+      expect(push).toHaveBeenCalledWith(null, '', '/courses/c1/units/s1');
+      expect(scroll).toHaveBeenCalledWith({ top: 0 });
+    });
+
+    it('Ctrl+clic deja que el navegador abra el enlace en otra pestaña', () => {
+      mockApi();
+      const push = vi.spyOn(window.history, 'pushState');
+      view();
+      const link = within(screen.getByRole('navigation', { name: 'Unidades' })).getByRole('link', { name: /Unidad 1/ });
+      expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('la unidad abierta sigue a la ruta: título, marcador y foco; Atrás vuelve a la anterior', () => {
+      mockApi();
+      const { rerender } = view();
+      expect(screen.getByRole('heading', { level: 1, name: 'Funciones lineales' })).toBeInTheDocument();
+      nav.path = '/courses/c1/units/s1';
+      rerender(<UnitView courseId="c1" course={course} sectionId="s2" view="student" canEdit={false} timezone="America/Guayaquil" initialMaterial={units} />);
+      const h1 = screen.getByRole('heading', { level: 1, name: 'Unidad 1' });
+      expect(h1).toHaveFocus();
+      expect(h1.previousElementSibling).toHaveTextContent(/^MAT$/);
+      expect(within(screen.getByRole('navigation', { name: 'Unidades' })).getByRole('link', { name: /Unidad 1/ })).toHaveAttribute('aria-current', 'page');
+      expect(within(screen.getByRole('navigation', { name: 'Ruta de navegación' })).getByText('Unidad 1')).toHaveAttribute('aria-current', 'page');
+      nav.path = '/courses/c1/units/s2';
+      rerender(<UnitView courseId="c1" course={course} sectionId="s2" view="student" canEdit={false} timezone="America/Guayaquil" initialMaterial={units} />);
+      expect(screen.getByRole('heading', { level: 1, name: 'Funciones lineales' })).toHaveFocus();
+    });
+
+    it('una ruta bloqueada o desconocida vuelve a la unidad de la carga', () => {
+      mockApi();
+      view();
+      for (const path of ['/courses/c1/units/s4', '/courses/c1/units/nope', '/courses/c1/other']) {
+        nav.path = path;
+        expect(screen.getByRole('heading', { level: 1, name: 'Funciones lineales' })).toBeInTheDocument();
+      }
+    });
+
+    it('anterior y siguiente: saltan la bloqueada, la primera no tiene anterior y la última no tiene siguiente', () => {
+      mockApi();
+      const push = vi.spyOn(window.history, 'pushState');
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      view();
+      const pager = screen.getByRole('navigation', { name: 'Cambiar de unidad' });
+      expect(within(pager).getByRole('link', { name: 'Unidad anterior: Unidad 1' })).toHaveAttribute('href', '/courses/c1/units/s1');
+      fireEvent.click(within(pager).getByRole('link', { name: 'Siguiente unidad: Unidad 3' }));
+      expect(push).toHaveBeenCalledWith(null, '', '/courses/c1/units/s3');
+      cleanup();
+      view({ sectionId: 's3' });
+      const last = screen.getByRole('navigation', { name: 'Cambiar de unidad' });
+      expect(within(last).queryByRole('link', { name: /Siguiente unidad/ })).toBeNull();
+      expect(within(last).getByRole('link', { name: 'Unidad anterior: Funciones lineales' })).toBeInTheDocument();
+    });
+
+    it('en la vista previa los enlaces de anterior y siguiente conservan ?preview=1', () => {
+      mockApi();
+      view({ canEdit: true });
+      expect(within(screen.getByRole('navigation', { name: 'Cambiar de unidad' })).getByRole('link', { name: /Siguiente unidad/ })).toHaveAttribute('href', '/courses/c1/units/s3?preview=1');
+    });
+  });
 
   it('shows the five blocks in order: resources, activities, assessment, project and live classes', () => {
     mockApi();
@@ -60,7 +143,7 @@ describe('UnitView', () => {
     mockApi();
     view({ sectionId: 's3' });
     expect(screen.getByRole('heading', { level: 1, name: 'Unidad 3' })).toBeInTheDocument();
-    expect(screen.getByText('MAT')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 }).previousElementSibling).toHaveTextContent(/^MAT$/);
     expect(screen.queryByText('MAT · Unidad 3')).toBeNull();
   });
 

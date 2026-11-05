@@ -45,12 +45,31 @@ describe('ClassroomView', () => {
     expect(screen.getByRole('progressbar', { name: /Progreso del curso/ })).toHaveAttribute('aria-valuenow', '33');
   });
 
-  it('la cabecera lleva la marca de la institución hacia la página principal y «Volver al curso»', async () => {
+  it('la cabecera lleva la marca hacia la página principal, «Volver a la unidad» del ítem y el título del curso hacia la ficha', async () => {
     mockApi();
     render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" brand={{ name: 'Instituto Aurora' }} />);
     await screen.findByRole('heading', { name: 'Segundo', level: 2 });
     expect(screen.getByRole('link', { name: 'Instituto Aurora' })).toHaveAttribute('href', '/');
-    expect(screen.getByRole('link', { name: /Volver al curso/ })).toHaveAttribute('href', '/courses/c1');
+    // Se vuelve a la unidad del ítem que se ve, no a la portada del curso.
+    expect(screen.getByRole('link', { name: /Volver a Unidad 1/ })).toHaveAttribute('href', '/courses/c1/units/s1');
+    expect(screen.queryByRole('link', { name: /Volver al curso/ })).toBeNull();
+    expect(within(screen.getByRole('heading', { level: 1 })).getByRole('link', { name: 'Curso Inicial' })).toHaveAttribute('href', '/courses/c1');
+  });
+
+  it('en la vista previa el regreso a la unidad y los enlaces del índice conservan ?preview=1', async () => {
+    nav.query = 'preview=1';
+    mockApi();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    expect(screen.getByRole('link', { name: /Volver a Unidad 1/ })).toHaveAttribute('href', '/courses/c1/units/s1?preview=1');
+    expect(within(screen.getByRole('navigation', { name: 'Contenido del curso' })).getByRole('link', { name: 'Abrir la página de Unidad 1' })).toHaveAttribute('href', '/courses/c1/units/s1?preview=1');
+  });
+
+  it('el índice de cada unidad enlaza a su página', async () => {
+    mockApi();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    expect(within(screen.getByRole('navigation', { name: 'Contenido del curso' })).getByRole('link', { name: 'Abrir la página de Unidad 1' })).toHaveAttribute('href', '/courses/c1/units/s1');
   });
 
   it('?item abre ese ítem y uno desconocido cae a «Continuar»', async () => {

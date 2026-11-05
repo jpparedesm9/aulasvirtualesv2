@@ -7,6 +7,7 @@ import { COVER_CLASSES, coverForUnit } from '@/lib/courses/cover';
 import { unitTitle } from '@/lib/material/blocks';
 import { unitHref } from '@/lib/material/classroom';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
+import { isPlainClick } from '@/lib/nav/plain-click';
 import type { CourseProgress } from '@/lib/progress/types';
 import { cn } from '@/lib/utils/cn';
 import { unitState, type UnitState } from '../unit-state';
@@ -23,6 +24,11 @@ export interface UnitsRailProps {
   preview?: boolean;
   /** Zona del usuario para la fecha de apertura de las bloqueadas. */
   timezone: string;
+  /**
+   * Cambia de unidad sin pedirla al servidor (el material ya está en el cliente). Un clic normal lo llama; Ctrl/⌘/Mayús/clic central siguen
+   * abriendo el enlace de siempre en otra pestaña. Sin esta función cada unidad es un enlace de navegación corriente.
+   */
+  onSelect?: (sectionId: string) => void;
 }
 
 const ICON = { 'aria-hidden': true, strokeWidth: 2, className: 'size-icon-sm shrink-0' } as const;
@@ -37,7 +43,7 @@ const STATE_ICON: Partial<Record<UnitState, React.ReactNode>> = {
  * La actual lleva `aria-current="page"`; la bloqueada no es enlace y dice cuándo se abre en `title`. Por debajo de `lg` es una tira
  * horizontal de chips desplazable (la piel de los chips del muro).
  */
-export function UnitsRail({ courseId, sections, progress, currentId, view, preview = false, timezone }: UnitsRailProps) {
+export function UnitsRail({ courseId, sections, progress, currentId, view, preview = false, timezone, onSelect }: UnitsRailProps) {
   const t = useTranslations('units');
   const locale = useLocale();
   const openDate = new Intl.DateTimeFormat(locale, { timeZone: timezone, day: 'numeric', month: 'short' });
@@ -66,7 +72,8 @@ export function UnitsRail({ courseId, sections, progress, currentId, view, previ
                 <span title={s.publishAt ? t('opensOn', { date: openDate.format(new Date(s.publishAt)) }) : undefined}
                   className={cn(skin, 'cursor-default border-border-subtle bg-bg-sunken text-fg-muted lg:bg-transparent')}>{body}</span>
               ) : (
-                <NextLink href={unitHref(courseId, s.id, { preview })} aria-current={current ? 'page' : undefined}
+                <NextLink href={unitHref(courseId, s.id, { preview })} aria-current={current ? 'page' : undefined} prefetch={onSelect ? false : undefined}
+                  onClick={onSelect ? (e) => { if (isPlainClick(e)) { e.preventDefault(); onSelect(s.id); } } : undefined}
                   className={cn(skin, 'focus-visible:focus-ring', current
                     ? 'border-fill-strong bg-fill-strong text-fg-on-strong lg:bg-fill-subtle lg:text-fg-primary'
                     : 'border-border-default bg-bg-surface text-fg-muted hover:bg-fill-subtle hover:text-fg-primary lg:bg-transparent')}>

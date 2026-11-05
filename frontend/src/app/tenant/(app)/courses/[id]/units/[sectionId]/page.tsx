@@ -1,10 +1,10 @@
-import { getTimeZone, getTranslations } from 'next-intl/server';
+import { getTimeZone } from 'next-intl/server';
 import { notFound, redirect } from 'next/navigation';
 import type { CourseAccess, CourseDto, CourseMaterialDto, MyCourse } from '@/lib/api/types';
 import { loadWithPrimary, requireSession, serverApi, serverApiOrNull } from '@/lib/auth/server';
-import { isLockedSection, unitTitle } from '@/lib/material/blocks';
+import { isLockedSection } from '@/lib/material/blocks';
 import { firstParam } from '@/lib/material/classroom';
-import { CourseBreadcrumbs, courseHref } from '../../course-breadcrumbs';
+import { courseHref } from '../../course-breadcrumbs';
 import { UnitView } from './unit-view';
 
 type Query = Record<string, string | string[] | undefined>;
@@ -36,9 +36,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
   const section = material.sections.find((s) => s.id === sectionId);
   if (!section || (view === 'student' && isLockedSection(section))) notFound();
   const timezone = await getTimeZone();
-  const { heading } = unitTitle(section, await getTranslations('units'));
   return (
-    <UnitView courseId={id} course={course} sectionId={sectionId} view={view} canEdit={caps.canUpdate} timezone={timezone} initialMaterial={material}
-      breadcrumbs={<CourseBreadcrumbs courseId={id} course={course} trail={[{ label: heading }]} />} />
+    <UnitView courseId={id} course={course} sectionId={sectionId} view={view} canEdit={caps.canUpdate} timezone={timezone} initialMaterial={material} />
   );
 }

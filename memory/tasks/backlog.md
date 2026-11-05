@@ -71,6 +71,11 @@ Contexto: [[0023-matricula-metodos-roles-con-origen]], [[0024-respaldo-nativo-in
 - **Respaldos:** restaurar en otra institución de la misma BD (remapear UUID); streaming/multipart a S3 sin fichero temporal para instituciones muy grandes (en Cloud Run el temporal consume memoria); cifrado del paquete con clave del cliente; anonimización; notificación al terminar; limpieza programada de respaldos `PRE_RESTORE` antiguos y de objetos huérfanos en S3; reanudación de restauraciones; respaldo de los vídeos de bunny.net cuando exista el módulo.
 - **Vídeo:** módulo `media` con bunny.net (referencia en BD, URL firmada de reproducción) — regla en [[0025-archivos-solo-en-s3-videos-bunny]].
 
+## Navegación del curso: pendientes (2026-11-05, [[0098-navegacion-del-curso-catalogo-unico-y-cambio-de-unidad]])
+- Actualizar `document.title` al cambiar de unidad con `pushState`.
+- E2E `courses-flows` (matrícula, autoservicio, cohortes): buscan la pestaña «Métodos de matrícula», que hoy está en el menú «Gestionar»; adaptarlos.
+- Revisar la navegación como estudiante en `demo.localhost` (solo se revisó como docente) y en móvil.
+
 ## Material de curso, fase 1: menores diferidos (2026-10-08)
 Contexto: [[0026-modelo-material-curso]]. Detalle completo en `.superpowers/sdd/2026-10-07-material-fase-1-contenido-base/progress.md` («minor (deferred)»).
 - **Limpieza (fase 2):** barrido de assets `PENDING` de más de 24 h y de `COURSE_MATERIAL` `READY` sin `course_item` (subida completada cuya creación de ítem falló): hoy cuentan en la cuota hasta entonces.

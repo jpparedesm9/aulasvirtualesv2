@@ -233,5 +233,12 @@ test('unidades: crear, agregar en dos apartados, publicar y verla como estudiant
   await expect(studentResources).not.toContainText('Ensayo final');
   await settled(student);
   await expectAccessible(student);
+
+  // Del recurso se vuelve a SU unidad (no a la portada del curso) y la miga del curso sigue llevando a la rejilla.
+  await studentResources.getByRole('button', { name: /Lectura base/ }).click();
+  await student.waitForURL(/\/learn\?item=/);
+  await student.getByRole('link', { name: /^Volver a Unidad 1/ }).click();
+  await student.waitForURL(new RegExp(`/courses/${course.id}/units/[^/?]+$`));
+  await expect(student.getByRole('heading', { level: 1, name: 'Unidad 1' })).toBeVisible();
   await ctx.close();
 });

@@ -5,8 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Brand } from '@/components/app/brand';
 import { Alert, Button, EmptyState, Link, ProgressBar, Sheet, SheetContent, SheetTrigger, Skeleton } from '@/components/ui';
-import { BLOCK_META, unitNumber } from '@/lib/material/blocks';
-import { continueTarget, learnHref } from '@/lib/material/classroom';
+import { BLOCK_META, unitNumber, unitTitle } from '@/lib/material/blocks';
+import { continueTarget, learnHref, unitHref } from '@/lib/material/classroom';
 import { useCourseMaterial } from '@/lib/material/hooks';
 import { flattenItems } from '@/lib/material/outline';
 import { VideoPostersProvider } from '@/lib/material/posters';
@@ -20,7 +20,8 @@ const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
 /**
  * Aula del estudiante: cabecera mínima, contenido a la izquierda e índice a la derecha (panel inferior en móvil). La cabecera lleva la
- * marca de la institución (a la página principal, como en el resto de la plataforma) y «Volver al curso».
+ * marca de la institución (a la página principal), «Volver a la unidad» (la del ítem que se está viendo: se vuelve de donde se vino, no a la
+ * portada del curso) y el título del curso, que lleva a la rejilla de unidades. En el índice cada unidad ofrece además un enlace a su página.
  */
 export function ClassroomView({ courseId, courseTitle, brand }: { courseId: string; courseTitle: string; brand?: { name: string; logoUrl?: string | null } }) {
   const t = useTranslations('material');
@@ -71,16 +72,21 @@ export function ClassroomView({ courseId, courseTitle, brand }: { courseId: stri
     return <div className="p-6"><Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void material.refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert></div>;
   }
 
-  const outline = <OutlinePanel sections={material.data.sections} progress={progress} currentId={entry?.item.id ?? null} onSelect={select} />;
+  const outline = <OutlinePanel sections={material.data.sections} progress={progress} currentId={entry?.item.id ?? null} onSelect={select} unitHref={(sectionId) => unitHref(courseId, sectionId, { preview })} />;
+  const courseHref = `/courses/${encodeURIComponent(courseId)}`;
+  // Quien vino de una unidad vuelve a ella; sin ítem que mostrar (curso vacío) no hay unidad y se vuelve a la ficha.
+  const back = entry ? { href: unitHref(courseId, entry.section.id, { preview }), label: t('classroomBackUnit', { unit: unitTitle(entry.section, tu).heading }) } : { href: courseHref, label: t('classroomBack') };
   return (
     <VideoPostersProvider courseId={courseId} material={material.data}>
     <div className="flex min-h-dvh flex-col bg-bg-app">
       <header className="flex flex-wrap items-center gap-4 border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6">
         {brand ? <><Brand name={brand.name} logoUrl={brand.logoUrl} size={24} href="/" title={tc('goHome')} compact /><span aria-hidden className="h-5 w-px bg-border-subtle" /></> : null}
-        <Link href={`/courses/${encodeURIComponent(courseId)}`} className="inline-flex items-center gap-2 text-sm text-fg-link hover:underline focus-visible:focus-ring">
-          <ChevronLeft {...ICON} className="size-icon" />{t('classroomBack')}
+        <Link href={back.href} className="inline-flex min-w-0 items-center gap-2 text-sm text-fg-link hover:underline focus-visible:focus-ring">
+          <ChevronLeft {...ICON} className="size-icon shrink-0" /><span className="truncate">{back.label}</span>
         </Link>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight text-fg-primary">{courseTitle}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight text-fg-primary">
+          <Link href={courseHref} title={t('classroomCourseTitle', { course: courseTitle })} className="font-semibold text-fg-primary hover:text-fg-primary hover:underline">{courseTitle}</Link>
+        </h1>
         {progress?.tracked ? <ProgressBar className="hidden w-48 sm:flex" value={progress.course.percent} label={t('classroomProgress')} showValue /> : null}
         {progress?.tracked && target && entry?.item.id !== target.item.id ? <Button size="sm" onClick={() => select(target.item.id)}>{t('classroomContinue')}</Button> : null}
       </header>
