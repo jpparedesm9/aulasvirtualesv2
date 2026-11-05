@@ -2400,6 +2400,8 @@
     "pageDescription": "Clases en vivo, talleres y entregas de tus cursos y de la institución.",
     "rail": { "title": "Próximos eventos", "viewAll": "Ver calendario", "deadline": "entrega" },
     "month": { "prev": "Mes anterior", "next": "Mes siguiente", "today": "Hoy", "more": "+{n} más", "count": "{n, plural, =0 {sin eventos} one {# evento} other {# eventos}}", "emptyDay": "Sin eventos este día", "deadline": "Entrega" },
+    "side": { "label": "Controles del calendario", "show": "Mostrar" },
+    "mini": { "label": "Minicalendario", "prev": "Mes anterior del minicalendario", "next": "Mes siguiente del minicalendario", "toggle": "Ir a una fecha" },
     "view": { "label": "Vista", "agenda": "Agenda", "month": "Mes" },
     "filterLabel": "Filtrar el calendario",
     "upcoming": "Próximos",

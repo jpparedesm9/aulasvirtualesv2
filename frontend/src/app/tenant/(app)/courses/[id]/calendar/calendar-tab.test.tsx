@@ -19,6 +19,7 @@ let failRange: boolean;
 
 const OCT_20 = Date.parse('2026-10-20T12:00:00Z');
 const taller = () => event({ id: 'e2', title: 'Taller', startsAt: '2026-10-24T15:00:00Z', endsAt: '2026-10-24T17:00:00Z', durationMinutes: 120, locationKind: 'IN_PERSON', locationUrl: null, locationAddress: 'Aula 204' });
+const startOfDayIso = (day: string) => new Date(`${day}T05:00:00Z`).toISOString();
 const rangeCalls = () => calls.filter((c) => c.method === 'GET' && c.url.includes('/tenant/calendar?')).map((c) => new URL(c.url, 'http://x').searchParams);
 
 beforeEach(() => {
@@ -385,5 +386,14 @@ describe('CalendarTab', () => {
     const { container } = render(<CalendarTab courseId="c1" canEdit timezone="UTC" now={Date.parse('2026-11-03T15:10:00Z')} />);
     await screen.findByText('Taller');
     await expectNoA11yViolations(container);
+  });
+
+  it('moves the agenda to the day picked in the mini calendar and back to today', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    await screen.findByRole('heading', { level: 3, name: 'sábado, 24 de octubre' });
+    await userEvent.click(screen.getByRole('button', { name: 'martes, 27 de octubre' }));
+    await waitFor(() => expect(rangeCalls().at(-1)?.get('from')).toBe(startOfDayIso('2026-10-27')));
+    await userEvent.click(await screen.findByRole('button', { name: 'Hoy' }));
+    await waitFor(() => expect(rangeCalls().at(-1)?.get('from')).toBe(startOfDayIso('2026-10-20')));
   });
 });

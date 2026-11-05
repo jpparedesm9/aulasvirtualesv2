@@ -33,6 +33,10 @@ export interface MonthViewProps {
   /** La institución ofrece reuniones en la plataforma (se pasa al diálogo de edición de cada evento). */
   meetingsEnabled?: boolean;
   onOpenEvent: (id: string) => void;
+  /** Día elegido desde fuera (el minicalendario): la cuadrícula lo marca y lo muestra debajo. */
+  selectedDay?: string | null;
+  /** Avisa del día que se elige dentro de la cuadrícula, para que el minicalendario lo siga. */
+  onDayChange?: (day: string) => void;
 }
 
 /** Día de calendario («2026-11-03») como instante al mediodía UTC, para dar formato al día sin que ninguna zona lo desplace. */
@@ -58,13 +62,27 @@ function GridSkeleton({ rows }: { rows: number }) {
  * elegido. Los días se calculan en la zona del usuario. Es una rejilla accesible (`grid`) con foco itinerante: una sola celda en el orden de
  * tabulación y las flechas, Inicio/Fin y RePág/AvPág para moverse entre días. No pide datos: los recibe por props.
  */
-export function MonthView({ month, onMonthChange, today, timezone, events, deadlines, loading, now, showCourseName, meetingsEnabled, onOpenEvent }: MonthViewProps) {
+export function MonthView({ month, onMonthChange, today, timezone, events, deadlines, loading, now, showCourseName, meetingsEnabled, onOpenEvent, selectedDay, onDayChange }: MonthViewProps) {
   const t = useTranslations('calendar.month');
   const locale = useLocale();
-  const [selected, setSelected] = useState<string | null>(null);
-  const [focus, setFocus] = useState<string>(today);
+  const [selected, setSelectedState] = useState<string | null>(selectedDay ?? null);
+  const [focus, setFocus] = useState<string>(selectedDay ?? today);
   const gridRef = useRef<HTMLDivElement>(null);
   const moveDomFocus = useRef(false);
+
+  const setSelected = (next: string | null) => {
+    setSelectedState(next);
+    if (next) onDayChange?.(next);
+  };
+  // Un día elegido desde fuera (el minicalendario) se marca aquí sin devolverlo al padre.
+  const [seenDay, setSeenDay] = useState(selectedDay);
+  if (selectedDay !== seenDay) {
+    setSeenDay(selectedDay);
+    if (selectedDay) {
+      setSelectedState(selectedDay);
+      setFocus(selectedDay);
+    }
+  }
 
   const weeks = useMemo(() => monthGrid(month, today), [month, today]);
   const entriesByDay = useMemo(() => {
@@ -97,7 +115,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
   }, [focus, month, loading]);
 
   function changeMonth(next: string) {
-    setSelected(null);
+    setSelectedState(null);
     onMonthChange(next);
   }
 

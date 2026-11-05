@@ -47,6 +47,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   };
   const managing = manage.includes(tab as Manage) ? (tab as Manage) : null;
   const manageLabel = (m: Manage) => (m === 'methods' ? t('tabMethods') : t('tabSettings'));
+  const wide = tab === 'calendar' && !managing;
   const categoryName = categories.find((c) => c.id === course.categoryId)?.name ?? null;
   return (
     <>
@@ -54,7 +55,8 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
         breadcrumbs={<Breadcrumbs items={[{ label: tn('courses'), href: '/courses' }, { label: course.shortName }]} ariaLabel={tc('breadcrumbs')} />}
         title={<span className="inline-flex flex-wrap items-center gap-4">{course.fullName}{course.visible ? null : <Badge tone="warning">{t('hidden')}</Badge>}</span>}
         description={course.shortName} />
-      <div className="grid gap-7 xl:grid-cols-[minmax(0,1fr)_var(--rail-width)] xl:items-start">
+      {/* En «Calendario» no hay columna derecha: la tarjeta del curso le quitaba ancho a la vista y al minicalendario. */}
+      <div className={wide ? 'grid gap-7' : 'grid gap-7 xl:grid-cols-[minmax(0,1fr)_var(--rail-width)] xl:items-start'}>
         <div className="min-w-0">
           <Tabs value={managing ? '' : tab} onValueChange={changeTab}>
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -92,7 +94,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
             </section>
           ) : null}
         </div>
-        <CourseRail course={course} categoryName={categoryName} myRoles={myRoles} canUpdate={caps.canUpdate} timezone={timezone} className="order-first xl:order-none xl:sticky xl:top-[calc(var(--topbar-height)+1.75rem)]" />
+        {wide ? null : <CourseRail course={course} categoryName={categoryName} myRoles={myRoles} canUpdate={caps.canUpdate} timezone={timezone} className="order-first xl:order-none xl:sticky xl:top-[calc(var(--topbar-height)+1.75rem)]" />}
       </div>
     </>
   );

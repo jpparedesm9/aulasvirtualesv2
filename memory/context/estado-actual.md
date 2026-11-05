@@ -8,6 +8,10 @@ tags: [contexto, estado, unidades, apartados, despliegue, docker, respaldos, reu
 
 # Estado actual
 
+## Calendario: columna lateral y minicalendario (2026-11-05) — SOLO COMMIT LOCAL, SIN DESPLEGAR
+
+[[0100-calendario-columna-lateral-y-minicalendario]]. Columna izquierda con «Nuevo evento», minicalendario (salta a cualquier día; sincroniza agenda y mes), filtros, «Suscribirse» y zona; la pestaña Calendario del curso ya no muestra la tarjeta del curso. Pruebas de `tenant` 139 archivos en verde, `typecheck`, `lint`, `pnpm build` (presupuesto OK). Revisado a ojo en escritorio y móvil con un arnés temporal (sin backend); **no probado con sesión real**.
+
 ## Navegación del curso (2026-11-05) — FUSIONADA EN `main` (`cc66b923`) Y DESPLEGADA COMO `v1.1.1` (SOLO WORKERS)
 
 **Despliegue:** commit `5a907583` + CHANGELOG, `main` en `cc66b923`, etiqueta anotada `v1.1.1` empujadas; Workers público y admin publicados (sin `deploy.sh`: el backend no cambió y la imagen sigue en `v1.1.0`); humo público correcto. Rama `feat/navegacion-unidades` aún local. **No probado en producción con una sesión real.**

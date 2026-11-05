@@ -1,8 +1,5 @@
 'use client';
-import { CalendarSync } from 'lucide-react';
-import { useTranslations } from 'next-intl';
 import { Suspense, lazy, useState } from 'react';
-import { Button } from '@/components/ui';
 import { DialogLoading } from '@/components/ui/dialog-loading';
 import { CalendarTab } from '../courses/[id]/calendar/calendar-tab';
 
@@ -18,15 +15,11 @@ const SubscribeDialog = lazy(() => import('./subscribe-dialog').then((m) => ({ d
  * «Suscribirse» (solo aquí, no en la pestaña del curso) abre el enlace de suscripción personal para Google, Outlook o Apple.
  */
 export function CalendarView({ canManage, timezone }: { canManage: boolean; timezone: string }) {
-  const t = useTranslations('calendar.feed');
   const [subscribing, setSubscribing] = useState(false);
   return (
-    <div className="grid gap-6">
-      <div className="flex justify-end">
-        <Button variant="secondary" size="sm" leading={<CalendarSync className="size-icon-sm" aria-hidden strokeWidth={1.75} />} onClick={() => setSubscribing(true)}>{t('subscribe')}</Button>
-      </div>
-      <CalendarTab canEdit={canManage} timezone={timezone} showCourseName />
+    <>
+      <CalendarTab canEdit={canManage} timezone={timezone} showCourseName onSubscribe={() => setSubscribing(true)} />
       {subscribing ? <Suspense fallback={<DialogLoading />}><SubscribeDialog onClose={() => setSubscribing(false)} /></Suspense> : null}
-    </div>
+    </>
   );
 }
