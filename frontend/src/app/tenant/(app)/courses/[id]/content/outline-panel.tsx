@@ -3,6 +3,7 @@ import { Check, ChevronDown, CircleDot } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
+import { BLOCK_META, BLOCKS, groupByBlock, isLockedSection, unitTitle } from '@/lib/material/blocks';
 import { itemState } from '@/lib/material/classroom';
 import type { CourseProgress } from '@/lib/progress/types';
 import { cn } from '@/lib/utils/cn';
@@ -27,11 +28,14 @@ function watchedPercent(item: MaterialItemDto, progress: CourseProgress | undefi
   return duration && position ? Math.min(100, Math.max(1, Math.round((position / duration) * 100))) : 0;
 }
 
-/** Índice del curso: secciones plegables (la del ítem actual abierta), filas con miniatura, duración y estado en texto. */
-export function OutlinePanel({ sections, progress, currentId, onSelect, forceOpen = false }: OutlinePanelProps) {
+/** Índice del curso: unidades plegables (las programadas, que solo son marcador, no se pintan) con las filas agrupadas por apartado (la del ítem actual abierta), filas con miniatura, duración y estado en texto. */
+export function OutlinePanel({ sections: all, progress, currentId, onSelect, forceOpen = false }: OutlinePanelProps) {
   const t = useTranslations('material');
+  const tu = useTranslations('units');
   const base = useId();
   const [manual, setManual] = useState<Record<string, boolean>>({});
+  // Las unidades bloqueadas son solo un marcador sin ítems: no entran en el índice.
+  const sections = all.filter((s) => !isLockedSection(s));
   const currentSectionId = sections.find((s) => s.items.some((i) => i.id === currentId))?.id;
   const defaultOpen = currentSectionId ?? sections[0]?.id;
   // Derivar de props (sin efecto): al cambiar el ítem actual, se descarta el pliegue manual de su sección para que se abra.
@@ -58,12 +62,17 @@ export function OutlinePanel({ sections, progress, currentId, onSelect, forceOpe
               <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setManual((m) => ({ ...m, [s.id]: !open }))}
                 className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm font-semibold text-fg-primary focus-visible:focus-ring">
                 <ChevronDown aria-hidden strokeWidth={1.75} className={cn('size-icon shrink-0 text-fg-muted transition-transform duration-200 motion-reduce:transition-none', open ? 'rotate-0' : '-rotate-90')} />
-                <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                <span className="min-w-0 flex-1 truncate">{unitTitle(s, tu).heading}</span>
                 {counts ? <span className="shrink-0 text-xs font-normal tabular-nums text-fg-muted">{t('sectionProgress', { done: counts.done, total: counts.total })}</span> : null}
               </button>
             </h3>
             <ul id={listId} aria-label={s.title} hidden={!open} className="grid gap-1">
-              {s.items.map((item) => {
+              {BLOCKS.flatMap((block) => {
+                const items = groupByBlock(s.items)[block];
+                if (items.length === 0) return [];
+                return [
+                  <li key={`block-${block}`}><p className="ds-overline px-2 pt-2">{tu(BLOCK_META[block].labelKey)}</p></li>,
+                  ...items.map((item) => {
                 const state = itemState(item.id, progress);
                 const current = item.id === currentId;
                 const percent = watchedPercent(item, progress);
@@ -91,6 +100,8 @@ export function OutlinePanel({ sections, progress, currentId, onSelect, forceOpe
                     </button>
                   </li>
                 );
+              }),
+                ];
               })}
             </ul>
           </section>

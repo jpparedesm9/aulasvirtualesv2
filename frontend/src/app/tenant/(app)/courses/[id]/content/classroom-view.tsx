@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Brand } from '@/components/app/brand';
 import { Alert, Button, EmptyState, Link, ProgressBar, Sheet, SheetContent, SheetTrigger, Skeleton } from '@/components/ui';
+import { BLOCK_META, unitTitle } from '@/lib/material/blocks';
 import { continueTarget, learnHref } from '@/lib/material/classroom';
 import { useCourseMaterial } from '@/lib/material/hooks';
 import { flattenItems } from '@/lib/material/outline';
@@ -24,6 +25,7 @@ const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 export function ClassroomView({ courseId, courseTitle, brand }: { courseId: string; courseTitle: string; brand?: { name: string; logoUrl?: string | null } }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
+  const tu = useTranslations('units');
   const params = useSearchParams();
   const preview = params.get('preview') === '1';
   const linkedItem = params.get('item');
@@ -90,7 +92,7 @@ export function ClassroomView({ courseId, courseTitle, brand }: { courseId: stri
           <main id="main" tabIndex={-1} className="grid min-w-0 content-start gap-6 p-4 pb-24 outline-none sm:p-6 lg:pb-6">
             <article key={entry.item.id} aria-labelledby="classroom-title" className="grid gap-6">
               <header className="grid gap-1">
-                <p className="ds-overline">{entry.section.title}</p>
+                <p className="ds-overline">{`${unitTitle(entry.section, tu).heading} · ${tu(BLOCK_META[entry.item.block].labelKey)}`}</p>
                 <h2 id="classroom-title" ref={heading} tabIndex={-1} className="text-xl font-semibold tracking-tight text-fg-primary focus:outline-none">{entry.item.title}</h2>
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted"><span>{itemMeta(entry.item)}</span><TranscribedBadge item={entry.item} /></p>
               </header>

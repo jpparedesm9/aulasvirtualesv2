@@ -1,6 +1,7 @@
 import type { CourseMaterialDto, MaterialItemDto } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { lockedSection } from '../units/fixtures';
 import { ClassroomView } from './classroom-view';
 
 const nav = vi.hoisted(() => ({ query: '' }));
@@ -78,6 +79,24 @@ describe('ClassroomView', () => {
     mockApi({ material: { ...material, sections: [] } });
     render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
     expect(await screen.findByText('Todavía no hay contenido')).toBeInTheDocument();
+  });
+
+  it('el antetítulo del artículo es «Unidad n · apartado»', async () => {
+    const two = { ...material.sections[0]!, id: 's2', title: 'Unidad 2', position: 1, items: [{ ...link('d', 'Cuarto', 0), sectionId: 's2', block: 'RESOURCES' as const }] };
+    mockApi({ material: { ...material, sections: [material.sections[0]!, two] }, progress: progress({ items: [] }) });
+    nav.query = 'item=d';
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    expect(await screen.findByRole('heading', { name: 'Cuarto', level: 2 })).toBeInTheDocument();
+    expect(screen.getByText('Unidad 2 · Recursos de aprendizaje', { selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('«Siguiente» no entra en una unidad programada (marcador)', async () => {
+    const locked = lockedSection('s2', 'Unidad 2', 1, '2030-01-01T00:00:00Z');
+    mockApi({ material: { ...material, sections: [material.sections[0]!, locked] } });
+    nav.query = 'item=c';
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    expect(await screen.findByRole('heading', { name: 'Tercero', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Siguiente/ })).toBeDisabled();
   });
 
   it('si falla el progreso el aula funciona sin barra', async () => {

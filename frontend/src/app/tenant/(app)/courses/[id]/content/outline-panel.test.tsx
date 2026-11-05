@@ -2,6 +2,7 @@ import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import type { CourseProgress } from '@/lib/progress/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
+import { lockedSection } from '../units/fixtures';
 import { OutlinePanel } from './outline-panel';
 
 const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, block: 'RESOURCES', file: null, video: null } as const;
@@ -133,6 +134,36 @@ describe('OutlinePanel', () => {
       expect(screen.getAllByText('viendo')).toHaveLength(1);
       expect(screen.getByRole('button', { name: /Vídeo b/ })).toHaveAttribute('aria-current', 'true');
       expect(within(screen.getByRole('button', { name: /Vídeo b/ })).getByText('viendo')).toBeInTheDocument();
+    });
+  });
+  describe('agrupado por apartado', () => {
+    const inBlock = (id: string, title: string, block: MaterialItemDto['block']): MaterialItemDto => ({ ...link(id, title, 's1'), block });
+    const unit: MaterialSectionDto = { ...sections[0]!, items: [inBlock('p', 'Proyecto final', 'PROJECT'), inBlock('r', 'Lectura base', 'RESOURCES'), inBlock('q', 'Examen', 'ASSESSMENT')] };
+
+    it('pone subtítulo solo a los apartados con ítems y en el orden fijo', () => {
+      render(<OutlinePanel sections={[unit]} currentId="r" onSelect={() => {}} />);
+      const list = screen.getByRole('list', { name: /Unidad 1/ });
+      const rows = within(list).getAllByRole('listitem').map((li) => li.textContent ?? '');
+      expect(rows.filter((r) => !/Lectura base|Examen|Proyecto final/.test(r))).toEqual(['Recursos de aprendizaje', 'Evaluación de la unidad', 'Proyecto interdisciplinario']);
+      // cada subtítulo antecede a las filas de su apartado
+      expect(rows[0]).toBe('Recursos de aprendizaje');
+      expect(rows[1]).toContain('Lectura base');
+      expect(rows[2]).toBe('Evaluación de la unidad');
+      expect(rows[3]).toContain('Examen');
+      expect(rows[4]).toBe('Proyecto interdisciplinario');
+      expect(rows[5]).toContain('Proyecto final');
+      expect(within(list).queryByText('Actividades de aprendizaje autónomo')).toBeNull();
+    });
+
+    it('no pinta la unidad programada (marcador bloqueado)', () => {
+      render(<OutlinePanel sections={[unit, lockedSection('s9', 'Unidad 3', 2, '2030-01-01T00:00:00Z')]} currentId="r" onSelect={() => {}} />);
+      expect(screen.queryByRole('button', { name: /Unidad 3/ })).toBeNull();
+    });
+
+    it('la cabecera usa el título de la unidad y la cuenta hechos/total sigue igual', () => {
+      render(<OutlinePanel sections={[{ ...unit, title: 'Fundamentos' }]} progress={progress} currentId="r" onSelect={() => {}} />);
+      expect(screen.getByRole('button', { name: /Fundamentos/ })).toBeInTheDocument();
+      expect(screen.getByText('1/2')).toBeInTheDocument();
     });
   });
 });
