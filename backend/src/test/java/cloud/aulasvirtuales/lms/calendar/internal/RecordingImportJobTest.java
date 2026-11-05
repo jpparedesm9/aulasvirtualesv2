@@ -106,7 +106,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         // 2026-11-03T03:00Z son las 22:00 del día 2 en Guayaquil: el nombre del archivo lleva la fecha de la zona del evento
         eventId = as(() -> events.insert(new EventStore.Row(null, null, "Clase de Algebra", "", Instant.parse("2026-11-03T03:00:00Z"), 60,
                 "America/Guayaquil", "ONLINE", "https://zoom.us/j/1", null, null, t.adminUserId(), null, null, 0, null, null, null, false,
-                null, "REALTIMEKIT", null, null)));
+                null, null, "REALTIMEKIT", null, null)));
     }
 
     @AfterEach
@@ -695,6 +695,6 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
 
     private EventStore.Row eventRow(String title, int minutes) {
         return new EventStore.Row(null, null, title, "", Instant.parse("2026-11-03T15:00:00Z"), minutes, "UTC", "ONLINE", "https://zoom.us/j/1",
-                null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, "REALTIMEKIT", null, null);
+                null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, "REALTIMEKIT", null, null);
     }
 }

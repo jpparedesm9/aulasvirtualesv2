@@ -52,19 +52,22 @@ public class RecordingPublisher {
     }
 
     /**
-     * Publica la grabación como vídeo S3 en una sección del curso del evento y devuelve el ítem. Orden de las comprobaciones: el evento tiene
-     * curso, la grabación está {@code READY}, aún no está publicada. Dos publicaciones simultáneas: gana una; la otra recibe
+     * Publica la grabación como vídeo S3 en una sección del curso del evento y devuelve el ítem. {@code sectionId} nulo = la unidad del evento.
+     * Orden de las comprobaciones: el evento tiene curso, hay sección (la pedida o la del evento; si no, 422 {@code VALIDATION}), la grabación
+     * está {@code READY}, aún no está publicada. Dos publicaciones simultáneas: gana una; la otra recibe
      * {@code RECORDING_ALREADY_PUBLISHED} del índice único del vídeo y no deja nada creado.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public UUID publish(UUID eventId, UUID recordingId, UUID sectionId, String title) {
         EventStore.Row e = editableEvent(eventId);
         if (e.courseId() == null) throw new DomainException(ErrorCode.EVENT_WITHOUT_COURSE);
+        UUID section = sectionId != null ? sectionId : e.sectionId();
+        if (section == null) throw new DomainException(ErrorCode.VALIDATION);
         RecordingStore.Row r = recording(eventId, recordingId);
         UUID assetId = readyAsset(r);
         if (r.publishedItemId() != null) throw new DomainException(ErrorCode.RECORDING_ALREADY_PUBLISHED);
         long size = r.sizeBytes() != null ? r.sizeBytes() : assets.find(assetId).map(AssetView::sizeBytes).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        UUID itemId = materials.publishRecording(e.courseId(), sectionId, assetId, title, size, r.durationSeconds(), access.currentUser());
+        UUID itemId = materials.publishRecording(e.courseId(), section, assetId, title, size, r.durationSeconds(), access.currentUser());
         // publicar es idempotente en material (el mismo ítem); quien anota primero gana y la otra petición no se lleva el ítem
         if (!recordings.setPublished(recordingId, itemId)) throw new DomainException(ErrorCode.RECORDING_ALREADY_PUBLISHED);
         return itemId;

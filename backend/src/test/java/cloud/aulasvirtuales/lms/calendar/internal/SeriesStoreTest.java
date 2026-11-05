@@ -22,7 +22,7 @@ class SeriesStoreTest extends AbstractIntegrationTest {
 
     private EventStore.Row occurrence(UUID seriesId, String startsAt, String day, boolean detached) {
         return new EventStore.Row(null, null, "Clase", "", Instant.parse(startsAt), 60, "America/Guayaquil", "ONLINE", "https://zoom.us/j/1", null,
-                null, UUID.randomUUID(), null, null, 0, null, seriesId, LocalDate.parse(day), detached, null, null, null, null);
+                null, UUID.randomUUID(), null, null, 0, null, seriesId, LocalDate.parse(day), detached, null, null, null, null, null);
     }
 
     @Test

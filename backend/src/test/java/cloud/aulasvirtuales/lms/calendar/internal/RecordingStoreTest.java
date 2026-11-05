@@ -26,7 +26,7 @@ class RecordingStoreTest extends AbstractIntegrationTest {
 
     private UUID event(TestFixtures.ProvisionedTenant t) {
         return events.insert(new EventStore.Row(null, null, "Clase", "", Instant.parse("2026-11-03T15:00:00Z"), 60, "America/Guayaquil", "ONLINE",
-                "https://zoom.us/j/1", null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, null, null));
+                "https://zoom.us/j/1", null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, null, null, null));
     }
 
     private static Row row(UUID event, UUID rtk, UUID meeting, String status) {

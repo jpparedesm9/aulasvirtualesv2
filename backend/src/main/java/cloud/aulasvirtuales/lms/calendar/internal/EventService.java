@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.enrollment.Cohorts;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.material.SectionRef;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
@@ -24,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -42,13 +44,15 @@ public class EventService {
     private static final Logger log = LoggerFactory.getLogger(EventService.class);
     /**
      * {@code cohort}: nulo = sin cambio (al crear, sin cohorte). {@code meetingProvider}: nulo = sin reunión en la plataforma (al editar, sin
-     * cambio); vacío = quitarla; {@code REALTIMEKIT}.
+     * cambio); vacío = quitarla; {@code REALTIMEKIT}. {@code section}: nulo = sin cambio (al crear, sin unidad).
      */
     public record Spec(UUID courseId, String title, String description, Instant startsAt, Integer durationMinutes, String timezone,
                        String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, Recurrence recurrence, CohortChange cohort,
-                       String meetingProvider) { }
+                       String meetingProvider, SectionChange section) { }
     /** La cohorte pedida: {@code cohortId} nulo = sin cohorte (todo el curso o toda la institución). */
     public record CohortChange(UUID cohortId) { }
+    /** La unidad (sección del curso) pedida: {@code sectionId} nulo = sin unidad. */
+    public record SectionChange(UUID sectionId) { }
 
     private final EventStore store; private final SeriesStore seriesStore; private final EventAccess access; private final Courses courses; private final UserAccounts users;
     private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier; private final AttendanceStore attendance;
@@ -80,9 +84,10 @@ public class EventService {
                 : EventRules.requireLocation(s.locationKind(), s.locationUrl(), s.locationAddress());
         requireCover(s.coverAssetId());
         UUID cohort = s.cohort() == null ? null : eventCohorts.requireValid(s.courseId(), s.cohort().cohortId());
+        UUID section = s.section() == null ? null : requireSection(s.courseId(), s.section().sectionId(), now);
         var row = new EventStore.Row(id, s.courseId(), EventRules.requireTitle(s.title()), EventRules.description(s.description()), s.startsAt(),
                 s.durationMinutes(), EventRules.requireZone(s.timezone()), s.locationKind(), loc[0], loc[1], s.coverAssetId(), access.currentUser(),
-                null, null, 0, null, null, null, false, cohort, provider, null, null);
+                null, null, 0, null, null, null, false, cohort, section, provider, null, null);
         if (s.recurrence() == null) {
             store.insert(row);
             EventStore.Row saved = store.find(id).orElseThrow();
@@ -189,6 +194,8 @@ public class EventService {
             seriesStore.setCohort(series.id(), seriesCohort);
             store.setCohortFrom(series.id(), now, seriesCohort);
         }
+        // La unidad pedida con «Todos» (ya validada en applyChanges si cambia) la reciben también las ocurrencias futuras, como la cohorte.
+        if (p.section() != null) store.setSectionFrom(series.id(), now, next.sectionId());
         LocalDate originalDay = LocalDate.ofInstant(e.startsAt(), ZoneId.of(e.timezone()));
         ZoneId zone = ZoneId.of(next.timezone());
         LocalDateTime local = LocalDateTime.ofInstant(next.startsAt(), zone);
@@ -202,7 +209,7 @@ public class EventService {
     /** {@code p} sin cohorte: la de una serie la resuelve {@link #updateSeries} frente a la serie, no frente a la fila editada. */
     private static Spec withoutCohort(Spec p) {
         return p.cohort() == null ? p : new Spec(p.courseId(), p.title(), p.description(), p.startsAt(), p.durationMinutes(), p.timezone(),
-                p.locationKind(), p.locationUrl(), p.locationAddress(), p.coverAssetId(), p.recurrence(), null, p.meetingProvider());
+                p.locationKind(), p.locationUrl(), p.locationAddress(), p.coverAssetId(), p.recurrence(), null, p.meetingProvider(), p.section());
     }
 
     /**
@@ -280,7 +287,7 @@ public class EventService {
         return store.insert(new EventStore.Row(id, content.courseId(), content.title(), content.description(), OccurrenceGenerator.at(day, time, zone),
                 content.durationMinutes(), content.timezone(), content.locationKind(), platform ? meetingUrl(id) : content.locationUrl(),
                 platform ? null : content.locationAddress(), content.coverAssetId(), content.createdBy(), null, null, 0, null, seriesId, day, false,
-                content.cohortId(), content.meetingProvider(), null, null));
+                content.cohortId(), content.sectionId(), content.meetingProvider(), null, null));
     }
 
     /**
@@ -307,11 +314,13 @@ public class EventService {
         if (p.coverAssetId() != null && !p.coverAssetId().equals(e.coverAssetId())) requireCover(p.coverAssetId());
         UUID cohort = p.cohort() == null || Objects.equals(p.cohort().cohortId(), e.cohortId()) ? e.cohortId()
                 : eventCohorts.requireValid(e.courseId(), p.cohort().cohortId());
+        UUID section = p.section() == null || Objects.equals(p.section().sectionId(), e.sectionId()) ? e.sectionId()
+                : requireSection(e.courseId(), p.section().sectionId(), now);
         var next = new EventStore.Row(e.id(), e.courseId(), p.title() != null ? EventRules.requireTitle(p.title()) : e.title(),
                 p.description() != null ? EventRules.description(p.description()) : e.description(), startsAt, duration,
                 p.timezone() != null ? EventRules.requireZone(p.timezone()) : e.timezone(), kind, loc[0], loc[1],
                 p.coverAssetId() != null ? p.coverAssetId() : e.coverAssetId(), e.createdBy(), e.createdAt(), e.updatedAt(),
-                e.sequence(), e.reminderSentAt(), e.seriesId(), e.seriesDate(), e.detached(), cohort, provider, e.meetingId(), e.meetingLiveSince());
+                e.sequence(), e.reminderSentAt(), e.seriesId(), e.seriesDate(), e.detached(), cohort, section, provider, e.meetingId(), e.meetingLiveSince());
         return visibleChange(e, next) ? next.withSequence(e.sequence() + 1) : next;
     }
 
@@ -327,7 +336,19 @@ public class EventService {
                 startsAt, p.durationMinutes() != null ? next.durationMinutes() : o.durationMinutes(), p.timezone() != null ? next.timezone() : o.timezone(),
                 location ? next.locationKind() : o.locationKind(), url, address, p.coverAssetId() != null ? next.coverAssetId() : o.coverAssetId(),
                 o.createdBy(), o.createdAt(), o.updatedAt(), o.sequence(), o.reminderSentAt(), o.seriesId(), o.seriesDate(), o.detached(),
-                p.cohort() != null ? next.cohortId() : o.cohortId(), provider, o.meetingId(), o.meetingLiveSince());
+                p.cohort() != null ? next.cohortId() : o.cohortId(), p.section() != null ? next.sectionId() : o.sectionId(), provider, o.meetingId(), o.meetingLiveSince());
+    }
+
+    /**
+     * La unidad de un evento: una sección del curso del evento ({@code sectionId} nulo = sin unidad). Un evento de institución no lleva unidad,
+     * y una sección inexistente, de otra institución (la RLS la oculta) o de otro curso ⇒ 422 {@code VALIDATION}.
+     */
+    private UUID requireSection(UUID courseId, UUID sectionId, Instant now) {
+        if (sectionId == null) return null;
+        if (courseId == null) throw new DomainException(ErrorCode.VALIDATION);
+        boolean ok = materials.section(sectionId, now).filter(ref -> ref.courseId().equals(courseId)).isPresent();
+        if (!ok) throw new DomainException(ErrorCode.VALIDATION);
+        return sectionId;
     }
 
     /** Reunión en la plataforma ⇒ 409 {@code MEETINGS_NOT_ENABLED} si la institución no la tiene activada. */
@@ -482,7 +503,8 @@ public class EventService {
     /**
      * Vistas de una lista para el {@code viewer} de la petición: cada serie se lee una sola vez, la asistencia de todos los eventos y los
      * nombres de sus cohortes salen de UNA consulta cada uno y la audiencia se calcula una vez por curso y cohorte (curso {@code null} es la
-     * institución).
+     * institución). Cada unidad se lee una sola vez; una que los estudiantes aún no ven (borrador o programada) solo se muestra a quien puede
+     * editar el evento.
      */
     List<EventView> views(List<EventStore.Row> rows, EventAudience.Viewer viewer) {
         if (rows.isEmpty()) return List.of();
@@ -490,17 +512,24 @@ public class EventService {
         Map<UUID, AttendanceStore.Summary> summaries = attendance.summaries(rows.stream().map(EventStore.Row::id).toList(), viewer.userId());
         Map<UUID, String> cohortNames = cohorts.names(rows.stream().map(EventStore.Row::cohortId).filter(Objects::nonNull).collect(Collectors.toSet()));
         Map<EventAccess.AudienceKey, Boolean> audience = new HashMap<>();
+        Map<UUID, Optional<SectionRef>> sections = new HashMap<>();
         Instant now = clock.now();
         return rows.stream().map(r -> {
             AttendanceStore.Summary s = summaries.getOrDefault(r.id(), AttendanceStore.Summary.NONE);
             boolean member = audience.computeIfAbsent(new EventAccess.AudienceKey(r.courseId(), r.cohortId()), k -> access.isAudience(r, viewer));
             String cohortName = r.cohortId() == null ? null : cohortNames.get(r.cohortId());
             EventViews.CohortView cohort = cohortName == null ? null : new EventViews.CohortView(r.cohortId(), cohortName);
-            return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())), cohort, now);
+            boolean canEdit = access.canEdit(r);
+            EventViews.SectionView section = r.sectionId() == null ? null
+                    : sections.computeIfAbsent(r.sectionId(), id -> materials.section(id, now)).filter(ref -> ref.live() || canEdit)
+                            .map(ref -> new EventViews.SectionView(ref.id(), ref.title(), ref.position())).orElse(null);
+            return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())), cohort,
+                    section, canEdit, now);
         }).toList();
     }
 
-    private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById, EventViews.Attendance attendance, EventViews.CohortView cohort, Instant now) {
+    private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById, EventViews.Attendance attendance, EventViews.CohortView cohort,
+                           EventViews.SectionView section, boolean canEdit, Instant now) {
         String courseName = e.courseId() == null ? null : courses.find(e.courseId()).map(CourseView::fullName).orElse(null);
         String author = users.findById(e.createdBy()).map(UserAccount::displayName).orElse("");
         String cover = e.coverAssetId() == null ? null : assets.publicUrl(e.coverAssetId()).orElse(null);
@@ -509,8 +538,8 @@ public class EventService {
                         sr.startDate()))
                 .orElse(null));
         return new EventView(e.id(), e.courseId(), courseName, e.title(), e.description(), e.startsAt(), e.endsAt(), e.durationMinutes(), e.timezone(),
-                e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), access.canEdit(e), e.sequence(),
-                series, e.detached(), attendance, cohort, meetingView(e, now));
+                e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), canEdit, e.sequence(),
+                series, e.detached(), attendance, cohort, meetingView(e, now), section);
     }
 
     private static EventViews.MeetingView meetingView(EventStore.Row e, Instant now) {

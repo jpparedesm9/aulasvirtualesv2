@@ -10,7 +10,8 @@ public final class EventViews {
     public record EventView(UUID id, UUID courseId, String courseName, String title, String description, Instant startsAt, Instant endsAt,
                             int durationMinutes, String timezone, String locationKind, String locationUrl, String locationAddress,
                             String coverUrl, Author createdBy, boolean canEdit, int sequence,
-                            SeriesView series, boolean detached, Attendance attendance, CohortView cohort, MeetingView meeting) { }
+                            SeriesView series, boolean detached, Attendance attendance, CohortView cohort, MeetingView meeting,
+                            SectionView section) { }
     /**
      * La reunión en la plataforma (nula sin proveedor). {@code live}: ya empezó y no terminó; {@code joinable}: ahora está dentro de la ventana de
      * entrada ({@code opensAt}..{@code closesAt}). El id de la reunión en el proveedor es interno y no se expone.
@@ -18,6 +19,8 @@ public final class EventViews {
     public record MeetingView(String provider, boolean live, boolean joinable, Instant opensAt, Instant closesAt) { }
     /** La cohorte a la que se limita el evento (nula en la vista = todo el curso o toda la institución). */
     public record CohortView(UUID id, String name) { }
+    /** La unidad (sección del curso) del evento; nula sin unidad o si quien consulta no puede ver una que aún no está publicada. */
+    public record SectionView(UUID id, String title, int position) { }
     /** {@code startDate}: día local del ancla de la regla (el resumen y «tras N veces» cuentan desde él). */
     public record SeriesView(UUID id, String freq, int interval, List<String> weekdays, LocalDate until, Integer count, LocalDate startDate) { }
     /**

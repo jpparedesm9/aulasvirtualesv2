@@ -38,7 +38,7 @@ class AttendanceStoreTest extends AbstractIntegrationTest {
 
     private UUID event() {
         return events.insert(new EventStore.Row(null, null, "Clase", "", Instant.parse("2026-11-03T15:00:00Z"), 60, "UTC", "ONLINE",
-                "https://zoom.us/j/1", null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, null, null));
+                "https://zoom.us/j/1", null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, null, null, null));
     }
 
     @Test

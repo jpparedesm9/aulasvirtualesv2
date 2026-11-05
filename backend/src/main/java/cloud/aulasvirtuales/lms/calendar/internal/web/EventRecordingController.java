@@ -4,7 +4,6 @@ import cloud.aulasvirtuales.lms.calendar.internal.RecordingPublisher;
 import cloud.aulasvirtuales.lms.calendar.internal.RecordingPublisher.RecordingView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
@@ -24,7 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @PreAuthorize("hasRole('USER')")
 public class EventRecordingController {
-    public record PublishBody(@NotNull UUID sectionId, @NotBlank(message = "{validation.required}") @Size(max = 200) String title) { }
+    /** {@code sectionId} nulo = la unidad del evento. */
+    public record PublishBody(UUID sectionId, @NotBlank(message = "{validation.required}") @Size(max = 200) String title) { }
     public record Published(UUID itemId) { }
     /** Spring MVC escribe el valor devuelto en el log (DEBUG): la URL firmada no puede salir en el texto del registro. */
     public record Playback(String url, Instant expiresAt) {

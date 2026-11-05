@@ -39,7 +39,7 @@ class CalendarJobsTest extends AbstractIntegrationTest {
         Instant now = Instant.parse("2026-11-02T15:00:00Z");
         TenantContext.runAs(t.tenantId(), () -> {
             UUID soon = store.insert(new EventStore.Row(null, null, "Reunión general", "", now.plus(Duration.ofHours(23)), 60, "UTC", "ONLINE",
-                    "https://meet.google.com/x", null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, null, null));
+                    "https://meet.google.com/x", null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, null, null, null));
             jobs.tick(now);
             jobs.tick(now);
             var captor = ArgumentCaptor.forClass(NotificationRequest.class);
@@ -98,7 +98,7 @@ class CalendarJobsTest extends AbstractIntegrationTest {
         Instant now = clock.now(); // 2026-10-15T12:00:00Z, el mismo reloj que usa el PATCH
         UUID id = TenantContext.runAs(t.tenantId(), () -> {
             UUID e = store.insert(new EventStore.Row(null, null, "Reunión general", "", now.plus(Duration.ofHours(2)), 60, "UTC", "ONLINE",
-                    "https://meet.google.com/x", null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, null, null));
+                    "https://meet.google.com/x", null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, null, null, null));
             jobs.tick(now);
             return e;
         });
@@ -126,7 +126,7 @@ class CalendarJobsTest extends AbstractIntegrationTest {
 
     private static EventStore.Row courseEvent(UUID courseId, String title, Instant startsAt, UUID by) {
         return new EventStore.Row(null, courseId, title, "", startsAt, 60, "America/Guayaquil", "ONLINE", "https://zoom.us/j/1",
-                null, null, by, null, null, 0, null, null, null, false, null, null, null, null);
+                null, null, by, null, null, 0, null, null, null, false, null, null, null, null, null);
     }
 
     private NotificationRequest lastReminder() {

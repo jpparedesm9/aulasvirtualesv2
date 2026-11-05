@@ -18,20 +18,22 @@ public final class EventRequests {
     public record Create(@NotBlank(message = "{validation.required}") @Size(max = 200) String title, @Size(max = 5000) String description,
                          @NotNull Instant startsAt, @NotNull Integer durationMinutes, @NotBlank @Size(max = 64) String timezone,
                          @NotBlank String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId,
-                         RecurrenceBody recurrence, AudienceBody audience, @Size(max = 32) String meetingProvider) {
+                         RecurrenceBody recurrence, AudienceBody audience, @Size(max = 32) String meetingProvider, SectionBody section) {
         public EventService.Spec toSpec(UUID courseId) {
             return new EventService.Spec(courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId,
-                    recurrence == null ? null : recurrence.toRecurrence(), audience == null ? null : audience.toChange(), meetingProvider);
+                    recurrence == null ? null : recurrence.toRecurrence(), audience == null ? null : audience.toChange(), meetingProvider,
+                    section == null ? null : section.toChange());
         }
     }
     /** {@code meetingProvider}: nulo = sin cambio; vacío = quitar la reunión de la plataforma; {@code REALTIMEKIT}. */
     public record Update(@Size(max = 200) String title, @Size(max = 5000) String description, Instant startsAt, Integer durationMinutes,
                          @Size(max = 64) String timezone, String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId,
                          RecurrenceBody recurrence, AudienceBody audience,
-                         @Size(max = 32) String meetingProvider) {
+                         @Size(max = 32) String meetingProvider, SectionBody section) {
         public EventService.Spec toSpec() {
             return new EventService.Spec(null, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId,
-                    recurrence == null ? null : recurrence.toRecurrence(), audience == null ? null : audience.toChange(), meetingProvider);
+                    recurrence == null ? null : recurrence.toRecurrence(), audience == null ? null : audience.toChange(), meetingProvider,
+                    section == null ? null : section.toChange());
         }
     }
     /**
@@ -40,6 +42,13 @@ public final class EventRequests {
      */
     public record AudienceBody(UUID cohortId) {
         public EventService.CohortChange toChange() { return new EventService.CohortChange(cohortId); }
+    }
+    /**
+     * La unidad (sección del curso) del evento: {@code sectionId} nulo = sin unidad. Ausente del cuerpo: sin unidad al crear y sin cambio al
+     * editar ({@code {"section":{"sectionId":null}}} la quita).
+     */
+    public record SectionBody(UUID sectionId) {
+        public EventService.SectionChange toChange() { return new EventService.SectionChange(sectionId); }
     }
     /** Regla de repetición tal como llega; {@link #toRecurrence()} la pasa a {@link Recurrence} (la semántica la valida el generador). */
     public record RecurrenceBody(String freq, Integer interval, List<String> weekdays, LocalDate until, Integer count) {
