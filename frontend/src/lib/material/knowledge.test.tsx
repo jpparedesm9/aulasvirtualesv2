@@ -6,9 +6,9 @@ import { materialKey } from './hooks';
 import { useRequestVideoTranscription, videoKnowledgeKey } from './knowledge';
 
 const material = (analysisStatus: string): CourseMaterialDto => ({ courseId: 'c1', canEdit: true, sections: [{ id: 's1', title: 'A', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [
-  { id: 'i1', sectionId: 's1', kind: 'VIDEO', title: 'V', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
+  { id: 'i1', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES', title: 'V', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
     video: { videoId: 'm', provider: 'VIDEO_SERVICE', externalId: 'x', status: 'READY', durationSeconds: 60, thumbnailUrl: null, embedUrl: null, hasKnowledge: false, analysisStatus: analysisStatus as never } },
-  { id: 'i2', sectionId: 's1', kind: 'VIDEO', title: 'W', position: 1, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
+  { id: 'i2', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES', title: 'W', position: 1, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
     video: { videoId: 'n', provider: 'VIDEO_SERVICE', externalId: 'y', status: 'READY', durationSeconds: 60, thumbnailUrl: null, embedUrl: null, hasKnowledge: false, analysisStatus: 'none' } }] }] });
 
 describe('useRequestVideoTranscription', () => {

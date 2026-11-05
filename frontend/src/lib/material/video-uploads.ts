@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useSyncExternalStore } from 'react';
+import type { ItemBlock } from '@/lib/api/types';
 import { createVideoUploadTask, type UploadState, type UploadTask } from './upload-task';
 
 /**
@@ -28,7 +29,7 @@ function emit() {
   for (const l of [...listeners]) l();
 }
 
-export function startVideoUpload(args: { courseId: string; sectionId: string; file: File; title?: string; durationSeconds?: number }): UploadTask {
+export function startVideoUpload(args: { courseId: string; sectionId: string; file: File; title?: string; durationSeconds?: number; block?: ItemBlock }): UploadTask {
   const task = createVideoUploadTask(args);
   tasks.set(task.id, task);
   task.subscribe((t) => {

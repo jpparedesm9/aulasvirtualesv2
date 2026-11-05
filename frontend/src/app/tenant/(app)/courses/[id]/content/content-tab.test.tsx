@@ -211,7 +211,7 @@ describe('ContentTab', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(material));
     render(<ContentTab courseId="c1" canEdit={false} />);
     await screen.findByText('Todavía no hay contenido');
-    expect(screen.getByRole('heading', { level: 2, name: 'Aula' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Unidades' })).toBeInTheDocument();
   });
 
   it('returns focus to the single switch after toggling the preview, in both directions', async () => {

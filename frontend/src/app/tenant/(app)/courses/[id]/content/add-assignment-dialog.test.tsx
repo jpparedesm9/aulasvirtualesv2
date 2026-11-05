@@ -269,7 +269,7 @@ describe('AddAssignmentDialog con un tamaño guardado mayor que el tope', () => 
 
 describe('ASSIGNMENT items in the editor', () => {
   beforeEach(() => vi.restoreAllMocks());
-  const item: MaterialItemDto = { id: 'a1', sectionId: 's1', kind: 'ASSIGNMENT', title: 'Ensayo final', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null, video: null };
+  const item: MaterialItemDto = { id: 'a1', sectionId: 's1', kind: 'ASSIGNMENT', block: 'ACTIVITIES', title: 'Ensayo final', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null, video: null };
 
   it('la fila del editor enlaza a las entregas', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => Response.json(String(input).endsWith('/material') ? { ...material, sections: [section('s1', 'Unidad 1', 0, [item])] } : {}));

@@ -114,7 +114,7 @@ test('a teacher uploads a video to the video service and a student plays it in t
   await call(page, 'POST', `tenant/courses/${course.id}/sections`, { title: 'Unidad 1' });
 
   await page.goto(`http://${tenant.host}/courses/${course.id}`);
-  await page.getByRole('tab', { name: 'Aula' }).click();               // la ficha abre en «Comunidad»; el contenido vive en «Aula»
+  await page.getByRole('tab', { name: 'Unidades' }).click();               // la ficha abre en «Comunidad»; el contenido vive en «Unidades»
   await page.getByRole('button', { name: 'Agregar a «Unidad 1»' }).click();
   await page.getByRole('menuitem', { name: 'Archivo' }).click();
   const dialog = page.getByRole('dialog');
@@ -162,7 +162,7 @@ test('a teacher uploads a video to the video service and a student plays it in t
   await stubDelivery(phone, embeds);
   await loginAs(phone, tenant, 'alumna-vs');
   await phone.goto(`http://${tenant.host}/courses/${course.id}`);
-  await phone.getByRole('tab', { name: 'Aula' }).click();
+  await phone.getByRole('tab', { name: 'Unidades' }).click();
   const beat = phone.waitForResponse((r) => r.request().method() === 'PUT' && /\/items\/[^/]+\/progress$/.test(new URL(r.url()).pathname));
   await phone.getByRole('button', { name: /clase/ }).click();
   const frame = phone.locator('iframe[title="Vídeo: clase"]');
@@ -200,7 +200,7 @@ test('an editor requests the transcription of a video uploaded without analysis 
   await call(page, 'POST', `tenant/courses/${course.id}/sections`, { title: 'Unidad 1' });
 
   await page.goto(`http://${tenant.host}/courses/${course.id}`);
-  await page.getByRole('tab', { name: 'Aula' }).click();
+  await page.getByRole('tab', { name: 'Unidades' }).click();
   await page.getByRole('button', { name: 'Agregar a «Unidad 1»' }).click();
   await page.getByRole('menuitem', { name: 'Archivo' }).click();
   const dialog = page.getByRole('dialog');

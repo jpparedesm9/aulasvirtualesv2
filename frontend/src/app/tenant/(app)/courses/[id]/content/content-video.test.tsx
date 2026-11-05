@@ -23,7 +23,7 @@ vi.mock('@/lib/material/upload', async (original) => ({ ...(await original<typeo
 
 type Call = { url: string; method: string; body?: unknown };
 const section = (items: MaterialItemDto[]): MaterialSectionDto => ({ id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, items });
-const bunnyItem = (id: string, status: string, over: Partial<MaterialItemDto> = {}): MaterialItemDto => ({ id, sectionId: 's1', kind: 'VIDEO', title: 'Clase 1', position: 0,
+const bunnyItem = (id: string, status: string, over: Partial<MaterialItemDto> = {}): MaterialItemDto => ({ id, sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES', title: 'Clase 1', position: 0,
   status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: null, publishWhenReady: false,
   video: { videoId: 'm1', provider: 'BUNNY', externalId: 'g-1', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null }, ...over });
 const quota = { fileBytesUsed: 0, fileBytesLimit: 1000, maxFileBytes: 500, videoBytesUsed: 0, videoBytesLimit: 1000, maxVideoBytes: 100 };

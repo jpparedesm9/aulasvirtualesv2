@@ -5,7 +5,7 @@ import { ContentEditor } from './content-editor';
 
 type Call = { url: string; method: string; body?: unknown };
 const link = (id: string, sectionId: string, title: string, position: number): MaterialItemDto => ({
-  id, sectionId, kind: 'LINK', title, position, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: { url: 'https://example.org/x' }, video: null,
+  id, sectionId, kind: 'LINK', block: 'RESOURCES', title, position, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: { url: 'https://example.org/x' }, video: null,
 });
 const section = (id: string, title: string, position: number, items: MaterialItemDto[]): MaterialSectionDto => ({
   id, title, summary: '', position, status: 'DRAFT', publishAt: null, visibleToStudents: false, items,
@@ -93,7 +93,7 @@ describe('ContentEditor — ítems', () => {
     mockApi(calls);
     render(<ContentEditor courseId="c1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mover a «Unidad 2»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mover a la unidad «Unidad 2»' }));
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1/move', method: 'POST', body: { sectionId: 's2', position: 0 } }));
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
@@ -176,7 +176,7 @@ describe('ContentEditor — ítems', () => {
     mockApi([]);
     render(<ContentEditor courseId="c1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mover a «Unidad 2»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mover a la unidad «Unidad 2»' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Acciones de «Bibliografía»' })).toHaveFocus());
   });
 

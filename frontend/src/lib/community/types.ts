@@ -1,3 +1,5 @@
+import type { ItemBlock } from '@/lib/api/types';
+
 /** Categorías del foro (el filtro «Todos» es la ausencia de categoría). */
 export type ForumCategory = 'ANNOUNCEMENTS' | 'QUESTIONS' | 'INTRODUCTIONS' | 'GENERAL';
 export type ReactionKind = 'LIKE' | 'HELPED' | 'CELEBRATE';
@@ -127,7 +129,9 @@ export interface ActivityDto {
 }
 
 /** Alta de una actividad: las fechas viajan siempre (nulas si no hay). */
-export interface CreateActivityInput { sectionId: string; title: string; prompt: string; policy: SpacePolicyCode; acceptAnswers: boolean; dueAt: string | null; closeAt: string | null }
+export interface CreateActivityInput { sectionId: string; title: string; prompt: string; policy: SpacePolicyCode; acceptAnswers: boolean; dueAt: string | null; closeAt: string | null;
+  /** Apartado de la unidad; ausente = el que decide el backend. */
+  block?: ItemBlock }
 
 /**
  * Edición. `title`, `prompt`, `acceptAnswers` y `policy` omitidos no cambian, pero `dueAt` y `closeAt` son OBLIGATORIOS: en el backend las

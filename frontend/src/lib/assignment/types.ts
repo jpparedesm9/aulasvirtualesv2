@@ -1,4 +1,5 @@
 // DTOs de las tareas: espejo de `assignment.internal.AssignmentViews` y de los cuerpos de `web.AssignmentRequests` (fechas ISO, puntos como número).
+import type { ItemBlock } from '@/lib/api/types';
 
 /** Ventana de entrega evaluada por el servidor (`AssignmentRules.Window`). */
 export type AssignmentWindow = 'NOT_OPEN' | 'OPEN' | 'LATE' | 'CLOSED';
@@ -43,6 +44,8 @@ export interface CreateAssignmentInput {
   title: string; instructions: string; acceptFiles: boolean; acceptText: boolean; acceptLink: boolean;
   maxFiles?: number | null; maxFileBytes?: number | null; maxWords?: number | null;
   openAt?: string | null; dueAt?: string | null; cutoffAt?: string | null; maxPoints: number;
+  /** Apartado de la unidad; ausente = el que decide el backend. */
+  block?: ItemBlock;
 }
 /** `AssignmentRequests.Update`: lo ausente/nulo no cambia (en `maxWords`, `0` quita el límite); las fechas se reemplazan SIEMPRE (nula = sin fecha). */
 export interface UpdateAssignmentInput {

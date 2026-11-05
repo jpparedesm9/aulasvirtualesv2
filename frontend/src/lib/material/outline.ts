@@ -1,4 +1,4 @@
-import type { CourseMaterialDto, MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
+import type { CourseMaterialDto, ItemBlock, MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 
 export function moveInArray<T>(list: readonly T[], from: number, to: number): T[] {
   const next = list.slice();
@@ -10,9 +10,9 @@ export function moveInArray<T>(list: readonly T[], from: number, to: number): T[
 
 export interface FlatItem { item: MaterialItemDto; section: MaterialSectionDto }
 
-/** Orden de lectura del visor (anterior/siguiente). */
+/** Orden de lectura del visor (anterior/siguiente). Salta las secciones no visibles (las unidades bloqueadas que solo se anuncian). */
 export function flattenItems(sections: readonly MaterialSectionDto[]): FlatItem[] {
-  return sections.flatMap((section) => section.items.map((item) => ({ item, section })));
+  return sections.flatMap((section) => (section.visibleToStudents ? section.items.map((item) => ({ item, section })) : []));
 }
 
 /** Minúsculas y sin acentos, para buscar texto. */
@@ -37,7 +37,8 @@ export function applySectionMove(m: CourseMaterialDto, sectionId: string, to: nu
   return { ...m, sections: renumber(moveInArray(m.sections, from, to)) };
 }
 
-export function applyItemMove(m: CourseMaterialDto, itemId: string, toSectionId: string, to: number): CourseMaterialDto {
+/** Movimiento optimista de un ítem; con `block`, el ítem pasa además a ese apartado. */
+export function applyItemMove(m: CourseMaterialDto, itemId: string, toSectionId: string, to: number, block?: ItemBlock): CourseMaterialDto {
   const source = m.sections.find((s) => s.items.some((i) => i.id === itemId));
   const item = source?.items.find((i) => i.id === itemId);
   if (!source || !item || !m.sections.some((s) => s.id === toSectionId)) return m;
@@ -46,7 +47,7 @@ export function applyItemMove(m: CourseMaterialDto, itemId: string, toSectionId:
     sections: m.sections.map((s) => {
       if (s.id !== toSectionId && s.id !== source.id) return s;
       const items = s.items.filter((i) => i.id !== itemId);
-      if (s.id === toSectionId) items.splice(Math.max(0, Math.min(to, items.length)), 0, { ...item, sectionId: toSectionId });
+      if (s.id === toSectionId) items.splice(Math.max(0, Math.min(to, items.length)), 0, { ...item, sectionId: toSectionId, block: block ?? item.block });
       return { ...s, items: renumber(items) };
     }),
   };

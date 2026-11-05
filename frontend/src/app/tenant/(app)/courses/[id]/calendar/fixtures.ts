@@ -5,7 +5,7 @@ export const event = (over: Partial<EventView> = {}): EventView => ({
   id: 'e1', courseId: 'c1', courseName: 'Matemática', title: 'Clase en vivo', description: 'Repaso de **funciones**', startsAt: '2026-11-03T15:00:00Z',
   endsAt: '2026-11-03T16:00:00Z', durationMinutes: 60, timezone: 'America/Guayaquil', locationKind: 'ONLINE', locationUrl: 'https://zoom.us/j/1',
   locationAddress: null, coverUrl: null, createdBy: { id: 'u1', name: 'Ana Pérez' }, canEdit: false, sequence: 0, series: null, detached: false,
-  attendance: { going: 0, notGoing: 0, mine: null, canRespond: false }, cohort: null, meeting: null, ...over,
+  attendance: { going: 0, notGoing: 0, mine: null, canRespond: false }, cohort: null, meeting: null, section: null, ...over,
 });
 
 /** Una ocurrencia de «Clase en vivo» que se repite martes y jueves, 6 veces (martes 3 de noviembre de 2026, 10:00 de Guayaquil). */

@@ -68,8 +68,8 @@ test('the teacher builds the content and the student only sees what is published
 
   await page.goto(`http://${tenant.host}/courses/${course.id}`);
   await expect(page.getByRole('tab', { name: 'Contenido' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: 'Nueva sección' }).click();
-  await page.getByRole('button', { name: 'Renombrar «Sección 1»' }).click();
+  await page.getByRole('button', { name: 'Nueva unidad' }).click();
+  await page.getByRole('button', { name: 'Renombrar «Unidad 1»' }).click();
   await page.getByRole('textbox', { name: 'Título' }).fill('Unidad 1');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Renombrar «Unidad 1»' })).toBeVisible();

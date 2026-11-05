@@ -4,7 +4,7 @@ import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor, w
 import { ContentEditor } from './content-editor';
 
 type Call = { url: string; method: string; body?: unknown };
-const forum = (over: Partial<MaterialItemDto> = {}): MaterialItemDto => ({ id: 'f1', sectionId: 's1', kind: 'FORUM', title: 'Debate del módulo', position: 0, status: 'PUBLISHED', publishAt: null,
+const forum = (over: Partial<MaterialItemDto> = {}): MaterialItemDto => ({ id: 'f1', sectionId: 's1', kind: 'FORUM', block: 'ACTIVITIES', title: 'Debate del módulo', position: 0, status: 'PUBLISHED', publishAt: null,
   visibleToStudents: true, file: null, link: null, video: null, ...over });
 const section = (id: string, title: string, position: number, items: MaterialItemDto[]): MaterialSectionDto => ({ id, title, summary: '', position, status: 'DRAFT', publishAt: null, visibleToStudents: false, items });
 const material = (items: MaterialItemDto[] = []): CourseMaterialDto => ({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0, items)] });

@@ -81,6 +81,14 @@ describe('createVideoUploadTask', () => {
     expect(task.progress).toBe(1);
   });
 
+  it('creates the video in the given block', async () => {
+    const calls = mockFetch((url) => (url.endsWith('/video-uploads') ? Response.json(ticket(), { status: 201 }) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video('a.mp4', 'video/mp4'), block: 'LIVE' });
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]!.body).toEqual({ sectionId: 's1', title: 'a', filename: 'a.mp4', sizeBytes: 10, contentType: 'video/mp4', block: 'LIVE' });
+    task.cancel();
+  });
+
   it('pauses, resumes and cancels (deleting the item)', async () => {
     const calls = mockFetch((url) => (url.endsWith('/video-uploads') ? Response.json(ticket(), { status: 201 }) : undefined));
     const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video('a.mp4', 'video/mp4') });

@@ -1,9 +1,10 @@
 import { api } from '@/lib/api/client';
-import type { MaterialItemDto, UploadTicket } from '@/lib/api/types';
+import type { ItemBlock, MaterialItemDto, UploadTicket } from '@/lib/api/types';
 import { UnsupportedFileTypeError } from './errors';
 import { contentTypeOf, isAllowedMaterialType, titleFromFilename } from './files';
 
-export interface UploadOptions { title?: string; onProgress?: (percent: number) => void; signal?: AbortSignal }
+/** `block`: apartado de la unidad; ausente = el que decide el backend (no viaja en el cuerpo). */
+export interface UploadOptions { title?: string; onProgress?: (percent: number) => void; signal?: AbortSignal; block?: ItemBlock }
 
 const aborted = () => new DOMException('Aborted', 'AbortError');
 
@@ -34,7 +35,7 @@ export function putWithProgress(url: string, headers: Record<string, string>, bo
 }
 
 /** Ticket (permiso + cuota) → PUT a R2 → crear el ítem FILE (el backend hace HEAD y recomprueba la cuota). */
-export async function uploadMaterialFile({ courseId, sectionId, file, title, onProgress, signal }: UploadOptions & { courseId: string; sectionId: string; file: File }): Promise<MaterialItemDto> {
+export async function uploadMaterialFile({ courseId, sectionId, file, title, onProgress, signal, block }: UploadOptions & { courseId: string; sectionId: string; file: File }): Promise<MaterialItemDto> {
   const enc = encodeURIComponent;
   const contentType = contentTypeOf(file);
   if (!isAllowedMaterialType(contentType)) throw new UnsupportedFileTypeError();
@@ -44,7 +45,7 @@ export async function uploadMaterialFile({ courseId, sectionId, file, title, onP
   await putWithProgress(ticket.uploadUrl, ticket.headers, file, (p) => onProgress?.(Math.min(99, p)), signal);
   // Cancelar justo al terminar la subida NO debe crear el ítem.
   if (signal?.aborted) throw aborted();
-  const created = await api.post<MaterialItemDto>(`tenant/sections/${enc(sectionId)}/items`, { kind: 'FILE', assetId: ticket.assetId, title: title?.trim() || titleFromFilename(file.name) });
+  const created = await api.post<MaterialItemDto>(`tenant/sections/${enc(sectionId)}/items`, { kind: 'FILE', assetId: ticket.assetId, title: title?.trim() || titleFromFilename(file.name), ...(block ? { block } : {}) });
   onProgress?.(100);
   return created;
 }

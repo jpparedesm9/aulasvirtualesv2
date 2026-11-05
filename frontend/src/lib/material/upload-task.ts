@@ -1,6 +1,6 @@
 import { api } from '@/lib/api/client';
 import { isApiError } from '@/lib/api/problem';
-import type { CourseMaterialDto, MaterialItemDto, S3VideoUploadTicket, VideoServiceVideoUploadTicket, VideoUploadResponse, VideoUploadTicket } from '@/lib/api/types';
+import type { CourseMaterialDto, ItemBlock, MaterialItemDto, S3VideoUploadTicket, VideoServiceVideoUploadTicket, VideoUploadResponse, VideoUploadTicket } from '@/lib/api/types';
 import { extensionOf, titleFromFilename } from './files';
 import { putWithProgress } from './upload';
 
@@ -119,12 +119,15 @@ class VideoUploadTask implements UploadTask {
   readonly #title: string;
   /** Duración leída en el navegador (preparación S3 o `readDuration`); viaja al crear la subida y en «completar». */
   readonly #durationSeconds: number | undefined;
+  /** Apartado de la unidad; solo viaja al crear la subida (también en los reintentos que crean un ítem nuevo). */
+  readonly #block: ItemBlock | undefined;
   readonly #listeners = new Set<(task: UploadTask) => void>();
 
-  constructor(private readonly courseId: string, private readonly sectionId: string, file: File, title?: string, durationSeconds?: number) {
+  constructor(private readonly courseId: string, private readonly sectionId: string, file: File, title?: string, durationSeconds?: number, block?: ItemBlock) {
     this.file = file;
     this.#title = title?.trim() || titleFromFilename(file.name);
     this.#durationSeconds = durationSeconds;
+    this.#block = block;
     const gen = this.#gen;
     queueMicrotask(() => { void this.#begin(gen); });
   }
@@ -248,6 +251,7 @@ class VideoUploadTask implements UploadTask {
       const ticket = await api.post<VideoUploadResponse>(`tenant/courses/${enc(this.courseId)}/material/video-uploads`, {
         sectionId: this.sectionId, title: this.#title, filename: this.file.name, sizeBytes: this.file.size, contentType: videoContentType(this.file),
         ...(this.#durationSeconds !== undefined ? { durationSeconds: this.#durationSeconds } : {}),
+        ...(this.#block ? { block: this.#block } : {}),
       });
       if (gen !== this.#gen) {                                   // cancelado mientras se creaba: no dejar el ítem huérfano
         if (this.#state === 'canceled') void api.delete<void>(`tenant/items/${enc(ticket.itemId)}`).catch(ignore);
@@ -437,6 +441,6 @@ class VideoUploadTask implements UploadTask {
   }
 }
 
-export function createVideoUploadTask(args: { courseId: string; sectionId: string; file: File; title?: string; durationSeconds?: number }): UploadTask {
-  return new VideoUploadTask(args.courseId, args.sectionId, args.file, args.title, args.durationSeconds);
+export function createVideoUploadTask(args: { courseId: string; sectionId: string; file: File; title?: string; durationSeconds?: number; block?: ItemBlock }): UploadTask {
+  return new VideoUploadTask(args.courseId, args.sectionId, args.file, args.title, args.durationSeconds, args.block);
 }

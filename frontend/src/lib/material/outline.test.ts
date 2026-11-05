@@ -2,7 +2,7 @@ import type { CourseMaterialDto, MaterialItemDto, MaterialSectionDto } from '@/l
 import { applyItemMove, applySectionMove, filterByTitle, flattenItems, moveInArray } from './outline';
 
 const item = (id: string, sectionId: string, title: string, position: number): MaterialItemDto => ({
-  id, sectionId, kind: 'LINK', title, position, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: { url: 'https://e.org' }, video: null,
+  id, sectionId, kind: 'LINK', block: 'RESOURCES', title, position, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: { url: 'https://e.org' }, video: null,
 });
 const section = (id: string, title: string, position: number, items: MaterialItemDto[]): MaterialSectionDto => ({
   id, title, summary: '', position, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items,
@@ -35,5 +35,16 @@ describe('material outline', () => {
     expect(moved.sections[1]!.items.map((i) => [i.id, i.position, i.sectionId])).toEqual([['b', 0, 's2'], ['c', 1, 's2']]);
     expect(applySectionMove(material, 's2', 0).sections.map((s) => [s.id, s.position])).toEqual([['s2', 0], ['s1', 1]]);
     expect(applyItemMove(material, 'nope', 's2', 0)).toBe(material);
+  });
+
+  it('writes the block of the moved item when given, and keeps it otherwise', () => {
+    expect(applyItemMove(material, 'b', 's2', 1, 'LIVE').sections[1]!.items.map((i) => [i.id, i.block])).toEqual([['c', 'RESOURCES'], ['b', 'LIVE']]);
+    expect(applyItemMove(material, 'b', 's2', 1).sections[1]!.items[1]!.block).toBe('RESOURCES');
+  });
+
+  it('skips sections hidden from students (locked placeholders) when flattening', () => {
+    const locked = { ...section('s3', 'Unidad 3', 2, []), visibleToStudents: false, status: 'SCHEDULED' as const };
+    const hidden = { ...section('s4', 'Unidad 4', 3, [item('d', 's4', 'Oculto', 0)]), visibleToStudents: false };
+    expect(flattenItems([...material.sections, locked, hidden]).map((f) => f.item.id)).toEqual(['a', 'b', 'c']);
   });
 });

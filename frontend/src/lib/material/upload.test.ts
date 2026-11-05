@@ -115,6 +115,18 @@ describe('material upload', () => {
     expect(progress.at(-1)).toBe(100);
   });
 
+  it('creates the FILE item in the given block', async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith('/material/uploads')) return Response.json({ assetId: 'as1', uploadUrl: 'https://s3.test/put', headers: {}, expiresAt: '2026-01-01T00:00:00Z' });
+      return Response.json({ id: 'i1', kind: 'FILE', title: 'Rúbrica' }, { status: 201 });
+    });
+    await uploadMaterialFile({ courseId: 'c1', sectionId: 's1', file: new File(['%PDF'], 'Rúbrica.pdf', { type: '' }), block: 'ASSESSMENT' });
+    expect(calls[1]).toEqual({ url: '/bff/tenant/sections/s1/items', body: { kind: 'FILE', assetId: 'as1', title: 'Rúbrica', block: 'ASSESSMENT' } });
+  });
+
   it('does not ask for a ticket when the file type is not allowed', async () => {
     const spy = vi.spyOn(globalThis, 'fetch');
     await expect(uploadMaterialFile({ courseId: 'c1', sectionId: 's1', file: new File(['x'], 'raro.xyz', { type: '' }) })).rejects.toBeInstanceOf(UnsupportedFileTypeError);

@@ -11,6 +11,11 @@ export function itemState(itemId: string, progress: CourseProgress | undefined):
   return p.position > 0 ? 'inProgress' : 'pending';
 }
 
+const enc = encodeURIComponent;
+
+/** Página de una unidad del curso. */
+export const unitHref = (courseId: string, sectionId: string) => `/courses/${enc(courseId)}/units/${enc(sectionId)}`;
+
 /** Dónde «Continuar»: primer ítem en curso, si no el primer pendiente, si todo está hecho el primero. */
 export function continueTarget(flat: readonly FlatItem[], progress: CourseProgress | undefined): FlatItem | undefined {
   if (flat.length === 0) return undefined;

@@ -4,7 +4,7 @@ import type { CourseProgress } from '@/lib/progress/types';
 import { flattenItems } from './outline';
 import { classroomRedirect, continueTarget, firstParam, itemState, learnHref } from './classroom';
 
-const item = (id: string): MaterialItemDto => ({ id, sectionId: 's1', kind: 'LINK', title: id, position: 0, status: 'PUBLISHED', publishAt: null,
+const item = (id: string): MaterialItemDto => ({ id, sectionId: 's1', kind: 'LINK', block: 'RESOURCES', title: id, position: 0, status: 'PUBLISHED', publishAt: null,
   visibleToStudents: true, file: null, link: { url: 'https://example.org' }, video: null });
 const section: MaterialSectionDto = { id: 's1', title: 'S', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [item('a'), item('b'), item('c')] };
 const flat = flattenItems([section]);

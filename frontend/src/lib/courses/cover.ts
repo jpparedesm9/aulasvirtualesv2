@@ -9,3 +9,6 @@ export function coverFor(id: string): Cover {
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
   return COVERS[Math.abs(h) % COVERS.length]!;
 }
+
+/** Color de portada de una unidad: rota por su posición. */
+export const coverForUnit = (position: number): Cover => COVERS[position % COVERS.length]!;

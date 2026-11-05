@@ -21,7 +21,7 @@ const { fakeTask } = vi.hoisted(() => ({
 }));
 vi.mock('./upload-task', () => ({ createVideoUploadTask: vi.fn(() => fakeTask()) }));
 
-const pendingMaterial = (status: string): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO',
+const pendingMaterial = (status: string): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES',
   title: 'V', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: null,
   video: { videoId: 'm', provider: 'BUNNY', externalId: 'g', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null } }] }] });
 
@@ -137,6 +137,63 @@ describe('uploadVideo', () => {
     other.emit({ state: 'canceled' });
     expect(invalidate).toHaveBeenCalledTimes(12);
   });
+
+  it('passes the block (and the duration) to the upload task only when given', async () => {
+    const { createVideoUploadTask } = await import('./upload-task');
+    const create = vi.mocked(createVideoUploadTask);
+    create.mockClear();
+    const qc = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useMaterialActions('c1'), { wrapper });
+    const file = new File(['x'], 'a.mp4');
+    result.current.uploadVideo('s1', file, 'Clase', { durationSeconds: 30, block: 'LIVE' });
+    expect(create).toHaveBeenLastCalledWith({ courseId: 'c1', sectionId: 's1', file, title: 'Clase', durationSeconds: 30, block: 'LIVE' });
+    result.current.uploadVideo('s1', file);
+    expect(create.mock.lastCall![0]).not.toHaveProperty('block');
+  });
+});
+
+describe('useMaterialActions block', () => {
+  beforeEach(() => vi.restoreAllMocks());
+  const setup = () => {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), method: init?.method, body: init?.body ? String(init.body) : undefined });
+      return Response.json({});
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useMaterialActions('c1'), { wrapper });
+    return { calls, qc, actions: () => result.current };
+  };
+
+  it('creates links and YouTube videos in a block only when one is given', async () => {
+    const { calls, actions } = setup();
+    await actions().createLink('s1', 'https://e.org', 'Web');
+    await actions().createLink('s1', 'https://e.org', 'Web', 'PROJECT');
+    await actions().createYouTube('s1', 'https://youtu.be/x', undefined, 'LIVE');
+    const posts = calls.filter((c) => c.method === 'POST');
+    expect(posts.map((c) => [c.url, JSON.parse(c.body!)])).toEqual([
+      ['/bff/tenant/sections/s1/items', { kind: 'LINK', url: 'https://e.org', title: 'Web' }],
+      ['/bff/tenant/sections/s1/items', { kind: 'LINK', url: 'https://e.org', title: 'Web', block: 'PROJECT' }],
+      ['/bff/tenant/sections/s1/items', { kind: 'VIDEO', url: 'https://youtu.be/x', title: null, block: 'LIVE' }],
+    ]);
+  });
+
+  it('moves an item into a block optimistically and sends the block only when given', async () => {
+    const { calls, qc, actions } = setup();
+    qc.setQueryData(materialKey('c1', 'editor'), { ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'i1', sectionId: 's1', kind: 'LINK', block: 'RESOURCES',
+      title: 'L', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: { url: 'https://e.org' }, video: null }] }, material.sections[1]!] });
+    const pending = actions().moveItem('i1', 's2', 0, 'ASSESSMENT');
+    await waitFor(() => expect(qc.getQueryData<CourseMaterialDto>(materialKey('c1', 'editor'))!.sections[1]!.items[0]!.block).toBe('ASSESSMENT'));
+    await pending;
+    await actions().moveItem('i1', 's2', 1);
+    const posts = calls.filter((c) => c.method === 'POST');
+    expect(posts.map((c) => [c.url, c.body])).toEqual([
+      ['/bff/tenant/items/i1/move', '{"sectionId":"s2","position":0,"block":"ASSESSMENT"}'],
+      ['/bff/tenant/items/i1/move', '{"sectionId":"s2","position":1}'],
+    ]);
+  });
 });
 
 describe('useMaterialActions', () => {
@@ -217,7 +274,7 @@ describe('useMaterialActions', () => {
     await result.current.setPublishWhenReady('i1', true);
     expect(calls[0]).toEqual({ url: '/bff/tenant/items/i1/publish-when-ready', method: 'PUT', body: '{"enabled":true}' });
 
-    const withVideo = (status: string, provider = 'BUNNY'): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO',
+    const withVideo = (status: string, provider = 'BUNNY'): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES',
       title: 'V', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: null,
       video: { videoId: 'm', provider: provider as never, externalId: 'g', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null } }] }] });
     expect(hasPendingVideos(withVideo('PROCESSING'))).toBe(true);

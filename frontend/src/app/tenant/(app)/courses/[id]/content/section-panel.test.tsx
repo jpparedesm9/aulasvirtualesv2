@@ -3,7 +3,7 @@ import { renderWithProviders as render, screen, userEvent } from '@/test/render'
 import { SectionPanel } from './section-panel';
 
 const item = (id: string, status: 'DRAFT' | 'PUBLISHED'): MaterialItemDto => ({
-  id, sectionId: 's1', kind: 'LINK', title: id, position: 0, status, publishAt: null, visibleToStudents: status === 'PUBLISHED',
+  id, sectionId: 's1', kind: 'LINK', block: 'RESOURCES', title: id, position: 0, status, publishAt: null, visibleToStudents: status === 'PUBLISHED',
   file: null, link: { url: 'https://example.org' }, video: null,
 });
 const section: MaterialSectionDto = {
@@ -28,7 +28,7 @@ describe('SectionPanel', () => {
 
   it('uses a named group so row buttons are not revealed by hovering the section', () => {
     ui(true);
-    const header = screen.getByRole('button', { name: 'Mostrar u ocultar «Unidad 1»' }).parentElement as HTMLElement;
+    const header = screen.getByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 1»' }).parentElement as HTMLElement;
     expect(header.className).toContain('group/section');
     expect(header.contains(screen.getByRole('region', { name: 'Unidad 1' }))).toBe(false);
   });
@@ -36,7 +36,7 @@ describe('SectionPanel', () => {
   it('exposes the toggle state and notifies changes', async () => {
     const onOpenChange = vi.fn();
     ui(true, onOpenChange);
-    const toggle = screen.getByRole('button', { name: 'Mostrar u ocultar «Unidad 1»' });
+    const toggle = screen.getByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 1»' });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(toggle);
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -52,7 +52,7 @@ describe('SectionPanel', () => {
 
   it('makes the content inert when collapsed', () => {
     ui(false);
-    expect(screen.getByRole('button', { name: 'Mostrar u ocultar «Unidad 1»' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 1»' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('contenido').closest('[inert]')).not.toBeNull();
   });
 });

@@ -25,7 +25,7 @@ beforeEach(() => {
   });
 });
 
-const item = (provider: 'S3' | 'BUNNY' | 'YOUTUBE'): MaterialItemDto => ({ id: 'i1', sectionId: 's1', kind: 'VIDEO', title: 'Clase', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
+const item = (provider: 'S3' | 'BUNNY' | 'YOUTUBE'): MaterialItemDto => ({ id: 'i1', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES', title: 'Clase', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
   video: { videoId: 'm1', provider, externalId: 'x', status: 'READY', durationSeconds: 600, thumbnailUrl: null, embedUrl: provider === 'YOUTUBE' ? 'https://www.youtube-nocookie.com/embed/abc' : null } });
 const viewer = (provider: 'S3' | 'BUNNY' | 'YOUTUBE') => render(<ItemContent courseId="c1" item={item(provider)} />);
 const byItem = () => calls.filter((u) => u.includes('/forum/video/by-item/'));

@@ -5,7 +5,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import en from '../../../../../../../messages/en.json';
 import { TranscribedBadge, TranscribeButton, VideoSubtitles } from './item-meta';
 
-const item = (hasKnowledge: boolean | undefined, analysisStatus?: VideoAnalysisStatus | null, over: Partial<NonNullable<MaterialItemDto['video']>> = {}): MaterialItemDto => ({ id: 'i1', sectionId: 's1', kind: 'VIDEO', title: 'Clase', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
+const item = (hasKnowledge: boolean | undefined, analysisStatus?: VideoAnalysisStatus | null, over: Partial<NonNullable<MaterialItemDto['video']>> = {}): MaterialItemDto => ({ id: 'i1', sectionId: 's1', kind: 'VIDEO', block: 'RESOURCES', title: 'Clase', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
   video: { videoId: 'm1', provider: 'VIDEO_SERVICE', externalId: 'x', status: 'READY', durationSeconds: 60, thumbnailUrl: null, embedUrl: null, hasKnowledge, analysisStatus, ...over } });
 
 describe('TranscribedBadge', () => {

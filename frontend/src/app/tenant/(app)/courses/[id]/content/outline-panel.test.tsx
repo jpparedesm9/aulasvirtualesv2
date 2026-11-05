@@ -4,7 +4,7 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
 import { OutlinePanel } from './outline-panel';
 
-const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, video: null } as const;
+const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, block: 'RESOURCES', file: null, video: null } as const;
 const link = (id: string, title: string, sectionId: string): MaterialItemDto => ({ ...base, id, sectionId, kind: 'LINK', title, link: { url: 'https://example.org' } });
 const sections: MaterialSectionDto[] = [
   { id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [link('a', 'Intro', 's1'), link('b', 'Lectura', 's1')] },

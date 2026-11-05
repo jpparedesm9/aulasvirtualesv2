@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
 }));
 
-const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, video: null } as const;
+const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, block: 'RESOURCES', file: null, video: null } as const;
 const youtube: MaterialItemDto = { ...base, id: 'v1', kind: 'VIDEO', title: 'Clase grabada', link: null,
   video: { videoId: 'mv1', provider: 'YOUTUBE', externalId: 'dQw4w9WgXcQ', status: 'READY', durationSeconds: null, thumbnailUrl: null, embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ' } };
 const pdf: MaterialItemDto = { ...base, id: 'f1', kind: 'FILE', title: 'Guía', link: null, file: { assetId: 'a1', filename: 'guia.pdf', contentType: 'application/pdf', sizeBytes: 2048 } };
@@ -36,7 +36,7 @@ describe('ItemContent', () => {
   });
 
   it('una actividad de foro lleva a su espacio', () => {
-    const item: MaterialItemDto = { ...base, id: 'fo1', kind: 'FORUM', title: 'Debate', link: null };
+    const item: MaterialItemDto = { ...base, id: 'fo1', kind: 'FORUM', block: 'ACTIVITIES', title: 'Debate', link: null };
     render(<ItemContent courseId="c1" item={item} />);
     expect(screen.getByRole('link')).toHaveAttribute('href', '/courses/c1/community/activities/fo1');
   });
@@ -50,7 +50,7 @@ describe('ItemContent — tarea', () => {
       ? Response.json({ itemId: 'as1', sectionId: 's1', title: 'Ensayo', instructions: 'Redacta el ensayo', acceptFiles: false, acceptText: true, acceptLink: false, maxFiles: 1, maxFileBytes: 1024,
         maxWords: null, openAt: null, dueAt: null, cutoffAt: null, maxPoints: 10, window: 'OPEN', canGrade: false, submission: null, pendingToGrade: null })
       : Response.json({ tracked: false, course: { percent: 0 }, items: [] }));
-    const item: MaterialItemDto = { ...base, id: 'as1', kind: 'ASSIGNMENT', title: 'Ensayo', link: null };
+    const item: MaterialItemDto = { ...base, id: 'as1', kind: 'ASSIGNMENT', block: 'ACTIVITIES', title: 'Ensayo', link: null };
     render(<ItemContent courseId="c1" item={item} />);
     expect(await screen.findByText('Redacta el ensayo')).toBeInTheDocument();
     expect(screen.queryByText(/no se puede mostrar aquí/)).toBeNull();

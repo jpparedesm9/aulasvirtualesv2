@@ -34,19 +34,19 @@ describe('CourseView tabs', () => {
     show(caps({}), ['student']);
     expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('muro:c1:w1')).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Calendario', 'Acerca de']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Unidades', 'Calendario', 'Acerca de']);
   });
 
   it('opens on Comunidad for editors without enrolment', () => {
     show(caps({ canUpdate: true, canViewEnrolments: true }), []);
     expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Calendario', 'Participantes', 'Acerca de']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Unidades', 'Calendario', 'Participantes', 'Acerca de']);
   });
 
   it('shows the Calendario tab to course members, between Aula and Participantes, and opens it from ?tab=calendar', () => {
     q.search = 'tab=calendar';
     show(caps({ canUpdate: true, canViewEnrolments: true }), [], space());
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Calendario', 'Participantes', 'Acerca de']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Unidades', 'Calendario', 'Participantes', 'Acerca de']);
     expect(tab('Calendario')).toHaveAttribute('aria-selected', 'true');
     // La zona del usuario llega del servidor: el calendario la recibe desde el primer render.
     expect(screen.getByText('calendario:c1:true:America/Guayaquil')).toBeInTheDocument();
@@ -69,7 +69,7 @@ describe('CourseView tabs', () => {
   it('has no Comunidad tab without a space and then opens on Aula', () => {
     show(caps({}), ['student'], null);
     expect(screen.queryByRole('tab', { name: 'Comunidad' })).toBeNull();
-    expect(tab('Aula')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Unidades')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('an outsider only sees Acerca de (with no community nor classroom)', () => {
@@ -86,7 +86,7 @@ describe('CourseView tabs', () => {
     expect(tab('Acerca de')).toHaveAttribute('aria-selected', 'true');
     await userEvent.click(tab('Comunidad'));
     expect(new URL(window.location.href).searchParams.has('tab')).toBe(false);
-    await userEvent.click(tab('Aula'));
+    await userEvent.click(tab('Unidades'));
     expect(new URL(window.location.href).searchParams.get('tab')).toBe('content');
     expect(window.history.length).toBe(before);
   });
@@ -101,7 +101,7 @@ describe('CourseView tabs', () => {
   it('keeps the open topic (?tema=) when changing tab', async () => {
     window.history.replaceState(null, '', '/courses/c1?tema=t9');
     show(caps({}), ['student']);
-    await userEvent.click(tab('Aula'));
+    await userEvent.click(tab('Unidades'));
     const url = new URL(window.location.href);
     expect(url.searchParams.get('tema')).toBe('t9');
     expect(url.searchParams.get('tab')).toBe('content');
@@ -144,9 +144,9 @@ describe('CourseView Gestionar menu', () => {
   it('going back to a tab closes the management panel', async () => {
     q.search = 'tab=settings';
     show(caps({ canUpdate: true }), []);
-    await userEvent.click(tab('Aula'));
+    await userEvent.click(tab('Unidades'));
     expect(screen.queryByRole('heading', { level: 2, name: 'Ajustes' })).toBeNull();
-    expect(tab('Aula')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Unidades')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('has no axe violations with the rail and the menu', async () => {

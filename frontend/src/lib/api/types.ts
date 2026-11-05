@@ -97,6 +97,8 @@ export interface BackupDownload { url: string; expiresAt: string; filename: stri
 
 // ---- material de curso (spec 2026-10-07 material-de-curso-y-bunny)
 export type ItemKind = 'PAGE' | 'FILE' | 'LINK' | 'VIDEO' | 'FORUM' | 'ASSIGNMENT';
+/** Apartado del ítem dentro de su unidad (spec 2026-11-04 curso por unidades). */
+export type ItemBlock = 'RESOURCES' | 'ACTIVITIES' | 'ASSESSMENT' | 'PROJECT' | 'LIVE';
 export type PublicationStatus = 'DRAFT' | 'PUBLISHED' | 'SCHEDULED';
 export type MediaProvider = 'BUNNY' | 'YOUTUBE' | 'S3' | 'VIDEO_SERVICE';
 export type VideoStatus = 'CREATED' | 'UPLOADING' | 'PROCESSING' | 'READY' | 'FAILED';
@@ -112,7 +114,10 @@ export interface MaterialVideoInfo { videoId: string; provider: MediaProvider; e
   storyboard?: boolean }
 export type VideoAnalysisStatus = 'none' | 'queued' | 'running' | 'ready' | 'failed';
 export interface MaterialItemDto {
-  id: string; sectionId: string; kind: ItemKind; title: string; position: number; status: PublicationStatus; publishAt: string | null;
+  id: string; sectionId: string; kind: ItemKind;
+  /** Apartado de la unidad; el backend siempre lo envía. */
+  block: ItemBlock;
+  title: string; position: number; status: PublicationStatus; publishAt: string | null;
   visibleToStudents: boolean; file: MaterialFileInfo | null; link: { url: string } | null; video: MaterialVideoInfo | null;
   /** Solo VIDEO: se publicará solo cuando el vídeo esté listo (fase 2). */
   publishWhenReady?: boolean;

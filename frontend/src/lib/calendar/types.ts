@@ -119,6 +119,8 @@ export interface EventView {
   cohort: CohortOption | null;
   /** Reunión en la plataforma (el enlace del evento es entonces `/meet/<id>`); nula = enlace externo o presencial. */
   meeting: MeetingView | null;
+  /** Unidad del curso a la que pertenece el evento; nula = sin unidad. */
+  section: { id: string; title: string; position: number } | null;
 }
 
 /** Fecha límite de una tarea o actividad, de solo lectura en el calendario. */
@@ -167,4 +169,6 @@ export interface EventInput {
   recurrence?: RecurrenceInput;
   /** Ausente en un PATCH = sin cambio; `cohortId: null` quita la cohorte. */
   audience?: { cohortId: string | null };
+  /** Ausente en un PATCH = sin cambio; `sectionId: null` quita la unidad. */
+  section?: { sectionId: string | null };
 }
