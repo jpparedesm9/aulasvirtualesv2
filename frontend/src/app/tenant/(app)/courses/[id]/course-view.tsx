@@ -21,8 +21,8 @@ type Tab = 'community' | 'content' | 'calendar' | 'participants' | 'overview';
 type Manage = 'methods' | 'settings';
 
 /**
- * Ficha del curso al estilo de Skool: la comunidad es la portada (pestaña por defecto), el aula y el resto van en pestañas horizontales
- * y lo administrativo (métodos de matrícula, ajustes) cuelga del menú «Gestionar» a la derecha, como paneles fuera de las pestañas.
+ * Ficha del curso: Unidades es la portada (pestaña por defecto para quien ve contenido; si no, la comunidad y, sin ella, «Acerca de»),
+ * el resto va en pestañas horizontales y lo administrativo (métodos de matrícula, ajustes) cuelga del menú «Gestionar» a la derecha, como paneles fuera de las pestañas.
  * La columna derecha lleva la tarjeta del curso con el progreso propio.
  */
 export function CourseView({ course: initial, caps, categories, selfOptions, myRoles, space, timezone }: { course: CourseDto; caps: CourseAccess; categories: CategoryDto[]; selfOptions: SelfOption[]; myRoles: string[]; /** `null`: el usuario no puede ver la comunidad de este curso (no hay pestaña). */ space: SpaceInfo | null; /** Zona del usuario leída en el servidor (`UTC` si el perfil no tiene): el calendario pinta las horas en ella desde el primer render. */ timezone: string }) {
@@ -32,10 +32,10 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   const { data: course = initial } = useApiQuery<CourseDto>(['course', initial.id], `tenant/courses/${initial.id}`, { initialData: initial });
   const showPeople = caps.canViewEnrolments;
   const showContent = caps.canUpdate || myRoles.length > 0;
-  const tabs = [space && 'community', showContent && 'content', showContent && 'calendar', showPeople && 'participants', 'overview'].filter((v): v is Tab => !!v);
+  const tabs = [showContent && 'content', space && 'community', showContent && 'calendar', showPeople && 'participants', 'overview'].filter((v): v is Tab => !!v);
   const manage = [showPeople && 'methods', caps.canUpdate && 'settings'].filter((v): v is Manage => !!v);
   const allowed: string[] = [...tabs, ...manage];
-  const fallback = tabs[0]!;
+  const fallback: Tab = showContent ? 'content' : space ? 'community' : 'overview';
   // La pestaña va en la dirección (`?tab=`): «atrás» desde un participante, un tema o el aula vuelve a la misma pestaña, y se puede enlazar.
   const asked = useSearchParams().get('tab');
   const [tab, setTab] = useState<string>(asked && allowed.includes(asked) ? asked : fallback);
@@ -59,8 +59,8 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
           <Tabs value={managing ? '' : tab} onValueChange={changeTab}>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <TabsList aria-label={t('tabsLabel')}>
-                {space ? <TabsTrigger value="community">{t('tabCommunity')}</TabsTrigger> : null}
                 {showContent ? <TabsTrigger value="content">{t('tabContent')}</TabsTrigger> : null}
+                {space ? <TabsTrigger value="community">{t('tabCommunity')}</TabsTrigger> : null}
                 {showContent ? <TabsTrigger value="calendar">{t('tabCalendar')}</TabsTrigger> : null}
                 {showPeople ? <TabsTrigger value="participants">{t('tabParticipants')}</TabsTrigger> : null}
                 <TabsTrigger value="overview">{t('tabOverview')}</TabsTrigger>
@@ -78,8 +78,8 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
                 </DropdownMenu>
               ) : null}
             </div>
+            {showContent ? <TabsContent value="content"><ContentTab courseId={course.id} canEdit={caps.canUpdate} timezone={timezone} /></TabsContent> : null}
             {space ? <TabsContent value="community"><LazyWall courseId={course.id} initialSpace={space} /></TabsContent> : null}
-            {showContent ? <TabsContent value="content"><ContentTab courseId={course.id} canEdit={caps.canUpdate} /></TabsContent> : null}
             {showContent ? <TabsContent value="calendar"><LazyCalendarTab courseId={course.id} canEdit={caps.canUpdate} timezone={timezone} /></TabsContent> : null}
             {showPeople ? <TabsContent value="participants"><ParticipantsPanel courseId={course.id} canManage={caps.canManageEnrolments} /></TabsContent> : null}
             <TabsContent value="overview"><Overview course={course} selfOptions={selfOptions} myRoles={myRoles} /></TabsContent>

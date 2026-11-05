@@ -5,21 +5,33 @@ import { useEffect, useRef, useState } from 'react';
 import { Skeleton, Switch } from '@/components/ui';
 import { learnHref } from '@/lib/material/classroom';
 import { useCourseMaterial } from '@/lib/material/hooks';
-import { LazyContentEditor, LazyCourseHome } from './lazy';
+import { LazyUnitsGrid } from '../units/lazy';
+import { LazyContentEditor } from './lazy';
 
-/** Quien edita trabaja en el sitio y puede previsualizar la portada del estudiante; el resto ve la portada (cada ítem abre el aula). */
-export function ContentTab({ courseId, canEdit }: { courseId: string; canEdit: boolean }) {
+/**
+ * Pestaña Unidades. El estudiante ve la rejilla de unidades; quien edita ve la misma rejilla (vista de editor) con «Editar contenido»,
+ * que abre el editor y lo recuerda en la dirección (`?edit=1`), donde puede previsualizar la rejilla del estudiante.
+ */
+export function ContentTab({ courseId, canEdit, timezone }: { courseId: string; canEdit: boolean; /** Zona del usuario (fechas de la rejilla). */ timezone: string }) {
   const t = useTranslations('material');
   const tc = useTranslations('courses');
   const tCommon = useTranslations('common');
   const router = useRouter();
   const params = useSearchParams();
-  // Enlace al minuto (`?item=&t=`): quien edita pasa al aula en vista previa si el ítem existe en la vista de estudiante; un ítem desconocido deja el editor como siempre.
+  // Enlace al minuto (`?item=&t=`): quien edita pasa al aula en vista previa si el ítem existe en la vista de estudiante; un ítem desconocido deja la rejilla o el editor como siempre.
   const linkedItem = params.get('item');
   const linkedTime = params.get('t');
   const { data: student, isError } = useCourseMaterial(courseId, 'student', canEdit && !!linkedItem);
   const linkValid = !!linkedItem && !!student?.sections.some((sec) => sec.items.some((i) => i.id === linkedItem));
   const [preview, setPreview] = useState(false);
+  const [editing, setEditing] = useState(() => params.get('edit') === '1');
+  // Sin entrada nueva en el historial: «atrás» desde un foro o una tarea vuelve al editor.
+  const startEditing = () => {
+    setEditing(true);
+    const url = new URL(window.location.href);
+    url.searchParams.set('edit', '1');
+    window.history.replaceState(window.history.state, '', url);
+  };
   useEffect(() => {
     if (canEdit && linkValid) router.replace(learnHref(courseId, { item: linkedItem, t: linkedTime, preview: true }));
   }, [canEdit, linkValid, router, courseId, linkedItem, linkedTime]);
@@ -39,28 +51,29 @@ export function ContentTab({ courseId, canEdit }: { courseId: string; canEdit: b
     focusSwitch();
     return () => cancelAnimationFrame(frame);
   }, [preview]);
-  // Con un enlace sin resolver (o ya resuelto y en camino al aula) no se monta el editor para desmontarlo enseguida: esqueleto (error ⇒ editor).
+  // Con un enlace sin resolver (o ya resuelto y en camino al aula) no se monta nada para desmontarlo enseguida: esqueleto (error ⇒ rejilla o editor, como sin enlace).
   const resolving = canEdit && !!linkedItem && (linkValid || (student === undefined && !isError));
-  // h1 (ficha) > h2 (pestaña) > h3 (secciones): sin saltos de nivel.
-  const heading = <h2 className="sr-only">{tc('tabContent')}</h2>;
-  if (!canEdit) return <div className="grid gap-5">{heading}<LazyCourseHome courseId={courseId} /></div>;
+  if (!canEdit) return <LazyUnitsGrid courseId={courseId} view="student" timezone={timezone} canEdit={false} />;
+  if (!resolving && !editing) return <LazyUnitsGrid courseId={courseId} view="editor" timezone={timezone} canEdit onEdit={startEditing} />;
   // El interruptor vive en la barra del editor (una sola instancia); en vista previa o mientras se resuelve el enlace, en su propia fila.
   const previewSwitch = <Switch id="material-preview" checked={preview} onCheckedChange={setPreview} label={t('previewAsStudent')} />;
   const switchRow = <div className="flex justify-end">{previewSwitch}</div>;
+  // h1 (ficha) > h2 (pestaña) > h3 (secciones): sin saltos de nivel. La rejilla (vista previa) trae su propio h2.
+  const heading = <h2 className="sr-only">{tc('tabContent')}</h2>;
   return (
     <div className="grid gap-5">
-      {heading}
       {resolving ? (
         <>
-          {switchRow}
+          {heading}
+          {editing ? switchRow : null}
           <div role="status" aria-label={tCommon('loading')} aria-busy="true" className="grid gap-5"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>
         </>
       ) : preview ? (
         <>
           {switchRow}
-          <LazyCourseHome courseId={courseId} preview />
+          <LazyUnitsGrid courseId={courseId} view="student" timezone={timezone} canEdit />
         </>
-      ) : <LazyContentEditor courseId={courseId} trailing={previewSwitch} />}
+      ) : <>{heading}<LazyContentEditor courseId={courseId} trailing={previewSwitch} /></>}
     </div>
   );
 }

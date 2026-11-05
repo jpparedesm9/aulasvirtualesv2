@@ -16,13 +16,13 @@ const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullNa
 const caps = (over: Partial<CourseAccess>): CourseAccess => ({ canUpdate: false, canDelete: false, canViewEnrolments: false, canManageEnrolments: false, canConfigureEnrolments: false, ...over });
 const show = (c: CourseAccess, myRoles: string[], sp: SpaceInfo | null = space()) => render(<CourseView course={course} caps={c} categories={[]} selfOptions={[]} myRoles={myRoles} space={sp} timezone="America/Guayaquil" />);
 const tab = (name: string) => screen.getByRole('tab', { name });
-// Material sin secciones, progreso sin seguimiento, y listas vacías para lo demás (métodos, automatrícula, participantes).
+// Material sin secciones, progreso sin seguimiento, calendario vacío, y listas vacías para lo demás (métodos, automatrícula, participantes).
 const api = async (input: RequestInfo | URL) => {
   const url = String(input);
   if (/\/courses\/c1$/.test(url)) return Response.json(course);
   if (url.includes('/material')) return Response.json({ courseId: 'c1', canEdit: false, sections: [] });
   if (url.endsWith('/progress')) return Response.json({ tracked: false, course: { done: 0, total: 0, percent: 0 }, sections: [], items: [] });
-  if (url.includes('/calendar/upcoming')) return Response.json({ events: [], deadlines: [] });
+  if (url.includes('/calendar/upcoming') || url.includes('tenant/calendar?')) return Response.json({ events: [], deadlines: [], meetingsEnabled: false });
   return Response.json([]);
 };
 
@@ -30,23 +30,42 @@ describe('CourseView tabs', () => {
   beforeEach(() => vi.spyOn(globalThis, 'fetch').mockImplementation(api));
   afterEach(() => { vi.restoreAllMocks(); q.search = ''; window.history.replaceState(null, '', '/'); });
 
-  it('opens on Comunidad for enrolled users and mounts the wall with the space read on the server', () => {
+  it('opens on Unidades for enrolled users, with Unidades first', async () => {
+    show(caps({}), ['student']);
+    expect(tab('Unidades')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Unidades', 'Comunidad', 'Calendario', 'Acerca de']);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Mis unidades de estudio' })).toBeInTheDocument();
+  });
+
+  it('opens on Unidades for editors without enrolment', () => {
+    show(caps({ canUpdate: true, canViewEnrolments: true }), []);
+    expect(tab('Unidades')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Unidades', 'Comunidad', 'Calendario', 'Participantes', 'Acerca de']);
+  });
+
+  it('opens on Comunidad without content but with a space', () => {
+    show(caps({}), [], space());
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Acerca de']);
+    expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('?tab=content still selects Unidades', () => {
+    q.search = 'tab=content';
+    show(caps({}), ['student']);
+    expect(tab('Unidades')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('?tab=community still mounts the wall with the space read on the server', () => {
+    q.search = 'tab=community';
     show(caps({}), ['student']);
     expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('muro:c1:w1')).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Unidades', 'Calendario', 'Acerca de']);
   });
 
-  it('opens on Comunidad for editors without enrolment', () => {
-    show(caps({ canUpdate: true, canViewEnrolments: true }), []);
-    expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Unidades', 'Calendario', 'Participantes', 'Acerca de']);
-  });
-
-  it('shows the Calendario tab to course members, between Aula and Participantes, and opens it from ?tab=calendar', () => {
+  it('shows the Calendario tab to course members, between Comunidad and Participantes, and opens it from ?tab=calendar', () => {
     q.search = 'tab=calendar';
     show(caps({ canUpdate: true, canViewEnrolments: true }), [], space());
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Unidades', 'Calendario', 'Participantes', 'Acerca de']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Unidades', 'Comunidad', 'Calendario', 'Participantes', 'Acerca de']);
     expect(tab('Calendario')).toHaveAttribute('aria-selected', 'true');
     // La zona del usuario llega del servidor: el calendario la recibe desde el primer render.
     expect(screen.getByText('calendario:c1:true:America/Guayaquil')).toBeInTheDocument();
@@ -66,7 +85,7 @@ describe('CourseView tabs', () => {
     expect(tab('Acerca de')).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('has no Comunidad tab without a space and then opens on Aula', () => {
+  it('has no Comunidad tab without a space and then opens on Unidades', () => {
     show(caps({}), ['student'], null);
     expect(screen.queryByRole('tab', { name: 'Comunidad' })).toBeNull();
     expect(tab('Unidades')).toHaveAttribute('aria-selected', 'true');
@@ -84,10 +103,10 @@ describe('CourseView tabs', () => {
     const before = window.history.length;
     show(caps({}), ['student']);
     expect(tab('Acerca de')).toHaveAttribute('aria-selected', 'true');
-    await userEvent.click(tab('Comunidad'));
-    expect(new URL(window.location.href).searchParams.has('tab')).toBe(false);
     await userEvent.click(tab('Unidades'));
-    expect(new URL(window.location.href).searchParams.get('tab')).toBe('content');
+    expect(new URL(window.location.href).searchParams.has('tab')).toBe(false);
+    await userEvent.click(tab('Comunidad'));
+    expect(new URL(window.location.href).searchParams.get('tab')).toBe('community');
     expect(window.history.length).toBe(before);
   });
 
@@ -95,16 +114,16 @@ describe('CourseView tabs', () => {
     q.search = 'tab=settings';
     show(caps({}), ['student']);
     expect(screen.queryByRole('tab', { name: 'Ajustes' })).toBeNull();
-    expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Unidades')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('keeps the open topic (?tema=) when changing tab', async () => {
     window.history.replaceState(null, '', '/courses/c1?tema=t9');
     show(caps({}), ['student']);
-    await userEvent.click(tab('Unidades'));
+    await userEvent.click(tab('Comunidad'));
     const url = new URL(window.location.href);
     expect(url.searchParams.get('tema')).toBe('t9');
-    expect(url.searchParams.get('tab')).toBe('content');
+    expect(url.searchParams.get('tab')).toBe('community');
   });
 });
 

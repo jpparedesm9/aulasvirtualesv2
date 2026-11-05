@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils/cn';
 import { DeadlineCard } from './deadline-card';
 import { EventCard } from './event-card';
 import { EventDetailDialog } from './event-detail-dialog';
-import { addDays, dayHeading, dayKey, startOfDay } from './format';
+import { AHEAD_DAYS, PAST_DAYS, addDays, dayHeading, dayKey, startOfDay } from './format';
 import { LazyEventDialog, LazyMonthView } from './lazy';
 import { gridRange, monthOf } from './month';
 import { type CalendarView, useCalendarView } from './use-calendar-view';
@@ -20,9 +20,8 @@ type Filter = 'UPCOMING' | 'DEADLINES';
 const FILTERS: readonly Filter[] = ['UPCOMING', 'DEADLINES'];
 type Entry = { kind: 'EVENT'; at: string; e: EventView } | { kind: 'DEADLINE'; at: string; d: Deadline };
 
-/** Días hacia delante que cubre la lista y días hacia atrás que añade «Ver anteriores». */
-const AHEAD_DAYS = 60;
-const PAST_DAYS = 30;
+// Viven en `format.ts` (la rejilla de unidades los usa sin arrastrar el calendario a su chunk); se reexportan para quien los busque aquí.
+export { AHEAD_DAYS, PAST_DAYS };
 /** La ventana de «Unirse» se reevalúa cada minuto. */
 const TICK_MS = 60_000;
 

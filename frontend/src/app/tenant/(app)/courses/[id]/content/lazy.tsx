@@ -11,6 +11,5 @@ export const LazyAddAssignmentDialog = dynamic(() => import('./add-assignment-di
 
 const loading = () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
 
-/** Editor y portada en chunks propios: la ficha del curso no los descarga hasta abrir la pestaña (presupuesto de bundle). */
+/** El editor en su propio chunk: la ficha del curso no lo descarga hasta abrirlo (presupuesto de bundle). */
 export const LazyContentEditor = dynamic(() => import('./content-editor').then((m) => m.ContentEditor), { loading });
-export const LazyCourseHome = dynamic(() => import('./course-home').then((m) => m.CourseHome), { loading });

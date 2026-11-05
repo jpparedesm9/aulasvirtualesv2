@@ -2270,6 +2270,7 @@
       "available": "Available",
       "locked": "Locked"
     },
+    "badge": { "DRAFT": "Draft", "SCHEDULED": "Scheduled" },
     "opensOn": "Opens on {date}",
     "percentDone": "{percent}% completed",
     "counts": "{resources, plural, one {# resource} other {# resources}} · {activities, plural, one {# activity} other {# activities}}",

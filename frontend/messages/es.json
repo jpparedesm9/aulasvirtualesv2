@@ -2270,6 +2270,7 @@
       "available": "Disponible",
       "locked": "Bloqueada"
     },
+    "badge": { "DRAFT": "Borrador", "SCHEDULED": "Programada" },
     "opensOn": "Se abre el {date}",
     "percentDone": "{percent} % completado",
     "counts": "{resources, plural, one {# recurso} other {# recursos}} · {activities, plural, one {# actividad} other {# actividades}}",

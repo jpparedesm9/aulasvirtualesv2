@@ -1,6 +1,10 @@
 import { isoToZonedLocal, zonedLocalToIso } from '@/lib/calendar/zoned';
 import type { EventView } from '@/lib/calendar/types';
 
+/** Días hacia delante que cubre la lista del calendario (y la rejilla de unidades) y días hacia atrás que añade «Ver anteriores». */
+export const AHEAD_DAYS = 60;
+export const PAST_DAYS = 30;
+
 /** «Unirse» se ofrece desde 15 minutos antes del inicio. */
 const JOIN_LEAD_MS = 15 * 60_000;
 
