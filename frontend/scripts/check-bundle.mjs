@@ -40,6 +40,9 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // Reuniones en la plataforma en la ficha del curso (spec 2026-11-03-reuniones-realtimekit §7.5, ADR 0095): el diálogo de evento con «Entrar a la reunión», el selector
 // de reunión del formulario y el botón «Ver grabaciones» del detalle se montan al cargar (cuentan); la lista de grabaciones, el reproductor y el diálogo de
 // publicar van en `React.lazy` y no cuentan. Medido 2026-11-04: 320 KB (256 inicial + 64 lazy), +1 KB sobre 319; límite 321.
+// Editor por apartados (spec 2026-11-04-curso-por-unidades §6): los cuatro diálogos de «Agregar» (y el editor Markdown del foro dentro del suyo) solo se montan
+// al elegir su opción, así que pasan de `next/dynamic` a `React.lazy` y dejan de contar; las clases de la unidad (lugar, Editar/Borrar) sí cuentan. Medido 313 KB
+// (259 inicial + 54 lazy); límite 321 sin cambios.
 // Sala de la reunión (RealtimeKit, spec reuniones §7.5): el kit son componentes web (≈585 KB gzip lazy, `next/dynamic` con `ssr: false` desde `meet-room.tsx`) y
 // no se puede recortar; la ruta es pantalla completa y se abre aparte. Medido 764 KB (179 inicial + 585 lazy), límite +10 %.
 const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 310, '/tenant/courses/[id]': 321, '/tenant/design': 305 };

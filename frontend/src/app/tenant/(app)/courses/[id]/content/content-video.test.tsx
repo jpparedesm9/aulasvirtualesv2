@@ -57,7 +57,7 @@ describe('menú «Agregar» — vídeo', () => {
   it('ofrece «Vídeo» y abre el diálogo de subida de vídeo', async () => {
     vi.restoreAllMocks();
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Agregar a «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Vídeo' }));
     expect(await screen.findByRole('dialog', { name: 'Subir vídeo' })).toBeInTheDocument();
@@ -68,7 +68,7 @@ describe('menú «Agregar» — vídeo', () => {
 async function startUpload(calls: Call[], del?: (n: number) => Response) {
   let created = false;
   mockApi(calls, { items: () => (created ? [bunnyItem('v1', 'CREATED')] : []), upload: () => { created = true; return Response.json(ticket('v1'), { status: 201 }); }, del });
-  const view = render(<ContentEditor courseId="c1" />);
+  const view = render(<ContentEditor courseId="c1" timezone="UTC" />);
   const dialog = await openFileDialog();
   await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(10)], 'Clase_1.mp4', { type: 'video/mp4' }));
   await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
@@ -95,7 +95,7 @@ describe('ContentEditor — vídeo', () => {
     const calls: Call[] = [];
     let created = false;
     mockApi(calls, { items: () => (created ? [bunnyItem('v1', 'CREATED')] : []), upload: () => { created = true; return Response.json(ticket('v1'), { status: 201 }); } });
-    const { container } = render(<ContentEditor courseId="c1" />);
+    const { container } = render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openFileDialog();
     await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(10)], 'Clase_1.mp4', { type: 'video/mp4' }));
     expect(within(dialog).getByText(/Se subirá a la biblioteca de vídeo/)).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe('ContentEditor — vídeo', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(calls.find((c) => c.url.endsWith('/material/video-uploads'))?.body)
-      .toEqual({ sectionId: 's1', title: 'Clase 1', filename: 'Clase_1.mp4', sizeBytes: 10, contentType: 'video/mp4' });
+      .toEqual({ sectionId: 's1', title: 'Clase 1', filename: 'Clase_1.mp4', sizeBytes: 10, contentType: 'video/mp4', block: 'RESOURCES' });
     const bar = await screen.findByRole('progressbar', { name: 'Progreso de la subida de «Clase 1»' });
     await waitFor(() => expect(bar).toHaveAttribute('aria-valuenow', '50'));
     await userEvent.click(screen.getByRole('button', { name: 'Pausar la subida de «Clase 1»' }));
@@ -118,7 +118,7 @@ describe('ContentEditor — vídeo', () => {
     const calls: Call[] = [];
     mockApi(calls, { upload: () => Response.json({ status: 409, code: 'MEDIA_NOT_CONFIGURED', detail: 'x' },
       { status: 409, headers: { 'content-type': 'application/problem+json' } }) });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openFileDialog();
     await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'], 'clase.mp4', { type: 'video/mp4' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
@@ -131,7 +131,7 @@ describe('ContentEditor — vídeo', () => {
   it('checks the video limits before asking for an upload', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openFileDialog();
     await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(200)], 'larga.mp4', { type: 'video/mp4' }));
     expect(within(dialog).getByText('El vídeo supera el máximo de 100 B.')).toBeInTheDocument();
@@ -142,7 +142,7 @@ describe('ContentEditor — vídeo', () => {
   it('checks the institution video quota, not the file quota', async () => {
     const calls: Call[] = [];
     mockApi(calls, { quota: { ...quota, videoBytesUsed: 995 } });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openFileDialog();
     await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(10)], 'clase.mp4', { type: 'video/mp4' }));
     expect(within(dialog).getByText('No queda espacio para vídeos: disponibles 5 B.')).toBeInTheDocument();
@@ -154,7 +154,7 @@ describe('ContentEditor — vídeo', () => {
   it('shows the processing state and lets the teacher publish when ready', async () => {
     const calls: Call[] = [];
     mockApi(calls, { items: () => [bunnyItem('v2', 'PROCESSING')] });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Procesando')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Acciones de «Clase 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar cuando esté listo' }));
@@ -167,7 +167,7 @@ describe('ContentEditor — vídeo', () => {
     ['a failed video', bunnyItem('v2', 'FAILED')],
   ])('only drafts with a video still on its way offer «Publicar cuando esté listo» (not %s)', async (_case, item) => {
     mockApi([], { items: () => [item] });
-    const { unmount } = render(<ContentEditor courseId="c1" />);
+    const { unmount } = render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
     await screen.findByRole('menu');
     expect(screen.queryByRole('menuitem', { name: 'Publicar cuando esté listo' })).toBeNull();
@@ -177,7 +177,7 @@ describe('ContentEditor — vídeo', () => {
   it('a failed video hides the auto-publish mark but still lets the teacher turn it off', async () => {
     const calls: Call[] = [];
     mockApi(calls, { items: () => [bunnyItem('v2', 'FAILED', { publishWhenReady: true })] });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Error al procesar')).toBeInTheDocument();
     expect(screen.queryByText('Se publica al estar listo')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Acciones de «Clase 1»' }));
@@ -187,13 +187,13 @@ describe('ContentEditor — vídeo', () => {
 
   it('warns in text when the video quota is full', async () => {
     mockApi([], { quota: { ...quota, videoBytesUsed: 1000 } });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Se alcanzó la cuota de vídeo de la institución.')).toBeInTheDocument();
   });
 
   it('marks the items that will publish themselves and shows the video quota', async () => {
     mockApi([], { items: () => [bunnyItem('v3', 'PROCESSING', { publishWhenReady: true })], quota: { ...quota, videoBytesUsed: 900 } });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Se publica al estar listo')).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: /^Espacio usado/ }));
     const meter = await screen.findByRole('meter', { name: 'Espacio de vídeo de la institución' });
@@ -261,7 +261,7 @@ describe('ContentEditor — vídeo', () => {
   it('lets the teacher preview a ready video before publishing it', async () => {
     const calls: Call[] = [];
     mockPreview(calls, 'READY');
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Ver vídeo' }));
     const dialog = await screen.findByRole('dialog', { name: 'Vista previa: Clase 1' });
@@ -276,7 +276,7 @@ describe('ContentEditor — vídeo', () => {
   it('offers no preview until the video is ready', async () => {
     const calls: Call[] = [];
     mockPreview(calls, 'PROCESSING');
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
     await screen.findByRole('menuitem', { name: 'Eliminar' });
     expect(screen.queryByRole('menuitem', { name: 'Ver vídeo' })).toBeNull();
@@ -291,7 +291,7 @@ describe('Vídeo directo a S3', () => {
   it('describes the S3 path and rejects other formats before asking for a ticket', async () => {
     const calls: Call[] = [];
     mockApi(calls, { quota: s3Quota });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openFileDialog();
     await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'], 'clase.mov', { type: 'video/quicktime' }));
     expect(await within(dialog).findByText(/Este formato de vídeo no se puede subir/)).toBeInTheDocument();
@@ -320,7 +320,7 @@ describe('Vídeo directo a S3', () => {
       if (url.endsWith('/video-upload/complete')) { state = 'ready'; return Response.json(s3Item('READY')); }
       return new Response(null, { status: 204 });
     });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openFileDialog();
     await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(10)], 'Clase_1.mp4', { type: 'video/mp4' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
@@ -335,14 +335,14 @@ describe('Vídeo directo a S3', () => {
 
   it('offers «Ver vídeo» for a ready S3 video', async () => {
     mockApi([], { items: () => [s3Item('READY')], quota: s3Quota });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
     expect(await screen.findByRole('menuitem', { name: 'Ver vídeo' })).toBeInTheDocument();
   });
 
   it('flags an S3 upload that never finished (page reloaded mid-PUT) and does not offer to publish it when ready', async () => {
     mockApi([], { items: () => [s3Item('CREATED')], quota: s3Quota });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Subida interrumpida')).toBeInTheDocument();
     expect(screen.queryByText('Esperando la subida')).toBeNull();
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
@@ -353,14 +353,14 @@ describe('Vídeo directo a S3', () => {
   it('flags a video-service upload that never finished (page reloaded mid-PUT)', async () => {
     const serviceItem: MaterialItemDto = { ...bunnyItem('v1', 'CREATED'), video: { ...bunnyItem('v1', 'CREATED').video!, provider: 'VIDEO_SERVICE', externalId: 'vid_1' } };
     mockApi([], { items: () => [serviceItem], quota: { ...quota, videoProvider: 'VIDEO_SERVICE' } });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Subida interrumpida')).toBeInTheDocument();
     expect(screen.queryByText('Esperando la subida')).toBeNull();
   });
 
   it('keeps showing «waiting for the upload» for a Bunny video that is still being sent', async () => {
     mockApi([], { items: () => [bunnyItem('v1', 'CREATED')] });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Esperando la subida')).toBeInTheDocument();
     expect(screen.queryByText('Subida interrumpida')).toBeNull();
   });
@@ -368,7 +368,7 @@ describe('Vídeo directo a S3', () => {
   it('shows a hosted video duration once visually (thumbnail), keeping it only for screen readers in the meta line', async () => {
     const video = { ...bunnyItem('v1', 'READY').video!, durationSeconds: 75 };
     mockApi([], { items: () => [bunnyItem('v1', 'READY', { video })] });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const row = (await screen.findByText('Clase 1')).closest('[data-item-id]') as HTMLElement;
     const matches = within(row).getAllByText('1:15');
     expect(matches).toHaveLength(2);

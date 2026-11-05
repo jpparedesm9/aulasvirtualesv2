@@ -78,7 +78,7 @@ export function ContentTab({ courseId, canEdit, timezone }: { courseId: string; 
       ) : (
         <>
           {heading}
-          <LazyContentEditor courseId={courseId} trailing={<>{previewSwitch}<Button variant="ghost" onClick={() => setEditMode(false)}>{tu('viewUnits')}</Button></>} />
+          <LazyContentEditor courseId={courseId} timezone={timezone} trailing={<>{previewSwitch}<Button variant="ghost" onClick={() => setEditMode(false)}>{tu('viewUnits')}</Button></>} />
         </>
       )}
     </div>

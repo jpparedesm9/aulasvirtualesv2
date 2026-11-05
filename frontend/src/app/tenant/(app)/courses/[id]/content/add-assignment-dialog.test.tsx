@@ -44,7 +44,7 @@ describe('AddAssignmentDialog', () => {
 
   it('la opción «Tarea» del menú Agregar abre el diálogo', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     expect(within(dialog).getByRole('heading', { name: 'Nueva tarea' })).toBeInTheDocument();
     expect(within(dialog).getByRole('checkbox', { name: 'Texto escrito' })).toBeChecked();
@@ -54,7 +54,7 @@ describe('AddAssignmentDialog', () => {
   it('valida título, enunciado, tipo de entrega, fechas ordenadas y puntos', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     // Todo vacío, sin ningún tipo marcado.
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Texto escrito' }));
@@ -88,7 +88,7 @@ describe('AddAssignmentDialog', () => {
 
   it('valida los topes de archivos, tamaño y palabras', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     await userEvent.type(field(dialog, /^Título/), 'Ensayo');
     await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
@@ -106,7 +106,7 @@ describe('AddAssignmentDialog', () => {
 
   it('el tope por archivo sale de los límites de la tarea, no de la cuota del material', async () => {
     mockApi([], undefined, () => Response.json({ maxFileBytes: 10 * 1024 * 1024 }));
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     await userEvent.type(field(dialog, /^Título/), 'Ensayo');
     await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
@@ -121,7 +121,7 @@ describe('AddAssignmentDialog', () => {
 
   it('si la petición de límites falla se usa el tope de 25 MB', async () => {
     mockApi([], undefined, () => problem(500, { code: 'INTERNAL_ERROR' }));
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Archivos' }));
     expect(await within(dialog).findByText(/Hasta 25 MB/)).toBeInTheDocument();
@@ -131,7 +131,7 @@ describe('AddAssignmentDialog', () => {
   it('el error de orden de fechas se marca y enfoca en el primer campo fuera de orden', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     await userEvent.type(field(dialog, /^Título/), 'Ensayo');
     await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
@@ -149,7 +149,7 @@ describe('AddAssignmentDialog', () => {
   it('crea la tarea en la sección y devuelve el foco a «Agregar»', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     await userEvent.type(field(dialog, /^Título/), '  Ensayo final ');
     await userEvent.type(field(dialog, /^Enunciado/), 'Escribe un ensayo.');
@@ -166,7 +166,7 @@ describe('AddAssignmentDialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(calls).toContainEqual({ url: '/bff/tenant/courses/c1/assignments/sections/s1', method: 'POST', body: {
       title: 'Ensayo final', instructions: 'Escribe un ensayo.', acceptFiles: true, acceptText: true, acceptLink: false, maxFiles: 2, maxFileBytes: 5 * 1024 * 1024, maxWords: 300,
-      openAt: toIsoOrNull('2030-05-01T08:00'), dueAt: toIsoOrNull('2030-05-10T10:00'), cutoffAt: toIsoOrNull('2030-05-12T10:00'), maxPoints: 10.5,
+      openAt: toIsoOrNull('2030-05-01T08:00'), dueAt: toIsoOrNull('2030-05-10T10:00'), cutoffAt: toIsoOrNull('2030-05-12T10:00'), maxPoints: 10.5, block: 'RESOURCES',
     } });
     expect(screen.getByRole('button', { name: 'Agregar a «Unidad 1»' })).toHaveFocus();
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.url.endsWith('/material')).length).toBeGreaterThan(1));
@@ -174,7 +174,7 @@ describe('AddAssignmentDialog', () => {
 
   it('en un 422 de un campo lo marca y le da el foco', async () => {
     mockApi([], () => problem(422, { code: 'VALIDATION', errors: [{ field: 'maxPoints', message: 'fuera de rango' }] }));
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     await userEvent.type(field(dialog, /^Título/), 'Ensayo');
     await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
@@ -187,7 +187,7 @@ describe('AddAssignmentDialog', () => {
 
   it('un 422 del tamaño máximo por archivo (campo maxFileBytes) marca ese campo', async () => {
     mockApi([], () => problem(422, { code: 'VALIDATION', errors: [{ field: 'maxFileBytes', message: 'El tamaño máximo por archivo no puede superar 25 MB.' }] }));
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     await userEvent.type(field(dialog, /^Título/), 'Ensayo');
     await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
@@ -201,7 +201,7 @@ describe('AddAssignmentDialog', () => {
 
   it('un 422 sin campo (error de servicio) se muestra en la alerta del formulario, sin marcar ningún campo', async () => {
     mockApi([], () => problem(422, { code: 'VALIDATION' }));
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     await userEvent.type(field(dialog, /^Título/), 'Ensayo');
     await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
@@ -215,7 +215,7 @@ describe('AddAssignmentDialog', () => {
 
   it('un error sin campo se muestra traducido y deja el diálogo abierto', async () => {
     mockApi([], () => problem(403, { code: 'FORBIDDEN' }));
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openDialog();
     await userEvent.type(field(dialog, /^Título/), 'Ensayo');
     await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
@@ -273,7 +273,7 @@ describe('ASSIGNMENT items in the editor', () => {
 
   it('la fila del editor enlaza a las entregas', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => Response.json(String(input).endsWith('/material') ? { ...material, sections: [section('s1', 'Unidad 1', 0, [item])] } : {}));
-    const { container } = render(<ContentEditor courseId="c1" />);
+    const { container } = render(<ContentEditor courseId="c1" timezone="UTC" />);
     const link = await screen.findByRole('link', { name: 'Ver entregas de «Ensayo final»' });
     expect(link).toHaveAttribute('href', '/courses/c1/assignments/a1');
     expect(link).toHaveTextContent('Ver entregas');
@@ -281,7 +281,7 @@ describe('ASSIGNMENT items in the editor', () => {
   });
 
   it('en solo lectura la fila conserva el título como texto, sin enlace', () => {
-    render(<ul><li><ItemRow courseId="c1" item={item} sections={[]} handle={null} actions={{} as never} onError={() => undefined} readOnly /></li></ul>);
+    render(<ul><li><ItemRow courseId="c1" item={item} section={section('s1', 'Unidad 1', 0, [item])} sections={[]} handle={null} actions={{} as never} onError={() => undefined} readOnly /></li></ul>);
     expect(screen.getByText('Ensayo final')).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
   });

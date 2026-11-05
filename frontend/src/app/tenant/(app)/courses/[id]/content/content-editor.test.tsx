@@ -3,6 +3,15 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { ContentEditor } from './content-editor';
 
+const nav = vi.hoisted(() => ({ query: '' }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(nav.query),
+  redirect: vi.fn(),
+  notFound: vi.fn(),
+}));
+
 type Call = { url: string; method: string; body?: unknown };
 const section = (id: string, title: string, position: number): MaterialSectionDto => ({
   id, title, summary: '', position, status: 'DRAFT', publishAt: null, visibleToStudents: false, items: [],
@@ -34,7 +43,7 @@ describe('ContentEditor — secciones', () => {
   it('shows the empty state and creates the first section', async () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [] }, calls);
-    const { container } = render(<ContentEditor courseId="c1" />);
+    const { container } = render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
     await expectNoA11yViolations(container);
     await userEvent.click(screen.getByRole('button', { name: 'Nueva unidad' }));
@@ -44,7 +53,7 @@ describe('ContentEditor — secciones', () => {
   it('renames inline, publishes from the menu and reorders with the keyboard', async () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, calls);
-    const { container } = render(<ContentEditor courseId="c1" />);
+    const { container } = render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Renombrar «Unidad 1»' }));
     const input = screen.getByRole('textbox', { name: 'Título' });
     await userEvent.clear(input);
@@ -65,7 +74,7 @@ describe('ContentEditor — secciones', () => {
   it('reorders with the move up/down buttons, no dragging needed (WCAG 2.5.7)', async () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Subir «Unidad 2»' }));
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s2/move', method: 'POST', body: { position: 0 } }));
     await userEvent.click(screen.getByRole('button', { name: 'Bajar «Unidad 1»' }));
@@ -77,7 +86,7 @@ describe('ContentEditor — secciones', () => {
     let openGate: () => void = () => undefined;
     const moveGate = new Promise<void>((r) => { openGate = r; });
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, calls, { failMove: true, moveGate });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Subir «Unidad 2»' }));
     // el orden optimista se ve antes de que el servidor responda; después se revierte al del servidor
     await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Unidad 2', 'Unidad 1']));
@@ -92,7 +101,7 @@ describe('ContentEditor — secciones', () => {
   it('schedules only in the future', async () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Programar publicación…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Programar publicación' });
@@ -112,7 +121,7 @@ describe('ContentEditor — secciones', () => {
       id, sectionId: 's1', kind: 'LINK' as const, block: 'RESOURCES' as const, title, position, status: 'DRAFT' as const, publishAt: null, visibleToStudents: false, file: null, link: { url: 'https://example.org/x' }, video: null,
     });
     mockApi({ courseId: 'c1', canEdit: true, sections: [{ ...section('s1', 'Unidad 1', 0), items: [draft('i1', 'Uno', 0), draft('i2', 'Dos', 1)] }] }, calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar' }));
     expect(await screen.findByText('Unidad publicada. Sus 2 ítems siguen en borrador y no se verán hasta que los publiques')).toBeInTheDocument();
@@ -122,7 +131,7 @@ describe('ContentEditor — secciones', () => {
   it('maps a VALIDATION error to the future-date message only when scheduling', async () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls, { failPublication: true });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar' }));
     expect(await screen.findByText('Datos no válidos')).toBeInTheDocument();
@@ -138,7 +147,7 @@ describe('ContentEditor — secciones', () => {
   it('deletes a section after confirming', async () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar' }));
@@ -148,7 +157,7 @@ describe('ContentEditor — secciones', () => {
   it('offers a retry when loading fails', async () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls, { failFirstLoad: true });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('No se pudo cargar el contenido.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByRole('heading', { name: 'Unidad 1' })).toBeInTheDocument();
@@ -157,7 +166,7 @@ describe('ContentEditor — secciones', () => {
   it('hides every editing control when the backend says the user cannot edit', async () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: false, sections: [section('s1', 'Unidad 1', 0)] }, calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByRole('heading', { name: 'Unidad 1' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Nueva unidad' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Acciones de la unidad/ })).not.toBeInTheDocument();
@@ -168,21 +177,21 @@ describe('ContentEditor — secciones', () => {
 
   it('shows the student empty state without any call to action when the user cannot edit', async () => {
     mockApi({ courseId: 'c1', canEdit: false, sections: [] }, []);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Todavía no hay contenido')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Nueva unidad' })).not.toBeInTheDocument();
   });
 
   it('announces loading with a skeleton status', async () => {
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, []);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(screen.getByRole('status', { name: 'Cargando…' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Unidad 1' })).toBeInTheDocument();
   });
 
   it('keeps the editor and shows a non-destructive warning when a refetch fails with cached data', async () => {
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, [], { failReload: true });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Subir «Unidad 2»' }));
     expect(await screen.findByText('No se pudo actualizar el contenido. Mostramos la última versión cargada.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Unidad 1' })).toBeInTheDocument();
@@ -191,27 +200,43 @@ describe('ContentEditor — secciones', () => {
 });
 
 describe('ContentEditor — plegado', () => {
-  beforeEach(() => { vi.restoreAllMocks(); window.localStorage.clear(); });
+  beforeEach(() => { vi.restoreAllMocks(); window.localStorage.clear(); nav.query = ''; });
+
+  it('unfolds and scrolls to the unit named by ?unit=', async () => {
+    window.localStorage.setItem('aulas:editor:collapsed:c1', JSON.stringify(['s1', 's2']));
+    const scrolled: string[] = [];
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) { scrolled.push(this.id); });
+    nav.query = 'unit=s2';
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, []);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 2»' })).toHaveAttribute('aria-expanded', 'true'));
+    expect(screen.getByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 1»' })).toHaveAttribute('aria-expanded', 'false');
+    expect(scrolled).toEqual(['unit-s2']);
+    // Solo una vez: plegarla de nuevo no la vuelve a desplegar.
+    await userEvent.click(screen.getByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 2»' }));
+    expect(screen.getByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 2»' })).toHaveAttribute('aria-expanded', 'false');
+    expect(scrolled).toEqual(['unit-s2']);
+  });
 
   it('collapses all, expands all and remembers the fold', async () => {
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, []);
-    const view = render(<ContentEditor courseId="c1" />);
+    const view = render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('2 unidades · 0 elementos')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Plegar todo' }));
     for (const name of ['Mostrar u ocultar la unidad «Unidad 1»', 'Mostrar u ocultar la unidad «Unidad 2»']) {
       expect(screen.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'false');
     }
     view.unmount();
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 1»' })).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(screen.getByRole('button', { name: 'Desplegar todo' }));
     expect(screen.getByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 1»' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('unfolds a folded section when an item is moved into it and keeps the row menu focusable', async () => {
-    const it1 = { id: 'i1', sectionId: 's1', kind: 'LINK', title: 'Bibliografía', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: { url: 'https://example.org/x' }, video: null } as MaterialSectionDto['items'][number];
+    const it1 = { id: 'i1', sectionId: 's1', kind: 'LINK', block: 'RESOURCES', title: 'Bibliografía', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: { url: 'https://example.org/x' }, video: null } as MaterialSectionDto['items'][number];
     mockApi({ courseId: 'c1', canEdit: true, sections: [{ ...section('s1', 'Unidad 1', 0), items: [it1] }, section('s2', 'Unidad 2', 1)] }, []);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const toggle2 = await screen.findByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 2»' });
     await userEvent.click(toggle2);
     expect(toggle2).toHaveAttribute('aria-expanded', 'false');
@@ -224,7 +249,7 @@ describe('ContentEditor — plegado', () => {
 
   it('unfolds a folded section when something is added to it', async () => {
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, []);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const toggle = await screen.findByRole('button', { name: 'Mostrar u ocultar la unidad «Unidad 1»' });
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -236,7 +261,7 @@ describe('ContentEditor — plegado', () => {
 
   it('renders the trailing control while loading and when loading fails', async () => {
     mockApi({ courseId: 'c1', canEdit: true, sections: [] }, [], { failFirstLoad: true });
-    render(<ContentEditor courseId="c1" trailing={<span>extra</span>} />);
+    render(<ContentEditor courseId="c1" timezone="UTC" trailing={<span>extra</span>} />);
     expect(screen.getByRole('status', { name: 'Cargando…' })).toBeInTheDocument();
     expect(screen.getByText('extra')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Reintentar' }, { timeout: 8000 })).toBeInTheDocument();
@@ -245,7 +270,7 @@ describe('ContentEditor — plegado', () => {
 
   it('renders the trailing control in every state', async () => {
     mockApi({ courseId: 'c1', canEdit: true, sections: [] }, []);
-    render(<ContentEditor courseId="c1" trailing={<span>extra</span>} />);
+    render(<ContentEditor courseId="c1" timezone="UTC" trailing={<span>extra</span>} />);
     expect(await screen.findByText('extra')).toBeInTheDocument();
     expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
     expect(screen.getByText('extra')).toBeInTheDocument();

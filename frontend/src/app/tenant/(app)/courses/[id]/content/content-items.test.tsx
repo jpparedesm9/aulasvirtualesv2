@@ -52,12 +52,12 @@ describe('ContentEditor — ítems', () => {
   it('pasting a YouTube link creates a video and any other link a LINK', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    const { container } = render(<ContentEditor courseId="c1" />);
+    const { container } = render(<ContentEditor courseId="c1" timezone="UTC" />);
     let dialog = await openAdd('Unidad 1', 'Enlace o vídeo de YouTube');
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Dirección/ }), 'https://youtu.be/dQw4w9WgXcQ');
     expect(within(dialog).getByText('Vídeo de YouTube detectado')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Agregar' }));
-    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1/items', method: 'POST', body: { kind: 'VIDEO', url: 'https://youtu.be/dQw4w9WgXcQ', title: null } }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1/items', method: 'POST', body: { kind: 'VIDEO', url: 'https://youtu.be/dQw4w9WgXcQ', title: null, block: 'RESOURCES' } }));
 
     dialog = await openAdd('Unidad 2', 'Enlace o vídeo de YouTube');
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Dirección/ }), 'javascript:alert(1)');
@@ -67,14 +67,14 @@ describe('ContentEditor — ítems', () => {
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Dirección/ }), 'https://example.org/libro');
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Título' }), 'Libro');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Agregar' }));
-    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s2/items', method: 'POST', body: { kind: 'LINK', url: 'https://example.org/libro', title: 'Libro' } }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s2/items', method: 'POST', body: { kind: 'LINK', url: 'https://example.org/libro', title: 'Libro', block: 'RESOURCES' } }));
     await expectNoA11yViolations(container);
   });
 
   it('sends videos to the video library, refuses oversized files before uploading, then uploads a PDF straight to storage', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openAdd('Unidad 1', 'Archivo');
     const input = within(dialog).getByLabelText(/^Archivo/);
     await userEvent.upload(input, new File(['x'], 'clase.mp4', { type: 'video/mp4' }));
@@ -84,34 +84,61 @@ describe('ContentEditor — ítems', () => {
     await userEvent.upload(input, new File(['%PDF'], 'Guía_1.pdf', { type: 'application/pdf' }));
     expect(within(dialog).getByRole('textbox', { name: 'Título' })).toHaveValue('Guía 1');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
-    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1/items', method: 'POST', body: { kind: 'FILE', assetId: 'as1', title: 'Guía 1' } }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1/items', method: 'POST', body: { kind: 'FILE', assetId: 'as1', title: 'Guía 1', block: 'RESOURCES' } }));
     expect(calls.find((c) => c.url.endsWith('/material/uploads'))?.body).toEqual({ filename: 'Guía_1.pdf', contentType: 'application/pdf', sizeBytes: 4 });
   });
 
   it('moves an item to another section from its menu and asks before deleting', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Mover a la unidad «Unidad 2»' }));
-    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1/move', method: 'POST', body: { sectionId: 's2', position: 0 } }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1/move', method: 'POST', body: { sectionId: 's2', position: 0, block: 'RESOURCES' } }));
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
     expect(await screen.findByRole('alertdialog', { name: '¿Eliminar «Bibliografía»?' })).toBeInTheDocument();
   });
 
+  it('moves an item to another block from the «Apartado» submenu, with the current block marked', async () => {
+    const calls: Call[] = [];
+    mockApi(calls);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Apartado' }));
+    expect(await screen.findByRole('menuitemcheckbox', { name: 'Recursos de aprendizaje' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Clases síncronas' })).toHaveAttribute('aria-checked', 'false');
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Actividades de aprendizaje autónomo' }));
+    // sin i1: [i2] y Actividades vacío ⇒ final de la unidad
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1/move', method: 'POST', body: { sectionId: 's1', position: 1, block: 'ACTIVITIES' } }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Acciones de «Bibliografía»' })).toHaveFocus());
+  });
+
+  it('keeps the block when moving an item to another unit', async () => {
+    const calls: Call[] = [];
+    const data = material();
+    data.sections[1]!.items = [{ ...link('p1', 's2', 'Proyecto', 0), block: 'PROJECT' }, link('r1', 's2', 'Lectura', 1)];
+    data.sections[0]!.items[0] = { ...data.sections[0]!.items[0]!, block: 'PROJECT' };
+    mockApi(calls, undefined, data);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mover a la unidad «Unidad 2»' }));
+    // al final de Proyecto en la Unidad 2: tras p1
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1/move', method: 'POST', body: { sectionId: 's2', position: 1, block: 'PROJECT' } }));
+  });
+
   it('reorders items inside their section with the Subir/Bajar buttons', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Bajar «Bibliografía»' }));
-    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1/move', method: 'POST', body: { sectionId: 's1', position: 1 } }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1/move', method: 'POST', body: { sectionId: 's1', position: 1, block: 'RESOURCES' } }));
   });
 
   it('renames an item inline', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Renombrar «Bibliografía»' }));
     const input = screen.getByRole('textbox', { name: 'Título' });
     await userEvent.clear(input);
@@ -121,7 +148,7 @@ describe('ContentEditor — ítems', () => {
 
   it('warns when the quota is almost full, with text and not only color', async () => {
     mockApi([], { fileBytesUsed: 85, fileBytesLimit: 100, maxFileBytes: 50 });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: /^Espacio usado/ }));
     expect(await screen.findByRole('meter', { name: 'Espacio de archivos de la institución' })).toHaveAttribute('aria-valuetext', '85 B de 100 B');
     expect(screen.getByText('Queda poco espacio para archivos.')).toBeInTheDocument();
@@ -129,7 +156,7 @@ describe('ContentEditor — ítems', () => {
 
   it('shows the full-quota message and refuses files that no longer fit', async () => {
     mockApi([], { fileBytesUsed: 100, fileBytesLimit: 100, maxFileBytes: 50 });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Se alcanzó la cuota de archivos: no se pueden subir más.')).toBeInTheDocument();
     const dialog = await openAdd('Unidad 1', 'Archivo');
     await waitFor(() => expect(within(dialog).getByText(/Máximo 50 B por archivo/)).toBeInTheDocument());
@@ -139,7 +166,7 @@ describe('ContentEditor — ítems', () => {
 
   it('shows no editing controls to a user who cannot edit', async () => {
     mockApi([], undefined, { ...material(), canEdit: false });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     expect(await screen.findByText('Bibliografía')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Agregar a/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Acciones de/ })).toBeNull();
@@ -149,7 +176,7 @@ describe('ContentEditor — ítems', () => {
 
   it('returns focus to the Agregar button when an add dialog closes', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openAdd('Unidad 1', 'Enlace o vídeo de YouTube');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -158,7 +185,7 @@ describe('ContentEditor — ítems', () => {
 
   it('returns focus to the row menu after cancelling a delete, and to a neighbour after deleting', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }));
@@ -174,7 +201,7 @@ describe('ContentEditor — ítems', () => {
 
   it('keeps focus on the item menu after moving it to another section', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Mover a la unidad «Unidad 2»' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Acciones de «Bibliografía»' })).toHaveFocus());
@@ -184,7 +211,7 @@ describe('ContentEditor — ítems', () => {
     const calls: Call[] = [];
     mockApi(calls);
     vi.stubGlobal('XMLHttpRequest', class extends FakeXhr { override send() { /* se queda esperando */ } });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openAdd('Unidad 1', 'Archivo');
     await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['%PDF'], 'a.pdf', { type: 'application/pdf' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
@@ -196,7 +223,7 @@ describe('ContentEditor — ítems', () => {
 
   it('gives a user who cannot edit no drag handle nor Subir/Bajar on items', async () => {
     mockApi([], undefined, { ...material(), canEdit: false });
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await screen.findByText('Bibliografía');
     expect(screen.queryByRole('button', { name: /Reordenar|Subir|Bajar/ })).toBeNull();
     expect(screen.getByText('Sin elementos')).toBeInTheDocument();
@@ -204,7 +231,7 @@ describe('ContentEditor — ítems', () => {
 
   it('shows no quota warning while there is plenty of space', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: /^Espacio usado/ }));
     expect(await screen.findByRole('meter')).toHaveAttribute('aria-valuetext', '10 B de 100 B');
     expect(screen.queryByText('Queda poco espacio para archivos.')).toBeNull();
@@ -212,7 +239,7 @@ describe('ContentEditor — ítems', () => {
 
   it('does not overwrite a title the user already typed when picking a file', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openAdd('Unidad 1', 'Archivo');
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Título' }), 'Mi título');
     await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['%PDF'], 'Guía_1.pdf', { type: 'application/pdf' }));
@@ -221,7 +248,7 @@ describe('ContentEditor — ítems', () => {
 
   it('announces the link detection in a polite live region', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openAdd('Unidad 1', 'Enlace o vídeo de YouTube');
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Dirección/ }), 'https://example.org:8443/x');
     expect(within(dialog).getByText('Enlace externo').closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
@@ -229,7 +256,7 @@ describe('ContentEditor — ítems', () => {
 
   it('shows a compact row: thumbnail, kind text for screen readers and one status badge', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const row = (await screen.findByText('Bibliografía')).closest('[data-item-id]') as HTMLElement;
     expect(row).not.toBeNull();
     expect(row.querySelector('.sr-only')).not.toBeNull();
@@ -239,7 +266,7 @@ describe('ContentEditor — ítems', () => {
 
   it('scopes the Subir/Bajar reveal to its own row, not to any ancestor group', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const row = (await screen.findByText('Bibliografía')).closest('[data-item-id]') as HTMLElement;
     expect(row.className).toContain('group/row');
     const reveal = within(row).getByRole('button', { name: 'Bajar «Bibliografía»' }).closest('span.inline-flex') as HTMLElement;

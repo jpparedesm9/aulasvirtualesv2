@@ -38,7 +38,8 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
   // Publicar la sección no publica sus ítems: si quedan en borrador, el aviso lo dice en vez de prometer que ya se ven.
   const draftItems = section.items.filter((it) => it.status !== 'PUBLISHED').length;
   return (
-    <Card padding="none">
+    // `unit-{id}`: destino de `?unit=` (el editor la despliega y la desplaza a la vista).
+    <Card id={`unit-${section.id}`} padding="none" className="scroll-mt-6">
       <div className="group/section flex flex-wrap items-center gap-3 px-4 py-3">
         <button type="button" aria-expanded={open} aria-controls={panelId} aria-label={t('sectionToggle', { title: section.title })}
           onClick={() => onOpenChange(!open)}

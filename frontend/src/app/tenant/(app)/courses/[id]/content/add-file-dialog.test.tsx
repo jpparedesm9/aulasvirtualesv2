@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ItemBlock } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
 import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { prepareVideoUpload, readDuration } from '@/lib/material/mp4';
@@ -6,9 +7,9 @@ import { AddFileDialog } from './add-file-dialog';
 
 vi.mock('@/lib/material/mp4', () => ({ prepareVideoUpload: vi.fn(), readDuration: vi.fn() }));
 
-function Host({ actions, mode }: { actions: MaterialActions; mode?: 'file' | 'video' }) {
+function Host({ actions, mode, block }: { actions: MaterialActions; mode?: 'file' | 'video'; block?: ItemBlock }) {
   const [open, setOpen] = useState(true);
-  return <><span data-testid="state">{open ? 'abierto' : 'cerrado'}</span><AddFileDialog open={open} onOpenChange={setOpen} courseId="c1" sectionId="s1" actions={actions} mode={mode} /></>;
+  return <><span data-testid="state">{open ? 'abierto' : 'cerrado'}</span><AddFileDialog open={open} onOpenChange={setOpen} courseId="c1" sectionId="s1" actions={actions} mode={mode} block={block} /></>;
 }
 
 describe('AddFileDialog — subida en curso', () => {
@@ -43,6 +44,25 @@ describe('AddFileDialog — subida en curso', () => {
     expect(signal()?.aborted).toBe(false);
   });
 
+  it('sube al apartado del menú «Agregar» que abrió el diálogo', async () => {
+    const uploadFile = vi.fn(() => new Promise<void>(() => {}));
+    const uploadVideo = vi.fn(() => ({ state: 'queued', subscribe: () => () => {}, cancel: vi.fn() }));
+    render(<Host actions={{ uploadFile, uploadVideo } as unknown as MaterialActions} block="PROJECT" />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(['x'], 'guia.pdf', { type: 'application/pdf' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Subir' }));
+    await waitFor(() => expect(uploadFile).toHaveBeenCalledWith('s1', expect.any(File), expect.objectContaining({ block: 'PROJECT' })));
+  });
+
+  it('un vídeo también va al apartado del menú', async () => {
+    const uploadVideo = vi.fn(() => ({ state: 'queued', subscribe: () => () => {}, cancel: vi.fn() }));
+    render(<Host actions={{ uploadVideo } as unknown as MaterialActions} block="LIVE" />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(['x'], 'clase.mp4', { type: 'video/mp4' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Subir' }));
+    await waitFor(() => expect(uploadVideo).toHaveBeenCalledWith('s1', expect.any(File), 'clase', { block: 'LIVE' }));
+  });
+
   it('cancelar explícitamente sí aborta la subida', async () => {
     const { signal } = await startUpload();
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
@@ -59,7 +79,7 @@ describe('AddFileDialog — subida en curso', () => {
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     await userEvent.upload(input, new File(['x'], 'clase.mp4', { type: 'video/mp4' }));
     await userEvent.click(screen.getByRole('button', { name: 'Subir' }));
-    expect(uploadVideo).toHaveBeenCalledWith('s1', expect.any(File), 'clase');
+    expect(uploadVideo).toHaveBeenCalledWith('s1', expect.any(File), 'clase', { block: undefined });
     await userEvent.keyboard('{Escape}');
     expect(screen.getByTestId('state')).toHaveTextContent('abierto');
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));

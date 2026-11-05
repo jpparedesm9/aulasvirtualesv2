@@ -1,16 +1,19 @@
 'use client';
-import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useId, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, Input, RadioGroup, Skeleton, useToast } from '@/components/ui';
+import type { ItemBlock } from '@/lib/api/types';
 import { useCreateActivity, useUpdateActivity } from '@/lib/community/activity';
 import { communityErrorMessage } from '@/lib/community/errors';
 import type { ActivityDto, SpacePolicyCode } from '@/lib/community/types';
 import { BODY_PROBLEM_KEY, bodyProblem } from '@/lib/community/validate';
 import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
 
-/** El editor Markdown del muro va en su propio chunk: el diálogo no lo descarga hasta que se abre. */
-const Editor = dynamic(() => import('../community/editor').then((m) => m.Editor), { loading: () => <Skeleton className="h-40" /> });
+/**
+ * El editor Markdown del muro va en su propio chunk: el diálogo no lo descarga hasta que se abre. `React.lazy` como el propio diálogo
+ * (`./lazy`): un `next/dynamic` dentro de un chunk de `React.lazy` deja en el manifiesto de la ruta un chunk que Turbopack no emite.
+ */
+const Editor = lazy(() => import('../community/editor').then((m) => ({ default: m.Editor })));
 
 const POLICIES: readonly SpacePolicyCode[] = ['OPEN', 'SINGLE_DEBATE', 'ONE_PER_STUDENT', 'RESPOND_FIRST'];
 /** Mismos topes que el servidor: título 200 (`ForumMarkdownValidator.MAX_TITLE_LENGTH`) y consigna 10 000. */
@@ -21,19 +24,21 @@ export interface AddForumDialogProps {
   open: boolean; onOpenChange: (open: boolean) => void; courseId: string;
   /** Alta: la sección donde se crea. */
   sectionId?: string;
+  /** Alta: el apartado de la sección (ausente = el que decide el backend). */
+  block?: ItemBlock;
   /** Edición: la actividad que se cambia (el formulario parte de sus valores). */
   activity?: ActivityDto;
   onCloseAutoFocus?: (e: Event) => void;
 }
 
 /** «Foro» del menú «Agregar»: crea el ítem de material + el espacio de la actividad (spec §8). Con `activity`, la edita. */
-export function AddForumDialog({ open, onOpenChange, courseId, sectionId, activity, onCloseAutoFocus }: AddForumDialogProps) {
+export function AddForumDialog({ open, onOpenChange, courseId, sectionId, block, activity, onCloseAutoFocus }: AddForumDialogProps) {
   const t = useTranslations('community.activity');
   const tc = useTranslations('common');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title={t(activity ? 'editDialogTitle' : 'dialogTitle')} description={t(activity ? 'editDialogBody' : 'dialogBody')} closeLabel={tc('close')} size="lg" onCloseAutoFocus={onCloseAutoFocus}>
-        <ForumForm courseId={courseId} sectionId={sectionId} activity={activity} onClose={() => onOpenChange(false)} />
+        <ForumForm courseId={courseId} sectionId={sectionId} block={block} activity={activity} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -42,7 +47,7 @@ export function AddForumDialog({ open, onOpenChange, courseId, sectionId, activi
 interface Errors { title?: string; prompt?: string; dueAt?: string; closeAt?: string }
 
 // El formulario se monta al abrir: su estado empieza siempre vacío.
-function ForumForm({ courseId, sectionId, activity, onClose }: { courseId: string; sectionId?: string; activity?: ActivityDto; onClose: () => void }) {
+function ForumForm({ courseId, sectionId, block, activity, onClose }: { courseId: string; sectionId?: string; block?: ItemBlock; activity?: ActivityDto; onClose: () => void }) {
   const t = useTranslations('community.activity');
   const tCommunity = useTranslations('community');
   const tErr = useTranslations('community.errors');
@@ -88,7 +93,7 @@ function ForumForm({ courseId, sectionId, activity, onClose }: { courseId: strin
         // Las fechas viajan siempre (`useUpdateActivity`); la política solo si cambió: con mensajes publicados el servidor rechaza cambiarla.
         await update.mutateAsync({ title: cleanTitle, prompt: cleanPrompt, acceptAnswers, ...(policy === activity.policy ? {} : { policy }), dueAt: due, closeAt: close });
       } else {
-        await create.mutateAsync({ sectionId: sectionId ?? '', title: cleanTitle, prompt: cleanPrompt, policy, acceptAnswers, dueAt: due, closeAt: close });
+        await create.mutateAsync({ sectionId: sectionId ?? '', title: cleanTitle, prompt: cleanPrompt, policy, acceptAnswers, dueAt: due, closeAt: close, ...(block ? { block } : {}) });
       }
       toast({ title: t(activity ? 'saved' : 'created'), tone: 'success' });
       onClose();
@@ -110,8 +115,8 @@ function ForumForm({ courseId, sectionId, activity, onClose }: { courseId: strin
       <div className="grid gap-3">
         <span className="text-sm font-medium text-fg-default">{t('prompt')}</span>
         <p id={`${promptId}-help`} className="text-xs text-fg-muted">{t('promptHelp')}</p>
-        <Editor id={promptId} label={t('prompt')} value={prompt} onChange={setPrompt} maxLength={PROMPT_MAX} invalid={Boolean(errors.prompt)} disabled={pending}
-          describedBy={[`${promptId}-help`, errors.prompt ? `${promptId}-error` : null].filter(Boolean).join(' ')} />
+        <Suspense fallback={<Skeleton className="h-40" />}><Editor id={promptId} label={t('prompt')} value={prompt} onChange={setPrompt} maxLength={PROMPT_MAX} invalid={Boolean(errors.prompt)} disabled={pending}
+          describedBy={[`${promptId}-help`, errors.prompt ? `${promptId}-error` : null].filter(Boolean).join(' ')} /></Suspense>
         {errors.prompt ? <p id={`${promptId}-error`} className="text-sm text-status-danger-fg">{errors.prompt}</p> : null}
       </div>
       <div className="grid gap-3">

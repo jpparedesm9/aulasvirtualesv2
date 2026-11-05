@@ -1,9 +1,12 @@
 'use client';
-import { CirclePlay, ClipboardList, FolderInput, MessagesSquare, Timer, TimerOff, Trash2 } from 'lucide-react';
+import { CirclePlay, ClipboardList, FolderInput, LayoutList, MessagesSquare, Timer, TimerOff, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState, type ReactNode } from 'react';
-import { AlertDialog, AlertDialogContent, Badge, DropdownMenuItem, InlineEditableText, Link, useToast } from '@/components/ui';
-import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
+import {
+  AlertDialog, AlertDialogContent, Badge, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, InlineEditableText, Link, useToast,
+} from '@/components/ui';
+import type { ItemBlock, MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
+import { BLOCK_META, BLOCKS, toSectionPosition } from '@/lib/material/blocks';
 import type { MaterialActions } from '@/lib/material/hooks';
 import { useItemUpload } from '@/lib/material/video-uploads';
 import { assignmentHref, forumHref, itemMeta, TranscribedBadge, TranscribeButton, VideoSubtitles } from './item-meta';
@@ -20,6 +23,8 @@ const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 export interface ItemRowProps {
   courseId: string;
   item: MaterialItemDto;
+  /** Unidad del ítem (para traducir «final del apartado» a su posición en la unidad). */
+  section: MaterialSectionDto;
   sections: MaterialSectionDto[];
   /** Asa de arrastre y botones Subir/Bajar de `SortableList` (`null` si no se puede reordenar). */
   handle: ReactNode;
@@ -30,9 +35,10 @@ export interface ItemRowProps {
   readOnly?: boolean;
 }
 
-export function ItemRow({ courseId, item, sections, handle, moveButtons, actions, onError, readOnly }: ItemRowProps) {
+export function ItemRow({ courseId, item, section, sections, handle, moveButtons, actions, onError, readOnly }: ItemRowProps) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
+  const tu = useTranslations('units');
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -66,13 +72,18 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
     const mine = Array.from(document.querySelectorAll<HTMLElement>('[data-item-id]')).find((el) => el.dataset.itemId === item.id);
     menuButton(mine ?? null)?.focus();
   };
+  // Sin vecinos en el apartado, el foco va a su «Agregar» (y, si no lo hubiera, al primero de la unidad).
   const rememberNeighbour = () => {
     const li = row.current?.closest('li');
+    const block = li?.closest<HTMLElement>('[data-block]');
     const sectionLi = li?.parentElement?.closest('li');
-    fallback.current = menuButton(li?.nextElementSibling ?? null) ?? menuButton(li?.previousElementSibling ?? null) ?? menuButton(sectionLi ?? null);
+    fallback.current = menuButton(li?.nextElementSibling ?? null) ?? menuButton(li?.previousElementSibling ?? null) ?? menuButton(block ?? null) ?? menuButton(sectionLi ?? null);
     deleted.current = false;
     dialogOwnsFocus.current = true;
   };
+  /** Al final del apartado `block` de la unidad `target` (el mismo apartado al cambiar de unidad; la misma unidad al cambiar de apartado). */
+  const moveTo = (target: MaterialSectionDto, block: ItemBlock) =>
+    actions.moveItem(item.id, target.id, toSectionPosition(target, item.id, block, Number.MAX_SAFE_INTEGER), block).catch(onError);
   const afterDialog = (e: Event) => {
     e.preventDefault();
     dialogOwnsFocus.current = false;
@@ -128,8 +139,18 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
                   {item.publishWhenReady ? <TimerOff {...ICON} /> : <Timer {...ICON} />}{t(item.publishWhenReady ? 'publishWhenReadyOff' : 'publishWhenReady')}
                 </DropdownMenuItem>
               ) : null}
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger><LayoutList {...ICON} />{tu('blockMenu')}</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {BLOCKS.map((b) => (
+                    <DropdownMenuCheckboxItem key={b} checked={b === item.block} onSelect={() => { if (b !== item.block) moveTo(section, b); }}>
+                      {tu(BLOCK_META[b].labelKey)}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               {sections.filter((s) => s.id !== item.sectionId).map((s) => (
-                <DropdownMenuItem key={s.id} onSelect={() => { reveal(s.id); actions.moveItem(item.id, s.id, s.items.length).catch(onError); }}>
+                <DropdownMenuItem key={s.id} onSelect={() => { reveal(s.id); moveTo(s, item.block); }}>
                   <FolderInput {...ICON} />{t('moveTo', { section: s.title })}
                 </DropdownMenuItem>
               ))}

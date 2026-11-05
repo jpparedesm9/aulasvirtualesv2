@@ -2296,6 +2296,9 @@
       "PROJECT": "There is no project yet"
     },
     "blockMenu": "Block",
+    "addToBlock": "Add to “{block}” in “{section}”",
+    "blockItems": "{block} in “{section}”",
+    "newClassIn": "New class in “{section}”",
     "unitBadge": "Unit {n} · {title}"
   },
   "site": {

@@ -351,6 +351,13 @@ export const GALLERY: GalleryEntry[] = [
         <UI.DropdownMenuLabel>Usuario</UI.DropdownMenuLabel>
         <UI.DropdownMenuItem>Editar</UI.DropdownMenuItem>
         <UI.DropdownMenuItem disabled>Duplicar</UI.DropdownMenuItem>
+        <UI.DropdownMenuSub>
+          <UI.DropdownMenuSubTrigger>Mover a</UI.DropdownMenuSubTrigger>
+          <UI.DropdownMenuSubContent>
+            <UI.DropdownMenuCheckboxItem checked>Recursos</UI.DropdownMenuCheckboxItem>
+            <UI.DropdownMenuCheckboxItem checked={false}>Actividades</UI.DropdownMenuCheckboxItem>
+          </UI.DropdownMenuSubContent>
+        </UI.DropdownMenuSub>
         <UI.DropdownMenuSeparator />
         <UI.DropdownMenuItem tone="danger"><Trash2 {...ICON} />Eliminar</UI.DropdownMenuItem>
       </UI.DropdownMenuContent>

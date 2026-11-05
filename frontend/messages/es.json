@@ -2296,6 +2296,9 @@
       "PROJECT": "Todavía no hay proyecto"
     },
     "blockMenu": "Apartado",
+    "addToBlock": "Agregar a «{block}» de «{section}»",
+    "blockItems": "{block} de «{section}»",
+    "newClassIn": "Nueva clase en «{section}»",
     "unitBadge": "Unidad {n} · {title}"
   },
   "site": {

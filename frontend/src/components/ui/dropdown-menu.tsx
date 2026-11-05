@@ -1,4 +1,5 @@
 'use client';
+import { Check, ChevronRight } from 'lucide-react';
 import { DropdownMenu as M } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils/cn';
@@ -17,3 +18,25 @@ export function DropdownMenuItem({ className, tone = 'default', ...p }: Componen
 }
 export function DropdownMenuSeparator({ className, ...p }: ComponentProps<typeof M.Separator>) { return <M.Separator className={cn('my-2 h-px bg-border-subtle', className)} {...p} />; }
 export function DropdownMenuLabel({ className, ...p }: ComponentProps<typeof M.Label>) { return <M.Label className={cn('ds-overline px-5 py-4', className)} {...p} />; }
+
+/** Submenú (p. ej. «Apartado › …»): se abre con clic, flecha derecha o al pasar el puntero. */
+export const DropdownMenuSub = M.Sub;
+export function DropdownMenuSubTrigger({ className, children, ...p }: ComponentProps<typeof M.SubTrigger>) {
+  return (
+    <M.SubTrigger className={cn(menuItemClassName, 'text-fg-default data-[state=open]:bg-fill-subtle', className)} {...p}>
+      {children}<ChevronRight aria-hidden strokeWidth={1.75} className="ml-auto" />
+    </M.SubTrigger>
+  );
+}
+export function DropdownMenuSubContent({ className, sideOffset = 4, ...p }: ComponentProps<typeof M.SubContent>) {
+  return <M.Portal><M.SubContent sideOffset={sideOffset} className={cn(menuContentClassName, className)} {...p} /></M.Portal>;
+}
+/** Opción marcable (`menuitemcheckbox` con `aria-checked`); la marca ocupa siempre su hueco para que los textos queden alineados. */
+export function DropdownMenuCheckboxItem({ className, children, ...p }: ComponentProps<typeof M.CheckboxItem>) {
+  return (
+    <M.CheckboxItem className={cn(menuItemClassName, 'text-fg-default', className)} {...p}>
+      <span className="inline-flex size-icon shrink-0 items-center justify-center"><M.ItemIndicator><Check aria-hidden strokeWidth={1.75} /></M.ItemIndicator></span>
+      {children}
+    </M.CheckboxItem>
+  );
+}

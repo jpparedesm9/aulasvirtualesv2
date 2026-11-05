@@ -32,7 +32,7 @@ describe('AddForumDialog', () => {
 
   it('addMenuOffersForum', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Agregar a «Unidad 1»' }));
     expect(await screen.findByRole('menuitem', { name: 'Foro' })).toBeInTheDocument();
   });
@@ -40,7 +40,7 @@ describe('AddForumDialog', () => {
   it('forumDialogValidatesDatesAndPrompt', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openForum();
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Título/ }), 'Debate');
     // Consigna vacía.
@@ -66,7 +66,7 @@ describe('AddForumDialog', () => {
 
   it('describes every policy and passes axe', async () => {
     mockApi([]);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openForum();
     for (const text of ['Como el muro del curso', 'solo responden, no abren temas', 'exactamente un tema', 'solo después de publicar la suya']) {
       expect(within(dialog).getByText(new RegExp(text))).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('AddForumDialog', () => {
   it('forumDialogCreatesActivityAndClosesWithFocusBack', async () => {
     const calls: Call[] = [];
     mockApi(calls);
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openForum();
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Título/ }), '  Debate del módulo ');
     await userEvent.type(await within(dialog).findByRole('textbox', { name: 'Consigna' }), 'Discutan **el caso**');
@@ -88,7 +88,7 @@ describe('AddForumDialog', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Crear foro' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(calls).toContainEqual({ url: '/bff/tenant/courses/c1/forum/activities', method: 'POST',
-      body: { sectionId: 's1', title: 'Debate del módulo', prompt: 'Discutan **el caso**', policy: 'RESPOND_FIRST', acceptAnswers: true, dueAt: null, closeAt: null } });
+      body: { sectionId: 's1', title: 'Debate del módulo', prompt: 'Discutan **el caso**', policy: 'RESPOND_FIRST', acceptAnswers: true, dueAt: null, closeAt: null, block: 'RESOURCES' } });
     expect(screen.getByRole('button', { name: 'Agregar a «Unidad 1»' })).toHaveFocus();
     // La lista del material se vuelve a pedir.
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.url.endsWith('/material')).length).toBeGreaterThan(1));
@@ -96,7 +96,7 @@ describe('AddForumDialog', () => {
 
   it('shows the translated policy error and keeps the dialog open', async () => {
     mockApi([], material(), () => Response.json({ type: 'about:blank', title: 'x', status: 409, code: 'FORUM_POLICY' }, { status: 409, headers: { 'content-type': 'application/problem+json' } }));
-    render(<ContentEditor courseId="c1" />);
+    render(<ContentEditor courseId="c1" timezone="UTC" />);
     const dialog = await openForum();
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Título/ }), 'Debate');
     await userEvent.type(await within(dialog).findByRole('textbox', { name: 'Consigna' }), 'Consigna');
@@ -111,7 +111,7 @@ describe('FORUM items in the editor', () => {
 
   it('forumItemShowsBadgeAndLinksToActivity', async () => {
     mockApi([], material([forum()]));
-    const { container } = render(<ContentEditor courseId="c1" />);
+    const { container } = render(<ContentEditor courseId="c1" timezone="UTC" />);
     const link = await screen.findByRole('link', { name: 'Abrir el foro «Debate del módulo»' });
     expect(link).toHaveAttribute('href', '/courses/c1/community/activities/f1');
     expect(screen.getByText('Foro', { selector: '.sr-only' })).toBeInTheDocument();

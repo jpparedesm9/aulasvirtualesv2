@@ -6,6 +6,7 @@ import { assignmentErrorMessage } from '@/lib/assignment/errors';
 import { useAssignmentLimits, useCreateAssignment, useUpdateAssignment } from '@/lib/assignment/hooks';
 import { normalizePoints } from '@/lib/assignment/rules';
 import type { AssignmentDto, CreateAssignmentInput } from '@/lib/assignment/types';
+import type { ItemBlock } from '@/lib/api/types';
 import { isApiError } from '@/lib/api/problem';
 import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
 
@@ -23,19 +24,21 @@ export interface AddAssignmentDialogProps {
   open: boolean; onOpenChange: (open: boolean) => void; courseId: string;
   /** Alta: la sección donde se crea. */
   sectionId?: string;
+  /** Alta: el apartado de la sección (ausente = el que decide el backend). */
+  block?: ItemBlock;
   /** Edición: la tarea que se cambia (el formulario parte de sus valores). */
   assignment?: AssignmentDto;
   onCloseAutoFocus?: (e: Event) => void;
 }
 
 /** «Tarea» del menú «Agregar»: crea el ítem de material + la configuración de la tarea. Con `assignment`, la edita. */
-export function AddAssignmentDialog({ open, onOpenChange, courseId, sectionId, assignment, onCloseAutoFocus }: AddAssignmentDialogProps) {
+export function AddAssignmentDialog({ open, onOpenChange, courseId, sectionId, block, assignment, onCloseAutoFocus }: AddAssignmentDialogProps) {
   const t = useTranslations('assignment.dialog');
   const tc = useTranslations('common');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title={t(assignment ? 'editTitle' : 'title')} description={t(assignment ? 'editBody' : 'body')} closeLabel={tc('close')} size="lg" onCloseAutoFocus={onCloseAutoFocus}>
-        <AssignmentForm courseId={courseId} sectionId={sectionId} assignment={assignment} onClose={() => onOpenChange(false)} />
+        <AssignmentForm courseId={courseId} sectionId={sectionId} block={block} assignment={assignment} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -54,7 +57,7 @@ const SERVER_FIELD: Record<string, FieldKey> = {
 const wholeNumber = (s: string): number | null => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : null);
 
 // El formulario se monta al abrir: su estado empieza siempre desde los valores de la tarea (o vacío).
-function AssignmentForm({ courseId, sectionId, assignment, onClose }: { courseId: string; sectionId?: string; assignment?: AssignmentDto; onClose: () => void }) {
+function AssignmentForm({ courseId, sectionId, block, assignment, onClose }: { courseId: string; sectionId?: string; block?: ItemBlock; assignment?: AssignmentDto; onClose: () => void }) {
   const t = useTranslations('assignment.dialog');
   const tErr = useTranslations('assignment.errors');
   const tc = useTranslations('common');
@@ -157,7 +160,7 @@ function AssignmentForm({ courseId, sectionId, assignment, onClose }: { courseId
         // `0` quita el límite de palabras; sin tipo «texto» no se toca.
         await update.mutateAsync({ ...common, ...(acceptText ? { maxWords: words ?? 0 } : {}) });
       } else {
-        const input: CreateAssignmentInput = { ...common, ...(acceptText && words !== null ? { maxWords: words } : {}) };
+        const input: CreateAssignmentInput = { ...common, ...(acceptText && words !== null ? { maxWords: words } : {}), ...(block ? { block } : {}) };
         await create.mutateAsync({ sectionId: sectionId ?? '', input });
       }
       toast({ title: t(assignment ? 'saved' : 'created'), tone: 'success' });

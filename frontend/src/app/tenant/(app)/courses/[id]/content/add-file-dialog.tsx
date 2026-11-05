@@ -3,7 +3,7 @@ import { Upload } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Input, ProgressBar, useToast } from '@/components/ui';
-import type { MaterialQuotaDto } from '@/lib/api/types';
+import type { ItemBlock, MaterialQuotaDto } from '@/lib/api/types';
 import { materialErrorMessage, uploadErrorText } from '@/lib/material/errors';
 import { contentTypeOf, isAllowedMaterialType, isVideoFile, titleFromFilename } from '@/lib/material/files';
 import { useMaterialQuota, type MaterialActions } from '@/lib/material/hooks';
@@ -20,7 +20,8 @@ const loadVideoPrep = () => import('@/lib/material/mp4');
 const S3_VIDEO_ACCEPT = [...DIRECT_VIDEO_TYPES, '.mp4', '.webm'].join(',');
 
 /** `mode="video"` es la entrada «Vídeo» del menú: mismo diálogo, con el selector y los textos de vídeo desde el principio. */
-export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions, onCloseAutoFocus, mode = 'file' }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; actions: MaterialActions; onCloseAutoFocus?: (e: Event) => void; mode?: AddFileMode }) {
+/** `block`: apartado donde se crea (el del menú «Agregar» que lo abrió); ausente = el que decide el backend. */
+export function AddFileDialog({ open, onOpenChange, courseId, sectionId, block, actions, onCloseAutoFocus, mode = 'file' }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; block?: ItemBlock; actions: MaterialActions; onCloseAutoFocus?: (e: Event) => void; mode?: AddFileMode }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { data: quota } = useMaterialQuota(courseId, open);
@@ -37,7 +38,7 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions
       <DialogContent title={t(mode === 'video' ? 'videoUploadTitle' : 'fileTitle')} description={description} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}
         // Una subida en curso no se cancela en silencio con un clic fuera o Escape; Cancelar y la X siguen abortándola a propósito.
         onInteractOutside={(e) => { if (uploading) e.preventDefault(); }} onEscapeKeyDown={(e) => { if (uploading) e.preventDefault(); }}>
-        <FileForm mode={mode} sectionId={sectionId} actions={actions} quota={quota} abortRef={abortRef} onBusyChange={setUploading} onVideoChange={setVideo} onClose={() => change(false)} />
+        <FileForm mode={mode} sectionId={sectionId} block={block} actions={actions} quota={quota} abortRef={abortRef} onBusyChange={setUploading} onVideoChange={setVideo} onClose={() => change(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -51,7 +52,7 @@ function started(task: UploadTask): Promise<UploadTask> {
   });
 }
 
-function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onVideoChange, onClose }: { mode: AddFileMode; sectionId: string; actions: MaterialActions; quota: MaterialQuotaDto | undefined; abortRef: { current: AbortController | null }; onBusyChange: (busy: boolean) => void; onVideoChange: (video: boolean) => void; onClose: () => void }) {
+function FileForm({ mode, sectionId, block, actions, quota, abortRef, onBusyChange, onVideoChange, onClose }: { mode: AddFileMode; sectionId: string; block?: ItemBlock; actions: MaterialActions; quota: MaterialQuotaDto | undefined; abortRef: { current: AbortController | null }; onBusyChange: (busy: boolean) => void; onVideoChange: (video: boolean) => void; onClose: () => void }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { toast } = useToast();
@@ -139,7 +140,7 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
       else if (prepared.remuxed) description = t('videoOptimized');
     }
     setStarting(true);
-    const task = await started(s3 || service ? actions.uploadVideo(sectionId, upload, title, { durationSeconds }) : actions.uploadVideo(sectionId, f, title));
+    const task = await started(s3 || service ? actions.uploadVideo(sectionId, upload, title, { durationSeconds, block }) : actions.uploadVideo(sectionId, f, title, { block }));
     setStarting(false);
     if (controller.signal.aborted) { task.cancel(); return; }
     if (task.state === 'failed') {
@@ -166,7 +167,7 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
     setProgress(0);
     setError(null);
     try {
-      await actions.uploadFile(sectionId, file, { title, onProgress: setProgress, signal: controller.signal });
+      await actions.uploadFile(sectionId, file, { title, onProgress: setProgress, signal: controller.signal, block });
       toast({ title: t('created'), tone: 'success' });
       onClose();
     } catch (err) {
