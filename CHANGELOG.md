@@ -7,6 +7,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v1.1.1 (2026-11-05)
+
+- frontend: navegación del curso (ADR-0098). `/courses` es una sola lista con alternador «Mis cursos / Todos los cursos», búsqueda y categoría compartidas, sin cursos repetidos; la lista de unidades cambia de unidad sin recargar la página (Atrás funciona) y la página de la unidad gana «Unidad anterior» y «Siguiente unidad»; en el aula «Volver a {unidad}» lleva a la unidad del recurso, el título del curso a la rejilla y el índice enlaza a la página de cada unidad. Sin cambios de backend ni de migraciones: se publica solo en los Workers.
+
 ## v1.1.0 (2026-11-05)
 
 - backend: curso organizado por unidades y apartados (ADR-0097). Migración **V40** (`-- compat: additive`): columna `course_item.block` (`RESOURCES | ACTIVITIES | ASSESSMENT | PROJECT | LIVE`, relleno por institución) y `event.section_id` opcional con índice parcial; `block` en todas las altas de ítems y en `move`; SPI `Materials.section`; la vista de estudiante incluye las unidades programadas como marcadores bloqueados (sin ítems ni resumen); `EventView.section` oculto al estudiante si la unidad no está publicada; las grabaciones se publican en «Clases síncronas» y proponen la unidad del evento.
