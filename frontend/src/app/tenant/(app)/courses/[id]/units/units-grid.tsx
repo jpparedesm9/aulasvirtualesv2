@@ -70,7 +70,7 @@ export function UnitsGrid({ courseId, view, timezone, canEdit, onEdit, preview =
           return (
             <UnitCard key={s.id} section={s} state={state} percent={percent} cover={coverForUnit(s.position)} timezone={timezone}
               context={unitContext(s, page, { now, timezone, locale, t })}
-              href={state === 'locked' ? null : `${unitHref(courseId, s.id)}${preview ? '?preview=1' : ''}`}
+              href={state === 'locked' ? null : unitHref(courseId, s.id, { preview })}
               badge={editor ? badgeOf(s) : undefined} />
           );
         })}

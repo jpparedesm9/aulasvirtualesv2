@@ -44,10 +44,11 @@ export function hasPendingVideos(m: CourseMaterialDto | undefined, view: Materia
       || (!ingestExpired && i.video.analysisStatus === 'ready' && i.video.hasKnowledge !== true)))))));
 }
 
-export function useCourseMaterial(courseId: string, view: MaterialView, enabled = true) {
+/** `initialData`: el material ya leído en el servidor (página de la unidad), que siembra la caché con la misma clave. */
+export function useCourseMaterial(courseId: string, view: MaterialView, enabled = true, initialData?: CourseMaterialDto) {
   const ingestSince = useRef<number | null>(null);   // desde cuándo se espera una ingesta (acota el sondeo)
   return useApiQuery<CourseMaterialDto>(materialKey(courseId, view), `tenant/courses/${enc(courseId)}/material${view === 'student' ? '?view=student' : ''}`,
-    { enabled, refetchInterval: (m) => {
+    { enabled, initialData, refetchInterval: (m) => {
       if (!waitingForIngest(m)) ingestSince.current = null;
       else ingestSince.current ??= Date.now();
       const expired = ingestSince.current != null && Date.now() - ingestSince.current >= INGEST_WAIT_MS;

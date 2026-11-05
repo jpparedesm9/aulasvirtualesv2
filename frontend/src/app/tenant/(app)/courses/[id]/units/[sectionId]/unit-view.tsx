@@ -1,0 +1,115 @@
+'use client';
+import { Pencil } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+import { useState, type ReactNode } from 'react';
+import { Badge, Link } from '@/components/ui';
+import type { CourseDto, CourseMaterialDto, MaterialSectionDto } from '@/lib/api/types';
+import { useCalendarRange } from '@/lib/calendar/hooks';
+import type { CalendarPage } from '@/lib/calendar/types';
+import { isoToZonedLocal } from '@/lib/calendar/zoned';
+import { groupByBlock, unitTitle } from '@/lib/material/blocks';
+import { useCourseMaterial, type MaterialView } from '@/lib/material/hooks';
+import { useCourseProgress } from '@/lib/progress/hooks';
+import { AHEAD_DAYS, addDays, startOfDay } from '../../calendar/format';
+import { BlockCard } from './block-card';
+import { LiveBlock } from './live-block';
+import { UnitsRail } from './units-rail';
+
+export interface UnitViewProps {
+  courseId: string;
+  course: CourseDto;
+  sectionId: string;
+  /** `editor`: el material de quien edita; `student`: el del estudiante (también la vista previa de quien edita). */
+  view: MaterialView;
+  /** Puede editar el curso (aunque esté en la vista previa). */
+  canEdit: boolean;
+  timezone: string;
+  /** Material leído en el servidor: siembra la caché con la misma clave que `useCourseMaterial`. */
+  initialMaterial: CourseMaterialDto;
+  /** Migas («Cursos › {curso} › {unidad}»): las pinta el servidor, que es quien puede leer el curso. */
+  breadcrumbs: ReactNode;
+}
+
+/** Los cuatro apartados de ítems, en el orden de la rejilla; «Clases síncronas» cierra la segunda fila con su propia tarjeta. */
+const ITEM_BLOCKS = ['RESOURCES', 'ACTIVITIES', 'ASSESSMENT', 'PROJECT'] as const;
+
+/** Lo más cercano de la unidad: la próxima clase o la próxima entrega de uno de sus ítems. */
+function nextUp(section: MaterialSectionDto, page: CalendarPage | undefined, now: number): { kind: 'class' | 'due'; at: string } | null {
+  const ids = new Set(section.items.map((i) => i.id));
+  const candidates = [
+    ...(page?.events ?? []).filter((e) => e.section?.id === section.id).map((e) => ({ kind: 'class' as const, at: e.startsAt })),
+    ...(page?.deadlines ?? []).filter((d) => ids.has(d.itemId)).map((d) => ({ kind: 'due' as const, at: d.at })),
+  ].filter((c) => Date.parse(c.at) >= now);
+  return candidates.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0] ?? null;
+}
+
+/**
+ * Página de una unidad: la lista de unidades a la izquierda y, a la derecha, la cabecera (curso · Unidad n, título, resumen, avance y lo
+ * próximo) y las cinco tarjetas: Recursos · Actividades · Evaluación en la primera fila; Proyecto (dos columnas) y Clases síncronas en la segunda.
+ */
+export function UnitView({ courseId, course, sectionId, view, canEdit, timezone, initialMaterial, breadcrumbs }: UnitViewProps) {
+  const t = useTranslations('units');
+  const locale = useLocale();
+  const material = useCourseMaterial(courseId, view, true, initialMaterial).data ?? initialMaterial;
+  const progress = useCourseProgress(courseId).data;
+  // «Ahora» fijo durante la vida de la página. El rango es el de la agenda del calendario (misma clave de caché).
+  const [now] = useState(() => Date.now());
+  const today = isoToZonedLocal(new Date(now).toISOString(), timezone).slice(0, 10);
+  const { data: page } = useCalendarRange(startOfDay(today, timezone), startOfDay(addDays(today, AHEAD_DAYS), timezone), courseId);
+  // Si una recarga ya no trae la unidad (la borraron), se sigue mostrando la leída en el servidor.
+  const section = material.sections.find((s) => s.id === sectionId) ?? initialMaterial.sections.find((s) => s.id === sectionId)!;
+  const editor = view === 'editor';
+  // Quien edita abre el aula en vista previa también desde «Ver como estudiante».
+  const preview = canEdit;
+  const tracked = !editor && progress?.tracked ? progress : undefined;
+
+  const { heading, overline } = unitTitle(section, t);
+  const groups = groupByBlock(section.items);
+  const percent = tracked ? (tracked.sections.find((s) => s.sectionId === sectionId)?.counts.percent ?? 0) : null;
+  const next = nextUp(section, page, now);
+  const nextLabel = next
+    ? next.kind === 'class'
+      ? t('nextClass', { date: new Intl.DateTimeFormat(locale, { timeZone: timezone, weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(next.at)) })
+      : t('nextDue', { date: new Intl.DateTimeFormat(locale, { timeZone: timezone, day: 'numeric', month: 'short' }).format(new Date(next.at)) })
+    : null;
+  const enc = encodeURIComponent;
+
+  return (
+    <div className="mx-auto w-full max-w-7xl px-5 py-8">
+      {breadcrumbs}
+      <div className="grid gap-7 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="min-w-0 lg:sticky lg:top-6 lg:self-start">
+          <UnitsRail courseId={courseId} sections={material.sections} progress={tracked} currentId={sectionId} view={view} preview={canEdit && !editor} timezone={timezone} />
+        </div>
+        <div className="grid min-w-0 content-start gap-7">
+          <header className="flex flex-wrap items-start justify-between gap-5">
+            <div className="grid min-w-0 gap-2">
+              <p className="text-2xs font-semibold uppercase tracking-wide text-fg-muted">{overline ? `${course.shortName} · ${overline}` : course.shortName}</p>
+              <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{heading}</h1>
+              {section.summary.trim() ? <p className="max-w-prose text-sm text-fg-muted">{section.summary}</p> : null}
+              {percent !== null || nextLabel ? (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {percent !== null ? <Badge tone={percent >= 100 ? 'success' : 'accent'}>{t('percentDone', { percent })}</Badge> : null}
+                  {nextLabel ? <Badge tone="info">{nextLabel}</Badge> : null}
+                </div>
+              ) : null}
+            </div>
+            {canEdit ? (
+              <Link variant="button" buttonVariant="secondary" href={`/courses/${enc(courseId)}?tab=content&edit=1&unit=${enc(sectionId)}`}>
+                <Pencil className="size-icon" aria-hidden strokeWidth={1.75} />{t('editUnit')}
+              </Link>
+            ) : null}
+          </header>
+          <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+            {ITEM_BLOCKS.map((block) => (
+              <BlockCard key={block} block={block} items={groups[block]} courseId={courseId} progress={tracked} deadlines={page?.deadlines ?? []}
+                preview={preview} canEdit={editor} timezone={timezone} className={block === 'PROJECT' ? 'xl:col-span-2' : undefined} />
+            ))}
+            <LiveBlock courseId={courseId} sectionId={sectionId} events={page?.events ?? []} recordings={groups.LIVE.filter((i) => i.kind === 'VIDEO')}
+              now={now} timezone={timezone} canEdit={editor} meetingsEnabled={page?.meetingsEnabled ?? false} preview={preview} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

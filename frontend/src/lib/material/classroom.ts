@@ -13,8 +13,9 @@ export function itemState(itemId: string, progress: CourseProgress | undefined):
 
 const enc = encodeURIComponent;
 
-/** Página de una unidad del curso. */
-export const unitHref = (courseId: string, sectionId: string) => `/courses/${enc(courseId)}/units/${enc(sectionId)}`;
+/** Página de una unidad del curso; con `preview`, la vista de estudiante de quien edita (`?preview=1`). */
+export const unitHref = (courseId: string, sectionId: string, opts: { preview?: boolean } = {}) =>
+  `/courses/${enc(courseId)}/units/${enc(sectionId)}${opts.preview ? '?preview=1' : ''}`;
 
 /** Dónde «Continuar»: primer ítem en curso, si no el primer pendiente, si todo está hecho el primero. */
 export function continueTarget(flat: readonly FlatItem[], progress: CourseProgress | undefined): FlatItem | undefined {
