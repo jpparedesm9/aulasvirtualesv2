@@ -85,11 +85,14 @@ describe('UnitsGrid', () => {
     mockApi();
     const first = grid();
     expect(await screen.findByRole('progressbar', { name: 'Avance del curso' })).toHaveAttribute('aria-valuenow', '38');
+    // El rótulo también se ve (no solo el nombre accesible de la barra).
+    expect(screen.getByText('Avance del curso', { selector: 'span' })).toBeVisible();
     first.unmount();
     mockApi({ prog: progress({}, false) });
     grid();
     await screen.findAllByRole('listitem');
     expect(screen.queryByRole('progressbar', { name: 'Avance del curso' })).toBeNull();
+    expect(screen.queryByText('Avance del curso')).toBeNull();
     // Sin seguimiento no hay barra ni estado en las tarjetas: solo conteos.
     expect(screen.queryByText(/Disponible|En curso|Completada/)).toBeNull();
   });

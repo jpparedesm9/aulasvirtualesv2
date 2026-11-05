@@ -28,7 +28,8 @@ Spec `docs/superpowers/specs/2026-11-04-curso-por-unidades-diseno.md` · plan `d
 
 **Bundle (gzip, inicial + lazy):** `/tenant/courses/[id]` 314 KB (259 + 54; límite 321 sin cambios) · `/tenant/courses/[id]/units/[sectionId]` 262 KB (247 + 15) · `/tenant/courses/[id]/learn` 273 KB (246 + 27).
 
-**No verificado:** revisión a ojo a 800 y 1440 px (la hace el controlador sobre `make up`); producción (rama sin fusionar, V40 sin aplicar allí). Dos E2E anteriores de `material-flows.spec.ts` quedaron desfasados por la rejilla como portada (el del móvil falla; el del docente se omite sin S3). No objetivos y menores diferidos en [[backlog]] («Curso por unidades: no objetivos y menores»); aprendizajes en [[aprendizajes]].
+**Revisión a ojo** (controlador, sobre `make up`): ficha, página de unidad, editor y aula correctos para docente y estudiante, sin errores de consola; tras ella, el antetítulo del aula pasa a «Unidad n · {apartado}» (siempre el número, no el título propio) y la rejilla muestra el rótulo «Avance del curso» visible junto a la barra. Los dos E2E anteriores de `material-flows.spec.ts` se pasaron al nuevo flujo (el del móvil pasa; el del docente, omitido sin S3, se validó sin la subida del PDF).
+**No verificado:** producción (rama sin fusionar, V40 sin aplicar allí); el E2E del docente con S3 real. No objetivos y menores diferidos en [[backlog]] («Curso por unidades: no objetivos y menores»); aprendizajes en [[aprendizajes]].
 
 ## Docker para programadores, despliegue por `git` y respaldos de la BD (2026-11-04) — FUSIONADO EN `main`; `v1.0.1` DESPLEGADA EN PRODUCCIÓN (2026-11-05 01:05 UTC, tras `v1.0.0` a las 00:33); MINIO ELIMINADO
 

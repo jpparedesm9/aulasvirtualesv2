@@ -71,9 +71,11 @@ partir la unidad en apartados, enlazar las clases con la unidad y mostrar al est
   publicación de grabaciones en `LIVE`; frontend (vitest + axe) en rejilla, página de unidad, índice del aula, editor por apartados y
   diálogo de evento; E2E `unidades: crear, agregar en dos apartados, publicar y verla como estudiante` en `frontend/e2e/material-flows.spec.ts`
   (pasa contra `make up`). Cifras de las suites en [[estado-actual]].
-- Dos E2E anteriores de `material-flows.spec.ts` quedaron desfasados por la rejilla como portada (el del docente se omite sin S3; el del
-  móvil busca el ítem en la ficha y falla): pendiente en [[backlog]].
-- **No verificado**: la revisión a ojo a 800 y 1440 px (ficha como estudiante y docente, página de unidad, editor con `?unit=`, aula,
-  diálogo de evento con «Unidad») queda para el controlador sobre `make up`; nada se ha probado en producción (rama sin fusionar ni
-  desplegar, V40 sin aplicar allí). El relleno de V40 no tiene prueba propia (Flyway lo aplica antes de las pruebas).
+- Los dos E2E anteriores de `material-flows.spec.ts` se pasaron al nuevo flujo (rejilla → página de la unidad → fila → aula; el docente con
+  «Editar contenido» y el «Agregar» de cada apartado): el del móvil pasa; el del docente sigue omitido sin S3 y se validó sin la subida de
+  archivo con una copia temporal (pasa). Su comprobación del `iframe` de YouTube ahora admite los parámetros de seguimiento (`src^=`).
+- Revisión a ojo hecha por el controlador sobre `make up` (ficha, página de unidad, editor y aula, docente y estudiante, sin errores de
+  consola); de ella salieron el antetítulo del aula «Unidad n · {apartado}» (siempre el número) y el rótulo visible «Avance del curso».
+- **No verificado**: nada se ha probado en producción (rama sin fusionar ni desplegar, V40 sin aplicar allí); el E2E del docente con S3
+  real. El relleno de V40 no tiene prueba propia (Flyway lo aplica antes de las pruebas).
 - Menores diferidos de las revisiones en [[backlog]]; aprendizajes en [[aprendizajes]]; estado en [[estado-actual]].

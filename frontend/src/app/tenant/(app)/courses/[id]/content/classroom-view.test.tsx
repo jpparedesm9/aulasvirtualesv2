@@ -82,12 +82,16 @@ describe('ClassroomView', () => {
   });
 
   it('el antetítulo del artículo es «Unidad n · apartado»', async () => {
-    const two = { ...material.sections[0]!, id: 's2', title: 'Unidad 2', position: 1, items: [{ ...link('d', 'Cuarto', 0), sectionId: 's2', block: 'RESOURCES' as const }] };
+    // Título propio: el antetítulo lleva siempre el número («Unidad 2»), nunca el título de la unidad.
+    const two = { ...material.sections[0]!, id: 's2', title: 'Funciones lineales', position: 1, items: [{ ...link('d', 'Cuarto', 0), sectionId: 's2', block: 'RESOURCES' as const }] };
     mockApi({ material: { ...material, sections: [material.sections[0]!, two] }, progress: progress({ items: [] }) });
     nav.query = 'item=d';
     render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
     expect(await screen.findByRole('heading', { name: 'Cuarto', level: 2 })).toBeInTheDocument();
     expect(screen.getByText('Unidad 2 · Recursos de aprendizaje', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByText(/Funciones lineales · /)).toBeNull();
+    // El título propio sigue en el índice.
+    expect(screen.getAllByText('Funciones lineales').length).toBeGreaterThan(0);
   });
 
   it('«Siguiente» sigue el orden del índice por apartado y no entra en una unidad programada', async () => {

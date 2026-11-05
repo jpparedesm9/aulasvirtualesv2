@@ -1002,4 +1002,4 @@ Decisión en [[0097-curso-por-unidades-y-apartados]]; spec `docs/superpowers/spe
 - [ ] El submenú «Apartado» usa `menuitemcheckbox` para una elección de una entre cinco: el patrón de radio (`DropdownMenuRadioGroup`) encaja mejor.
 - [ ] Falta una prueba de soltar un ítem en otra unidad (el código calcula contra la sección destino).
 - [ ] Ruido de `canvas getContext` de jsdom en las pruebas con axe (`block-list`, `content-editor`).
-- [ ] E2E desfasados por la rejilla como portada en `frontend/e2e/material-flows.spec.ts`: «the student viewer fits a phone screen» busca el ítem en la ficha (falla; debe entrar a la unidad o al aula) y «the teacher builds the content…» espera la pestaña «Contenido» y «Nueva unidad» sin «Editar contenido» (se omite sin S3, así que no se ve).
+- [ ] Correr con S3 de desarrollo el E2E «the teacher builds the content…» de `frontend/e2e/material-flows.spec.ts` (ya pasado al nuevo flujo; sin S3 se omite y solo se validó sin la subida del PDF).

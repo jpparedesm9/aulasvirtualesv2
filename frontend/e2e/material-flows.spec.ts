@@ -49,12 +49,19 @@ async function publish(page: Page, menuLabel: string) {
   expect((await saved).ok()).toBe(true);
 }
 
-async function addFromMenu(page: Page, section: string, option: string) {
-  await page.getByRole('button', { name: `Agregar a «${section}»` }).click();
+/** «Agregar» de un apartado de «Unidad 1» en el editor por apartados. */
+async function addFromBlock(page: Page, block: string, option: string) {
+  await page.getByRole('button', { name: `Agregar a «${block}» de «Unidad 1»` }).click();
   await page.getByRole('menuitem', { name: option }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   return dialog;
+}
+
+/** Desde la rejilla de Unidades (portada de la ficha) entra en la unidad cuya tarjeta coincide con `card`. */
+async function openUnit(page: Page, courseId: string, card: RegExp) {
+  await page.getByRole('link', { name: card }).click();
+  await page.waitForURL(new RegExp(`/courses/${courseId}/units/[^/?]+`));
 }
 
 test('the teacher builds the content and the student only sees what is published', async ({ page, browser, tenant }) => {
@@ -67,14 +74,16 @@ test('the teacher builds the content and the student only sees what is published
   await call(page, 'POST', `tenant/courses/${course.id}/enrollments`, { userIds: [studentId], roleCode: 'student' });
 
   await page.goto(`http://${tenant.host}/courses/${course.id}`);
-  await expect(page.getByRole('tab', { name: 'Contenido' })).toHaveAttribute('aria-selected', 'true');
+  // La pestaña Unidades (rejilla) es la portada; «Editar contenido» abre el editor por apartados.
+  await expect(page.getByRole('tab', { name: 'Unidades' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Editar contenido' }).click();
   await page.getByRole('button', { name: 'Nueva unidad' }).click();
   await page.getByRole('button', { name: 'Renombrar «Unidad 1»' }).click();
   await page.getByRole('textbox', { name: 'Título' }).fill('Unidad 1');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Renombrar «Unidad 1»' })).toBeVisible();
 
-  let dialog = await addFromMenu(page, 'Unidad 1', 'Enlace o vídeo de YouTube');
+  let dialog = await addFromBlock(page, 'Recursos de aprendizaje', 'Enlace o vídeo de YouTube');
   await dialog.getByRole('textbox', { name: /Dirección/ }).fill('https://youtu.be/dQw4w9WgXcQ');
   await expect(dialog.getByText('Vídeo de YouTube detectado')).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Título' }).fill('Clase grabada');
@@ -82,14 +91,14 @@ test('the teacher builds the content and the student only sees what is published
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Renombrar «Clase grabada»' })).toBeVisible();
 
-  dialog = await addFromMenu(page, 'Unidad 1', 'Enlace o vídeo de YouTube');
+  dialog = await addFromBlock(page, 'Recursos de aprendizaje', 'Enlace o vídeo de YouTube');
   await dialog.getByRole('textbox', { name: /Dirección/ }).fill('https://example.org/libro');
   await dialog.getByRole('textbox', { name: 'Título' }).fill('Bibliografía');
   await dialog.getByRole('button', { name: 'Agregar' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Renombrar «Bibliografía»' })).toBeVisible();
 
-  dialog = await addFromMenu(page, 'Unidad 1', 'Archivo');
+  dialog = await addFromBlock(page, 'Recursos de aprendizaje', 'Archivo');
   await dialog.getByLabel(/^Archivo/).setInputFiles({ name: 'guia.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
   await dialog.getByRole('button', { name: 'Subir' }).click();
   await expect(dialog).toHaveCount(0);
@@ -105,19 +114,18 @@ test('the teacher builds the content and the student only sees what is published
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Space');
-  const items = page.getByRole('list', { name: 'Elementos de «Unidad 1»' }).getByRole('listitem');
+  const items = page.getByRole('list', { name: 'Recursos de aprendizaje de «Unidad 1»' }).getByRole('listitem');
   await expect(items.first()).toContainText('Bibliografía');
-  // El orden persiste en el servidor
+  // El orden persiste en el servidor (la dirección conserva `?edit=1`: la recarga vuelve al editor)
   await page.reload();
   await expect(items.first()).toContainText('Bibliografía');
 
-  // Publicar sección, vídeo y PDF; la bibliografía queda en borrador
+  // Publicar unidad, vídeo y PDF; la bibliografía queda en borrador
   await publish(page, 'Acciones de la unidad «Unidad 1»');
   for (const title of ['Clase grabada', 'guia']) await publish(page, `Acciones de «${title}»`);
+  // La vista previa muestra la rejilla del estudiante: la unidad publicada como tarjeta.
   await page.getByRole('switch', { name: 'Ver como estudiante' }).click();
-  await expect(page.getByRole('button', { name: /Clase grabada/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /guia/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Bibliografía/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Unidad 1/ })).toBeVisible();
 
   const ctx = await browser.newContext();
   const student = await ctx.newPage();
@@ -125,10 +133,13 @@ test('the teacher builds the content and the student only sees what is published
   await loginAs(student, tenant, 'alumna-mat');
   await student.goto(`http://${tenant.host}/courses/${course.id}`);
   await expect(student.getByRole('switch', { name: 'Ver como estudiante' })).toHaveCount(0);
-  await expect(student.getByRole('button', { name: /Clase grabada/ })).toBeVisible();
+  await openUnit(student, course.id, /Unidad 1/);
+  const resources = student.getByRole('region', { name: 'Recursos de aprendizaje' });
+  await expect(resources.getByRole('button', { name: /Clase grabada/ })).toBeVisible();
+  await expect(resources.getByRole('button', { name: /guia/ })).toBeVisible();
   await expect(student.getByRole('button', { name: /Bibliografía/ })).toHaveCount(0);
-  await student.getByRole('button', { name: /Clase grabada/ }).click();
-  await expect(student.locator('iframe[src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"]')).toBeVisible();
+  await resources.getByRole('button', { name: /Clase grabada/ }).click();
+  await expect(student.locator('iframe[src^="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"]')).toBeVisible();
   await student.getByRole('button', { name: 'Siguiente' }).click();
   await expect(student.getByRole('heading', { name: 'guia' })).toBeVisible();
   await expect(student.locator('iframe[title="Documento: guia"]')).toBeVisible();
@@ -152,22 +163,20 @@ test('the student viewer fits a phone screen', async ({ browser, page, tenant })
   const phone = await ctx.newPage();
   await loginAs(phone, tenant, 'alumna-movil');
   await phone.goto(`http://${tenant.host}/courses/${course.id}`);
-  await phone.getByRole('button', { name: /Lectura/ }).click();
+  // Rejilla → página de la unidad → fila del ítem → aula; ni la rejilla ni la unidad desbordan a 375 px.
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await openUnit(phone, course.id, /Semana 1 con un título largo/);
+  await expect(phone.getByRole('heading', { level: 1, name: /Semana 1 con un título largo/ })).toBeVisible();
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await settled(phone);
+  await expectAccessible(phone);
+  await phone.getByRole('region', { name: 'Recursos de aprendizaje' }).getByRole('button', { name: /Lectura/ }).click();
   await expect(phone.getByRole('link', { name: /Abrir enlace/ })).toBeVisible();
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await settled(phone);
   await expectAccessible(phone);
   await ctx.close();
 });
-
-/** «Agregar» de un apartado de «Unidad 1» en el editor por apartados. */
-async function addFromBlock(page: Page, block: string, option: string) {
-  await page.getByRole('button', { name: `Agregar a «${block}» de «Unidad 1»` }).click();
-  await page.getByRole('menuitem', { name: option }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
 
 test('unidades: crear, agregar en dos apartados, publicar y verla como estudiante', async ({ page, browser, tenant }) => {
   await login(page, tenant);

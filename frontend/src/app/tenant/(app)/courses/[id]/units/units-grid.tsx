@@ -51,7 +51,13 @@ export function UnitsGrid({ courseId, view, timezone, canEdit, onEdit, preview =
     <div className="flex flex-wrap items-center justify-between gap-4">
       <h2 className="text-lg font-semibold tracking-tight text-fg-primary">{t('gridTitle')}</h2>
       <div className="flex flex-wrap items-center gap-5">
-        {progress?.tracked ? <ProgressBar className="w-56 max-w-full" value={progress.course.percent} label={t('courseProgress')} showValue /> : null}
+        {progress?.tracked ? (
+          // Rótulo visible (spec §5.1); el lector de pantalla ya lo oye como nombre de la barra, así que el texto va `aria-hidden`.
+          <div className="flex items-center gap-3">
+            <span aria-hidden className="text-sm text-fg-muted">{t('courseProgress')}</span>
+            <ProgressBar className="w-56 max-w-full" value={progress.course.percent} label={t('courseProgress')} showValue />
+          </div>
+        ) : null}
         {editor && canEdit && onEdit ? <Button onClick={onEdit} leading={<Pencil className="size-icon" aria-hidden strokeWidth={1.75} />}>{t('editContent')}</Button> : null}
       </div>
     </div>
