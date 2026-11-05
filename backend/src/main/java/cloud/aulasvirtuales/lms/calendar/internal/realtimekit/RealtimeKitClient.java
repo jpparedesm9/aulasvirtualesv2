@@ -70,11 +70,11 @@ public class RealtimeKitClient {
         this.http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(props.connectTimeout()).build();
     }
 
-    /** Crea la reunión (graba al empezar, a la bandeja R2) y devuelve su id. */
+    /** Crea la reunión (NO graba al empezar: graba solo cuando el anfitrión pulsa «grabar»; los archivos van a la bandeja R2) y devuelve su id. */
     public UUID createMeeting(RealtimeKitConfig c, CreateMeeting m) {
         ObjectNode body = mapper.createObjectNode();
         body.put("title", m.title());
-        body.put("record_on_start", true);
+        body.put("record_on_start", false);   // la grabación la inicia el anfitrión desde la sala
         body.put("persist_chat", false);
         ObjectNode rec = body.putObject("recording_config");
         rec.put("file_name_prefix", m.fileNamePrefix());

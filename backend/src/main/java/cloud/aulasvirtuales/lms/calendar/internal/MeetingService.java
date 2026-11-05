@@ -89,8 +89,8 @@ public class MeetingService {
      * la fila ocupada, NO esperan dentro de la base de datos y duermen fuera de toda transacción hasta que el {@code meeting_id} aparece
      * (o vence el plazo: {@code requestTimeout + 5 s}, 502). Si la creación falla se revierte y no queda {@code meeting_id}.
      * Aceptado: si RealtimeKit llegó a crear la reunión pero el commit o {@code setMeeting} falla (o el cliente agota el tiempo después de que
-     * RealtimeKit la creó), la reunión queda huérfana y la siguiente entrada crea otra; el coste está acotado por {@code record_on_start} y
-     * {@code max_seconds}.
+     * RealtimeKit la creó), la reunión queda huérfana y la siguiente entrada crea otra; el coste está acotado por {@code max_seconds}
+     * (la grabación no empieza sola).
      */
     private UUID ensureMeeting(RealtimeKitConfig cfg, UUID id, Instant now) {
         UUID tenantId = TenantContext.require();

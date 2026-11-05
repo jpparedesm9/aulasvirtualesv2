@@ -74,3 +74,6 @@ Además, confirmar los nombres reales de los presets y que el de participante no
 
 ## Despliegue (2026-11-04)
 Fusionada en `main` (`03438ea6`) y desplegada en producción con el interruptor apagado en todas las instituciones: respaldo previo, V39 ensayada en una copia y aplicada (Flyway 38 → 39), backend ×2 + `platform-app` sanos y los dos Workers redesplegados. Sigue sin verificarse nada contra RealtimeKit real (los 10 puntos de `docs/deploy.md` §34.5). Al desplegar el backend también salió el SDK 0.3.1 ([[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]]).
+
+## Corrección (2026-11-05): ya no graba al empezar
+La decisión 1 del contexto («`record_on_start` graba desde el primer participante») se invierte: `record_on_start` = false y la grabación la inicia el anfitrión con el botón de la sala (v1.1.5). Requiere que el preset del anfitrión tenga permiso de grabar (preset en RealtimeKit); sin verificar contra RealtimeKit real que una grabación iniciada a mano use el `storage_config` de la reunión. Las reuniones creadas antes conservan la grabación automática.

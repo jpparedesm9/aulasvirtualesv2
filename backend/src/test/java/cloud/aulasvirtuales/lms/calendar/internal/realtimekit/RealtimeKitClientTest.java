@@ -50,7 +50,7 @@ class RealtimeKitClientTest {
     void tearDown() { client.close(); }
 
     @Test
-    void createMeetingSendsRecordOnStartAndStorageConfig() {
+    void createMeetingDoesNotRecordOnStartAndSendsStorageConfig() {
         UUID id = client.createMeeting(config, new CreateMeeting("Clase 1", 3600, "abc123_", "tenant/evento"));
 
         assertThat(id).isNotNull();
@@ -58,7 +58,7 @@ class RealtimeKitClientTest {
         assertThat(fake.lastCreateAuthorization()).isEqualTo("Bearer " + TOKEN);
         JsonNode body = fake.lastCreateMeeting();
         assertThat(body.path("title").asString()).isEqualTo("Clase 1");
-        assertThat(body.path("record_on_start").asBoolean()).isTrue();
+        assertThat(body.path("record_on_start").asBoolean(true)).as("no graba sola").isFalse();
         JsonNode rec = body.path("recording_config");
         assertThat(rec.path("max_seconds").asInt()).isEqualTo(3600);
         assertThat(rec.path("file_name_prefix").asString()).isEqualTo("abc123_");

@@ -7,6 +7,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v1.1.5 (2026-11-05)
+
+- backend: la reunión ya no graba al empezar (`record_on_start` = false): solo se graba cuando el anfitrión pulsa «grabar» en la sala. Las reuniones ya creadas con grabación automática la conservan hasta que se cree otra (cambio de hora o de evento). Sin migraciones; solo backend.
+
 ## v1.1.4 (2026-11-05)
 
 - backend: las grabaciones de reuniones se publican solas. Al quedar `READY`, si el evento tiene curso y unidad, la grabación se publica como vídeo en «Clases síncronas» de esa unidad, visible a los estudiantes de inmediato (`Materials.publishRecordingAsSystem`, sin usuario en sesión, ítem `PUBLISHED`). Si falla (cuota de vídeo, unidad borrada) queda `READY` para publicarla a mano. Sin migraciones; solo backend.
