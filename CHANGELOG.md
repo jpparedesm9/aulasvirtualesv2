@@ -7,6 +7,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v1.1.3 (2026-11-05)
+
+- frontend: «Entrar a la reunión» es un enlace normal (carga completa) y no una navegación suave de Next: la sala recibe su CSP (orígenes de RealtimeKit) y el permiso de cámara y micrófono. Sin cambios de backend ni de migraciones: se publica solo en los Workers.
+
 ## v1.1.2 (2026-11-05)
 
 - backend: la bandeja de grabaciones de RealtimeKit se lee, prueba y vacía con la clave R2 de la bandeja (ajustes), no con la del bucket principal; sin copia servidor-a-servidor con clave propia (streaming). Corrige «Probar conexión» (`inbox-unreachable`) y la importación de grabaciones. Sin migraciones; solo backend.
