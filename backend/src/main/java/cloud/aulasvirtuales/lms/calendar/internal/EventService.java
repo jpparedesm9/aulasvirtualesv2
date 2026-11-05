@@ -194,7 +194,8 @@ public class EventService {
             seriesStore.setCohort(series.id(), seriesCohort);
             store.setCohortFrom(series.id(), now, seriesCohort);
         }
-        // La unidad pedida con «Todos» (ya validada en applyChanges si cambia) la reciben también las ocurrencias futuras, como la cohorte.
+        // La unidad pedida con «Todos» (ya validada en applyChanges si cambia) la reciben también las ocurrencias futuras no desprendidas,
+        // como el título: una desprendida conserva la suya.
         if (p.section() != null) store.setSectionFrom(series.id(), now, next.sectionId());
         LocalDate originalDay = LocalDate.ofInstant(e.startsAt(), ZoneId.of(e.timezone()));
         ZoneId zone = ZoneId.of(next.timezone());

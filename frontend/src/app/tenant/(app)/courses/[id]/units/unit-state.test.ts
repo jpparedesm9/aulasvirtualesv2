@@ -27,7 +27,7 @@ describe('unitState', () => {
 });
 
 describe('unitContext', () => {
-  const classOfS1 = event({ id: 'e1', startsAt: '2026-11-05T15:00:00Z', section: { id: 's1', title: 'Números reales', position: 0 } });
+  const classOfS1 = event({ id: 'e1', startsAt: '2026-11-05T15:00:00Z', endsAt: '2026-11-05T16:00:00Z', section: { id: 's1', title: 'Números reales', position: 0 } });
   const dueOfS1 = deadline({ itemId: 'c', at: '2026-11-06T04:59:00Z' });
 
   it('prefers the next class of the unit', () => {
@@ -35,9 +35,14 @@ describe('unitContext', () => {
   });
 
   it('ignores past classes and classes of other units', () => {
-    const past = event({ id: 'e0', startsAt: '2026-11-01T15:00:00Z', section: { id: 's1', title: 'x', position: 0 } });
+    const past = event({ id: 'e0', startsAt: '2026-11-01T15:00:00Z', endsAt: '2026-11-01T16:00:00Z', section: { id: 's1', title: 'x', position: 0 } });
     const other = event({ id: 'e2', startsAt: '2026-11-04T15:00:00Z', section: { id: 's2', title: 'x', position: 1 } });
     expect(unitContext(s1, page({ events: [past, other], deadlines: [dueOfS1] }), opts)).toBe('Próxima entrega: 5 nov');
+  });
+
+  it('a class in progress is still the next class (counts until it ends)', () => {
+    const live = event({ id: 'e3', startsAt: '2026-11-02T11:30:00Z', endsAt: '2026-11-02T12:30:00Z', section: { id: 's1', title: 'x', position: 0 } });
+    expect(unitContext(s1, page({ events: [classOfS1, live], deadlines: [dueOfS1] }), opts)).toMatch(/^Próxima clase: .*lun.*2.*06:30/);
   });
 
   it('then the next deadline of an item of the unit', () => {

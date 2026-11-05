@@ -24,10 +24,12 @@ type Translate = (key: string, values?: Record<string, string | number>) => stri
  */
 export function unitContext(section: MaterialSectionDto, page: CalendarPage | undefined, opts: { now: number; timezone: string; locale: string; t: Translate }): string | null {
   const { now, timezone, locale, t } = opts;
-  const upcoming = <T,>(xs: readonly T[], at: (x: T) => string) =>
-    xs.filter((x) => Date.parse(at(x)) >= now).sort((a, b) => Date.parse(at(a)) - Date.parse(at(b)))[0];
+  // `until` decide si aún cuenta; `at`, el orden. Una clase cuenta hasta que termina (la que está en curso sigue siendo «la próxima»,
+  // como en la vista de la unidad); una entrega, hasta su fecha.
+  const upcoming = <T,>(xs: readonly T[], at: (x: T) => string, until: (x: T) => string = at) =>
+    xs.filter((x) => Date.parse(until(x)) >= now).sort((a, b) => Date.parse(at(a)) - Date.parse(at(b)))[0];
 
-  const nextClass = upcoming((page?.events ?? []).filter((e) => e.section?.id === section.id), (e) => e.startsAt);
+  const nextClass = upcoming((page?.events ?? []).filter((e) => e.section?.id === section.id), (e) => e.startsAt, (e) => e.endsAt);
   if (nextClass) {
     const date = new Intl.DateTimeFormat(locale, { timeZone: timezone, weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(nextClass.startsAt));
     return t('nextClass', { date });

@@ -161,6 +161,7 @@ class MaterialBlocksFlowTest extends MaterialFlowSupport {
         publishSection(open);
         String locked = section("Unidad futura");
         linkIn(locked, "secreto", "RESOURCES");
+        assertThat(api.patch(teacher, "/api/tenant/sections/" + locked, "{\"summary\":\"resumen-reservado\"}")).hasStatusOk();
         String when = schedule(locked);
 
         var view = getMaterial(student, false);
@@ -172,6 +173,9 @@ class MaterialBlocksFlowTest extends MaterialFlowSupport {
         assertThat(view).bodyJson().extractingPath("$.sections[1].items.length()").isEqualTo(0);
         assertThat(Instant.parse(TenantApi.json(view, "$.sections[1].publishAt"))).isEqualTo(Instant.parse(when));
         assertThat(view.getResponse().getContentAsString()).doesNotContain("secreto");
+        // el marcador solo lleva título y fecha (spec §4.2): el resumen va vacío
+        assertThat(view).bodyJson().extractingPath("$.sections[1].summary").isEqualTo("");
+        assertThat(view.getResponse().getContentAsString()).doesNotContain("resumen-reservado");
         // la docente en vista de estudiante ve lo mismo
         assertThat(getMaterial(teacher, true)).bodyJson().extractingPath("$.sections[1].visibleToStudents").isEqualTo(false);
     }

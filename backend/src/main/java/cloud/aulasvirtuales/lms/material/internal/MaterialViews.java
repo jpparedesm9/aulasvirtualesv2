@@ -127,9 +127,10 @@ public class MaterialViews {
         for (CourseSection s : sections) {
             boolean sectionLive = s.liveAt(now);
             if (studentView && !sectionLive) {
-                // Unidad programada a futuro: marcador bloqueado (sin ítems) para mostrar «Se abre el …»; el borrador nunca se emite.
+                // Unidad programada a futuro: marcador bloqueado (sin ítems ni resumen: solo título y fecha) para mostrar «Se abre el …»;
+                // el borrador nunca se emite.
                 if (s.getStatus() == PublicationStatus.SCHEDULED && s.getPublishAt() != null && s.getPublishAt().isAfter(now))
-                    out.add(new SectionView(s.getId(), s.getTitle(), s.getSummary(), s.getPosition(), s.getStatus(), s.getPublishAt(), false, List.of()));
+                    out.add(new SectionView(s.getId(), s.getTitle(), "", s.getPosition(), s.getStatus(), s.getPublishAt(), false, List.of()));
                 continue;
             }
             List<ItemView> views = new ArrayList<>();

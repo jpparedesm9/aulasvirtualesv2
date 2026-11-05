@@ -205,10 +205,13 @@ public class EventStore {
                 .param("s", seriesId).param("from", odt(from)).param("c", cohortId).update();
     }
 
-    /** Como {@link #setCohortFrom}, para la unidad (sección) del curso: la reciben las ocurrencias desde {@code from}, desprendidas incluidas. */
+    /**
+     * Como {@link #setCohortFrom}, para la unidad (sección) del curso, pero la unidad se comporta como el título: la reciben solo las
+     * ocurrencias no desprendidas desde {@code from}; una desprendida conserva la suya.
+     */
     @Transactional
     public int setSectionFrom(UUID seriesId, Instant from, UUID sectionId) {
-        return jdbc.sql("UPDATE event SET section_id = :sec, updated_at = now() WHERE series_id = :s AND starts_at >= :from")
+        return jdbc.sql("UPDATE event SET section_id = :sec, updated_at = now() WHERE series_id = :s AND starts_at >= :from AND NOT detached")
                 .param("s", seriesId).param("from", odt(from)).param("sec", sectionId).update();
     }
 

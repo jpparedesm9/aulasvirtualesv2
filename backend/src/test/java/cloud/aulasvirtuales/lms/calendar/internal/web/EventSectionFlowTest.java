@@ -165,7 +165,8 @@ class EventSectionFlowTest extends AbstractIntegrationTest {
         var r = api.patch(teacher, event(ids.get(1)) + "?scope=ALL", "{" + withSection(draft).substring(1) + "}");
         assertThat(r).hasStatusOk();
         assertThat(TenantApi.<String>json(r, "$.section.id")).isEqualTo(draft);
-        assertThat(sectionsOfSeries(first)).containsExactly(unit, draft, draft, draft);
+        // la pasada conserva la suya; la desprendida (futura) también, como el título; la editada y la futura enganchada reciben la nueva
+        assertThat(sectionsOfSeries(first)).containsExactly(unit, draft, unit, draft);
     }
 
     @Test

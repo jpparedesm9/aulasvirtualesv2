@@ -33,7 +33,7 @@ function mockApi({ student = units, editor = editorUnits, prog = progress({ s1: 
     if (url.includes('/material?view=student')) return Response.json(student);
     if (url.endsWith('/material')) return Response.json(editor);
     if (url.endsWith('/progress')) return Response.json(prog);
-    if (url.includes('tenant/calendar?')) return Response.json(page({ events: [event({ startsAt: '2099-01-01T15:00:00Z', section: { id: 's2', title: 'Funciones lineales', position: 1 } })] }));
+    if (url.includes('tenant/calendar?')) return Response.json(page({ events: [event({ startsAt: '2099-01-01T15:00:00Z', endsAt: '2099-01-01T16:00:00Z', section: { id: 's2', title: 'Funciones lineales', position: 1 } })] }));
     return Response.json({});
   });
   return calls;

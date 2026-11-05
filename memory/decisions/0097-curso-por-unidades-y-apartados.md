@@ -34,10 +34,11 @@ partir la unidad en apartados, enlazar las clases con la unidad y mostrar al est
 - **Posición densa por unidad; el apartado es una partición.** Mover al índice `k` de un apartado se traduce en el cliente
   (`toSectionPosition`) a la posición de la unidad, **excluyendo el ítem que se mueve** en ambas listas, como hacen `SortableList`,
   `applyItemMove` y `MaterialService.moveItem`.
-- **Clase síncrona = evento enlazado a la unidad**: `event.section_id` (FK `ON DELETE SET NULL`, índice `(tenant_id, section_id)`); la regla
+- **Clase síncrona = evento enlazado a la unidad**: `event.section_id` (FK `ON DELETE SET NULL`, índice parcial por `section_id`, que sirve a la acción de la FK); la regla
   «la unidad es del curso del evento» y «un evento de la institución no admite unidad» se valida en `EventService` (422). En `Update`,
   `section` es tri-estado (ausente = sin cambio, `{sectionId:null}` = quitar). La unidad se comporta como el título: editable por
-  ocurrencia con alcance THIS y propagada con ALL.
+  ocurrencia con alcance THIS y propagada con ALL. Como el título, ALL solo la escribe en las ocurrencias futuras no desprendidas: una
+  ocurrencia desprendida conserva su propia unidad (la regeneración y la copia de lo editado ya la arrastran).
 - **El estudiante solo ve la unidad del evento si la ve**: `EventView.section` va nulo si la unidad no está viva (borrador o programada a
   futuro) y quien mira no edita el curso. El calendario lo resuelve con la SPI de solo lectura `Materials.section(id, at)` → `SectionRef`
   (Spring Modulith, sin tocar JPA ajeno).
