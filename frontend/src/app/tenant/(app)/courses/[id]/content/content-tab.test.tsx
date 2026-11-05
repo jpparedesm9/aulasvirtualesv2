@@ -150,7 +150,7 @@ describe('ContentTab', () => {
     window.history.replaceState(null, '', '/courses/c1?tab=content');
     const calls = mockMaterial(studentMaterial, { ...studentMaterial, canEdit: true });
     render(tabFor(true));
-    expect(await screen.findByRole('link', { name: /Unidad 1/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Unidad 1/ })).toHaveAttribute('href', '/courses/c1/units/s1');
     expect(calls).toContain('/bff/tenant/courses/c1/material');
     expect(calls.some((c) => c.includes('view=student'))).toBe(false);
     expect(screen.queryByRole('switch', switchName)).toBeNull();
@@ -158,6 +158,23 @@ describe('ContentTab', () => {
     expect(await screen.findByRole('button', { name: 'Plegar todo' })).toBeInTheDocument();
     const url = new URL(window.location.href);
     expect(url.searchParams.get('edit')).toBe('1');
+    expect(url.searchParams.get('tab')).toBe('content');
+  });
+
+  it('«Ver unidades» next to the switch leaves the editor, removes edit from the address and shows the grid again', async () => {
+    nav.query = 'edit=1';
+    window.history.replaceState(null, '', '/courses/c1?tab=content&edit=1');
+    mockMaterial(studentMaterial, { ...studentMaterial, canEdit: true });
+    render(tabFor(true));
+    await screen.findByRole('button', { name: 'Plegar todo' });
+    const back = screen.getByRole('button', { name: 'Ver unidades' });
+    const bar = screen.getByRole('switch', switchName).closest('div.justify-between') as HTMLElement;
+    expect(within(bar).getByRole('button', { name: 'Ver unidades' })).toBe(back);
+    await userEvent.click(back);
+    expect(await screen.findByRole('button', { name: 'Editar contenido' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Plegar todo' })).toBeNull();
+    const url = new URL(window.location.href);
+    expect(url.searchParams.has('edit')).toBe(false);
     expect(url.searchParams.get('tab')).toBe('content');
   });
 
@@ -184,7 +201,8 @@ describe('ContentTab', () => {
     expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('switch', switchName));
     expect(await screen.findByRole('heading', { level: 2, name: 'Mis unidades de estudio' })).toBeInTheDocument();
-    expect(await screen.findByRole('link', { name: /Unidad 1/ })).toBeInTheDocument();
+    // Vista previa: la tarjeta abre la unidad como la vería el estudiante.
+    expect(await screen.findByRole('link', { name: /Unidad 1/ })).toHaveAttribute('href', '/courses/c1/units/s1?preview=1');
     expect(screen.queryByRole('button', { name: 'Editar contenido' })).toBeNull();
     await waitFor(() => expect(calls).toContain('/bff/tenant/courses/c1/material?view=student'));
   });

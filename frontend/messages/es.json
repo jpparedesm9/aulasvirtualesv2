@@ -2278,6 +2278,7 @@
     "nextDue": "Próxima entrega: {date}",
     "due": "Entrega: {date}",
     "editContent": "Editar contenido",
+    "viewUnits": "Ver unidades",
     "editUnit": "Editar unidad",
     "search": "Buscar en el contenido",
     "join": "Unirse a la clase",

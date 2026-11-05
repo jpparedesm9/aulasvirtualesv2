@@ -2,7 +2,7 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
-import { Skeleton, Switch } from '@/components/ui';
+import { Button, Skeleton, Switch } from '@/components/ui';
 import { learnHref } from '@/lib/material/classroom';
 import { useCourseMaterial } from '@/lib/material/hooks';
 import { LazyUnitsGrid } from '../units/lazy';
@@ -16,6 +16,7 @@ export function ContentTab({ courseId, canEdit, timezone }: { courseId: string; 
   const t = useTranslations('material');
   const tc = useTranslations('courses');
   const tCommon = useTranslations('common');
+  const tu = useTranslations('units');
   const router = useRouter();
   const params = useSearchParams();
   // Enlace al minuto (`?item=&t=`): quien edita pasa al aula en vista previa si el ítem existe en la vista de estudiante; un ítem desconocido deja la rejilla o el editor como siempre.
@@ -26,10 +27,11 @@ export function ContentTab({ courseId, canEdit, timezone }: { courseId: string; 
   const [preview, setPreview] = useState(false);
   const [editing, setEditing] = useState(() => params.get('edit') === '1');
   // Sin entrada nueva en el historial: «atrás» desde un foro o una tarea vuelve al editor.
-  const startEditing = () => {
-    setEditing(true);
+  const setEditMode = (on: boolean) => {
+    setEditing(on);
+    if (!on) setPreview(false);
     const url = new URL(window.location.href);
-    url.searchParams.set('edit', '1');
+    if (on) url.searchParams.set('edit', '1'); else url.searchParams.delete('edit');
     window.history.replaceState(window.history.state, '', url);
   };
   useEffect(() => {
@@ -54,7 +56,7 @@ export function ContentTab({ courseId, canEdit, timezone }: { courseId: string; 
   // Con un enlace sin resolver (o ya resuelto y en camino al aula) no se monta nada para desmontarlo enseguida: esqueleto (error ⇒ rejilla o editor, como sin enlace).
   const resolving = canEdit && !!linkedItem && (linkValid || (student === undefined && !isError));
   if (!canEdit) return <LazyUnitsGrid courseId={courseId} view="student" timezone={timezone} canEdit={false} />;
-  if (!resolving && !editing) return <LazyUnitsGrid courseId={courseId} view="editor" timezone={timezone} canEdit onEdit={startEditing} />;
+  if (!resolving && !editing) return <LazyUnitsGrid courseId={courseId} view="editor" timezone={timezone} canEdit onEdit={() => setEditMode(true)} />;
   // El interruptor vive en la barra del editor (una sola instancia); en vista previa o mientras se resuelve el enlace, en su propia fila.
   const previewSwitch = <Switch id="material-preview" checked={preview} onCheckedChange={setPreview} label={t('previewAsStudent')} />;
   const switchRow = <div className="flex justify-end">{previewSwitch}</div>;
@@ -71,9 +73,14 @@ export function ContentTab({ courseId, canEdit, timezone }: { courseId: string; 
       ) : preview ? (
         <>
           {switchRow}
-          <LazyUnitsGrid courseId={courseId} view="student" timezone={timezone} canEdit />
+          <LazyUnitsGrid courseId={courseId} view="student" timezone={timezone} canEdit preview />
         </>
-      ) : <>{heading}<LazyContentEditor courseId={courseId} trailing={previewSwitch} /></>}
+      ) : (
+        <>
+          {heading}
+          <LazyContentEditor courseId={courseId} trailing={<>{previewSwitch}<Button variant="ghost" onClick={() => setEditMode(false)}>{tu('viewUnits')}</Button></>} />
+        </>
+      )}
     </div>
   );
 }

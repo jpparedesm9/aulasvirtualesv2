@@ -2278,6 +2278,7 @@
     "nextDue": "Next due: {date}",
     "due": "Due: {date}",
     "editContent": "Edit content",
+    "viewUnits": "View units",
     "editUnit": "Edit unit",
     "search": "Search the content",
     "join": "Join the class",

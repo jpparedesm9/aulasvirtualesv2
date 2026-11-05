@@ -24,6 +24,8 @@ export interface UnitsGridProps {
   canEdit: boolean;
   /** «Editar contenido» (solo en la vista de editor). */
   onEdit?: () => void;
+  /** Vista previa del editor («Ver como estudiante»): las tarjetas abren la unidad con `?preview=1`. */
+  preview?: boolean;
 }
 
 const badgeOf = (s: MaterialSectionDto) => (s.status === 'DRAFT' || s.status === 'SCHEDULED' ? s.status : undefined);
@@ -32,7 +34,7 @@ const badgeOf = (s: MaterialSectionDto) => (s.status === 'DRAFT' || s.status ===
  * Portada de la pestaña Unidades: una tarjeta por unidad con su progreso y estado, la barra de «Avance del curso» (solo con
  * seguimiento) y, debajo, la búsqueda plegada. Quien edita ve la misma rejilla con «Editar contenido».
  */
-export function UnitsGrid({ courseId, view, timezone, canEdit, onEdit }: UnitsGridProps) {
+export function UnitsGrid({ courseId, view, timezone, canEdit, onEdit, preview = false }: UnitsGridProps) {
   const t = useTranslations('units');
   const tm = useTranslations('material');
   const tc = useTranslations('common');
@@ -68,13 +70,13 @@ export function UnitsGrid({ courseId, view, timezone, canEdit, onEdit }: UnitsGr
           return (
             <UnitCard key={s.id} section={s} state={state} percent={percent} cover={coverForUnit(s.position)} timezone={timezone}
               context={unitContext(s, page, { now, timezone, locale, t })}
-              href={state === 'locked' ? null : unitHref(courseId, s.id)}
+              href={state === 'locked' ? null : `${unitHref(courseId, s.id)}${preview ? '?preview=1' : ''}`}
               badge={editor ? badgeOf(s) : undefined} />
           );
         })}
       </ul>
       {/* Quien edita (en su rejilla o en la vista previa) abre el aula con `preview=1`. */}
-      <ContentSearch courseId={courseId} sections={data.sections} progress={progress} preview={canEdit} />
+      <ContentSearch courseId={courseId} progress={progress} preview={canEdit} />
     </>
   );
   return <div className="grid gap-6">{header}{body}</div>;

@@ -3,11 +3,11 @@ import { ChevronDown, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Suspense, lazy, useId, useState } from 'react';
 import { Button, Skeleton } from '@/components/ui';
-import type { MaterialSectionDto } from '@/lib/api/types';
 import type { CourseProgress } from '@/lib/progress/types';
 import { cn } from '@/lib/utils/cn';
 
-export interface ContentSearchProps { courseId: string; sections: readonly MaterialSectionDto[]; progress: CourseProgress | undefined; preview: boolean }
+/** `preview`: quien edita abre el aula con `preview=1`. El material buscado es siempre el de la vista de estudiante. */
+export interface ContentSearchProps { courseId: string; progress: CourseProgress | undefined; preview: boolean }
 
 /**
  * El cuerpo (campo, búsqueda en vídeos, índice) se descarga al desplegarlo. Va con `React.lazy` y no con `next/dynamic`: nunca se monta

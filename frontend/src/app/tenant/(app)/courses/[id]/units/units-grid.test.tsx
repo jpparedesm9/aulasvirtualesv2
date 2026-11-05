@@ -20,7 +20,7 @@ const units = material([
   lockedSection('s4', 'Matrices', 3, '2026-11-24T15:00:00Z'),
 ]);
 const editorUnits = material([
-  section('s1', 'Sección 1', 0, [item('a', 's1', 'RESOURCES')]),
+  section('s1', 'Sección 1', 0, [item('a', 's1', 'RESOURCES', { title: 'Conjuntos' }), item('x', 's1', 'RESOURCES', { title: 'Borrador secreto', status: 'DRAFT', visibleToStudents: false })]),
   section('s2', 'Funciones lineales', 1, [], { status: 'DRAFT', visibleToStudents: false }),
   section('s4', 'Matrices', 2, [], { status: 'SCHEDULED', visibleToStudents: false, publishAt: '2026-11-24T15:00:00Z' }),
 ], true);
@@ -123,6 +123,30 @@ describe('UnitsGrid', () => {
     await userEvent.type(await screen.findByRole('searchbox', { name: 'Buscar en el contenido' }), 'taller');
     expect(screen.getByRole('button', { name: /Taller de rectas/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Rectas paralelas/ })).toBeNull();
+  });
+
+  it('in the preview of the editor the cards open the unit with ?preview=1; elsewhere, without it', async () => {
+    mockApi();
+    const first = grid({ canEdit: true, preview: true });
+    expect(await screen.findByRole('link', { name: /Funciones lineales/ })).toHaveAttribute('href', '/courses/c1/units/s2?preview=1');
+    first.unmount();
+    const second = grid({ view: 'editor', canEdit: true, onEdit: vi.fn() });
+    expect(await screen.findByRole('link', { name: /Funciones lineales/ })).toHaveAttribute('href', '/courses/c1/units/s2');
+    second.unmount();
+    grid();
+    expect(await screen.findByRole('link', { name: /Funciones lineales/ })).toHaveAttribute('href', '/courses/c1/units/s2');
+  });
+
+  it('the search under the editor grid looks in the student view: no drafts', async () => {
+    const calls = mockApi();
+    grid({ view: 'editor', canEdit: true, onEdit: vi.fn() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Buscar en el contenido' }));
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Buscar en el contenido' }), 'o');
+    expect(await screen.findByRole('button', { name: /Conjuntos/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Borrador secreto/ })).toBeNull();
+    expect(calls).toContain('/bff/tenant/courses/c1/material?view=student');
+    await userEvent.click(screen.getByRole('button', { name: /Conjuntos/ }));
+    expect(push).toHaveBeenCalledWith('/courses/c1/learn?item=a&preview=1');
   });
 
   it('shows the empty state without units', async () => {
