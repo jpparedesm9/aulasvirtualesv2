@@ -7,6 +7,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v1.1.6 (2026-11-05)
+
+- frontend: «Entrar a la reunión» abre la sala en una pestaña nueva (`target="_blank"`, `rel="noopener"`); sigue siendo una carga completa, así que la sala recibe su CSP. Sin cambios de backend: se publica solo en los Workers.
+
 ## v1.1.5 (2026-11-05)
 
 - backend: la reunión ya no graba al empezar (`record_on_start` = false): solo se graba cuando el anfitrión pulsa «grabar» en la sala. Las reuniones ya creadas con grabación automática la conservan hasta que se cree otra (cambio de hora o de evento). Sin migraciones; solo backend.

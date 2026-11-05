@@ -145,8 +145,8 @@ describe('EventCard platform meeting', () => {
     card(meet(), at('2026-11-03T14:45:00Z'));
     const link = screen.getByRole('link', { name: 'Entrar a la reunión' });
     expect(link).toHaveAttribute('href', '/meet/e1');
-    expect(link).not.toHaveAttribute('target');
-    expect(link).not.toHaveAttribute('rel');
+    expect(link).toHaveAttribute('target', '_blank');   // la sala se abre en una pestaña nueva
+    expect(link).toHaveAttribute('rel', 'noopener');
     expect(screen.queryByRole('button', { name: /Se abre a las/ })).toBeNull();
   });
 

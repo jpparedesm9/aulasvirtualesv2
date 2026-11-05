@@ -13,7 +13,7 @@ import { LazyEventDialog } from './lazy';
 // Acciones de un evento compartidas por la tarjeta y el diálogo de detalle.
 
 /**
- * Entrada a la reunión en la plataforma: «Entrar a la reunión» (misma pestaña, `/meet/<id>`) dentro de su ventana; antes, un botón
+ * Entrada a la reunión en la plataforma: «Entrar a la reunión» (pestaña nueva, `/meet/<id>`) dentro de su ventana; antes, un botón
  * desactivado con la hora de apertura y, después, «La reunión ya terminó». Con alguien dentro, la marca «En curso».
  */
 function MeetingJoin({ event, now, timezone }: { event: EventView; now: number; timezone: string }) {
@@ -26,7 +26,7 @@ function MeetingJoin({ event, now, timezone }: { event: EventView; now: number; 
     return (
       <>
         {/* <a> y no Link: la sala necesita su propia CSP (orígenes del kit) y Permissions-Policy, que solo llegan con una carga completa del documento; una navegación suave conserva las de esta página y el kit queda bloqueado. */}
-        <a href={`/meet/${event.id}`} className={buttonVariants({ variant: 'primary', size: 'sm' })}>
+        <a href={`/meet/${event.id}`} target="_blank" rel="noopener" className={buttonVariants({ variant: 'primary', size: 'sm' })}>
           <Video className="size-icon-sm" aria-hidden strokeWidth={1.75} />{t('joinMeeting')}
         </a>
         {live}
