@@ -7,6 +7,8 @@ import { uploadEventCover } from '@/lib/calendar/cover';
 import { useCreateEvent, useEligibleCohorts, useUpdateEvent } from '@/lib/calendar/hooks';
 import { followStartDate, recurrenceDraftFrom, remainingCount, sameRecurrence, seriesFromHere, validateRecurrence, type RecurrenceDraft } from '@/lib/calendar/recurrence';
 import type { EditScope, EventView, LocationKind } from '@/lib/calendar/types';
+import { unitTitle } from '@/lib/material/blocks';
+import { useCourseMaterial } from '@/lib/material/hooks';
 import { Composer } from '../community/composer';
 import { CoverPicker, type CoverPickerHandle, type PickedCover } from './cover-picker';
 import { ADDRESS_MAX, DESCRIPTION_MAX, DURATIONS, TITLE_MAX, changedFields, draftFrom, validateDraft, type DraftErrors, type EventDraft } from './event-form';
@@ -22,6 +24,8 @@ export interface EventDialogProps {
   defaultTimezone: string;
   /** La institución tiene activas las reuniones en la plataforma (si no, solo se ofrece el enlace externo; el evento que ya la tiene la conserva). */
   meetingsEnabled: boolean;
+  /** Al crear, la unidad preseleccionada (p. ej. «Nueva clase» desde la página de una unidad). */
+  initialSection?: string;
   onClose(): void;
   onSaved(e: EventView): void;
 }
@@ -30,22 +34,27 @@ export interface EventDialogProps {
 const KNOWN_ERRORS = new Set(['EVENT_INVALID_WINDOW', 'EVENT_LOCATION_INVALID', 'EVENT_LOCATION_REQUIRED', 'EVENT_TIMEZONE_INVALID', 'EVENT_COVER_INVALID',
   'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'EVENT_COHORT_INVALID', 'MEETINGS_NOT_ENABLED', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
 const MAX: Partial<Record<keyof EventDraft, number>> = { title: TITLE_MAX, locationAddress: ADDRESS_MAX, description: DESCRIPTION_MAX };
+/** Radix no admite un `value` vacío en sus opciones: «Sin unidad» viaja en el `Select` con este valor y en el borrador como `''`. */
+const NO_SECTION = 'none';
 
 /**
  * Crear o editar un evento: título, fecha y hora de pared en la zona elegida (se envía en UTC), duración, zona, lugar (enlace https, reunión en la plataforma o
  * dirección), descripción y portada. Al editar solo se envían los campos cambiados. Si la API rechaza, el borrador se conserva.
  */
-export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled, onClose, onSaved }: EventDialogProps) {
+export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled, initialSection, onClose, onSaved }: EventDialogProps) {
   const t = useTranslations('calendar');
   const tc = useTranslations('common');
+  const tu = useTranslations('units');
   const create = useCreateEvent(courseId);
   const update = useUpdateEvent(event?.id ?? '');
-  const [draft, setDraft] = useState<EventDraft>(() => draftFrom(event, defaultTimezone));
+  const [draft, setDraft] = useState<EventDraft>(() => draftFrom(event, defaultTimezone, initialSection));
   // Día del evento tal como se abrió (en su zona): con una serie, cambiarlo regenera las ocurrencias futuras.
   const [eventDay] = useState(() => draftFrom(event, defaultTimezone).local.slice(0, 10));
   const series = event?.series ?? null;
   const [scope, setScope] = useState<EditScope>('THIS');
   const cohortsQuery = useEligibleCohorts(courseId);
+  // Las unidades del curso para «Unidad» (vista de editor: también borradores y programadas). Un evento de la institución no tiene unidad.
+  const sections = useCourseMaterial(courseId ?? '', 'editor', !!courseId).data?.sections ?? [];
   const [rec, setRec] = useState<RecurrenceDraft>(() => recurrenceDraftFrom(series, eventDay));
   const [recSubmitted, setRecSubmitted] = useState(false);
   const [cover, setCover] = useState<PickedCover | null>(null);
@@ -91,7 +100,7 @@ export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled,
     e?.preventDefault();
     if (locked.current) return;
     if (cropping.current) { setCoverError(t('form.cropPending')); return; }
-    const { errors: next, input } = validateDraft(draft, durations);
+    const { errors: next, input } = validateDraft(draft, durations, !!courseId);
     setErrors(next);
     setRecSubmitted(true);
     setFormError(null);
@@ -211,6 +220,12 @@ export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled,
                 </Field>
               ) : null}
             </div>
+          ) : null}
+          {courseId ? (
+            <Field htmlFor="event-section" label={t('form.section')}>
+              <Select id="event-section" value={draft.sectionId || NO_SECTION} onValueChange={(v) => set('sectionId', v === NO_SECTION ? '' : v)} disabled={busy}
+                options={[{ value: NO_SECTION, label: t('form.sectionNone') }, ...sections.map((s) => ({ value: s.id, label: unitTitle(s, tu).heading }))]} />
+            </Field>
           ) : null}
           <div className="grid gap-6 sm:grid-cols-2">
             <Field htmlFor="event-kind" label={t('form.locationKind')}>

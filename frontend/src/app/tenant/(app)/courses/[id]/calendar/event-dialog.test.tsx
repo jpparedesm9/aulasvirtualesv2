@@ -3,6 +3,7 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { mockCoverCrop } from '@/test/cover-crop';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { EventDialog } from './event-dialog';
+import { item, material, section } from '../units/fixtures';
 import { event, platformMeeting, weeklyOccurrence } from './fixtures';
 
 // Cada prueba tipea en varios campos y abre Selects de Radix: 2,7–3,6 s en solitario, y bajo la
@@ -16,18 +17,21 @@ let calls: { url: string; method: string; body?: unknown; headers?: HeadersInit 
 let failWith: { status: number; code: string } | null;
 let cohorts: { id: string; name: string }[];
 let cohortsUrls: string[];
+let materialUrls: string[];
 let onSaved: ReturnType<typeof vi.fn<(e: EventView) => void>>;
 
 beforeEach(() => {
   vi.restoreAllMocks();
   mockCoverCrop();
   posted = []; postedUrls = []; patched = []; calls = []; failWith = null;
-  cohorts = [{ id: 'k1', name: 'Turno noche' }]; cohortsUrls = [];
+  cohorts = [{ id: 'k1', name: 'Turno noche' }]; cohortsUrls = []; materialUrls = [];
   onSaved = vi.fn<(e: EventView) => void>();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input); const method = init?.method ?? 'GET';
     // Las cohortes elegibles no cuentan como llamada del guardado: lo que se mira en `calls` es lo que escribe el diálogo.
     if (url.startsWith('/bff/tenant/calendar/cohorts')) { cohortsUrls.push(url); return Response.json(cohorts); }
+    // Las unidades del curso (selector «Unidad»), tampoco.
+    if (url.startsWith('/bff/tenant/courses/c1/material')) { materialUrls.push(url); return Response.json(units); }
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
     calls.push({ url, method, body, headers: init?.headers });
     if (url === '/bff/tenant/events/cover' && method === 'POST') {
@@ -41,6 +45,8 @@ beforeEach(() => {
     return Response.json({ title: 'not found' }, { status: 404 });
   });
 });
+
+const units = material([section('s1', 'Sección 1', 0, []), section('s2', 'Funciones lineales', 1, [item('a', 's2', 'RESOURCES')])], true);
 
 const title = () => screen.getByLabelText(/^Título/);
 const when = () => screen.getByLabelText(/^Fecha y hora/) as HTMLInputElement;
@@ -71,7 +77,7 @@ describe('EventDialog', () => {
     await save();
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toEqual({ title: 'Clase en vivo', description: 'Traer dudas', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 90,
-      timezone: 'America/Guayaquil', locationKind: 'ONLINE', locationUrl: 'https://zoom.us/j/1', audience: { cohortId: null } });
+      timezone: 'America/Guayaquil', locationKind: 'ONLINE', locationUrl: 'https://zoom.us/j/1', audience: { cohortId: null }, section: { sectionId: null } });
     expect(postedUrls[0]).toBe('/bff/tenant/courses/c1/events');
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'new1' })));
   });
@@ -557,6 +563,56 @@ describe('EventDialog', () => {
     });
   });
 
+  describe('unit (Unidad)', () => {
+    const unitSelect = () => screen.getByRole('combobox', { name: /^Unidad/ });
+
+    it('is offered only for course events, listing the units of the course', async () => {
+      const { unmount } = render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      expect(unitSelect()).toHaveTextContent('Sin unidad');
+      await userEvent.click(unitSelect());
+      expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Sin unidad', 'Unidad 1', 'Funciones lineales']);
+      expect(materialUrls[0]).toBe('/bff/tenant/courses/c1/material');
+      unmount();
+      render(<EventDialog meetingsEnabled={false} courseId={null} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      expect(screen.queryByRole('combobox', { name: /^Unidad/ })).toBeNull();
+    });
+
+    it('creates with initialSection preselected and sends its id', async () => {
+      render(<EventDialog meetingsEnabled={false} courseId="c1" initialSection="s2" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      // El nombre llega con las unidades del curso.
+      await waitFor(() => expect(unitSelect()).toHaveTextContent('Funciones lineales'));
+      await fillOnline();
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.section).toEqual({ sectionId: 's2' });
+    });
+
+    it('does not send the unit of an institution event', async () => {
+      render(<EventDialog meetingsEnabled={false} courseId={null} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]).not.toHaveProperty('section');
+    });
+
+    it('editing without touching the unit does not send it; changing it does', async () => {
+      const inUnit = event({ section: { id: 's2', title: 'Funciones lineales', position: 1 } });
+      const { unmount } = render(<EventDialog meetingsEnabled={false} courseId="c1" event={inUnit} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      await waitFor(() => expect(unitSelect()).toHaveTextContent('Funciones lineales'));
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Otro');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ title: 'Otro' });
+      unmount();
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={inUnit} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      await pick(/^Unidad/, 'Sin unidad');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(2));
+      expect(patched[1]).toEqual({ section: { sectionId: null } });
+    });
+  });
+
   describe('audience (Para)', () => {
     const cohortRadio = () => screen.findByRole('radio', { name: 'Una cohorte' });
     const cohortSelect = () => screen.getByRole('combobox', { name: /^Cohorte/ });
@@ -724,7 +780,7 @@ describe('EventDialog', () => {
       await save();
       await waitFor(() => expect(posted).toHaveLength(1));
       expect(posted[0]).toEqual({ title: 'Clase en vivo', description: '', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 60, timezone: 'America/Guayaquil',
-        locationKind: 'ONLINE', meetingProvider: 'REALTIMEKIT', audience: { cohortId: null } });
+        locationKind: 'ONLINE', meetingProvider: 'REALTIMEKIT', audience: { cohortId: null }, section: { sectionId: null } });
       expect(posted[0]).not.toHaveProperty('locationUrl');
     });
 

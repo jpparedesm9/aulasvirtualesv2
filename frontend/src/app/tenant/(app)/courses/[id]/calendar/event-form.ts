@@ -29,6 +29,8 @@ export interface EventDraft {
   cohortId: string;
   /** Con `locationKind: 'ONLINE'`: enlace externo (`locationUrl`) o reunión en la plataforma (sin enlace). */
   meeting: 'EXTERNAL' | 'PLATFORM';
+  /** Unidad del curso a la que pertenece la clase; `''` = sin unidad. Solo cuenta en los eventos de un curso. */
+  sectionId: string;
 }
 
 /** Error por campo: clave relativa a `calendar` («form.titleRequired», «errors.EVENT_TIMEZONE_INVALID»). */
@@ -46,23 +48,25 @@ const schema = z.object({
   audience: z.enum(['ALL', 'COHORT']),
   cohortId: z.string(),
   meeting: z.enum(['EXTERNAL', 'PLATFORM']),
+  sectionId: z.string(),
 });
 
-/** Borrador inicial: el del evento (hora de pared en SU zona) o uno vacío en la zona del usuario. */
-export function draftFrom(event: EventView | undefined, defaultTimezone: string): EventDraft {
-  if (!event) return { title: '', local: '', durationMinutes: 60, timezone: defaultTimezone, locationKind: 'ONLINE', locationUrl: '', locationAddress: '', description: '', audience: 'ALL', cohortId: '', meeting: 'EXTERNAL' };
+/** Borrador inicial: el del evento (hora de pared en SU zona) o uno vacío en la zona del usuario, con la unidad `initialSection` si la hay. */
+export function draftFrom(event: EventView | undefined, defaultTimezone: string, initialSection = ''): EventDraft {
+  if (!event) return { title: '', local: '', durationMinutes: 60, timezone: defaultTimezone, locationKind: 'ONLINE', locationUrl: '', locationAddress: '', description: '', audience: 'ALL', cohortId: '', meeting: 'EXTERNAL', sectionId: initialSection };
   return {
     title: event.title, local: isoToZonedLocal(event.startsAt, event.timezone), durationMinutes: event.durationMinutes, timezone: event.timezone,
     locationKind: event.locationKind, locationUrl: event.meeting ? '' : event.locationUrl ?? '', locationAddress: event.locationAddress ?? '', description: event.description,
-    audience: event.cohort ? 'COHORT' : 'ALL', cohortId: event.cohort?.id ?? '', meeting: event.meeting ? 'PLATFORM' : 'EXTERNAL',
+    audience: event.cohort ? 'COHORT' : 'ALL', cohortId: event.cohort?.id ?? '', meeting: event.meeting ? 'PLATFORM' : 'EXTERNAL', sectionId: event.section?.id ?? '',
   };
 }
 
 /**
  * Valida el borrador y calcula `startsAt` (la hora de pared en la zona elegida, en UTC). `durations`: las admitidas (las fijas más, al editar,
- * la que ya tuviera el evento). Devuelve el primer error de cada campo; sin errores, la entrada lista para la API.
+ * la que ya tuviera el evento). Devuelve el primer error de cada campo; sin errores, la entrada lista para la API. `inCourse`: el evento es de
+ * un curso, y solo entonces viaja la unidad (`sectionId: null` = sin unidad).
  */
-export function validateDraft(d: EventDraft, durations: readonly number[] = DURATIONS): { errors: DraftErrors; input: EventInput | null } {
+export function validateDraft(d: EventDraft, durations: readonly number[] = DURATIONS, inCourse = false): { errors: DraftErrors; input: EventInput | null } {
   const errors: DraftErrors = {};
   const parsed = schema.safeParse(d);
   if (!parsed.success) {
@@ -90,6 +94,7 @@ export function validateDraft(d: EventDraft, durations: readonly number[] = DURA
     input: {
       title: d.title.trim(), description: d.description.trim(), startsAt, durationMinutes: d.durationMinutes, timezone: d.timezone, locationKind: d.locationKind,
       audience: { cohortId: d.audience === 'COHORT' ? d.cohortId : null },
+      ...(inCourse ? { section: { sectionId: d.sectionId || null } } : {}),
       ...(platform ? { meetingProvider: 'REALTIMEKIT' as const } : d.locationKind === 'ONLINE' ? { locationUrl: url } : { locationAddress: address }),
     },
   };
@@ -116,6 +121,8 @@ export function changedFields(event: EventView, input: EventInput): Partial<Even
   // La audiencia solo viaja si cambió (ausente = sin cambio; `cohortId: null` quita la cohorte).
   const cohortId = input.audience?.cohortId ?? null;
   if (cohortId !== (event.cohort?.id ?? null)) out.audience = { cohortId };
+  // La unidad, igual: solo si cambió (`sectionId: null` la quita).
+  if (input.section && input.section.sectionId !== (event.section?.id ?? null)) out.section = input.section;
   if (input.coverAssetId) out.coverAssetId = input.coverAssetId;
   return out;
 }
