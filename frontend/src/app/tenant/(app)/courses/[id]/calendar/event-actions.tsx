@@ -2,7 +2,7 @@
 import { CalendarPlus, ExternalLink, Video } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { AlertDialog, AlertDialogContent, Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Link, RadioGroup, useToast } from '@/components/ui';
+import { AlertDialog, AlertDialogContent, Badge, Button, buttonVariants, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Link, RadioGroup, useToast } from '@/components/ui';
 import { calendarApi } from '@/lib/calendar/api';
 import { useDeleteEvent } from '@/lib/calendar/hooks';
 import { googleCalendarHref } from '@/lib/calendar/links';
@@ -25,9 +25,10 @@ function MeetingJoin({ event, now, timezone }: { event: EventView; now: number; 
   if (canEnterMeeting(event, now)) {
     return (
       <>
-        <Link variant="button" size="sm" href={`/meet/${event.id}`}>
+        {/* <a> y no Link: la sala necesita su propia CSP (orígenes del kit) y Permissions-Policy, que solo llegan con una carga completa del documento; una navegación suave conserva las de esta página y el kit queda bloqueado. */}
+        <a href={`/meet/${event.id}`} className={buttonVariants({ variant: 'primary', size: 'sm' })}>
           <Video className="size-icon-sm" aria-hidden strokeWidth={1.75} />{t('joinMeeting')}
-        </Link>
+        </a>
         {live}
       </>
     );
