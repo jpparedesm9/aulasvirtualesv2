@@ -230,7 +230,7 @@ describe('ContentEditor — vídeo', () => {
   it('deleting a section also stops the uploads of its items', async () => {
     const calls: Call[] = [];
     await startUpload(calls);
-    await userEvent.click(screen.getByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1', method: 'DELETE', body: undefined }));

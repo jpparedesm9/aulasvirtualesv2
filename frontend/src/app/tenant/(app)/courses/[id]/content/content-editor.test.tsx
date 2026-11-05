@@ -51,7 +51,7 @@ describe('ContentEditor — secciones', () => {
     await userEvent.type(input, 'Bienvenida{Enter}');
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1', method: 'PATCH', body: { title: 'Bienvenida' } }));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Acciones de la sección «Unidad 2»' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Acciones de la unidad «Unidad 2»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar' }));
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s2/publication', method: 'PUT', body: { status: 'PUBLISHED', publishAt: null } }));
     expect(await screen.findByText('Publicado: ya lo ven los estudiantes')).toBeInTheDocument();
@@ -93,7 +93,7 @@ describe('ContentEditor — secciones', () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls);
     render(<ContentEditor courseId="c1" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Programar publicación…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Programar publicación' });
     const when = screen.getByLabelText(/Fecha y hora/);
@@ -113,9 +113,9 @@ describe('ContentEditor — secciones', () => {
     });
     mockApi({ courseId: 'c1', canEdit: true, sections: [{ ...section('s1', 'Unidad 1', 0), items: [draft('i1', 'Uno', 0), draft('i2', 'Dos', 1)] }] }, calls);
     render(<ContentEditor courseId="c1" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar' }));
-    expect(await screen.findByText('Sección publicada. Sus 2 ítems siguen en borrador y no se verán hasta que los publiques')).toBeInTheDocument();
+    expect(await screen.findByText('Unidad publicada. Sus 2 ítems siguen en borrador y no se verán hasta que los publiques')).toBeInTheDocument();
     expect(screen.queryByText('Publicado: ya lo ven los estudiantes')).toBeNull();
   });
 
@@ -123,12 +123,12 @@ describe('ContentEditor — secciones', () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls, { failPublication: true });
     render(<ContentEditor courseId="c1" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar' }));
     expect(await screen.findByText('Datos no válidos')).toBeInTheDocument();
     expect(screen.queryByText('Elige una fecha y hora futuras.')).toBeNull();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Programar publicación…' }));
     fireEvent.change(screen.getByLabelText(/Fecha y hora/), { target: { value: '2099-01-01T10:00' } });
     await userEvent.click(screen.getByRole('button', { name: 'Programar' }));
@@ -139,7 +139,7 @@ describe('ContentEditor — secciones', () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls);
     render(<ContentEditor courseId="c1" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la unidad «Unidad 1»' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar' }));
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1', method: 'DELETE', body: undefined }));
@@ -160,7 +160,7 @@ describe('ContentEditor — secciones', () => {
     render(<ContentEditor courseId="c1" />);
     expect(await screen.findByRole('heading', { name: 'Unidad 1' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Nueva unidad' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Acciones de la sección/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Acciones de la unidad/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Renombrar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reordenar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Subir|Bajar/ })).not.toBeInTheDocument();

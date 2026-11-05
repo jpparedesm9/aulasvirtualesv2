@@ -69,7 +69,7 @@ test('a teacher uploads a video straight to storage and a student plays it nativ
   await settled(page);
   await expectAccessible(page);
 
-  await publish(page, 'Acciones de la sección «Unidad 1»');
+  await publish(page, 'Acciones de la unidad «Unidad 1»');
   await publish(page, 'Acciones de «clase»');
 
   const ctx = await browser.newContext();

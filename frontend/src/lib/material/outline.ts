@@ -1,4 +1,5 @@
 import type { CourseMaterialDto, ItemBlock, MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
+import { isLockedSection } from './blocks';
 
 export function moveInArray<T>(list: readonly T[], from: number, to: number): T[] {
   const next = list.slice();
@@ -10,9 +11,9 @@ export function moveInArray<T>(list: readonly T[], from: number, to: number): T[
 
 export interface FlatItem { item: MaterialItemDto; section: MaterialSectionDto }
 
-/** Orden de lectura del visor (anterior/siguiente). Salta las secciones no visibles (las unidades bloqueadas que solo se anuncian). */
+/** Orden de lectura del visor (anterior/siguiente). Salta solo las unidades bloqueadas que se anuncian (los borradores del editor se quedan). */
 export function flattenItems(sections: readonly MaterialSectionDto[]): FlatItem[] {
-  return sections.flatMap((section) => (section.visibleToStudents ? section.items.map((item) => ({ item, section })) : []));
+  return sections.flatMap((section) => (isLockedSection(section) ? [] : section.items.map((item) => ({ item, section }))));
 }
 
 /** Minúsculas y sin acentos, para buscar texto. */

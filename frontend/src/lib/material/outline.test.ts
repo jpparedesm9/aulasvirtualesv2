@@ -42,9 +42,9 @@ describe('material outline', () => {
     expect(applyItemMove(material, 'b', 's2', 1).sections[1]!.items[1]!.block).toBe('RESOURCES');
   });
 
-  it('skips sections hidden from students (locked placeholders) when flattening', () => {
-    const locked = { ...section('s3', 'Unidad 3', 2, []), visibleToStudents: false, status: 'SCHEDULED' as const };
-    const hidden = { ...section('s4', 'Unidad 4', 3, [item('d', 's4', 'Oculto', 0)]), visibleToStudents: false };
-    expect(flattenItems([...material.sections, locked, hidden]).map((f) => f.item.id)).toEqual(['a', 'b', 'c']);
+  it('skips only locked placeholders when flattening; hidden draft sections stay for the editor', () => {
+    const locked = { ...section('s3', 'Unidad 3', 2, [item('e', 's3', 'Programado', 0)]), visibleToStudents: false, status: 'SCHEDULED' as const };
+    const draft = { ...section('s4', 'Unidad 4', 3, [item('d', 's4', 'Borrador', 0)]), visibleToStudents: false, status: 'DRAFT' as const };
+    expect(flattenItems([...material.sections, locked, draft]).map((f) => f.item.id)).toEqual(['a', 'b', 'c', 'd']);
   });
 });

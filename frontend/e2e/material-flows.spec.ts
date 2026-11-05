@@ -112,7 +112,7 @@ test('the teacher builds the content and the student only sees what is published
   await expect(items.first()).toContainText('Bibliografía');
 
   // Publicar sección, vídeo y PDF; la bibliografía queda en borrador
-  await publish(page, 'Acciones de la sección «Unidad 1»');
+  await publish(page, 'Acciones de la unidad «Unidad 1»');
   for (const title of ['Clase grabada', 'guia']) await publish(page, `Acciones de «${title}»`);
   await page.getByRole('switch', { name: 'Ver como estudiante' }).click();
   await expect(page.getByRole('button', { name: /Clase grabada/ })).toBeVisible();

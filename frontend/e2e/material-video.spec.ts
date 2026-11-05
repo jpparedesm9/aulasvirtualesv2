@@ -156,7 +156,7 @@ test('a teacher uploads a video straight to Bunny and a student plays it with a 
   await expect(page.getByText('Procesando el vídeo…')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText('Procesando', { exact: true })).toHaveCount(0, { timeout: 30_000 });
 
-  await publish(page, 'Acciones de la sección «Unidad 1»');
+  await publish(page, 'Acciones de la unidad «Unidad 1»');
   await publish(page, 'Acciones de «clase»');
 
   const ctx = await browser.newContext();
