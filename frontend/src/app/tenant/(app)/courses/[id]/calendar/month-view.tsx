@@ -68,6 +68,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
   const [selected, setSelectedState] = useState<string | null>(selectedDay ?? null);
   const [focus, setFocus] = useState<string>(selectedDay ?? today);
   const gridRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLElement>(null);
   const moveDomFocus = useRef(false);
 
   const setSelected = (next: string | null) => {
@@ -83,6 +84,11 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
       setFocus(selectedDay);
     }
   }
+
+  // Un día elegido desde fuera lleva la vista hasta su lista (debajo de la cuadrícula), por si no cabe en pantalla.
+  useEffect(() => {
+    if (selectedDay) detailRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [selectedDay]);
 
   const weeks = useMemo(() => monthGrid(month, today), [month, today]);
   const entriesByDay = useMemo(() => {
@@ -184,8 +190,8 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
                       aria-label={`${dayHeading(noon(c.date), locale, 'UTC')}, ${t('count', { n: entries.length })}`}
                       onClick={() => { setSelected(c.date); setFocus(c.date); }} onKeyDown={(e) => onCellKeyDown(c.date, e)}
                       className={cn('relative flex cursor-pointer flex-col gap-1 overflow-hidden border-b border-e border-border-subtle p-1 text-start transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring sm:p-2',
-                        CELL_HEIGHT, !c.inMonth && 'bg-fill-subtle/50 text-fg-muted', isSelected && 'bg-fill-subtle')}>
-                      <span className={cn('inline-flex size-6 items-center justify-center self-start rounded-full text-xs font-medium tabular-nums', c.isToday ? 'bg-fill-strong text-fg-on-strong' : c.inMonth ? 'text-fg-primary' : 'text-fg-muted')}>
+                        CELL_HEIGHT, !c.inMonth && 'bg-fill-subtle/50 text-fg-muted', isSelected && 'bg-fill-subtle ring-2 ring-inset ring-fill-strong')}>
+                      <span className={cn('inline-flex size-6 items-center justify-center self-start rounded-full text-xs font-medium tabular-nums', c.isToday ? 'bg-fill-strong text-fg-on-strong' : isSelected ? 'bg-fill-strong/10 font-semibold text-fg-primary' : c.inMonth ? 'text-fg-primary' : 'text-fg-muted')}>
                         {Number(c.date.slice(8))}
                       </span>
                       {/* Móvil: puntos en lugar de títulos; el nombre de la celda ya dice cuántos eventos hay. */}
@@ -228,7 +234,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
       </div>
 
       {selected && !loading ? (
-        <section aria-labelledby="month-day-heading" className="grid gap-4">
+        <section ref={detailRef} aria-labelledby="month-day-heading" className="grid scroll-mt-24 gap-4">
           <h3 id="month-day-heading" className="text-sm font-semibold text-fg-primary first-letter:uppercase"><time dateTime={selected}>{dayHeading(noon(selected), locale, 'UTC')}</time></h3>
           {selectedEntries.length === 0 ? (
             <p className="text-sm text-fg-muted">{t('emptyDay')}</p>
