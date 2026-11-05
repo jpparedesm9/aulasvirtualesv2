@@ -66,14 +66,18 @@ partir la unidad en apartados, enlazar las clases con la unidad y mostrar al est
 ## Consecuencias
 - **No objetivos al [[backlog]]**: cuestionarios con intentos y tiempo; metadatos del proyecto (asignaturas integradas, rúbrica);
   «Calificaciones» y «Mensajes»; bloqueo secuencial; fecha de cierre editable de la unidad; progreso en «Mis cursos»; numeración sin huecos.
-  El vacío de Evaluación en el editor lo dice («una tarea; los cuestionarios con intentos llegarán en otra entrega»).
+  El vacío de Evaluación en el editor lo dice («Agrega aquí la evaluación (una tarea). Los cuestionarios con intentos llegarán en otra
+  entrega», `units.empty.ASSESSMENT.editor`).
 - Pruebas: backend con `V40MigrationTest`, `MaterialBlocksFlowTest`, marcadores bloqueados, `EventService` (unidad ajena → 422) y
   publicación de grabaciones en `LIVE`; frontend (vitest + axe) en rejilla, página de unidad, índice del aula, editor por apartados y
   diálogo de evento; E2E `unidades: crear, agregar en dos apartados, publicar y verla como estudiante` en `frontend/e2e/material-flows.spec.ts`
-  (pasa contra `make up`). Cifras de las suites en [[estado-actual]].
+  (pasa contra `make up`). Suites: frontend 326 archivos / 3912 pruebas sobre `a8d5f815`; backend 3006 pruebas sobre `2ff2eb32`, sin cambios
+  de backend después (detalle en [[estado-actual]]).
 - Los dos E2E anteriores de `material-flows.spec.ts` se pasaron al nuevo flujo (rejilla → página de la unidad → fila → aula; el docente con
-  «Editar contenido» y el «Agregar» de cada apartado): el del móvil pasa; el del docente sigue omitido sin S3 y se validó sin la subida de
-  archivo con una copia temporal (pasa). Su comprobación del `iframe` de YouTube ahora admite los parámetros de seguimiento (`src^=`).
+  «Editar contenido» y el «Agregar» de cada apartado). El del móvil pasa. El del docente **tal como está en el repositorio** (subida del PDF,
+  publicación de «guia» y «Siguiente» → `iframe`) **nunca ha pasado de principio a fin**: sigue omitido sin S3 y solo pasó una copia
+  temporal sin la subida del PDF ni esos pasos (ya borrada); pendiente en [[backlog]]. Su comprobación del `iframe` de YouTube ahora admite
+  los parámetros de seguimiento (`src^=`).
 - Revisión a ojo hecha por el controlador sobre `make up` (ficha, página de unidad, editor y aula, docente y estudiante, sin errores de
   consola); de ella salieron el antetítulo del aula «Unidad n · {apartado}» (siempre el número) y el rótulo visible «Avance del curso».
 - **No verificado**: nada se ha probado en producción (rama sin fusionar ni desplegar, V40 sin aplicar allí); el E2E del docente con S3
