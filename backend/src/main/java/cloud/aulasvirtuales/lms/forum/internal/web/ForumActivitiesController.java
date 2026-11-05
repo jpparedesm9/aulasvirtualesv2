@@ -23,7 +23,7 @@ public class ForumActivitiesController {
     public ResponseEntity<ActivityView> create(@PathVariable UUID courseId, @RequestBody ActivityRequests.Create body) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
                 .body(activities.create(courseId, body.sectionId(), body.title(), body.prompt(), body.policy(), body.acceptAnswers(),
-                        body.dueAt(), body.closeAt()));
+                        body.dueAt(), body.closeAt(), body.block()));
     }
 
     @GetMapping("/by-item/{itemId}")

@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.assignment.internal;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentStore.Config;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.AssignmentView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.material.ItemBlock;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -74,10 +75,10 @@ public class AssignmentService {
 
     /**
      * Crea la tarea. Curso inexistente ⇒ 404; sin {@code course:update} ⇒ 403; sección que no es del curso ⇒ 404; configuración
-     * inválida ⇒ 422. Todo se valida antes de escribir.
+     * inválida ⇒ 422. Todo se valida antes de escribir. El ítem va al apartado {@code block} de la unidad (nulo ⇒ ACTIVITIES).
      */
     @Transactional
-    public AssignmentView create(UUID courseId, UUID sectionId, Spec spec) {
+    public AssignmentView create(UUID courseId, UUID sectionId, Spec spec, ItemBlock block) {
         courses.require(courseId);
         if (!materials.canEdit(courseId)) throw new DomainException(ErrorCode.FORBIDDEN);
         if (sectionId == null || spec == null) throw new DomainException(ErrorCode.VALIDATION);
@@ -94,7 +95,7 @@ public class AssignmentService {
         AssignmentRules.requireDates(open, due, cutoff);
         BigDecimal points = requirePoints(spec.maxPoints());
 
-        UUID itemId = materials.createActivityItem(courseId, sectionId, spec.title(), ItemKind.ASSIGNMENT);
+        UUID itemId = materials.createActivityItem(courseId, sectionId, spec.title(), ItemKind.ASSIGNMENT, block);
         store.insert(new Config(itemId, courseId, instructions, files, text, link, maxFiles, maxBytes, maxWords, open, due, cutoff, points));
         return view(courseId, itemId);
     }

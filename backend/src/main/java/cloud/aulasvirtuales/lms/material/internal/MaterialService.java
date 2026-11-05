@@ -7,6 +7,7 @@ import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.catalog.CourseDeleted;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.material.ActivityItemView;
+import cloud.aulasvirtuales.lms.material.ItemBlock;
 import cloud.aulasvirtuales.lms.material.ItemDeleted;
 import cloud.aulasvirtuales.lms.material.ItemDeleting;
 import cloud.aulasvirtuales.lms.material.ItemKind;
@@ -14,6 +15,7 @@ import cloud.aulasvirtuales.lms.material.ItemPublished;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import cloud.aulasvirtuales.lms.material.QuotaView;
+import cloud.aulasvirtuales.lms.material.SectionRef;
 import cloud.aulasvirtuales.lms.material.VideoChunkMatch;
 import cloud.aulasvirtuales.lms.material.VideoItemView;
 import cloud.aulasvirtuales.lms.material.VideoKnowledgeSummary;
@@ -168,13 +170,24 @@ public class MaterialService implements Materials {
 
     @Override
     public UUID createActivityItem(UUID courseId, UUID sectionId, String title, ItemKind kind) {
+        return createActivityItem(courseId, sectionId, title, kind, ItemBlock.defaultFor(kind));
+    }
+
+    @Override
+    public UUID createActivityItem(UUID courseId, UUID sectionId, String title, ItemKind kind, ItemBlock block) {
         requireActivityKind(kind);
         access.requireEdit(courseId);
         lockCourse(courseId);
         CourseSection s = sections.findById(sectionId).filter(x -> x.getCourseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         // saveAndFlush: la fila existe ya en la transacción, así el módulo que la crea puede referenciarla (FK) por SQL
-        return items.saveAndFlush(CourseItem.activity(UUID.randomUUID(), courseId, s.getId(), kind, requireTitle(title), nextItemPosition(s.getId()), userId())).getId();
+        return items.saveAndFlush(CourseItem.activity(UUID.randomUUID(), courseId, s.getId(), kind, requireTitle(title), nextItemPosition(s.getId()), userId(), block)).getId();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<SectionRef> section(UUID sectionId, Instant at) {
+        return sections.findById(sectionId).map(s -> new SectionRef(s.getId(), s.getCourseId(), s.getTitle(), s.getPosition(), s.liveAt(at)));
     }
 
     @Override
@@ -342,19 +355,19 @@ public class MaterialService implements Materials {
 
     // ------------------------------------------------------------------ ítems
 
-    /** Enlace externo en borrador; el título por defecto es el host. */
-    public ItemView createLink(UUID sectionId, String title, String url) {
+    /** Enlace externo en borrador; el título por defecto es el host. {@code block} nulo ⇒ RESOURCES. */
+    public ItemView createLink(UUID sectionId, String title, String url, ItemBlock block) {
         URI uri = LinkPolicy.require(url);
         CourseSection s = lockedEditableSection(sectionId);
         String name = blank(title) ? uri.getHost() : title.strip();
         CourseItem i = items.save(CourseItem.link(UUID.randomUUID(), s.getCourseId(), s.getId(), truncate(name),
-                nextItemPosition(s.getId()), uri.toString(), userId()));
+                nextItemPosition(s.getId()), uri.toString(), userId(), block));
         return views.item(i, s, Instant.now());
     }
 
     /** Vídeo de YouTube en borrador. El título por defecto se pide por oEmbed fuera de toda transacción (≤ 3 s). */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public ItemView createYouTube(UUID sectionId, String title, String url) {
+    public ItemView createYouTube(UUID sectionId, String title, String url, ItemBlock block) {
         YouTubeLink link = videos.parseYouTube(url);
         tx.executeWithoutResult(st -> requireEditableSectionCourse(sectionId));          // permisos antes de salir a la red
         String name = blank(title) ? videos.youTubeTitle(link) : title.strip();
@@ -363,7 +376,7 @@ public class MaterialService implements Materials {
             CourseSection s = lockedEditableSection(sectionId);
             VideoView v = videos.createYouTube(link, name, me);
             CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), s.getCourseId(), s.getId(), truncate(name),
-                    nextItemPosition(s.getId()), v.id(), me));
+                    nextItemPosition(s.getId()), v.id(), me, block));
             return views.item(i, s, Instant.now());
         });
     }
@@ -386,8 +399,11 @@ public class MaterialService implements Materials {
         applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
     }
 
-    /** Mueve el ítem a {@code position} de una sección del mismo curso (también la propia); renumera origen y destino. */
-    public ItemView moveItem(UUID itemId, UUID targetSectionId, int position) {
+    /**
+     * Mueve el ítem a {@code position} de una sección del mismo curso (también la propia) y, si {@code block} no es nulo, a ese apartado
+     * (nulo = conserva el suyo); renumera origen y destino.
+     */
+    public ItemView moveItem(UUID itemId, UUID targetSectionId, int position, ItemBlock block) {
         CourseItem i = lockedEditableItem(itemId);
         CourseSection target = sections.findById(targetSectionId).filter(x -> x.getCourseId().equals(i.getCourseId()))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -400,6 +416,7 @@ public class MaterialService implements Materials {
         List<CourseItem> dest = new ArrayList<>(items.findBySectionIdOrderByPositionAsc(targetSectionId));
         dest.removeIf(x -> x.getId().equals(itemId));
         i.moveTo(targetSectionId);
+        if (block != null) i.setBlock(block);
         dest.add(Math.clamp(position, 0, dest.size()), i);
         applyItemPositions(dest);
         return views.item(i, target, Instant.now());
@@ -482,7 +499,7 @@ public class MaterialService implements Materials {
      * archivo se borra DENTRO de ese bloqueo (así quien espera ya no cuenta con él) y luego se responde QUOTA_EXCEEDED.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public ItemView createFile(UUID sectionId, String title, UUID assetId) {
+    public ItemView createFile(UUID sectionId, String title, UUID assetId, ItemBlock block) {
         if (assetId == null) throw new DomainException(ErrorCode.VALIDATION);
         UUID me = userId();
         tx.executeWithoutResult(st -> {
@@ -505,7 +522,7 @@ public class MaterialService implements Materials {
                 }
                 String name = blank(title) ? titleFromFilename(ready.originalFilename()) : title.strip();
                 CourseItem i = items.save(CourseItem.file(UUID.randomUUID(), s.getCourseId(), s.getId(), truncate(name),
-                        nextItemPosition(s.getId()), assetId, me));
+                        nextItemPosition(s.getId()), assetId, me, block));
                 return new Attached(views.item(i, s, Instant.now()), null);
             });
         } catch (RuntimeException e) {
@@ -755,7 +772,7 @@ public class MaterialService implements Materials {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public VideoUploadTicket createVideoUpload(UUID courseId, UUID sectionId, String title, String filename, long sizeBytes, String contentType,
-                                               Integer durationSeconds) {
+                                               Integer durationSeconds, ItemBlock block) {
         String name = blank(title) ? titleFromFilename(filename) : truncate(title.strip());
         UUID me = userId();
         MediaProvider destination = tx.execute(st -> {
@@ -769,11 +786,11 @@ public class MaterialService implements Materials {
             return d;
         });
         if (destination == MediaProvider.S3) {
-            return createS3VideoUpload(courseId, sectionId, name, filename, directVideoType(contentType), sizeBytes, me);
+            return createS3VideoUpload(courseId, sectionId, name, filename, directVideoType(contentType), sizeBytes, me, block);
         }
         if (destination == MediaProvider.VIDEO_SERVICE) {
             return createServiceVideoUpload(courseId, sectionId, name, filename, videoContentTypeForService(contentType), sizeBytes,
-                    durationSeconds, me);
+                    durationSeconds, me, block);
         }
         RemoteVideo remote = videos.createRemote(name);
         Registered created;
@@ -784,7 +801,7 @@ public class MaterialService implements Materials {
                 quotas.lockInstitution();
                 quotas.checkVideoUpload(sizeBytes);
                 VideoView v = videos.registerBunny(remote, name, sizeBytes, me);
-                CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me));
+                CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me, block));
                 return new Registered(i.getId(), v.id());
             });
         } catch (RuntimeException e) {
@@ -802,7 +819,7 @@ public class MaterialService implements Materials {
      * vídeo (CREATED, reserva lo declarado) e ítem en borrador. Si falla, DELETE remoto de mejor esfuerzo y se propaga el error.
      */
     private VideoUploadTicket createServiceVideoUpload(UUID courseId, UUID sectionId, String name, String filename, String contentType,
-                                                       long sizeBytes, Integer durationSeconds, UUID me) {
+                                                       long sizeBytes, Integer durationSeconds, UUID me, ItemBlock block) {
         UUID videoId = UUID.randomUUID();
         UUID itemId = UUID.randomUUID();
         RemoteUpload remote = videos.createRemoteUpload(videoId, TenantContext.require(), itemId, name, filename, sizeBytes, contentType,
@@ -814,7 +831,7 @@ public class MaterialService implements Materials {
                 quotas.lockInstitution();
                 quotas.checkVideoUpload(sizeBytes);
                 VideoView v = videos.registerVideoService(videoId, remote, name, sizeBytes, me);
-                items.save(CourseItem.video(itemId, courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me));
+                items.save(CourseItem.video(itemId, courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me, block));
             });
         } catch (RuntimeException e) {
             videos.discardRemoteUpload(remote);        // fuera de la transacción ya revertida; nunca lanza
@@ -839,7 +856,7 @@ public class MaterialService implements Materials {
      * 10 min), vídeo CREATED que reserva la cuota e ítem en borrador. Ningún byte pasa por aquí.
      */
     private VideoUploadTicket createS3VideoUpload(UUID courseId, UUID sectionId, String name, String filename, String contentType,
-                                                  long sizeBytes, UUID me) {
+                                                  long sizeBytes, UUID me, ItemBlock block) {
         return tx.execute(st -> {
             CourseSection s = lockedEditableSection(sectionId);
             if (!s.getCourseId().equals(courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
@@ -848,7 +865,7 @@ public class MaterialService implements Materials {
             UploadTicket upload = assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PRIVATE,
                     AssetPurpose.COURSE_VIDEO), me);
             VideoView v = videos.registerS3(upload.assetId(), name, sizeBytes, me);
-            CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me));
+            CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me, block));
             return VideoUploadTicket.s3(i.getId(), upload);
         });
     }
@@ -871,7 +888,7 @@ public class MaterialService implements Materials {
                 quotas.checkVideoUpload(sizeBytes);
                 VideoView v = videos.registerS3(assetId, name, sizeBytes, createdBy);
                 videos.markS3Ready(v.id(), sizeBytes, durationSeconds);   // el flush de su consulta lleva el índice único media_video_asset_uq
-                return items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), createdBy)).getId();
+                return items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), createdBy, ItemBlock.LIVE)).getId();
             });
         } catch (DataIntegrityViolationException e) {
             if (!String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage()).contains("media_video_asset_uq")) throw e;

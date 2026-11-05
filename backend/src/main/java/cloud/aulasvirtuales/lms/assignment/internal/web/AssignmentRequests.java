@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.assignment.internal.web;
 
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentService.Spec;
+import cloud.aulasvirtuales.lms.material.ItemBlock;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -18,12 +19,14 @@ public final class AssignmentRequests {
     /**
      * Tarea nueva: al menos un tipo de entrega, {@code openAt ≤ dueAt ≤ cutoffAt} (opcionales), {@code maxPoints} en (0, 1000].
      * {@code maxFiles} (1..10, 3 por defecto), {@code maxFileBytes} (por defecto el tope de la institución) y {@code maxWords} son opcionales.
+     * {@code block}: apartado de la unidad, opcional (nulo ⇒ ACTIVITIES).
      */
     public record Create(@NotBlank(message = "{validation.required}") @Size(max = 255) String title,
                          @NotBlank(message = "{validation.required}") @Size(max = 10000) String instructions,
                          boolean acceptFiles, boolean acceptText, boolean acceptLink, Integer maxFiles, Long maxFileBytes,
                          Integer maxWords, Instant openAt, Instant dueAt, Instant cutoffAt,
-                         @NotNull BigDecimal maxPoints) {
+                         @NotNull BigDecimal maxPoints,
+                         ItemBlock block) {
         public Spec toSpec() {
             return new Spec(title, instructions, acceptFiles, acceptText, acceptLink, maxFiles, maxFileBytes, maxWords, openAt, dueAt,
                     cutoffAt, maxPoints);

@@ -27,6 +27,16 @@ public interface Materials {
     UUID createActivityItem(UUID courseId, UUID sectionId, String title);
     /** Como {@link #createActivityItem(UUID, UUID, String)} pero del tipo de actividad dado ({@link ItemKind#isActivity()}); otro tipo ⇒ {@link IllegalArgumentException}. */
     UUID createActivityItem(UUID courseId, UUID sectionId, String title, ItemKind kind);
+    /**
+     * Como {@link #createActivityItem(UUID, UUID, String, ItemKind)} pero en el apartado {@code block} de la unidad; nulo ⇒
+     * {@link ItemBlock#defaultFor(ItemKind)} (las sobrecargas sin apartado delegan aquí con ese valor).
+     */
+    UUID createActivityItem(UUID courseId, UUID sectionId, String title, ItemKind kind, ItemBlock block);
+    /**
+     * La sección (unidad) de la institución actual con su visibilidad para los estudiantes en {@code at}; vacío si no existe. No comprueba
+     * permisos: quien llama ya validó el acceso al curso.
+     */
+    Optional<SectionRef> section(UUID sectionId, Instant at);
     /** El ítem FORUM del curso; vacío si no existe o no es de actividad. Exige poder ver el curso. */
     Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId);
     /** Como {@link #activityItem(UUID, UUID)} pero solo del tipo de actividad dado. */
@@ -62,7 +72,7 @@ public interface Materials {
     List<VideoChunkMatch> searchVideoChunks(UUID courseId, String modelId, float[] query, int limit);
     /**
      * Convierte un asset {@code COURSE_VIDEO} ya {@code READY} (una grabación importada) en un ítem de vídeo S3 listo, en borrador, al final
-     * de la sección del curso: la misma ruta de un vídeo S3 subido (cuota de vídeo, bloqueo curso → institución). Exige poder editar el
+     * de la sección del curso y en su apartado {@link ItemBlock#LIVE}: la misma ruta de un vídeo S3 subido (cuota de vídeo, bloqueo curso → institución). Exige poder editar el
      * curso (403); 404 si la sección no es del curso o el asset no existe, no está listo o no es de vídeo de curso; 409
      * {@code RECORDING_ALREADY_PUBLISHED} si el asset ya es el vídeo de un ítem de OTRO curso (si lo es de un ítem de este mismo curso, el reintento devuelve ese ítem: idempotente); 409 {@code QUOTA_EXCEEDED} / 422 {@code UPLOAD_TOO_LARGE}
      * si no cabe. Transaccional por sí misma: quien llama no necesita (ni debe tener) una transacción larga. Devuelve el id del ítem.

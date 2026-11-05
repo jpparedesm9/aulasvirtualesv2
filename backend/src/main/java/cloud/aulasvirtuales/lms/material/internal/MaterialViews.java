@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.material.internal;
 
+import cloud.aulasvirtuales.lms.material.ItemBlock;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
@@ -37,7 +38,7 @@ public class MaterialViews {
     public record VideoInfo(UUID videoId, MediaProvider provider, String externalId, VideoStatus status, Integer durationSeconds,
                             String thumbnailUrl, String embedUrl, boolean hasKnowledge, String analysisStatus,
                             List<String> subtitleLanguages, boolean storyboard) { }
-    public record ItemView(UUID id, UUID sectionId, ItemKind kind, String title, int position, PublicationStatus status, Instant publishAt,
+    public record ItemView(UUID id, UUID sectionId, ItemKind kind, ItemBlock block, String title, int position, PublicationStatus status, Instant publishAt,
                            boolean visibleToStudents, FileInfo file, LinkInfo link, VideoInfo video, boolean publishWhenReady) { }
     public record SectionView(UUID id, String title, String summary, int position, PublicationStatus status, Instant publishAt,
                               boolean visibleToStudents, List<ItemView> items) { }
@@ -179,7 +180,7 @@ public class MaterialViews {
             }
             case PAGE, FORUM, ASSIGNMENT -> { }
         }
-        return new ItemView(i.getId(), i.getSectionId(), i.getKind(), i.getTitle(), i.getPosition(), i.getStatus(), i.getPublishAt(),
+        return new ItemView(i.getId(), i.getSectionId(), i.getKind(), i.getBlock(), i.getTitle(), i.getPosition(), i.getStatus(), i.getPublishAt(),
                 visible, file, link, video, i.isPublishWhenReady());
     }
 }

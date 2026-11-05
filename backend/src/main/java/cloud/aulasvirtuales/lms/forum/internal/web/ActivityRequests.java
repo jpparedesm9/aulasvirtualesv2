@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.forum.internal.web;
 
+import cloud.aulasvirtuales.lms.material.ItemBlock;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -10,10 +11,11 @@ public final class ActivityRequests {
 
     /**
      * Actividad nueva en la sección {@code sectionId} del curso. {@code policy}: OPEN, SINGLE_DEBATE, ONE_PER_STUDENT o
-     * RESPOND_FIRST; {@code prompt}: consigna Markdown (1..10 000); fechas opcionales con {@code closeAt >= dueAt}.
+     * RESPOND_FIRST; {@code prompt}: consigna Markdown (1..10 000); fechas opcionales con {@code closeAt >= dueAt}. {@code block}:
+     * apartado de la unidad, opcional (nulo ⇒ ACTIVITIES).
      */
     public record Create(UUID sectionId, String title, String prompt, String policy, Boolean acceptAnswers, Instant dueAt,
-                         Instant closeAt) { }
+                         Instant closeAt, ItemBlock block) { }
 
     /**
      * Edición: {@code title}, {@code prompt}, {@code acceptAnswers} y {@code policy} nulos no cambian; las fechas se reemplazan

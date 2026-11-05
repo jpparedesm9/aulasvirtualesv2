@@ -84,9 +84,9 @@ public class MaterialController {
     @ResponseStatus(HttpStatus.CREATED)
     public ItemView createItem(@PathVariable UUID sectionId, @Valid @RequestBody CreateItem b) {
         return switch (b.kind()) {
-            case LINK -> material.createLink(sectionId, b.title(), b.url());
-            case VIDEO -> material.createYouTube(sectionId, b.title(), b.url());
-            case FILE -> material.createFile(sectionId, b.title(), b.assetId());
+            case LINK -> material.createLink(sectionId, b.title(), b.url(), b.block());
+            case VIDEO -> material.createYouTube(sectionId, b.title(), b.url(), b.block());
+            case FILE -> material.createFile(sectionId, b.title(), b.assetId(), b.block());
             case PAGE -> throw new DomainException(ErrorCode.VALIDATION);     // las páginas llegan en la fase 3
             case FORUM, ASSIGNMENT -> throw new DomainException(ErrorCode.VALIDATION);    // las actividades se crean desde su módulo (forum, assignment)
         };
@@ -112,7 +112,7 @@ public class MaterialController {
 
     @PostMapping("/items/{itemId}/move")
     public ItemView moveItem(@PathVariable UUID itemId, @Valid @RequestBody MoveItem b) {
-        return material.moveItem(itemId, b.sectionId(), b.position());
+        return material.moveItem(itemId, b.sectionId(), b.position(), b.block());
     }
 
     @PutMapping("/sections/{sectionId}/publication")
@@ -140,7 +140,7 @@ public class MaterialController {
     @PostMapping("/courses/{courseId}/material/video-uploads")
     public ResponseEntity<VideoUploadTicket> videoUpload(@PathVariable UUID courseId, @Valid @RequestBody CreateVideoUpload b) {
         VideoUploadTicket ticket = material.createVideoUpload(courseId, b.sectionId(), b.title(), b.filename(), b.sizeBytes(), b.contentType(),
-                b.durationSeconds());
+                b.durationSeconds(), b.block());
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(ticket);
     }
 

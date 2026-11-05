@@ -39,7 +39,7 @@ public class AssignmentController {
     public ResponseEntity<AssignmentView> create(@PathVariable UUID courseId, @PathVariable UUID sectionId,
                                                  @Valid @RequestBody AssignmentRequests.Create body) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                .body(assignments.create(courseId, sectionId, body.toSpec()));
+                .body(assignments.create(courseId, sectionId, body.toSpec(), body.block()));
     }
 
     /** El tope por archivo que el servidor aceptará al configurar una tarea (para el diálogo del docente). */

@@ -4,6 +4,8 @@ import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.forum.internal.ActivityStore.Policy;
 import cloud.aulasvirtuales.lms.forum.internal.ActivityViews.ActivityView;
 import cloud.aulasvirtuales.lms.material.ActivityItemView;
+import cloud.aulasvirtuales.lms.material.ItemBlock;
+import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -57,11 +59,12 @@ public class ActivityService {
 
     /**
      * Crea la actividad. Curso inexistente ⇒ 404; sin {@code course:update} ⇒ 403; sección que no es del curso ⇒ 404; título,
-     * consigna, política o fechas inválidos ⇒ 422. Todo se valida antes de escribir y todo se escribe en esta transacción.
+     * consigna, política o fechas inválidos ⇒ 422. Todo se valida antes de escribir y todo se escribe en esta transacción. El ítem va al
+     * apartado {@code block} de la unidad (nulo ⇒ ACTIVITIES).
      */
     @Transactional
     public ActivityView create(UUID courseId, UUID sectionId, String title, String prompt, String policy, Boolean acceptAnswers,
-                               Instant dueAt, Instant closeAt) {
+                               Instant dueAt, Instant closeAt, ItemBlock block) {
         courses.require(courseId);
         if (!materials.canEdit(courseId)) throw new DomainException(ErrorCode.FORBIDDEN);
         if (sectionId == null) throw new DomainException(ErrorCode.VALIDATION);
@@ -71,7 +74,7 @@ public class ActivityService {
         requireDates(dueAt, closeAt);
         UUID me = AuthenticatedPrincipal.current().userId();
 
-        UUID itemId = materials.createActivityItem(courseId, sectionId, cleanTitle);
+        UUID itemId = materials.createActivityItem(courseId, sectionId, cleanTitle, ItemKind.FORUM, block);
         UUID spaceId = spaces.createActivity(courseId);
         activities.insert(spaceId, itemId, cleanPrompt, p, Boolean.TRUE.equals(acceptAnswers), dueAt, closeAt, clock.now());
         if (p.seeded()) createSeed(spaceId, cleanTitle, cleanPrompt, me);
