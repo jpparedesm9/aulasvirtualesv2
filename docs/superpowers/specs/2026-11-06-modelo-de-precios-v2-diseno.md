@@ -1,6 +1,6 @@
 # Modelo de precios v2: un solo eje, todo incluido con cupos (diseño)
 
-Fecha: 2026-11-06 · Estado: **propuesta para decisión del usuario** · ADR: [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] (enmienda a [[0060-modelo-de-negocio-dos-modos-de-institucion]]) · Sustituye la tabla de planes de `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md` §1; el resto de A, B y C (PayPal, membresía, libro mayor, retiros, cupones) se conserva.
+Fecha: 2026-11-06 · Estado: **aprobada por el usuario (2026-11-06) con las opciones recomendadas de §8** · ADR: [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] (enmienda a [[0060-modelo-de-negocio-dos-modos-de-institucion]]) · Sustituye la tabla de planes de `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md` §1; el resto de A, B y C (PayPal, membresía, libro mayor, retiros, cupones) se conserva.
 
 ## 1. Problema
 
@@ -162,6 +162,8 @@ Rediseño con la tabla de §3 y el texto de §5. Sin mención a «modos».
 - Indicador `app.billing.enforce-quotas` (como `enforce-plan`): desplegar primero midiendo sin imponer, revisar una o dos semanas de `tenant_usage_month` contra los cupos y recién entonces imponer.
 
 ## 8. Decisiones abiertas para el usuario
+
+> **Resueltas el 2026-11-06:** el usuario aceptó la propuesta completa con la opción recomendada en cada punto (precios de §3, IA en Gratis, nombres propuestos, pasarela local como requisito previo fuera de esta spec, Universidad con contrato fuera de la plataforma). La primera entrega es la herramienta de prueba: cupones por correo ([[0102-cupones-de-invitacion-por-correo]]).
 
 1. **Precios exactos** de §3. Los propuestos salen de la economía unitaria y de los referentes; se pueden mover ±20 % sin romper el margen.
 2. **IA en Gratis**: se propone sí (100 consultas) porque es el gancho. La alternativa es «solo con plan de pago» como hoy.

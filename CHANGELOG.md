@@ -5,7 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
-- (nada)
+- backend: cupones de invitación por correo (V41 aditiva: `billing_coupon.recipient_email`, `grant_days`, `sent_at`, `batch_id`). `POST /api/platform/billing/coupons/send` crea un cupón de un solo uso por correo y envía el código con enlace al registro; `POST /coupons/{id}/send` reenvía. Los cupones pueden durar N días (`grantDays`) en vez de un periodo. El registro público acepta `couponCode` y lo canjea al crear la institución (SPI `tenancy.RegistrationCoupons`, de mejor esfuerzo). ADR-0102.
+- frontend: tarjeta «Enviar cupones por correo» y columnas Destinatario/Duración con reenvío en `/console/billing/coupons`; campo opcional «Duración (días)» en el cupón manual; el asistente de registro precarga `?cupon=` en el campo «Código de invitación» y la pantalla final confirma el plan activado.
 
 ## v1.1.8 (2026-11-05)
 

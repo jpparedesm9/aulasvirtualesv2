@@ -1,6 +1,6 @@
 'use client';
 import { Copy } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { Alert, Card, CardContent, CardHeader, CardTitle, EmptyState, IconButton, KeyValue, Link, useToast } from '@/components/ui';
@@ -8,11 +8,13 @@ import type { TenantRegistrationResult } from '@/lib/api/types';
 
 const KEY = 'av_registration';
 const noopSubscribe = () => () => undefined;
+/** Resultado del registro más `couponTried`, que el asistente añade cuando envió un código de invitación (ADR-0102). */
+type Stored = TenantRegistrationResult & { couponTried?: boolean };
 
-function readStored(): TenantRegistrationResult | null {
+function readStored(): Stored | null {
   try {
     const raw = sessionStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as TenantRegistrationResult) : null;
+    return raw ? (JSON.parse(raw) as Stored) : null;
   } catch {
     return null;
   }
@@ -37,6 +39,7 @@ export function DoneView() {
   const t = useTranslations('register');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
+  const f = useFormatter();
   const router = useRouter();
   const { toast } = useToast();
   // El dato vive solo en el navegador (sessionStorage): en el servidor y durante la hidratación no hay nada que mostrar.
@@ -56,6 +59,8 @@ export function DoneView() {
   const body: ReactNode = (
     <>
       <EmptyState illustration="success" title={t('doneTitle')} description={t('doneBody', { url: loginUrl })} action={<Link variant="button" size="lg" href={loginUrl}>{t('goToLogin')}</Link>} />
+      {result.coupon ? <Alert tone="success" className="mt-8">{t('couponApplied', { plan: result.coupon.planName, date: f.dateTime(new Date(result.coupon.until), { dateStyle: 'long' }) })}</Alert> : null}
+      {!result.coupon && result.couponTried ? <Alert tone="warning" className="mt-8">{t('couponNotApplied')}</Alert> : null}
       {domain ? (
         <Card className="mt-8">
           <CardHeader><CardTitle>{t('txtTitle')}</CardTitle></CardHeader>

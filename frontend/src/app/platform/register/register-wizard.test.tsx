@@ -111,4 +111,17 @@ describe('RegisterWizard', () => {
     const post = spy.mock.calls.find(([u]) => String(u).endsWith('/bff/public/registrations'))!;
     expect(JSON.parse(String(post[1]?.body))).toEqual({ institutionName: 'Demo', slug: 'demo', customDomain: null, adminEmail: 'ana@demo.test', adminPassword: 'Contrasena1234!', adminDisplayName: 'Ana', locale: 'es' });
   });
+
+  it('prefills the invitation code from the landing, sends it upper-cased and flags the attempt for the done page', async () => {
+    const result = { tenantId: 't1', slug: 'demo', loginUrl: 'https://demo.aulasvirtuales.cloud/login', customDomain: null, coupon: { planCode: 'BASIC', planName: 'Básico', until: '2026-12-06T10:00:00Z' } };
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).includes('/availability') ? ok(available) : ok(result));
+    render(<RegisterWizard baseDomain="aulasvirtuales.cloud" initial={{ couponCode: 'abcd1234efgh' }} />);
+    await fillToStep3();
+    expect(screen.getByLabelText(/Código de invitación/)).toHaveValue('abcd1234efgh');
+    await fillAdmin('Contrasena1234!');
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith('/register/done'));
+    expect(JSON.parse(sessionStorage.getItem('av_registration')!)).toEqual({ ...result, couponTried: true });
+    const post = spy.mock.calls.find(([u]) => String(u).endsWith('/bff/public/registrations'))!;
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({ couponCode: 'ABCD1234EFGH' });
+  });
 });

@@ -1,5 +1,5 @@
 'use client';
-import { Copy } from 'lucide-react';
+import { Copy, Send } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import * as z from 'zod/mini';
@@ -8,10 +8,10 @@ import {
   TableHead, TableHeader, TableRow, Textarea, useToast,
 } from '@/components/ui';
 import { useApiForm } from '@/components/forms/use-api-form';
-import type { BillingPlanView, CouponView } from '@/lib/api/types';
-import type { CouponCreateBody } from '@/lib/platform-billing/api';
+import type { BillingPlanView, CouponBatchResult, CouponView } from '@/lib/api/types';
+import type { CouponBatchSendBody, CouponCreateBody } from '@/lib/platform-billing/api';
 import { parseInteger } from '@/lib/platform-billing/format';
-import { useCoupons, useCreateCoupon, useUpdateCoupon } from '@/lib/platform-billing/hooks';
+import { useCoupons, useCreateCoupon, useResendCoupon, useSendCoupons, useUpdateCoupon } from '@/lib/platform-billing/hooks';
 import { toIsoOrNull } from '@/lib/utils/datetime';
 
 const MAX_REDEMPTIONS = 100_000;
@@ -22,9 +22,99 @@ const schema = z.object({
   maxRedemptions: z.string().check(z.trim(), z.refine((v) => { const n = parseInteger(v, 1); return n !== null && n <= MAX_REDEMPTIONS; }, 'maxInvalid')),
   expiresAt: z.string().check(z.refine((v) => { const iso = toIsoOrNull(v); return v === '' || (iso !== null && new Date(iso).getTime() > Date.now()); }, 'expiresPast')),
   note: z.string().check(z.trim(), z.maxLength(500)),
+  grantDays: z.string().check(z.trim(), z.refine((v) => v === '' || isDays(v), 'daysInvalid')),
 });
-const ERR = { codeInvalid: 'errCouponCode', planRequired: 'errPlanRequired', maxInvalid: 'errMaxRedemptions', expiresPast: 'errExpiresPast' } as const;
-const DEFAULTS = { code: '', planCode: '', period: 'MONTHLY' as const, maxRedemptions: '1', expiresAt: '', note: '' };
+const MAX_DAYS = 730;
+const MAX_EMAILS = 200;
+const isDays = (v: string) => { const n = parseInteger(v, 1); return n !== null && n <= MAX_DAYS; };
+/** Correos separados por saltos de línea, comas o puntos y comas. */
+export const splitEmails = (text: string) => text.split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean);
+const ERR = { codeInvalid: 'errCouponCode', planRequired: 'errPlanRequired', maxInvalid: 'errMaxRedemptions', expiresPast: 'errExpiresPast', daysInvalid: 'errDays', emailsRequired: 'errEmails', tooMany: 'errTooMany' } as const;
+const DEFAULTS = { code: '', planCode: '', period: 'MONTHLY' as const, maxRedemptions: '1', expiresAt: '', note: '', grantDays: '' };
+
+const sendSchema = z.object({
+  emails: z.string().check(z.refine((v) => splitEmails(v).length > 0, 'emailsRequired'), z.refine((v) => splitEmails(v).length <= MAX_EMAILS, 'tooMany')),
+  planCode: z.string().check(z.minLength(1, 'planRequired')),
+  grantDays: z.string().check(z.trim(), z.refine(isDays, 'daysInvalid')),
+  expiresAt: z.string().check(z.refine((v) => { const iso = toIsoOrNull(v); return v === '' || (iso !== null && new Date(iso).getTime() > Date.now()); }, 'expiresPast')),
+  message: z.string().check(z.trim(), z.maxLength(1000)),
+  note: z.string().check(z.trim(), z.maxLength(500)),
+  locale: z.enum(['es', 'en']),
+});
+const SEND_DEFAULTS = { emails: '', planCode: '', grantDays: '30', expiresAt: '', message: '', note: '', locale: 'es' as const };
+
+/**
+ * Cupones de invitación por correo (ADR-0102): un código de un solo uso por destinatario, con la duración de la prueba en días. El resultado
+ * se muestra en la propia tarjeta (enviados, fallidos, correos no válidos); los fallidos quedan en la lista para reenviarlos.
+ */
+function SendCouponsCard({ grantable }: { grantable: BillingPlanView[] }) {
+  const t = useTranslations('platformBilling');
+  const tc = useTranslations('common');
+  const te = useTranslations('errors');
+  const send = useSendCoupons();
+  const [result, setResult] = useState<CouponBatchResult | null>(null);
+  const { form, onSubmit, formError, pending } = useApiForm({
+    schema: sendSchema, fallbackError: te('network'), defaultValues: SEND_DEFAULTS,
+    mutate: async (v) => {
+      const body: CouponBatchSendBody = { emails: splitEmails(v.emails), planCode: v.planCode, period: 'MONTHLY', grantDays: parseInteger(v.grantDays, 1) ?? 30, locale: v.locale };
+      const expiresAt = toIsoOrNull(v.expiresAt);
+      if (expiresAt) body.expiresAt = expiresAt;
+      if (v.message) body.message = v.message;
+      if (v.note) body.note = v.note;
+      setResult(null);
+      setResult(await send.mutateAsync(body));
+    },
+    onSuccess: () => { form.reset(SEND_DEFAULTS); },
+  });
+  const { register, watch, setValue, formState: { errors } } = form;
+  const planCode = watch('planCode');
+  const localeValue = watch('locale');
+  const msg = (m?: string) => (m && m in ERR ? t(ERR[m as keyof typeof ERR]) : m);
+  return (
+    <Card>
+      <CardHeader>
+        <h2 id="cp-send-title" className="text-lg font-semibold tracking-tight text-fg-primary">{t('sendTitle')}</h2>
+        <p className="mt-2 text-sm text-fg-muted">{t('sendIntro')}</p>
+      </CardHeader>
+      <CardContent>
+        <form aria-labelledby="cp-send-title" onSubmit={onSubmit} noValidate className="grid max-w-xl gap-7">
+          {formError ? <Alert tone="danger">{formError}</Alert> : null}
+          {result ? (
+            <Alert tone={result.sent === result.created && result.invalid.length === 0 ? 'success' : 'warning'} title={t('sendResultTitle')} onDismiss={() => setResult(null)} dismissLabel={tc('close')}>
+              <p>{t('sendResultBody', { sent: result.sent, created: result.created })}</p>
+              {result.failed.length ? <p className="mt-3">{t('sendFailed', { list: result.failed.join(', ') })}</p> : null}
+              {result.invalid.length ? <p className="mt-3">{t('sendInvalid', { list: result.invalid.join(', ') })}</p> : null}
+            </Alert>
+          ) : null}
+          <Field htmlFor="cp-emails" label={t('sendEmails')} help={t('sendEmailsHelp', { max: MAX_EMAILS })} error={msg(errors.emails?.message)}>
+            <Textarea id="cp-emails" rows={6} spellCheck={false} autoCapitalize="none" className="font-mono text-sm" {...register('emails')} />
+          </Field>
+          <Field htmlFor="cp-send-plan" label={t('lblPlan')} error={msg(errors.planCode?.message)}>
+            <Select id="cp-send-plan" value={planCode} placeholder={t('planPlaceholder')} onValueChange={(v) => setValue('planCode', v, { shouldDirty: true, shouldValidate: true })}
+              options={grantable.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` }))} />
+          </Field>
+          <Field htmlFor="cp-send-days" label={t('sendDays')} help={t('sendDaysHelp', { max: MAX_DAYS })} error={msg(errors.grantDays?.message)}>
+            <Input id="cp-send-days" type="number" inputMode="numeric" min={1} max={MAX_DAYS} step={1} {...register('grantDays')} />
+          </Field>
+          <Field htmlFor="cp-send-expires" label={t('sendExpires')} help={t('sendExpiresHelp')} error={msg(errors.expiresAt?.message)}>
+            <Input id="cp-send-expires" type="datetime-local" {...register('expiresAt')} />
+          </Field>
+          <Field htmlFor="cp-send-message" label={t('sendMessage')} help={t('sendMessageHelp')} error={errors.message?.message}>
+            <Textarea id="cp-send-message" rows={4} maxLength={1000} {...register('message')} />
+          </Field>
+          <Field htmlFor="cp-send-locale" label={t('sendLocale')}>
+            <Select id="cp-send-locale" value={localeValue} onValueChange={(v) => setValue('locale', v === 'en' ? 'en' : 'es', { shouldDirty: true })}
+              options={[{ value: 'es', label: 'Español' }, { value: 'en', label: 'English' }]} />
+          </Field>
+          <Field htmlFor="cp-send-note" label={t('couponNote')} help={t('couponNoteHelp')} error={errors.note?.message}>
+            <Input id="cp-send-note" maxLength={500} {...register('note')} />
+          </Field>
+          <div><Button type="submit" loading={pending}>{t('sendButton')}</Button></div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
 
 /** Cupones de plan: alta con código generado u opcional, copia del código y activación/desactivación (spec §9). */
 export function CouponsView({ initialCoupons, plans }: { initialCoupons: CouponView[]; plans: BillingPlanView[] }) {
@@ -36,8 +126,10 @@ export function CouponsView({ initialCoupons, plans }: { initialCoupons: CouponV
   const { data: coupons = initialCoupons } = useCoupons(initialCoupons);
   const create = useCreateCoupon();
   const update = useUpdateCoupon();
+  const resend = useResendCoupon();
   const [created, setCreated] = useState<CouponView | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
+  const [resending, setResending] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
   const grantable = plans.filter((p) => p.kind !== 'FREE' && p.active);
 
@@ -49,6 +141,8 @@ export function CouponsView({ initialCoupons, plans }: { initialCoupons: CouponV
       const expiresAt = toIsoOrNull(v.expiresAt);
       if (expiresAt) body.expiresAt = expiresAt;
       if (v.note) body.note = v.note;
+      const grantDays = parseInteger(v.grantDays, 1);
+      if (grantDays !== null) body.grantDays = grantDays;
       setCreated(null);
       setCreated(await create.mutateAsync(body));
     },
@@ -72,6 +166,18 @@ export function CouponsView({ initialCoupons, plans }: { initialCoupons: CouponV
       setToggling(null);
     }
   };
+  const resendTo = async (c: CouponView) => {
+    setResending(c.id);
+    try {
+      await resend.mutateAsync({ id: c.id, body: {} });
+      toast({ title: t('resent'), tone: 'success' });
+    } catch {
+      toast({ title: te('generic'), tone: 'danger' });
+    } finally {
+      setResending(null);
+    }
+  };
+  const duration = (c: CouponView) => (c.grantDays !== null ? t('days', { n: c.grantDays }) : t(`period${c.period}`));
   const copy = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
@@ -115,6 +221,9 @@ export function CouponsView({ initialCoupons, plans }: { initialCoupons: CouponV
             <Field htmlFor="cp-expires" label={t('couponExpires')} help={t('couponExpiresHelp')} error={msg(errors.expiresAt?.message)}>
               <Input id="cp-expires" type="datetime-local" {...register('expiresAt')} />
             </Field>
+            <Field htmlFor="cp-days" label={t('couponDays')} help={t('couponDaysHelp')} error={msg(errors.grantDays?.message)}>
+              <Input id="cp-days" type="number" inputMode="numeric" min={1} max={MAX_DAYS} step={1} {...register('grantDays')} />
+            </Field>
             <Field htmlFor="cp-note" label={t('couponNote')} help={t('couponNoteHelp')} error={errors.note?.message}>
               <Textarea id="cp-note" maxLength={500} {...register('note')} />
             </Field>
@@ -123,14 +232,16 @@ export function CouponsView({ initialCoupons, plans }: { initialCoupons: CouponV
         </CardContent>
       </Card>
 
+      <SendCouponsCard grantable={grantable} />
+
       <section aria-labelledby="cp-list-title" className="grid gap-5">
         <h2 id="cp-list-title" className="text-lg font-semibold tracking-tight text-fg-primary">{t('couponListTitle')}</h2>
         {coupons.length === 0 ? <EmptyState title={t('couponsEmpty')} description={t('couponsEmptyBody')} /> : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{t('colCode')}</TableHead><TableHead>{t('colPlan')}</TableHead><TableHead>{t('colPeriod')}</TableHead><TableHead>{t('colRedemptions')}</TableHead>
-                <TableHead>{t('colExpires')}</TableHead><TableHead>{t('colActive')}</TableHead><TableHead>{t('lblNote')}</TableHead>
+                <TableHead>{t('colCode')}</TableHead><TableHead>{t('colRecipient')}</TableHead><TableHead>{t('colPlan')}</TableHead><TableHead>{t('colDuration')}</TableHead>
+                <TableHead>{t('colRedemptions')}</TableHead><TableHead>{t('colExpires')}</TableHead><TableHead>{t('colActive')}</TableHead><TableHead>{t('lblNote')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -144,8 +255,21 @@ export function CouponsView({ initialCoupons, plans }: { initialCoupons: CouponV
                         <IconButton label={t('copyCode', { code: c.code })} variant="ghost" size="sm" onClick={() => void copy(c.code)}><Copy className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>
                       </span>
                     </TableCell>
+                    <TableCell>
+                      {c.recipientEmail ? (
+                        <span className="inline-flex flex-wrap items-center gap-3">
+                          <span className="text-sm">{c.recipientEmail}</span>
+                          {c.redeemedCount >= c.maxRedemptions
+                            ? <Badge tone="success" size="sm">{t('redeemed')}</Badge>
+                            : c.sentAt ? <Badge tone="neutral" size="sm">{t('sentOn', { date: f.dateTime(new Date(c.sentAt), { dateStyle: 'medium' }) })}</Badge> : <Badge tone="warning" size="sm">{t('notSent')}</Badge>}
+                          {c.active && c.redeemedCount < c.maxRedemptions
+                            ? <IconButton label={t('resend', { email: c.recipientEmail })} variant="ghost" size="sm" disabled={resending === c.id} onClick={() => void resendTo(c)}><Send className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>
+                            : null}
+                        </span>
+                      ) : <span className="text-fg-muted">—</span>}
+                    </TableCell>
                     <TableCell className="font-mono text-xs">{c.planCode ?? '—'}</TableCell>
-                    <TableCell>{t(`period${c.period}`)}</TableCell>
+                    <TableCell>{duration(c)}</TableCell>
                     <TableCell className="tabular-nums">{`${c.redeemedCount}/${c.maxRedemptions}`}</TableCell>
                     <TableCell>
                       {c.expiresAt ? f.dateTime(new Date(c.expiresAt), { dateStyle: 'medium' }) : t('noExpiry')}

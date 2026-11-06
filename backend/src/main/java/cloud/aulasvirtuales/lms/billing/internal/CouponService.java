@@ -7,7 +7,10 @@ import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.billing.internal.BillingPlanStore.Plan;
 import cloud.aulasvirtuales.lms.billing.internal.CouponStore.Coupon;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponBatchResult;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponBatchSend;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponCreate;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponView;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponUpdate;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -16,10 +19,15 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
@@ -48,16 +56,22 @@ public class CouponService {
      */
     private final Cache<UUID, Window> attempts = Caffeine.newBuilder().expireAfterWrite(WINDOW).maximumSize(100_000).build();
 
+    private static final Logger log = LoggerFactory.getLogger(CouponService.class);
+    /** Suficiente para rechazar lo que no parece un correo; el proveedor de correo hace la validación real al entregar. */
+    private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+
     private final CouponStore coupons;
     private final BillingPlanStore plans;
     private final SubscriptionStore subs;
     private final SubscriptionService subscriptions;
+    private final CouponInvitationMailer mailer;
 
-    CouponService(CouponStore coupons, BillingPlanStore plans, SubscriptionStore subs, SubscriptionService subscriptions) {
+    CouponService(CouponStore coupons, BillingPlanStore plans, SubscriptionStore subs, SubscriptionService subscriptions, CouponInvitationMailer mailer) {
         this.coupons = coupons;
         this.plans = plans;
         this.subs = subs;
         this.subscriptions = subscriptions;
+        this.mailer = mailer;
     }
 
     public String generateCode() {
@@ -67,15 +81,85 @@ public class CouponService {
     }
 
     public Coupon create(UUID actor, CouponCreate in) {
-        Plan plan = plans.byCode(in.planCode().trim().toUpperCase(Locale.ROOT)).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "planCode"));
-        if (plan.kind() == PlanKind.FREE) throw new DomainException(ErrorCode.VALIDATION, "planCode");
-        if (in.period() == SubscriptionPeriod.ANNUAL && !plan.annualAllowed()) throw new DomainException(ErrorCode.VALIDATION, "period: este plan solo es mensual");
+        Plan plan = grantablePlan(in.planCode(), in.period(), in.grantDays());
         String code = in.code() == null || in.code().isBlank() ? generateCode() : in.code().trim().toUpperCase(Locale.ROOT);
         if (!CODE.matcher(code).matches()) throw new DomainException(ErrorCode.VALIDATION, "code");
         if (coupons.byCode(code).isPresent()) throw new DomainException(ErrorCode.CONFLICT);
-        Coupon c = new Coupon(UUID.randomUUID(), code, plan.id(), in.period(), in.maxRedemptions(), 0, in.expiresAt(), true, in.note(), actor, Instant.now());
+        Coupon c = new Coupon(UUID.randomUUID(), code, plan.id(), in.period(), in.maxRedemptions(), 0, in.expiresAt(), true, in.note(), actor, Instant.now(),
+                in.grantDays(), null, null, null);
         coupons.insert(c);
         return coupons.byId(c.id()).orElse(c);
+    }
+
+    /** Plan de pago existente; el periodo anual exige que el plan lo admita, salvo que la duración vaya en días (el periodo es entonces nominal). */
+    private Plan grantablePlan(String planCode, SubscriptionPeriod period, Integer grantDays) {
+        Plan plan = plans.byCode(planCode.trim().toUpperCase(Locale.ROOT)).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "planCode"));
+        if (plan.kind() == PlanKind.FREE) throw new DomainException(ErrorCode.VALIDATION, "planCode");
+        if (grantDays == null && period == SubscriptionPeriod.ANNUAL && !plan.annualAllowed()) throw new DomainException(ErrorCode.VALIDATION, "period: este plan solo es mensual");
+        return plan;
+    }
+
+    /**
+     * Envío por lote (ADR-0102): un cupón de un solo uso por correo (limpiados, en minúsculas y sin repetidos), todos del mismo plan, duración
+     * y caducidad, agrupados por {@code batchId}. Cada correo se envía al momento; si falla, el cupón queda creado sin {@code sentAt} y el
+     * superadmin puede reenviarlo o copiar el código. Los correos con formato inválido se devuelven en {@code invalid} y no crean nada.
+     */
+    public CouponBatchResult sendBatch(UUID actor, CouponBatchSend in, Locale locale) {
+        Plan plan = grantablePlan(in.planCode(), in.period(), in.grantDays());
+        if (in.expiresAt() != null && !in.expiresAt().isAfter(Instant.now())) throw new DomainException(ErrorCode.VALIDATION, "expiresAt");
+        Set<String> emails = new LinkedHashSet<>();
+        List<String> invalid = new ArrayList<>();
+        for (String raw : in.emails()) {
+            String e = raw == null ? "" : raw.strip().toLowerCase(Locale.ROOT);
+            if (e.isEmpty()) continue;
+            if (EMAIL.matcher(e).matches() && e.length() <= 254) emails.add(e); else invalid.add(raw.strip());
+        }
+        if (emails.isEmpty()) throw new DomainException(ErrorCode.VALIDATION, "emails");
+        UUID batch = UUID.randomUUID();
+        List<CouponView> created = new ArrayList<>();
+        List<String> failed = new ArrayList<>();
+        for (String e : emails) {
+            Coupon c = new Coupon(UUID.randomUUID(), uniqueCode(), plan.id(), in.period(), 1, 0, in.expiresAt(), true, in.note(), actor, Instant.now(),
+                    in.grantDays(), e, null, batch);
+            coupons.insert(c);
+            Coupon fresh = coupons.byId(c.id()).orElse(c);
+            if (deliver(fresh, plan, in.message(), locale)) fresh = coupons.byId(c.id()).orElse(fresh); else failed.add(e);
+            created.add(view(fresh, plan.code()));
+        }
+        return new CouponBatchResult(batch, created.size(), created.size() - failed.size(), failed, invalid, created);
+    }
+
+    /** Reenvía el correo de un cupón con destinatario (por ejemplo, tras un fallo del proveedor); 409 si no es de invitación o ya se canjeó. */
+    public Coupon resend(UUID id, String message, Locale locale) {
+        Coupon c = coupons.byId(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (c.recipientEmail() == null || c.redeemedCount() >= c.maxRedemptions() || !c.active()) throw new DomainException(ErrorCode.BILLING_STATE);
+        Plan plan = plans.byId(c.planId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (!deliver(c, plan, message, locale)) throw new DomainException(ErrorCode.MAIL_FAILED);
+        return coupons.byId(id).orElse(c);
+    }
+
+    private boolean deliver(Coupon c, Plan plan, String message, Locale locale) {
+        try {
+            mailer.send(c, plan, message, locale);
+            coupons.markSent(c.id(), Instant.now());
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("Invitación {} a {} no enviada: {}", c.code(), c.recipientEmail(), e.toString());
+            return false;
+        }
+    }
+
+    private String uniqueCode() {
+        for (int i = 0; i < 10; i++) {
+            String code = generateCode();
+            if (coupons.byCode(code).isEmpty()) return code;
+        }
+        throw new IllegalStateException("No se pudo generar un código de cupón único");
+    }
+
+    public static CouponView view(Coupon c, String planCode) {
+        return new CouponView(c.id(), c.code(), planCode, c.period(), c.maxRedemptions(), c.redeemedCount(), c.expiresAt(), c.active(), c.note(), c.createdAt(),
+                c.grantDays(), c.recipientEmail(), c.sentAt(), c.batchId());
     }
 
     public Coupon update(UUID id, CouponUpdate in) {
@@ -106,8 +190,9 @@ public class CouponService {
                 Sub fresh = subs.byId(previous.id()).orElse(previous);
                 if (fresh.status().open()) subs.update(fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
             }
+            Instant end = c.grantDays() != null ? now.plus(Duration.ofDays(c.grantDays())) : SubscriptionService.plus(now, c.period());
             Sub s = new Sub(UUID.randomUUID(), tenantId, c.planId(), c.period(), SubscriptionSource.COUPON, SubscriptionStatus.ACTIVE, null, now, now,
-                    SubscriptionService.plus(now, c.period()), false, c.id(), null, null, null, userId, now, now);
+                    end, false, c.id(), null, null, null, userId, now, now);
             subs.insert(s);
             if (!coupons.insertRedemption(c.id(), tenantId, s.id(), userId)) throw new DomainException(ErrorCode.COUPON_INVALID);   // ya canjeado: deshace todo
             return s;

@@ -101,6 +101,8 @@ public abstract class BillingTestSupport extends AbstractIntegrationTest {
 
     /** Registra un cupón creado por la API para borrarlo al terminar (después de las instituciones, que arrastran sus canjes). */
     protected void trackCoupon(UUID id) { coupons.add(id); }
+    /** Registra una institución creada fuera de {@link #provision} (p. ej. por el registro público) para borrarla al terminar. */
+    protected void trackTenant(UUID id) { tenants.add(id); }
 
     /** Plan Comunidad vigente (MANUAL, 30 días) para la institución: habilita la venta de membresías (cobros B). */
     protected void grantCommunity(UUID tenantId) {

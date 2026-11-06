@@ -20,7 +20,10 @@ import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.time.Instant;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingSettingsUpdate;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingSettingsView;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponBatchResult;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponBatchSend;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponCreate;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponResend;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponUpdate;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponView;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PlanCreate;
@@ -132,6 +135,24 @@ public class PlatformBillingController {
         return couponView(c);
     }
 
+    /** Envío por lote de cupones de invitación (ADR-0102). Devuelve 200 aunque algún correo falle: el detalle va en {@code failed}/{@code invalid}. */
+    @PostMapping("/coupons/send")
+    public CouponBatchResult sendCoupons(@Valid @RequestBody CouponBatchSend body) {
+        CouponBatchResult r = couponService.sendBatch(actor(), body, locale(body.locale()));
+        platformSettings.recordAudit(actor(), "billing.coupon.send", r.batchId().toString(),
+                "plan=" + body.planCode().trim().toUpperCase(Locale.ROOT) + " days=" + body.grantDays() + " created=" + r.created() + " sent=" + r.sent());
+        return r;
+    }
+
+    @PostMapping("/coupons/{id}/send")
+    public CouponView resendCoupon(@PathVariable UUID id, @RequestBody(required = false) @Valid CouponResend body) {
+        CouponStore.Coupon c = couponService.resend(id, body == null ? null : body.message(), locale(body == null ? null : body.locale()));
+        platformSettings.recordAudit(actor(), "billing.coupon.resend", c.code(), "to=" + c.recipientEmail());
+        return couponView(c);
+    }
+
+    private static Locale locale(String tag) { return "en".equals(tag) ? Locale.ENGLISH : Locale.forLanguageTag("es"); }
+
     @PatchMapping("/coupons/{id}")
     public CouponView updateCoupon(@PathVariable UUID id, @Valid @RequestBody CouponUpdate body) {
         CouponStore.Coupon c = couponService.update(id, body);
@@ -216,7 +237,7 @@ public class PlatformBillingController {
     private CouponView couponView(CouponStore.Coupon c) { return couponView(c, plans.byId(c.planId()).map(BillingPlanStore.Plan::code).orElse(null)); }
 
     private static CouponView couponView(CouponStore.Coupon c, String planCode) {
-        return new CouponView(c.id(), c.code(), planCode, c.period(), c.maxRedemptions(), c.redeemedCount(), c.expiresAt(), c.active(), c.note(), c.createdAt());
+        return CouponService.view(c, planCode);
     }
 
     private PlanView view(BillingPlanStore.Plan p) {

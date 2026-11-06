@@ -24,6 +24,7 @@ const schema = z.object({
   adminEmail: z.email('emailInvalid'),
   adminPassword: newPassword(),
   locale: z.enum(['es', 'en']),
+  couponCode: z.string().check(z.trim(), z.maxLength(64, 'couponInvalid')),
 }).check(z.refine((v) => !v.useCustomDomain || HOSTNAME_RE.test(v.customDomain.trim()), { path: ['customDomain'], error: 'domainInvalid' }));
 type Values = z.input<typeof schema>;
 type Step = 1 | 2 | 3;
@@ -31,7 +32,7 @@ type Step = 1 | 2 | 3;
 const STEP_FIELDS: Record<Step, FieldPath<Values>[]> = {
   1: ['institutionName'],
   2: ['slug', 'useCustomDomain', 'customDomain'],
-  3: ['adminDisplayName', 'adminEmail', 'adminPassword', 'locale'],
+  3: ['adminDisplayName', 'adminEmail', 'adminPassword', 'locale', 'couponCode'],
 };
 const stepOf = (field: string): Step | null => ([1, 2, 3] as const).find((s) => (STEP_FIELDS[s] as string[]).includes(field.split('.')[0]!)) ?? null;
 
@@ -53,7 +54,7 @@ function passwordScore(p: string): number {
 const METER_TONE = ['coral', 'coral', 'xp', 'accent', 'success'] as const;
 
 /** Valores iniciales (los precarga la landing). `listed` pide aparecer en el directorio público. */
-export interface RegisterInitial { institutionName?: string; slug?: string; listed?: boolean }
+export interface RegisterInitial { institutionName?: string; slug?: string; listed?: boolean; couponCode?: string }
 
 export function RegisterWizard({ baseDomain, initial }: { baseDomain: string; initial?: RegisterInitial }) {
   const t = useTranslations('register');
@@ -72,7 +73,7 @@ export function RegisterWizard({ baseDomain, initial }: { baseDomain: string; in
   const form = useForm<Values, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema) as unknown as Resolver<Values, unknown, z.output<typeof schema>>,
     mode: 'onBlur',
-    defaultValues: { institutionName: initial?.institutionName ?? '', slug: initial?.slug ?? '', useCustomDomain: false, customDomain: '', adminDisplayName: '', adminEmail: '', adminPassword: '', locale: locale === 'en' ? 'en' : 'es' },
+    defaultValues: { institutionName: initial?.institutionName ?? '', slug: initial?.slug ?? '', useCustomDomain: false, customDomain: '', adminDisplayName: '', adminEmail: '', adminPassword: '', locale: locale === 'en' ? 'en' : 'es', couponCode: initial?.couponCode ?? '' },
   });
   const { register, control, setValue, setError, trigger, formState: { errors } } = form;
   const [slug, useCustomDomain, password, localeValue] = useWatch({ control, name: ['slug', 'useCustomDomain', 'adminPassword', 'locale'] });
@@ -98,6 +99,7 @@ export function RegisterWizard({ baseDomain, initial }: { baseDomain: string; in
     if (m === 'emailInvalid') return ta('emailInvalid');
     if (m === 'passwordHint') return ta('passwordHint');
     if (m === 'slugInvalid' || m === 'domainInvalid') return t(m);
+    if (m === 'couponInvalid') return ta('fieldRequired');
     return m; // texto del backend
   };
 
@@ -111,12 +113,14 @@ export function RegisterWizard({ baseDomain, initial }: { baseDomain: string; in
 
   const submit = form.handleSubmit(async (v) => {
     setFormError(null); setPending(true);
+    const couponCode = v.couponCode.trim().toUpperCase();
     try {
       const result = await apiFetch<TenantRegistrationResult>('public/registrations', {
         method: 'POST', retry: false,
-        body: { institutionName: v.institutionName.trim(), slug: v.slug, customDomain: v.useCustomDomain ? v.customDomain.trim() : null, adminEmail: v.adminEmail, adminPassword: v.adminPassword, adminDisplayName: v.adminDisplayName.trim(), locale: v.locale, ...(initial?.listed ? { listed: true } : {}) },
+        body: { institutionName: v.institutionName.trim(), slug: v.slug, customDomain: v.useCustomDomain ? v.customDomain.trim() : null, adminEmail: v.adminEmail, adminPassword: v.adminPassword, adminDisplayName: v.adminDisplayName.trim(), locale: v.locale, ...(initial?.listed ? { listed: true } : {}), ...(couponCode ? { couponCode } : {}) },
       });
-      try { sessionStorage.setItem('av_registration', JSON.stringify(result)); } catch { /* sin storage la página final no tiene datos: el usuario vuelve a /register */ }
+      // `couponTried` permite a la página final avisar si el código no se pudo aplicar (el backend nunca rechaza el registro por el cupón).
+      try { sessionStorage.setItem('av_registration', JSON.stringify(couponCode ? { ...result, couponTried: true } : result)); } catch { /* sin storage la página final no tiene datos: el usuario vuelve a /register */ }
       navigate.push('/register/done');
     } catch (e) {
       if (!isApiError(e)) { setFormError(te('network')); return; }
@@ -206,6 +210,9 @@ export function RegisterWizard({ baseDomain, initial }: { baseDomain: string; in
           </Field>
           <Field htmlFor="locale" label={t('locale')}>
             <Select id="locale" value={localeValue} onValueChange={(v) => setValue('locale', v as 'es' | 'en', { shouldDirty: true })} options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))} />
+          </Field>
+          <Field htmlFor="couponCode" label={t('couponCode')} help={t('couponCodeHelp')} error={msg(errors.couponCode?.message)}>
+            <Input id="couponCode" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="font-mono" {...register('couponCode')} />
           </Field>
         </div>
       ) : null}

@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -45,12 +46,13 @@ public class TenantProvisioningService implements TenantProvisioning {
     private final TenantResolver resolver;
     private final EmailSender email;
     private final Messages messages;
+    private final ObjectProvider<RegistrationCoupons> coupons;
     private final TransactionTemplate tx;
     private final SecureRandom random = new SecureRandom();
 
     public TenantProvisioningService(TenantRepository tenants, TenantDomainRepository domains, SlugPolicy slugs,
                                      HostnamePolicy hostnames, TenancyProperties props, List<TenantInitializer> initializers, TenantResolver resolver,
-                                     EmailSender email, Messages messages, PlatformTransactionManager txManager) {
+                                     EmailSender email, Messages messages, ObjectProvider<RegistrationCoupons> coupons, PlatformTransactionManager txManager) {
         this.tenants = tenants;
         this.domains = domains;
         this.slugs = slugs;
@@ -60,6 +62,7 @@ public class TenantProvisioningService implements TenantProvisioning {
         this.resolver = resolver;
         this.email = email;
         this.messages = messages;
+        this.coupons = coupons;
         this.tx = new TransactionTemplate(txManager);
     }
 
@@ -146,6 +149,19 @@ public class TenantProvisioningService implements TenantProvisioning {
         }
         resolver.evict(created.tenantId());
 
+        // Cupón de invitación (ADR-0102): de mejor esfuerzo, la institución ya está activa y un código inválido no deshace nada.
+        RegistrationCoupons.Granted granted = null;
+        if (r.couponCode() != null && !r.couponCode().isBlank()) {
+            RegistrationCoupons hook = coupons.getIfAvailable();
+            if (hook != null) {
+                try {
+                    granted = hook.apply(created.tenantId(), ctx.adminUserId(), r.couponCode().trim()).orElse(null);
+                } catch (RuntimeException e) {
+                    log.warn("Coupon at registration of tenant {} not applied: {}", slug, e.toString());
+                }
+            }
+        }
+
         String loginUrl = "https://" + created.subdomainHost();
         Locale locale = Locale.forLanguageTag(r.localeOrDefault());
         try {
@@ -164,6 +180,6 @@ public class TenantProvisioningService implements TenantProvisioning {
 
         TenantRegistrationResult.CustomDomainInstructions instructions = custom == null ? null
                 : new TenantRegistrationResult.CustomDomainInstructions(custom, "PENDING", TXT_PREFIX + custom, created.token());
-        return new TenantRegistrationResult(created.tenantId(), slug, loginUrl, instructions);
+        return new TenantRegistrationResult(created.tenantId(), slug, loginUrl, instructions, granted);
     }
 }

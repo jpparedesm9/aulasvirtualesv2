@@ -1,7 +1,7 @@
 import { api } from '@/lib/api/client';
 import { qs } from './query';
 import type {
-  BillingPeriod, BillingPlanKind, BillingPlanView, BillingSettingsView, CouponView, PaymentRow, TenantBillingDetail, TenantSubscriptionRow,
+  BillingPeriod, BillingPlanKind, BillingPlanView, BillingSettingsView, CouponBatchResult, CouponView, PaymentRow, TenantBillingDetail, TenantSubscriptionRow,
 } from '@/lib/api/types';
 
 /** Cuerpo de `POST /plans` (backend: `BillingDtos.PlanCreate`). `maxUsers` obligatorio en TIERED y ausente en COMMUNITY. */
@@ -15,7 +15,9 @@ export interface PlanUpdateBody {
 }
 export type SettingsUpdateBody = Partial<BillingSettingsView>;
 export interface ManualSubscriptionBody { planCode: string; period: BillingPeriod; periodEnd: string; note?: string }
-export interface CouponCreateBody { code?: string; planCode: string; period: BillingPeriod; maxRedemptions: number; expiresAt?: string; note?: string }
+export interface CouponCreateBody { code?: string; planCode: string; period: BillingPeriod; maxRedemptions: number; expiresAt?: string; note?: string; grantDays?: number }
+export interface CouponBatchSendBody { emails: string[]; planCode: string; period: BillingPeriod; grantDays?: number; expiresAt?: string; note?: string; message?: string; locale?: 'es' | 'en' }
+export interface CouponResendBody { message?: string; locale?: 'es' | 'en' }
 export interface CouponUpdateBody { active?: boolean; expiresAt?: string; clearExpiry?: boolean; maxRedemptions?: number; note?: string }
 
 export interface SubscriptionsParams { status?: string; query?: string; page?: number; size?: number }
@@ -39,4 +41,6 @@ export const platformBillingApi = {
   coupons: () => api.get<CouponView[]>('platform/billing/coupons'),
   createCoupon: (body: CouponCreateBody) => api.post<CouponView>('platform/billing/coupons', body),
   updateCoupon: (id: string, body: CouponUpdateBody) => api.patch<CouponView>(`platform/billing/coupons/${enc(id)}`, body),
+  sendCoupons: (body: CouponBatchSendBody) => api.post<CouponBatchResult>('platform/billing/coupons/send', body),
+  resendCoupon: (id: string, body: CouponResendBody) => api.post<CouponView>(`platform/billing/coupons/${enc(id)}/send`, body),
 };

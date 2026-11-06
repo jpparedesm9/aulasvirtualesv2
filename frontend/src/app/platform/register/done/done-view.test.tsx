@@ -36,4 +36,16 @@ describe('DoneView', () => {
     expect(await screen.findByText('Copiado')).toBeInTheDocument();
     expect(screen.getByText('Hasta que verifiques el dominio, usa el subdominio.')).toBeInTheDocument();
   });
+
+  it('confirms the trial plan activated by the invitation code', async () => {
+    store({ ...base, coupon: { planCode: 'BASIC', planName: 'Básico', until: '2026-12-06T10:00:00Z' } });
+    render(<DoneView />);
+    expect(await screen.findByText(/Tu plan Básico está activo hasta el/)).toBeInTheDocument();
+  });
+
+  it('warns when the invitation code could not be applied', async () => {
+    sessionStorage.setItem('av_registration', JSON.stringify({ ...base, coupon: null, couponTried: true }));
+    render(<DoneView />);
+    expect(await screen.findByText(/No pudimos aplicar el código de invitación/)).toBeInTheDocument();
+  });
 });

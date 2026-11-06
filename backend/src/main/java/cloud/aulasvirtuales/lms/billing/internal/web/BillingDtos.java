@@ -14,6 +14,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.HashMap;
@@ -83,11 +84,22 @@ public final class BillingDtos {
     public record ReturnRequest(@NotNull UUID subscriptionId) { }
 
     // ---- cupones (spec §9)
+    /** {@code grantDays} opcional: el cupón regala ese número de días en lugar de un periodo del plan (ADR-0102). */
     public record CouponCreate(@Size(max = 24) String code, @NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period,
-                               @NotNull @Min(1) @Max(100000) Integer maxRedemptions, Instant expiresAt, @Size(max = 500) String note) { }
+                               @NotNull @Min(1) @Max(100000) Integer maxRedemptions, Instant expiresAt, @Size(max = 500) String note,
+                               @Min(1) @Max(730) Integer grantDays) { }
     public record CouponUpdate(Boolean active, Instant expiresAt, Boolean clearExpiry, @Min(1) @Max(100000) Integer maxRedemptions, @Size(max = 500) String note) { }
     public record CouponView(UUID id, String code, String planCode, SubscriptionPeriod period, int maxRedemptions, int redeemedCount, Instant expiresAt,
-                             boolean active, String note, Instant createdAt) { }
+                             boolean active, String note, Instant createdAt, Integer grantDays, String recipientEmail, Instant sentAt, UUID batchId) { }
+    /**
+     * Envío por lote (ADR-0102): un cupón de un solo uso por correo, todos del mismo plan y duración, con un mensaje opcional del superadmin
+     * que va en el cuerpo del correo. Hasta 200 correos por envío.
+     */
+    public record CouponBatchSend(@NotNull @Size(min = 1, max = 200) List<@Size(max = 254) String> emails,
+                                  @NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period, @Min(1) @Max(730) Integer grantDays,
+                                  Instant expiresAt, @Size(max = 500) String note, @Size(max = 1000) String message, @Pattern(regexp = "es|en") String locale) { }
+    public record CouponResend(@Size(max = 1000) String message, @Pattern(regexp = "es|en") String locale) { }
+    public record CouponBatchResult(UUID batchId, int created, int sent, List<String> failed, List<String> invalid, List<CouponView> coupons) { }
     public record CouponRedeemRequest(@NotBlank @Size(max = 64) String code) { }
 
     // ---- portal: suscripciones por institución, suscripción manual y pagos (spec §6.6, §11)

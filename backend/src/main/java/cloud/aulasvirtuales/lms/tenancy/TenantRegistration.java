@@ -12,13 +12,18 @@ public record TenantRegistration(
         @NotBlank(message = "{validation.required}") @Email(message = "{validation.email}") @Size(max = 254) String adminEmail,
         @NotBlank(message = "{validation.required}") @Size(max = 128) String adminPassword,
         @NotBlank(message = "{validation.required}") @Size(max = 200) String adminDisplayName,
-        @Pattern(regexp = "es|en") String locale) {
+        @Pattern(regexp = "es|en") String locale,
+        @Size(max = 64) String couponCode) {
     @Override
     public String toString() {
         return "TenantRegistration[institutionName=" + institutionName + ", slug=" + slug + ", customDomain=" + customDomain
                 + ", adminEmail=" + adminEmail + ", adminPassword=***, adminDisplayName=" + adminDisplayName
-                + ", locale=" + locale + "]";
+                + ", locale=" + locale + ", couponCode=" + (couponCode == null ? "null" : "***") + "]";
     }
 
     public String localeOrDefault() { return locale == null ? "es" : locale; }
+    /** Registro sin cupón (los campos obligatorios en orden). */
+    public TenantRegistration(String institutionName, String slug, String customDomain, String adminEmail, String adminPassword, String adminDisplayName, String locale) {
+        this(institutionName, slug, customDomain, adminEmail, adminPassword, adminDisplayName, locale, null);
+    }
 }

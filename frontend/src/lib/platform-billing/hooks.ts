@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiMutation } from '@/lib/api/hooks';
 import type { BillingPlanView, BillingSettingsView, CouponView, PaymentRow, TenantBillingDetail, TenantSubscriptionRow } from '@/lib/api/types';
 import {
-  platformBillingApi, type CouponCreateBody, type CouponUpdateBody, type ManualSubscriptionBody, type PaymentsParams, type PlanCreateBody, type PlanUpdateBody,
+  platformBillingApi, type CouponBatchSendBody, type CouponCreateBody, type CouponResendBody, type CouponUpdateBody, type ManualSubscriptionBody, type PaymentsParams, type PlanCreateBody, type PlanUpdateBody,
   type SettingsUpdateBody, type SubscriptionsParams,
 } from './api';
 import { couponsKey, paymentsKey, plansKey, settingsKey, subscriptionsKey, tenantKey } from './keys';
@@ -62,3 +62,5 @@ export function useMarkRefunded() {
 
 export function useCreateCoupon() { return useApiMutation((body: CouponCreateBody) => platformBillingApi.createCoupon(body), [couponsKey]); }
 export function useUpdateCoupon() { return useApiMutation((v: { id: string; body: CouponUpdateBody }) => platformBillingApi.updateCoupon(v.id, v.body), [couponsKey]); }
+export function useSendCoupons() { return useApiMutation((body: CouponBatchSendBody) => platformBillingApi.sendCoupons(body), [couponsKey]); }
+export function useResendCoupon() { return useApiMutation((v: { id: string; body: CouponResendBody }) => platformBillingApi.resendCoupon(v.id, v.body), [couponsKey]); }

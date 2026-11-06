@@ -2549,3 +2549,24 @@ SELECT status, error, size_bytes, duration_seconds, inbox_key, asset_id IS NOT N
 - **Borrado:** una grabación solo se elimina desde el evento si está `READY` o `FAILED` y **no publicada**; una publicada se elimina desde el curso (su fila cae con el asset). Borrar el evento borra sus grabaciones no publicadas (los assets, tras confirmar el borrado del evento). Las grabaciones no publicadas no cuentan en la cuota de vídeo; al publicar sí.
 - **Coste:** RealtimeKit factura 0,002 USD por minuto de participante con vídeo y 0,010 USD por minuto grabado, tras una cuota gratis mensual (10 000 min de participante y 100 min de grabación); una clase de 1 h con 20 alumnos ≈ 3,1 USD (spec §2.7). Más el almacenamiento R2 (≈300 MB/h). Por eso el **interruptor por institución** (apagado por defecto): hoy evita pagar minutos de quien no lo ha pedido y es donde se engancha el cobro futuro (backlog).
 - **Vigilar:** filas `event_recording` en `FAILED` o `IMPORTING` con `updated_at` antiguo; los `429` del webhook (`POST /api/webhooks/realtimekit`, 300 por minuto e IP); entregas legítimas con `400` (clave pública, 34.5 punto 6); y el consumo en el panel de RealtimeKit.
+
+## 35. Cupones de invitación por correo (V41)
+
+ADR [[0102-cupones-de-invitacion-por-correo]] (`memory/decisions/0102-cupones-de-invitacion-por-correo.md`). Backend + frontend (Worker público para el registro y Worker admin para el portal).
+
+**Qué hace:** en `/console/billing/coupons` el superadmin pega una lista de correos, elige plan, duración de la prueba en días, «canjeable hasta» opcional, mensaje e idioma; cada correo recibe su propio código de un solo uso con un botón a `https://<dominio base>/register?cupon=<código>`. El asistente de registro precarga el código (campo opcional «Código de invitación» en el paso del administrador) y, al crear la institución, el plan queda activo durante esos días. El cupón manual gana el campo opcional «Duración (días)».
+
+**Migración `V41__coupon_invitations.sql` (aditiva, sin reversión necesaria):** `billing_coupon` gana `recipient_email`, `grant_days` (1–730), `sent_at` y `batch_id`, todas opcionales, más el índice parcial `billing_coupon_batch_idx`. Un backend anterior sigue funcionando con la tabla migrada (ignora las columnas). Sin RLS (la tabla ya era global).
+
+**Variables y ajustes:** ninguno nuevo. Los correos salen por el proveedor de correo de la plataforma ya configurado (Cloudflare o Brevo) y usan `app.tenancy.base-domain` para el enlace de registro.
+
+**Orden:** respaldo previo → `deploy.sh <etiqueta>` (Flyway 40 → 41 la aplica el backend al arrancar) → publicar los dos Workers.
+
+**Humo:**
+1. Portal → Cobros → Cupones: la tarjeta «Enviar cupones por correo» aparece; enviar a un correo propio con 7 días. El resultado dice «1 de 1 correos enviados» y la lista muestra el destinatario con la etiqueta «Enviado».
+2. El correo llega con código, plan, «7 días» y el botón. El botón abre `https://<dominio base>/register?cupon=…` con el campo «Código de invitación» relleno.
+3. Registrar una institución de prueba: la pantalla final dice «Tu plan … está activo hasta el …» y en su panel Administración › Plan aparece el plan con origen cupón y fin a 7 días. En el portal el cupón pasa a «Canjeado» (`1/1`).
+4. Reintentar el mismo código en otra institución: «El cupón no es válido» (un solo uso).
+5. Borrar la institución de prueba desde el portal.
+
+**Reversión:** desplegar la imagen anterior; la V41 puede quedarse (columnas opcionales). Los cupones ya enviados siguen canjeables desde el panel de la institución con la duración del periodo del plan (el backend anterior ignora `grant_days`).

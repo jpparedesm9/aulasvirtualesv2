@@ -7,6 +7,8 @@ export interface TenantRegistrationResult {
   slug: string;
   loginUrl: string;
   customDomain: { hostname: string; status: string; txtRecordName: string; txtRecordValue: string } | null;
+  /** Plan activado por el código de invitación enviado en el registro; nulo si no se envió o no se pudo canjear. */
+  coupon?: { planCode: string; planName: string; until: string } | null;
 }
 
 export interface ThemeSummary { code: string; name: string; description: string; tokens: ThemeTokens; enabled: boolean }
@@ -248,10 +250,13 @@ export interface BillingSettingsView {
   annualDiscountPct: number; graceDays: number; salesContactUrl: string | null; withdrawalCommissionPct: number; withdrawalMinCents: number;
   contactEmail: string | null; holdDays: number;
 }
+/** `grantDays` nulo = regala un periodo del plan; `recipientEmail`/`sentAt`/`batchId` solo en cupones enviados por correo. */
 export interface CouponView {
   id: string; code: string; planCode: string | null; period: BillingPeriod; maxRedemptions: number; redeemedCount: number;
   expiresAt: string | null; active: boolean; note: string | null; createdAt: string;
+  grantDays: number | null; recipientEmail: string | null; sentAt: string | null; batchId: string | null;
 }
+export interface CouponBatchResult { batchId: string; created: number; sent: number; failed: string[]; invalid: string[]; coupons: CouponView[] }
 /** Suscripción vigente de una institución (o FREE: `period`, `source`, `status` y `currentPeriodEnd` nulos). */
 export interface TenantBillingRow {
   tenantId: string; slug: string; name: string; planCode: string; period: BillingPeriod | null; source: BillingSource | null;
