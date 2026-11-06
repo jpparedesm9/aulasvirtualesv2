@@ -15,10 +15,26 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class BillingPlanStore {
 
-    public record Plan(UUID id, String code, String name, PlanKind kind, Integer maxUsers, int monthlyPriceCents, boolean annualAllowed,
-                       boolean active, int sortOrder, String description, String paypalPlanMonthlyId, String paypalPlanAnnualId) { }
+    /** Cupos mensuales (v2): nulo = sin límite. {@code maxUsers} son usuarios activos al mes. {@code commissionPct} nulo = el ajuste global. */
+    public record Quotas(Integer aiCallsMonth, Integer meetingMinutesMonth, Integer recordingMinutesMonth, Integer transcriptionMinutesMonth, Integer videoGb,
+                         Integer commissionPct, boolean customDomain) {
+        public static final Quotas UNLIMITED = new Quotas(null, null, null, null, null, null, false);
+    }
 
-    private static final String COLS = "id, code, name, kind, max_users, monthly_price_cents, annual_allowed, active, sort_order, description, paypal_plan_monthly_id, paypal_plan_annual_id";
+    public record Plan(UUID id, String code, String name, PlanKind kind, Integer maxUsers, int monthlyPriceCents, boolean annualAllowed,
+                       boolean active, int sortOrder, String description, String paypalPlanMonthlyId, String paypalPlanAnnualId, Quotas quotas) {
+        /** Plan sin cupos (compatibilidad con el código anterior a v2). */
+        public Plan(UUID id, String code, String name, PlanKind kind, Integer maxUsers, int monthlyPriceCents, boolean annualAllowed,
+                    boolean active, int sortOrder, String description, String paypalPlanMonthlyId, String paypalPlanAnnualId) {
+            this(id, code, name, kind, maxUsers, monthlyPriceCents, annualAllowed, active, sortOrder, description, paypalPlanMonthlyId, paypalPlanAnnualId, Quotas.UNLIMITED);
+        }
+        public Plan withQuotas(Quotas q) {
+            return new Plan(id, code, name, kind, maxUsers, monthlyPriceCents, annualAllowed, active, sortOrder, description, paypalPlanMonthlyId, paypalPlanAnnualId, q);
+        }
+    }
+
+    private static final String COLS = "id, code, name, kind, max_users, monthly_price_cents, annual_allowed, active, sort_order, description, paypal_plan_monthly_id, paypal_plan_annual_id, "
+            + "ai_calls_month, meeting_minutes_month, recording_minutes_month, transcription_minutes_month, video_gb, commission_pct, custom_domain";
     private final JdbcClient jdbc;
 
     BillingPlanStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
@@ -26,7 +42,10 @@ public class BillingPlanStore {
     static Plan map(ResultSet rs, int n) throws SQLException {
         return new Plan(rs.getObject("id", UUID.class), rs.getString("code"), rs.getString("name"), PlanKind.valueOf(rs.getString("kind")),
                 rs.getObject("max_users", Integer.class), rs.getInt("monthly_price_cents"), rs.getBoolean("annual_allowed"), rs.getBoolean("active"),
-                rs.getInt("sort_order"), rs.getString("description"), rs.getString("paypal_plan_monthly_id"), rs.getString("paypal_plan_annual_id"));
+                rs.getInt("sort_order"), rs.getString("description"), rs.getString("paypal_plan_monthly_id"), rs.getString("paypal_plan_annual_id"),
+                new Quotas(rs.getObject("ai_calls_month", Integer.class), rs.getObject("meeting_minutes_month", Integer.class), rs.getObject("recording_minutes_month", Integer.class),
+                        rs.getObject("transcription_minutes_month", Integer.class), rs.getObject("video_gb", Integer.class), rs.getObject("commission_pct", Integer.class),
+                        rs.getBoolean("custom_domain")));
     }
 
     @Transactional(readOnly = true)
@@ -44,11 +63,14 @@ public class BillingPlanStore {
     @Transactional
     public void insert(Plan p) {
         jdbc.sql("""
-                INSERT INTO billing_plan (id, code, name, kind, max_users, monthly_price_cents, annual_allowed, active, sort_order, description)
-                VALUES (:id, :code, :name, :kind, :max, :price, :annual, :active, :sort, :desc)""")
+                INSERT INTO billing_plan (id, code, name, kind, max_users, monthly_price_cents, annual_allowed, active, sort_order, description,
+                                          ai_calls_month, meeting_minutes_month, recording_minutes_month, transcription_minutes_month, video_gb, commission_pct, custom_domain)
+                VALUES (:id, :code, :name, :kind, :max, :price, :annual, :active, :sort, :desc, :ai, :meet, :rec, :trans, :video, :fee, :domain)""")
                 .param("id", p.id()).param("code", p.code()).param("name", p.name()).param("kind", p.kind().name()).param("max", p.maxUsers())
                 .param("price", p.monthlyPriceCents()).param("annual", p.annualAllowed()).param("active", p.active()).param("sort", p.sortOrder())
-                .param("desc", p.description()).update();
+                .param("desc", p.description()).param("ai", p.quotas().aiCallsMonth()).param("meet", p.quotas().meetingMinutesMonth()).param("rec", p.quotas().recordingMinutesMonth())
+                .param("trans", p.quotas().transcriptionMinutesMonth()).param("video", p.quotas().videoGb()).param("fee", p.quotas().commissionPct())
+                .param("domain", p.quotas().customDomain()).update();
     }
 
     /** Edita nombre, tope, precio, anual, activo, orden y descripción. Con {@code priceChanged} anula los ids de PayPal (spec §5). */
@@ -57,11 +79,16 @@ public class BillingPlanStore {
         jdbc.sql("""
                 UPDATE billing_plan SET name = :name, max_users = :max, monthly_price_cents = :price, annual_allowed = :annual, active = :active,
                        sort_order = :sort, description = :desc, updated_at = now(),
+                       ai_calls_month = :ai, meeting_minutes_month = :meet, recording_minutes_month = :rec, transcription_minutes_month = :trans,
+                       video_gb = :video, commission_pct = :fee, custom_domain = :domain,
                        paypal_plan_monthly_id = CASE WHEN :reset THEN NULL ELSE paypal_plan_monthly_id END,
                        paypal_plan_annual_id  = CASE WHEN :reset THEN NULL ELSE paypal_plan_annual_id END
                  WHERE id = :id""")
                 .param("id", p.id()).param("name", p.name()).param("max", p.maxUsers()).param("price", p.monthlyPriceCents()).param("annual", p.annualAllowed())
-                .param("active", p.active()).param("sort", p.sortOrder()).param("desc", p.description()).param("reset", priceChanged).update();
+                .param("active", p.active()).param("sort", p.sortOrder()).param("desc", p.description()).param("reset", priceChanged)
+                .param("ai", p.quotas().aiCallsMonth()).param("meet", p.quotas().meetingMinutesMonth()).param("rec", p.quotas().recordingMinutesMonth())
+                .param("trans", p.quotas().transcriptionMinutesMonth()).param("video", p.quotas().videoGb()).param("fee", p.quotas().commissionPct())
+                .param("domain", p.quotas().customDomain()).update();
     }
 
     @Transactional

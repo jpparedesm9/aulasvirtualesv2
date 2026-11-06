@@ -226,4 +226,11 @@ public class RecordingStore {
                 rs.getObject("asset_id", UUID.class), rs.getString("inbox_key"), sizeOrNull, durationOrNull, instant(rs, "started_at"),
                 instant(rs, "stopped_at"), rs.getObject("published_item_id", UUID.class), instant(rs, "created_at"), instant(rs, "updated_at"));
     }
+
+    /** Anota los segundos ya contados en el cupo de grabación (una sola vez por grabación): {@code true} si este llamador los anotó. */
+    @Transactional
+    public boolean markBilled(UUID id, int seconds) {
+        return jdbc.sql("UPDATE event_recording SET billed_seconds = :s, updated_at = now() WHERE id = :id AND billed_seconds IS NULL")
+                .param("id", id).param("s", seconds).update() == 1;
+    }
 }

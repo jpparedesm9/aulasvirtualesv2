@@ -4,7 +4,21 @@ export type SubscriptionPeriod = 'MONTHLY' | 'ANNUAL';
 export type SubscriptionSource = 'PAYPAL' | 'COUPON' | 'MANUAL';
 export type SubscriptionStatus = 'PENDING' | 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'EXPIRED';
 
-/** Lo que el plan vigente concede a la institución; sin suscripción vigente es FREE con `status` y `periodEnd` nulos. `maxUsers` nulo = ilimitado. */
+/** Un cupo mensual (ADR-0101): `limit` nulo = sin límite; `used` incluye lo cubierto por paquetes (`fromCredits`); `credits` = saldo de paquetes. */
+export interface Quota { limit: number | null; used: number; fromCredits: number; credits: number }
+/** Lo que queda del cupo del plan más los créditos; `Infinity` sin límite. */
+export function quotaRemaining(q: Quota): number {
+  if (q.limit === null) return Infinity;
+  return Math.max(0, q.limit - (q.used - q.fromCredits)) + q.credits;
+}
+export function quotaExhausted(q: Quota): boolean { return q.limit !== null && quotaRemaining(q) <= 0; }
+export interface Quotas { aiCalls: Quota; meetingMinutes: Quota; recordingMinutes: Quota; transcriptionMinutes: Quota }
+export type CreditKind = 'AI' | 'MEETING' | 'RECORDING';
+
+/**
+ * Lo que el plan vigente concede a la institución; sin suscripción vigente es FREE con `status` y `periodEnd` nulos. `maxUsers` nulo = ilimitado
+ * (usuarios activos al mes). `exempt`: todo sin límite y sin suscripción (ADR-0103). `quotasEnforced`: los cupos cortan de verdad o solo se miden.
+ */
 export interface Entitlement {
   planCode: string;
   kind: PlanKind;
@@ -15,8 +29,14 @@ export interface Entitlement {
   status: SubscriptionStatus | null;
   periodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  exempt: boolean;
+  quotas: Quotas;
+  videoBytesLimit: number | null;
+  commissionPct: number;
+  quotasEnforced: boolean;
 }
 
+/** Precio y cupos de un plan (cupos nulos = sin límite). */
 export interface PriceView {
   code: string;
   name: string;
@@ -27,7 +47,18 @@ export interface PriceView {
   annualAllowed: boolean;
   active: boolean;
   description: string | null;
+  aiCallsMonth: number | null;
+  meetingMinutesMonth: number | null;
+  recordingMinutesMonth: number | null;
+  transcriptionMinutesMonth: number | null;
+  videoGb: number | null;
+  commissionPct: number;
+  customDomain: boolean;
 }
+
+/** Paquete comprable: unidades del tipo principal y, si la hay, bonificación. Mismo precio en todos los planes; no caduca. */
+export interface PackView { code: string; name: string; kind: CreditKind; units: number; bonusKind: CreditKind | null; bonusUnits: number | null; priceCents: number; active: boolean; sortOrder: number }
+export interface CreditView { id: string; kind: CreditKind; units: number; source: 'PAYPAL_ORDER' | 'MANUAL'; reference: string | null; note: string | null; createdAt: string }
 
 export interface SubscriptionView {
   id: string;
@@ -65,11 +96,16 @@ export interface BillingOverview {
   salesContactUrl: string | null;
   payments: PaymentView[];
   paypalConfigured: boolean;
+  annualFreeMonths: number;
+  packs: PackView[];
+  credits: CreditView[];
 }
 
 /** `GET /api/public/plans`. */
 export interface PublicPlans {
   plans: PriceView[];
   annualDiscountPct: number;
+  annualFreeMonths: number;
   salesContactUrl: string | null;
+  packs: PackView[];
 }

@@ -4,6 +4,8 @@ import cloud.aulasvirtuales.lms.ai.AiGateway;
 import cloud.aulasvirtuales.lms.ai.EmbeddingRequest;
 import cloud.aulasvirtuales.lms.ai.EmbeddingResponse;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
+import cloud.aulasvirtuales.lms.billing.UsageMeter;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.AuthorView;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -75,13 +77,15 @@ public class SemanticSearchService {
     private final SemanticProperties props;
     private final AiGateway ai;
     private final Entitlements entitlements;
+    private final UsageMeter usage;
     private final TransactionTemplate read;
     /** Búsquedas de cada persona que llegaron (o iban a llegar) al proveedor en su minuto actual. */
     private final Cache<UUID, AtomicInteger> perUser = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(100_000).build();
 
     SemanticSearchService(ForumAccess access, RespondFirstFilter readFilter, EmbeddingStore store, ForumViews views,
-                          SemanticProperties props, AiGateway ai, Entitlements entitlements, PlatformTransactionManager txManager) {
+                          SemanticProperties props, AiGateway ai, Entitlements entitlements, UsageMeter usage, PlatformTransactionManager txManager) {
+        this.usage = usage;
         this.access = access;
         this.readFilter = readFilter;
         this.store = store;
@@ -103,6 +107,7 @@ public class SemanticSearchService {
         if (!entitlements.current().aiEnabled()) return new SemanticPage(List.of(), NOT_IN_PLAN);   // sin plan con IA no se gasta embedding
         Query query = embed(auth.q(), auth.ctx().userId());
         if (query == null) return new SemanticPage(List.of(), UNAVAILABLE);
+        usage.addAiCalls(TenantContext.require(), 1);   // una consulta de IA por búsqueda (ADR-0101)
 
         return read.execute(st -> {
             UUID spaceId = auth.ctx().space().id();

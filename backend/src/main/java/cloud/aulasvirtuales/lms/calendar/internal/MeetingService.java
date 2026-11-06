@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitExcepti
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitProperties;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -39,21 +40,22 @@ public class MeetingService {
     private static final long BUSY_RETRY_MILLIS = 200;
 
     /** {@code role}: {@code HOST} o {@code PARTICIPANT}. {@code expiresAt}: fin de la ventana de entrada, cuando vence el token. */
-    public record MeetingJoin(String token, String role, Instant expiresAt, String title) {
+    public record MeetingJoin(String token, String role, Instant expiresAt, String title, boolean recordingAllowed) {
         /** Spring MVC escribe el valor devuelto en el log (DEBUG): el token no puede salir en el texto del registro. */
         @Override
-        public String toString() { return "MeetingJoin[token=****, role=" + role + ", expiresAt=" + expiresAt + ", title=" + title + "]"; }
+        public String toString() { return "MeetingJoin[token=****, role=" + role + ", expiresAt=" + expiresAt + ", title=" + title + ", recordingAllowed=" + recordingAllowed + "]"; }
     }
 
     private final EventService events; private final EventAccess access; private final EventStore store; private final Materials materials;
     private final RealtimeKitConfigProvider config; private final RealtimeKitClient client; private final UserAccounts users;
     private final CalendarClock clock; private final TransactionTemplate tx; private final RealtimeKitProperties props;
+    private final Entitlements entitlements;
 
     MeetingService(EventService events, EventAccess access, EventStore store, Materials materials, RealtimeKitConfigProvider config,
                    RealtimeKitClient client, UserAccounts users, CalendarClock clock, PlatformTransactionManager txm,
-                   RealtimeKitProperties props) {
+                   RealtimeKitProperties props, Entitlements entitlements) {
         this.events = events; this.access = access; this.store = store; this.materials = materials; this.config = config;
-        this.client = client; this.users = users; this.clock = clock;
+        this.client = client; this.users = users; this.clock = clock; this.entitlements = entitlements;
         this.tx = new TransactionTemplate(txm); this.props = props;
     }
 
@@ -62,6 +64,7 @@ public class MeetingService {
         EventStore.Row e = events.require(eventId, access.viewer());
         if (e.meetingProvider() == null) throw new DomainException(ErrorCode.MEETING_NOT_AVAILABLE);
         if (!materials.meetingsEnabled()) throw new DomainException(ErrorCode.MEETINGS_NOT_ENABLED);
+        entitlements.requireMeetingMinutes();   // cupo mensual de minutos (ADR-0101); solo corta si los cupos se imponen
         RealtimeKitConfig cfg = config.require();
         Instant now = clock.now(), opens = e.meetingOpensAt(), closes = e.meetingClosesAt();
         if (now.isBefore(opens) || now.isAfter(closes)) {
@@ -73,8 +76,9 @@ public class MeetingService {
             UUID meetingId = e.meetingId() != null ? e.meetingId() : ensureMeeting(cfg, eventId, now);
             String token = client.addParticipant(cfg, new AddParticipant(meetingId, userId, displayName(userId), null,
                     host ? cfg.presetHost() : cfg.presetParticipant(), closes));
+            store.recordJoin(TenantContext.require(), meetingId, userId);   // para medir minutos × participantes al terminar (ADR-0101)
             log.info("Entrada a la reunión del evento {} (usuario {}, rol {})", eventId, userId, host ? "HOST" : "PARTICIPANT");
-            return new MeetingJoin(token, host ? "HOST" : "PARTICIPANT", closes, e.title());
+            return new MeetingJoin(token, host ? "HOST" : "PARTICIPANT", closes, e.title(), entitlements.recordingAllowed(TenantContext.require()));
         } catch (RealtimeKitException ex) {
             // solo el motivo corto y el estado HTTP: la excepción no lleva cuerpos ni tokens
             log.warn("RealtimeKit rechazó la entrada al evento {} ({})", eventId, ex.getMessage());

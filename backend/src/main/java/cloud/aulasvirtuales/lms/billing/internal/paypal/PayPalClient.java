@@ -36,9 +36,12 @@ public class PayPalClient {
     private static final Logger log = LoggerFactory.getLogger(PayPalClient.class);
     public static final List<String> WEBHOOK_EVENTS = List.of("BILLING.SUBSCRIPTION.ACTIVATED", "BILLING.SUBSCRIPTION.UPDATED",
             "BILLING.SUBSCRIPTION.RE-ACTIVATED", "BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.SUSPENDED", "BILLING.SUBSCRIPTION.EXPIRED",
-            "BILLING.SUBSCRIPTION.PAYMENT.FAILED", "PAYMENT.SALE.COMPLETED", "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED");
+            "BILLING.SUBSCRIPTION.PAYMENT.FAILED", "PAYMENT.SALE.COMPLETED", "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED",
+            "CHECKOUT.ORDER.APPROVED", "PAYMENT.CAPTURE.COMPLETED");
 
     public record Subscription(String id, String status, String approveUrl, Instant startTime, Instant nextBillingTime, String planId) { }
+    /** Pedido de pago único (Orders v2): {@code captureId} solo tras capturar; {@code customId} es lo que se envió al crearlo. */
+    public record Order(String id, String status, String approveUrl, String captureId, String customId, Integer amountCents) { }
     public record Webhook(String id, String url) { }
     private record Token(String value, Instant expiresAt, int credentialsHash) { }
 
@@ -98,6 +101,39 @@ public class PayPalClient {
         body.putObject("application_context").put("brand_name", "Aulas Virtuales").put("user_action", "SUBSCRIBE_NOW")
                 .put("return_url", returnUrl).put("cancel_url", cancelUrl);
         return subscription(call(c, "POST", "/v1/billing/subscriptions", body, "createSubscription"));
+    }
+
+    /** Pedido de pago único (paquetes, ADR-0101): {@code intent=CAPTURE}, un solo importe en USD, aprobación en PayPal y captura al volver. */
+    public Order createOrder(PayPalConfig c, int amountCents, String description, String customId, String returnUrl, String cancelUrl) {
+        String amount = String.format(java.util.Locale.ROOT, "%d.%02d", amountCents / 100, amountCents % 100);
+        ObjectNode body = mapper.createObjectNode().put("intent", "CAPTURE");
+        ObjectNode unit = body.putArray("purchase_units").addObject().put("description", description).put("custom_id", customId);
+        unit.putObject("amount").put("currency_code", "USD").put("value", amount);
+        body.putObject("application_context").put("brand_name", "Aulas Virtuales").put("user_action", "PAY_NOW").put("shipping_preference", "NO_SHIPPING")
+                .put("return_url", returnUrl).put("cancel_url", cancelUrl);
+        return order(call(c, "POST", "/v2/checkout/orders", body, "createOrder"));
+    }
+
+    public Order getOrder(PayPalConfig c, String id) { return order(call(c, "GET", "/v2/checkout/orders/" + id, null, "getOrder")); }
+
+    /** Captura un pedido aprobado. PayPal responde 422 {@code ORDER_ALREADY_CAPTURED} si ya se capturó: el llamador relee el pedido. */
+    public Order captureOrder(PayPalConfig c, String id) {
+        return order(call(c, "POST", "/v2/checkout/orders/" + id + "/capture", mapper.createObjectNode(), "captureOrder"));
+    }
+
+    private Order order(JsonNode n) {
+        String approve = null;
+        for (JsonNode l : n.path("links")) if ("approve".equals(l.path("rel").asString()) || "payer-action".equals(l.path("rel").asString())) approve = l.path("href").asString();
+        JsonNode unit = n.path("purchase_units").path(0);
+        String captureId = null;
+        JsonNode capture = unit.path("payments").path("captures").path(0);
+        if (!capture.isMissingNode() && "COMPLETED".equals(capture.path("status").asString(""))) captureId = capture.path("id").asString(null);
+        Integer cents = null;
+        String value = unit.path("amount").path("value").asString(null);
+        if (value != null) {
+            try { cents = new java.math.BigDecimal(value).movePointRight(2).intValueExact(); } catch (NumberFormatException | ArithmeticException ignored) { /* sin importe legible */ }
+        }
+        return new Order(n.path("id").asString(), n.path("status").asString(), approve, captureId, unit.path("custom_id").asString(null), cents);
     }
 
     public Subscription getSubscription(PayPalConfig c, String id) {

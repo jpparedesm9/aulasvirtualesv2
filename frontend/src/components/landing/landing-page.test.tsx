@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import es from '../../../messages/es.json';
 import { renderWithProviders as render, screen, within } from '@/test/render';
 import type { PublicPlans } from '@/lib/billing/types';
+import { PRICE_V2 } from '@/test/billing-fixtures';
 
 vi.mock('next-intl/server', () => ({
   getTranslations: async (ns: string) => createTranslator({ locale: 'es', messages: es, namespace: ns as 'landing' }),
@@ -16,10 +17,12 @@ import { LandingPage } from './landing-page';
 const directory = { enabled: false, error: false, items: [] };
 const plans: PublicPlans = {
   annualDiscountPct: 15,
+  annualFreeMonths: 2,
   salesContactUrl: null,
+  packs: [],
   plans: [
-    { code: 'FREE', name: 'Gratis', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: true, active: true, description: null },
-    { code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 20, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true, active: true, description: null },
+    { code: 'FREE', name: 'Gratis', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: true, active: true, description: null, ...PRICE_V2 },
+    { code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 20, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true, active: true, description: null, ...PRICE_V2 },
   ],
 };
 
@@ -32,7 +35,7 @@ describe('LandingPage pricing', () => {
     await show(plans);
     expect(screen.getAllByRole('link', { name: 'Precios' }).length).toBeGreaterThan(0);
     const section = document.getElementById('precios')!;
-    expect(within(section).getByRole('heading', { name: 'Precios claros' })).toBeInTheDocument();
+    expect(within(section).getByRole('heading', { name: /Elige el plan por el tamaño de tu institución/ })).toBeInTheDocument();
     expect(within(section).getByText('$20.00')).toBeInTheDocument();
     expect(screen.getByText('Gratis hasta 5 usuarios; después, planes por número de usuarios desde $20.00 al mes. Consulta la sección Precios.')).toBeInTheDocument();
     expect(screen.queryByText(/Estamos cerrando los planes/)).toBeNull();

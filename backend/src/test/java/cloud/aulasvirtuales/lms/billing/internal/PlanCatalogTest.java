@@ -37,12 +37,17 @@ class PlanCatalogTest extends BillingTestSupport {
     @Autowired PlatformTransactionManager txManager;
 
     /** `billing_plan` y los ajustes son globales: cada prueba deja el catálogo sembrado como estaba. */
+    /** V42 siembra COMMUNITY y STANDARD ocultos; otra clase (SubscriptionFlowTest) los activa durante sus pruebas y una base externa puede conservarlo. */
+    @org.junit.jupiter.api.BeforeEach
+    void hideLegacyPlans() { superuser("UPDATE billing_plan SET active = false WHERE code IN ('COMMUNITY','STANDARD')"); }
+
     @AfterEach
     void restoreCatalog() {
         superuser("DELETE FROM billing_plan WHERE code = 'ENTERPRISE'",
                 "UPDATE billing_plan SET paypal_plan_monthly_id = NULL, paypal_plan_annual_id = NULL",
-                "UPDATE billing_plan SET monthly_price_cents = 2000 WHERE code = 'BASIC'");
+                "UPDATE billing_plan SET monthly_price_cents = 2500 WHERE code = 'BASIC'");
         settings.clear(rootId, SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT);
+        settings.clear(rootId, SettingKeys.BILLING_ANNUAL_FREE_MONTHS);
     }
 
     @Test
@@ -50,8 +55,10 @@ class PlanCatalogTest extends BillingTestSupport {
         MvcTestResult r = mvc.get().uri("/api/public/plans").header("Host", PLATFORM_HOST).exchange();
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         String body = TenantApi.body(r);
-        assertThat(body).contains("\"annualDiscountPct\":15").contains("\"code\":\"BASIC\"").contains("\"annualPriceCents\":20400")   // 2000*12*0.85
-                .contains("\"code\":\"COMMUNITY\"");
+        // Dos meses gratis por defecto (ADR-0101): 2500 × 10; el descuento equivalente es informativo (17 %). COMMUNITY ya no se ofrece.
+        assertThat(body).contains("\"annualDiscountPct\":17").contains("\"annualFreeMonths\":2").contains("\"code\":\"BASIC\"").contains("\"annualPriceCents\":25000")
+                .contains("\"code\":\"CAMPUS\"").contains("\"aiCallsMonth\":1000").contains("\"commissionPct\":8").doesNotContain("\"code\":\"COMMUNITY\"")
+                .contains("\"packs\":[").contains("\"code\":\"AI_1000\"");
         assertThat(r.getResponse().getHeader("Cache-Control")).contains("max-age=300").contains("public");
         assertThat(mvc.get().uri("/api/public/plans").header("Host", t.host()).exchange().getResponse().getStatus()).isEqualTo(200);
     }
@@ -65,13 +72,13 @@ class PlanCatalogTest extends BillingTestSupport {
         assertThat(FakePayPal.get().planCount()).isEqualTo(2);
         assertThat(settings.fresh().values()).containsKey(SettingKeys.PAYPAL_PRODUCT_ID);
 
-        assertThat(platformPut("/api/platform/billing/settings", "{\"annualDiscountPct\":20}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(platformPut("/api/platform/billing/settings", "{\"annualFreeMonths\":3}").getResponse().getStatus()).isEqualTo(200);
         assertThat(catalog.paypalPlanId(config.fresh(), plans.byCode("BASIC").orElseThrow(), SubscriptionPeriod.ANNUAL)).isNotEqualTo(annual);
         assertThat(catalog.paypalPlanId(config.fresh(), plans.byCode("BASIC").orElseThrow(), SubscriptionPeriod.MONTHLY)).isEqualTo(monthly);
 
-        assertThat(platformPatch("/api/platform/billing/plans/" + basic.id(), "{\"monthlyPriceCents\":2500}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(platformPatch("/api/platform/billing/plans/" + basic.id(), "{\"monthlyPriceCents\":2600}").getResponse().getStatus()).isEqualTo(200);
         assertThat(catalog.paypalPlanId(config.fresh(), plans.byCode("BASIC").orElseThrow(), SubscriptionPeriod.MONTHLY)).isNotEqualTo(monthly);
-        settings.update(rootId, Map.of(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, "15"));
+        settings.update(rootId, Map.of(SettingKeys.BILLING_ANNUAL_FREE_MONTHS, "2"));
     }
 
     @Test
@@ -91,15 +98,15 @@ class PlanCatalogTest extends BillingTestSupport {
 
     @Test
     void annualPriceDoesNotOverflowForTheMaximumMonthlyPrice() {
-        assertThat(billingSettings.annualPriceCents(2000)).isEqualTo(20_400);
-        assertThat(billingSettings.annualPriceCents(100_000_000)).isEqualTo(1_020_000_000);   // 12 meses al 85 %
-        settings.update(rootId, Map.of(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, "0"));
+        assertThat(billingSettings.annualPriceCents(2000)).isEqualTo(20_000);   // 10 meses (dos gratis)
+        assertThat(billingSettings.annualPriceCents(100_000_000)).isEqualTo(1_000_000_000);
+        settings.update(rootId, Map.of(SettingKeys.BILLING_ANNUAL_FREE_MONTHS, "0"));
         assertThat(billingSettings.annualPriceCents(100_000_000)).isEqualTo(1_200_000_000);
 
-        settings.clear(rootId, SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT);
+        settings.clear(rootId, SettingKeys.BILLING_ANNUAL_FREE_MONTHS);
         var basic = plans.byCode("BASIC").orElseThrow();
         assertThat(platformPatch("/api/platform/billing/plans/" + basic.id(), "{\"monthlyPriceCents\":100000000}").getResponse().getStatus()).isEqualTo(200);
-        assertThat(TenantApi.body(mvc.get().uri("/api/public/plans").header("Host", PLATFORM_HOST).exchange())).contains("\"annualPriceCents\":1020000000");
+        assertThat(TenantApi.body(mvc.get().uri("/api/public/plans").header("Host", PLATFORM_HOST).exchange())).contains("\"annualPriceCents\":1000000000");
     }
 
     @Test
@@ -116,7 +123,7 @@ class PlanCatalogTest extends BillingTestSupport {
         assertThat(renamed.paypalPlanMonthlyId()).isEqualTo(withIds.paypalPlanMonthlyId());   // sin cambio de precio, se conservan
         assertThat(renamed.paypalPlanAnnualId()).isEqualTo(withIds.paypalPlanAnnualId());
 
-        assertThat(platformPatch("/api/platform/billing/plans/" + basic.id(), "{\"monthlyPriceCents\":2500}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(platformPatch("/api/platform/billing/plans/" + basic.id(), "{\"monthlyPriceCents\":2600}").getResponse().getStatus()).isEqualTo(200);
         var repriced = plans.byCode("BASIC").orElseThrow();
         assertThat(repriced.paypalPlanMonthlyId()).isNull();
         assertThat(repriced.paypalPlanAnnualId()).isNull();
@@ -126,16 +133,17 @@ class PlanCatalogTest extends BillingTestSupport {
     void editingAPlanWaitsForTheSamePerPlanLockAsPayPalPlanCreation() throws Exception {
         var basic = plans.byCode("BASIC").orElseThrow();
         assertThat(blockedWhileLockHeld(basic.id(),
-                () -> catalog.update(basic.id(), new PlanUpdate(null, null, 2500, null, null, null, null)))).isTrue();
-        assertThat(plans.byCode("BASIC").orElseThrow().monthlyPriceCents()).isEqualTo(2500);
+                () -> catalog.update(basic.id(), new PlanUpdate(null, null, 2600, null, null, null, null, null, null, null, null, null, null, null, null)))).isTrue();
+        assertThat(plans.byCode("BASIC").orElseThrow().monthlyPriceCents()).isEqualTo(2600);
     }
 
     @Test
     void changingTheDiscountWaitsForThePlanLocksBeforeResettingAnnualIds() throws Exception {
         var basic = plans.byCode("BASIC").orElseThrow();
         assertThat(blockedWhileLockHeld(basic.id(),
-                () -> catalog.updateSettings(rootId, Map.of(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, "20")))).isTrue();
-        assertThat(billingSettings.annualDiscountPct()).isEqualTo(20);
+                () -> catalog.updateSettings(rootId, Map.of(SettingKeys.BILLING_ANNUAL_FREE_MONTHS, "3")))).isTrue();
+        assertThat(billingSettings.annualFreeMonths()).isEqualTo(3);
+        assertThat(billingSettings.annualDiscountPct()).isEqualTo(25);
     }
 
     /** Retiene el bloqueo del plan en otra transacción, comprueba que {@code action} no termina mientras tanto y que termina al soltarlo. */

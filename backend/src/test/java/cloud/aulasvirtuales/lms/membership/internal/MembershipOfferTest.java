@@ -29,12 +29,9 @@ class MembershipOfferTest extends MembershipTestSupport {
     }
 
     @Test
-    void enablingNeedsTheCommunityPlanButSavingADisabledOfferDoesNot() {
-        MvcTestResult refused = put(offer(true, 1500));
-        assertThat(refused.getResponse().getStatus()).isEqualTo(409);
-        assertThat(TenantApi.<String>json(refused, "$.code")).isEqualTo("MEMBERSHIP_NOT_IN_PLAN");
+    void enablingWorksOnAnyPlanSinceV2AndSavingADisabledOfferToo() {
+        // v2 (ADR-0101): vender está en todos los planes, también en el gratuito; ya no hace falta el plan Comunidad.
         assertThat(put(offer(false, 1500)).getResponse().getStatus()).isEqualTo(200);
-        community();
         MvcTestResult ok = put(offer(true, 1500));
         assertThat(ok.getResponse().getStatus()).isEqualTo(200);
         MvcTestResult read = api.get(admin, "/api/tenant/membership/offer");

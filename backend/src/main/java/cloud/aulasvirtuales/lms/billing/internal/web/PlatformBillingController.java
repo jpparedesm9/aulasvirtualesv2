@@ -20,6 +20,15 @@ import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.time.Instant;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingSettingsUpdate;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingSettingsView;
+import cloud.aulasvirtuales.lms.billing.CreditKind;
+import cloud.aulasvirtuales.lms.billing.internal.AddonPackStore;
+import cloud.aulasvirtuales.lms.billing.internal.CreditStore;
+import cloud.aulasvirtuales.lms.billing.internal.ExemptionStore;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CreditGrant;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CreditView;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.ExemptionUpdate;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PackUpsert;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PackView;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponBatchResult;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponBatchSend;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponCreate;
@@ -65,22 +74,32 @@ public class PlatformBillingController {
     private final PlatformSettings platformSettings;
     private final CouponService couponService;
     private final CouponStore coupons;
+    private final ExemptionStore exemptions;
+    private final CreditStore credits;
+    private final AddonPackStore packs;
     private final PlatformBillingQueries queries;
     private final SubscriptionService subscriptions;
     private final SubscriptionStore subs;
     private final PaymentStore payments;
     private final TenantLookup tenants;
     private final Entitlements entitlements;
+    private final cloud.aulasvirtuales.lms.billing.internal.EntitlementService entitlementService;
 
     public PlatformBillingController(PlanCatalogService catalog, BillingPlanStore plans, BillingSettings settings, PlatformSettings platformSettings,
                                      CouponService couponService, CouponStore coupons, PlatformBillingQueries queries, SubscriptionService subscriptions,
-                                     SubscriptionStore subs, PaymentStore payments, TenantLookup tenants, Entitlements entitlements) {
+                                     SubscriptionStore subs, PaymentStore payments, TenantLookup tenants, Entitlements entitlements,
+                                     ExemptionStore exemptions, CreditStore credits, AddonPackStore packs,
+                                     cloud.aulasvirtuales.lms.billing.internal.EntitlementService entitlementService) {
+        this.exemptions = exemptions;
+        this.credits = credits;
+        this.packs = packs;
         this.queries = queries;
         this.subscriptions = subscriptions;
         this.subs = subs;
         this.payments = payments;
         this.tenants = tenants;
         this.entitlements = entitlements;
+        this.entitlementService = entitlementService;
         this.couponService = couponService;
         this.coupons = coupons;
         this.catalog = catalog;
@@ -91,7 +110,7 @@ public class PlatformBillingController {
 
     @GetMapping("/settings")
     public BillingSettingsView getSettings() {
-        return new BillingSettingsView(settings.annualDiscountPct(), settings.graceDays(), settings.salesContactUrl().orElse(null),
+        return new BillingSettingsView(settings.annualDiscountPct(), settings.annualFreeMonths(), settings.graceDays(), settings.salesContactUrl().orElse(null),
                 settings.withdrawalCommissionPct(), settings.withdrawalMinCents(), settings.contactEmail().orElse(null), settings.holdDays());
     }
 
@@ -166,8 +185,9 @@ public class PlatformBillingController {
     @GetMapping("/subscriptions")
     public List<TenantSubscriptionRow> subscriptions(@RequestParam(required = false) String status, @RequestParam(required = false) String query,
                                                      @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
-        return queries.subscriptions(blankToNull(status), blankToNull(query), pageOf(page), sizeOf(size)).stream()
-                .map(r -> new TenantSubscriptionRow(r, entitlements.current(r.tenantId()).usedUsers())).toList();
+        List<PlatformBillingQueries.TenantRow> rows = queries.subscriptions(blankToNull(status), blankToNull(query), pageOf(page), sizeOf(size));
+        java.util.Set<UUID> exempt = exemptions.exemptAmong(rows.stream().map(PlatformBillingQueries.TenantRow::tenantId).toList());
+        return rows.stream().map(r -> new TenantSubscriptionRow(r, entitlements.current(r.tenantId()).usedUsers(), exempt.contains(r.tenantId()))).toList();
     }
 
     @GetMapping("/tenants/{id}")
@@ -216,9 +236,52 @@ public class PlatformBillingController {
         Map<UUID, BillingPlanStore.Plan> byId = new HashMap<>();
         plans.all().forEach(p -> byId.put(p.id(), p));
         Instant now = Instant.now();
-        return new TenantBillingDetail(new TenantSubscriptionRow(row, entitlements.current(id).usedUsers()),
+        var ent = entitlements.current(id);
+        var exemption = exemptions.of(id);
+        return new TenantBillingDetail(new TenantSubscriptionRow(row, ent.usedUsers(), exemption.isPresent()),
                 portalView(subs.currentOf(id, now).orElse(null), byId), portalView(subs.scheduledOf(id, now).orElse(null), byId),
-                subs.historyOf(id, 50).stream().map(s -> portalView(s, byId)).toList(), queries.payments(null, null, id, 0, 50));
+                subs.historyOf(id, 50).stream().map(s -> portalView(s, byId)).toList(), queries.payments(null, null, id, 0, 50),
+                ent, exemption.map(ExemptionStore.Exemption::note).orElse(null), credits.of(id).stream().map(PlatformBillingController::creditView).toList());
+    }
+
+    static CreditView creditView(CreditStore.Credit c) { return new CreditView(c.id(), c.kind(), c.units(), c.source(), c.reference(), c.note(), c.createdAt()); }
+    static PackView packView(AddonPackStore.Pack p) { return new PackView(p.code(), p.name(), p.kind(), p.units(), p.bonusKind(), p.bonusUnits(), p.priceCents(), p.active(), p.sortOrder()); }
+
+    // ---- exención (ADR-0103), créditos manuales y paquetes (ADR-0101)
+
+    /** Exime (o deja de eximir) a la institución de todo cobro: todas las funciones sin límite, con o sin suscripción. */
+    @PutMapping("/tenants/{id}/exemption")
+    public TenantBillingDetail setExemption(@PathVariable UUID id, @Valid @RequestBody ExemptionUpdate body) {
+        requireTenant(id);
+        if (body.exempt()) exemptions.set(id, body.note(), actor()); else exemptions.clear(id);
+        entitlementService.invalidate(id);
+        platformSettings.recordAudit(actor(), "billing.exemption.update", id.toString(), "exempt=" + body.exempt());
+        return detail(id);
+    }
+
+    /** Regala créditos (consultas de IA, minutos de reunión o de grabación) que no caducan. */
+    @PostMapping("/tenants/{id}/credits")
+    public TenantBillingDetail grantCredits(@PathVariable UUID id, @Valid @RequestBody CreditGrant body) {
+        requireTenant(id);
+        credits.insert(new CreditStore.Credit(UUID.randomUUID(), id, body.kind(), body.units(), "MANUAL", null, body.note(), actor(), Instant.now()));
+        entitlementService.invalidate(id);
+        platformSettings.recordAudit(actor(), "billing.credit.grant", id.toString(), "kind=" + body.kind() + " units=" + body.units());
+        return detail(id);
+    }
+
+    @GetMapping("/packs")
+    public List<PackView> listPacks() { return packs.all().stream().map(PlatformBillingController::packView).toList(); }
+
+    @PutMapping("/packs/{code}")
+    public PackView upsertPack(@PathVariable String code, @Valid @RequestBody PackUpsert body) {
+        String c = code.trim().toUpperCase(Locale.ROOT);
+        if (!c.equals(body.code().trim().toUpperCase(Locale.ROOT))) throw new DomainException(ErrorCode.VALIDATION, "code");
+        if ((body.bonusKind() == null) != (body.bonusUnits() == null)) throw new DomainException(ErrorCode.VALIDATION, "bonusUnits");
+        AddonPackStore.Pack p = new AddonPackStore.Pack(c, body.name().trim(), body.kind(), body.units(), body.bonusKind(), body.bonusUnits(), body.priceCents(),
+                body.active() == null || body.active(), body.sortOrder() == null ? 100 : body.sortOrder());
+        packs.upsert(p);
+        platformSettings.recordAudit(actor(), "billing.pack.upsert", c, "price=" + p.priceCents() + " units=" + p.units());
+        return packView(packs.byCode(c).orElse(p));
     }
 
     private static PlatformSubscriptionView portalView(SubscriptionStore.Sub s, Map<UUID, BillingPlanStore.Plan> plans) {
@@ -242,8 +305,10 @@ public class PlatformBillingController {
 
     private PlanView view(BillingPlanStore.Plan p) {
         PlanCatalogService.PriceView v = catalog.view(p);
+        BillingPlanStore.Quotas q = p.quotas();
         return new PlanView(p.id(), p.code(), p.name(), p.kind(), p.maxUsers(), p.monthlyPriceCents(), v.annualPriceCents(), p.annualAllowed(), p.active(),
-                p.sortOrder(), p.description(), p.paypalPlanMonthlyId() != null, p.paypalPlanAnnualId() != null);
+                p.sortOrder(), p.description(), p.paypalPlanMonthlyId() != null, p.paypalPlanAnnualId() != null,
+                q.aiCallsMonth(), q.meetingMinutesMonth(), q.recordingMinutesMonth(), q.transcriptionMinutesMonth(), q.videoGb(), q.commissionPct(), q.customDomain());
     }
 
     static UUID actor() { return AuthenticatedPrincipal.current().userId(); }

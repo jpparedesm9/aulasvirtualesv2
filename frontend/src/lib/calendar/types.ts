@@ -69,6 +69,8 @@ export interface MeetingJoin {
   role: 'HOST' | 'PARTICIPANT';
   expiresAt: string;
   title: string;
+  /** Quedan minutos de grabación en el cupo del mes (ADR-0101); si no, la sala avisa al anfitrión antes de grabar. */
+  recordingAllowed: boolean;
 }
 
 /** Estado de una grabación de la reunión: las tres primeras son transitorias (el servidor sigue trabajando); `READY` y `FAILED` son terminales. */

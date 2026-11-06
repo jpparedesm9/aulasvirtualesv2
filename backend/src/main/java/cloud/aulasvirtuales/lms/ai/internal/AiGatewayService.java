@@ -84,9 +84,12 @@ public class AiGatewayService implements AiGateway {
     private final ChatCache chatCache;
     private final EmbeddingCache embeddingCache;
     private final AiCallRecorder recorder;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     public AiGatewayService(AiRouter router, AiConfigProvider config, AiProviders providers, AiCapacity capacity, AiCircuitBreaker breaker,
-                            ChatCache chatCache, EmbeddingCache embeddingCache, AiCallRecorder recorder) {
+                            ChatCache chatCache, EmbeddingCache embeddingCache, AiCallRecorder recorder,
+                            org.springframework.context.ApplicationEventPublisher publisher) {
+        this.publisher = publisher;
         this.router = router;
         this.config = config;
         this.providers = providers;
@@ -395,6 +398,7 @@ public class AiGatewayService implements AiGateway {
             int ct = c == null ? 0 : c.completionTokens();
             int cached = c == null ? 0 : c.cachedTokens();
             record(tenant, slot, model, fallback, false, pt, ct, cached, latency[0], queueWaitMs, Outcome.OK, model.costUsd(pt, ct, cached));
+            if (c != null && slot.isChat()) publisher.publishEvent(new cloud.aulasvirtuales.lms.ai.AiChatCompleted(tenant, slot));
             return a;
         } catch (InvalidResponse e) {
             latency[0] = ms(t0);

@@ -10,6 +10,7 @@ const row = (over: Partial<TenantSubscriptionRow['tenant']>, usedUsers = 4): Ten
   tenant: { tenantId: ID_A, slug: 'instituto-a', name: 'Instituto A', planCode: 'BASIC', period: 'MONTHLY', source: 'PAYPAL', status: 'ACTIVE',
     currentPeriodEnd: '2026-11-20T00:00:00Z', cancelAtPeriodEnd: false, maxUsers: 5, ...over },
   usedUsers,
+  exempt: false,
 });
 const ROWS = [
   row({}),

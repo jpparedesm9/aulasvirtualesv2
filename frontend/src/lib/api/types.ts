@@ -14,6 +14,8 @@ export interface TenantRegistrationResult {
 export interface ThemeSummary { code: string; name: string; description: string; tokens: ThemeTokens; enabled: boolean }
 
 export type { TenantInfo } from '@/lib/tenant/types';
+import type { CreditView, Entitlement } from '@/lib/billing/types';
+export type { CreditView, Entitlement };
 
 export interface DomainView {
   id: string;
@@ -241,13 +243,17 @@ export interface PayPalSettings { fields: SettingView[]; mode: 'sandbox' | 'live
 export interface PayPalTestResult { ok: boolean; message: string; elapsedMs: number }
 export interface WebhookRegistration { webhookId: string; url: string; created: boolean }
 /** Plan del catálogo para el portal (`/api/platform/billing/plans`), con el estado de sus planes en PayPal. */
+/** Cupos nulos = sin límite; `commissionPct` nulo = la comisión global de los ajustes (ADR-0101). */
 export interface BillingPlanView {
   id: string; code: string; name: string; kind: BillingPlanKind; maxUsers: number | null; monthlyPriceCents: number; annualPriceCents: number;
   annualAllowed: boolean; active: boolean; sortOrder: number; description: string | null; paypalMonthlyReady: boolean; paypalAnnualReady: boolean;
+  aiCallsMonth: number | null; meetingMinutesMonth: number | null; recordingMinutesMonth: number | null; transcriptionMinutesMonth: number | null;
+  videoGb: number | null; commissionPct: number | null; customDomain: boolean;
 }
 /** `withdrawalCommissionPct` entero (0–50), `withdrawalMinCents` en céntimos y `contactEmail` nulo si no hay correo de cobros. */
+/** `annualDiscountPct` es informativo: se deriva de `annualFreeMonths` (precio anual = mensual × (12 − meses)). */
 export interface BillingSettingsView {
-  annualDiscountPct: number; graceDays: number; salesContactUrl: string | null; withdrawalCommissionPct: number; withdrawalMinCents: number;
+  annualDiscountPct: number; annualFreeMonths: number; graceDays: number; salesContactUrl: string | null; withdrawalCommissionPct: number; withdrawalMinCents: number;
   contactEmail: string | null; holdDays: number;
 }
 /** `grantDays` nulo = regala un periodo del plan; `recipientEmail`/`sentAt`/`batchId` solo en cupones enviados por correo. */
@@ -262,7 +268,7 @@ export interface TenantBillingRow {
   tenantId: string; slug: string; name: string; planCode: string; period: BillingPeriod | null; source: BillingSource | null;
   status: BillingSubscriptionStatus | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; maxUsers: number | null;
 }
-export interface TenantSubscriptionRow { tenant: TenantBillingRow; usedUsers: number }
+export interface TenantSubscriptionRow { tenant: TenantBillingRow; usedUsers: number; exempt: boolean }
 export interface PaymentRow {
   id: string; tenantId: string; tenantSlug: string; planCode: string | null; amountCents: number;
   status: 'COMPLETED' | 'REFUNDED'; paidAt: string; refundedAt: string | null;
@@ -278,4 +284,7 @@ export interface TenantBillingDetail {
   scheduled: PlatformSubscriptionView | null;
   history: PlatformSubscriptionView[];
   payments: PaymentRow[];
+  entitlement: Entitlement;
+  exemptionNote: string | null;
+  credits: CreditView[];
 }

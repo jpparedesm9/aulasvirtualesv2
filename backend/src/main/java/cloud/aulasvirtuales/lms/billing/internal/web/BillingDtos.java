@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.billing.internal.web;
 
+import cloud.aulasvirtuales.lms.billing.CreditKind;
 import cloud.aulasvirtuales.lms.billing.Entitlement;
 import cloud.aulasvirtuales.lms.billing.PlanKind;
 import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
@@ -45,21 +46,30 @@ public final class BillingDtos {
     public record PayPalTestResult(boolean ok, String message, long elapsedMs) { }
     public record WebhookRegistration(String webhookId, String url, boolean created) { }
 
+    /** Cupos mensuales (v2): nulo = sin límite. {@code commissionPct} nulo = la comisión global de los ajustes. */
     public record PlanCreate(@NotBlank @Size(max = 32) String code, @NotBlank @Size(max = 80) String name, @NotNull PlanKind kind,
                              @Min(1) Integer maxUsers, @NotNull @Min(0) @Max(100_000_000) Integer monthlyPriceCents, Boolean annualAllowed,
-                             Boolean active, @Min(0) Integer sortOrder, @Size(max = 500) String description) { }
+                             Boolean active, @Min(0) Integer sortOrder, @Size(max = 500) String description,
+                             @Min(0) Integer aiCallsMonth, @Min(0) Integer meetingMinutesMonth, @Min(0) Integer recordingMinutesMonth,
+                             @Min(0) Integer transcriptionMinutesMonth, @Min(0) Integer videoGb, @Min(0) @Max(50) Integer commissionPct, Boolean customDomain) { }
+    /** PATCH parcial: null = sin cambio. {@code unlimited} lista los cupos que pasan a «sin límite» (nombres de campo). */
     public record PlanUpdate(@Size(max = 80) String name, @Min(1) Integer maxUsers, @Min(0) @Max(100_000_000) Integer monthlyPriceCents,
-                             Boolean annualAllowed, Boolean active, @Min(0) Integer sortOrder, @Size(max = 500) String description) { }
+                             Boolean annualAllowed, Boolean active, @Min(0) Integer sortOrder, @Size(max = 500) String description,
+                             @Min(0) Integer aiCallsMonth, @Min(0) Integer meetingMinutesMonth, @Min(0) Integer recordingMinutesMonth,
+                             @Min(0) Integer transcriptionMinutesMonth, @Min(0) Integer videoGb, @Min(0) @Max(50) Integer commissionPct, Boolean customDomain,
+                             @Size(max = 7) List<@Pattern(regexp = "aiCallsMonth|meetingMinutesMonth|recordingMinutesMonth|transcriptionMinutesMonth|videoGb|commissionPct") String> unlimited) { }
     public record PlanView(UUID id, String code, String name, PlanKind kind, Integer maxUsers, int monthlyPriceCents, int annualPriceCents,
-                           boolean annualAllowed, boolean active, int sortOrder, String description, boolean paypalMonthlyReady, boolean paypalAnnualReady) { }
-    public record PublicPlans(List<PlanCatalogService.PriceView> plans, int annualDiscountPct, String salesContactUrl) { }
-    public record BillingSettingsView(int annualDiscountPct, int graceDays, String salesContactUrl, int withdrawalCommissionPct, long withdrawalMinCents,
+                           boolean annualAllowed, boolean active, int sortOrder, String description, boolean paypalMonthlyReady, boolean paypalAnnualReady,
+                           Integer aiCallsMonth, Integer meetingMinutesMonth, Integer recordingMinutesMonth, Integer transcriptionMinutesMonth, Integer videoGb,
+                           Integer commissionPct, boolean customDomain) { }
+    public record PublicPlans(List<PlanCatalogService.PriceView> plans, int annualDiscountPct, int annualFreeMonths, String salesContactUrl, List<PackView> packs) { }
+    public record BillingSettingsView(int annualDiscountPct, int annualFreeMonths, int graceDays, String salesContactUrl, int withdrawalCommissionPct, long withdrawalMinCents,
                                       String contactEmail, int holdDays) { }
     /** PUT parcial: null = sin cambio; texto vacío en {@code salesContactUrl}/{@code contactEmail} = borrar el ajuste. */
     public record BillingSettingsUpdate(@Min(0) @Max(90) Integer annualDiscountPct, @Min(0) @Max(30) Integer graceDays,
                                         @Size(max = 300) String salesContactUrl, @Min(0) @Max(50) Integer withdrawalCommissionPct,
                                         @Min(100) @Max(10_000_000) Long withdrawalMinCents, @Size(max = 254) String contactEmail,
-                                        @Min(0) @Max(30) Integer holdDays) {
+                                        @Min(0) @Max(30) Integer holdDays, @Min(0) @Max(6) Integer annualFreeMonths) {
         public Map<String, String> toValues() {
             Map<String, String> m = new HashMap<>();
             if (annualDiscountPct != null) m.put(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, annualDiscountPct.toString());
@@ -69,6 +79,7 @@ public final class BillingDtos {
             if (withdrawalMinCents != null) m.put(SettingKeys.BILLING_WITHDRAWAL_MIN_CENTS, withdrawalMinCents.toString());
             if (contactEmail != null) m.put(SettingKeys.BILLING_CONTACT_EMAIL, contactEmail.trim());
             if (holdDays != null) m.put(SettingKeys.BILLING_HOLD_DAYS, holdDays.toString());
+            if (annualFreeMonths != null) m.put(SettingKeys.BILLING_ANNUAL_FREE_MONTHS, annualFreeMonths.toString());
             return m;
         }
     }
@@ -78,7 +89,18 @@ public final class BillingDtos {
                                    Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd) { }
     public record PaymentView(UUID id, int amountCents, String status, Instant paidAt, String planCode) { }
     public record BillingOverview(Entitlement entitlement, SubscriptionView current, SubscriptionView scheduled, SubscriptionView pending, List<PlanCatalogService.PriceView> plans,
-                                  int annualDiscountPct, String salesContactUrl, List<PaymentView> payments, boolean paypalConfigured) { }
+                                  int annualDiscountPct, String salesContactUrl, List<PaymentView> payments, boolean paypalConfigured,
+                                  int annualFreeMonths, List<PackView> packs, List<CreditView> credits) { }
+    /** Paquete comprable (ADR-0101 §3): unidades del tipo principal y, si lo hay, la bonificación. */
+    public record PackView(String code, String name, CreditKind kind, int units, CreditKind bonusKind, Integer bonusUnits, int priceCents, boolean active, int sortOrder) { }
+    public record PackUpsert(@NotBlank @Size(max = 32) String code, @NotBlank @Size(max = 80) String name, @NotNull CreditKind kind, @NotNull @Min(1) Integer units,
+                             CreditKind bonusKind, @Min(1) Integer bonusUnits, @NotNull @Min(1) @Max(100_000_000) Integer priceCents, Boolean active, @Min(0) Integer sortOrder) { }
+    public record CreditView(UUID id, CreditKind kind, int units, String source, String reference, String note, Instant createdAt) { }
+    public record PackCheckoutResponse(UUID orderId, String approveUrl) { }
+    public record PackReturnRequest(@NotNull UUID orderId) { }
+    // ---- exención y créditos manuales (ADR-0103, ADR-0101)
+    public record ExemptionUpdate(@NotNull Boolean exempt, @Size(max = 500) String note) { }
+    public record CreditGrant(@NotNull CreditKind kind, @NotNull @Min(1) @Max(1_000_000) Integer units, @Size(max = 500) String note) { }
     public record CheckoutRequest(@NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period) { }
     public record CheckoutResponse(UUID subscriptionId, String approveUrl) { }
     public record ReturnRequest(@NotNull UUID subscriptionId) { }
@@ -105,10 +127,11 @@ public final class BillingDtos {
     // ---- portal: suscripciones por institución, suscripción manual y pagos (spec §6.6, §11)
     public record ManualSubscription(@NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period, @NotNull Instant periodEnd,
                                      @Size(max = 500) String note) { }
-    public record TenantSubscriptionRow(PlatformBillingQueries.TenantRow tenant, int usedUsers) { }
+    public record TenantSubscriptionRow(PlatformBillingQueries.TenantRow tenant, int usedUsers, boolean exempt) { }
     /** Vista de la suscripción para el portal: añade la nota interna (p. ej. la factura de una suscripción manual), que la institución no ve. */
     public record PlatformSubscriptionView(UUID id, String planCode, String planName, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
                                            Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, String note) { }
     public record TenantBillingDetail(TenantSubscriptionRow tenant, PlatformSubscriptionView current, PlatformSubscriptionView scheduled,
-                                      List<PlatformSubscriptionView> history, List<PlatformBillingQueries.PaymentRow> payments) { }
+                                      List<PlatformSubscriptionView> history, List<PlatformBillingQueries.PaymentRow> payments,
+                                      Entitlement entitlement, String exemptionNote, List<CreditView> credits) { }
 }

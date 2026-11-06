@@ -1,11 +1,12 @@
 import type { BillingPlanView, CouponView } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, fireEvent, screen, userEvent, waitFor, within } from '@/test/render';
+import { PLAN_V2 } from '@/test/billing-fixtures';
 import { CouponsView } from './coupons-view';
 
 const plan = (over: Partial<BillingPlanView>): BillingPlanView => ({
   id: 'p', code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 25, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true, active: true, sortOrder: 1,
-  description: null, paypalMonthlyReady: true, paypalAnnualReady: true, ...over,
+  description: null, paypalMonthlyReady: true, paypalAnnualReady: true, ...PLAN_V2, ...over,
 });
 const PLANS = [
   plan({ id: 'p0', code: 'FREE', name: 'Gratuito', kind: 'FREE', monthlyPriceCents: 0, annualPriceCents: 0 }),

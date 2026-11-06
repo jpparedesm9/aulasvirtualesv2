@@ -2570,3 +2570,29 @@ ADR [[0102-cupones-de-invitacion-por-correo]] (`memory/decisions/0102-cupones-de
 5. Borrar la institución de prueba desde el portal.
 
 **Reversión:** desplegar la imagen anterior; la V41 puede quedarse (columnas opcionales). Los cupones ya enviados siguen canjeables desde el panel de la institución con la duración del periodo del plan (el backend anterior ignora `grant_days`).
+
+## 36. Modelo de precios v2: cupos, exención, paquetes (V42)
+
+ADR [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] y [[0103-exencion-de-cobros-por-institucion]] · spec `docs/superpowers/specs/2026-11-06-modelo-de-precios-v2-diseno.md` · plan `docs/superpowers/plans/2026-11-06-modelo-de-precios-v2.md`. Backend + los dos Workers.
+
+**Qué cambia para el usuario:** un solo eje de precio (usuarios activos al mes: quien entró o se creó en los últimos 30 días), planes Gratis (30) / Básico $25 (100) / Pro $59 (300) / Campus $169 (1 000) con cupos mensuales de consultas de IA, minutos de reunión por participante, minutos de grabación, minutos de subtítulos y búsqueda y GB de vídeo; venta de cursos en **todos** los planes con comisión por plan (10 / 8 / 5 / 3 %); paquetes de pago único que no caducan (IA $7 por 1 000 consultas; reuniones $6 por 1 000 minutos + 100 de grabación) con PayPal Orders; anual con dos meses gratis (`billing.annual_free_months`, sustituye al porcentaje); exención total por institución desde el portal. Los planes `STANDARD` y `COMMUNITY` quedan ocultos pero vigentes para quien los tiene (conservan la comisión global).
+
+**Migración `V42__pricing_v2.sql` (aditiva):** columnas de cupos y comisión en `billing_plan` y siembra de la escalera v2 (BASIC pasa a $25 y PRO a $59: se anulan sus ids de PayPal, el próximo pago crea el plan nuevo en PayPal y **las suscripciones ya aprobadas conservan su precio**); tablas `billing_exemption`, `tenant_usage_month`, `tenant_credit`, `billing_addon_pack` (+ 2 paquetes), `tenant_pack_order`; `billing_payment.kind` admite `ADDON_PACK`; `event_meeting_join` (RLS forzada) y `event_recording.billed_seconds`. Sin reversión necesaria (un backend anterior ignora las columnas; las tablas nuevas no estorban).
+
+**Variables y ajustes:**
+- `APP_BILLING_ENFORCE_QUOTAS` (`app.billing.enforce-quotas`, **por defecto `false`**): con `false` los cupos solo se **miden** y se muestran; nada se corta, las reuniones siguen gobernadas por el interruptor manual por institución y el almacenamiento por `tenant_quota`/ajustes. Con `true` rigen los cupos del plan (IA, reuniones, transcripción, vídeo) y las reuniones se habilitan solas si el plan trae minutos. **Desplegar con `false`, revisar `tenant_usage_month` una o dos semanas y activarlo después.**
+- `APP_BILLING_ENFORCE_PLAN=false` sigue siendo el interruptor global para instalaciones on-premise que no cobran; la exención por institución (ADR-0103) es la alternativa por inquilino.
+- Webhook de PayPal: hay que **volver a registrarlo** desde `/console/settings/paypal` (o añadir a mano los eventos `CHECKOUT.ORDER.APPROVED` y `PAYMENT.CAPTURE.COMPLETED` al webhook existente) para que las compras de paquetes se acrediten también sin el retorno del navegador.
+- Portal → Cobros → Planes: revisar precios, cupos y comisión sembrados; ajustes → «Meses gratis del pago anual» (2).
+
+**Orden:** respaldo previo → `deploy.sh <etiqueta>` (Flyway 41 → 42 al arrancar) → publicar Workers público y admin → registrar de nuevo el webhook de PayPal → humo.
+
+**Humo:**
+1. Landing: la sección Precios muestra Gratis / Básico / Pro / Campus con sus cupos, el bloque de paquetes y las tres preguntas; sin `COMMUNITY`.
+2. Institución → Administración › Plan y uso: tarjeta «Uso de este mes» con las cuatro barras y el texto «Por ahora los cupos solo se miden»; tarjeta «Paquetes» con los dos paquetes; los planes muestran «Incluye…» y la comisión.
+3. Hacer una búsqueda semántica en un foro y recargar «Plan y uso»: «Consultas de IA» sube en 1. Entrar a una reunión y terminarla: al llegar `meeting.ended` suben los minutos (minutos × participantes).
+4. Portal → Cobros → una institución: interruptor «Exenta de cobros» → la institución ve la banda verde y deja de ver planes; quitarlo la devuelve a su plan.
+5. Portal → regalar 100 créditos de IA → aparecen en «Plan y uso» como «+100 de paquetes».
+6. (Sandbox) Comprar «Paquete de IA» → PayPal → al volver, «Paquete añadido» y 1 000 créditos; el pago aparece en Pagos como «Paquete».
+
+**Reversión:** desplegar la imagen anterior y los Workers anteriores; V42 puede quedarse. Las suscripciones no cambian; las instituciones verán de nuevo el modelo anterior (COMMUNITY/STANDARD seguirán inactivos: reactivarlos desde el portal si se vuelve atrás de forma prolongada).

@@ -179,7 +179,7 @@ class MembershipJoinTest extends MembershipTestSupport {
     }
 
     @Test
-    void aCommunityThatLosesItsPlanClosesJoinsButKeepsMembers() {
+    void aCommunityThatLosesItsPlanKeepsJoinsOpenAndMembersSinceV2() {
         MvcTestResult closed = join("Eva", "eva@x.test", "ClaveSocia123");
         assertThat(closed.getResponse().getStatus()).isEqualTo(409);
         assertThat(TenantApi.<String>json(closed, "$.code")).isEqualTo("MEMBERSHIP_CLOSED");
@@ -188,8 +188,9 @@ class MembershipJoinTest extends MembershipTestSupport {
         publicPost(t.host(), "/api/public/membership/confirm", "{\"token\":\"" + confirmationToken() + "\"}");
         UUID eva = memberSubs.page(t.tenantId(), SubscriptionStatus.ACTIVE, 0, 10).get(0).userId();
         revokePlans(t.tenantId());
-        assertThat(TenantApi.<String>json(join("Raúl", "raul@x.test", "ClaveSocio123"), "$.code")).isEqualTo("MEMBERSHIP_CLOSED");
-        assertThat(TenantApi.<Boolean>json(publicGet(t.host(), "/api/public/membership"), "$.enabled")).isFalse();
+        // v2 (ADR-0101): vender está en todos los planes, también en el gratuito: perder el plan ya no cierra las inscripciones.
+        assertThat(join("Raúl", "raul@x.test", "ClaveSocio123").getResponse().getStatus()).isNotEqualTo(409);
+        assertThat(TenantApi.<Boolean>json(publicGet(t.host(), "/api/public/membership"), "$.enabled")).isTrue();
         assertThat(memberships.isActiveMember(t.tenantId(), eva)).isTrue();
     }
 

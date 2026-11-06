@@ -73,6 +73,9 @@ class RealtimeKitWebhookTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @Autowired Environment env;
     @Autowired ApplicationEvents events;
+    @Autowired javax.sql.DataSource dataSource;
+    @Autowired cloud.aulasvirtuales.lms.settings.PlatformSettings settings;
+    UUID rootId;
     @MockitoBean CalendarClock clock;
     final FakeRealtimeKit rtk = FakeRealtimeKit.get();
     TestFixtures.ProvisionedTenant t; TenantApi api; String teacher, courseId, eventId;
@@ -82,6 +85,7 @@ class RealtimeKitWebhookTest extends AbstractIntegrationTest {
     void seed() {
         rtk.reset();
         SeenAtPublish.STATUS_SEEN.clear();
+        rootId = cloud.aulasvirtuales.lms.support.BunnyTestSettings.rootId(dataSource);
         when(clock.now()).thenReturn(Instant.parse("2026-11-02T15:00:00Z"));
         t = fixtures.provision("rtkhook");
         api = new TenantApi(mvc, t.host());
@@ -101,6 +105,7 @@ class RealtimeKitWebhookTest extends AbstractIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        if (rootId != null) for (String k : cloud.aulasvirtuales.lms.settings.SettingKeys.REALTIMEKIT) settings.clear(rootId, k);
         if (t == null) return;
         superuser(j -> j.update("DELETE FROM tenant WHERE id = ?", t.tenantId()));
     }
@@ -314,5 +319,49 @@ class RealtimeKitWebhookTest extends AbstractIntegrationTest {
         superuser(j -> assertThat(j.queryForObject(
                 "SELECT count(*) FROM event_recording WHERE row_to_json(event_recording)::text LIKE '%secretsig%' OR row_to_json(event_recording)::text LIKE '%r2.test%'",
                 Integer.class)).isZero());
+    }
+
+
+    /** RealtimeKit configurado (como MeetingJoinFlowTest) solo para la prueba que entra a la reunión; el resto de la clase prueba el webhook sin API. */
+    private void configureRealtimeKit() {
+        settings.update(rootId, java.util.Map.of(
+                cloud.aulasvirtuales.lms.settings.SettingKeys.REALTIMEKIT_ACCOUNT_ID, "0123456789abcdef0123456789abcdef",
+                cloud.aulasvirtuales.lms.settings.SettingKeys.REALTIMEKIT_APP_ID, "11111111-2222-3333-4444-555555555555",
+                cloud.aulasvirtuales.lms.settings.SettingKeys.REALTIMEKIT_API_TOKEN, "cf-api-token-AAAAAAAA",
+                cloud.aulasvirtuales.lms.settings.SettingKeys.REALTIMEKIT_INBOX_BUCKET, "inbox-bucket",
+                cloud.aulasvirtuales.lms.settings.SettingKeys.REALTIMEKIT_INBOX_ACCESS_KEY, "inbox-access-key",
+                cloud.aulasvirtuales.lms.settings.SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY, "inbox-secret-key",
+                cloud.aulasvirtuales.lms.settings.SettingKeys.REALTIMEKIT_PRESET_HOST, "preset_docente",
+                cloud.aulasvirtuales.lms.settings.SettingKeys.REALTIMEKIT_PRESET_PARTICIPANT, "preset_alumno"));
+    }
+
+    /** ADR-0101: al terminar la reunión se suman minutos × personas que entraron; la grabación suma sus minutos una sola vez. */
+    @Test
+    void meetingEndedMetersMinutesTimesParticipantsAndRecordingMinutesOnce() {
+        configureRealtimeKit();
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        String join = "/api/tenant/events/" + eventId + "/meeting/join";
+        MvcTestResult first = api.post(teacher, join, "{}");
+        assertThat(first.getResponse().getStatus()).as(TenantApi.body(first)).isEqualTo(200);
+        assertThat(api.post(teacher, join, "{}")).hasStatusOk();   // repetir la entrada no duplica la persona
+        assertThat(api.post(admin, join, "{}")).hasStatusOk();
+        assertThat(TenantApi.<Boolean>json(api.post(admin, join, "{}"), "$.recordingAllowed")).isTrue();
+        superuser(j -> assertThat(j.queryForObject("SELECT count(*) FROM event_meeting_join WHERE meeting_id = ?", Integer.class, meetingId)).isEqualTo(2));
+
+        assertThat(signed("{\"event\":\"meeting.started\",\"meeting\":{\"id\":\"%s\"}}".formatted(meetingId))).hasStatusOk();
+        when(clock.now()).thenReturn(NOW.plusSeconds(30 * 60 + 10));   // 30 min y 10 s ⇒ 31 min redondeando hacia arriba
+        assertThat(signed("{\"event\":\"meeting.ended\",\"meeting\":{\"id\":\"%s\"}}".formatted(meetingId))).hasStatusOk();
+        superuser(j -> assertThat(j.queryForObject("SELECT meeting_minutes FROM tenant_usage_month WHERE tenant_id = ?", Integer.class, t.tenantId())).isEqualTo(62));
+        // un segundo aviso de fin no vuelve a contar
+        assertThat(signed("{\"event\":\"meeting.ended\",\"meeting\":{\"id\":\"%s\"}}".formatted(meetingId))).hasStatusOk();
+        superuser(j -> assertThat(j.queryForObject("SELECT meeting_minutes FROM tenant_usage_month WHERE tenant_id = ?", Integer.class, t.tenantId())).isEqualTo(62));
+
+        UUID rec = UUID.randomUUID();
+        assertThat(signed(recordingEvent(meetingId, rec, "UPLOADED", UPLOADED_EXTRA))).hasStatusOk();   // 3599 s ⇒ 60 min
+        assertThat(signed(recordingEvent(meetingId, rec, "UPLOADED", UPLOADED_EXTRA))).hasStatusOk();
+        superuser(j -> {
+            assertThat(j.queryForObject("SELECT recording_minutes FROM tenant_usage_month WHERE tenant_id = ?", Integer.class, t.tenantId())).isEqualTo(60);
+            assertThat(j.queryForObject("SELECT billed_seconds FROM event_recording WHERE rtk_recording_id = ?", Integer.class, rec)).isEqualTo(3599);
+        });
     }
 }

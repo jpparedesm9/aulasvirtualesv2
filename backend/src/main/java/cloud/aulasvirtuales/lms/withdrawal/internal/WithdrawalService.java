@@ -66,7 +66,7 @@ public class WithdrawalService {
     }
 
     public Summary summary(UUID tenantId) {
-        WithdrawalSettings.Values cfg = settings.current();
+        WithdrawalSettings.Values cfg = settings.current(tenantId);
         TenantBalance.Snapshot b = balance.of(tenantId);
         return new Summary(b.availableCents(), b.pendingCents(), cfg.minCents(), cfg.commissionPct(), PROCESSING_HOURS, store.openOf(tenantId).orElse(null));
     }
@@ -84,7 +84,7 @@ public class WithdrawalService {
                               Destinations.Input input) {
         if (!box.available()) throw new DomainException(ErrorCode.WITHDRAWAL_UNAVAILABLE);   // sin clave maestra seal() lanzaría un 500
         Destination destination = destinations.normalize(method, input);
-        WithdrawalSettings.Values cfg = settings.current();
+        WithdrawalSettings.Values cfg = settings.current(tenantId);
         if (expectedCommissionPct == null || expectedCommissionPct.compareTo(BigDecimal.valueOf(cfg.commissionPct())) != 0) {
             throw new DomainException(ErrorCode.WITHDRAWAL_TERMS_CHANGED, cfg.commissionPct())
                     .withProperty("commissionPct", cfg.commissionPct()).withProperty("minCents", cfg.minCents());

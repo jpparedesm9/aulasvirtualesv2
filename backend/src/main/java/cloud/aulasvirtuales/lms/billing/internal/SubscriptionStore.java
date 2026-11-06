@@ -147,8 +147,13 @@ public class SubscriptionStore {
 
     /** Usuarios que cuentan para el tope: ACTIVE o PENDING (spec §8). Tabla con RLS: la conexión debe llevar la institución. */
     @Transactional(readOnly = true)
+    /**
+     * Usuarios activos al mes (ADR-0101): cuentas activas o pendientes que iniciaron sesión en los últimos 30 días o se crearon en esos 30 días
+     * (así una institución gratuita no puede dar de alta cientos de cuentas «dormidas» y activarlas después).
+     */
     public int countActiveUsers(UUID tenantId) {
-        return jdbc.sql("SELECT count(*) FROM app_user WHERE tenant_id = :t AND status IN ('ACTIVE','PENDING')").param("t", tenantId).query(Integer.class).single();
+        return jdbc.sql("SELECT count(*) FROM app_user WHERE tenant_id = :t AND status IN ('ACTIVE','PENDING')"
+                + " AND (last_login_at >= now() - interval '30 days' OR created_at >= now() - interval '30 days')").param("t", tenantId).query(Integer.class).single();
     }
 
     /** Serializa las escrituras sobre una suscripción (retorno, webhook, repaso) hasta el fin de la transacción: la segunda relee y no repite. */

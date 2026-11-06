@@ -1,10 +1,13 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
+import cloud.aulasvirtuales.lms.billing.CreditKind;
 import cloud.aulasvirtuales.lms.billing.Entitlement;
+import cloud.aulasvirtuales.lms.billing.Entitlement.Quota;
+import cloud.aulasvirtuales.lms.billing.Entitlement.Quotas;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
-import cloud.aulasvirtuales.lms.billing.PlanKind;
 import cloud.aulasvirtuales.lms.billing.SubscriptionChanged;
 import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
+import cloud.aulasvirtuales.lms.billing.internal.BillingPlanStore.Plan;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -12,6 +15,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,26 +23,40 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 /**
- * Derecho derivado de la suscripción vigente (spec §3). PAST_DUE conserva el derecho durante la gracia; vencida, cancelada o sin
- * fila ⇒ plan FREE. El conteo de usuarios corre bajo la institución ({@code runAs}) porque {@code app_user} tiene RLS.
- * Con {@code app.billing.enforce-plan=false} el plan, el estado y el periodo siguen siendo los reales, pero no limita: sin tope
- * de usuarios y con IA y venta habilitadas (solo para entornos de prueba o de transición).
+ * Derecho derivado de la suscripción vigente (spec A §3; modelo v2 en ADR-0101). PAST_DUE conserva el derecho durante la gracia; vencida,
+ * cancelada o sin fila ⇒ plan FREE. El conteo de usuarios activos corre bajo la institución ({@code runAs}) porque {@code app_user} tiene RLS.
+ * <ul>
+ *   <li>{@code app.billing.enforce-plan=false}: el plan sigue siendo el real pero no limita nada (sin tope, IA y venta habilitadas).</li>
+ *   <li>{@code app.billing.enforce-quotas=false} (por defecto): los cupos mensuales se miden y se muestran pero no cortan nada.</li>
+ *   <li>Institución exenta (ADR-0103): todo sin límite, con o sin suscripción; el uso se sigue midiendo.</li>
+ *   <li>La venta de cursos está disponible en todos los planes (v2); la comisión al retirar es la del plan.</li>
+ * </ul>
  */
 @Service
-class EntitlementService implements Entitlements {
+public class EntitlementService implements Entitlements {
+
+    private static final long GIB = 1024L * 1024 * 1024;
 
     private final SubscriptionStore subs;
     private final BillingPlanStore plans;
     private final BillingSettings settings;
+    private final ExemptionStore exemptions;
+    private final UsageStore usage;
+    private final CreditStore credits;
     private final boolean enforce;
+    private final boolean enforceQuotas;
     private final Cache<UUID, Entitlement> cache = Caffeine.newBuilder().expireAfterWrite(Duration.ofSeconds(30)).maximumSize(10_000).build();
 
-    EntitlementService(SubscriptionStore subs, BillingPlanStore plans, BillingSettings settings,
-                       @Value("${app.billing.enforce-plan:true}") boolean enforce) {
+    EntitlementService(SubscriptionStore subs, BillingPlanStore plans, BillingSettings settings, ExemptionStore exemptions, UsageStore usage, CreditStore credits,
+                       @Value("${app.billing.enforce-plan:true}") boolean enforce, @Value("${app.billing.enforce-quotas:false}") boolean enforceQuotas) {
         this.subs = subs;
         this.plans = plans;
         this.settings = settings;
+        this.exemptions = exemptions;
+        this.usage = usage;
+        this.credits = credits;
         this.enforce = enforce;
+        this.enforceQuotas = enforceQuotas;
     }
 
     @Override
@@ -49,27 +67,90 @@ class EntitlementService implements Entitlements {
 
     @Override
     public void requireAi() {
-        if (!current().aiEnabled()) throw new DomainException(ErrorCode.AI_NOT_IN_PLAN);
+        Entitlement e = current();
+        if (e.aiEnabled()) return;
+        throw new DomainException(e.quotasEnforced() && e.quotas().aiCalls().exhausted() ? ErrorCode.AI_QUOTA_EXCEEDED : ErrorCode.AI_NOT_IN_PLAN);
+    }
+
+    @Override
+    public void requireMeetingMinutes() {
+        Entitlement e = current();
+        if (e.quotasEnforced() && !e.exempt() && e.quotas().meetingMinutes().exhausted()) throw new DomainException(ErrorCode.MEETING_QUOTA_EXCEEDED);
+    }
+
+    @Override
+    public void requireTranscription(long seconds) {
+        Entitlement e = current();
+        if (!e.quotasEnforced() || e.exempt()) return;
+        Quota q = e.quotas().transcriptionMinutes();
+        if (!q.unlimited() && q.remaining() * 60 < seconds) throw new DomainException(ErrorCode.TRANSCRIPTION_QUOTA_EXCEEDED);
+    }
+
+    @Override
+    public boolean recordingAllowed(UUID tenantId) {
+        Entitlement e = current(tenantId);
+        return !e.quotasEnforced() || e.exempt() || !e.quotas().recordingMinutes().exhausted();
     }
 
     @EventListener
     void onChanged(SubscriptionChanged e) { cache.invalidate(e.tenantId()); }
 
-    void invalidate(UUID tenantId) { cache.invalidate(tenantId); }
+    public void invalidate(UUID tenantId) { cache.invalidate(tenantId); }
+
+    boolean quotasEnforced() { return enforceQuotas; }
+
+    /** Comisión fijada por el plan vigente (nulo = la global); 0 para una institución exenta. Lee en fresco, sin la caché de 30 s. */
+    Integer planCommissionPct(UUID tenantId) {
+        if (exemptions.isExempt(tenantId)) return 0;
+        return resolvePlan(tenantId, Instant.now()).plan().quotas().commissionPct();
+    }
+
+    /** Cupo mensual del plan vigente para un tipo de crédito; nulo = sin límite (también para una institución exenta). */
+    Integer planLimit(UUID tenantId, CreditKind kind) {
+        if (exemptions.isExempt(tenantId)) return null;
+        BillingPlanStore.Quotas q = resolvePlan(tenantId, Instant.now()).plan().quotas();
+        return switch (kind) { case AI -> q.aiCallsMonth(); case MEETING -> q.meetingMinutesMonth(); case RECORDING -> q.recordingMinutesMonth(); };
+    }
+
+    private record Resolved(Plan plan, SubscriptionStore.Sub sub) { }
+
+    private Resolved resolvePlan(UUID tenantId, Instant now) {
+        Optional<SubscriptionStore.Sub> current = subs.currentOf(tenantId, now).filter(s -> inForce(s, now));
+        if (current.isEmpty()) return new Resolved(plans.free(), null);
+        SubscriptionStore.Sub s = current.get();
+        return new Resolved(plans.byId(s.planId()).orElseThrow(), s);
+    }
 
     Entitlement compute(UUID tenantId) {
         Instant now = Instant.now();
         // Cada llamada al store abre su propia transacción JPA al ser invocada, ya bajo runAs: así la conexión lleva app.tenant_id.
         int used = TenantContext.runAs(tenantId, () -> subs.countActiveUsers(tenantId));
-        Optional<SubscriptionStore.Sub> current = subs.currentOf(tenantId, now).filter(s -> inForce(s, now));
-        if (current.isEmpty()) {
-            BillingPlanStore.Plan free = plans.free();
-            return new Entitlement(free.code(), PlanKind.FREE, enforce ? free.maxUsers() : null, used, !enforce, !enforce, null, null, false);
+        Resolved r = resolvePlan(tenantId, now);
+        Plan p = r.plan();
+        SubscriptionStore.Sub s = r.sub();
+        boolean exempt = exemptions.isExempt(tenantId);
+        BillingPlanStore.Quotas pq = exempt ? BillingPlanStore.Quotas.UNLIMITED : p.quotas();
+        Quotas quotas = quotasOf(tenantId, pq);
+        if (exempt) {
+            return new Entitlement(p.code(), p.kind(), null, used, true, true, s == null ? null : s.status(), s == null ? null : s.currentPeriodEnd(),
+                    s != null && s.cancelAtPeriodEnd(), true, quotas, null, 0, enforceQuotas);
         }
-        SubscriptionStore.Sub s = current.get();
-        BillingPlanStore.Plan p = plans.byId(s.planId()).orElseThrow();
-        return new Entitlement(p.code(), p.kind(), enforce ? p.maxUsers() : null, used, true,
-                !enforce || p.kind() == PlanKind.COMMUNITY, s.status(), s.currentPeriodEnd(), s.cancelAtPeriodEnd());
+        boolean planHasAi = pq.aiCallsMonth() == null || pq.aiCallsMonth() > 0;
+        boolean ai = !enforce || (planHasAi && (!enforceQuotas || !quotas.aiCalls().exhausted()));
+        Long videoLimit = pq.videoGb() == null ? null : pq.videoGb() * GIB;
+        int commission = pq.commissionPct() != null ? pq.commissionPct() : settings.withdrawalCommissionPct();
+        return new Entitlement(p.code(), p.kind(), enforce ? p.maxUsers() : null, used, ai, true, s == null ? null : s.status(),
+                s == null ? null : s.currentPeriodEnd(), s != null && s.cancelAtPeriodEnd(), false, quotas, videoLimit, commission, enforceQuotas);
+    }
+
+    private Quotas quotasOf(UUID tenantId, BillingPlanStore.Quotas pq) {
+        LocalDate month = UsageStore.currentMonth();
+        UsageStore.Usage u = usage.of(tenantId, month);
+        return new Quotas(
+                new Quota(pq.aiCallsMonth(), u.aiCalls(), u.aiFromCredits(), credits.balance(tenantId, CreditKind.AI)),
+                new Quota(pq.meetingMinutesMonth(), u.meetingMinutes(), u.meetingFromCredits(), credits.balance(tenantId, CreditKind.MEETING)),
+                new Quota(pq.recordingMinutesMonth(), u.recordingMinutes(), u.recordingFromCredits(), credits.balance(tenantId, CreditKind.RECORDING)),
+                new Quota(pq.transcriptionMinutesMonth(), (u.transcriptionSeconds() + 59) / 60, 0, 0));
     }
 
     /**

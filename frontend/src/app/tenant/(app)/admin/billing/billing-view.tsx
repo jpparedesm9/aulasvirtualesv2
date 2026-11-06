@@ -6,9 +6,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Card, EmptyState, Field, Input, QuotaBar, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { billingApi } from '@/lib/billing/api';
-import { billingOverviewKey, useAfterReturn, useBillingOverview, useCancelPlan, useCheckout, useRedeemCoupon } from '@/lib/billing/hooks';
+import { billingOverviewKey, useAfterReturn, useBillingOverview, useCancelPlan, useCheckout, usePackCheckout, usePackReturn, useRedeemCoupon } from '@/lib/billing/hooks';
 import { formatUsd } from '@/lib/billing/money';
-import type { BillingOverview, Entitlement, PriceView, SubscriptionPeriod, SubscriptionStatus, SubscriptionView } from '@/lib/billing/types';
+import { quotaExhausted, type BillingOverview, type CreditKind, type Entitlement, type PackView, type PriceView, type Quota, type SubscriptionPeriod, type SubscriptionStatus, type SubscriptionView } from '@/lib/billing/types';
 import { PlanGrid } from './plan-grid';
 
 export interface BillingViewProps {
@@ -16,6 +16,8 @@ export interface BillingViewProps {
   locale: string;
   /** `?paypal=return|cancel` de la URL: el retorno de PayPal tras aprobar (o abandonar) el pago. */
   paypalReturn: 'return' | 'cancel' | null;
+  /** `?pack=return&order=<id>` o `?pack=cancel`: el retorno de PayPal tras pagar (o abandonar) un paquete (ADR-0101). */
+  packReturn?: { kind: 'return'; orderId: string } | { kind: 'cancel' } | null;
   /** Sondeo tras el retorno (PayPal a veces activa unos segundos después): cada 2 s hasta 30 s. Parametrizable solo para las pruebas. */
   pollMs?: number;
   pollMaxMs?: number;
@@ -33,7 +35,12 @@ function isUpgrade(plan: PriceView, ent: Entitlement): boolean {
   return ent.maxUsers !== null && plan.maxUsers > ent.maxUsers;
 }
 
-export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, pollMaxMs = 30_000 }: BillingViewProps) {
+/** Unidades de un paquete o crédito en texto: «1 000 consultas de IA», «1 000 minutos de reunión»… */
+function unitsLabel(t: ReturnType<typeof useTranslations<'admin.billing'>>, kind: CreditKind, n: number): string {
+  return kind === 'AI' ? t('packAi', { n }) : kind === 'MEETING' ? t('packMeeting', { n }) : t('packRecording', { n });
+}
+
+export function BillingView({ initial, locale, paypalReturn, packReturn = null, pollMs = 2000, pollMaxMs = 30_000 }: BillingViewProps) {
   const t = useTranslations('admin.billing');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
@@ -47,6 +54,10 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
   const afterReturn = useAfterReturn();
   const cancelPlan = useCancelPlan();
   const redeem = useRedeemCoupon();
+  const packCheckout = usePackCheckout();
+  const packReturnMutation = usePackReturn();
+  const [buying, setBuying] = useState<PackView | null>(null);
+  const [packState, setPackState] = useState<'idle' | 'activating' | 'pending' | 'cancelled'>(packReturn?.kind === 'cancel' ? 'cancelled' : 'idle');
 
   const { entitlement, current, scheduled } = data;
   // El checkout abierto (aprobación iniciada y no terminada) llega aparte en `pending`: no es un plan vigente ni un cambio programado.
@@ -109,6 +120,31 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Retorno de PayPal de un paquete: captura y acredita una sola vez; si PayPal aún no lo da por pagado, se pide recargar.
+  const packStarted = useRef(false);
+  useEffect(() => {
+    if (!packReturn || packReturn.kind !== 'return' || packStarted.current) return;
+    packStarted.current = true;
+    setPackState('activating');
+    packReturnMutation.mutateAsync(packReturn.orderId)
+      .then((ov) => { qc.setQueryData(billingOverviewKey, ov); if (mounted.current) { setPackState('idle'); toast({ title: t('packActivated'), tone: 'success' }); } })
+      .catch((e: unknown) => { if (mounted.current) setPackState(isApiError(e) && e.status === 409 ? 'pending' : 'idle'); if (!(isApiError(e) && e.status === 409)) toast({ title: te('generic'), tone: 'danger' }); })
+      .finally(() => { if (mounted.current) router.replace('/admin/billing'); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const confirmBuy = async () => {
+    if (!buying) return;
+    try {
+      const res = await packCheckout.mutateAsync(buying.code);
+      if (!/^https:\/\//i.test(res.approveUrl)) throw new Error('approveUrl');
+      window.location.assign(res.approveUrl);
+    } catch (e) {
+      setCheckoutError(checkoutMessage(e));
+      setBuying(null);
+    }
+  };
+
   const checkoutMessage = (e: unknown): string => {
     if (isApiError(e)) {
       if (e.code === 'BILLING_STATE' || e.status === 409) return t('scheduledBlocked');
@@ -167,6 +203,17 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
 
   const maxUsers = entitlement.maxUsers;
   const planName = active?.planName ?? (entitlement.planCode === 'FREE' ? t('free') : entitlement.planCode);
+  const quotas = entitlement.quotas;
+  const quotaBar = (label: string, q: Quota) => {
+    const max = q.limit === null ? Math.max(q.used * 4, 1) : Math.max(q.limit, 1);
+    const text = q.limit === null ? t('quotaUnlimited', { used: q.used }) : t('quotaOf', { used: q.used, limit: q.limit });
+    return (
+      <div key={label} className="grid gap-1">
+        <QuotaBar label={label} value={Math.min(q.used, max)} max={max} valueText={q.credits > 0 ? `${text} · ${t('quotaCredits', { n: q.credits })}` : text}
+          statusText={t('quotaExhausted')} hideStatus={q.limit === null || !quotaExhausted(q)} />
+      </div>
+    );
+  };
   const canCancelPlan = active !== null && !active.cancelAtPeriodEnd;
   const cancelBody = periodEnd ? t('cancelBody', { date: date(periodEnd) }) : t('cancelBodyNoDate');
   const payments = data.payments;
@@ -179,6 +226,11 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
       {returnState === 'nothing' ? <Alert tone="info">{t('returnNothingPending')}</Alert> : null}
       {returnState === 'cancelled' ? <Alert tone="warning">{t('returnCancelled')}</Alert> : null}
       {checkoutError ? <Alert tone="danger" onDismiss={() => setCheckoutError(null)} dismissLabel={tc('close')}>{checkoutError}</Alert> : null}
+
+      {entitlement.exempt ? <Alert tone="success" title={t('exemptTitle')}>{t('exemptBody')}</Alert> : null}
+      {packState === 'activating' ? <Alert tone="info">{t('packActivating')}</Alert> : null}
+      {packState === 'pending' ? <Alert tone="warning">{t('packPending')}</Alert> : null}
+      {packState === 'cancelled' ? <Alert tone="warning">{t('packCancelled')}</Alert> : null}
 
       <section aria-labelledby="billing-current-title">
         <Card>
@@ -200,11 +252,12 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
               </div>
             </div>
 
-            <QuotaBar label={t('usersLabel')} value={entitlement.usedUsers}
+            <QuotaBar label={t('usersActiveLabel')} value={entitlement.usedUsers}
               // Sin tope no hay límite que llenar: se deja holgura para que la barra no se pinte al 100 % (aviso rojo) con un plan ilimitado.
               max={maxUsers === null ? Math.max(entitlement.usedUsers * 4, 1) : maxUsers}
               valueText={maxUsers === null ? t('usersUnlimited', { used: entitlement.usedUsers }) : t('usersOf', { used: entitlement.usedUsers, max: maxUsers })}
               statusText={t('usersNearLimit')} hideStatus={maxUsers === null} />
+            <p className="text-sm text-fg-muted">{t('usersHelp')}</p>
 
             <p className="text-sm text-fg-muted">{entitlement.aiEnabled ? t('aiOn') : t('aiOff')}</p>
 
@@ -224,12 +277,68 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
         </Card>
       </section>
 
-      <PlanGrid plans={data.plans} annualDiscountPct={data.annualDiscountPct} currentCode={entitlement.planCode} currentPeriod={active?.period ?? null} currentSource={active?.source ?? null}
+      <section aria-labelledby="billing-usage-title">
+        <Card>
+          <div className="grid gap-6">
+            <div className="grid gap-2">
+              <h2 id="billing-usage-title" className="text-lg font-semibold text-fg-primary">{t('usageTitle')}</h2>
+              <p className="text-sm text-fg-muted">{t('usageIntro')}{entitlement.quotasEnforced || entitlement.exempt ? '' : ` ${t('usageMeasuredOnly')}`}</p>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
+              {quotaBar(t('quotaAi'), quotas.aiCalls)}
+              {quotaBar(t('quotaMeetings'), quotas.meetingMinutes)}
+              {quotaBar(t('quotaRecording'), quotas.recordingMinutes)}
+              {quotaBar(t('quotaTranscription'), quotas.transcriptionMinutes)}
+            </div>
+            <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm text-fg-muted">
+              <span>{entitlement.videoBytesLimit === null ? t('videoUnlimited') : t('videoLimit', { gb: Math.round(entitlement.videoBytesLimit / 1024 ** 3) })}</span>
+              {entitlement.sellingEnabled && !entitlement.exempt ? <span>{t('commission', { pct: entitlement.commissionPct })}</span> : null}
+            </div>
+          </div>
+        </Card>
+      </section>
+
+      {!entitlement.exempt && data.packs.length > 0 ? (
+        <section aria-labelledby="billing-packs-title" className="grid gap-6">
+          <div className="grid gap-2">
+            <h2 id="billing-packs-title" className="text-lg font-semibold text-fg-primary">{t('packsTitle')}</h2>
+            <p className="text-sm text-fg-muted">{t('packsIntro')}</p>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {data.packs.map((p) => (
+              <Card key={p.code} data-pack={p.code}>
+                <div className="grid gap-3">
+                  <h3 className="font-semibold text-fg-primary">{p.name}</h3>
+                  <p className="text-sm text-fg-default">{unitsLabel(t, p.kind, p.units)}{p.bonusKind && p.bonusUnits ? ` ${t('packBonus', { bonus: unitsLabel(t, p.bonusKind, p.bonusUnits) })}` : ''}</p>
+                  <p className="ds-numeral text-2xl text-fg-primary">{formatUsd(p.priceCents, locale)}</p>
+                  <div><Button variant="secondary" disabled={!data.paypalConfigured || packCheckout.isPending} loading={packCheckout.isPending && packCheckout.variables === p.code} onClick={() => setBuying(p)}>{t('packBuy')}</Button></div>
+                </div>
+              </Card>
+            ))}
+          </div>
+          {data.credits.length > 0 ? (
+            <Table>
+              <TableHeader><TableRow><TableHead>{t('creditDate')}</TableHead><TableHead>{t('creditWhat')}</TableHead><TableHead>{t('creditSource')}</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {data.credits.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell>{date(c.createdAt)}</TableCell>
+                    <TableCell>{unitsLabel(t, c.kind, c.units)}{c.note ? <span className="block text-xs text-fg-muted">{c.note}</span> : null}</TableCell>
+                    <TableCell>{t(`credit${c.source}`)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : null}
+        </section>
+      ) : null}
+
+      {entitlement.exempt ? null : <PlanGrid plans={data.plans} annualDiscountPct={data.annualDiscountPct} annualFreeMonths={data.annualFreeMonths} currentCode={entitlement.planCode} currentPeriod={active?.period ?? null} currentSource={active?.source ?? null}
         period={period} onPeriod={setPeriod} onChoose={(code) => setChoosing(data.plans.find((p) => p.code === code) ?? null)}
         busyCode={checkout.isPending ? checkout.variables?.planCode ?? null : null} paypalConfigured={data.paypalConfigured}
-        salesContactUrl={data.salesContactUrl} blockedReason={scheduledActive ? t('scheduledBlocked') : null} />
+        salesContactUrl={data.salesContactUrl} blockedReason={scheduledActive ? t('scheduledBlocked') : null} />}
 
-      <section aria-labelledby="billing-coupon-title">
+      {entitlement.exempt ? null : <section aria-labelledby="billing-coupon-title">
         <Card>
           <h2 id="billing-coupon-title" className="mb-6 text-lg font-semibold text-fg-primary">{t('couponTitle')}</h2>
           <form onSubmit={onRedeem} className="flex flex-wrap items-start gap-4" noValidate>
@@ -240,7 +349,7 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
             <Button type="submit" variant="secondary" className="mt-[1.75rem]" loading={redeem.isPending} disabled={couponCode.trim() === ''}>{t('couponApply')}</Button>
           </form>
         </Card>
-      </section>
+      </section>}
 
       <section aria-labelledby="billing-payments-title" className="grid gap-6">
         <h2 id="billing-payments-title" className="text-lg font-semibold text-fg-primary">{t('paymentsTitle')}</h2>
@@ -253,7 +362,7 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
               {payments.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell>{date(p.paidAt)}</TableCell>
-                  <TableCell>{(p.planCode && planNames.get(p.planCode)) || p.planCode || '—'}</TableCell>
+                  <TableCell>{(p.planCode && planNames.get(p.planCode)) || p.planCode || t('paymentPack')}</TableCell>
                   <TableCell className="tabular-nums">{formatUsd(p.amountCents, locale)}</TableCell>
                   <TableCell><Badge tone={p.status === 'COMPLETED' ? 'success' : 'neutral'}>{t(`payment${p.status}`)}</Badge></TableCell>
                 </TableRow>
@@ -267,6 +376,13 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
         {choosing ? (
           <AlertDialogContent title={t('chooseConfirmTitle', { plan: choosing.name })} description={confirmBody(choosing)}
             confirmLabel={t('goToPaypal')} cancelLabel={tc('cancel')} onConfirm={confirmChoose} />
+        ) : null}
+      </AlertDialog>
+
+      <AlertDialog open={buying !== null} onOpenChange={(o) => { if (!o) setBuying(null); }}>
+        {buying ? (
+          <AlertDialogContent title={t('packBuyTitle', { plan: buying.name, name: buying.name })} description={t('packBuyBody', { price: formatUsd(buying.priceCents, locale) })}
+            confirmLabel={t('goToPaypal')} cancelLabel={tc('cancel')} onConfirm={confirmBuy} />
         ) : null}
       </AlertDialog>
 

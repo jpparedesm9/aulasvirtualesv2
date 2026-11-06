@@ -3,13 +3,14 @@ import type { PageResponse, UserAccount } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen } from '@/test/render';
 import { UsersTable } from './users-table';
+import { ENTITLEMENT_V2 } from '@/test/billing-fixtures';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 
 const user = (over: Partial<UserAccount>): UserAccount => ({ id: 'u1', tenantId: 't1', username: 'ana', email: 'ana@demo.edu', displayName: 'Ana Pérez', status: 'ACTIVE', locale: 'es', timezone: null, authMethod: 'PASSWORD', locked: false, ...over });
 const page = (content: UserAccount[]): PageResponse<UserAccount> => ({ content, totalElements: content.length, page: 0, size: 50 });
 
-const plan = (over: Partial<Entitlement> = {}): Entitlement => ({ planCode: 'TIER_5', kind: 'TIERED', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: 'ACTIVE', periodEnd: null, cancelAtPeriodEnd: false, ...over });
+const plan = (over: Partial<Entitlement> = {}): Entitlement => ({ planCode: 'TIER_5', kind: 'TIERED', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: 'ACTIVE', periodEnd: null, cancelAtPeriodEnd: false, ...ENTITLEMENT_V2, ...over });
 
 describe('UsersTable', () => {
   beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(page([]))); });

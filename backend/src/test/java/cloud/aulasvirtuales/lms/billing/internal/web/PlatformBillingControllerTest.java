@@ -91,4 +91,82 @@ class PlatformBillingControllerTest extends BillingTestSupport {
         assertThat(api.delete(admin, "/api/platform/billing/tenants/" + id + "/subscription").getResponse().getStatus()).isIn(401, 403);
         assertThat(api.post(admin, "/api/platform/billing/payments/" + UUID.randomUUID() + "/refunded", "{}").getResponse().getStatus()).isIn(401, 403);
     }
+
+    // ---- v2: exención (ADR-0103), créditos manuales y comisión por plan (ADR-0101)
+
+    @Test
+    void exemptionLiftsEveryLimitWithoutASubscriptionAndIsReversible() {
+        String uri = "/api/platform/billing/tenants/" + t.tenantId() + "/exemption";
+        MvcTestResult r = platformPut(uri, "{\"exempt\":true,\"note\":\"despliegue on-premise\"}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<Boolean>json(r, "$.tenant.exempt")).isTrue();
+        assertThat(TenantApi.<String>json(r, "$.exemptionNote")).isEqualTo("despliegue on-premise");
+        assertThat(TenantApi.<Boolean>json(r, "$.entitlement.exempt")).isTrue();
+        assertThat(TenantApi.<Object>json(r, "$.entitlement.maxUsers")).isNull();
+        assertThat(TenantApi.<Object>json(r, "$.entitlement.quotas.aiCalls.limit")).isNull();
+        assertThat(TenantApi.<Integer>json(r, "$.entitlement.commissionPct")).isZero();
+        MvcTestResult me = api.get(admin, "/api/auth/me");
+        assertThat(TenantApi.<Boolean>json(me, "$.entitlement.exempt")).isTrue();
+        assertThat(TenantApi.<Boolean>json(me, "$.entitlement.aiEnabled")).isTrue();
+        assertThat(TenantApi.body(platformGet("/api/platform/billing/subscriptions?query=" + t.slug()))).contains("\"exempt\":true");
+        // la exención no toca el tope de usuarios aunque la institución sea FREE: 40 altas pasan
+        for (int i = 0; i < 35; i++) assertThat(api.createUser(admin, "ex" + i)).isNotBlank();
+        assertThat(TenantApi.body(platformGet("/api/platform/audit?limit=5"))).contains("billing.exemption.update");
+
+        MvcTestResult back = platformPut(uri, "{\"exempt\":false}");
+        assertThat(TenantApi.<Boolean>json(back, "$.tenant.exempt")).isFalse();
+        assertThat(TenantApi.<Integer>json(back, "$.entitlement.maxUsers")).isEqualTo(30);
+        assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/auth/me"), "$.entitlement.exempt")).isFalse();
+        assertThat(platformPut("/api/platform/billing/tenants/" + UUID.randomUUID() + "/exemption", "{\"exempt\":true}").getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void manualCreditsAddToTheQuotaAndAreListedForTheTenant() {
+        MvcTestResult r = platformPost("/api/platform/billing/tenants/" + t.tenantId() + "/credits", "{\"kind\":\"AI\",\"units\":500,\"note\":\"compensación\"}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<Integer>json(r, "$.entitlement.quotas.aiCalls.credits")).isEqualTo(500);
+        assertThat(TenantApi.<Integer>json(r, "$.entitlement.quotas.aiCalls.limit")).isEqualTo(100);
+        assertThat(TenantApi.<String>json(r, "$.credits[0].source")).isEqualTo("MANUAL");
+        MvcTestResult o = api.get(admin, "/api/tenant/billing");
+        assertThat(TenantApi.<Integer>json(o, "$.entitlement.quotas.aiCalls.credits")).isEqualTo(500);
+        assertThat(TenantApi.<Integer>json(o, "$.credits[0].units")).isEqualTo(500);
+        assertThat(TenantApi.<Integer>json(o, "$.annualFreeMonths")).isEqualTo(2);
+        assertThat(TenantApi.<String>json(o, "$.packs[0].code")).isEqualTo("AI_1000");
+        assertThat(platformPost("/api/platform/billing/tenants/" + t.tenantId() + "/credits", "{\"kind\":\"AI\",\"units\":0}").getResponse().getStatus()).isEqualTo(422);
+    }
+
+    @Test
+    void withdrawalCommissionFollowsThePlanAndFallsBackToTheGlobalSetting() {
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/withdrawals/summary"), "$.commissionPct")).isEqualTo(10);   // FREE: 10 %
+        String end = Instant.now().plusSeconds(86_400L * 30).toString();
+        assertThat(platformPost("/api/platform/billing/tenants/" + t.tenantId() + "/subscription",
+                "{\"planCode\":\"PRO\",\"period\":\"MONTHLY\",\"periodEnd\":\"" + end + "\"}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/withdrawals/summary"), "$.commissionPct")).isEqualTo(5);   // Pro: 5 %
+        platformDelete("/api/platform/billing/tenants/" + t.tenantId() + "/subscription");
+        grantCommunity(t.tenantId());   // plan heredado sin comisión propia: la global
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/withdrawals/summary"), "$.commissionPct")).isEqualTo(10);
+    }
+
+    @Test
+    void plansCarryQuotasAndPatchCanLiftALimit() {
+        String code = "QT" + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        MvcTestResult c = platformPost("/api/platform/billing/plans", "{\"code\":\"" + code + "\",\"name\":\"Cupos\",\"kind\":\"TIERED\",\"maxUsers\":50,\"monthlyPriceCents\":1000,"
+                + "\"aiCallsMonth\":10,\"meetingMinutesMonth\":20,\"videoGb\":3,\"commissionPct\":4,\"customDomain\":true}");
+        assertThat(c.getResponse().getStatus()).isEqualTo(201);
+        String id = TenantApi.json(c, "$.id");
+        try {
+            assertThat(TenantApi.<Integer>json(c, "$.aiCallsMonth")).isEqualTo(10);
+            assertThat(TenantApi.<Integer>json(c, "$.commissionPct")).isEqualTo(4);
+            assertThat(TenantApi.<Boolean>json(c, "$.customDomain")).isTrue();
+            assertThat(TenantApi.<Object>json(c, "$.recordingMinutesMonth")).isNull();
+            MvcTestResult u = platformPatch("/api/platform/billing/plans/" + id, "{\"aiCallsMonth\":15,\"unlimited\":[\"meetingMinutesMonth\"]}");
+            assertThat(u.getResponse().getStatus()).isEqualTo(200);
+            assertThat(TenantApi.<Integer>json(u, "$.aiCallsMonth")).isEqualTo(15);
+            assertThat(TenantApi.<Object>json(u, "$.meetingMinutesMonth")).isNull();
+            assertThat(TenantApi.<Integer>json(u, "$.videoGb")).isEqualTo(3);
+            assertThat(platformPatch("/api/platform/billing/plans/" + id, "{\"unlimited\":[\"nope\"]}").getResponse().getStatus()).isEqualTo(422);
+        } finally {
+            superuser("DELETE FROM billing_plan WHERE id = '" + id + "'");
+        }
+    }
 }

@@ -79,11 +79,17 @@ class BillingSchemaTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void seedsFivePlansWithFixedIdsAllActiveSinceV30() {
+    void seedsThePlanLadderV2WithLegacyPlansHidden() {
         JdbcClient jdbc = JdbcClient.create(dataSource);
         List<String> codes = jdbc.sql("SELECT code FROM billing_plan ORDER BY sort_order").query(String.class).list();
-        assertThat(codes).containsExactly("FREE", "BASIC", "STANDARD", "PRO", "COMMUNITY");
-        assertThat(jdbc.sql("SELECT count(*) FROM billing_plan WHERE active").query(Integer.class).single()).isEqualTo(5);
+        assertThat(codes).containsExactly("FREE", "BASIC", "STANDARD", "PRO", "CAMPUS", "COMMUNITY");
+        // v2 (V42): FREE, BASIC, PRO y CAMPUS se ofrecen; STANDARD y COMMUNITY quedan ocultos pero vigentes para quien los tiene.
+        assertThat(jdbc.sql("SELECT count(*) FROM billing_plan WHERE active").query(Integer.class).single()).isEqualTo(4);
+        assertThat(jdbc.sql("SELECT code FROM billing_plan WHERE active ORDER BY sort_order").query(String.class).list()).containsExactly("FREE", "BASIC", "PRO", "CAMPUS");
+        assertThat(jdbc.sql("SELECT max_users FROM billing_plan WHERE code = 'FREE'").query(Integer.class).single()).isEqualTo(30);
+        assertThat(jdbc.sql("SELECT ai_calls_month FROM billing_plan WHERE code = 'FREE'").query(Integer.class).single()).isEqualTo(100);
+        assertThat(jdbc.sql("SELECT monthly_price_cents FROM billing_plan WHERE code = 'CAMPUS'").query(Integer.class).single()).isEqualTo(16900);
+        assertThat(jdbc.sql("SELECT count(*) FROM billing_addon_pack WHERE active").query(Integer.class).single()).isEqualTo(2);
         assertThat(jdbc.sql("SELECT id FROM billing_plan WHERE code = 'FREE'").query(UUID.class).single())
                 .isEqualTo(UUID.fromString("00000000-0000-0000-0000-00000000b001"));
         assertThat(jdbc.sql("SELECT monthly_price_cents FROM billing_plan WHERE code = 'COMMUNITY'").query(Integer.class).single()).isEqualTo(2000);

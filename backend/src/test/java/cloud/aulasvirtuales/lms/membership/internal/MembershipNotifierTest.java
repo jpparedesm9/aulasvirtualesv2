@@ -65,6 +65,7 @@ class MembershipNotifierTest extends MembershipTestSupport {
         BillingTerms broken = new BillingTerms() {
             @Override public int graceDays() { throw new IllegalStateException("ajustes no disponibles"); }
             @Override public int holdDays() { return 7; }
+            @Override public int commissionPct(UUID tenantId) { return 10; }
         };
         MembershipNotifier fragile = new MembershipNotifier(notifications, permissions, tenantLookup, accounts, broken);
         String member = api.createUser(admin, "socio2");

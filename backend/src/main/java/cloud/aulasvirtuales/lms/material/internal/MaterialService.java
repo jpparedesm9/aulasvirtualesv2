@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.ai.AiGateway;
 import cloud.aulasvirtuales.lms.ai.EmbeddingRequest;
 import cloud.aulasvirtuales.lms.ai.EmbeddingResponse;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
+import cloud.aulasvirtuales.lms.billing.UsageMeter;
 import cloud.aulasvirtuales.lms.catalog.CourseDeleted;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.material.ActivityItemView;
@@ -116,11 +117,13 @@ public class MaterialService implements Materials {
     final VideoKnowledge knowledge;
     final AiGateway ai;
     final Entitlements entitlements;
+    final UsageMeter usage;
 
     public MaterialService(CourseSectionRepository sections, CourseItemRepository items, MaterialAccess access, MaterialViews views,
                            Assets assets, Videos videos, QuotaService quotas, ApplicationEventPublisher events,
                            JdbcTemplate jdbc, MeterRegistry meters, PlatformTransactionManager txManager, VideoKnowledge knowledge,
-                           AiGateway ai, Entitlements entitlements) {
+                           AiGateway ai, Entitlements entitlements, UsageMeter usage) {
+        this.usage = usage;
         this.sections = sections;
         this.items = items;
         this.access = access;
@@ -654,7 +657,12 @@ public class MaterialService implements Materials {
             if (!access.canEdit(access.requireView(i.getCourseId()))) throw new DomainException(ErrorCode.FORBIDDEN);
             return i.getVideoId();
         });
-        return videos.requestAnalysis(videoId, reanalyze);
+        // Cupo de transcripción (ADR-0101): la duración del vídeo debe caber en lo que queda del mes; se suma al pedirla.
+        long seconds = videos.find(videoId).map(v -> v.durationSeconds() == null ? 0L : v.durationSeconds().longValue()).orElse(0L);
+        entitlements.requireTranscription(seconds);
+        AnalysisRequested requested = videos.requestAnalysis(videoId, reanalyze);
+        usage.addTranscriptionSeconds(TenantContext.require(), seconds);
+        return requested;
     }
 
     static final int MAX_SEARCH_QUERY = 200;
@@ -690,6 +698,7 @@ public class MaterialService implements Materials {
         if (!entitlements.current().aiEnabled()) throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);   // como NOT_IN_PLAN del foro
         QueryVector query = embedQuery(scope.q());
         if (query == null) throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);
+        usage.addAiCalls(TenantContext.require(), 1);   // una consulta de IA por búsqueda (ADR-0101)
         return readTx.execute(st -> {
             List<VideoSearchHit> hits = searchHits(scope.byVideo(), query.modelId(), query.vector(), scope.limit());
             if (hits.isEmpty() && !knowledge.hasChunkVectors(scope.byVideo().keySet(), query.modelId(), query.vector().length)) {

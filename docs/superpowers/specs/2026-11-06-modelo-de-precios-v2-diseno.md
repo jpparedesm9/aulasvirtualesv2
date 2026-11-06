@@ -156,6 +156,8 @@ Rediseño con la tabla de §3 y el texto de §5. Sin mención a «modos».
 
 ## 7. Migración de los clientes actuales
 
+> **Implementado (2026-11-06) con una desviación:** `BASIC` y `PRO` se actualizan en su sitio y se añade `CAMPUS`; `STANDARD` y `COMMUNITY` quedan ocultos con cupos heredados y la comisión global. Detalle en el plan `docs/superpowers/plans/2026-11-06-modelo-de-precios-v2.md` («Desviaciones»).
+
 - Las suscripciones vigentes conservan plan y precio (PayPal no cambia) hasta que la institución cambie de plan por su cuenta. Se les asignan los cupos del plan nuevo más cercano por precio (`BASIC` $20 → cupos de Básico; `STANDARD` $50 → Pro; `PRO` $100 → Campus; `COMMUNITY` $20 → Básico).
 - `COMMUNITY` pierde el «ilimitado»: 100 activos como Básico. Dado que hoy hay muy pocas instituciones, se les avisa por correo con 60 días y un cupón de un mes de Pro para suavizar el cambio.
 - Los `NULL` de `tenant_quota.video_bytes_limit` se convierten en el límite del plan antes de activar la puerta.

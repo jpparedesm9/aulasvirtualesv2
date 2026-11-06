@@ -18,3 +18,5 @@ export function useCheckout() { return useApiMutation((v: { planCode: string; pe
 export function useAfterReturn() { return useApiMutation((subscriptionId: string) => billingApi.afterReturn(subscriptionId), invalidate); }
 export function useCancelPlan() { return useApiMutation(() => billingApi.cancel(), invalidate); }
 export function useRedeemCoupon() { return useApiMutation((code: string) => billingApi.redeem(code), invalidate); }
+export function usePackCheckout() { return useApiMutation((code: string) => billingApi.packCheckout(code), invalidate); }
+export function usePackReturn() { return useApiMutation((orderId: string) => billingApi.packReturn(orderId), invalidate); }

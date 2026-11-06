@@ -49,10 +49,12 @@ public class PayPalWebhookService {
     private final ObjectMapper mapper;
     private final ObjectProvider<PayPalSubscriptionHandler> handlers;
     private final TransactionTemplate tx;
+    private final PackService packs;
 
     PayPalWebhookService(PayPalClient paypal, PayPalConfigProvider config, PayPalEventStore events, SubscriptionStore subs, SubscriptionService subscriptions,
                          PaymentStore payments, BillingNotifier notifier, ObjectMapper mapper, ObjectProvider<PayPalSubscriptionHandler> handlers,
-                         PlatformTransactionManager txManager) {
+                         PlatformTransactionManager txManager, PackService packs) {
+        this.packs = packs;
         this.paypal = paypal;
         this.config = config;
         this.events = events;
@@ -115,6 +117,14 @@ public class PayPalWebhookService {
                 yield withSub(paypalId, s -> saleCompleted(s, sale), new PayPalSubscriptionHandler.Event(type, paypalId, sale));
             }
             case "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED" -> saleReversed(eventId, type, resource);
+            case "PAYMENT.CAPTURE.COMPLETED" -> {
+                // Pago único de un paquete (ADR-0101): custom_id = pack:<pedido>; otros pagos únicos no son nuestros y quedan anotados.
+                Integer cents = null;
+                try {
+                    cents = new BigDecimal(resource.path("amount").path("value").asString("")).movePointRight(2).setScale(0, RoundingMode.HALF_UP).intValueExact();
+                } catch (NumberFormatException | ArithmeticException ignored) { /* sin importe legible: se usa el del pedido */ }
+                yield packs.onCaptureCompleted(resource.path("custom_id").asString(null), resource.path("id").asString(null), cents);
+            }
             default -> null;   // otros tipos: se guardan y se marcan procesados sin acción
         };
     }

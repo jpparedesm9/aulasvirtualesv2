@@ -2,16 +2,17 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { useRouter } from 'next/navigation';
 import type { BillingOverview, SubscriptionView } from '@/lib/billing/types';
+import { ENTITLEMENT_V2, PRICE_V2 } from '@/test/billing-fixtures';
 import { BillingView } from './billing-view';
 
 const plans: BillingOverview['plans'] = [
-  { code: 'FREE', name: 'Gratis', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: true, active: true, description: null },
-  { code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 20, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true, active: true, description: null },
-  { code: 'PRO', name: 'Pro', kind: 'TIERED', maxUsers: 100, monthlyPriceCents: 6000, annualPriceCents: 61200, annualAllowed: true, active: true, description: null },
+  { code: 'FREE', name: 'Gratis', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: true, active: true, description: null, ...PRICE_V2 },
+  { code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 20, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true, active: true, description: null, ...PRICE_V2 },
+  { code: 'PRO', name: 'Pro', kind: 'TIERED', maxUsers: 100, monthlyPriceCents: 6000, annualPriceCents: 61200, annualAllowed: true, active: true, description: null, ...PRICE_V2 },
 ];
 const freeOverview: BillingOverview = {
-  entitlement: { planCode: 'FREE', kind: 'FREE', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: null, periodEnd: null, cancelAtPeriodEnd: false },
-  current: null, scheduled: null, pending: null, plans, annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: true,
+  entitlement: { planCode: 'FREE', kind: 'FREE', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: null, periodEnd: null, cancelAtPeriodEnd: false, ...ENTITLEMENT_V2 },
+  current: null, scheduled: null, pending: null, plans, annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: true, annualFreeMonths: 2, packs: [], credits: [],
 };
 const sub = (over: Partial<SubscriptionView>): SubscriptionView => ({
   id: 'sub-1', planCode: 'BASIC', planName: 'Básico', period: 'MONTHLY', source: 'PAYPAL', status: 'ACTIVE', effectiveFrom: '2026-10-01T00:00:00Z',
@@ -19,7 +20,7 @@ const sub = (over: Partial<SubscriptionView>): SubscriptionView => ({
 });
 const paid = (over: Partial<BillingOverview> = {}): BillingOverview => ({
   ...freeOverview,
-  entitlement: { planCode: 'BASIC', kind: 'TIERED', maxUsers: 20, usedUsers: 4, aiEnabled: true, sellingEnabled: true, status: 'ACTIVE', periodEnd: '2026-11-01T00:00:00Z', cancelAtPeriodEnd: false },
+  entitlement: { planCode: 'BASIC', kind: 'TIERED', maxUsers: 20, usedUsers: 4, aiEnabled: true, sellingEnabled: true, status: 'ACTIVE', periodEnd: '2026-11-01T00:00:00Z', cancelAtPeriodEnd: false, ...ENTITLEMENT_V2 },
   current: sub({}), ...over,
 });
 const problem = (status: number, code: string) => new Response(JSON.stringify({ status, code, detail: code }), { status, headers: { 'content-type': 'application/problem+json' } });
@@ -47,7 +48,8 @@ describe('BillingView', () => {
     mockApi({});
     const { container } = render(<BillingView initial={freeOverview} locale="es" paypalReturn={null} />);
     expect(screen.getByText('Gratis', { selector: 'p' })).toBeInTheDocument();
-    expect(screen.getByRole('meter', { name: 'Usuarios' })).toHaveAttribute('aria-valuetext', '2 de 5');
+    expect(screen.getByRole('meter', { name: 'Usuarios activos este mes' })).toHaveAttribute('aria-valuetext', '2 de 5');
+    expect(screen.getByRole('meter', { name: 'Consultas de IA' })).toBeInTheDocument();
     expect(screen.getByText('La plataforma incluye inteligencia artificial. Se activa con un plan de pago.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancelar plan' })).toBeNull();
     expect(screen.getByText('Aún no hay pagos.')).toBeInTheDocument();
@@ -58,7 +60,7 @@ describe('BillingView', () => {
     mockApi({});
     const community = paid({ entitlement: { ...paid().entitlement, kind: 'COMMUNITY', planCode: 'COMMUNITY', maxUsers: null, usedUsers: 130 } });
     render(<BillingView initial={community} locale="es" paypalReturn={null} />);
-    expect(screen.getByRole('meter', { name: 'Usuarios' })).toHaveAttribute('aria-valuetext', '130 (sin límite)');
+    expect(screen.getByRole('meter', { name: 'Usuarios activos este mes' })).toHaveAttribute('aria-valuetext', '130 (sin límite)');
     expect(screen.queryByText('Cerca del tope')).toBeNull();
   });
 

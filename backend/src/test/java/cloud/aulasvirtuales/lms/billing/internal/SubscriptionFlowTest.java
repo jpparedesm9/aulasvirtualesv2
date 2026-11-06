@@ -23,10 +23,14 @@ class SubscriptionFlowTest extends BillingTestSupport {
     @Autowired SubscriptionService service;
     @Autowired BillingReconciler reconciler;
 
-    /** El catálogo es global: cada prueba lo deja como lo sembró la migración (Comunidad activo desde V30, sin ids de PayPal). */
+    /** v2 (V42) oculta COMMUNITY y STANDARD; estas pruebas los usan como planes contratables, así que los activan y los dejan como los sembró V42. */
+    @org.junit.jupiter.api.BeforeEach
+    void offerLegacyPlans() { superuser("UPDATE billing_plan SET active = true WHERE code IN ('COMMUNITY','STANDARD')"); }
+
+    /** El catálogo es global: cada prueba lo deja como lo sembró la migración (sin ids de PayPal; COMMUNITY y STANDARD ocultos desde V42). */
     @AfterEach
     void restoreCatalog() {
-        superuser("UPDATE billing_plan SET active = true WHERE code = 'COMMUNITY'",
+        superuser("UPDATE billing_plan SET active = false WHERE code IN ('COMMUNITY','STANDARD')",
                 "UPDATE billing_plan SET paypal_plan_monthly_id = NULL, paypal_plan_annual_id = NULL");
     }
 

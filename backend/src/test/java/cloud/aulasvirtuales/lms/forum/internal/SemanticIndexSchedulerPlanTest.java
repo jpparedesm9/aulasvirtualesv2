@@ -30,18 +30,23 @@ class SemanticIndexSchedulerPlanTest extends BillingTestSupport {
     @Autowired SemanticProperties props;
     @Autowired SubscriptionService subscriptions;
 
+    @org.junit.jupiter.api.AfterEach
+    void dropNoAiPlan() {
+        superuser("DELETE FROM tenant_subscription WHERE plan_id IN (SELECT id FROM billing_plan WHERE code = 'NOAI_SEM')", "DELETE FROM billing_plan WHERE code = 'NOAI_SEM'");
+    }
+
+    /** v2 (ADR-0101): el gratuito incluye IA, así que se indexa; un plan con cupo 0 de IA se salta. */
     @Test
     void indexesOnlyTheInstitutionsWhosePlanIncludesAi() {
-        TestFixtures.ProvisionedTenant paid = provision("semp");
-        subscriptions.grantManual(paid.tenantId(), rootId, "BASIC", SubscriptionPeriod.MONTHLY, Instant.now().plus(Duration.ofDays(30)), "prueba IA");
+        TestFixtures.ProvisionedTenant noAi = provision("semp");
+        superuser("INSERT INTO billing_plan (id, code, name, kind, max_users, monthly_price_cents, active, sort_order, ai_calls_month) VALUES ('00000000-0000-0000-0000-00000000b0a6', 'NOAI_SEM', 'Sin IA', 'TIERED', 50, 500, true, 91, 0) ON CONFLICT (code) DO NOTHING");
+        subscriptions.grantManual(noAi.tenantId(), rootId, "NOAI_SEM", SubscriptionPeriod.MONTHLY, Instant.now().plus(Duration.ofDays(30)), "sin IA");
         TenantLookup lookup = mock(TenantLookup.class);
-        when(lookup.activeTenantIds()).thenReturn(List.of(t.tenantId(), paid.tenantId()));   // t: institución en FREE
+        when(lookup.activeTenantIds()).thenReturn(List.of(t.tenantId(), noAi.tenantId()));   // t: institución en FREE (con IA)
         SemanticIndexJobs jobs = mock(SemanticIndexJobs.class);
         List<UUID> indexed = new CopyOnWriteArrayList<>();
         doAnswer(inv -> indexed.add(TenantContext.current().orElseThrow())).when(jobs).tick();
-
         new SemanticIndexScheduler(lookup, jobs, props, entitlements).tick();
-
-        assertThat(indexed).containsExactly(paid.tenantId());
+        assertThat(indexed).containsExactly(t.tenantId());
     }
 }

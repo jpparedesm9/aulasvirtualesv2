@@ -1,5 +1,7 @@
 package cloud.aulasvirtuales.lms.material.internal;
 
+import cloud.aulasvirtuales.lms.billing.Entitlement;
+import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.domain.TenantQuota;
 import cloud.aulasvirtuales.lms.material.internal.repo.TenantQuotaRepository;
@@ -63,10 +65,12 @@ public class QuotaService implements VideoLimits {
     private final Videos videos;
     private final PlatformSettings settings;
     private final JdbcTemplate jdbc;
+    private final Entitlements entitlements;
 
     public QuotaService(TenantQuotaRepository quotas, Assets assets, Videos videos, PlatformSettings settings, JdbcTemplate jdbc,
-                        @Value("${app.material.orphan-asset-age:PT24H}") Duration pendingTtl) {
+                        @Value("${app.material.orphan-asset-age:PT24H}") Duration pendingTtl, Entitlements entitlements) {
         this.pendingTtl = pendingTtl;
+        this.entitlements = entitlements;
         this.quotas = quotas;
         this.assets = assets;
         this.videos = videos;
@@ -92,7 +96,10 @@ public class QuotaService implements VideoLimits {
         Optional<TenantQuota> o = override();
         long limit = o.map(TenantQuota::getFileBytesLimit).orElse(d.fileBytesLimit());
         long max = Math.min(o.map(TenantQuota::getMaxFileBytes).orElse(d.maxFileBytes()), assets.maxUploadBytes(AssetPurpose.COURSE_MATERIAL));
-        long videoLimit = o.map(TenantQuota::getVideoBytesLimit).orElse(d.videoBytesLimit());
+        // Sin anulación del superadmin, el límite de vídeo es el del plan cuando los cupos se imponen (ADR-0101); si no, el de plataforma.
+        Entitlement ent = entitlements.current();
+        long videoLimit = o.map(TenantQuota::getVideoBytesLimit)
+                .orElseGet(() -> ent.quotasEnforced() && !ent.exempt() && ent.videoBytesLimit() != null ? ent.videoBytesLimit() : d.videoBytesLimit());
         long videoMax = o.map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes());
         MediaProvider destination = destinationOf(o);
         // En S3 un vídeo es un único PUT: nunca más que su tope técnico. Bunny (TUS) admite lo configurado; el servicio de vídeo corta a 5 GB.
@@ -158,8 +165,16 @@ public class QuotaService implements VideoLimits {
     }
 
     /** ¿Reuniones activadas para la institución actual? Sin fila de cuota = no. */
+    /**
+     * Reuniones: el interruptor manual del superadmin, o, cuando los cupos del plan se imponen (ADR-0101), el propio plan (minutos > 0 o sin
+     * límite; una institución exenta siempre). Sin imponer cupos manda solo el interruptor, como antes de v2.
+     */
     public boolean meetingsEnabled() {
-        return override().map(TenantQuota::isMeetingsEnabled).orElse(false);
+        if (override().map(TenantQuota::isMeetingsEnabled).orElse(false)) return true;
+        Entitlement ent = entitlements.current();
+        if (!ent.quotasEnforced()) return false;
+        Integer minutes = ent.quotas().meetingMinutes().limit();
+        return ent.exempt() || minutes == null || minutes > 0;
     }
 
     /** Solo la API de plataforma. Crea la fila de cuota con los defectos si la institución no la tenía. */

@@ -1,12 +1,13 @@
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
 import type { PriceView } from '@/lib/billing/types';
+import { PRICE_V2 } from '@/test/billing-fixtures';
 import { PlanGrid, type PlanGridProps } from './plan-grid';
 
 const plans: PriceView[] = [
-  { code: 'FREE', name: 'Gratis', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: true, active: true, description: null },
-  { code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 20, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true, active: true, description: null },
-  { code: 'COMMUNITY', name: 'Comunidad', kind: 'COMMUNITY', maxUsers: null, monthlyPriceCents: 3000, annualPriceCents: 30600, annualAllowed: false, active: true, description: null },
+  { code: 'FREE', name: 'Gratis', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: true, active: true, description: null, ...PRICE_V2 },
+  { code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 20, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true, active: true, description: null, ...PRICE_V2 },
+  { code: 'COMMUNITY', name: 'Comunidad', kind: 'COMMUNITY', maxUsers: null, monthlyPriceCents: 3000, annualPriceCents: 30600, annualAllowed: false, active: true, description: null, ...PRICE_V2 },
 ];
 
 const base: PlanGridProps = { plans, annualDiscountPct: 15, currentCode: 'FREE', currentPeriod: null, period: 'MONTHLY', onPeriod: vi.fn(), onChoose: vi.fn(), busyCode: null, paypalConfigured: true, salesContactUrl: null, blockedReason: null };

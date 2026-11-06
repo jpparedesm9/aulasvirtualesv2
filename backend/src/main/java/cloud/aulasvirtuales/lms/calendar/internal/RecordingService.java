@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient;
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient.RecordingStatus;
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfig;
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfigProvider;
+import cloud.aulasvirtuales.lms.billing.UsageMeter;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,8 +52,12 @@ public class RecordingService {
     private final TransactionTemplate tx; private final ApplicationEventPublisher publisher;
     private final RealtimeKitConfigProvider config; private final RealtimeKitClient client; private final RecordingImportQueue imports;
 
+    private final UsageMeter usage;
+
     RecordingService(JdbcTemplate jdbc, RecordingStore recordings, EventStore events, CalendarClock clock, PlatformTransactionManager txm,
-                     ApplicationEventPublisher publisher, RealtimeKitConfigProvider config, RealtimeKitClient client, RecordingImportQueue imports) {
+                     ApplicationEventPublisher publisher, RealtimeKitConfigProvider config, RealtimeKitClient client, RecordingImportQueue imports,
+                     UsageMeter usage) {
+        this.usage = usage;
         this.jdbc = jdbc; this.recordings = recordings; this.events = events; this.clock = clock;
         this.tx = new TransactionTemplate(txm); this.publisher = publisher;
         this.config = config; this.client = client; this.imports = imports;
@@ -77,7 +82,25 @@ public class RecordingService {
 
     /** La reunión terminó: el evento deja de estar «en curso». */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public void onMeetingEnded(UUID meetingId) { setLive(meetingId, null); }
+    public void onMeetingEnded(UUID meetingId) {
+        UUID tenant = tenantOf(meetingId);
+        if (tenant == null) return;
+        Instant now = clock.now();
+        TenantContext.runAs(tenant, () -> {
+            // Minutos × participantes desde que empezó (solo si llegó el aviso de inicio); un segundo aviso de fin ya no encuentra «en curso».
+            events.liveByMeeting(meetingId).ifPresent(live -> meter(tenant, live, now));
+            events.setLive(meetingId, null);
+        });
+    }
+
+    /** Minutos de reunión = duración real (acotada a la planificada más 2 h) × personas que entraron; se redondea hacia arriba (ADR-0101). */
+    private void meter(UUID tenant, EventStore.LiveMeeting live, Instant end) {
+        long seconds = Math.max(0, Duration.between(live.liveSince(), end).getSeconds());
+        long cap = live.durationMinutes() * 60L + 7200;
+        int minutes = (int) Math.max(1, (Math.min(seconds, cap) + 59) / 60);
+        int participants = events.countJoins(live.meetingId());
+        if (participants > 0) usage.addMeetingMinutes(tenant, minutes * participants);
+    }
 
     /**
      * Red de seguridad de los avisos perdidos, en el tenant actual (lo llama {@code CalendarJobs.tick} dentro de {@code runAs}). Cada fila y
@@ -98,6 +121,9 @@ public class RecordingService {
             guarded("importaciones pendientes", this::resumeImports);
         }
         guarded("eventos en curso", () -> {
+            // Sin aviso de fin: se mide la duración planificada más la holgura (es lo que se esperó) y se limpia.
+            UUID tenant = TenantContext.require();
+            for (EventStore.LiveMeeting live : events.staleLive(now)) meter(tenant, live, live.liveSince().plus(Duration.ofMinutes(live.durationMinutes())));
             int cleared = events.clearStaleLive(now);
             if (cleared > 0) log.info("{} eventos en curso sin aviso de fin: limpiados", cleared);
         });
@@ -164,6 +190,10 @@ public class RecordingService {
             case "UPLOADED" -> uploaded(tenant, eventId, id, p);
             case "ERRORED" -> recordings.fail(id, "rtk-errored");
             default -> { /* RECORDING: la fila ya existe (o se acaba de crear) */ }
+        }
+        // Minutos de grabación (ADR-0101): la primera vez que se conoce la duración, redondeando hacia arriba.
+        if (p.durationSeconds() != null && p.durationSeconds() > 0 && recordings.markBilled(id, p.durationSeconds())) {
+            usage.addRecordingMinutes(tenant, (p.durationSeconds() + 59) / 60);
         }
     }
 

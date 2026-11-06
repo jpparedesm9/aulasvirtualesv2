@@ -108,7 +108,7 @@ export function MeetRoom({ eventId }: { eventId: string }) {
             ? <h1 className="truncate text-sm font-semibold text-fg-primary">{phase.join.title}</h1>
             : <p className="truncate text-sm font-semibold text-fg-primary">{t('title')}</p>}
         </div>
-        {phase.kind === 'ready' ? <p className="shrink-0 text-xs font-medium text-status-danger-fg">{t('recordingNotice')}</p> : null}
+        {phase.kind === 'ready' ? <p className="shrink-0 text-xs font-medium text-status-danger-fg">{phase.join.recordingAllowed === false && phase.join.role === 'HOST' ? t('recordingQuota') : t('recordingNotice')}</p> : null}
         {phase.kind === 'ready' || phase.kind === 'loading' ? back : null}
       </header>
       <main className="min-h-0 flex-1">{body}</main>

@@ -6,15 +6,16 @@ import * as z from 'zod/mini';
 import { PageHeader } from '@/components/app/page-header';
 import {
   Alert, AlertDialog, AlertDialogContent, Badge, Breadcrumbs, Button, Card, CardContent, CardHeader, Dialog, DialogContent, DialogFooter, Field, Input,
-  KeyValue, Select, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow, Textarea, useToast,
+  KeyValue, QuotaBar, Select, Switch, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow, Textarea, useToast,
 } from '@/components/ui';
 import { useApiForm } from '@/components/forms/use-api-form';
 import { ApiError, isApiError } from '@/lib/api/problem';
-import type { BillingPlanView, BillingSubscriptionStatus, PaymentRow, PlatformSubscriptionView, TenantBillingDetail } from '@/lib/api/types';
+import type { BillingPlanView, BillingSubscriptionStatus, CreditView, PaymentRow, PlatformSubscriptionView, TenantBillingDetail } from '@/lib/api/types';
+import type { Quota } from '@/lib/billing/types';
 import { formatUsd } from '@/lib/billing/money';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { STATUS_TONE } from '@/lib/platform-billing/format';
-import { useGrantSubscription, useRevokeSubscription, useTenantBilling } from '@/lib/platform-billing/hooks';
+import { useGrantCredits, useGrantSubscription, useRevokeSubscription, useSetExemption, useTenantBilling } from '@/lib/platform-billing/hooks';
 import { toIsoOrNull } from '@/lib/utils/datetime';
 
 export interface TenantBillingViewProps { tenantId: string; initial: TenantBillingDetail; plans: BillingPlanView[] }
@@ -29,10 +30,26 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
   const { toast } = useToast();
   const { data: detail = initial, refetch } = useTenantBilling(tenantId, initial);
   const revoke = useRevokeSubscription(tenantId);
+  const exemption = useSetExemption(tenantId);
   const [granting, setGranting] = useState(false);
   const [revoking, setRevoking] = useState(false);
+  const [crediting, setCrediting] = useState(false);
+  const [exemptNote, setExemptNote] = useState('');
 
-  const { tenant: { tenant, usedUsers }, current, scheduled, history, payments } = detail;
+  const { tenant: { tenant, usedUsers, exempt }, current, scheduled, history, payments, entitlement, exemptionNote, credits } = detail;
+  const toggleExempt = async (on: boolean) => {
+    try {
+      const d = await exemption.mutateAsync(on ? { exempt: true, note: exemptNote.trim() || undefined } : { exempt: false });
+      toast({ title: t('exemptSaved'), tone: 'success' });
+      void d;
+    } catch {
+      toast({ title: te('generic'), tone: 'danger' });
+    }
+  };
+  const usage = (label: string, q: Quota) => (
+    <QuotaBar key={label} label={label} value={q.limit === null ? Math.min(q.used, Math.max(q.used * 4, 1)) : Math.min(q.used, Math.max(q.limit, 1))} max={q.limit === null ? Math.max(q.used * 4, 1) : Math.max(q.limit, 1)}
+      valueText={`${q.limit === null ? t('usageUnlimited', { used: q.used }) : t('usageOf', { used: q.used, limit: q.limit })}${q.credits > 0 ? ` · ${t('usageCredits', { n: q.credits })}` : ''}`} statusText="" hideStatus />
+  );
   const hasManual = current?.source === 'MANUAL' || scheduled?.source === 'MANUAL';
   const date = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium' }) : '—');
   const users = tenant.maxUsers === null ? t('usersUnlimited', { used: usedUsers }) : `${usedUsers}/${tenant.maxUsers}`;
@@ -62,6 +79,7 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
         breadcrumbs={<Breadcrumbs ariaLabel={tc('breadcrumbs')} items={[{ label: t('subsTitle'), href: '/console/billing/subscriptions' }, { label: tenant.name }]} />}
         actions={<>
           {hasManual ? <Button variant="secondary" onClick={() => setRevoking(true)}>{t('revokeManual')}</Button> : null}
+          <Button variant="secondary" onClick={() => setCrediting(true)}>{t('creditGrant')}</Button>
           <Button onClick={() => setGranting(true)}>{t('grantPlan')}</Button>
         </>} />
 
@@ -90,6 +108,52 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
             ) : <p className="text-sm text-fg-muted">{t('scheduledNone')}</p>}
           </Section>
         </div>
+
+        <div className="grid gap-9 lg:grid-cols-2">
+          <Section title={t('exemptTitle')} id="tb-exempt">
+            <div className="grid gap-6">
+              <p className="text-sm text-fg-muted">{t('exemptBody')}</p>
+              <Switch id="tb-exempt-switch" label={<>{t('exemptSwitch')}{exempt ? <> <Badge tone="info" size="sm">{t('exemptBadge')}</Badge></> : null}</>} checked={exempt} disabled={exemption.isPending} onCheckedChange={(on) => void toggleExempt(on)} />
+              {exempt ? (exemptionNote ? <p className="text-sm text-fg-default">{t('exemptNote')}: {exemptionNote}</p> : null) : (
+                <Field htmlFor="tb-exempt-note" label={t('exemptNote')} help={t('exemptNoteHelp')}>
+                  <Input id="tb-exempt-note" maxLength={500} value={exemptNote} onChange={(e) => setExemptNote(e.target.value)} />
+                </Field>
+              )}
+            </div>
+          </Section>
+          <Section title={t('usageTitle')} id="tb-usage">
+            <div className="grid gap-5">
+              <p className="text-sm text-fg-muted">{t('usageActiveUsers')}: <span className="tabular-nums">{users}</span></p>
+              {usage(t('usageAi'), entitlement.quotas.aiCalls)}
+              {usage(t('usageMeetings'), entitlement.quotas.meetingMinutes)}
+              {usage(t('usageRecording'), entitlement.quotas.recordingMinutes)}
+              {usage(t('usageTranscription'), entitlement.quotas.transcriptionMinutes)}
+            </div>
+          </Section>
+        </div>
+
+        <section aria-labelledby="tb-credits" className="grid gap-5">
+          <div className="grid gap-1">
+            <h2 id="tb-credits" className="text-lg font-semibold tracking-tight text-fg-primary">{t('creditsTitle')}</h2>
+            <p className="text-sm text-fg-muted">{t('creditsIntro')}</p>
+          </div>
+          <Table>
+            <TableHeader>
+              <TableRow><TableHead>{t('colDate')}</TableHead><TableHead>{t('colKindCredit')}</TableHead><TableHead>{t('colUnits')}</TableHead><TableHead>{t('colSource')}</TableHead><TableHead>{t('lblNote')}</TableHead></TableRow>
+            </TableHeader>
+            <TableBody>
+              {credits.length === 0 ? <TableEmpty colSpan={5}>{t('creditsEmpty')}</TableEmpty> : credits.map((c: CreditView) => (
+                <TableRow key={c.id}>
+                  <TableCell>{date(c.createdAt)}</TableCell>
+                  <TableCell>{t(`kind${c.kind}`)}</TableCell>
+                  <TableCell className="tabular-nums">{c.units}</TableCell>
+                  <TableCell>{t(`source${c.source}`)}{c.reference ? <span className="block text-xs text-fg-muted">{c.reference}</span> : null}</TableCell>
+                  <TableCell className="text-fg-muted">{c.note ?? '—'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
 
         <section aria-labelledby="tb-history" className="grid gap-5">
           <h2 id="tb-history" className="text-lg font-semibold tracking-tight text-fg-primary">{t('historyTitle')}</h2>
@@ -138,6 +202,9 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
 
       <Dialog open={granting} onOpenChange={setGranting}>
         {granting ? <GrantDialog tenantId={tenantId} plans={plans} onClose={() => setGranting(false)} /> : null}
+      </Dialog>
+      <Dialog open={crediting} onOpenChange={setCrediting}>
+        {crediting ? <CreditDialog tenantId={tenantId} tenantName={tenant.name} onClose={() => setCrediting(false)} /> : null}
       </Dialog>
       <AlertDialog open={revoking} onOpenChange={setRevoking}>
         <AlertDialogContent tone="danger" title={t('revokeTitle')} description={t('revokeBody', { name: tenant.name })} confirmLabel={t('revokeConfirm')} cancelLabel={tc('cancel')}
@@ -229,6 +296,49 @@ function GrantDialog({ tenantId, plans, onClose }: { tenantId: string; plans: Bi
         <DialogFooter className="mt-0">
           <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>
           <Button type="submit" loading={pending}>{t('grantSubmit')}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+const creditSchema = z.object({
+  kind: z.enum(['AI', 'MEETING', 'RECORDING']),
+  units: z.string().check(z.trim(), z.refine((v) => /^\d{1,7}$/.test(v) && Number(v) >= 1 && Number(v) <= 1_000_000, 'unitsInvalid')),
+  note: z.string().check(z.trim(), z.maxLength(500)),
+});
+
+/** Regala créditos (consultas de IA, minutos de reunión o de grabación) que no caducan (ADR-0101). */
+function CreditDialog({ tenantId, tenantName, onClose }: { tenantId: string; tenantName: string; onClose: () => void }) {
+  const t = useTranslations('platformBilling');
+  const tc = useTranslations('common');
+  const te = useTranslations('errors');
+  const { toast } = useToast();
+  const grant = useGrantCredits(tenantId);
+  const { form, onSubmit, formError, pending } = useApiForm({
+    schema: creditSchema, fallbackError: te('network'), defaultValues: { kind: 'AI' as const, units: '', note: '' },
+    mutate: async (v) => { await grant.mutateAsync({ kind: v.kind, units: Number(v.units), ...(v.note ? { note: v.note } : {}) }); },
+    onSuccess: () => { toast({ title: t('creditGranted'), tone: 'success' }); onClose(); },
+  });
+  const { register, watch, setValue, formState: { errors } } = form;
+  const kind = watch('kind');
+  return (
+    <DialogContent title={t('creditGrantTitle', { name: tenantName })} description={t('creditsIntro')} closeLabel={tc('close')}>
+      <form onSubmit={onSubmit} noValidate className="grid gap-7">
+        {formError ? <Alert tone="danger">{formError}</Alert> : null}
+        <Field htmlFor="cr-kind" label={t('creditKind')}>
+          <Select id="cr-kind" value={kind} onValueChange={(v) => setValue('kind', v === 'MEETING' ? 'MEETING' : v === 'RECORDING' ? 'RECORDING' : 'AI', { shouldDirty: true })}
+            options={[{ value: 'AI', label: t('kindAI') }, { value: 'MEETING', label: t('kindMEETING') }, { value: 'RECORDING', label: t('kindRECORDING') }]} />
+        </Field>
+        <Field htmlFor="cr-units" label={t('creditUnits')} error={errors.units?.message === 'unitsInvalid' ? t('errUnits') : errors.units?.message} required requiredLabel={tc('required')}>
+          <Input id="cr-units" type="number" inputMode="numeric" min={1} max={1_000_000} step={1} {...register('units')} />
+        </Field>
+        <Field htmlFor="cr-note" label={t('creditNote')} error={errors.note?.message}>
+          <Textarea id="cr-note" maxLength={500} {...register('note')} />
+        </Field>
+        <DialogFooter className="mt-0">
+          <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>
+          <Button type="submit" loading={pending}>{tc('save')}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

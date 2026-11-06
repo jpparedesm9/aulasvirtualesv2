@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiMutation } from '@/lib/api/hooks';
 import type { BillingPlanView, BillingSettingsView, CouponView, PaymentRow, TenantBillingDetail, TenantSubscriptionRow } from '@/lib/api/types';
 import {
-  platformBillingApi, type CouponBatchSendBody, type CouponCreateBody, type CouponResendBody, type CouponUpdateBody, type ManualSubscriptionBody, type PaymentsParams, type PlanCreateBody, type PlanUpdateBody,
+  platformBillingApi, type CouponBatchSendBody, type CouponCreateBody, type CreditGrantBody, type ExemptionBody, type CouponResendBody, type CouponUpdateBody, type ManualSubscriptionBody, type PaymentsParams, type PlanCreateBody, type PlanUpdateBody,
   type SettingsUpdateBody, type SubscriptionsParams,
 } from './api';
 import { couponsKey, paymentsKey, plansKey, settingsKey, subscriptionsKey, tenantKey } from './keys';
@@ -47,6 +47,12 @@ export function useRevokeSubscription(tenantId: string) {
   return useApiMutation(() => platformBillingApi.revoke(tenantId), [tenantKey(tenantId), subscriptionsKey()], {
     onSuccess: (detail) => { qc.setQueryData(tenantKey(tenantId), detail); },
   });
+}
+export function useSetExemption(tenantId: string) {
+  return useApiMutation((body: ExemptionBody) => platformBillingApi.setExemption(tenantId, body), [tenantKey(tenantId), subscriptionsKey()]);
+}
+export function useGrantCredits(tenantId: string) {
+  return useApiMutation((body: CreditGrantBody) => platformBillingApi.grantCredits(tenantId, body), [tenantKey(tenantId)]);
 }
 
 /** El POST no devuelve cuerpo: el pago se marca como reembolsado en todas las listas en caché y se vuelve a pedir el resto. */

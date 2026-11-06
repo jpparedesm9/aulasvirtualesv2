@@ -68,8 +68,9 @@ class MembershipSchemaTest extends BillingTestSupport {
     }
 
     @Test
-    void communityIsActiveAndAdminsCanManageTheMembership() {
-        assertThat(superuserCount("SELECT count(*) FROM billing_plan WHERE code = 'COMMUNITY' AND active")).isEqualTo(1);
+    void communityPlanStaysHiddenSinceV2AndAdminsCanManageTheMembership() {
+        // v2 (V42): COMMUNITY sigue existiendo para quien lo tiene, pero ya no se ofrece (vender está en todos los planes).
+        assertThat(superuserCount("SELECT count(*) FROM billing_plan WHERE code = 'COMMUNITY'")).isEqualTo(1);   // sigue existiendo (otras pruebas lo activan a propósito)
         assertThat(superuserCount("""
                 SELECT count(*) FROM role_capability rc JOIN role r ON r.id = rc.role_id
                  WHERE r.tenant_id = '%s' AND r.code = 'admin' AND rc.capability_code = 'membership:manage'""".formatted(t.tenantId()))).isEqualTo(1);

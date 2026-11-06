@@ -7,6 +7,8 @@ import type { PriceView, SubscriptionPeriod, SubscriptionSource } from '@/lib/bi
 export interface PlanGridProps {
   plans: PriceView[];
   annualDiscountPct: number;
+  /** Meses gratis del anual (v2); si viene, la etiqueta del anual dice «n meses gratis» en lugar del porcentaje. */
+  annualFreeMonths?: number;
   /** Código del plan que rige hoy (`FREE` sin suscripción vigente). */
   currentCode: string;
   currentPeriod: SubscriptionPeriod | null;
@@ -24,10 +26,23 @@ export interface PlanGridProps {
 }
 
 /** Cuadrícula de planes con conmutador mensual/anual. El plan gratuito nunca tiene botón (se llega cancelando). Los precios vienen del backend. */
-export function PlanGrid({ plans, annualDiscountPct, currentCode, currentPeriod, currentSource = null, period, onPeriod, onChoose, busyCode, paypalConfigured, salesContactUrl, blockedReason = null }: PlanGridProps) {
+export function PlanGrid({ plans, annualDiscountPct, annualFreeMonths, currentCode, currentPeriod, currentSource = null, period, onPeriod, onChoose, busyCode, paypalConfigured, salesContactUrl, blockedReason = null }: PlanGridProps) {
   const t = useTranslations('admin.billing');
   const locale = useLocale();
   const annual = period === 'ANNUAL';
+  const annualLabel = annualFreeMonths ? t('annualFree', { n: annualFreeMonths }) : t('annualDiscount', { pct: annualDiscountPct });
+  const tierTop = Math.max(0, ...plans.filter((p) => p.kind !== 'FREE').map((p) => p.maxUsers ?? 0));
+  /** Lo que incluye el plan (v2): usuarios activos, IA, reuniones, grabación, transcripción, vídeo, comisión y dominio propio. */
+  const includes = (p: PriceView): string[] => [
+    p.maxUsers === null ? t('planUsersUnlimited') : t('planUsers', { n: p.maxUsers }),
+    p.aiCallsMonth === 0 ? t('planNoAi') : p.aiCallsMonth === null ? t('planAiUnlimited') : t('planAi', { n: p.aiCallsMonth }),
+    p.meetingMinutesMonth === null ? t('planMeetingsUnlimited') : t('planMeetings', { n: p.meetingMinutesMonth }),
+    ...(p.recordingMinutesMonth ? [t('planRecording', { n: p.recordingMinutesMonth })] : []),
+    ...(p.transcriptionMinutesMonth ? [t('planTranscription', { n: p.transcriptionMinutesMonth })] : []),
+    p.videoGb === null ? t('planVideoUnlimited') : t('planVideo', { gb: p.videoGb }),
+    t('planCommission', { pct: p.commissionPct }),
+    ...(p.customDomain ? [t('planCustomDomain')] : []),
+  ];
   return (
     <section className="grid gap-6" aria-labelledby="billing-plans-title">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -35,9 +50,10 @@ export function PlanGrid({ plans, annualDiscountPct, currentCode, currentPeriod,
         <RadioGroup value={period} onValueChange={(v) => onPeriod(v as SubscriptionPeriod)} orientation="horizontal" aria-label={t('periodLabel')}
           options={[
             { value: 'MONTHLY', label: t('monthly') },
-            { value: 'ANNUAL', label: `${t('annual')} ${t('annualDiscount', { pct: annualDiscountPct })}` },
+            { value: 'ANNUAL', label: `${t('annual')} ${annualLabel}` },
           ]} />
       </div>
+      <p className="text-sm text-fg-muted">{t('sellAnyPlan')}</p>
       {!paypalConfigured ? <p className="text-sm text-fg-muted">{t('paypalNotConfigured')}</p> : null}
       {blockedReason ? <p id="billing-plans-blocked" className="text-sm text-fg-muted">{blockedReason}</p> : null}
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -55,13 +71,16 @@ export function PlanGrid({ plans, annualDiscountPct, currentCode, currentPeriod,
                   <CardTitle>{p.name}</CardTitle>
                   {isCurrent ? <Badge tone="accent">{currentSource === 'COUPON' ? t('currentCoupon') : currentSource === 'MANUAL' ? t('currentManual') : t('current')}</Badge> : null}
                 </div>
-                <CardDescription>{p.maxUsers === null ? t('unlimitedUsers') : t('upTo', { n: p.maxUsers })} · {p.kind === 'FREE' ? t('noAi') : t('includesAi')}</CardDescription>
+                <CardDescription>{p.maxUsers === null ? t('unlimitedUsers') : t('upTo', { n: p.maxUsers })}</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-3">
                 <p className="ds-numeral text-2xl text-fg-primary">{formatUsd(cents, locale)}<span className="ml-1 font-sans text-sm text-fg-muted">{annualPrice ? t('perYear') : t('perMonth')}</span></p>
                 {annualPrice && p.annualPriceCents > 0 ? <p className="text-xs text-fg-muted">{t('equivalent', { price: formatUsd(monthlyEquivalent(p.annualPriceCents), locale) })}</p> : null}
                 {monthlyOnly ? <p className="text-xs text-fg-muted">{t('monthlyOnly')}</p> : null}
                 {p.description ? <p className="text-sm text-fg-muted">{p.description}</p> : null}
+                <ul aria-label={t('planIncludes')} className="grid gap-1 text-sm text-fg-default">
+                  {includes(p).map((line) => <li key={line}>{line}</li>)}
+                </ul>
                 {p.kind !== 'FREE' && (!isCurrent || gift) ? (
                   <Button variant="primary" disabled={disabled} loading={busyCode === p.code} aria-describedby={blockedReason ? 'billing-plans-blocked' : undefined} onClick={() => onChoose(p.code)}>{t('choose')}</Button>
                 ) : null}
@@ -71,7 +90,7 @@ export function PlanGrid({ plans, annualDiscountPct, currentCode, currentPeriod,
         })}
         {salesContactUrl ? (
           <Card>
-            <CardHeader><CardTitle>{t('salesTitle')}</CardTitle><CardDescription>{t('salesBody')}</CardDescription></CardHeader>
+            <CardHeader><CardTitle>{tierTop > 0 ? t('salesTitleN', { n: tierTop }) : t('salesTitle')}</CardTitle><CardDescription>{t('salesBody')}</CardDescription></CardHeader>
             <CardContent><a className={buttonVariants({ variant: 'strong' })} href={salesContactUrl}>{t('salesCta')}</a></CardContent>
           </Card>
         ) : null}

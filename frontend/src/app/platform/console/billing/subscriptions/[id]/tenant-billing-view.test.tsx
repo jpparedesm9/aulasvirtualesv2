@@ -1,6 +1,7 @@
 import type { BillingPlanView, PlatformSubscriptionView, TenantBillingDetail } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, fireEvent, screen, userEvent, waitFor, within } from '@/test/render';
+import { ENTITLEMENT_V2, PLAN_V2, quota } from '@/test/billing-fixtures';
 import { TenantBillingView } from './tenant-billing-view';
 
 const ID = '00000000-0000-4000-8000-0000000000a1';
@@ -10,15 +11,18 @@ const sub = (over: Partial<PlatformSubscriptionView>): PlatformSubscriptionView 
 });
 const base: TenantBillingDetail = {
   tenant: { tenant: { tenantId: ID, slug: 'instituto-a', name: 'Instituto A', planCode: 'BASIC', period: 'MONTHLY', source: 'MANUAL', status: 'ACTIVE',
-    currentPeriodEnd: '2026-12-01T00:00:00Z', cancelAtPeriodEnd: false, maxUsers: 25 }, usedUsers: 4 },
+    currentPeriodEnd: '2026-12-01T00:00:00Z', cancelAtPeriodEnd: false, maxUsers: 25 }, usedUsers: 4, exempt: false },
   current: sub({}),
   scheduled: null,
   history: [sub({}), sub({ id: 's0', planCode: 'FREE', planName: 'Gratuito', source: 'PAYPAL', status: 'EXPIRED', note: null, effectiveFrom: '2026-01-01T00:00:00Z', currentPeriodEnd: '2026-09-30T00:00:00Z' })],
   payments: [{ id: 'pay1', tenantId: ID, tenantSlug: 'instituto-a', planCode: 'BASIC', amountCents: 2000, status: 'COMPLETED', paidAt: '2026-10-02T10:00:00Z', refundedAt: null }],
+  entitlement: { planCode: 'BASIC', kind: 'TIERED', maxUsers: 25, usedUsers: 4, aiEnabled: true, sellingEnabled: true, status: 'ACTIVE', periodEnd: '2026-12-01T00:00:00Z', cancelAtPeriodEnd: false, ...ENTITLEMENT_V2, quotas: { ...ENTITLEMENT_V2.quotas, aiCalls: quota(1000, 120, 50) } },
+  exemptionNote: null,
+  credits: [],
 };
 const plan = (over: Partial<BillingPlanView>): BillingPlanView => ({
   id: 'p', code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 25, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true, active: true, sortOrder: 1,
-  description: null, paypalMonthlyReady: true, paypalAnnualReady: true, ...over,
+  description: null, paypalMonthlyReady: true, paypalAnnualReady: true, ...PLAN_V2, ...over,
 });
 const PLANS = [
   plan({ id: 'p0', code: 'FREE', name: 'Gratuito', kind: 'FREE', monthlyPriceCents: 0, annualPriceCents: 0 }),

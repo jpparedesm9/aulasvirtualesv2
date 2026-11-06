@@ -9,7 +9,7 @@ import {
 import { useApiForm } from '@/components/forms/use-api-form';
 import { ApiError, isApiError } from '@/lib/api/problem';
 import type { BillingPlanView, BillingSettingsView } from '@/lib/api/types';
-import type { PlanCreateBody, PlanUpdateBody, SettingsUpdateBody } from '@/lib/platform-billing/api';
+import type { PlanCreateBody, PlanQuotaField, PlanUpdateBody, SettingsUpdateBody } from '@/lib/platform-billing/api';
 import { centsToUsd, parseInteger, usdToCents } from '@/lib/platform-billing/format';
 import { useBillingSettings, useCreatePlan, usePlans, useUpdatePlan, useUpdateSettings } from '@/lib/platform-billing/hooks';
 import { formatUsd } from '@/lib/billing/money';
@@ -19,7 +19,11 @@ const CODE_RE = /^[A-Z][A-Z0-9_]{1,31}$/;
 const ERR = {
   required: 'errRequired', codeInvalid: 'errCode', maxUsersInvalid: 'errMaxUsers', priceInvalid: 'errPrice', sortInvalid: 'errSort',
   pctInvalid: 'errPct', daysInvalid: 'errDays', feeInvalid: 'errFee', urlInvalid: 'errUrl', minInvalid: 'errWithdrawalMin', emailInvalid: 'errEmail',
+  quotaInvalid: 'errQuota', monthsInvalid: 'errMonths',
 } as const;
+/** Cupos del plan (v2): texto del formulario → entero ≥ 0, o vacío = sin límite. */
+const QUOTA_FIELDS = ['aiCallsMonth', 'meetingMinutesMonth', 'recordingMinutesMonth', 'transcriptionMinutesMonth', 'videoGb', 'commissionPct'] as const satisfies readonly PlanQuotaField[];
+const isQuota = (v: string) => v === '' || parseInteger(v, 0) !== null;
 type ErrKey = keyof typeof ERR;
 const isErrKey = (m: string | undefined): m is ErrKey => m !== undefined && m in ERR;
 
@@ -34,6 +38,13 @@ function buildPlanSchema(create: boolean) {
     active: z.boolean(),
     sortOrder: z.string().check(z.trim()),
     description: z.string().check(z.trim(), z.maxLength(500)),
+    aiCallsMonth: z.string().check(z.trim(), z.refine(isQuota, 'quotaInvalid')),
+    meetingMinutesMonth: z.string().check(z.trim(), z.refine(isQuota, 'quotaInvalid')),
+    recordingMinutesMonth: z.string().check(z.trim(), z.refine(isQuota, 'quotaInvalid')),
+    transcriptionMinutesMonth: z.string().check(z.trim(), z.refine(isQuota, 'quotaInvalid')),
+    videoGb: z.string().check(z.trim(), z.refine(isQuota, 'quotaInvalid')),
+    commissionPct: z.string().check(z.trim(), z.refine((v) => v === '' || (parseInteger(v, 0) !== null && Number(v) <= 50), 'feeInvalid')),
+    customDomain: z.boolean(),
   }).check(
     z.refine((v) => !create || CODE_RE.test(v.code), { path: ['code'], error: 'codeInvalid' }),
     // TIERED necesita tope; en FREE puede venir vacío (sin tope) y en COMMUNITY no se envía.
@@ -71,6 +82,7 @@ export function PlansView({ initialPlans, initialSettings }: { initialPlans: Bil
                 <TableHead>{t('colName')}</TableHead>
                 <TableHead>{t('colKind')}</TableHead>
                 <TableHead>{t('colUsers')}</TableHead>
+                <TableHead>{t('colQuotas')}</TableHead>
                 <TableHead>{t('colMonthly')}</TableHead>
                 <TableHead>{t('colAnnual')}</TableHead>
                 <TableHead>{t('colActive')}</TableHead>
@@ -87,6 +99,7 @@ export function PlansView({ initialPlans, initialSettings }: { initialPlans: Bil
                     <TableCell className="font-medium">{p.name}</TableCell>
                     <TableCell>{t(`kind${p.kind}`)}</TableCell>
                     <TableCell className="tabular-nums">{p.maxUsers ?? t('unlimited')}</TableCell>
+                    <TableCell className="text-xs text-fg-muted tabular-nums">{t('quotaSummary', { ai: p.aiCallsMonth ?? t('noLimit'), meet: p.meetingMinutesMonth ?? t('noLimit'), video: p.videoGb === null ? t('noLimit') : `${p.videoGb} GB` })}</TableCell>
                     <TableCell className="tabular-nums">{formatUsd(p.monthlyPriceCents, locale)}</TableCell>
                     <TableCell className="tabular-nums">{p.annualAllowed ? formatUsd(p.annualPriceCents, locale) : t('annualOff')}</TableCell>
                     <TableCell><Badge tone={p.active ? 'success' : 'neutral'} dot>{p.active ? t('active') : t('inactive')}</Badge></TableCell>
@@ -133,6 +146,9 @@ function PlanDialog({ plan, onClose }: { plan: BillingPlanView | null; onClose: 
       code: plan?.code ?? '', name: plan?.name ?? '', kind: plan?.kind ?? 'TIERED', maxUsers: plan?.maxUsers != null ? String(plan.maxUsers) : '',
       monthlyPrice: centsToUsd(plan?.monthlyPriceCents ?? 0), annualAllowed: plan?.annualAllowed ?? true, active: plan?.active ?? true,
       sortOrder: plan ? String(plan.sortOrder) : '', description: plan?.description ?? '',
+      aiCallsMonth: plan?.aiCallsMonth != null ? String(plan.aiCallsMonth) : '', meetingMinutesMonth: plan?.meetingMinutesMonth != null ? String(plan.meetingMinutesMonth) : '',
+      recordingMinutesMonth: plan?.recordingMinutesMonth != null ? String(plan.recordingMinutesMonth) : '', transcriptionMinutesMonth: plan?.transcriptionMinutesMonth != null ? String(plan.transcriptionMinutesMonth) : '',
+      videoGb: plan?.videoGb != null ? String(plan.videoGb) : '', commissionPct: plan?.commissionPct != null ? String(plan.commissionPct) : '', customDomain: plan?.customDomain ?? false,
     },
     mutate: async (v) => {
       priceChanged.current = false;
@@ -140,12 +156,14 @@ function PlanDialog({ plan, onClose }: { plan: BillingPlanView | null; onClose: 
       const cents = usdToCents(v.monthlyPrice) ?? 0;
       const maxUsers = parseInteger(v.maxUsers, 1);
       const sortOrder = v.sortOrder === '' ? null : parseInteger(v.sortOrder, 0);
+      const quotaOf = (f: PlanQuotaField) => (v[f] === '' ? null : parseInteger(v[f], 0));
       try {
         if (plan === null) {
-          const body: PlanCreateBody = { code: v.code, name: v.name, kind: v.kind === 'COMMUNITY' ? 'COMMUNITY' : 'TIERED', monthlyPriceCents: cents, annualAllowed: v.annualAllowed, active: v.active };
+          const body: PlanCreateBody = { code: v.code, name: v.name, kind: v.kind === 'COMMUNITY' ? 'COMMUNITY' : 'TIERED', monthlyPriceCents: cents, annualAllowed: v.annualAllowed, active: v.active, customDomain: v.customDomain };
           if (v.kind !== 'COMMUNITY' && maxUsers !== null) body.maxUsers = maxUsers;
           if (sortOrder !== null) body.sortOrder = sortOrder;
           if (v.description) body.description = v.description;
+          for (const f of QUOTA_FIELDS) { const q = quotaOf(f); if (q !== null) body[f] = q; }
           await create.mutateAsync(body);
           return;
         }
@@ -158,6 +176,14 @@ function PlanDialog({ plan, onClose }: { plan: BillingPlanView | null; onClose: 
         if (!free && v.active !== plan.active) body.active = v.active;
         if (sortOrder !== null && sortOrder !== plan.sortOrder) body.sortOrder = sortOrder;
         if (v.description !== (plan.description ?? '')) body.description = v.description;
+        if (v.customDomain !== plan.customDomain) body.customDomain = v.customDomain;
+        // Cupos: un valor nuevo viaja en su campo; vaciar un cupo que tenía límite viaja en `unlimited`.
+        const unlimited: PlanQuotaField[] = [];
+        for (const f of QUOTA_FIELDS) {
+          const q = quotaOf(f);
+          if (q === null) { if (plan[f] !== null) unlimited.push(f); } else if (q !== plan[f]) body[f] = q;
+        }
+        if (unlimited.length) body.unlimited = unlimited;
         if (Object.keys(body).length === 0) { noChanges.current = true; return; }
         priceChanged.current = body.monthlyPriceCents !== undefined;
         await update.mutateAsync({ id: plan.id, body });
@@ -195,7 +221,7 @@ function PlanDialog({ plan, onClose }: { plan: BillingPlanView | null; onClose: 
           <Input id="bp-name" autoComplete="off" {...register('name')} />
         </Field>
         {showUsers ? (
-          <Field htmlFor="bp-maxUsers" label={t('fieldMaxUsers')} help={t('fieldMaxUsersHelp')} error={msg(errors.maxUsers?.message)} required requiredLabel={tc('required')}>
+          <Field htmlFor="bp-maxUsers" label={t('fieldMaxActiveUsers')} help={t('fieldMaxActiveUsersHelp')} error={msg(errors.maxUsers?.message)} required requiredLabel={tc('required')}>
             <Input id="bp-maxUsers" type="number" inputMode="numeric" min={1} step={1} {...register('maxUsers')} />
           </Field>
         ) : null}
@@ -220,6 +246,19 @@ function PlanDialog({ plan, onClose }: { plan: BillingPlanView | null; onClose: 
         <Field htmlFor="bp-description" label={t('fieldDescription')} error={msg(errors.description?.message)}>
           <Textarea id="bp-description" maxLength={500} {...register('description')} />
         </Field>
+        <fieldset className="grid gap-5 rounded-lg border border-border-subtle p-5">
+          <legend className="px-1 text-sm font-semibold text-fg-primary">{t('quotasTitle')}</legend>
+          <p className="text-xs text-fg-muted">{t('quotasHelp')}</p>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field htmlFor="bp-ai" label={t('fieldAiCalls')} error={msg(errors.aiCallsMonth?.message)}><Input id="bp-ai" type="number" inputMode="numeric" min={0} step={1} {...register('aiCallsMonth')} /></Field>
+            <Field htmlFor="bp-meet" label={t('fieldMeetingMinutes')} error={msg(errors.meetingMinutesMonth?.message)}><Input id="bp-meet" type="number" inputMode="numeric" min={0} step={1} {...register('meetingMinutesMonth')} /></Field>
+            <Field htmlFor="bp-rec" label={t('fieldRecordingMinutes')} error={msg(errors.recordingMinutesMonth?.message)}><Input id="bp-rec" type="number" inputMode="numeric" min={0} step={1} {...register('recordingMinutesMonth')} /></Field>
+            <Field htmlFor="bp-trans" label={t('fieldTranscriptionMinutes')} error={msg(errors.transcriptionMinutesMonth?.message)}><Input id="bp-trans" type="number" inputMode="numeric" min={0} step={1} {...register('transcriptionMinutesMonth')} /></Field>
+            <Field htmlFor="bp-video" label={t('fieldVideoGb')} error={msg(errors.videoGb?.message)}><Input id="bp-video" type="number" inputMode="numeric" min={0} step={1} {...register('videoGb')} /></Field>
+            <Field htmlFor="bp-fee" label={t('fieldCommission')} help={t('fieldCommissionHelp')} error={msg(errors.commissionPct?.message)}><Input id="bp-fee" type="number" inputMode="numeric" min={0} max={50} step={1} {...register('commissionPct')} /></Field>
+          </div>
+          {free ? null : <Switch id="bp-domain" label={t('fieldCustomDomain')} checked={watch('customDomain')} onCheckedChange={(on) => setValue('customDomain', on, { shouldDirty: true })} />}
+        </fieldset>
         <DialogFooter className="mt-0">
           <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>
           <Button type="submit" loading={pending}>{tc('save')}</Button>
@@ -233,7 +272,7 @@ function PlanDialog({ plan, onClose }: { plan: BillingPlanView | null; onClose: 
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[A-Za-z]{2,}$/;
 
 const settingsSchema = z.object({
-  annualDiscountPct: z.string().check(z.trim()),
+  annualFreeMonths: z.string().check(z.trim()),
   graceDays: z.string().check(z.trim()),
   salesContactUrl: z.string().check(z.trim(), z.maxLength(300)),
   withdrawalCommissionPct: z.string().check(z.trim()),
@@ -241,7 +280,7 @@ const settingsSchema = z.object({
   contactEmail: z.string().check(z.trim(), z.maxLength(254)),
   holdDays: z.string().check(z.trim()),
 }).check(
-  z.refine((v) => { const n = parseInteger(v.annualDiscountPct); return n !== null && n <= 90; }, { path: ['annualDiscountPct'], error: 'pctInvalid' }),
+  z.refine((v) => { const n = parseInteger(v.annualFreeMonths); return n !== null && n <= 6; }, { path: ['annualFreeMonths'], error: 'monthsInvalid' }),
   z.refine((v) => { const n = parseInteger(v.graceDays); return n !== null && n <= 30; }, { path: ['graceDays'], error: 'daysInvalid' }),
   z.refine((v) => v.salesContactUrl === '' || /^(https:\/\/|mailto:)\S+$/i.test(v.salesContactUrl), { path: ['salesContactUrl'], error: 'urlInvalid' }),
   z.refine((v) => { const n = parseInteger(v.withdrawalCommissionPct); return n !== null && n <= 50; }, { path: ['withdrawalCommissionPct'], error: 'feeInvalid' }),
@@ -251,7 +290,7 @@ const settingsSchema = z.object({
 );
 
 const settingsDefaults = (s: BillingSettingsView) => ({
-  annualDiscountPct: String(s.annualDiscountPct), graceDays: String(s.graceDays), salesContactUrl: s.salesContactUrl ?? '',
+  annualFreeMonths: String(s.annualFreeMonths), graceDays: String(s.graceDays), salesContactUrl: s.salesContactUrl ?? '',
   withdrawalCommissionPct: String(s.withdrawalCommissionPct), withdrawalMinUsd: centsToUsd(s.withdrawalMinCents), contactEmail: s.contactEmail ?? '',
   holdDays: String(s.holdDays),
 });
@@ -272,12 +311,12 @@ function SettingsCard({ settings }: { settings: BillingSettingsView }) {
       discountChanged.current = false;
       noChanges.current = false;
       const body: SettingsUpdateBody = {};
-      const discount = parseInteger(v.annualDiscountPct) ?? settings.annualDiscountPct;
+      const months = parseInteger(v.annualFreeMonths) ?? settings.annualFreeMonths;
       const grace = parseInteger(v.graceDays) ?? settings.graceDays;
       const fee = parseInteger(v.withdrawalCommissionPct) ?? settings.withdrawalCommissionPct;
       const min = usdToCents(v.withdrawalMinUsd) ?? settings.withdrawalMinCents;
       const hold = parseInteger(v.holdDays) ?? settings.holdDays;
-      if (discount !== settings.annualDiscountPct) body.annualDiscountPct = discount;
+      if (months !== settings.annualFreeMonths) body.annualFreeMonths = months;
       if (grace !== settings.graceDays) body.graceDays = grace;
       if (v.salesContactUrl !== (settings.salesContactUrl ?? '')) body.salesContactUrl = v.salesContactUrl;
       if (fee !== settings.withdrawalCommissionPct) body.withdrawalCommissionPct = fee;
@@ -285,7 +324,7 @@ function SettingsCard({ settings }: { settings: BillingSettingsView }) {
       if (v.contactEmail !== (settings.contactEmail ?? '')) body.contactEmail = v.contactEmail;
       if (hold !== settings.holdDays) body.holdDays = hold;
       if (Object.keys(body).length === 0) { noChanges.current = true; return; }
-      discountChanged.current = body.annualDiscountPct !== undefined;
+      discountChanged.current = body.annualFreeMonths !== undefined;
       const saved = await save.mutateAsync(body);
       form.reset(settingsDefaults(saved));
     },
@@ -303,8 +342,8 @@ function SettingsCard({ settings }: { settings: BillingSettingsView }) {
       <CardContent>
         <form onSubmit={onSubmit} noValidate className="grid max-w-xl gap-7">
           {formError ? <Alert tone="danger">{formError}</Alert> : null}
-          <Field htmlFor="bs-discount" label={t('annualDiscountPct')} help={t('annualDiscountHelp')} error={msg(errors.annualDiscountPct?.message)}>
-            <Input id="bs-discount" type="number" inputMode="numeric" min={0} max={90} step={1} {...register('annualDiscountPct')} />
+          <Field htmlFor="bs-months" label={t('annualFreeMonths')} help={t('annualFreeMonthsHelp')} error={msg(errors.annualFreeMonths?.message)}>
+            <Input id="bs-months" type="number" inputMode="numeric" min={0} max={6} step={1} {...register('annualFreeMonths')} />
           </Field>
           <Field htmlFor="bs-grace" label={t('graceDays')} help={t('graceDaysHelp')} error={msg(errors.graceDays?.message)}>
             <Input id="bs-grace" type="number" inputMode="numeric" min={0} max={30} step={1} {...register('graceDays')} />

@@ -63,12 +63,12 @@ class BillingReconcilerTest extends BillingTestSupport {
     @Test
     void expiredManualFallsToFreeKeepingUsersAndNotifies() {
         SubscriptionStore.Sub s = manual("STANDARD", SubscriptionStatus.ACTIVE, Instant.now().plus(Duration.ofDays(1)));
-        for (int i = 1; i <= 7; i++) api.createUser(admin, "alumno" + i);   // con el plan STANDARD (tope 50) caben; en FREE (5) no
+        for (int i = 1; i <= 30; i++) api.createUser(admin, "alumno" + i);   // con el plan STANDARD (tope 50) caben; en FREE (30, v2) ya no cabe otro
         backdate(s.id().toString(), "current_period_end = now() - interval '5 seconds'");
         entitlementService.invalidate(t.tenantId());
         reconciler.tick();
         assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("FREE");
-        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.usedUsers")).isEqualTo(8);
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.usedUsers")).isEqualTo(31);
         assertThat(api.post(admin, "/api/tenant/users", "{\"username\":\"alumno9\",\"email\":\"alumno9@x.test\",\"displayName\":\"Alumno Nueve\",\"password\":\"ClaveUser123\"}")
                 .getResponse().getStatus()).isEqualTo(409);
         assertThat(api.login("alumno3", "ClaveUser123")).isNotBlank();   // nadie pierde acceso (Review Focus 5)

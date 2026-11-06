@@ -70,7 +70,7 @@ export function SubscriptionsView({ initial, status, query, page }: Subscription
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map(({ tenant, usedUsers }) => (
+            {rows.map(({ tenant, usedUsers, exempt }) => (
               <TableRow key={tenant.tenantId}>
                 <TableCell className="font-medium">
                   <NextLink href={`/console/billing/subscriptions/${tenant.tenantId}`} className="rounded-sm text-fg-link hover:underline focus-visible:focus-ring">{tenant.name}<LinkPendingReporter /></NextLink>
@@ -78,7 +78,12 @@ export function SubscriptionsView({ initial, status, query, page }: Subscription
                 </TableCell>
                 <TableCell className="font-mono text-xs">{tenant.planCode}</TableCell>
                 <TableCell>{tenant.period ? t(`period${tenant.period}`) : '—'}</TableCell>
-                <TableCell><Badge tone={tenant.status ? STATUS_TONE[tenant.status] : 'neutral'} dot>{statusLabel(tenant.status)}</Badge></TableCell>
+                <TableCell>
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <Badge tone={tenant.status ? STATUS_TONE[tenant.status] : 'neutral'} dot>{statusLabel(tenant.status)}</Badge>
+                    {exempt ? <Badge tone="info" size="sm">{t('exemptBadge')}</Badge> : null}
+                  </span>
+                </TableCell>
                 <TableCell className="tabular-nums">{tenant.maxUsers === null ? t('usersUnlimited', { used: usedUsers }) : `${usedUsers}/${tenant.maxUsers}`}</TableCell>
                 <TableCell>
                   {tenant.currentPeriodEnd ? f.dateTime(new Date(tenant.currentPeriodEnd), { dateStyle: 'medium' }) : '—'}

@@ -21,6 +21,9 @@ El modelo de ADR-0060 tiene dos ejes a la vez (tramos por usuarios registrados y
 - Anual con dos meses gratis en lugar de «15 % de descuento».
 - Implementación: V41 (`billing_plan` con cupos y comisión, `tenant_usage_month`, `tenant_credit`, `billing_addon_pack`), `Entitlement` con cupos, medición en el gateway de IA, webhooks de RealtimeKit y `knowledge/request`, `UserSlotGuard` por activos, indicador `app.billing.enforce-quotas` para medir antes de imponer. Planes antiguos ocultos y vigentes para quien los tiene.
 
+## Implementación (2026-11-06)
+Migración **V42** (`billing_plan` con cupos y comisión; `billing_exemption`, `tenant_usage_month`, `tenant_credit`, `billing_addon_pack`, `tenant_pack_order`, `event_meeting_join`, `event_recording.billed_seconds`), `Entitlement` v2 con `Quotas`, `UsageMeter` (API pública) con desborde a créditos, `PackService` con PayPal Orders, puertas en IA, reuniones, transcripción y almacenamiento bajo `app.billing.enforce-quotas` (por defecto `false`: solo se mide). Frontend: «Plan y uso», portal (exención, uso, créditos, cupos por plan, meses gratis) y sección pública de precios. Desviaciones respecto a la spec en el plan `docs/superpowers/plans/2026-11-06-modelo-de-precios-v2.md`. Despliegue en `docs/deploy.md` §36.
+
 ## Alternativas descartadas
 - Mantener dos modos y solo subir `COMMUNITY` de precio: sigue siendo dos modelos que explicar y no acota IA, vídeo ni reuniones.
 - Precio por asiento registrado (como hoy): castiga al personal y a las cuentas dormidas; los activos se alinean con el valor y con el coste.

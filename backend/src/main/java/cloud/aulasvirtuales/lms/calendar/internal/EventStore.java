@@ -108,6 +108,9 @@ public class EventStore {
         return jdbc.sql("UPDATE event SET meeting_live_since = :since WHERE meeting_id = :m").param("m", meetingId).param("since", odt(since)).update() == 1;
     }
 
+    /** Reunión que termina: {@code live_since} y duración planificada, para medir minutos (ADR-0101). */
+    public record LiveMeeting(UUID eventId, UUID meetingId, Instant liveSince, int durationMinutes) { }
+
     /**
      * Quita el «en curso» a los eventos cuya reunión empezó hace más que su duración más 2 h (el aviso de que terminó nunca llegó). Devuelve
      * cuántos.
@@ -117,6 +120,35 @@ public class EventStore {
         return jdbc.sql("UPDATE event SET meeting_live_since = NULL WHERE meeting_live_since IS NOT NULL"
                 + " AND meeting_live_since < CAST(:now AS timestamptz) - (duration_minutes * interval '1 minute' + interval '2 hours')")
                 .param("now", odt(now)).update();
+    }
+
+    /** Eventos «en curso» cuyo aviso de fin no llegó (misma condición que {@link #clearStaleLive}), para medirlos antes de limpiarlos. */
+    @Transactional(readOnly = true)
+    public List<LiveMeeting> staleLive(Instant now) {
+        return jdbc.sql("SELECT id, meeting_id, meeting_live_since, duration_minutes FROM event WHERE meeting_live_since IS NOT NULL AND meeting_id IS NOT NULL"
+                + " AND meeting_live_since < CAST(:now AS timestamptz) - (duration_minutes * interval '1 minute' + interval '2 hours')")
+                .param("now", odt(now)).query((rs, n) -> new LiveMeeting(rs.getObject("id", UUID.class), rs.getObject("meeting_id", UUID.class),
+                        instant(rs, "meeting_live_since"), rs.getInt("duration_minutes"))).list();
+    }
+
+    /** La reunión en curso de ese id de RealtimeKit (vacío si no está en curso). */
+    @Transactional(readOnly = true)
+    public Optional<LiveMeeting> liveByMeeting(UUID meetingId) {
+        return jdbc.sql("SELECT id, meeting_id, meeting_live_since, duration_minutes FROM event WHERE meeting_id = :m AND meeting_live_since IS NOT NULL").param("m", meetingId)
+                .query((rs, n) -> new LiveMeeting(rs.getObject("id", UUID.class), rs.getObject("meeting_id", UUID.class), instant(rs, "meeting_live_since"),
+                        rs.getInt("duration_minutes"))).optional();
+    }
+
+    /** Registra la primera entrada de una persona a una reunión (idempotente); bajo la institución del contexto (RLS). */
+    @Transactional
+    public void recordJoin(UUID tenantId, UUID meetingId, UUID userId) {
+        jdbc.sql("INSERT INTO event_meeting_join (tenant_id, meeting_id, user_id) VALUES (:t, :m, :u) ON CONFLICT (meeting_id, user_id) DO NOTHING")
+                .param("t", tenantId).param("m", meetingId).param("u", userId).update();
+    }
+
+    @Transactional(readOnly = true)
+    public int countJoins(UUID meetingId) {
+        return jdbc.sql("SELECT count(*) FROM event_meeting_join WHERE meeting_id = :m").param("m", meetingId).query(Integer.class).single();
     }
 
     /**

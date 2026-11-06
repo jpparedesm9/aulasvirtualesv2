@@ -5,15 +5,23 @@ import type {
 } from '@/lib/api/types';
 
 /** Cuerpo de `POST /plans` (backend: `BillingDtos.PlanCreate`). `maxUsers` obligatorio en TIERED y ausente en COMMUNITY. */
-export interface PlanCreateBody {
+/** Cupos (ADR-0101): ausentes = sin límite. */
+export interface PlanQuotaFields {
+  aiCallsMonth?: number; meetingMinutesMonth?: number; recordingMinutesMonth?: number; transcriptionMinutesMonth?: number; videoGb?: number; commissionPct?: number; customDomain?: boolean;
+}
+export type PlanQuotaField = 'aiCallsMonth' | 'meetingMinutesMonth' | 'recordingMinutesMonth' | 'transcriptionMinutesMonth' | 'videoGb' | 'commissionPct';
+export interface PlanCreateBody extends PlanQuotaFields {
   code: string; name: string; kind: Exclude<BillingPlanKind, 'FREE'>; maxUsers?: number; monthlyPriceCents: number;
   annualAllowed?: boolean; active?: boolean; sortOrder?: number; description?: string;
 }
-/** Cuerpo de `PATCH /plans/{id}`: solo viajan los campos que cambian. `code` y `kind` no se pueden cambiar. */
-export interface PlanUpdateBody {
+/** Cuerpo de `PATCH /plans/{id}`: solo viajan los campos que cambian. `code` y `kind` no se pueden cambiar. `unlimited` quita el límite de esos cupos. */
+export interface PlanUpdateBody extends PlanQuotaFields {
   name?: string; maxUsers?: number; monthlyPriceCents?: number; annualAllowed?: boolean; active?: boolean; sortOrder?: number; description?: string;
+  unlimited?: PlanQuotaField[];
 }
 export type SettingsUpdateBody = Partial<BillingSettingsView>;
+export interface ExemptionBody { exempt: boolean; note?: string }
+export interface CreditGrantBody { kind: 'AI' | 'MEETING' | 'RECORDING'; units: number; note?: string }
 export interface ManualSubscriptionBody { planCode: string; period: BillingPeriod; periodEnd: string; note?: string }
 export interface CouponCreateBody { code?: string; planCode: string; period: BillingPeriod; maxRedemptions: number; expiresAt?: string; note?: string; grantDays?: number }
 export interface CouponBatchSendBody { emails: string[]; planCode: string; period: BillingPeriod; grantDays?: number; expiresAt?: string; note?: string; message?: string; locale?: 'es' | 'en' }
@@ -34,6 +42,8 @@ export const platformBillingApi = {
   updateSettings: (body: SettingsUpdateBody) => api.put<BillingSettingsView>('platform/billing/settings', body),
   subscriptions: (params: SubscriptionsParams = {}) => api.get<TenantSubscriptionRow[]>(`platform/billing/subscriptions${qs(params)}`),
   tenant: (id: string) => api.get<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}`),
+  setExemption: (id: string, body: ExemptionBody) => api.put<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}/exemption`, body),
+  grantCredits: (id: string, body: CreditGrantBody) => api.post<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}/credits`, body),
   grant: (id: string, body: ManualSubscriptionBody) => api.post<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}/subscription`, body),
   revoke: (id: string) => api.delete<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}/subscription`),
   payments: (params: PaymentsParams = {}) => api.get<PaymentRow[]>(`platform/billing/payments${qs(params)}`),

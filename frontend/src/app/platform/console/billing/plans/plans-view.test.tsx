@@ -5,16 +5,17 @@ import { formatUsd } from '@/lib/billing/money';
 const usd = (cents: number) => formatUsd(cents, 'es').replace(/\s/g, ' ');
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { PLAN_V2 } from '@/test/billing-fixtures';
 import { PlansView } from './plans-view';
 
 const plan = (over: Partial<BillingPlanView>): BillingPlanView => ({
   id: 'p-basic', code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 25, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true,
-  active: true, sortOrder: 10, description: null, paypalMonthlyReady: true, paypalAnnualReady: false, ...over,
+  active: true, sortOrder: 10, description: null, paypalMonthlyReady: true, paypalAnnualReady: false, ...PLAN_V2, ...over,
 });
 const FREE = plan({ id: 'p-free', code: 'FREE', name: 'Gratuito', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: false, sortOrder: 0 });
 const BASIC = plan({});
 const COMMUNITY = plan({ id: 'p-com', code: 'COMUNIDAD', name: 'Comunidad', kind: 'COMMUNITY', maxUsers: null, monthlyPriceCents: 9900, annualPriceCents: 100980, sortOrder: 20 });
-const settings: BillingSettingsView = { annualDiscountPct: 15, graceDays: 7, salesContactUrl: 'https://ventas.example.com', withdrawalCommissionPct: 5, withdrawalMinCents: 2000, contactEmail: null, holdDays: 7 };
+const settings: BillingSettingsView = { annualDiscountPct: 17, annualFreeMonths: 2, graceDays: 7, salesContactUrl: 'https://ventas.example.com', withdrawalCommissionPct: 5, withdrawalMinCents: 2000, contactEmail: null, holdDays: 7 };
 
 interface Call { url: string; method: string; body: Record<string, unknown> | null }
 let calls: Call[];
@@ -86,7 +87,7 @@ describe('PlansView', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/^Código/), 'pro_50');
     await userEvent.type(within(dialog).getByLabelText(/^Nombre/), 'Pro 50');
-    await userEvent.type(within(dialog).getByLabelText(/Máximo de usuarios/), '50');
+    await userEvent.type(within(dialog).getByLabelText(/Usuarios activos al mes/), '50');
     await userEvent.clear(within(dialog).getByLabelText(/Precio mensual/));
     await userEvent.type(within(dialog).getByLabelText(/Precio mensual/), '40');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
@@ -100,12 +101,14 @@ describe('PlansView', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/^Código/), 'PRO_50');
     await userEvent.type(within(dialog).getByLabelText(/^Nombre/), 'Pro 50');
-    await userEvent.type(within(dialog).getByLabelText(/Máximo de usuarios/), '50');
+    await userEvent.type(within(dialog).getByLabelText(/Usuarios activos al mes/), '50');
+    await userEvent.type(within(dialog).getByLabelText(/^Consultas de IA/), '500');
+    await userEvent.type(within(dialog).getByLabelText(/Comisión al retirar/), '6');
     await userEvent.clear(within(dialog).getByLabelText(/Precio mensual/));
     await userEvent.type(within(dialog).getByLabelText(/Precio mensual/), '39.9');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]).toMatchObject({ url: '/bff/platform/billing/plans', method: 'POST', body: { code: 'PRO_50', name: 'Pro 50', kind: 'TIERED', maxUsers: 50, monthlyPriceCents: 3990 } });
+    expect(writes()[0]).toMatchObject({ url: '/bff/platform/billing/plans', method: 'POST', body: { code: 'PRO_50', name: 'Pro 50', kind: 'TIERED', maxUsers: 50, monthlyPriceCents: 3990, aiCallsMonth: 500, commissionPct: 6, customDomain: false } });
   });
 
   it('rejects a price with more than two decimals', async () => {
@@ -122,14 +125,14 @@ describe('PlansView', () => {
 
   it('sends only the changed settings fields', async () => {
     render(<PlansView initialPlans={[FREE, BASIC]} initialSettings={settings} />);
-    const discount = screen.getByLabelText(/Descuento por pago anual/);
-    expect(discount).toHaveValue(15);
-    await userEvent.clear(discount);
-    await userEvent.type(discount, '20');
-    const form = discount.closest('form')!;
+    const months = screen.getByLabelText(/Meses gratis del pago anual/);
+    expect(months).toHaveValue(2);
+    await userEvent.clear(months);
+    await userEvent.type(months, '3');
+    const form = months.closest('form')!;
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { annualDiscountPct: 20 } });
+    expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { annualFreeMonths: 3 } });
     expect(screen.getByText(/se descuenta de cada retiro/i)).toBeInTheDocument();
   });
 
@@ -175,13 +178,25 @@ describe('PlansView', () => {
     expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { holdDays: 3 } });
   });
 
-  it('rejects an out-of-range discount', async () => {
+  it('rejects out-of-range free months', async () => {
     render(<PlansView initialPlans={[FREE, BASIC]} initialSettings={settings} />);
-    const discount = screen.getByLabelText(/Descuento por pago anual/);
-    await userEvent.clear(discount);
-    await userEvent.type(discount, '95');
-    await userEvent.click(within(discount.closest('form')!).getByRole('button', { name: 'Guardar' }));
-    expect(await screen.findByText(/entre 0 y 90/i)).toBeInTheDocument();
+    const months = screen.getByLabelText(/Meses gratis del pago anual/);
+    await userEvent.clear(months);
+    await userEvent.type(months, '9');
+    await userEvent.click(within(months.closest('form')!).getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText(/entre 0 y 6/i)).toBeInTheDocument();
     expect(writes()).toHaveLength(0);
+  });
+
+  it('lifting a quota limit travels in `unlimited` and a new value in its field', async () => {
+    render(<PlansView initialPlans={[FREE, plan({ aiCallsMonth: 1000, videoGb: 25 })]} initialSettings={settings} />);
+    await userEvent.click(within(screen.getByRole('row', { name: /BASIC/ })).getByRole('button', { name: /Editar/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.clear(within(dialog).getByLabelText(/^Consultas de IA/));
+    await userEvent.clear(within(dialog).getByLabelText(/Vídeo almacenado/));
+    await userEvent.type(within(dialog).getByLabelText(/Vídeo almacenado/), '50');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]!.body).toEqual({ videoGb: 50, unlimited: ['aiCallsMonth'] });
   });
 });

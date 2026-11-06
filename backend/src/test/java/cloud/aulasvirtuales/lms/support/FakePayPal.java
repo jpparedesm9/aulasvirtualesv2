@@ -36,12 +36,17 @@ public final class FakePayPal {
         FakeSub with(String status, Instant next) { return new FakeSub(id, planId, customId, status, startTime, next); }
     }
     public record Request(String method, String path) { }
+    /** Pedido de Orders v2: CREATED → APPROVED (la persona aprueba) → COMPLETED (capturado). */
+    public record FakeOrder(String id, String status, String customId, String amount) {
+        FakeOrder with(String status) { return new FakeOrder(id, status, customId, amount); }
+    }
 
     private static final FakePayPal INSTANCE = new FakePayPal();
     private final HttpServer server;
     private final JsonMapper json = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
     private final Map<String, FakeSub> subs = new ConcurrentHashMap<>();
     private final Map<String, JsonNode> plans = new ConcurrentHashMap<>();
+    private final Map<String, FakeOrder> orders = new ConcurrentHashMap<>();
     private final Map<String, String> webhooks = new ConcurrentHashMap<>();   // id -> url
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger seq = new AtomicInteger();
@@ -64,7 +69,7 @@ public final class FakePayPal {
 
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
-    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false;
+    public void reset() { subs.clear(); plans.clear(); orders.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false;
         failSubscriptionReads = false; lastWebhookEvent = null; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la creación de planes de facturación falla con 422. */
     public void failPlanCreation(boolean fail) { failPlanCreation = fail; }
@@ -94,6 +99,16 @@ public final class FakePayPal {
                 (s.startTime().isAfter(Instant.now()) ? s.startTime() : Instant.now()).plus(30, ChronoUnit.DAYS)));
     }
     public void suspend(String id) { subs.computeIfPresent(id, (k, s) -> s.with("SUSPENDED", s.nextBillingTime())); }
+    /** La persona aprobó el pedido en PayPal (pendiente de captura). */
+    public void approveOrder(String id) { orders.computeIfPresent(id, (k, o) -> o.with("APPROVED")); }
+    public Optional<FakeOrder> order(String id) { return Optional.ofNullable(orders.get(id)); }
+    public int orderCount() { return orders.size(); }
+    private String orderJson(FakeOrder o) {
+        String captures = "COMPLETED".equals(o.status()) ? ",\"payments\":{\"captures\":[{\"id\":\"CAP-" + o.id() + "\",\"status\":\"COMPLETED\"}]}" : "";
+        String links = "CREATED".equals(o.status()) ? ",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/checkoutnow?token=" + o.id() + "\"}]" : "";
+        return "{\"id\":\"" + o.id() + "\",\"status\":\"" + o.status() + "\",\"purchase_units\":[{\"custom_id\":\"" + o.customId() + "\","
+                + "\"amount\":{\"currency_code\":\"USD\",\"value\":\"" + o.amount() + "\"}" + captures + "}]" + links + "}";
+    }
     public void cancel(String id) { subs.computeIfPresent(id, (k, s) -> s.with("CANCELLED", s.nextBillingTime())); }
 
     /** Cuerpo de un evento de webhook como lo manda PayPal. */
@@ -148,6 +163,13 @@ public final class FakePayPal {
                 subs.put(id, new FakeSub(id, n.path("plan_id").asString(), n.path("custom_id").asString(), "APPROVAL_PENDING", start, null));
                 reply(ex, 201, "{\"id\":\"" + id + "\",\"status\":\"APPROVAL_PENDING\",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/approve/" + id + "\"}]}");
             }
+            case "POST /v2/checkout/orders" -> {
+                String id = "O-" + seq.incrementAndGet();
+                JsonNode unit = n.path("purchase_units").path(0);
+                FakeOrder o = new FakeOrder(id, "CREATED", unit.path("custom_id").asString(), unit.path("amount").path("value").asString());
+                orders.put(id, o);
+                reply(ex, 201, orderJson(o));
+            }
             case "POST /v1/notifications/verify-webhook-signature" -> {
                 // como PayPal: el sobre debe estar completo, webhook_event ser un objeto y webhook_id el de este webhook
                 boolean complete = List.of("auth_algo", "cert_url", "transmission_id", "transmission_sig", "transmission_time", "webhook_id")
@@ -171,7 +193,25 @@ public final class FakePayPal {
                 reply(ex, 200, sb.append("]}").toString());
             }
             default -> {
-                if (method.equals("GET") && path.startsWith("/v1/billing/subscriptions/")) {
+                if (path.startsWith("/v2/checkout/orders/")) {
+                    String[] parts = path.split("/");
+                    FakeOrder o = orders.get(parts[4]);
+                    if (o == null) {
+                        reply(ex, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
+                    } else if (method.equals("GET") && parts.length == 5) {
+                        reply(ex, 200, orderJson(o));
+                    } else if (method.equals("POST") && parts.length == 6 && parts[5].equals("capture")) {
+                        if (!"APPROVED".equals(o.status())) {
+                            reply(ex, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"" + ("COMPLETED".equals(o.status()) ? "ORDER_ALREADY_CAPTURED" : "ORDER_NOT_APPROVED") + "\"}]}");
+                        } else {
+                            FakeOrder done = o.with("COMPLETED");
+                            orders.put(o.id(), done);
+                            reply(ex, 201, orderJson(done));
+                        }
+                    } else {
+                        reply(ex, 404, "{\"name\":\"NOT_FOUND\"}");
+                    }
+                } else if (method.equals("GET") && path.startsWith("/v1/billing/subscriptions/")) {
                     if (failSubscriptionReads) {
                         reply(ex, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
                         return;

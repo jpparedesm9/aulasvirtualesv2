@@ -2,7 +2,14 @@ package cloud.aulasvirtuales.lms.billing.internal.web;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingPlanStore;
 import cloud.aulasvirtuales.lms.billing.internal.BillingSettings;
+import cloud.aulasvirtuales.lms.billing.internal.AddonPackStore;
 import cloud.aulasvirtuales.lms.billing.internal.CouponService;
+import cloud.aulasvirtuales.lms.billing.internal.CreditStore;
+import cloud.aulasvirtuales.lms.billing.internal.PackService;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PackCheckoutResponse;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PackReturnRequest;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionService;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore;
@@ -25,6 +32,7 @@ import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,10 +49,16 @@ public class TenantBillingController {
     private final SubscriptionStore subs;
     private final BillingSettings settings;
     private final CouponService couponService;
+    private final AddonPackStore packs;
+    private final CreditStore credits;
+    private final PackService packService;
 
     public TenantBillingController(SubscriptionService service, PlanCatalogService catalog, BillingPlanStore plans, SubscriptionStore subs, BillingSettings settings,
-                                   CouponService couponService) {
+                                   CouponService couponService, AddonPackStore packs, CreditStore credits, PackService packService) {
+        this.packService = packService;
         this.couponService = couponService;
+        this.packs = packs;
+        this.credits = credits;
         this.service = service;
         this.catalog = catalog;
         this.plans = plans;
@@ -62,7 +76,9 @@ public class TenantBillingController {
         List<PaymentView> pays = o.payments().stream()
                 .map(p -> new PaymentView(p.id(), p.amountCents(), p.status(), p.paidAt(), planCodeOf(p.subscriptionId(), byId, codeBySub))).toList();
         return new BillingOverview(o.entitlement(), view(o.current(), byId), view(o.scheduled(), byId), view(o.pending(), byId), catalog.publicPlans(), settings.annualDiscountPct(),
-                settings.salesContactUrl().orElse(null), pays, o.paypalConfigured());
+                settings.salesContactUrl().orElse(null), pays, o.paypalConfigured(), settings.annualFreeMonths(),
+                packs.active().stream().map(PlatformBillingController::packView).toList(),
+                credits.of(tenantId).stream().map(PlatformBillingController::creditView).toList());
     }
 
     private String planCodeOf(UUID subscriptionId, Map<UUID, BillingPlanStore.Plan> byId, Map<UUID, String> cache) {
@@ -86,6 +102,20 @@ public class TenantBillingController {
     @PostMapping("/cancel")
     public BillingOverview cancel() {
         service.cancel(TenantContext.require());
+        return overview();
+    }
+
+    /** Compra de un paquete (ADR-0101): crea el pedido en PayPal y devuelve la URL de aprobación. */
+    @PostMapping("/packs/{code}/checkout")
+    public PackCheckoutResponse packCheckout(@PathVariable String code) {
+        PackService.Checkout c = packService.checkout(TenantContext.require(), AuthenticatedPrincipal.current().userId(), code);
+        return new PackCheckoutResponse(c.orderId(), c.approveUrl());
+    }
+
+    /** Retorno de PayPal tras aprobar el pedido: captura y acredita. 409 {@code BILLING_STATE} si PayPal aún no lo da por pagado. */
+    @PostMapping("/packs/return")
+    public BillingOverview packReturn(@Valid @RequestBody PackReturnRequest body) {
+        if (!packService.afterReturn(TenantContext.require(), body.orderId())) throw new DomainException(ErrorCode.BILLING_STATE);
         return overview();
     }
 

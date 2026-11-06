@@ -41,7 +41,7 @@ public class PaymentStore {
 
     @Transactional(readOnly = true)
     public List<Payment> ofTenant(UUID tenantId, int limit) {
-        return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE tenant_id = :t AND kind = 'PLATFORM_PLAN' ORDER BY paid_at DESC LIMIT :l").param("t", tenantId).param("l", limit).query(PaymentStore::map).list();
+        return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE tenant_id = :t AND kind IN ('PLATFORM_PLAN','ADDON_PACK') ORDER BY paid_at DESC LIMIT :l").param("t", tenantId).param("l", limit).query(PaymentStore::map).list();
     }
 
     @Transactional(readOnly = true)
