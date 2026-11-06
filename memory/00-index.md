@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-11-05
+actualizado: 2026-11-06
 tags: [memoria, indice]
 ---
 
@@ -17,6 +17,7 @@ tags: [memoria, indice]
 - [[aprendizajes]] — conocimiento acumulado
 - [[didactica-analitica]] — reunión con Jessica (2026-10-19): marco de 6 componentes, alcance propuesto para Freddy y hoja de ruta; documento `docs/didactica-analitica-alcance-y-hoja-de-ruta.docx`
 - [[rendimiento-frontend-diagnostico]] — por qué las páginas de institución son lentas y la estrategia por fases (2026-10-17)
+- Precios: propuesta v2 [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] · spec `docs/superpowers/specs/2026-11-06-modelo-de-precios-v2-diseno.md` · modelo vigente [[0060-modelo-de-negocio-dos-modos-de-institucion]]
 - [[dashboard.base|Dashboard]] — decisiones y tareas
 - Base backend: spec `docs/superpowers/specs/2026-10-06-base-plataforma-multitenant-diseno.md` · plan `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` · ADR [[0013-multitenancy-rls]] [[0014-resolucion-host-dominios]] [[0015-auth-jwt-stateless]] [[0016-temas-tokens]] [[0017-almacenamiento-s3]]
 - Producción: [[0021-produccion-ct103-aulasvirtualescloud]] · [[infra-produccion]] (CT 103, DNS, Cloudflare)

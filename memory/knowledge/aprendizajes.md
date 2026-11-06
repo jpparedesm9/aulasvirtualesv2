@@ -1,12 +1,17 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-05
+actualizado: 2026-11-06
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## 2026-11-06
+- **Precios:** un plan «ilimitado» barato convive mal con tramos por usuarios: si además permite alta manual y precio de membresía $0, canibaliza todos los tramos superiores (caso `COMMUNITY` $20 vs `STANDARD` $50 / `PRO` $100). Antes de publicar una tabla de precios, comprobar que ningún plan domina a otro más caro.
+- **Costes variables:** cada función con coste por uso (IA por token, reuniones por minuto-participante, transcripción por hora, almacenamiento por GB) necesita un cupo por plan dimensionado con el peor caso; «incluido» sin cupo es una pérdida garantizada en cuanto una institución graba sus clases. Las referencias: RealtimeKit $0,002/min participante y $0,010/min grabación; análisis de vídeo $0,19/h; R2 $0,015/GB-mes; `ai_call.cost_usd` ya mide la IA por institución.
+- **Referentes de mercado (nov. 2026):** Skool $9 + 10 % o $99 + 2,9 %; Circle $89–$199 con 2–1 %; MoodleCloud $160/año hasta 50 usuarios; Hotmart sin cuota fija y comisión por venta. El eje de Skool y Circle es «cuota fija compra comisión baja», no los usuarios.
 
 ## 2026-10-06
 - Stack inicial: Spring Boot + PostgreSQL + Next.js (compatible Cloudflare Pages). Nuevas tecnologías se registrarán aquí.

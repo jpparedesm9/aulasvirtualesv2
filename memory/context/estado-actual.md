@@ -2,11 +2,15 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-05
-tags: [contexto, estado, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
+actualizado: 2026-11-06
+tags: [contexto, estado, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Modelo de precios v2 (2026-11-06) — PROPUESTA, SIN IMPLEMENTAR
+
+El usuario pidió un modelo de precios rentable con la IA, el vídeo y las reuniones nativas y fácil de explicar. Diagnóstico: el modelo de [[0060-modelo-de-negocio-dos-modos-de-institucion]] tiene dos ejes (tramos + `COMMUNITY` ilimitado a $20), se canibaliza y no acota los costes variables. Propuesta en `docs/superpowers/specs/2026-11-06-modelo-de-precios-v2-diseno.md` y [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] (estado propuesta): un solo eje de usuarios activos al mes (Gratis 30 / Básico $25 / Pro $59 / Campus $169 / Universidad a medida), cupos mensuales de IA, reuniones, grabación, transcripción y vídeo dimensionados con la economía unitaria (peor caso ≤ 60 % del precio), venta en todos los planes con comisión 10/8/5/3 %, paquetes que no caducan, `COMMUNITY` desaparece. **Pendiente del usuario:** decidir §8 de la spec (precios exactos, IA en Gratis, nombres, pasarela local como requisito previo). Nada de código ni migración; archivos sin commitear.
 
 ## Calendario: columna lateral y minicalendario (2026-11-05) — SOLO COMMIT LOCAL, SIN DESPLEGAR
 
