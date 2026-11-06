@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-11-05
+actualizado: 2026-11-06
 tags: [tarea, backlog]
 ---
 
@@ -1008,3 +1008,9 @@ Decisión en [[0097-curso-por-unidades-y-apartados]]; spec `docs/superpowers/spe
 - [ ] Falta una prueba de soltar un ítem en otra unidad (el código calcula contra la sección destino).
 - [ ] Ruido de `canvas getContext` de jsdom en las pruebas con axe (`block-list`, `content-editor`).
 - [ ] Correr con S3 de desarrollo el E2E «the teacher builds the content…» de `frontend/e2e/material-flows.spec.ts` (ya pasado al nuevo flujo; sin S3 se omite y solo se validó sin la subida del PDF).
+
+## Pruebas (2026-11-06)
+- `SubscriptionFlowTest.reconcilingTwiceChangesNothingTheSecondTime`: compara `effectiveFrom` en memoria (nanosegundos en JVM/Linux) con el leído de Postgres (microsegundos); falla en Linux aunque el código sea correcto. Truncar a `ChronoUnit.MICROS` en la aserción o en `Sub`.
+- `PlanCatalogTest.concurrentPlanCreationsCreateExactlyOnePayPalProduct`: intermitente (`planCount` 3 en vez de 4 bajo carga de la suite completa). Revisar la carrera en `FakePayPal`/`PlanCatalogService.paypalPlanId`.
+- Cupones por correo ([[0102-cupones-de-invitacion-por-correo]]): probar en un navegador el flujo completo correo → `/register?cupon=` → plan activo, y el correo real por Cloudflare/Brevo (humo de `docs/deploy.md` §35).
+
