@@ -38,6 +38,20 @@ it('el botón despliega las celdas de detalle', async () => {
   expect(screen.getByRole('row', { name: /Ana/ })).toHaveAttribute('data-expanded', 'true');
 });
 
+it('el botón «Ver más» se describe con la celda que identifica su fila (con varias filas todos se llaman igual)', () => {
+  render(
+    <Table stack>
+      <TableBody>
+        <TableRow><TableCell primary>Ana</TableCell><TableCell label="Rol" detail>Docente</TableCell><TableRowToggle moreLabel="Ver más" lessLabel="Ver menos" /></TableRow>
+        <TableRow><TableCell rowHeader>Luis</TableCell><TableCell label="Rol" detail>Estudiante</TableCell><TableRowToggle moreLabel="Ver más" lessLabel="Ver menos" /></TableRow>
+      </TableBody>
+    </Table>,
+  );
+  const [ana, luis] = screen.getAllByRole('button', { name: 'Ver más' });
+  expect(ana).toHaveAccessibleDescription('Ana');
+  expect(luis).toHaveAccessibleDescription('Luis');
+});
+
 it('una fila interactiva sigue abriendo con Enter y el botón no la dispara', async () => {
   render(tabla);
   screen.getByRole('row', { name: /Ana/ }).focus();

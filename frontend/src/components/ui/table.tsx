@@ -2,14 +2,14 @@
 
 // Cliente: TableRow define un manejador onKeyDown propio; sin esta directiva, usarlo desde una página de servidor
 // (p. ej. /admin/roles) falla con «Event handlers cannot be passed to Client Component props».
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useId, useState } from 'react';
 import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils/cn';
 
 // `stack`: por debajo de `sm` cada fila es una tarjeta (reglas en tailwind.css). Al cambiar `display` algunos navegadores quitan la semántica de
 // tabla, así que en ese modo cada elemento declara su rol; sin `stack` el marcado no cambia.
 const StackContext = createContext(false);
-const RowContext = createContext<{ expanded: boolean; toggle: () => void } | null>(null);
+const RowContext = createContext<{ expanded: boolean; toggle: () => void; /** `id` de la celda que identifica la fila (`primary` o `rowHeader`): describe al botón «Ver más». */ primaryId: string } | null>(null);
 const role = (stack: boolean, r: string) => (stack ? r : undefined);
 
 /** `stack`: modo apilado opt-in para pantallas estrechas. Las celdas usan `label`, `primary` y `detail`; el encabezado sigue para lectores de pantalla. */
@@ -33,8 +33,9 @@ export function TableBody({ className, ...p }: HTMLAttributes<HTMLTableSectionEl
 export function TableRow({ className, interactive, selected, onKeyDown, ...p }: HTMLAttributes<HTMLTableRowElement> & { interactive?: boolean; selected?: boolean }) {
   const stack = useContext(StackContext);
   const [expanded, setExpanded] = useState(false);
+  const primaryId = useId();
   return (
-    <RowContext.Provider value={{ expanded, toggle: () => setExpanded((v) => !v) }}>
+    <RowContext.Provider value={{ expanded, toggle: () => setExpanded((v) => !v), primaryId }}>
     <tr
       role={role(stack, 'row')}
       data-expanded={stack && expanded ? 'true' : undefined}
@@ -57,10 +58,12 @@ export function TableHead({ className, ...p }: ThHTMLAttributes<HTMLTableCellEle
  *  Las celdas `detail` quedan ocultas por debajo de `sm` y solo se alcanzan si la misma fila incluye un `TableRowToggle`. */
 export function TableCell({ className, label, primary, detail, rowHeader, ...p }: TdHTMLAttributes<HTMLTableCellElement> & { label?: string; primary?: boolean; detail?: boolean; rowHeader?: boolean }) {
   const stack = useContext(StackContext);
+  const row = useContext(RowContext);
   const attrs = {
     'data-label': stack ? label : undefined,
     'data-primary': stack && primary ? '' : undefined,
     'data-detail': stack && detail ? '' : undefined,
+    id: stack && (primary || rowHeader) ? (p.id ?? row?.primaryId) : p.id,
   };
   // `rowHeader`: encabezado de fila (`<th scope="row">`) para que el lector de pantalla anuncie la fila por su nombre; en modo apilado declara `rowheader`.
   if (rowHeader) return <th scope="row" role={role(stack, 'rowheader')} {...attrs} className={cn('px-6 py-5 text-left align-middle font-medium text-fg-default', className)} {...(p as ThHTMLAttributes<HTMLTableCellElement>)} />;
@@ -73,7 +76,7 @@ export function TableRowToggle({ moreLabel, lessLabel }: { moreLabel: string; le
   if (!stack || !row) return null;
   return (
     <td role="cell" data-toggle="" className="hidden px-6 py-3 sm:hidden">
-      <button type="button" aria-expanded={row.expanded} onClick={(e) => { e.stopPropagation(); row.toggle(); }} className="text-sm font-medium text-accent hover:text-accent-hover focus-visible:focus-ring rounded-sm">
+      <button type="button" aria-expanded={row.expanded} aria-describedby={row.primaryId} onClick={(e) => { e.stopPropagation(); row.toggle(); }} className="text-sm font-medium text-accent hover:text-accent-hover focus-visible:focus-ring rounded-sm">
         {row.expanded ? lessLabel : moreLabel}
       </button>
     </td>
