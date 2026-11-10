@@ -78,6 +78,7 @@ function ViewToggle({ value, onChange }: { value: CalendarView; onChange: (next:
  */
 export function CalendarTab({ courseId, canEdit, timezone, showCourseName = false, now: fixedNow, onSubscribe }: CalendarTabProps) {
   const t = useTranslations('calendar');
+  const tc = useTranslations('common');
   const locale = useLocale();
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
@@ -171,7 +172,7 @@ export function CalendarTab({ courseId, canEdit, timezone, showCourseName = fals
         <LazyMonthView month={month} onMonthChange={setMonth} today={today} selectedDay={picked} onDayChange={setPicked} timezone={timezone} events={monthEvents} deadlines={monthDeadlines}
           loading={range.isPending} now={now} showCourseName={showCourseName} meetingsEnabled={meetingsEnabled} onOpenEvent={detail.open} />
       ) : range.isPending ? (
-        <div className="grid gap-5" aria-hidden><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
+        <div className="grid gap-5" role="status" aria-label={tc('loading')}><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
       ) : range.isError && !range.data ? (
         <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void range.refetch()}>{t('retry')}</Button>}>{t('loadError')}</Alert>
       ) : days.length === 0 ? (

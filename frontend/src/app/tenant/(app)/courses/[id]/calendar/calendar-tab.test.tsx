@@ -42,6 +42,14 @@ beforeEach(() => {
 });
 
 describe('CalendarTab', () => {
+  it('mientras carga el esqueleto se anuncia como estado con nombre accesible', async () => {
+    const { container } = render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    expect(screen.getByRole('status', { name: 'Cargando…' })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+    await screen.findByRole('heading', { level: 3, name: 'martes, 3 de noviembre' });
+    expect(screen.queryByRole('status', { name: 'Cargando…' })).toBeNull();
+  });
+
   it('groups entries by day in the user zone and shows the zone label', async () => {
     render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
     const nov3 = await screen.findByRole('heading', { level: 3, name: 'martes, 3 de noviembre' });

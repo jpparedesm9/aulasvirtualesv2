@@ -11,7 +11,7 @@ import { useCourseMaterial } from '@/lib/material/hooks';
 import { flattenItems } from '@/lib/material/outline';
 import { useCourseProgress } from '@/lib/progress/hooks';
 import { cn } from '@/lib/utils/cn';
-import { formatTime } from './calendar/format';
+import { dayHeading, formatTime } from './calendar/format';
 
 /**
  * Columna derecha de la ficha (como la tarjeta del grupo en Skool): portada, nombre corto, categoría, resumen, fechas y el rol propio.
@@ -78,8 +78,9 @@ function UpcomingList({ courseId, page, timezone }: { courseId: string; page: Ca
         {entries.map((e) => (
           <li key={e.key} className="flex items-center gap-3">
             <time dateTime={e.at} className="flex size-10 shrink-0 flex-col items-center justify-center rounded-lg bg-bg-sunken leading-none">
-              <span className="text-[0.625rem] font-medium uppercase text-fg-muted">{month.format(new Date(e.at))}</span>
-              <span className="mt-0.5 text-sm font-semibold tabular-nums text-fg-primary">{day.format(new Date(e.at))}</span>
+              <span aria-hidden className="text-[0.625rem] font-medium uppercase text-fg-muted">{month.format(new Date(e.at))}</span>
+              <span aria-hidden className="mt-0.5 text-sm font-semibold tabular-nums text-fg-primary">{day.format(new Date(e.at))}</span>
+              <span className="sr-only">{dayHeading(e.at, locale, timezone)}</span>
             </time>
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-fg-primary">{e.title}</p>
