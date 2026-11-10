@@ -10,7 +10,7 @@ export function RadioGroup({ value, onValueChange, options, name, orientation = 
   const uid = useId();
   return (
     <R.Root value={value} onValueChange={onValueChange} name={name} orientation={orientation} {...aria}
-      className={cn('grid gap-5', orientation === 'horizontal' && 'grid-flow-col auto-cols-fr', className)}>
+      className={cn('grid gap-5', orientation === 'horizontal' && 'sm:grid-flow-col sm:auto-cols-fr', className)}>
       {options.map((o) => {
         const id = `${uid}-${o.value}`;
         return (

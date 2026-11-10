@@ -195,7 +195,7 @@ export function SortableList<T extends { id: string }>({ listId, group, items, g
   return (
     <>
       <p id={hintId} className="sr-only">{labels.instructions}</p>
-      <ul ref={listRef} aria-label={ariaLabel} className={cn('grid gap-2', className)}
+      <ul ref={listRef} aria-label={ariaLabel} className={cn('grid grid-cols-1 gap-2', className)}
         onDragOver={(e) => onDragOver(e, gapIndex(e))}
         onDrop={(e) => onDrop(e, gapIndex(e))}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropIndex(null); }}>

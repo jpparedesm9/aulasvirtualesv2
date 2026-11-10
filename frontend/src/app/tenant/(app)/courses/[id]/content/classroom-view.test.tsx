@@ -45,6 +45,15 @@ describe('ClassroomView', () => {
     expect(screen.getByRole('progressbar', { name: /Progreso del curso/ })).toHaveAttribute('aria-valuenow', '33');
   });
 
+  it('el título del curso es un bloque que se recorta por sí mismo, de al menos 24 px: un título largo no se sale de su caja (reflow a 320 px)', async () => {
+    mockApi();
+    render(<ClassroomView courseId="c1" courseTitle="Un curso con un nombre larguísimo que en una pantalla estrecha no cabe en una sola línea" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    const title = screen.getByRole('link', { name: /Un curso con un nombre larguísimo/ });
+    expect(title).toHaveClass('block', 'truncate', 'py-1');
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveClass('truncate');
+  });
+
   it('el primer Tab enfoca el enlace de salto al contenido', async () => {
     mockApi();
     render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);

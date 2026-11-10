@@ -85,8 +85,9 @@ export function ClassroomView({ courseId, courseTitle, brand }: { courseId: stri
         <Link href={back.href} className="inline-flex min-w-0 items-center gap-2 text-sm text-fg-link hover:underline focus-visible:focus-ring">
           <ChevronLeft {...ICON} className="size-icon shrink-0" /><span className="truncate">{back.label}</span>
         </Link>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight text-fg-primary">
-          <Link href={courseHref} title={t('classroomCourseTitle', { course: courseTitle })} className="font-semibold text-fg-primary hover:text-fg-primary hover:underline">{courseTitle}</Link>
+        {/* El enlace es un bloque que recorta él mismo (no el h1): un título largo no se sale de su caja ni tapa al botón «Continuar» a 320 px, y mide ≥ 24 px de alto (WCAG 2.5.8). */}
+        <h1 className="min-w-0 flex-1 text-base font-semibold tracking-tight text-fg-primary">
+          <Link href={courseHref} title={t('classroomCourseTitle', { course: courseTitle })} className="block truncate py-1 font-semibold text-fg-primary hover:text-fg-primary hover:underline">{courseTitle}</Link>
         </h1>
         {progress?.tracked ? <ProgressBar className="hidden w-48 sm:flex" value={progress.course.percent} label={t('classroomProgress')} showValue /> : null}
         {progress?.tracked && target && entry?.item.id !== target.item.id ? <Button size="sm" onClick={() => select(target.item.id)}>{t('classroomContinue')}</Button> : null}

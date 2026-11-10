@@ -39,7 +39,7 @@ export function Outline({ blocks, selectedId, locale, defaultLocale, invalidIds,
   const labels = useSortLabels();
   const { typeName, snippet, title } = useBlockLabels(locale, defaultLocale);
   return (
-    <section aria-labelledby="site-outline-title" className="grid gap-4">
+    <section aria-labelledby="site-outline-title" className="grid grid-cols-1 gap-4">
       <h2 id="site-outline-title" className="text-sm font-semibold text-fg-primary">{t('outline.title')}</h2>
       <SortableList listId="site-blocks" group="site-blocks" items={blocks} getTitle={title} labels={labels} ariaLabel={t('outline.title')}
         empty={<p className="text-xs text-fg-muted">{t('outline.empty')}</p>}

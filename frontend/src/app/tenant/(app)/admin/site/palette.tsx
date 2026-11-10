@@ -26,10 +26,10 @@ export function Palette({ count, onAdd }: PaletteProps) {
   const SeedDialog = seeding ? SEED_DIALOGS[seeding] : undefined;
 
   return (
-    <section aria-labelledby={headingId} data-focus-fallback className="grid gap-4">
+    <section aria-labelledby={headingId} data-focus-fallback className="grid grid-cols-1 gap-4">
       <h2 id={headingId} className="text-sm font-semibold text-fg-primary">{t('palette.title')}</h2>
       {full ? <p id={noteId} className="text-xs text-status-warning-fg">{t('palette.full', { max: MAX_BLOCKS })}</p> : null}
-      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
         {PALETTE_TYPES.map((type) => {
           const Icon = BLOCK_ICONS[type];
           return (
