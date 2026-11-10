@@ -58,6 +58,21 @@ class ThemeContrastValidatorTest {
         }
     }
 
+    static Stream<Arguments> meetsCases() throws Exception {
+        try (InputStream in = ThemeContrastValidatorTest.class.getResourceAsStream("/theming/contrast-cases.json")) {
+            JsonNode root = JsonMapper.builder().build().readTree(in);
+            return root.valueStream().filter(n -> n.has("meets45"))
+                    .map(n -> Arguments.of(n.get("a").asString(), n.get("b").asString(), n.get("meets45").asBoolean()));
+        }
+    }
+
+    /** El umbral se decide con la razón sin redondear: #007eb7 sobre blanco es 4,4986 (se muestra 4,5) y no cumple 4,5. */
+    @ParameterizedTest
+    @MethodSource("meetsCases")
+    void thresholdUsesTheUnroundedRatio(String a, String b, boolean meets45) {
+        assertThat(ThemeContrastValidator.meets(a, b, 4.5)).isEqualTo(meets45);
+    }
+
     @ParameterizedTest
     @MethodSource("cases")
     void ratioMatchesSharedCases(String a, String b, double ratio) {

@@ -57,10 +57,18 @@ public class ThemeContrastValidator {
 
     /** Razón de contraste WCAG entre dos colores {@code #RRGGBB}, redondeada a 2 decimales. */
     static double ratio(String a, String b) {
+        return Math.round(rawRatio(a, b) * 100) / 100.0;
+    }
+
+    /** Razón sin redondear: WCAG no redondea, así que el umbral se decide con ella (el redondeo es solo para mostrar). */
+    private static double rawRatio(String a, String b) {
         double la = luminance(a);
         double lb = luminance(b);
-        double r = (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-        return Math.round(r * 100) / 100.0;
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    static boolean meets(String a, String b, double min) {
+        return rawRatio(a, b) >= min;
     }
 
     private static double luminance(String hex) {
@@ -111,8 +119,7 @@ public class ThemeContrastValidator {
                 if (primary == null) continue;
                 color = mix(base, primary, 55);
             }
-            double ratio = ratio(color, fondo);
-            if (ratio < p.min()) out.add(new Violation(p.path(), p.against(), ratio, p.min()));
+            if (!meets(color, fondo, p.min())) out.add(new Violation(p.path(), p.against(), ratio(color, fondo), p.min()));
         }
         out.sort(Comparator.comparing(Violation::path).thenComparing(Violation::against));
         return out;

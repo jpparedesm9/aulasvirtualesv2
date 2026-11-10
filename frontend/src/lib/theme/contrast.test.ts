@@ -1,7 +1,7 @@
 import backendCases from '../../../../backend/src/test/resources/theming/contrast-cases.json';
 import cases from './fixtures/contrast-cases.json';
 import catalog from './fixtures/catalog.json';
-import { checkContrast, contrastRatio, mixSrgb, violationKey } from './contrast';
+import { checkContrast, contrastRatio, meetsMinimum, mixSrgb, violationKey } from './contrast';
 import type { ThemeTokens } from './schema';
 
 const aulas = (catalog as { code: string; tokens: ThemeTokens }[]).find((t) => t.code === 'aulas')!.tokens;
@@ -13,6 +13,9 @@ const con = (path: string, value: string): ThemeTokens => {
 it.each(cases)('contrastRatio($a, $b) = $ratio', ({ a, b, ratio }) => {
   expect(contrastRatio(a, b)).toBeCloseTo(ratio, 2);
   expect(contrastRatio(b, a)).toBeCloseTo(ratio, 2);
+});
+it.each(cases.filter((c) => 'meets45' in c))('el umbral se decide con la razón sin redondear: $a sobre $b ($ratio redondeado) cumple 4,5 = $meets45', ({ a, b, meets45 }) => {
+  expect(meetsMinimum(a, b, 4.5)).toBe(meets45);
 });
 it('mixSrgb mezcla por canal', () => {
   expect(mixSrgb('#000000', '#ffffff', 55)).toBe('#737373');

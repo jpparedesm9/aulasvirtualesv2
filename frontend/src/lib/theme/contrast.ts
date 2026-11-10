@@ -18,13 +18,20 @@ const luminance = (hex: string): number => {
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 };
 
-/** Razón de contraste WCAG entre dos colores `#RRGGBB`, redondeada a 2 decimales. */
-export function contrastRatio(a: string, b: string): number {
+/** Razón de contraste WCAG sin redondear: WCAG no redondea, así que el umbral se decide con ella (el redondeo es solo para mostrar). */
+function rawRatio(a: string, b: string): number {
   const la = luminance(a);
   const lb = luminance(b);
-  const ratio = (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-  return Math.round(ratio * 100) / 100;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
+
+/** Razón de contraste WCAG entre dos colores `#RRGGBB`, redondeada a 2 decimales (para mostrar y comparar con lo guardado). */
+export function contrastRatio(a: string, b: string): number {
+  return Math.round(rawRatio(a, b) * 100) / 100;
+}
+
+/** ¿Cumple el mínimo? Se decide con la razón sin redondear. */
+export const meetsMinimum = (a: string, b: string, min: number): boolean => rawRatio(a, b) >= min;
 
 /** Mezcla lineal por canal en sRGB, como `color-mix(in srgb, a weightA%, b)`. */
 export function mixSrgb(a: string, b: string, weightA: number): string {
@@ -100,8 +107,7 @@ export function checkContrast(tokens: ThemeTokens): ContrastViolation[] {
       if (!primary) continue;
       color = mixSrgb(base, primary, 55);
     }
-    const ratio = contrastRatio(color, fondo);
-    if (ratio < par.min) out.push({ path: par.path, against: par.against, ratio, min: par.min });
+    if (!meetsMinimum(color, fondo, par.min)) out.push({ path: par.path, against: par.against, ratio: contrastRatio(color, fondo), min: par.min });
   }
   return out.sort((x, y) => x.path.localeCompare(y.path) || x.against.localeCompare(y.against));
 }
