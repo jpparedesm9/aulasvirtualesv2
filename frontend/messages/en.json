@@ -553,6 +553,7 @@
     "ledgerAdjusted": "Adjustment recorded",
     "errLedgerAmount": "Enter a non-zero dollar amount with up to two decimals and at most 100,000.00.",
     "errLedgerNote": "Write the adjustment note.",
+    "errLedgerNoteRejected": "The note must be a single line of up to 500 characters with no control characters.",
     "ledgerTitle": "Ledger",
     "ledgerAvailable": "Available balance",
     "ledgerPending": "Pending balance",

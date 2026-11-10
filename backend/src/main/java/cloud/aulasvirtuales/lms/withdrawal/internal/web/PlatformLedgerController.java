@@ -1,12 +1,9 @@
 package cloud.aulasvirtuales.lms.withdrawal.internal.web;
 
-import cloud.aulasvirtuales.lms.membership.Ledger;
-import cloud.aulasvirtuales.lms.membership.LedgerBalance;
-import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
-import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import cloud.aulasvirtuales.lms.withdrawal.internal.LedgerAdjustmentService;
 import cloud.aulasvirtuales.lms.withdrawal.internal.web.WithdrawalDtos.LedgerAdjustmentRequest;
 import cloud.aulasvirtuales.lms.withdrawal.internal.web.WithdrawalDtos.LedgerAdjustmentView;
 import jakarta.validation.Valid;
@@ -35,28 +32,20 @@ public class PlatformLedgerController {
     static final long MAX_ABS_CENTS = 10_000_000L;
     static final int NOTE_MAX = 500;
 
-    private final Ledger ledger;
-    private final TenantLookup tenants;
-    private final PlatformSettings platformSettings;
+    private final LedgerAdjustmentService service;
 
-    public PlatformLedgerController(Ledger ledger, TenantLookup tenants, PlatformSettings platformSettings) {
-        this.ledger = ledger;
-        this.tenants = tenants;
-        this.platformSettings = platformSettings;
-    }
+    public PlatformLedgerController(LedgerAdjustmentService service) { this.service = service; }
 
     @PostMapping("/{id}/ledger-adjustments")
     @ResponseStatus(HttpStatus.CREATED)
     public LedgerAdjustmentView adjust(@PathVariable UUID id, @Valid @RequestBody LedgerAdjustmentRequest body) {
         UUID actor = actor();
-        tenants.byId(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         long amount = body.amountCents();
-        if (amount == 0 || Math.abs(amount) > MAX_ABS_CENTS) throw invalid("amountCents");
+        // sin Math.abs: abs(Long.MIN_VALUE) es negativo y pasaría el tope
+        if (amount == 0 || amount < -MAX_ABS_CENTS || amount > MAX_ABS_CENTS) throw invalid("amountCents");
         String note = PlatformWithdrawalController.clean(body.note(), "note", NOTE_MAX);
-        UUID entryId = ledger.adjust(id, amount, note);
-        platformSettings.recordAudit(actor, "billing.ledger.adjust", null, "tenant=" + id + " entry=" + entryId + " amountCents=" + amount + " note=" + note);
-        LedgerBalance b = ledger.balance(id);
-        return new LedgerAdjustmentView(entryId, b.availableCents(), b.pendingCents());
+        LedgerAdjustmentService.Result r = service.adjust(actor, id, amount, note);
+        return new LedgerAdjustmentView(r.entryId(), r.availableCents(), r.pendingCents());
     }
 
     private static DomainException invalid(String field) { return new DomainException(ErrorCode.VALIDATION).withProperty("field", field); }

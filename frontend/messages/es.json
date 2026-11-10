@@ -553,6 +553,7 @@
     "ledgerAdjusted": "Ajuste registrado",
     "errLedgerAmount": "Indica un importe en dólares distinto de cero, con hasta dos decimales y como máximo 100 000,00.",
     "errLedgerNote": "Escribe la nota del ajuste.",
+    "errLedgerNoteRejected": "La nota debe ser una sola línea, de hasta 500 caracteres y sin caracteres de control.",
     "ledgerTitle": "Libro mayor",
     "ledgerAvailable": "Saldo disponible",
     "ledgerPending": "Saldo pendiente",

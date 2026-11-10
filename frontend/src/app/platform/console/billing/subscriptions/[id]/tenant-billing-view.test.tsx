@@ -190,5 +190,19 @@ describe('TenantBillingView', () => {
       expect(await within(dialog).findByText(/Indica un importe en dólares/)).toBeInTheDocument();
       expect(writes()).toHaveLength(0);
     });
+
+    it('uses a single-line note input and shows a field message when the server rejects the note', async () => {
+      mockApi(() => Response.json({ status: 422, code: 'VALIDATION', field: 'note' }, { status: 422, headers: { 'content-type': 'application/problem+json' } }));
+      render(<TenantBillingView tenantId={ID} initial={base} plans={PLANS} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Registrar ajuste' }));
+      const dialog = await screen.findByRole('dialog');
+      const note = within(dialog).getByLabelText(/Nota/);
+      expect(note.tagName).toBe('INPUT');
+      await userEvent.type(within(dialog).getByLabelText(/Importe/), '10');
+      await userEvent.type(note, 'Motivo');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Registrar ajuste' }));
+      expect(await within(dialog).findByText(/una sola línea/)).toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
   });
 });

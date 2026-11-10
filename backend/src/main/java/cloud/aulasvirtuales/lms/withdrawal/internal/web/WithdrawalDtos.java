@@ -25,7 +25,7 @@ public final class WithdrawalDtos {
     private WithdrawalDtos() { }
 
     // ---- ajuste manual del libro mayor (portal): importe firmado y nota obligatoria; el rango fino lo valida el controlador
-    public record LedgerAdjustmentRequest(@NotNull Long amountCents, @NotNull @Size(max = 2000) String note) { }
+    public record LedgerAdjustmentRequest(@NotNull Long amountCents, @NotNull @Size(max = 500) String note) { }
 
     public record LedgerAdjustmentView(UUID id, long availableCents, long pendingCents) { }
 
