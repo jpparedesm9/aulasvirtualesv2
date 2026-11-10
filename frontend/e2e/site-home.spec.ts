@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expectAccessible } from './a11y';
 import { expect, hasStorage, login, NO_STORAGE_REASON } from './fixtures';
-import { applyTemplate, call, editAndSave, hydrated, openEditor, publishHome, selectBlock, setHeroTitle, revalidate, siteTest as test, TINY_PNG, unique, visitor } from './support/site-helpers';
+import { applyTemplate, call, editAndSave, hydrated, hydratedControl, openEditor, publishHome, selectBlock, setHeroTitle, revalidate, siteTest as test, TINY_PNG, unique, visitor } from './support/site-helpers';
 
 /** La portada pública se cachea en el BFF: tras publicar se recarga hasta ver el cambio (publicar llama a /bff/revalidate). */
 async function expectVisitorHeading(page: Page, host: string, title: string): Promise<void> {
@@ -136,6 +136,7 @@ test('showToSignedIn puts the published home above the dashboard', async ({ page
   await hydrated(page);
   const toggle = page.getByRole('switch', { name: 'Mostrar la portada también a quien ya ingresó' });
   const setting = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/bff/tenant/site/home/settings') && r.ok());
+  await hydratedControl(toggle);
   await toggle.click();
   await setting;
   await expect(toggle).toBeChecked();
@@ -159,6 +160,7 @@ test('showToSignedIn puts the published home above the dashboard', async ({ page
   await page.goto(`http://${tenant.host}/admin/site`);
   await hydrated(page);
   const off = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/bff/tenant/site/home/settings') && r.ok());
+  await hydratedControl(toggle);
   await toggle.click();
   await off;
   await expect(toggle).not.toBeChecked();

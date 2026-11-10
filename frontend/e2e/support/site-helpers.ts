@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test as base, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { login, registerTenant, type Tenant } from '../fixtures';
 
 export const USER_PASSWORD = 'ClaveUser123!';
@@ -54,6 +54,15 @@ export async function hydrated(page: Page): Promise<void> {
     const root = document.querySelector('main');
     return root !== null && Object.keys(root).some((k) => k.startsWith('__reactFiber$'));
   });
+}
+
+/**
+ * `hydrated` solo prueba que `<main>` ya tiene React. Un control dentro de un trozo de carga diferida (el editor de la
+ * portada) se hidrata después: con la suite entera en paralelo el clic llegaba antes y no disparaba nada.
+ * Espera a que el propio control tenga sus props de React.
+ */
+export async function hydratedControl(control: Locator): Promise<void> {
+  await expect.poll(() => control.evaluate((el) => Object.keys(el).some((k) => k.startsWith('__reactProps$')))).toBe(true);
 }
 
 /** Invalida la caché del BFF de la portada, como hace el editor al publicar (la caché caduca sola a los 60 s). */
