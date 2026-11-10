@@ -20,9 +20,9 @@ Rama `claude/platform-requirements-strategy-5d89e4`; **no fusionada, no desplega
 - **Tarea 16** (respaldo remoto, pasos del operador): no hecha.
 - **Cifra real del ahorro de bytes** del modo de ahorro de datos: sin medir (en `pnpm dev` el JS propio de ≈ 4,2 MB lo esconde y YouTube está simulado); hace falta `next start` y una red real. Detalle y menores en [[backlog]].
 
-## Requisitos técnicos: hoja de ruta (2026-11-10) — SOLO DOCUMENTOS, SIN CÓDIGO NI COMMIT
+## Requisitos técnicos: hoja de ruta (2026-11-10) — documentos (el frente A ya tiene código: ver la sección anterior)
 
-[[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] (aceptada). Documento `docs/superpowers/specs/2026-11-10-requisitos-tecnicos-hoja-de-ruta.md`. Rama `claude/platform-requirements-strategy-5d89e4`, cambios sin confirmar.
+[[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] (aceptada). Documento `docs/superpowers/specs/2026-11-10-requisitos-tecnicos-hoja-de-ruta.md`. Rama `claude/platform-requirements-strategy-5d89e4` (documentos confirmados; el frente A se implementó después en la misma rama).
 
 El usuario trajo seis requisitos que la plataforma debe poder afirmar (SCORM 1.2 y 2004; xAPI y LTI 1.3; inicio de sesión único con Google o Microsoft; diseño adaptable con modo de bajo consumo; WCAG 2.1; administración con CSV de usuarios, paralelo, respaldos y año lectivo) y pidió una estrategia que cuente con lo hecho. Después añadió un séptimo: **certificados** que el administrador diseña y que se emiten al culminar el curso. **Auditoría de `main` (`v2.0.0`):** adaptable y accesibilidad casi cumplidos (falta el modo de bajo consumo, contraste de temas, tablas en móvil, CI y declaración; **los subtítulos ya existen**, los da el servicio de vídeo, proveedor predeterminado, y solo queda el residuo de grabaciones y vídeos S3 directos o de Bunny); administración a medias (hay respaldos, cohortes y CSV de matrículas; **no** hay CSV que cree usuarios, ni paralelo, ni año lectivo, y `BACKUP_REMOTE` sigue vacío); SCORM, xAPI, LTI e inicio de sesión único **sin código** (solo el enganche `AuthMethod` y la tabla `tenant_auth_method`). **Certificados: nada en código**, y tampoco existe el concepto de curso culminado (solo completado por ítem) ni generación de PDF. **No existe calificador** y tres tarjetas dependen de él.
 

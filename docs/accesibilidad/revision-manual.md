@@ -1,6 +1,6 @@
 # Revisión manual de accesibilidad (Frente A, Tarea 15)
 
-Registro de lo que se comprobó a mano o con el teclado además de axe (que corre solo en las pruebas de componente y en `e2e/mobile-reflow.spec.ts`). Alimenta la declaración pública `/accesibilidad` (`frontend/src/lib/accessibility/statement.ts`).
+Registro de lo que se comprobó con un recorrido automático de teclado en Chromium (más capturas revisadas) además de axe (que corre solo en las pruebas de componente y en `e2e/mobile-reflow.spec.ts`). Alimenta la declaración pública `/accesibilidad` (`frontend/src/lib/accessibility/statement.ts`).
 
 ## Qué es cada columna (leer antes de la tabla)
 
@@ -14,7 +14,7 @@ Por eso `STATEMENT.screenReaders` está **vacío** y la declaración pública di
 
 ## Tabla por ruta
 
-Las rutas son las de `frontend/e2e/mobile-reflow.spec.ts` más `/login` y las tres pantallas de la estudiante. «N paradas» es el número de paradas de Tab que recorrió el script en esa pantalla (a/d/e = administrador, docente, estudiante). Los números F# y N# remiten a «Hallazgos» más abajo.
+Las rutas son las de `frontend/e2e/mobile-reflow.spec.ts` más `/login`; las vistas de la estudiante y de la docente se recorrieron con su propia sesión sobre las mismas rutas (no tienen filas aparte). «N paradas» es el número de paradas de Tab que recorrió el script en esa pantalla (a/d/e = administrador, docente, estudiante). Los números F# y N# remiten a «Hallazgos» más abajo.
 
 | Ruta | Solo teclado (recorrido automático + capturas) | VoiceOver | NVDA | Hallazgos | Fecha |
 |---|---|---|---|---|---|
@@ -42,7 +42,7 @@ Las rutas son las de `frontend/e2e/mobile-reflow.spec.ts` más `/login` y las tr
 | Admin: respaldos | 26 a | pendiente (usuario) | no realizada | N3 | 2026-11-10 |
 | Admin: plan y pagos | 24 a | pendiente (usuario) | no realizada | N3 | 2026-11-10 |
 | Admin: ingresos | 23 a | pendiente (usuario) | no realizada | B3 | 2026-11-10 |
-| Admin: tema | 24 a | pendiente (usuario) | no realizada | F3, F6 | 2026-11-10 |
+| Admin: tema | 24 a medidas antes del cambio, más el enlace nuevo (con el enlace «Saltar la vista previa»; el iframe de la vista previa está en el orden del Tab y, una vez dentro, recorre la galería de muestra; no se contó cuántas paradas tiene) | pendiente (usuario) | no realizada | F3, F6 | 2026-11-10 |
 | Admin: página principal (editor) | 80 a | pendiente (usuario) | no realizada | F4, F5, F7 | 2026-11-10 |
 | Declaración de accesibilidad `/accesibilidad` | 2 a (la página casi no tiene controles) | pendiente (usuario) | no realizada | — | 2026-11-10 |
 
@@ -86,13 +86,15 @@ Comprobado con el mismo script (abrir con Enter, comprobar que el foco entra, 25
 | AlertDialog «Borrar» evento | Enter | sí (Cancelar) | sí | sí | sí | n/a |
 | Menú «Añadir» al calendario | Enter | sí | n/a | sí | sí | igual |
 | Nuevo evento | Enter | sí | sí | sí | sí | n/a |
-| AlertDialog eliminar categoría | Enter | sí (Cancelar) | sí | sí | sí | **no volvía** (F7) |
+| AlertDialog eliminar categoría | Enter | sí (Cancelar) | sí | sí, con Escape o Cancelar: el foco vuelve. **Al confirmar y desaparecer la fila el foco cae en `<body>`** (el disparador ya no existe; no es una regresión, ver B5) | sí solo con Escape/Cancelar | **no volvía** (F7) |
 | Plantillas / Historial (portada) | Enter | sí | sí | sí | sí | igual |
 | Publicar (portada) | Enter | sí | sí | sí | sí | **no volvía** (F7) |
 | Conmutador «Ver más» de la tabla apilada a 320 px | Enter y Espacio | n/a | n/a | n/a | el foco se queda en el botón | igual |
 | Hoja «Contenido del curso» del aula a 320 px | Enter | sí | sí | sí | sí | n/a |
 
 No se comprobó el caso «opción de un menú que abre un diálogo» (el menú se desmonta al elegirla y quien abrió el diálogo deja de existir): ver B4.
+
+Dos comportamientos que conviene conocer: **tras elegir una opción de la paleta de comandos que navega**, y cuando la hoja del menú móvil se cierra al cambiar de ruta, el foco vuelve al botón de la cabecera (búsqueda o menú) en lugar de quedar para la página nueva; es aceptable, pero es un cambio de `useFocusReturn` respecto de antes (el foco caía en `<body>`).
 
 ## Lo que se vio en las capturas
 
@@ -111,7 +113,7 @@ No se comprobó el caso «opción de un menú que abre un diálogo» (el menú s
 | F3 | En el editor del tema la barra «Guardar» fija tapaba el botón «Usar este tema» enfocado al tabular hasta el final del catálogo. | **Corregido** (`73c65173`). |
 | F4 | La barra superior fija tapaba parte del bloque enfocado al tabular hacia arriba (lienzo del editor de la portada). | **Corregido** (`10d37ddc`, `scroll-padding-top` global). |
 | F5 | En el editor de la portada, el anillo de foco de los controles del borde izquierdo (asa «Reordenar» del primer bloque) y del borde inferior de la columna con desplazamiento propio quedaba recortado. | **Corregido** (`f6bcebf3`, `d03f9387`). |
-| F6 | La vista previa del tema es un `iframe` con la galería entera de componentes: ≥ 80 paradas de Tab sin salir de él antes de llegar al botón «Guardar». | **Corregido** (`8892d80d`, `tabindex=-1`: el título sigue disponible para lectores). |
+| F6 | La vista previa del tema es un `iframe` interactivo con la galería entera de componentes: ≥ 80 paradas de Tab sin salir de él antes de llegar al botón «Guardar». | **Corregido** (`8892d80d` puso `tabindex=-1`, lo que la dejaba inalcanzable con teclado; sustituido en la ronda de revisión por un enlace «Saltar la vista previa» justo antes del iframe, que lleva el foco a «Guardar»; el iframe sigue en el orden del Tab). |
 | F7 | Los diálogos, hojas y la paleta controlados con `open` desde un botón o una fila (unos 70 usos en la aplicación; no tienen el `Trigger` de Radix) dejaban el foco en `<body>` al cerrarse: la paleta ⌘K, «eliminar categoría», «Publicar»… | **Corregido** (`08c47a28`, `6ece1dd8`): `useFocusReturn` en `Dialog`, `AlertDialog`, `Sheet` y `CommandPalette`. |
 | F8 | A 320 px el botón de búsqueda de la cabecera era una caja vacía con «⌘K» (icono encogido a 0; la pista de teclado no sirve en un teléfono). | **Corregido** (`6d3dfdad`). |
 | F9 | Todos los botones «Ver más» de las tablas apiladas se llamaban igual. | **Corregido** (`84d399e4`): se describen con la celda que identifica la fila. |
@@ -123,6 +125,7 @@ No se comprobó el caso «opción de un menú que abre un diálogo» (el menú s
 | B1 | `/calendar` (vista personal) muestra «No hay eventos próximos» para un administrador no matriculado aunque la pestaña de calendario del curso lista tres eventos. | **Backlog**: comprobar si es el diseño o un fallo (no se investigó; no es de teclado). |
 | B2 | El ahorro real de bytes del modo de ahorro de datos no tiene cifra: con `pnpm dev` el JS propio (≈ 4,2 MB) la oculta y YouTube está simulado. | **Pendiente (operador/usuario)**: medir con `next start` y una red real. Sin número no se afirma ningún porcentaje. |
 | B3 | Las tablas apiladas de `/admin/income` y de créditos de `/admin/billing` no se vieron con datos (una institución nueva no tiene cobros y no hay PayPal). | **Backlog**: revisarlas con datos reales en un teléfono. |
+| B5 | Al confirmar un borrado que elimina la fila que abrió el diálogo, el foco cae en `<body>` (no hay a quién devolverlo). | **Backlog** (mejora pendiente: llevarlo a la fila siguiente o al encabezado de la lista). |
 | B4 | No se comprobó el caso «opción de un menú desplegable que abre un diálogo»: el foco debería volver al disparador del menú. | **Backlog**. |
 
 ## Cómo hacer la pasada con VoiceOver (para el usuario)
