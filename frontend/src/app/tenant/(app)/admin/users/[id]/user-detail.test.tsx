@@ -46,6 +46,19 @@ describe('UserDetail', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('an invalid form does not open the dialog nor cancel or refund anything', async () => {
+    const calls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => { calls.push(String(input)); return Response.json({}); });
+    render(<UserDetail initial={detail()} roles={roles} canManage canManageRoles canManageMembership />);
+    await userEvent.clear(screen.getByLabelText(/Nombre/));
+    await userEvent.click(screen.getByRole('combobox', { name: /Estado/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Suspendido' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
   describe('suspending a user with a subscription', () => {
     const preview = (over: object = {}) => ({ cancellable: true, periodEnd: '2099-11-14T00:00:00Z', refundable: true, refundDebitCents: 1500, refundBlocked: null, ...over });
     async function startSuspend(canManageMembership: boolean, previewResponse: () => Response) {
@@ -109,6 +122,43 @@ describe('UserDetail', () => {
       expect(await screen.findByText('El reembolso ya no es posible. No se canceló nada.')).toBeInTheDocument();
       expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
       expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    });
+
+    /** Responde cada ruta; `patch` y `cancel` configurables. */
+    async function confirmWith(opts: { patch?: () => Response; cancel?: () => Response; refund?: boolean }) {
+      const { calls, dialog } = await startSuspend(true, () => Response.json(preview()));
+      vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+        const url = String(input);
+        calls.push({ url, method: init?.method });
+        if (url.endsWith('/cancel-preview')) return Response.json(preview());
+        if (url.endsWith('/cancel')) return opts.cancel ? opts.cancel() : Response.json({ member: {}, refund: 'DONE' });
+        return opts.patch ? opts.patch() : Response.json({});
+      });
+      if (opts.refund !== false) await userEvent.click(await within(dialog).findByRole('checkbox', { name: /Reembolsar/ }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Suspender' }));
+      return calls;
+    }
+
+    it('confirms the cancellation and refund when the suspension is saved', async () => {
+      await confirmWith({});
+      expect(await screen.findByText('Cobro cancelado y último pago reembolsado')).toBeInTheDocument();
+    });
+
+    it('tells the refund was not made and can be retried from Income when PayPal rejects it', async () => {
+      await confirmWith({ cancel: () => Response.json({ member: {}, refund: 'FAILED' }) });
+      expect(await screen.findByText(/PayPal no pudo hacer el reembolso\. Puedes reintentarlo desde Ingresos\./)).toBeInTheDocument();
+    });
+
+    it('says the subscription was cancelled and refunded but the suspension failed', async () => {
+      await confirmWith({ patch: () => problem(500, 'INTERNAL') });
+      expect(await screen.findByText(/Se canceló el cobro y se reembolsó el último pago, pero no se pudo suspender al usuario/)).toBeInTheDocument();
+      expect(screen.queryByText('Cobro cancelado y último pago reembolsado')).toBeNull();
+    });
+
+    it('says nothing extra when no refund was asked and the suspension fails', async () => {
+      await confirmWith({ patch: () => problem(500, 'INTERNAL'), refund: false });
+      await screen.findByRole('alert');
+      expect(screen.queryByText(/se reembolsó/)).toBeNull();
     });
 
     it('disables the refund with its explanation when it is blocked', async () => {

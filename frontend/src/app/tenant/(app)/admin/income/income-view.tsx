@@ -126,7 +126,8 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
         </Field>
         {reasons.length > 0 ? (
           <div className="mb-6">
-            <h3 id="income-reasons" className="mb-3 text-sm font-medium text-fg-default">{t('reasonsTitle')}</h3>
+            <h3 id="income-reasons" className="text-sm font-medium text-fg-default">{t('reasonsTitle')}</h3>
+            <p className="mb-3 text-xs text-fg-muted">{t('reasonsScope')}</p>
             <ul aria-labelledby="income-reasons" className="flex flex-wrap gap-3 text-sm text-fg-muted">
               {reasons.map((r) => <li key={r.code}>{`${reasonLabel(r.code)}: ${r.count}`}</li>)}
             </ul>

@@ -1,7 +1,7 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import * as z from 'zod/mini';
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, KeyValue, Select, useToast, Widget } from '@/components/ui';
 import { useApiForm } from '@/components/forms/use-api-form';
@@ -47,16 +47,19 @@ export function UserDetail({ initial, roles, canManage, canManageRoles, canManag
         throw e;
       }
     },
-    onSuccess: () => { toast({ title: t('saved'), tone: 'success' }); router.refresh(); },
+    onSuccess: () => { saved.current = true; toast({ title: t('saved'), tone: 'success' }); router.refresh(); },
   });
   const { register, watch, setValue, formState: { errors } } = form;
   const msg = (m?: string) => (m === 'required' ? ta('fieldRequired') : m === 'timezoneInvalid' ? tp('timezoneInvalid') : m);
 
   // Suspender a quien hoy está activo pasa por una confirmación: suspenderlo cancela el cobro de su membresía.
   const [suspending, setSuspending] = useState(false);
+  // Se valida el formulario ANTES de abrir el diálogo: nada irreversible (baja, reembolso) puede ocurrir con datos que luego no se guardarían.
   const submit = (e: FormEvent<HTMLFormElement>) => {
-    if (user.status === 'ACTIVE' && watch('status') === 'SUSPENDED') { e.preventDefault(); setSuspending(true); } else void onSubmit(e);
+    if (user.status === 'ACTIVE' && watch('status') === 'SUSPENDED') { e.preventDefault(); void form.trigger().then((valid) => { if (valid) setSuspending(true); }); } else void onSubmit(e);
   };
+  const saved = useRef(false);
+  const suspend = async () => { saved.current = false; await onSubmit(); return saved.current; };
 
   const [selected, setSelected] = useState<string[]>(initial.roles);
   const [savedRoles, setSavedRoles] = useState<string[]>(initial.roles);
@@ -115,7 +118,7 @@ export function UserDetail({ initial, roles, canManage, canManageRoles, canManag
           </form>
         </Widget>
       ) : null}
-      {canManage ? <SuspendUserDialog open={suspending} onOpenChange={setSuspending} userId={user.id} name={user.displayName} canManageMembership={canManageMembership} onSuspend={() => onSubmit()} /> : null}
+      {canManage ? <SuspendUserDialog open={suspending} onOpenChange={setSuspending} userId={user.id} name={user.displayName} canManageMembership={canManageMembership} onSuspend={suspend} /> : null}
 
       <Widget title={t('roles')}>
         {canManageRoles ? (

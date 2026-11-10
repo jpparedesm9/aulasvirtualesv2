@@ -11,8 +11,8 @@ export interface SuspendUserDialogProps {
   userId: string; name: string; open: boolean; onOpenChange: (open: boolean) => void;
   /** Con `membership:manage` se consulta la vista previa de la baja y se ofrece el reembolso; sin él, solo el aviso general. */
   canManageMembership: boolean;
-  /** Suspende de verdad (el PATCH de estado). Se llama al confirmar, después de cancelar y reembolsar si se pidió. */
-  onSuspend: () => Promise<void>;
+  /** Suspende de verdad (el PATCH de estado). Se llama al confirmar, después de cancelar y reembolsar si se pidió. Devuelve si la suspensión se guardó. */
+  onSuspend: () => Promise<boolean>;
 }
 
 /**
@@ -34,17 +34,23 @@ function Content({ userId, name, onOpenChange, canManageMembership, onSuspend }:
   const pays = canManageMembership && preview.data?.cancellable === true;
 
   const confirm = async () => {
+    let refunded: 'NONE' | 'DONE' | 'FAILED' = 'NONE';
     if (pays && refund && preview.data?.refundable) {
       try {
-        const r = await membershipApi.cancelMember(userId, { refundLastPayment: true, note: null });
-        if (r.refund === 'FAILED') toast({ title: t('refundFailed'), tone: 'info' });
+        refunded = (await membershipApi.cancelMember(userId, { refundLastPayment: true, note: null })).refund === 'FAILED' ? 'FAILED' : 'DONE';
       } catch (e) {
         // 409 BILLING_STATE: ya no hay nada que cancelar (otra persona o el cobro se adelantó); la suspensión sigue su curso.
         if (!(isApiError(e) && e.code === 'BILLING_STATE')) throw e;
       }
     }
     onOpenChange(false);
-    await onSuspend();
+    const suspended = await onSuspend();
+    // Lo irreversible (baja y reembolso) ya ocurrió: la persona debe saber exactamente qué pasó en cada combinación.
+    if (suspended) {
+      if (refunded === 'DONE') toast({ title: t('doneRefunded'), tone: 'success' });
+      else if (refunded === 'FAILED') toast({ title: t('refundFailed'), tone: 'info' });
+    } else if (refunded === 'DONE') toast({ title: t('suspendFailedRefunded'), tone: 'danger' });
+    else if (refunded === 'FAILED') toast({ title: t('suspendFailedRefundFailed'), tone: 'danger' });
   };
   const onError = (error: unknown) => {
     if (isApiError(error) && error.code === 'MEMBERSHIP_REFUND_NOT_ALLOWED') {
