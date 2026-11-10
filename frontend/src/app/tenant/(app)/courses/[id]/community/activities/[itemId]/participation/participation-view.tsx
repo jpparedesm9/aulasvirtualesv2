@@ -86,7 +86,7 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
               <TableHead>{t('late')}</TableHead>
               <TableHead>{t('accepted')}</TableHead>
               <TableHead>{t('badges')}</TableHead>
-              <TableHead><span className="sr-only">{tc('showMore')}</span></TableHead>
+              <TableHead className="sm:hidden"><span className="sr-only">{tc('showMore')}</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -106,7 +106,7 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
 function Row({ row, labels, moreLabel, lessLabel, badges, noBadges, dateCell, lateLabel }: { row: ParticipationRow; labels: Record<'topics' | 'replies' | 'firstAt' | 'lastAt' | 'late' | 'accepted' | 'badges', string>; moreLabel: string; lessLabel: string; badges: string[]; noBadges: string; dateCell: (iso: string | null) => React.ReactNode; lateLabel: string }) {
   return (
     <TableRow>
-      <TableCell primary className="font-medium text-fg-primary">
+      <TableCell primary rowHeader className="text-fg-primary">
         <span className="break-words">{row.name}</span>
         {row.username ? <span className="block text-xs font-normal text-fg-muted">@{row.username}</span> : null}
       </TableCell>

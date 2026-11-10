@@ -53,20 +53,18 @@ export function TableRow({ className, interactive, selected, onKeyDown, ...p }: 
   );
 }
 export function TableHead({ className, ...p }: ThHTMLAttributes<HTMLTableCellElement>) { return <th scope="col" role={role(useContext(StackContext), 'columnheader')} className={cn('ds-overline px-6 py-5 text-left', className)} {...p} />; }
-/** Modo apilado: `label` se pinta antes del valor; `primary` identifica la fila (primero, en negrita, sin etiqueta); `detail` se oculta hasta desplegar la fila.
+/** Modo apilado: `label` se pinta antes del valor; `primary` identifica la fila (primero, en negrita, sin etiqueta); `detail` se oculta hasta desplegar la fila; `rowHeader` la pinta como `<th scope="row">`.
  *  Las celdas `detail` quedan ocultas por debajo de `sm` y solo se alcanzan si la misma fila incluye un `TableRowToggle`. */
-export function TableCell({ className, label, primary, detail, ...p }: TdHTMLAttributes<HTMLTableCellElement> & { label?: string; primary?: boolean; detail?: boolean }) {
+export function TableCell({ className, label, primary, detail, rowHeader, ...p }: TdHTMLAttributes<HTMLTableCellElement> & { label?: string; primary?: boolean; detail?: boolean; rowHeader?: boolean }) {
   const stack = useContext(StackContext);
-  return (
-    <td
-      role={role(stack, 'cell')}
-      data-label={stack ? label : undefined}
-      data-primary={stack && primary ? '' : undefined}
-      data-detail={stack && detail ? '' : undefined}
-      className={cn('px-6 py-5 align-middle text-fg-default', className)}
-      {...p}
-    />
-  );
+  const attrs = {
+    'data-label': stack ? label : undefined,
+    'data-primary': stack && primary ? '' : undefined,
+    'data-detail': stack && detail ? '' : undefined,
+  };
+  // `rowHeader`: encabezado de fila (`<th scope="row">`) para que el lector de pantalla anuncie la fila por su nombre; en modo apilado declara `rowheader`.
+  if (rowHeader) return <th scope="row" role={role(stack, 'rowheader')} {...attrs} className={cn('px-6 py-5 text-left align-middle font-medium text-fg-default', className)} {...(p as ThHTMLAttributes<HTMLTableCellElement>)} />;
+  return <td role={role(stack, 'cell')} {...attrs} className={cn('px-6 py-5 align-middle text-fg-default', className)} {...p} />;
 }
 /** Celda con el botón que despliega las celdas `detail` de su fila. Solo se ve en modo apilado y por debajo de `sm`. */
 export function TableRowToggle({ moreLabel, lessLabel }: { moreLabel: string; lessLabel: string }) {

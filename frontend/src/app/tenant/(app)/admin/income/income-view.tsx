@@ -92,7 +92,7 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
             <Table stack aria-labelledby="income-members">
               <TableHeader><TableRow>
                 <TableHead>{t('colMember')}</TableHead><TableHead>{t('colEmail')}</TableHead><TableHead>{t('colStatus')}</TableHead>
-                <TableHead>{t('colSource')}</TableHead><TableHead>{t('colPrice')}</TableHead><TableHead>{t('colUntil')}</TableHead><TableHead>{t('colSince')}</TableHead><TableHead><span className="sr-only">{tc('showMore')}</span></TableHead>
+                <TableHead>{t('colSource')}</TableHead><TableHead>{t('colPrice')}</TableHead><TableHead>{t('colUntil')}</TableHead><TableHead>{t('colSince')}</TableHead><TableHead className="sm:hidden"><span className="sr-only">{tc('showMore')}</span></TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {members.data.content.length === 0 ? <TableEmpty colSpan={8}>{t('noMembers')}</TableEmpty> : members.data.content.map((m) => (
@@ -120,7 +120,7 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
             <Table stack aria-labelledby="income-payments">
               <TableHeader><TableRow>
                 <TableHead>{t('colDate')}</TableHead><TableHead>{t('colMember')}</TableHead><TableHead>{t('colAmount')}</TableHead><TableHead>{t('colFee')}</TableHead><TableHead>{t('colCommission')}</TableHead>
-                <TableHead>{t('colNet')}</TableHead><TableHead>{t('colStatus')}</TableHead><TableHead><span className="sr-only">{tc('showMore')}</span></TableHead>
+                <TableHead>{t('colNet')}</TableHead><TableHead>{t('colStatus')}</TableHead><TableHead className="sm:hidden"><span className="sr-only">{tc('showMore')}</span></TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {payments.data.content.length === 0 ? <TableEmpty colSpan={8}>{t('noPayments')}</TableEmpty> : payments.data.content.map((p) => (

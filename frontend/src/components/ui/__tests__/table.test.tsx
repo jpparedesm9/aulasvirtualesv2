@@ -74,3 +74,29 @@ it('axe pasa con y sin stack', async () => {
   const sin = render(<Table><TableBody><TableRow><TableCell>Ana</TableCell></TableRow></TableBody></Table>);
   await expectNoA11yViolations(sin.container);
 });
+
+it('rowHeader apilado declara rowheader y conserva los atributos de la celda primaria', () => {
+  render(
+    <Table stack>
+      <TableHeader><TableRow><TableHead>Nombre</TableHead></TableRow></TableHeader>
+      <TableBody><TableRow><TableCell primary rowHeader>Ana</TableCell></TableRow></TableBody>
+    </Table>,
+  );
+  const cabecera = screen.getByRole('rowheader', { name: 'Ana' });
+  expect(cabecera.tagName).toBe('TH');
+  expect(cabecera).toHaveAttribute('scope', 'row');
+  expect(cabecera).toHaveAttribute('data-primary');
+});
+
+it('rowHeader sin stack es un th scope=row nativo, sin rol explícito', () => {
+  render(
+    <Table>
+      <TableBody><TableRow><TableCell primary rowHeader>Ana</TableCell></TableRow></TableBody>
+    </Table>,
+  );
+  const cabecera = screen.getByRole('rowheader', { name: 'Ana' });
+  expect(cabecera.tagName).toBe('TH');
+  expect(cabecera).toHaveAttribute('scope', 'row');
+  expect(cabecera).not.toHaveAttribute('role');
+  expect(cabecera).not.toHaveAttribute('data-primary');
+});

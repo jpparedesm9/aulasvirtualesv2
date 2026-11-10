@@ -28,17 +28,17 @@ beforeEach(() => {
 });
 
 const renderView = () => render(<ParticipationView courseId="c1" activity={activity({}, { canModerate: true })} />);
-const names = () => within(screen.getByRole('table')).getAllByRole('cell').filter((c) => c.hasAttribute('data-primary')).map((c) => c.textContent?.split('@')[0]?.trim());
+const names = () => within(screen.getByRole('table')).getAllByRole('rowheader').filter((c) => c.hasAttribute('data-primary')).map((c) => c.textContent?.split('@')[0]?.trim());
 
 describe('ParticipationView', () => {
   it('participationShowsZeroParticipationStudents', async () => {
     pages.first = { items: [row({ userId: 'u1', name: 'Ana Pérez' }), row({ userId: 'u2', name: 'Luis Gómez', username: 'luis', topics: 1, replies: 3, firstAt: '2026-10-12T10:00:00Z', lastAt: '2026-10-13T10:00:00Z' })], nextCursor: null };
     renderView();
-    const ana = (await screen.findByRole('cell', { name: /Ana Pérez/ })).closest('tr') as HTMLElement;
+    const ana = (await screen.findByRole('rowheader', { name: /Ana Pérez/ })).closest('tr') as HTMLElement;
     // Participación cero: el estudiante aparece igual, con ceros y sin fechas (no se oculta).
-    expect(within(ana).getAllByRole('cell').slice(1, -1).map((c) => c.textContent)).toEqual(['0', '0', '—', '—', '0', '0', '—']);
-    const luis = screen.getByRole('cell', { name: /Luis Gómez/ }).closest('tr') as HTMLElement;
-    expect(within(luis).getAllByRole('cell').slice(1, 3).map((c) => c.textContent)).toEqual(['1', '3']);
+    expect(within(ana).getAllByRole('cell').slice(0, -1).map((c) => c.textContent)).toEqual(['0', '0', '—', '—', '0', '0', '—']);
+    const luis = screen.getByRole('rowheader', { name: /Luis Gómez/ }).closest('tr') as HTMLElement;
+    expect(within(luis).getAllByRole('cell').slice(0, 2).map((c) => c.textContent)).toEqual(['1', '3']);
     expect(urls[0]).toBe('/bff/tenant/courses/c1/forum/activities/s9/participation');
   });
 
@@ -78,9 +78,9 @@ describe('ParticipationView', () => {
   it('lateMarkedWithText', async () => {
     pages.first = { items: [row({ userId: 'u1', name: 'Ana', topics: 1, late: 2 }), row({ userId: 'u2', name: 'Berta', topics: 1, late: 0 })], nextCursor: null };
     renderView();
-    const ana = (await screen.findByRole('cell', { name: /Ana/ })).closest('tr') as HTMLElement;
+    const ana = (await screen.findByRole('rowheader', { name: /Ana/ })).closest('tr') as HTMLElement;
     expect(within(ana).getByText('2 mensajes tarde')).toBeInTheDocument();
-    expect(within(screen.getByRole('cell', { name: /Berta/ }).closest('tr') as HTMLElement).queryByText(/tarde/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole('rowheader', { name: /Berta/ }).closest('tr') as HTMLElement).queryByText(/tarde/)).not.toBeInTheDocument();
   });
 
   it('csvLinkPointsToEndpointWithDownload', async () => {
@@ -134,7 +134,7 @@ describe('ParticipationView', () => {
   });
 
   describe('badges column', () => {
-    const rowOf = async (name: RegExp) => (await screen.findByRole('cell', { name })).closest('tr') as HTMLElement;
+    const rowOf = async (name: RegExp) => (await screen.findByRole('rowheader', { name })).closest('tr') as HTMLElement;
     const badgeCell = (tr: HTMLElement) => within(tr).getAllByRole('cell').at(-2)!;
 
     it('showsBadgesPerStudent', async () => {
@@ -161,7 +161,7 @@ describe('ParticipationView', () => {
       renderView();
       expect(await screen.findByText(/Las insignias no están disponibles/)).toBeInTheDocument();
       expect(screen.getByRole('table')).toBeInTheDocument();
-      expect(screen.getByRole('cell', { name: /Ana Pérez/ })).toBeInTheDocument();
+      expect(screen.getByRole('rowheader', { name: /Ana Pérez/ })).toBeInTheDocument();
       expect(badgeCell(await rowOf(/Ana/))).toHaveTextContent('—');
     });
 
