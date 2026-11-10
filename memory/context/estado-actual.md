@@ -2,11 +2,17 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-06
+actualizado: 2026-11-10
 tags: [contexto, estado, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Cobros: dinero correcto (2026-11-10) — EN LA RAMA `feat/cobros-dinero-correcto`, SIN FUSIONAR EN `main` Y SIN DESPLEGAR
+
+[[0104-venta-neta-comision-al-vender-y-credito-de-subida]]. Spec `docs/superpowers/specs/2026-11-09-cobros-dinero-correcto-diseno.md`. Migración **V43** (aditiva). Hecho: (1) cada cobro de membresía asienta la **venta neta** (`SALE`, `PROCESSOR_FEE`, `SALE_COMMISSION`) con la tarifa real del evento de PayPal o una estimada (`billing.processor_fee_bp` 540, `billing.processor_fee_fixed_cents` 30), y la comisión del plan se cobra **al vender**, no al retirar (los retiros pasan a comisión 0); (2) reembolsos parciales y múltiples identificados por `external_ref`, con devolución proporcional de comisión (`COMMISSION_REFUND`) calculada sobre el total acumulado; (3) aprobar un retiro revalida el saldo (409 `WITHDRAWAL_BALANCE_NEGATIVE`), marcar pagado nunca se bloquea y el portal avisa «no transfieras»; `billing.hold_days` por defecto 14; (4) subir de plan acredita los días ya pagados (`GET /api/tenant/billing/checkout/preview`); (5) ajuste manual del libro mayor desde el portal con nota y auditoría atómica; (6) vistas de ingresos con bruto, tarifa, comisión y neto, y «Recibes ≈ X por cobro» en la oferta de membresía.
+
+**Pruebas (2026-11-10):** frontend 3951 pruebas en verde, `tsc` y `eslint` limpios; backend (`./mvnw -B verify`, Testcontainers) 3074 pruebas con 1 error ajeno al cambio: `MailDispatcherTest.closeWaitsNoLongerThanShutdownWait` (`ConcurrentModificationException` en el ayudante `warnings`; el módulo `mail` no cambia en la rama y falla igual al ejecutarla sola). **No probado contra PayPal sandbox ni en un navegador con sesión real.** Pendiente de sandbox: la forma de `PAYMENT.SALE.REVERSED` y que `next_billing_time` sea igual a `start_time` con inicio futuro (en [[aprendizajes]] y [[backlog]]). **Paso manual al desplegar:** revisar en el portal `billing.hold_days` (7 → 14) y `billing.withdrawal_commission_pct` (ahora comisión global por venta); detalle en `docs/deploy.md` §37. Proyectos siguientes acordados sin diseño: cancelación de suscripciones, curso de pago único, alta pública y pulido de flujos.
 
 ## Modelo de precios v2 + exención por institución (2026-11-06) — EN `main` (`579288df`) Y DESPLEGADO EN PRODUCCIÓN COMO `v1.2.0`
 

@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-11-06
+actualizado: 2026-11-10
 tags: [tarea, backlog]
 ---
 
@@ -1014,3 +1014,13 @@ Decisión en [[0097-curso-por-unidades-y-apartados]]; spec `docs/superpowers/spe
 - `PlanCatalogTest.concurrentPlanCreationsCreateExactlyOnePayPalProduct`: intermitente (`planCount` 3 en vez de 4 bajo carga de la suite completa). Revisar la carrera en `FakePayPal`/`PlanCatalogService.paypalPlanId`.
 - Cupones por correo ([[0102-cupones-de-invitacion-por-correo]]): probar en un navegador el flujo completo correo → `/register?cupon=` → plan activo, y el correo real por Cloudflare/Brevo (humo de `docs/deploy.md` §35).
 
+
+## Cobros: dinero correcto (2026-11-10)
+- [ ] Verificar en el sandbox de PayPal la forma real de `PAYMENT.SALE.REVERSED` (hoy la referencia de una reversión es el id del evento; una reentrega con id nuevo debitaría otra vez, acotada por el tope de reembolso) y que `next_billing_time` sea igual a `start_time` en una suscripción aprobada con inicio futuro ([[0104-venta-neta-comision-al-vender-y-credito-de-subida]]).
+- [ ] Si PayPal omite `next_billing_time`, el fin de periodo cae a inicio + periodo y una subida posterior acreditaría de más: decidir si se rechaza el crédito en ese caso.
+- [ ] El saldo del libro mayor en el detalle de la institución del portal solo se ve tras hacer un ajuste: falta un GET de lectura.
+- [ ] Índice en `billing_payment(subscription_id, paid_at)`.
+- [ ] Las auditorías de aprobar, rechazar y pagar un retiro se escriben después del commit (ya era un pendiente; el ajuste manual sí es atómico).
+- [ ] `withdrawals.formDescription` y `preview` quedan como copia sin uso (la comisión de retiro es siempre 0): quitarlos.
+- [ ] Proyectos siguientes acordados con el dueño, sin diseño aún: (2) cancelación de suscripciones, (3) curso de pago único, (4) alta pública y pulido de flujos.
+- [ ] `MailDispatcherTest.closeWaitsNoLongerThanShutdownWait` falla con `ConcurrentModificationException` en el ayudante `warnings` (línea 99), también ejecutada sola; el módulo `mail` no cambió en la rama.

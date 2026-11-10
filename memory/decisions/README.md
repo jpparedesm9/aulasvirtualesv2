@@ -1,6 +1,6 @@
 ---
 tipo: guia
-actualizado: 2026-11-05
+actualizado: 2026-11-10
 tags: [decision, guia]
 ---
 
@@ -88,3 +88,4 @@ Volver a [[00-index]].
 - [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] — enmienda a 0060: un solo eje (usuarios activos), cupos de IA/reuniones/grabación/transcripción/vídeo por plan, venta en todos los planes con comisión decreciente, paquetes que no caducan, `COMMUNITY` desaparece (aceptada, 2026-11-06)
 - [[0102-cupones-de-invitacion-por-correo]] — cupones por correo: un cupón de un solo uso por destinatario, duración en días (`grant_days`), lote y reenvío desde el portal, canje al registrarse vía SPI `tenancy.RegistrationCoupons` (V41; aceptada, 2026-11-06)
 - [[0103-exencion-de-cobros-por-institucion]] — `billing_exemption`: el superadmin exime a una institución de todo cobro (todas las funciones sin límite, con o sin suscripción); `enforce-plan=false` sigue siendo el interruptor global para instalaciones que no cobran (aceptada, 2026-11-06)
+- [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] — el libro mayor asienta la venta neta (`SALE`, `PROCESSOR_FEE`, `SALE_COMMISSION`) con la comisión al vender y no al retirar, reembolsos parciales con `external_ref` y devolución proporcional de comisión, aprobar un retiro revalida el saldo, subir de plan acredita los días pagados y ajuste manual auditado (V43; aceptada, 2026-11-10, rama `feat/cobros-dinero-correcto` sin fusionar)

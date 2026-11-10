@@ -2596,3 +2596,28 @@ ADR [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] y [[0103-exenci
 6. (Sandbox) Comprar «Paquete de IA» → PayPal → al volver, «Paquete añadido» y 1 000 créditos; el pago aparece en Pagos como «Paquete».
 
 **Reversión:** desplegar la imagen anterior y los Workers anteriores; V42 puede quedarse. Las suscripciones no cambian; las instituciones verán de nuevo el modelo anterior (COMMUNITY/STANDARD seguirán inactivos: reactivarlos desde el portal si se vuelve atrás de forma prolongada).
+
+## 37. Cobros: dinero correcto (V43)
+
+ADR [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] (`memory/decisions/0104-venta-neta-comision-al-vender-y-credito-de-subida.md`) · spec `docs/superpowers/specs/2026-11-09-cobros-dinero-correcto-diseno.md`. Backend + los dos Workers. Rama `feat/cobros-dinero-correcto`: **sin fusionar en `main` y sin desplegar** al escribir esto.
+
+**Qué cambia para el usuario:** cada cobro de membresía se asienta neto (venta, tarifa del procesador y comisión del plan); la comisión se cobra al vender y el retiro ya no cobra comisión; aprobar un retiro con saldo negativo responde 409; los reembolsos pueden ser parciales y múltiples; subir de plan acredita los días ya pagados; el portal puede ajustar el libro mayor a mano.
+
+**Migración `V43__dinero_correcto.sql` (aditiva, sin reversión necesaria):** `ledger_entry.external_ref`; tipos `PROCESSOR_FEE`, `SALE_COMMISSION` y `COMMISSION_REFUND`; la unicidad `(pago, tipo)` se limita a los asientos de venta y se añade la de `(tipo, external_ref)`; `billing_payment.fee_cents`, `fee_estimated`, `commission_pct` y `commission_cents`. Las ventas anteriores a V43 no se rellenan (quedan sin `SALE_COMMISSION`).
+
+**Variables:** ninguna nueva.
+
+**Paso manual en el portal tras desplegar (no lo hace la migración):**
+1. Portal → Cobros → Planes (ajustes de cobros): si `billing.hold_days` está guardado en 7, ponerlo en **14** (el valor por defecto del código es ahora 14, rango 0 a 180, pero un valor guardado lo manda).
+2. Revisar `billing.withdrawal_commission_pct`: ahora es la comisión global **por venta** de los planes sin comisión propia (antes era la del retiro). Comprobar que su valor es el que se quiere cobrar por venta.
+3. Opcional: ajustes nuevos de la tarifa estimada del procesador, `billing.processor_fee_bp` (540) y `billing.processor_fee_fixed_cents` (30), que se usan solo cuando PayPal no trae `transaction_fee`.
+
+**Orden:** respaldo previo → `deploy.sh <etiqueta>` (Flyway 42 → 43 al arrancar) → publicar Workers público y admin → paso manual del portal → humo.
+
+**Humo (con sesión; pendiente de hacer):**
+1. Portal → Cobros → detalle de una institución: ajuste del libro mayor con importe y nota de una línea; el saldo cambia y queda la auditoría `billing.ledger.adjust`.
+2. Institución → Plan y uso: el diálogo de subir de plan muestra el crédito y la fecha del primer cobro (sin crédito si el origen es cupón o manual).
+3. (Sandbox de PayPal) Cobro de membresía: el pago muestra bruto, tarifa, comisión y neto; un reembolso parcial devuelve la comisión proporcional; en el retiro, la comisión es 0 y aprobar con saldo negativo responde `WITHDRAWAL_BALANCE_NEGATIVE`.
+4. Comprobar en sandbox lo que sigue sin verificar: la forma de `PAYMENT.SALE.REVERSED` y que `next_billing_time` sea igual a `start_time` en una suscripción con inicio futuro.
+
+**Reversión:** desplegar la imagen anterior; V43 puede quedarse (columnas y tipos opcionales). Ojo: los asientos `PROCESSOR_FEE`, `SALE_COMMISSION` y `COMMISSION_REFUND` ya escritos quedan en el libro mayor; revisar el saldo de las instituciones antes de volver atrás de forma prolongada.

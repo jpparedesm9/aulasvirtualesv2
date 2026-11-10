@@ -1,12 +1,19 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-06
+actualizado: 2026-11-10
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## Cobros: dinero correcto (2026-11-10)
+- **Índices parciales e `ON CONFLICT`:** al cambiar la unicidad completa `(pago, tipo)` por índices parciales (V43), `ON CONFLICT (cols)` deja de inferir el índice y falla. Usar `ON CONFLICT DO NOTHING` sin objetivo y comprobar el resultado (filas afectadas) para saber si el asiento ya existía.
+- **Reembolsos proporcionales sobre el acumulado:** devolver la comisión por parcial pierde centavos por redondeo; calcularla sobre el total acumulado reembolsado y restar lo ya devuelto hace que un reembolso total devuelva la comisión exacta.
+- **Asientos que deben contar ya van fechados en la época:** los asientos de reembolso y ajuste se fechan en el instante 0, no con el reloj de la JVM, para que el saldo disponible los incluya de inmediato sin depender del reloj ni de la zona.
+- **Ajuste y auditoría en una transacción:** el ajuste del libro mayor y la fila `billing.ledger.adjust` se escriben juntos; auditar después del commit puede dejar un ajuste sin rastro (las auditorías de aprobar, rechazar y pagar un retiro aún se escriben después del commit: en [[backlog]]).
+- **El doble de PayPal no es PayPal:** `FakePayPal` devuelve `next_billing_time` = inicio + 30 días para un inicio futuro; el comportamiento real no está comprobado. Pendiente en sandbox: que `next_billing_time` sea igual a `start_time` en una suscripción aprobada con inicio futuro, y la forma real de `PAYMENT.SALE.REVERSED` (hoy la referencia de una reversión es el id del evento). Si PayPal omite `next_billing_time`, el fin de periodo cae a inicio + periodo y una subida posterior acreditaría de más.
 
 ## 2026-11-06
 - **Precios:** un plan «ilimitado» barato convive mal con tramos por usuarios: si además permite alta manual y precio de membresía $0, canibaliza todos los tramos superiores (caso `COMMUNITY` $20 vs `STANDARD` $50 / `PRO` $100). Antes de publicar una tabla de precios, comprobar que ningún plan domina a otro más caro.
