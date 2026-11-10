@@ -7,9 +7,11 @@ import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.access.RoleView;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.CourseGroup;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.CourseGroupMember;
+import cloud.aulasvirtuales.lms.enrollment.internal.domain.EnrolMethod;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.Enrollment;
 import cloud.aulasvirtuales.lms.enrollment.internal.repo.CourseGroupMemberRepository;
 import cloud.aulasvirtuales.lms.enrollment.internal.repo.CourseGroupRepository;
+import cloud.aulasvirtuales.lms.enrollment.internal.repo.EnrolMethodRepository;
 import cloud.aulasvirtuales.lms.enrollment.internal.repo.EnrollmentRepository;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
@@ -37,7 +39,7 @@ public class CourseGroupService {
     public static final String NOT_ENROLLED = "NOT_ENROLLED";
     public static final String PROTECTED = "PROTECTED";
 
-    /** Una pertenencia con la persona y si ejerce de docente (matrícula vigente con rol docente). */
+    /** Una pertenencia con la persona y si ejerce de docente (alguna matrícula suya en el curso con rol docente, de cualquier estado). */
     public record Member(UserAccount user, boolean teaching, CourseGroupMember.Source source) { }
     public record MemberResult(UUID userId, String outcome) { }
     /** Personas con matrícula vigente del paralelo, por rol. */
@@ -46,15 +48,17 @@ public class CourseGroupService {
     private final CourseGroupRepository groups;
     private final CourseGroupMemberRepository members;
     private final EnrollmentRepository enrollments;
+    private final EnrolMethodRepository methods;
     private final UserAccounts accounts;
     private final Courses courses;
     private final Permissions permissions;
 
     public CourseGroupService(CourseGroupRepository groups, CourseGroupMemberRepository members, EnrollmentRepository enrollments,
-                              UserAccounts accounts, Courses courses, Permissions permissions) {
+                              EnrolMethodRepository methods, UserAccounts accounts, Courses courses, Permissions permissions) {
         this.groups = groups;
         this.members = members;
         this.enrollments = enrollments;
+        this.methods = methods;
         this.accounts = accounts;
         this.courses = courses;
         this.permissions = permissions;
@@ -114,7 +118,7 @@ public class CourseGroupService {
         List<CourseGroupMember> rows = members.findByGroupId(groupId);
         List<UUID> userIds = rows.stream().map(CourseGroupMember::getUserId).toList();
         Map<UUID, UserAccount> users = accounts.findAllById(userIds).stream().collect(Collectors.toMap(UserAccount::id, Function.identity()));
-        Set<UUID> teaching = teachingUsers(effective(enrollments.findByCourseIdAndUserIdIn(courseId, userIds)));
+        Set<UUID> teaching = teachingUsers(enrollments.findByCourseIdAndUserIdIn(courseId, userIds));
         return rows.stream().filter(m -> users.containsKey(m.getUserId()))
                 .map(m -> new Member(users.get(m.getUserId()), teaching.contains(m.getUserId()), m.getSourceType()))
                 .sorted(Comparator.comparing((Member m) -> m.user().displayName().toLowerCase()).thenComparing(m -> m.user().id()))
@@ -186,15 +190,95 @@ public class CourseGroupService {
 
     /**
      * Llamado por la matrícula tras borrar filas (y volcarlas): quien ya no tiene ninguna matrícula en el curso pierde sus
-     * pertenencias; quien conserva otra (por ejemplo manual y por cohorte) mantiene su paralelo.
+     * pertenencias; quien conserva otra (por ejemplo manual y por cohorte) mantiene su paralelo, salvo que el de un método
+     * con destino cambie ahora de manos ({@link #reconcileTargets(UUID, Collection)}).
      */
     void onEnrollmentsRemoved(UUID courseId, Collection<UUID> userIds) {
         if (userIds.isEmpty()) return;
         Set<UUID> still = enrollments.findByCourseIdAndUserIdIn(courseId, userIds).stream().map(Enrollment::getUserId).collect(Collectors.toSet());
         List<UUID> gone = userIds.stream().distinct().filter(u -> !still.contains(u)).toList();
-        if (gone.isEmpty()) return;
-        members.deleteAll(members.findByCourseIdAndUserIdIn(courseId, gone));
-        members.flush();
+        if (!gone.isEmpty()) {
+            members.deleteAll(members.findByCourseIdAndUserIdIn(courseId, gone));
+            members.flush();
+        }
+        if (!still.isEmpty()) reconcileTargets(courseId, still);
+    }
+
+    // ================================================================== paralelo de destino de los métodos
+
+    /** El paralelo de destino de un método debe ser de su mismo curso; si no, 422. */
+    void requireTarget(UUID courseId, UUID groupId) {
+        if (groups.findByIdAndCourseId(groupId, courseId).isEmpty()) throw new DomainException(ErrorCode.VALIDATION);
+    }
+
+    void reconcileTargets(UUID courseId, UUID userId) { reconcileTargets(courseId, List.of(userId)); }
+
+    /** Como {@link #reconcileTargets(UUID)}, solo para esas personas: carga todo en bloque, sin consultas por persona. */
+    void reconcileTargets(UUID courseId, Collection<UUID> userIds) {
+        List<UUID> ids = userIds.stream().distinct().toList();
+        if (!ids.isEmpty()) reconcile(courseId, ids);
+    }
+
+    /** Deja la pertenencia ENROL de todas las personas del curso como dicta {@link #reconcile}. */
+    void reconcileTargets(UUID courseId) { reconcile(courseId, null); }
+
+    /**
+     * Única regla de la pertenencia ENROL. Entre las matrículas de la persona cuyo método tiene paralelo de destino manda la
+     * del método de menor {@code sort_order} (a igualdad, el más antiguo): la persona queda con una sola pertenencia ENROL, a
+     * ese paralelo y con ese método como origen. Un estudiante no conserva otra pertenencia (tampoco una MANUAL); un docente
+     * conserva las manuales que no choquen con la del método. Si ninguna matrícula suya tiene destino, no queda ENROL.
+     * Una matrícula suspendida cuenta: suspender no saca a nadie de su paralelo.
+     *
+     * @param userIds las personas a reconciliar, o {@code null} para todas las del curso
+     */
+    private void reconcile(UUID courseId, Collection<UUID> userIds) {
+        List<EnrolMethod> ordered = methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId);
+        Map<UUID, Integer> rank = new HashMap<>();
+        Map<UUID, EnrolMethod> targeted = new HashMap<>();
+        for (EnrolMethod m : ordered) {
+            rank.put(m.getId(), rank.size());
+            if (m.getGroupId() != null) targeted.put(m.getId(), m);
+        }
+        List<CourseGroupMember> current = userIds == null ? members.findByCourseId(courseId) : members.findByCourseIdAndUserIdIn(courseId, userIds);
+        List<Enrollment> enrolments = targeted.isEmpty() ? List.of()
+                : userIds == null ? enrollments.findByCourseId(courseId) : enrollments.findByCourseIdAndUserIdIn(courseId, userIds);
+        Map<UUID, List<CourseGroupMember>> currentByUser = current.stream().collect(Collectors.groupingBy(CourseGroupMember::getUserId));
+        Map<UUID, List<Enrollment>> enrolByUser = enrolments.stream().collect(Collectors.groupingBy(Enrollment::getUserId));
+        Set<String> teacherRoles = targeted.isEmpty() ? Set.of() : teacherRoles();
+        Set<UUID> people = new LinkedHashSet<>(currentByUser.keySet());
+        people.addAll(enrolByUser.keySet());
+
+        List<CourseGroupMember> toDelete = new ArrayList<>();
+        List<CourseGroupMember> toAdd = new ArrayList<>();
+        for (UUID userId : people) {
+            List<Enrollment> mine = enrolByUser.getOrDefault(userId, List.of());
+            EnrolMethod winner = mine.stream().map(e -> targeted.get(e.getMethodId())).filter(Objects::nonNull)
+                    .min(Comparator.comparingInt(m -> rank.get(m.getId()))).orElse(null);
+            List<CourseGroupMember> rows = currentByUser.getOrDefault(userId, List.of());
+            if (winner == null) {
+                rows.stream().filter(r -> r.getSourceType() == CourseGroupMember.Source.ENROL).forEach(toDelete::add);
+                continue;
+            }
+            boolean teacher = mine.stream().anyMatch(e -> teacherRoles.contains(e.getRoleCode()));
+            boolean placed = false;
+            for (CourseGroupMember r : rows) {
+                if (r.getSourceType() == CourseGroupMember.Source.ENROL) {
+                    if (r.getGroupId().equals(winner.getGroupId()) && winner.getId().equals(r.getSourceId())) placed = true;
+                    else toDelete.add(r);
+                } else if (!teacher || r.getGroupId().equals(winner.getGroupId())) {
+                    toDelete.add(r);
+                }
+            }
+            if (!placed) toAdd.add(new CourseGroupMember(winner.getGroupId(), courseId, userId, CourseGroupMember.Source.ENROL, winner.getId()));
+        }
+        if (!toDelete.isEmpty()) {
+            members.deleteAll(toDelete);
+            members.flush();     // antes de insertar: puede reponerse la misma pareja (paralelo, persona) con otro origen
+        }
+        if (!toAdd.isEmpty()) {
+            members.saveAll(toAdd);
+            members.flush();
+        }
     }
 
     private Set<String> teacherRoles() {
@@ -204,10 +288,10 @@ public class CourseGroupService {
 
     private static List<Enrollment> effective(List<Enrollment> all) { return all.stream().filter(Enrollment::isEffective).toList(); }
 
-    /** Quienes tienen una matrícula vigente con rol docente. */
-    private Set<UUID> teachingUsers(List<Enrollment> effectiveEnrolments) {
+    /** Quienes tienen alguna de las matrículas dadas con rol docente. */
+    private Set<UUID> teachingUsers(List<Enrollment> rows) {
         Set<String> roles = teacherRoles();
-        return effectiveEnrolments.stream().filter(e -> roles.contains(e.getRoleCode())).map(Enrollment::getUserId).collect(Collectors.toSet());
+        return rows.stream().filter(e -> roles.contains(e.getRoleCode())).map(Enrollment::getUserId).collect(Collectors.toSet());
     }
 
     private CourseGroup find(UUID courseId, UUID groupId) {

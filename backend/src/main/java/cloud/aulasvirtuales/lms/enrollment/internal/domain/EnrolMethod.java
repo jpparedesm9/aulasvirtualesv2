@@ -28,6 +28,8 @@ public class EnrolMethod {
     @Column(name = "cohort_id") private UUID cohortId;
     @Enumerated(EnumType.STRING) @Column(name = "expiry_action", nullable = false) private Action expiryAction = Action.SUSPEND;
     @Enumerated(EnumType.STRING) @Column(name = "removed_action", nullable = false) private Action removedAction = Action.UNENROL;
+    /** Paralelo de destino (solo SELF y COHORT): quienes entran por este método quedan en él. Si el paralelo se borra, queda nulo. */
+    @Column(name = "group_id") private UUID groupId;
     @Column(name = "sort_order", nullable = false) private int sortOrder;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
     @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
@@ -55,6 +57,7 @@ public class EnrolMethod {
     public UUID getCohortId() { return cohortId; }
     public Action getExpiryAction() { return expiryAction; }
     public Action getRemovedAction() { return removedAction; }
+    public UUID getGroupId() { return groupId; }
     public int getSortOrder() { return sortOrder; }
     public boolean isEnabled() { return status == Status.ENABLED; }
 
@@ -68,6 +71,7 @@ public class EnrolMethod {
     public void setCohortId(UUID cohortId) { this.cohortId = cohortId; touch(); }
     public void setExpiryAction(Action a) { this.expiryAction = a; touch(); }
     public void setRemovedAction(Action a) { this.removedAction = a; touch(); }
+    public void setGroupId(UUID groupId) { this.groupId = groupId; touch(); }
     public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; touch(); }
     private void touch() { this.updatedAt = Instant.now(); }
 }

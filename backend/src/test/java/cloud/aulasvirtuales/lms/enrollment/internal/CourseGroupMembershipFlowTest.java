@@ -325,6 +325,19 @@ class CourseGroupMembershipFlowTest extends AbstractIntegrationTest {
         assertThat(rows("user_id = ?::uuid", persona)).isEqualTo(2);
     }
 
+    @Test
+    void aSuspendedTeacherStillAppearsAsTeaching() {
+        String profe = api.createUser(admin, "profe");
+        String enrolment = enrolAs(profe, "teacher");
+        String a = createGroup(courseId, "A");
+        add(a, profe);
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId + "/enrollments/" + enrolment, "{\"suspended\":true}")).hasStatusOk();
+
+        assertThat(api.get(admin, members(a))).bodyJson().extractingPath("$[0].teaching").isEqualTo(true);
+        // los contadores siguen contando solo matrículas vigentes
+        assertThat(api.get(admin, groups(courseId))).bodyJson().extractingPath("$[0].teachers").isEqualTo(0);
+    }
+
     // ---- pendientes de la revisión de la tarea 2
 
     @Test

@@ -38,21 +38,25 @@ public class EnrollmentController {
 
     public record MethodDto(UUID id, EnrolMethod.Type type, String name, boolean enabled, String roleCode, Long periodSeconds,
                             Instant availableFrom, Instant availableTo, boolean hasKey, Integer maxEnrolled, UUID cohortId,
-                            EnrolMethod.Action expiryAction, EnrolMethod.Action removedAction) {
+                            EnrolMethod.Action expiryAction, EnrolMethod.Action removedAction, UUID groupId) {
         static MethodDto of(EnrolMethod m) {
             return new MethodDto(m.getId(), m.getType(), m.getName(), m.isEnabled(), m.getRoleCode(), m.getPeriodSeconds(),
                     m.getAvailableFrom(), m.getAvailableTo(), m.getKeyHash() != null, m.getMaxEnrolled(), m.getCohortId(),
-                    m.getExpiryAction(), m.getRemovedAction());
+                    m.getExpiryAction(), m.getRemovedAction(), m.getGroupId());
         }
     }
-    /** {@code key}: vacío = quitar la clave; {@code periodSeconds}/{@code maxEnrolled}: 0 = sin límite. */
+    /**
+     * {@code key}: vacío = quitar la clave; {@code periodSeconds}/{@code maxEnrolled}: 0 = sin límite;
+     * {@code groupId}: paralelo de destino (solo SELF y COHORT); {@code clearGroup}: quitarlo.
+     */
     public record MethodBody(EnrolMethod.Type type, @Size(max = 200) String name, String roleCode, Long periodSeconds,
                              Instant availableFrom, Instant availableTo, Boolean clearAvailability, @Size(max = 200) String key,
                              Integer maxEnrolled, UUID cohortId, EnrolMethod.Action expiryAction, EnrolMethod.Action removedAction,
-                             Boolean enabled) {
+                             Boolean enabled, UUID groupId, Boolean clearGroup) {
         EnrollmentService.MethodSpec spec() {
             return new EnrollmentService.MethodSpec(type, name, roleCode, periodSeconds, availableFrom, availableTo, key, maxEnrolled,
-                    cohortId, expiryAction, removedAction, enabled, Boolean.TRUE.equals(clearAvailability));
+                    cohortId, expiryAction, removedAction, enabled, Boolean.TRUE.equals(clearAvailability), groupId,
+                    Boolean.TRUE.equals(clearGroup));
         }
     }
 

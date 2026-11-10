@@ -52,7 +52,7 @@ public class EnrollmentService implements Enrollments {
 
     public record MethodSpec(EnrolMethod.Type type, String name, String roleCode, Long periodSeconds, Instant availableFrom,
                              Instant availableTo, String key, Integer maxEnrolled, UUID cohortId, EnrolMethod.Action expiryAction,
-                             EnrolMethod.Action removedAction, Boolean enabled, boolean clearAvailability) { }
+                             EnrolMethod.Action removedAction, Boolean enabled, boolean clearAvailability, UUID groupId, boolean clearGroup) { }
 
     public record Participant(Enrollment enrollment, UserAccount user, EnrolMethod method) { }
 
@@ -137,6 +137,7 @@ public class EnrollmentService implements Enrollments {
         applySpec(m, spec, true);
         methods.saveAndFlush(m);
         if (m.getType() == EnrolMethod.Type.COHORT) syncCohortMethod(m);
+        if (m.getGroupId() != null) groups.reconcileTargets(courseId);
         return m;
     }
 
@@ -149,11 +150,13 @@ public class EnrollmentService implements Enrollments {
         if (spec.cohortId() != null && !spec.cohortId().equals(m.getCohortId())) throw new DomainException(ErrorCode.VALIDATION);
         if (spec.roleCode() != null) requireCourseRole(spec.roleCode());
         boolean wasEnabled = m.isEnabled();
+        UUID wasGroup = m.getGroupId();
         applySpec(m, spec, false);
         methods.saveAndFlush(m);
         if (wasEnabled != m.isEnabled()) {
             for (Enrollment e : enrollments.findByMethodId(m.getId())) syncRoles(e, m, c.nodeId(), false);
         }
+        if (!Objects.equals(wasGroup, m.getGroupId())) groups.reconcileTargets(courseId);
         return m;
     }
 
@@ -186,6 +189,7 @@ public class EnrollmentService implements Enrollments {
     }
 
     private void applySpec(EnrolMethod m, MethodSpec s, boolean creating) {
+        applyTarget(m, s);
         if (s.name() != null) m.setName(s.name().trim());
         if (s.roleCode() != null) m.setRoleCode(s.roleCode());
         if (s.periodSeconds() != null) {
@@ -213,6 +217,18 @@ public class EnrollmentService implements Enrollments {
         if (s.enabled() != null) m.setStatus(s.enabled() ? EnrolMethod.Status.ENABLED : EnrolMethod.Status.DISABLED);
     }
 
+    /** El paralelo de destino solo vale en SELF y COHORT y ha de ser de este curso; {@code clearGroup} lo quita. */
+    private void applyTarget(EnrolMethod m, MethodSpec s) {
+        if (s.groupId() != null) {
+            if (s.clearGroup()) throw new DomainException(ErrorCode.VALIDATION);
+            if (m.getType() != EnrolMethod.Type.SELF && m.getType() != EnrolMethod.Type.COHORT) throw new DomainException(ErrorCode.VALIDATION);
+            groups.requireTarget(m.getCourseId(), s.groupId());
+            m.setGroupId(s.groupId());
+        } else if (s.clearGroup()) {
+            m.setGroupId(null);
+        }
+    }
+
     // ================================================================== matrícula manual
 
     /** Matricula (o actualiza la matrícula de) un usuario con el método manual del curso. Idempotente. */
@@ -238,6 +254,7 @@ public class EnrollmentService implements Enrollments {
         e.setStatus(suspended ? Enrollment.Status.SUSPENDED : Enrollment.Status.ACTIVE);
         enrollments.saveAndFlush(e);
         syncRoles(e, m, c.nodeId(), roleChanged);
+        groups.reconcileTargets(c.id(), userId);
         return e;
     }
 
@@ -289,6 +306,7 @@ public class EnrollmentService implements Enrollments {
         if (suspended != null) e.setStatus(suspended ? Enrollment.Status.SUSPENDED : Enrollment.Status.ACTIVE);
         enrollments.saveAndFlush(e);
         syncRoles(e, m, c.nodeId(), roleChanged);
+        if (roleChanged) groups.reconcileTargets(courseId, e.getUserId());      // docente ↔ estudiante cambia cuántos paralelos admite
         return e;
     }
 
@@ -302,10 +320,15 @@ public class EnrollmentService implements Enrollments {
     }
 
     void remove(Enrollment e, long courseNodeId) {
+        removeRow(e, courseNodeId);
+        groups.onEnrollmentsRemoved(e.getCourseId(), List.of(e.getUserId()));
+    }
+
+    /** Borra la matrícula y revoca su rol; el paralelo lo reajusta quien llama (de golpe, si son varias). */
+    private void removeRow(Enrollment e, long courseNodeId) {
         if (e.isEffective()) permissions.unassignRole(e.getUserId(), courseNodeId, SOURCE, e.getId().toString());
         enrollments.delete(e);
         enrollments.flush();
-        groups.onEnrollmentsRemoved(e.getCourseId(), List.of(e.getUserId()));
     }
 
     // ================================================================== autoservicio
@@ -374,6 +397,7 @@ public class EnrollmentService implements Enrollments {
         e.setWindow(null, end);
         enrollments.saveAndFlush(e);
         syncRoles(e, chosen, c.nodeId(), false);
+        groups.reconcileTargets(courseId, me);
         return e;
     }
 
@@ -487,12 +511,19 @@ public class EnrollmentService implements Enrollments {
         Set<UUID> memberIds = new HashSet<>(members.userIds(m.getCohortId()));
         Map<UUID, Enrollment> existing = enrollments.findByMethodId(m.getId()).stream()
                 .collect(Collectors.toMap(Enrollment::getUserId, Function.identity()));
+        List<UUID> created = new ArrayList<>();
+        List<UUID> removed = new ArrayList<>();
         for (UUID uid : memberIds) {
-            if (!existing.containsKey(uid)) createSyncedEnrollment(m, c, uid);
+            if (!existing.containsKey(uid)) {
+                createSyncedEnrollment(m, c, uid);
+                created.add(uid);
+            }
         }
         for (Enrollment e : existing.values()) {
-            if (!memberIds.contains(e.getUserId())) applyRemoval(m, c, e);
+            if (!memberIds.contains(e.getUserId()) && applyRemoval(m, c, e)) removed.add(e.getUserId());
         }
+        groups.onEnrollmentsRemoved(c.id(), removed);
+        groups.reconcileTargets(c.id(), created);
     }
 
     void onMemberAdded(UUID cohortId, UUID userId) {
@@ -506,12 +537,16 @@ public class EnrollmentService implements Enrollments {
                 enrollments.saveAndFlush(existing.get());
                 syncRoles(existing.get(), m, c.nodeId(), false);
             }
+            groups.reconcileTargets(c.id(), userId);
         }
     }
 
     void onMemberRemoved(UUID cohortId, UUID userId) {
         for (EnrolMethod m : methods.findByCohortId(cohortId)) {
-            enrollments.findByMethodIdAndUserId(m.getId(), userId).ifPresent(e -> applyRemoval(m, courses.require(m.getCourseId()), e));
+            enrollments.findByMethodIdAndUserId(m.getId(), userId).ifPresent(e -> {
+                CourseView c = courses.require(m.getCourseId());
+                if (applyRemoval(m, c, e)) groups.onEnrollmentsRemoved(c.id(), List.of(userId));
+            });
         }
     }
 
@@ -522,14 +557,18 @@ public class EnrollmentService implements Enrollments {
         syncRoles(e, m, c.nodeId(), false);
     }
 
-    private void applyRemoval(EnrolMethod m, CourseView c, Enrollment e) {
+    /** Suspende o borra la matrícula según el método; devuelve si se borró (entonces el paralelo lo reajusta quien llama). */
+    private boolean applyRemoval(EnrolMethod m, CourseView c, Enrollment e) {
         if (m.getRemovedAction() == EnrolMethod.Action.UNENROL) {
-            remove(e, c.nodeId());
-        } else if (e.getStatus() != Enrollment.Status.SUSPENDED) {
+            removeRow(e, c.nodeId());
+            return true;
+        }
+        if (e.getStatus() != Enrollment.Status.SUSPENDED) {
             e.setStatus(Enrollment.Status.SUSPENDED);
             enrollments.saveAndFlush(e);
             syncRoles(e, m, c.nodeId(), false);
         }
+        return false;
     }
 
     // ================================================================== reconciliación (tarea periódica por institución)
@@ -566,11 +605,17 @@ public class EnrollmentService implements Enrollments {
         return changed;
     }
 
-    /** Red de seguridad frente a eventos perdidos: repasa todos los métodos de cohorte de la institución. */
+    /**
+     * Red de seguridad frente a eventos perdidos: repasa todos los métodos de cohorte de la institución y repara los paralelos
+     * de destino de los cursos que tengan algún método con destino (con una sola lectura de métodos; si ninguno lo tiene, no
+     * se toca ningún curso).
+     */
     public void syncAllCohortMethods() {
-        for (EnrolMethod m : methods.findAll()) {
+        List<EnrolMethod> all = methods.findAll();
+        for (EnrolMethod m : all) {
             if (m.getType() == EnrolMethod.Type.COHORT) syncCohortMethod(m);
         }
+        all.stream().filter(m -> m.getGroupId() != null).map(EnrolMethod::getCourseId).distinct().forEach(groups::reconcileTargets);
     }
 
     // ================================================================== helpers
