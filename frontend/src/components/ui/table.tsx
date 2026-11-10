@@ -53,7 +53,8 @@ export function TableRow({ className, interactive, selected, onKeyDown, ...p }: 
   );
 }
 export function TableHead({ className, ...p }: ThHTMLAttributes<HTMLTableCellElement>) { return <th scope="col" role={role(useContext(StackContext), 'columnheader')} className={cn('ds-overline px-6 py-5 text-left', className)} {...p} />; }
-/** Modo apilado: `label` se pinta antes del valor; `primary` identifica la fila (primero, en negrita, sin etiqueta); `detail` se oculta hasta desplegar la fila. */
+/** Modo apilado: `label` se pinta antes del valor; `primary` identifica la fila (primero, en negrita, sin etiqueta); `detail` se oculta hasta desplegar la fila.
+ *  Las celdas `detail` quedan ocultas por debajo de `sm` y solo se alcanzan si la misma fila incluye un `TableRowToggle`. */
 export function TableCell({ className, label, primary, detail, ...p }: TdHTMLAttributes<HTMLTableCellElement> & { label?: string; primary?: boolean; detail?: boolean }) {
   const stack = useContext(StackContext);
   return (
@@ -82,5 +83,5 @@ export function TableRowToggle({ moreLabel, lessLabel }: { moreLabel: string; le
 }
 export function TableEmpty({ colSpan, children }: { colSpan: number; children: ReactNode }) {
   const stack = useContext(StackContext);
-  return <tr role={role(stack, 'row')}><td role={role(stack, 'cell')} colSpan={colSpan} className="px-6 py-11 text-center text-sm text-fg-muted">{children}</td></tr>;
+  return <tr role={role(stack, 'row')}><td role={role(stack, 'cell')} data-empty={stack ? '' : undefined} colSpan={colSpan} className="px-6 py-11 text-center text-sm text-fg-muted">{children}</td></tr>;
 }

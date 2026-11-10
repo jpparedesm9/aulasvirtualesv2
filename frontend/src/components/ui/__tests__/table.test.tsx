@@ -51,6 +51,7 @@ it('TableEmpty ocupa la tarjeta entera en modo apilado', () => {
   render(<Table stack><TableBody><TableEmpty colSpan={3}>Sin datos</TableEmpty></TableBody></Table>);
   const celda = screen.getByRole('cell', { name: 'Sin datos' });
   expect(celda).not.toHaveAttribute('data-label');
+  expect(celda).toHaveAttribute('data-empty');
 });
 
 it('sin stack no añade roles ni atributos', () => {
@@ -62,6 +63,8 @@ it('sin stack no añade roles ni atributos', () => {
   );
   expect(container.querySelector('[role], [data-stack], [data-label], [data-primary], [data-detail], [data-expanded]')).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
+  render(<Table><TableBody><TableEmpty colSpan={1}>Vacío</TableEmpty></TableBody></Table>);
+  expect(screen.getByText('Vacío')).not.toHaveAttribute('data-empty');
 });
 
 it('axe pasa con y sin stack', async () => {
