@@ -162,9 +162,10 @@ class BillingSchemaTest extends AbstractIntegrationTest {
         superuser(insert.formatted("", ""));   // sin cargos: todo NULL
         assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = ? AND fee_cents IS NULL AND fee_estimated IS NULL AND commission_pct IS NULL AND commission_cents IS NULL", t.tenantId())).isEqualTo(1);
         superuser(insert.formatted(", fee_cents, fee_estimated, commission_pct, commission_cents", ", 84, true, 8.00, 80"));
-        for (String bad : new String[] {", -1, true, 8.00, 80", ", 84, true, -1, 80", ", 84, true, 8.00, -1"}) {
-            assertThatThrownBy(() -> superuser(insert.formatted(", fee_cents, fee_estimated, commission_pct, commission_cents", bad)))
-                    .hasStackTraceContaining("check");
+        String[][] bads = {{", -1, true, 8.00, 80", "fee_cents_check"}, {", 84, true, -1, 80", "commission_pct_check"}, {", 84, true, 8.00, -1", "commission_cents_check"}};
+        for (String[] bad : bads) {
+            assertThatThrownBy(() -> superuser(insert.formatted(", fee_cents, fee_estimated, commission_pct, commission_cents", bad[0])))
+                    .hasStackTraceContaining(bad[1]);
         }
     }
 }

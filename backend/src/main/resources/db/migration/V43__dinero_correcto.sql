@@ -1,6 +1,6 @@
 -- compat: additive
 -- Cobros «dinero correcto»: el libro mayor registra la venta neta (cargo de la pasarela y comisión de la plataforma como asientos propios)
--- y admite varios reembolsos parciales por pago. Spec docs/superpowers/specs: diseño «dinero correcto». ledger_entry sigue de solo añadir
+-- y admite varios reembolsos parciales por pago. Spec docs/superpowers/specs/2026-11-09-cobros-dinero-correcto-diseno.md. ledger_entry sigue de solo añadir
 -- (no se toca el disparador ledger_entry_no_update). Sin GRANT: default privileges.
 
 -- 1) Cargos por pago, nulos por defecto: los pagos anteriores no los conocen y los asientos nuevos los escribe el código.

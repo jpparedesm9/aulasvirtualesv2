@@ -29,12 +29,12 @@ public class LedgerStore {
                 rs.getString("note"), MembershipJdbc.ts(rs, "created_at"));
     }
 
-    /** {@code true} si se insertó; un asiento con pago es único por (pago, tipo). Se une a la transacción del llamador. */
+    /** {@code true} si se insertó; sin destino de conflicto, para que valga cualquier índice único parcial (venta, cargo y comisión únicos por pago). Se une a la transacción del llamador. */
     @Transactional
     public boolean insertIfAbsent(Entry e) {
         return jdbc.sql("""
                 INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id, withdrawal_id, note)
-                VALUES (:id, :t, :kind, :amount, :available, :payment, :withdrawal, :note) ON CONFLICT (payment_id, kind) DO NOTHING""")
+                VALUES (:id, :t, :kind, :amount, :available, :payment, :withdrawal, :note) ON CONFLICT DO NOTHING""")
                 .param("id", e.id()).param("t", e.tenantId()).param("kind", e.kind()).param("amount", e.amountCents())
                 .param("available", MembershipJdbc.odt(e.availableAt())).param("payment", e.paymentId()).param("withdrawal", e.withdrawalId())
                 .param("note", e.note()).update() == 1;
