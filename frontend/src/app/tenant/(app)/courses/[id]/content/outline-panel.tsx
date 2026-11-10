@@ -60,7 +60,7 @@ export function OutlinePanel({ sections: all, progress, currentId, onSelect, for
         const counts = progress?.tracked ? progress.sections.find((x) => x.sectionId === s.id)?.counts : undefined;
         const listId = `${base}-${s.id}`;
         return (
-          <section key={s.id}>
+          <section key={s.id} className="min-w-0">
             <h3 className="flex items-center gap-1">
               <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setManual((m) => ({ ...m, [s.id]: !open }))}
                 className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-left text-sm font-semibold text-fg-primary focus-visible:focus-ring">
