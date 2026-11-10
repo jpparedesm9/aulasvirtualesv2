@@ -1,11 +1,11 @@
 'use client';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { useReportLinkPending } from '@/lib/nav/link-pending';
 import { cn } from '@/lib/utils/cn';
 import type { NavItemDef } from './nav-config';
 
 /**
- * Dentro del <Link> (`useLinkStatus` lo exige): registra la navegación pendiente para la barra/esqueleto globales y pinta un punto que
+ * Dentro del <AppLink> (`useLinkStatus` lo exige): registra la navegación pendiente para la barra/esqueleto globales y pinta un punto que
  * aparece a los 150 ms por CSS (invisible antes, así una navegación rápida no parpadea).
  */
 function Pending() {
@@ -16,7 +16,7 @@ function Pending() {
 export function NavItem({ item, active, horizontal }: { item: NavItemDef; active: boolean; horizontal?: boolean }) {
   const Icon = item.icon;
   return (
-    <NextLink href={item.href} aria-current={active ? 'page' : undefined}
+    <AppLink href={item.href} aria-current={active ? 'page' : undefined}
       className={cn('relative flex items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-sm text-fg-default transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring',
         active && 'bg-bg-surface font-medium text-fg-primary shadow-xs ring-1 ring-inset ring-border-subtle', horizontal && 'py-4 focus-visible:-outline-offset-2')}>
       <Icon className={cn('size-icon shrink-0', active ? 'text-accent' : 'text-fg-muted')} strokeWidth={1.75} aria-hidden />
@@ -24,6 +24,6 @@ export function NavItem({ item, active, horizontal }: { item: NavItemDef; active
       {item.pill ? <span className={cn('ml-auto rounded-full px-1.5 text-2xs font-semibold', active ? 'bg-accent-soft text-fg-link' : 'bg-fill-subtle text-fg-muted')}>{item.pill}</span> : null}
       <Pending />
       {item.dot ? <span aria-hidden className="ml-auto size-1.5 rounded-full bg-coral-500" /> : null}
-    </NextLink>
+    </AppLink>
   );
 }

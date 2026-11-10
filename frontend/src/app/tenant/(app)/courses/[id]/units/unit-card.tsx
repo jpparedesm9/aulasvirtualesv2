@@ -1,6 +1,6 @@
 'use client';
 import { Lock } from 'lucide-react';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { useLocale, useTranslations } from 'next-intl';
 import { Badge, ProgressBar } from '@/components/ui';
 import type { MaterialSectionDto } from '@/lib/api/types';
@@ -76,10 +76,10 @@ export function UnitCard({ section, state, percent, context, href, cover, badge,
   return (
     <li className="flex">
       {href ? (
-        <NextLink href={href} className={cn(frame, 'w-full bg-bg-surface transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-lg focus-visible:focus-ring motion-reduce:hover:translate-y-0')}>
+        <AppLink href={href} className={cn(frame, 'w-full bg-bg-surface transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-lg focus-visible:focus-ring motion-reduce:hover:translate-y-0')}>
           {body}
           <LinkPendingReporter />
-        </NextLink>
+        </AppLink>
       ) : (
         <div className={cn(frame, 'w-full bg-bg-sunken')}>{body}</div>
       )}

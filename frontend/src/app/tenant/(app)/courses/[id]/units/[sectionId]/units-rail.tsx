@@ -1,6 +1,6 @@
 'use client';
 import { Check, CircleDot, Lock } from 'lucide-react';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { useLocale, useTranslations } from 'next-intl';
 import type { MaterialSectionDto } from '@/lib/api/types';
 import { COVER_CLASSES, coverForUnit } from '@/lib/courses/cover';
@@ -72,14 +72,14 @@ export function UnitsRail({ courseId, sections, progress, currentId, view, previ
                 <span title={s.publishAt ? t('opensOn', { date: openDate.format(new Date(s.publishAt)) }) : undefined}
                   className={cn(skin, 'cursor-default border-border-subtle bg-bg-sunken text-fg-muted lg:bg-transparent')}>{body}</span>
               ) : (
-                <NextLink href={unitHref(courseId, s.id, { preview })} aria-current={current ? 'page' : undefined} prefetch={onSelect ? false : undefined}
+                <AppLink href={unitHref(courseId, s.id, { preview })} aria-current={current ? 'page' : undefined} prefetch={onSelect ? false : undefined}
                   onClick={onSelect ? (e) => { if (isPlainClick(e)) { e.preventDefault(); onSelect(s.id); } } : undefined}
                   className={cn(skin, 'focus-visible:focus-ring focus-visible:-outline-offset-2', current
                     ? 'border-fill-strong bg-fill-strong text-fg-on-strong lg:bg-fill-subtle lg:text-fg-primary'
                     : 'border-border-default bg-bg-surface text-fg-muted hover:bg-fill-subtle hover:text-fg-primary lg:bg-transparent')}>
                   {body}
                   <LinkPendingReporter />
-                </NextLink>
+                </AppLink>
               )}
             </li>
           );

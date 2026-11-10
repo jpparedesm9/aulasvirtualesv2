@@ -1,5 +1,7 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useDataSaver } from '@/components/app/data-saver';
+import { pollInterval } from '@/lib/data-saver/poll';
 import { calendarApi } from './api';
 import { calendarKey } from './keys';
 import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView, FeedCreated, FeedStatus, RecordingPlayback, RecordingStatus, RecordingView } from './types';
@@ -95,15 +97,16 @@ const IN_PROGRESS: ReadonlySet<RecordingStatus> = new Set<RecordingStatus>(['REC
 export const RECORDINGS_POLL_MS = 30_000;
 
 /**
- * Grabaciones del evento. Mientras alguna fila no sea terminal (grabando, subiendo o importando) la lista se refresca sola cada 30 s;
+ * Grabaciones del evento. Mientras alguna fila no sea terminal (grabando, subiendo o importando) la lista se refresca sola cada 30 s (150 s con el ahorro de datos);
  * con todas terminales, o sin el panel montado (la consulta deja de tener observadores), no se pregunta más.
  */
 export function useRecordings(id: string, enabled = true) {
+  const { active } = useDataSaver();
   return useQuery<RecordingView[]>({
     queryKey: calendarKey('recordings', id),
     queryFn: () => calendarApi.recordings(id),
     enabled,
-    refetchInterval: (query) => (query.state.data?.some((r) => IN_PROGRESS.has(r.status)) ? RECORDINGS_POLL_MS : false),
+    refetchInterval: (query) => (query.state.data?.some((r) => IN_PROGRESS.has(r.status)) ? pollInterval(RECORDINGS_POLL_MS, active) : false),
   });
 }
 

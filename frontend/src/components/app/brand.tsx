@@ -1,4 +1,4 @@
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { cn } from '@/lib/utils/cn';
 
@@ -10,5 +10,5 @@ export function Brand({ name, logoUrl, size = 28, href, title, compact, classNam
       <span className={compact ? 'sr-only' : 'truncate text-sm font-semibold text-fg-primary'}>{name}</span>
     </span>
   );
-  return href ? <NextLink href={href} title={title} className="rounded-sm focus-visible:focus-ring">{inner}<LinkPendingReporter /></NextLink> : inner;
+  return href ? <AppLink href={href} title={title} className="rounded-sm focus-visible:focus-ring">{inner}<LinkPendingReporter /></AppLink> : inner;
 }

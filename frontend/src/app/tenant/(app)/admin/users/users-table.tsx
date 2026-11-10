@@ -1,6 +1,6 @@
 'use client';
 import { useTranslations } from 'next-intl';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState } from 'react';
@@ -54,10 +54,10 @@ export function UsersTable({ initial, page, canManage, canManageRoles, entitleme
           {data.content.length === 0 ? <TableEmpty colSpan={4}>{t('empty')}</TableEmpty> : data.content.map((u) => (
             <TableRow key={u.id}>
               <TableCell className="font-medium">
-                <NextLink href={`/admin/users/${u.id}`} className="inline-flex items-center gap-5 rounded-sm text-fg-link hover:underline focus-visible:focus-ring">
+                <AppLink href={`/admin/users/${u.id}`} className="inline-flex items-center gap-5 rounded-sm text-fg-link hover:underline focus-visible:focus-ring">
                   <Avatar name={u.displayName} size="sm" seed={u.id} />{u.displayName}
                 <LinkPendingReporter />
-                </NextLink>
+                </AppLink>
               </TableCell>
               <TableCell className="font-mono text-xs">{u.username}</TableCell>
               <TableCell>{u.email}</TableCell>

@@ -1,6 +1,6 @@
 'use client';
 import { CheckCircle2, MessageCircle, Pin, ThumbsUp } from 'lucide-react';
-import Link from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { useDataSaver } from '@/components/app/data-saver';
@@ -46,11 +46,11 @@ export function TopicCard({ courseId, topic, basePath = communityBase(courseId),
       </div>
       <div className="flex items-start gap-5">
         <div className="grid min-w-0 flex-1 gap-4">
-          <Link href={`${basePath}/${encodeURIComponent(topic.id)}`}
+          <AppLink href={`${basePath}/${encodeURIComponent(topic.id)}`}
             onClick={onOpen ? (e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onOpen(topic.id); } } : undefined}
             className={cn('min-w-0 break-words text-lg text-fg-primary hover:underline focus-visible:focus-ring', topic.unread ? 'font-bold' : 'font-semibold', placeholder && 'italic text-fg-muted')}>
             {title}
-          </Link>
+          </AppLink>
           {excerpt ? <p className="line-clamp-2 break-words text-sm text-fg-muted">{excerpt}</p> : null}
         </div>
         {/* Decorativa: la primera imagen del mensaje raíz (el título y el extracto ya dicen de qué va). */}

@@ -1,6 +1,6 @@
 'use client';
 import { ChevronDown } from 'lucide-react';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { Fragment } from 'react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui';
 import { cn } from '@/lib/utils/cn';
@@ -12,9 +12,9 @@ function MenuLink({ item, currentPath }: { item: NavItemDef; currentPath: string
   const active = itemActive(item, currentPath);
   return (
     <DropdownMenuItem asChild>
-      <NextLink href={item.href} aria-current={active ? 'page' : undefined} className={cn(active && 'font-medium text-fg-primary')}>
+      <AppLink href={item.href} aria-current={active ? 'page' : undefined} className={cn(active && 'font-medium text-fg-primary')}>
         <Icon className={active ? 'text-accent' : 'text-fg-muted'} strokeWidth={1.75} aria-hidden />{item.label}
-      </NextLink>
+      </AppLink>
     </DropdownMenuItem>
   );
 }

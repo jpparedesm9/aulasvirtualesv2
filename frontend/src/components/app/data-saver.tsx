@@ -1,7 +1,8 @@
 'use client';
 import { useTranslations } from 'next-intl';
+import NextLink from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, type ComponentPropsWithRef, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { DATA_SAVER_COOKIE, type DataSaverInitial, type DataSaverPref, type DataSaverState } from '@/lib/data-saver/mode';
 
@@ -50,4 +51,13 @@ export function DataSaverBadge() {
   const t = useTranslations('common.dataSaver');
   const { active } = useDataSaver();
   return active ? <Badge tone="info" dot>{t('active')}</Badge> : null;
+}
+
+/**
+ * `next/link` que no precarga con el ahorro de datos activo; si no, respeta la prop `prefetch`. React 19: `ref` llega como prop.
+ * Vive aquí y no en un módulo propio a propósito: un módulo de cliente nuevo, referenciado desde componentes de servidor, añadía ≈1,1 KB gzip al inicial de toda ruta del inquilino
+ * (presupuesto de /tenant/admin/site); `components/ui/app-link.tsx` lo reexporta y es la ruta de importación del resto del código.
+ */
+export function AppLink({ prefetch, ...props }: ComponentPropsWithRef<typeof NextLink>) {
+  return <NextLink prefetch={useDataSaver().active ? false : prefetch} {...props} />;
 }

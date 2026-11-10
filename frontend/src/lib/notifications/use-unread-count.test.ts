@@ -1,7 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { POLL_MS } from './constants';
 import { notifyChanged } from './notify-changed';
 import { useUnreadCount } from './use-unread-count';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 
 const URL = '/bff/tenant/notifications/unread-count';
 let count: number;
@@ -112,5 +116,20 @@ describe('useUnreadCount', () => {
     window.dispatchEvent(new Event('focus'));
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 2); });
     expect(asked()).toBe(1);
+  });
+});
+
+describe('useUnreadCount con ahorro de datos', () => {
+  // eslint-disable-next-line react/no-children-prop -- este archivo es .ts (sin JSX) y el tipo del proveedor exige `children` como prop
+  const wrapper = ({ children }: { children: ReactNode }) => createElement(DataSaverProvider, { initial: { pref: 'on', active: true }, children });
+
+  it('no vuelve a pedir a los 60 s y sí a los 300 s', async () => {
+    renderHook(() => useUnreadCount(), { wrapper });
+    await flush();
+    expect(asked()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 4); });
+    expect(asked()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(asked()).toBe(2);
   });
 });

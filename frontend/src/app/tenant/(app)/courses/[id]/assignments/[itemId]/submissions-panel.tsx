@@ -1,6 +1,6 @@
 'use client';
 import { ArrowLeft, Pencil } from 'lucide-react';
-import Link from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, LoadMore, Sheet, SheetContent, Skeleton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui';
@@ -70,9 +70,9 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
   const emptyText = status === 'pending' ? t('emptyPending') : t('empty');
   return (
     <div className="grid gap-7">
-      <Link href={`/courses/${encodeURIComponent(courseId)}`} className="inline-flex items-center gap-3 text-sm text-fg-link hover:underline focus-visible:focus-ring">
+      <AppLink href={`/courses/${encodeURIComponent(courseId)}`} className="inline-flex items-center gap-3 text-sm text-fg-link hover:underline focus-visible:focus-ring">
         <ArrowLeft className="size-icon" aria-hidden strokeWidth={1.75} />{t('back')}
-      </Link>
+      </AppLink>
       <header className="grid gap-3">
         <p className="text-xs text-fg-muted">{courseTitle}</p>
         <div className="flex flex-wrap items-start justify-between gap-4">
