@@ -30,7 +30,7 @@ class MembershipSchemaTest extends BillingTestSupport {
     void onlyOneOpenSubscriptionPerUserAndInstitution() {
         memberRow(t.adminUserId(), "CANCELLED");
         memberRow(t.adminUserId(), "PENDING");
-        assertThatThrownBy(() -> memberRow(t.adminUserId(), "ACTIVE")).hasStackTraceContaining("member_sub_one_open");
+        assertThatThrownBy(() -> memberRow(t.adminUserId(), "ACTIVE")).hasStackTraceContaining("member_sub_one_renewing");
         assertThatThrownBy(() -> superuser("INSERT INTO membership_offer (tenant_id, price_cents) VALUES ('" + t.tenantId() + "', 100001)"))
                 .hasStackTraceContaining("price_cents");
     }
@@ -85,6 +85,27 @@ class MembershipSchemaTest extends BillingTestSupport {
         assertThatThrownBy(() -> insertEntry(p, "SALE", 1000, null)).hasStackTraceContaining("ledger_entry_sale_once");
         assertThatThrownBy(() -> insertEntry(p, "PROCESSOR_FEE", -1, null)).hasStackTraceContaining("ledger_entry_sale_once");
         assertThatThrownBy(() -> insertEntry(p, "REFUND", -1, "R-1")).hasStackTraceContaining("ledger_entry_external_ref");
+    }
+
+    /** V44: datos de la baja en ambas tablas, sucesora en la membresía, cobro tardío y el índice único pasa a las que siguen renovando. */
+    @Test
+    void v44AddsTheCancellationColumnsAndRelaxesTheOpenIndex() {
+        for (String table : new String[] {"member_subscription", "tenant_subscription"}) {
+            assertThat(superuserCount("""
+                    SELECT count(*) FROM information_schema.columns WHERE table_name = '%s' AND column_name IN
+                    ('cancel_requested_at','cancel_origin','cancel_reason_code','cancel_reason_text','cancel_actor','cancel_note','cancel_confirmed_at')"""
+                    .formatted(table))).isEqualTo(7);
+        }
+        assertThat(superuserCount("SELECT count(*) FROM information_schema.columns WHERE table_name = 'member_subscription' AND column_name = 'succeeds_id'")).isEqualTo(1);
+        assertThat(superuserCount("""
+                SELECT count(*) FROM information_schema.columns WHERE table_name = 'billing_payment' AND column_name = 'late_charge'
+                   AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'false'""")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM pg_indexes WHERE indexname = 'member_sub_one_open'")).isZero();
+        assertThat(superuserCount("""
+                SELECT count(*) FROM pg_indexes WHERE indexname = 'member_sub_one_renewing' AND indexdef LIKE 'CREATE UNIQUE INDEX%'
+                   AND indexdef LIKE '%(tenant_id, user_id)%' AND indexdef LIKE '%PENDING%' AND indexdef LIKE '%NOT cancel_at_period_end%'""")).isEqualTo(1);
+        assertThatThrownBy(() -> superuser("UPDATE member_subscription SET cancel_origin = 'OTRO' WHERE false", "INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source, cancel_origin) VALUES ('%s', '%s', '%s', 1, 'CANCELLED', 'FREE', 'OTRO')"
+                .formatted(UUID.randomUUID(), t.tenantId(), t.adminUserId()))).hasStackTraceContaining("cancel_origin");
     }
 
     @Test

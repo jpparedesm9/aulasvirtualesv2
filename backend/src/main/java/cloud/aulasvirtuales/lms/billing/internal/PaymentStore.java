@@ -18,26 +18,32 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class PaymentStore {
 
-    public record Payment(UUID id, UUID tenantId, UUID subscriptionId, String kind, int amountCents, String paypalSaleId, String status, Instant paidAt, Instant refundedAt) { }
+    public record Payment(UUID id, UUID tenantId, UUID subscriptionId, String kind, int amountCents, String paypalSaleId, String status, Instant paidAt, Instant refundedAt,
+                          boolean lateCharge) {
+        /** Cobro normal (no tardío). */
+        public Payment(UUID id, UUID tenantId, UUID subscriptionId, String kind, int amountCents, String paypalSaleId, String status, Instant paidAt, Instant refundedAt) {
+            this(id, tenantId, subscriptionId, kind, amountCents, paypalSaleId, status, paidAt, refundedAt, false);
+        }
+    }
 
-    private static final String COLS = "id, tenant_id, subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at, refunded_at";
+    private static final String COLS = "id, tenant_id, subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at, refunded_at, late_charge";
     private final JdbcClient jdbc;
 
     PaymentStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
     static Payment map(ResultSet rs, int n) throws SQLException {
         return new Payment(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), rs.getObject("subscription_id", UUID.class), rs.getString("kind"),
-                rs.getInt("amount_cents"), rs.getString("paypal_sale_id"), rs.getString("status"), SubscriptionStore.ts(rs, "paid_at"), SubscriptionStore.ts(rs, "refunded_at"));
+                rs.getInt("amount_cents"), rs.getString("paypal_sale_id"), rs.getString("status"), SubscriptionStore.ts(rs, "paid_at"), SubscriptionStore.ts(rs, "refunded_at"), rs.getBoolean("late_charge"));
     }
 
     /** {@code true} si se insertó ahora; un mismo paypal_sale_id nunca entra dos veces (Review Focus 2). */
     @Transactional
     public boolean insertIfAbsent(Payment p) {
         return jdbc.sql("""
-                INSERT INTO billing_payment (id, tenant_id, subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at)
-                VALUES (:id, :tenant, :sub, :kind, :amount, :sale, :status, :paid) ON CONFLICT (paypal_sale_id) DO NOTHING""")
+                INSERT INTO billing_payment (id, tenant_id, subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at, late_charge)
+                VALUES (:id, :tenant, :sub, :kind, :amount, :sale, :status, :paid, :late) ON CONFLICT (paypal_sale_id) DO NOTHING""")
                 .param("id", p.id()).param("tenant", p.tenantId()).param("sub", p.subscriptionId()).param("kind", p.kind()).param("amount", p.amountCents())
-                .param("sale", p.paypalSaleId()).param("status", p.status()).param("paid", SubscriptionStore.odt(p.paidAt())).update() == 1;
+                .param("sale", p.paypalSaleId()).param("status", p.status()).param("paid", SubscriptionStore.odt(p.paidAt())).param("late", p.lateCharge()).update() == 1;
     }
 
     @Transactional(readOnly = true)

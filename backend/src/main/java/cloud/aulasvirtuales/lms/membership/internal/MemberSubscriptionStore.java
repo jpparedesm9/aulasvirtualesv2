@@ -1,12 +1,16 @@
 package cloud.aulasvirtuales.lms.membership.internal;
 
+import cloud.aulasvirtuales.lms.billing.CancelOrigin;
+import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,20 +23,37 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class MemberSubscriptionStore {
 
+    /**
+     * @param cancellation datos de la baja; nulo si no se pidió. Solo los escriben {@code requestCancel}, {@code confirmCancel} y {@code insert}
+     * @param succeedsId   suscripción marcada para terminar a la que releva esta; nulo si no releva a ninguna
+     */
     public record MemberSub(UUID id, UUID tenantId, UUID userId, int priceCents, SubscriptionStatus status, MemberSource source,
                             String paypalSubscriptionId, String paypalPlanId, Instant currentPeriodStart, Instant currentPeriodEnd,
-                            boolean cancelAtPeriodEnd, Instant expiringNotifiedAt, Instant createdAt, Instant updatedAt) {
+                            boolean cancelAtPeriodEnd, Instant expiringNotifiedAt, Instant createdAt, Instant updatedAt,
+                            Cancellation cancellation, UUID succeedsId) {
+        /** Sin baja pedida ni sucesión. */
+        public MemberSub(UUID id, UUID tenantId, UUID userId, int priceCents, SubscriptionStatus status, MemberSource source,
+                         String paypalSubscriptionId, String paypalPlanId, Instant currentPeriodStart, Instant currentPeriodEnd,
+                         boolean cancelAtPeriodEnd, Instant expiringNotifiedAt, Instant createdAt, Instant updatedAt) {
+            this(id, tenantId, userId, priceCents, status, source, paypalSubscriptionId, paypalPlanId, currentPeriodStart, currentPeriodEnd,
+                    cancelAtPeriodEnd, expiringNotifiedAt, createdAt, updatedAt, null, null);
+        }
         public static MemberSub pending(UUID tenantId, UUID userId, int priceCents, MemberSource source) {
             Instant now = Instant.now();
             return new MemberSub(UUID.randomUUID(), tenantId, userId, priceCents, SubscriptionStatus.PENDING, source, null, null, null, null, false, null, now, now);
         }
         public MemberSub with(SubscriptionStatus status, Instant start, Instant end, boolean cancel) {
             return new MemberSub(id, tenantId, userId, priceCents, status, source, paypalSubscriptionId, paypalPlanId, start, end, cancel,
-                    expiringNotifiedAt, createdAt, Instant.now());
+                    expiringNotifiedAt, createdAt, Instant.now(), cancellation, succeedsId);
         }
         public MemberSub withExpiringNotified(Instant at) {
             return new MemberSub(id, tenantId, userId, priceCents, status, source, paypalSubscriptionId, paypalPlanId, currentPeriodStart,
-                    currentPeriodEnd, cancelAtPeriodEnd, at, createdAt, Instant.now());
+                    currentPeriodEnd, cancelAtPeriodEnd, at, createdAt, Instant.now(), cancellation, succeedsId);
+        }
+        /** Esta misma suscripción como relevo de {@code predecessor} (se guarda al insertarla). */
+        public MemberSub succeeding(UUID predecessor) {
+            return new MemberSub(id, tenantId, userId, priceCents, status, source, paypalSubscriptionId, paypalPlanId, currentPeriodStart,
+                    currentPeriodEnd, cancelAtPeriodEnd, expiringNotifiedAt, createdAt, updatedAt, cancellation, predecessor);
         }
     }
 
@@ -50,7 +71,8 @@ public class MemberSubscriptionStore {
 
     private static final String COLS = """
             id, tenant_id, user_id, price_cents, status, source, paypal_subscription_id, paypal_plan_id, current_period_start, current_period_end,
-            cancel_at_period_end, expiring_notified_at, created_at, updated_at""";
+            cancel_at_period_end, expiring_notified_at, created_at, updated_at, cancel_requested_at, cancel_origin, cancel_reason_code,
+            cancel_reason_text, cancel_actor, cancel_note, cancel_confirmed_at, succeeds_id""";
     private final JdbcClient jdbc;
 
     MemberSubscriptionStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
@@ -60,10 +82,20 @@ public class MemberSubscriptionStore {
                 rs.getInt("price_cents"), SubscriptionStatus.valueOf(rs.getString("status")), MemberSource.valueOf(rs.getString("source")),
                 rs.getString("paypal_subscription_id"), rs.getString("paypal_plan_id"), MembershipJdbc.ts(rs, "current_period_start"),
                 MembershipJdbc.ts(rs, "current_period_end"), rs.getBoolean("cancel_at_period_end"), MembershipJdbc.ts(rs, "expiring_notified_at"),
-                MembershipJdbc.ts(rs, "created_at"), MembershipJdbc.ts(rs, "updated_at"));
+                MembershipJdbc.ts(rs, "created_at"), MembershipJdbc.ts(rs, "updated_at"), cancellation(rs), rs.getObject("succeeds_id", UUID.class));
     }
 
-    /** {@code DataIntegrityViolationException} si el usuario ya tiene una suscripción abierta en la institución (member_sub_one_open). */
+    /** Los datos de la baja de la fila, o nulo si nunca se pidió ({@code cancel_requested_at} nulo). */
+    private static Cancellation cancellation(ResultSet rs) throws SQLException {
+        Instant requested = MembershipJdbc.ts(rs, "cancel_requested_at");
+        if (requested == null) return null;
+        String origin = rs.getString("cancel_origin");
+        return new Cancellation(requested, origin == null ? null : CancelOrigin.valueOf(origin), rs.getString("cancel_reason_code"),
+                rs.getString("cancel_reason_text"), rs.getObject("cancel_actor", UUID.class), rs.getString("cancel_note"),
+                MembershipJdbc.ts(rs, "cancel_confirmed_at"));
+    }
+
+    /** {@code DataIntegrityViolationException} si el usuario ya tiene una suscripción abierta en la institución (member_sub_one_renewing). */
     @Transactional
     public void insert(MemberSub s) { insert(s, false); }
 
@@ -79,8 +111,11 @@ public class MemberSubscriptionStore {
     public void insert(MemberSub s, boolean createdAccount, String clientIpHash) {
         jdbc.sql("""
                 INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source, paypal_subscription_id, paypal_plan_id,
-                    current_period_start, current_period_end, cancel_at_period_end, created_account, client_ip_hash, created_at, updated_at)
-                VALUES (:id, :tenant, :user, :price, :status, :source, :pp, :plan, :start, :end, :cancel, :createdAccount, :ipHash, :created, :updated)""")
+                    current_period_start, current_period_end, cancel_at_period_end, created_account, client_ip_hash, created_at, updated_at,
+                    cancel_requested_at, cancel_origin, cancel_reason_code, cancel_reason_text, cancel_actor, cancel_note, cancel_confirmed_at, succeeds_id)
+                VALUES (:id, :tenant, :user, :price, :status, :source, :pp, :plan, :start, :end, :cancel, :createdAccount, :ipHash, :created, :updated,
+                    :cRequested, :cOrigin, :cCode, :cText, :cActor, :cNote, :cConfirmed, :succeeds)""")
+                .params(cancelParams(s.cancellation())).param("succeeds", s.succeedsId())
                 .param("createdAccount", createdAccount).param("ipHash", clientIpHash, Types.VARCHAR)
                 .param("id", s.id()).param("tenant", s.tenantId()).param("user", s.userId()).param("price", s.priceCents())
                 .param("status", s.status().name()).param("source", s.source().name()).param("pp", s.paypalSubscriptionId()).param("plan", s.paypalPlanId())
@@ -89,6 +124,20 @@ public class MemberSubscriptionStore {
                 .update();
     }
 
+    /** Parámetros de las columnas {@code cancel_*} (todos nulos si no hay baja). */
+    private static Map<String, Object> cancelParams(Cancellation c) {
+        Map<String, Object> p = new HashMap<>();
+        p.put("cRequested", c == null ? null : MembershipJdbc.odt(c.requestedAt()));
+        p.put("cOrigin", c == null || c.origin() == null ? null : c.origin().name());
+        p.put("cCode", c == null ? null : c.reasonCode());
+        p.put("cText", c == null ? null : c.reasonText());
+        p.put("cActor", c == null ? null : c.actor());
+        p.put("cNote", c == null ? null : c.note());
+        p.put("cConfirmed", c == null ? null : MembershipJdbc.odt(c.confirmedAt()));
+        return p;
+    }
+
+    /** No escribe {@code cancel_*} ni {@code succeeds_id}: los fijan solo {@code requestCancel}, {@code confirmCancel} e {@code insert}. */
     @Transactional
     public void update(MemberSub s) {
         jdbc.sql("""
@@ -122,11 +171,61 @@ public class MemberSubscriptionStore {
         return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE paypal_subscription_id = :p").param("p", paypalId).query(MemberSubscriptionStore::map).optional();
     }
 
-    /** La abierta (PENDING, ACTIVE o PAST_DUE) del usuario en la institución: como mucho una (member_sub_one_open). */
+    /**
+     * La abierta (PENDING, ACTIVE o PAST_DUE) más antigua del usuario en la institución. Puede haber dos: una marcada para terminar y su
+     * sucesora ({@link #openAllOf}); la más antigua es la que hoy da acceso.
+     */
     @Transactional(readOnly = true)
     public Optional<MemberSub> openOf(UUID tenantId, UUID userId) {
-        return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE tenant_id = :t AND user_id = :u AND status IN ('PENDING','ACTIVE','PAST_DUE')")
+        return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE tenant_id = :t AND user_id = :u AND status IN ('PENDING','ACTIVE','PAST_DUE')"
+                        + " ORDER BY created_at, id LIMIT 1")
                 .param("t", tenantId).param("u", userId).query(MemberSubscriptionStore::map).optional();
+    }
+
+    /** Todas las abiertas del usuario en la institución, la más antigua primero (la marcada para terminar y su sucesora, si la hay). */
+    @Transactional(readOnly = true)
+    public List<MemberSub> openAllOf(UUID tenantId, UUID userId) {
+        return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE tenant_id = :t AND user_id = :u AND status IN ('PENDING','ACTIVE','PAST_DUE')"
+                        + " ORDER BY created_at, id")
+                .param("t", tenantId).param("u", userId).query(MemberSubscriptionStore::map).list();
+    }
+
+    /** La sucesora abierta de la suscripción indicada (la que la releva), si existe. */
+    @Transactional(readOnly = true)
+    public Optional<MemberSub> successorOf(UUID id) {
+        return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE succeeds_id = :id AND status IN ('PENDING','ACTIVE','PAST_DUE')"
+                        + " ORDER BY created_at, id LIMIT 1")
+                .param("id", id).query(MemberSubscriptionStore::map).optional();
+    }
+
+    /**
+     * Registra la baja y marca la suscripción para terminar al fin del periodo, en una sola sentencia. Solo escribe si aún no hay baja
+     * pedida ({@code cancel_requested_at IS NULL}): la segunda petición no pisa a la primera. {@code true} si escribió.
+     */
+    @Transactional
+    public boolean requestCancel(UUID id, Cancellation c) {
+        return jdbc.sql("""
+                UPDATE member_subscription SET cancel_at_period_end = true, cancel_requested_at = :cRequested, cancel_origin = :cOrigin,
+                       cancel_reason_code = :cCode, cancel_reason_text = :cText, cancel_actor = :cActor, cancel_note = :cNote,
+                       cancel_confirmed_at = :cConfirmed, updated_at = now()
+                 WHERE id = :id AND cancel_requested_at IS NULL""")
+                .params(cancelParams(c)).param("id", id).update() == 1;
+    }
+
+    /** Anota que la baja ya consta en PayPal. Solo si hay baja pedida y sin confirmar. */
+    @Transactional
+    public void confirmCancel(UUID id, Instant at) {
+        jdbc.sql("UPDATE member_subscription SET cancel_confirmed_at = :at, updated_at = now() WHERE id = :id AND cancel_requested_at IS NOT NULL AND cancel_confirmed_at IS NULL")
+                .param("at", MembershipJdbc.odt(at)).param("id", id).update();
+    }
+
+    /** Abiertas de PayPal con baja pedida y aún sin confirmar en PayPal, las pedidas hace más tiempo primero. */
+    @Transactional(readOnly = true)
+    public List<MemberSub> pendingCancels(int limit) {
+        return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE status IN ('PENDING','ACTIVE','PAST_DUE') AND source = 'PAYPAL'"
+                        + " AND paypal_subscription_id IS NOT NULL AND cancel_requested_at IS NOT NULL AND cancel_confirmed_at IS NULL"
+                        + " ORDER BY cancel_requested_at, id LIMIT :l")
+                .param("l", limit).query(MemberSubscriptionStore::map).list();
     }
 
     /** La más reciente del usuario, abierta o no («Mi membresía» muestra también una vencida). */
