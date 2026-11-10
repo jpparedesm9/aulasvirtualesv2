@@ -16,6 +16,7 @@ class MembershipNotificationTypes implements NotificationTypes {
     static final String EXPIRED = "membership.expired";
     static final String CANCELLED = "membership.cancelled";
     static final String CANCELLED_BY_ADMIN = "membership.cancelled-by-admin";
+    static final String CANCELLED_BY_SUSPENSION = "membership.cancelled-by-suspension";
     static final String MEMBER_JOINED = "membership.member-joined";
     static final String MEMBER_LEFT = "membership.member-left";
     static final String MEMBER_CANCELLED = "membership.member-cancelled";
@@ -30,6 +31,7 @@ class MembershipNotificationTypes implements NotificationTypes {
                 new NotificationType(EXPIRED, NotificationMode.ALL, true),
                 new NotificationType(CANCELLED, NotificationMode.ALL, true),
                 new NotificationType(CANCELLED_BY_ADMIN, NotificationMode.ALL, true),
+                new NotificationType(CANCELLED_BY_SUSPENSION, NotificationMode.ALL, true),
                 new NotificationType(MEMBER_JOINED, NotificationMode.ALL, false),
                 new NotificationType(MEMBER_LEFT, NotificationMode.ALL, false),
                 new NotificationType(MEMBER_CANCELLED, NotificationMode.ALL, false),

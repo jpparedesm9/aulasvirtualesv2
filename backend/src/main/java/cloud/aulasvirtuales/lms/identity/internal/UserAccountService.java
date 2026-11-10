@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.identity.NewUser;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.identity.UserSlotGuard;
+import cloud.aulasvirtuales.lms.identity.UserStatusChanged;
 import cloud.aulasvirtuales.lms.identity.internal.domain.AppUser;
 import cloud.aulasvirtuales.lms.identity.internal.domain.UserStatus;
 import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
@@ -20,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -28,6 +30,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @Transactional
@@ -40,10 +44,11 @@ public class UserAccountService implements UserAccounts {
     private final LoginAttemptService attempts;
     private final ObjectProvider<UserSlotGuard> slotGuard;
     private final Messages messages;
+    private final ApplicationEventPublisher events;
 
     public UserAccountService(AppUserRepository users, PasswordHasher hasher, PasswordPolicy policy,
                               SecurityPolicies policies, LoginAttemptService attempts, ObjectProvider<UserSlotGuard> slotGuard,
-                              Messages messages) {
+                              Messages messages, ApplicationEventPublisher events) {
         this.users = users;
         this.hasher = hasher;
         this.policy = policy;
@@ -51,6 +56,7 @@ public class UserAccountService implements UserAccounts {
         this.attempts = attempts;
         this.slotGuard = slotGuard;
         this.messages = messages;
+        this.events = events;
     }
 
     @Override
@@ -152,8 +158,21 @@ public class UserAccountService implements UserAccounts {
         if (u.getStatus() == UserStatus.SUSPENDED && status != null && status != UserAccount.UserStatusView.SUSPENDED) {
             slotGuard.ifAvailable(UserSlotGuard::requireSlot);
         }
+        UserAccount.UserStatusView from = UserAccount.UserStatusView.valueOf(u.getStatus().name());
         if (status != null) u.setStatus(UserStatus.valueOf(status.name()));
+        if (status != null && status != from) publishAfterCommit(new UserStatusChanged(u.getTenantId(), id, from, status));
         return toView(u);
+    }
+
+    /** Tras el commit de quien llama (los oyentes leen lo confirmado); sin transacción activa, al instante. */
+    private void publishAfterCommit(UserStatusChanged event) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            events.publishEvent(event);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { events.publishEvent(event); }
+        });
     }
 
     @Override

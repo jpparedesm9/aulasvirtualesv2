@@ -70,6 +70,8 @@ public class MembershipNotifier {
                 () -> day(refundedCents == 0 && s.status().open() && s.currentPeriodEnd() != null ? s.currentPeriodEnd() : Instant.now()),
                 money(refundedCents), () -> "", null, MEMBER_LINK);
     }
+    /** Al miembro: su cuenta se suspendió y su suscripción se canceló, sin más cobros. Fecha: hasta cuándo conserva el pago hecho (el fin del periodo). */
+    public void cancelledBySuspension(MemberSub s) { toMember(s, MembershipNotificationTypes.CANCELLED_BY_SUSPENSION, () -> day(s.currentPeriodEnd())); }
     public void memberJoined(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_JOINED, "", () -> memberName(s)); }
     public void memberLeft(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_LEFT, "", () -> memberName(s)); }
     /** A los administradores: un miembro pidió la baja. Fecha: fin del acceso (hoy si venció en el acto); motivo: código y texto tal cual (o «—»). */

@@ -533,7 +533,41 @@ public class MemberSubscriptionService implements Memberships {
         emit(new Outcome(s, () -> {
             if (keepsAccess && (origin == CancelOrigin.SELF || origin == CancelOrigin.PAYPAL)) notifier.cancelled(s);
             if (origin == CancelOrigin.SELF) notifier.memberCancelled(s, reason);
+            if (origin == CancelOrigin.USER_SUSPENDED) notifier.cancelledBySuspension(s);
         }));
+    }
+
+    /**
+     * Cuenta suspendida (spec §4.4): corta el cobro de cada suscripción abierta de PayPal del usuario en esa institución (puede haber
+     * una sucesora). Las que ya tienen la baja pedida se dejan como están; una PENDING (checkout sin aprobar) no cobra y se cierra en
+     * local como hace el repaso con las abandonadas: si PayPal la aprueba tarde, la conciliación la da de baja allí. Un fallo en una
+     * fila se registra y sigue con las demás; nunca lanza (no deshace la suspensión).
+     */
+    public void cancelForSuspendedUser(UUID tenantId, UUID userId) {
+        for (MemberSub s : subs.openAllOf(tenantId, userId)) {
+            if (s.source() != MemberSource.PAYPAL) continue;
+            try {
+                cancelForSuspendedUser(s);
+            } catch (RuntimeException e) {
+                log.warn("Cuenta suspendida: no se pudo cortar el cobro de la membresía {} ({})", s.id(), e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private void cancelForSuspendedUser(MemberSub s) {
+        if (s.status() != SubscriptionStatus.PENDING) {
+            requestCancel(s, CancelOrigin.USER_SUSPENDED, CancelReason.NONE, null, null);
+            return;
+        }
+        emit(write(s.tenantId(), () -> {
+            MemberSub fresh = locked(s);
+            return fresh.status() == SubscriptionStatus.PENDING ? closeNow(fresh) : new Outcome(fresh, null);
+        }));
+    }
+
+    /** Estado de la cuenta por la API pública de identity, bajo la institución de la fila (app_user tiene RLS). */
+    private boolean accountSuspended(MemberSub s) {
+        return TenantContext.runAs(s.tenantId(), () -> accounts.findById(s.userId()).map(u -> u.status() == UserAccount.UserStatusView.SUSPENDED).orElse(false));
     }
 
     /**
@@ -636,6 +670,11 @@ public class MemberSubscriptionService implements Memberships {
     private void sweepStep(MemberSub s, Instant now, Duration grace) {
         if (s.source() == MemberSource.PAYPAL && s.paypalSubscriptionId() != null && suspended(s.tenantId())) {
             closeForSuspendedTenant(s);
+            return;
+        }
+        // red de seguridad del oyente de UserStatusChanged: un evento perdido no deja cobrando a quien ya está suspendido
+        if (s.source() == MemberSource.PAYPAL && !cancelRequested(s) && accountSuspended(s)) {
+            cancelForSuspendedUser(s);
             return;
         }
         if (s.status() == SubscriptionStatus.PENDING) {
