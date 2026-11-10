@@ -41,6 +41,15 @@ public class CourseGroupController {
         return all.stream().map(g -> GroupDto.of(g, CourseGroupService.countsOf(counts, g.getId()))).toList();
     }
 
+    public record GroupAccess(boolean canManage, boolean restricted) { }
+
+    /** Lo que la pantalla de paralelos necesita saber de quien llama. */
+    @GetMapping("/access")
+    public GroupAccess access(@PathVariable UUID courseId) {
+        CourseGroupService.Access a = groups.access(courseId);
+        return new GroupAccess(a.canManage(), a.restricted());
+    }
+
     /** Los paralelos de quien llama. */
     @GetMapping("/mine")
     public List<GroupRef> mine(@PathVariable UUID courseId) { return groups.mine(courseId); }

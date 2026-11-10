@@ -73,12 +73,12 @@ public class EnrollmentService implements Enrollments {
     private final UserAccounts accounts;
     private final PasswordHasher hasher;
     private final CourseGroupService groups;
-    private final CourseGroups courseGroups;
+    private final CourseGroupQueries courseGroups;
     private final Cache<String, AtomicInteger> keyFailures = Caffeine.newBuilder().expireAfterWrite(Duration.ofMinutes(10)).maximumSize(50_000).build();
 
     public EnrollmentService(EnrolMethodRepository methods, EnrollmentRepository enrollments, CohortRepository cohorts,
                              CohortMemberRepository members, Courses courses, Permissions permissions, UserAccounts accounts,
-                             PasswordHasher hasher, CourseGroupService groups, CourseGroups courseGroups) {
+                             PasswordHasher hasher, CourseGroupService groups, CourseGroupQueries courseGroups) {
         this.methods = methods;
         this.enrollments = enrollments;
         this.cohorts = cohorts;
@@ -444,7 +444,8 @@ public class EnrollmentService implements Enrollments {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_VIEW, c);
         UUID me = userId();
-        if (group != null && !CourseGroups.NO_GROUP.equals(group) && !courseGroups.seesGroup(me, courseId, group)) return List.of();
+        boolean restricted = courseGroups.isRestricted(me, c);        // se resuelve una sola vez por petición
+        if (group != null && !CourseGroups.NO_GROUP.equals(group) && !courseGroups.seesGroup(me, c, group, restricted)) return List.of();
         List<Enrollment> all = enrollments.findByCourseId(courseId).stream()
                 .filter(e -> role == null || role.isBlank() || e.getRoleCode().equals(role))
                 .filter(e -> status == null || e.getStatus() == status).toList();
@@ -460,12 +461,12 @@ public class EnrollmentService implements Enrollments {
             inGroup = e -> groupsOf.getOrDefault(e.getUserId(), List.of()).stream().anyMatch(g -> g.id().equals(group));
         }
         Predicate<Enrollment> visible = e -> true;
-        if (courseGroups.isRestricted(me, courseId)) {
-            Set<UUID> mine = courseGroups.groupsOf(me, courseId).stream().map(GroupRef::id).collect(Collectors.toSet());
+        if (restricted) {
             Set<String> studentRoles = permissions.courseRoles().stream().filter(r -> "STUDENT".equals(r.archetype()))
                     .map(RoleView::code).collect(Collectors.toSet());
-            visible = e -> !studentRoles.contains(e.getRoleCode())
-                    || groupsOf.getOrDefault(e.getUserId(), List.of()).stream().anyMatch(g -> mine.contains(g.id()));
+            Set<UUID> seen = courseGroups.visibleAmong(me, c, true, all.stream().filter(e -> studentRoles.contains(e.getRoleCode()))
+                    .map(Enrollment::getUserId).distinct().toList());
+            visible = e -> !studentRoles.contains(e.getRoleCode()) || seen.contains(e.getUserId());
         }
         String q = query == null ? "" : query.trim().toLowerCase();
         return all.stream().filter(e -> users.containsKey(e.getUserId())).filter(inGroup).filter(visible)

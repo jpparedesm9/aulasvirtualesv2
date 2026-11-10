@@ -239,4 +239,185 @@ class GroupVisibilityFlowTest extends AbstractIntegrationTest {
         assertThat(asTenant(() -> courseGroups.seesGroup(UUID.fromString(a1), course, UUID.fromString(groupB)))).isFalse();
         assertThat(asTenant(() -> courseGroups.seesGroup(t.adminUserId(), course, UUID.randomUUID()))).isFalse();
     }
+
+    // ================================================================== ronda de correcciones 1
+
+    private String groupsUrl() { return course() + "/groups"; }
+    private UUID id(String s) { return UUID.fromString(s); }
+
+    /** Docente con edición (arquetipo EDITING_TEACHER, tiene group:manage) matriculado; en el paralelo dado si no es null. */
+    private String editingTeacher(String login, String group) {
+        String id = enrolled(login, "teacher");
+        if (group != null) add(group, id);
+        return id;
+    }
+
+    private int groupCount(String token) { return TenantApi.json(api.get(token, groupsUrl()), "$.length()"); }
+    private int memberCount(String group) { return TenantApi.json(api.get(admin, groupsUrl() + "/" + group + "/members"), "$.length()"); }
+
+    private String enrollmentIdOf(String userId) {
+        net.minidev.json.JSONArray ids = TenantApi.json(api.get(admin, course() + "/participants?size=200"), "$.content[?(@.user.id=='%s')].enrollmentId".formatted(userId));
+        return ids.get(0).toString();
+    }
+
+    private void suspend(String userId) {
+        assertThat(api.patch(admin, course() + "/enrollments/" + enrollmentIdOf(userId), "{\"suspended\":true}")).hasStatusOk();
+    }
+
+    @Test
+    void aRestrictedAssistantCannotReadTheMembersOfAnotherSectionNorSeeItInTheList() {
+        mode("SEPARATE");
+        assertThat(api.get(tokenA, groupsUrl() + "/" + groupB + "/members")).hasStatus(404);
+        assertThat(api.get(tokenA, groupsUrl() + "/" + groupA + "/members")).hasStatusOk();
+        assertThat(api.get(tokenA, groupsUrl())).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(1);
+        assertThat(api.get(tokenA, groupsUrl())).bodyJson().extractingPath("$[0].name").isEqualTo("A");
+    }
+
+    @Test
+    void sectionEndpointsShowEverythingToWhoeverIsNotRestricted() {
+        mode("SEPARATE");
+        assertThat(api.get(tokenAB, groupsUrl() + "/" + groupB + "/members")).hasStatusOk();
+        assertThat(groupCount(tokenAB)).isEqualTo(2);
+        assertThat(api.get(tokenLibre, groupsUrl() + "/" + groupB + "/members")).hasStatusOk();
+        assertThat(groupCount(tokenLibre)).isEqualTo(2);
+        assertThat(api.get(admin, groupsUrl() + "/" + groupB + "/members")).hasStatusOk();
+        assertThat(groupCount(admin)).isEqualTo(2);
+        mode("NONE");
+        assertThat(api.get(tokenA, groupsUrl() + "/" + groupB + "/members")).hasStatusOk();
+        assertThat(groupCount(tokenA)).isEqualTo(2);
+    }
+
+    @Test
+    void aRestrictedTeacherCannotWriteOnSectionsNorLiftHerRestriction() {
+        mode("SEPARATE");
+        String ed = editingTeacher("profeed", groupA);
+        String token = api.login("profeed", "ClaveUser123");
+        int inA = memberCount(groupA), inB = memberCount(groupB);
+        assertThat(api.post(token, groupsUrl(), "{\"name\":\"C\"}")).hasStatus(403);
+        assertThat(api.patch(token, groupsUrl() + "/" + groupA, "{\"name\":\"Z\"}")).hasStatus(403);
+        assertThat(api.delete(token, groupsUrl() + "/" + groupB)).hasStatus(403);
+        assertThat(api.post(token, groupsUrl() + "/" + groupB + "/members", "{\"userIds\":[\"%s\"]}".formatted(ed))).hasStatus(403);
+        assertThat(api.post(token, groupsUrl() + "/" + groupA + "/members", "{\"userIds\":[\"%s\"]}".formatted(b1))).hasStatus(403);
+        assertThat(api.delete(token, groupsUrl() + "/" + groupA + "/members/" + ed)).hasStatus(403);
+        assertThat(groupCount(admin)).isEqualTo(2);
+        assertThat(memberCount(groupA)).isEqualTo(inA);
+        assertThat(memberCount(groupB)).isEqualTo(inB);
+        assertThat(asTenant(() -> courseGroups.isRestricted(id(ed), id(courseId)))).isTrue();
+    }
+
+    @Test
+    void theSameTeacherManagesInModeNoneAndAnUnassignedOneManagesInSeparate() {
+        editingTeacher("profeed", groupA);
+        String token = api.login("profeed", "ClaveUser123");
+        assertThat(api.post(token, groupsUrl(), "{\"name\":\"C\"}")).hasStatus(201);      // modo NONE: no hay restricción
+        mode("SEPARATE");
+        editingTeacher("profeed2", null);
+        String free = api.login("profeed2", "ClaveUser123");
+        assertThat(api.post(free, groupsUrl(), "{\"name\":\"D\"}")).hasStatus(201);
+        assertThat(api.post(free, groupsUrl() + "/" + groupB + "/members", "{\"userIds\":[\"%s\"]}".formatted(s0))).hasStatusOk();
+        assertThat(api.delete(free, groupsUrl() + "/" + groupB + "/members/" + s0)).hasStatus(204);
+    }
+
+    @Test
+    void groupsAccessTellsTheInterfaceWhetherSheCanManage() {
+        mode("SEPARATE");
+        editingTeacher("profeed", groupA);
+        editingTeacher("profeed2", null);
+        String url = groupsUrl() + "/access";
+        assertThat(api.get(admin, url)).hasStatusOk().bodyJson().extractingPath("$.canManage").isEqualTo(true);
+        assertThat(api.get(admin, url)).bodyJson().extractingPath("$.restricted").isEqualTo(false);
+        String ed = api.login("profeed", "ClaveUser123");
+        assertThat(api.get(ed, url)).hasStatusOk().bodyJson().extractingPath("$.canManage").isEqualTo(false);
+        assertThat(api.get(ed, url)).bodyJson().extractingPath("$.restricted").isEqualTo(true);
+        String free = api.login("profeed2", "ClaveUser123");
+        assertThat(api.get(free, url)).bodyJson().extractingPath("$.canManage").isEqualTo(true);
+        assertThat(api.get(free, url)).bodyJson().extractingPath("$.restricted").isEqualTo(false);
+        assertThat(api.get(tokenLibre, url)).bodyJson().extractingPath("$.canManage").isEqualTo(false);      // asistente: sin group:manage
+        assertThat(api.get(tokenLibre, url)).bodyJson().extractingPath("$.restricted").isEqualTo(false);
+        assertThat(api.get(tokenA, url)).bodyJson().extractingPath("$.restricted").isEqualTo(true);
+        assertThat(api.get(api.login("alumnoa1", "ClaveUser123"), url)).hasStatus(403);
+    }
+
+    // ---- guardas de la regla (I-3): pasan con el código de la Tarea 5; cada una nombra la línea que las rompería
+
+    /** Rompe si se borra la exención {@code GROUP_ACCESS_ALL} de {@code CourseGroupQueries.restricted}. */
+    @Test
+    void groupAccessAllExemptsAnEnrolledAdminAssignedToASection() {
+        mode("SEPARATE");
+        assertThat(api.post(admin, course() + "/enrollments", "{\"userIds\":[\"%s\"],\"roleCode\":\"assistant\"}".formatted(t.adminUserId()))).hasStatus(201);
+        add(groupA, t.adminUserId().toString());
+        assertThat(asTenant(() -> courseGroups.isRestricted(t.adminUserId(), id(courseId)))).isFalse();
+        assertThat(visible(t.adminUserId().toString(), null)).isEqualTo(sorted(a1, a2, b1, s0));
+    }
+
+    /** Rompe si se borra la condición de matrícula docente de {@code restricted}. */
+    @Test
+    void aStudentMemberOfASectionIsNotRestricted() {
+        mode("SEPARATE");
+        assertThat(asTenant(() -> courseGroups.isRestricted(id(a1), id(courseId)))).isFalse();
+    }
+
+    /** Rompe si se borra {@code e.effective} de {@code restricted}. */
+    @Test
+    void aSuspendedTeacherIsNotRestricted() {
+        mode("SEPARATE");
+        assertThat(asTenant(() -> courseGroups.isRestricted(id(profeA), id(courseId)))).isTrue();
+        suspend(profeA);
+        assertThat(asTenant(() -> courseGroups.isRestricted(id(profeA), id(courseId)))).isFalse();
+    }
+
+    /** Rompe si se quita {@code EDITING_TEACHER} de {@code rolesOf("EDITING_TEACHER", "TEACHER")} en {@code restricted}. */
+    @Test
+    void anEditingTeacherAssignedToASectionIsRestrictedLikeAnAssistant() {
+        mode("SEPARATE");
+        String ed = editingTeacher("profeed", groupA);
+        String token = api.login("profeed", "ClaveUser123");
+        assertThat(students(token, "")).isEqualTo(sorted(a1, a2));
+        assertThat(visible(ed, null)).isEqualTo(sorted(a1, a2));
+        assertThat(asTenant(() -> courseGroups.isRestricted(id(ed), id(courseId)))).isTrue();
+    }
+
+    /** Rompe si se borra {@code e.effective} de {@code students}. */
+    @Test
+    void aSuspendedStudentIsNotAmongTheVisibleStudents() {
+        suspend(a1);
+        assertThat(visible(t.adminUserId().toString(), null)).isEqualTo(sorted(a2, b1, s0));
+    }
+
+    /** Rompe si la restricción de {@code participants} se apoya en la matrícula vigente en vez de en la pertenencia. */
+    @Test
+    void aRestrictedTeacherStillSeesTheSuspendedStudentsOfHerOwnSectionOnly() {
+        mode("SEPARATE");
+        suspend(a1);
+        suspend(b1);
+        assertThat(students(tokenA, "")).isEqualTo(sorted(a1, a2));
+    }
+
+    /** Rompe si se borra la comprobación {@code inCourse} de {@code seesGroup}. */
+    @Test
+    void aSectionOfAnotherCourseIsNeitherSeenNorListed() {
+        String other = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"FIS101\",\"fullName\":\"Curso FIS101\"}"), "$.id");
+        String foreign = TenantApi.json(api.post(admin, "/api/tenant/courses/" + other + "/groups", "{\"name\":\"X\"}"), "$.id");
+        assertThat(asTenant(() -> courseGroups.seesGroup(t.adminUserId(), id(courseId), id(foreign)))).isFalse();
+        assertThat(rows(admin, "&group=" + foreign)).isEmpty();
+        assertThat(visible(t.adminUserId().toString(), id(foreign))).isEmpty();
+    }
+
+    /** Rompe si se borra la rama {@code enrol:view} de {@code CourseGroupService.mine} o la de matrícula vigente. */
+    @Test
+    void myGroupsAnswersToWhoCanViewEnrolmentsAndHidesTheCourseFromTheSuspended() {
+        assertThat(api.get(admin, groupsUrl() + "/mine")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(0);
+        suspend(s0);
+        assertThat(api.get(api.login("alumnos0", "ClaveUser123"), groupsUrl() + "/mine")).hasStatus(404);
+    }
+
+    /** Regresión (M-4): en VISIBLE, con paralelos, una asistente asignada recibe las mismas filas y en el mismo orden que el admin. */
+    @Test
+    void inModeVisibleWithSectionsAnAssignedAssistantGetsEveryRowInTheSameOrder() {
+        mode("VISIBLE");
+        net.minidev.json.JSONArray expected = TenantApi.json(api.get(admin, course() + "/participants?size=200"), "$.content[*].enrollmentId");
+        net.minidev.json.JSONArray got = TenantApi.json(api.get(tokenA, course() + "/participants?size=200"), "$.content[*].enrollmentId");
+        assertThat(expected).hasSize(7);
+        assertThat(got).containsExactlyElementsOf(expected);
+    }
 }

@@ -12,6 +12,8 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.LinkedHashSet;
 import java.util.UUID;
 import java.util.function.Predicate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -69,37 +71,31 @@ class CourseGroupQueries implements CourseGroups {
 
     @Override
     public boolean isRestricted(UUID viewerId, UUID courseId) {
-        return restricted(viewerId, courses.require(courseId));
+        return isRestricted(viewerId, courses.require(courseId));
     }
 
     @Override
     public List<UUID> visibleStudentIds(UUID viewerId, UUID courseId, UUID group) {
-        return students(viewerId, courses.require(courseId), group, null);
+        CourseView c = courses.require(courseId);
+        return students(viewerId, c, isRestricted(viewerId, c), group, null);
     }
 
     @Override
     public boolean canSeeStudent(UUID viewerId, UUID courseId, UUID studentId) {
-        return !students(viewerId, courses.require(courseId), null, studentId).isEmpty();
+        CourseView c = courses.require(courseId);
+        return !students(viewerId, c, isRestricted(viewerId, c), null, studentId).isEmpty();
     }
 
     @Override
     public boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId) {
-        if (groupId == null || NO_GROUP.equals(groupId)) return false;
         CourseView c = courses.require(courseId);
-        boolean inCourse = jdbc.sql("SELECT EXISTS(SELECT 1 FROM course_group WHERE id = :group AND course_id = :course)")
-                .param("group", groupId).param("course", courseId).query(Boolean.class).single();
-        if (!inCourse) return false;
-        boolean member = jdbc.sql("SELECT EXISTS(SELECT 1 FROM course_group_member WHERE group_id = :group AND user_id = :user)")
-                .param("group", groupId).param("user", viewerId).query(Boolean.class).single();
-        if (member) return true;
-        boolean staff = permissions.has(viewerId, Capabilities.ENROL_VIEW, c.nodeId())
-                || permissions.has(viewerId, Capabilities.ASSIGNMENT_GRADE, c.nodeId());
-        return staff && !restricted(viewerId, c);       // un restringido solo ve los suyos, y esos ya eran «miembro»
+        return seesGroup(viewerId, c, groupId, isRestricted(viewerId, c));
     }
 
-    // ================================================================== regla
+    // ================================================================== uso interno del módulo (la restricción ya resuelta)
 
-    private boolean restricted(UUID viewerId, CourseView c) {
+    /** La regla de {@link CourseGroups#isRestricted}: la resuelve una vez quien ya tiene el curso a mano. */
+    public boolean isRestricted(UUID viewerId, CourseView c) {
         if (!SEPARATE.equals(c.groupMode())) return false;
         if (permissions.has(viewerId, Capabilities.GROUP_ACCESS_ALL, c.nodeId())) return false;
         List<String> teacherRoles = rolesOf("EDITING_TEACHER", "TEACHER");
@@ -111,22 +107,50 @@ class CourseGroupQueries implements CourseGroups {
                 .param("course", c.id()).param("user", viewerId).param("roles", teacherRoles).query(Boolean.class).single();
     }
 
+    /** Como {@link CourseGroups#seesGroup}, con la restricción de quien mira ya resuelta. */
+    public boolean seesGroup(UUID viewerId, CourseView c, UUID groupId, boolean restricted) {
+        if (groupId == null || NO_GROUP.equals(groupId)) return false;
+        boolean inCourse = jdbc.sql("SELECT EXISTS(SELECT 1 FROM course_group WHERE id = :group AND course_id = :course)")
+                .param("group", groupId).param("course", c.id()).query(Boolean.class).single();
+        if (!inCourse) return false;
+        boolean member = jdbc.sql("SELECT EXISTS(SELECT 1 FROM course_group_member WHERE group_id = :group AND user_id = :user)")
+                .param("group", groupId).param("user", viewerId).query(Boolean.class).single();
+        if (member) return true;
+        boolean staff = permissions.has(viewerId, Capabilities.ENROL_VIEW, c.nodeId())
+                || permissions.has(viewerId, Capabilities.ASSIGNMENT_GRADE, c.nodeId());
+        return staff && !restricted;       // un restringido solo ve los suyos, y esos ya eran «miembro»
+    }
+
+    /**
+     * De estas personas, las que quien mira puede ver, sin mirar el estado de su matrícula (para listas que también muestran
+     * suspendidos). Sin restricción, todas; con ella, las que comparten algún paralelo con quien mira.
+     */
+    public Set<UUID> visibleAmong(UUID viewerId, CourseView c, boolean restricted, Collection<UUID> userIds) {
+        if (userIds.isEmpty()) return Set.of();
+        if (!restricted) return new LinkedHashSet<>(userIds);
+        return new LinkedHashSet<>(jdbc.sql("SELECT DISTINCT u.user_id FROM course_group_member u WHERE u.course_id = :course AND u.user_id IN (:users)"
+                + sharesAGroup("u.user_id")).param("course", c.id()).param("users", List.copyOf(userIds)).param("viewer", viewerId)
+                .query(UUID.class).list());
+    }
+
+    /** Condición de SQL: la persona de la columna comparte algún paralelo del curso con {@code :viewer}. */
+    private static String sharesAGroup(String userColumn) {
+        return " AND EXISTS (SELECT 1 FROM course_group_member s JOIN course_group_member v ON v.group_id = s.group_id"
+                + " WHERE s.course_id = :course AND s.user_id = " + userColumn + " AND v.user_id = :viewer)";
+    }
+
     /**
      * Estudiantes con matrícula vigente (la misma definición que {@code Enrollments.enrolledStudentIds}), acotados a los
      * paralelos de quien mira si está restringido, y luego a {@code group}. {@code only} reduce la consulta a una persona.
      */
-    private List<UUID> students(UUID viewerId, CourseView c, UUID group, UUID only) {
+    private List<UUID> students(UUID viewerId, CourseView c, boolean restricted, UUID group, UUID only) {
         List<String> studentRoles = rolesOf("STUDENT");
         if (studentRoles.isEmpty()) return List.of();
         StringBuilder sql = new StringBuilder("""
                 SELECT DISTINCT e.user_id FROM enrollment e
                 WHERE e.course_id = :course AND e.effective AND e.role_code IN (:roles)""");
         if (only != null) sql.append(" AND e.user_id = :only");
-        if (restricted(viewerId, c)) {
-            sql.append(" ").append("""
-                    AND EXISTS (SELECT 1 FROM course_group_member s JOIN course_group_member v ON v.group_id = s.group_id
-                                 WHERE s.course_id = e.course_id AND s.user_id = e.user_id AND v.user_id = :viewer)""");
-        }
+        if (restricted) sql.append(sharesAGroup("e.user_id"));
         if (NO_GROUP.equals(group)) {
             sql.append(" AND NOT EXISTS (SELECT 1 FROM course_group_member n WHERE n.course_id = e.course_id AND n.user_id = e.user_id)");
         } else if (group != null) {
@@ -135,8 +159,8 @@ class CourseGroupQueries implements CourseGroups {
         sql.append(" ORDER BY e.user_id");
         JdbcClient.StatementSpec spec = jdbc.sql(sql.toString()).param("course", c.id()).param("roles", studentRoles);
         if (only != null) spec = spec.param("only", only);
-        if (sql.indexOf(":viewer") >= 0) spec = spec.param("viewer", viewerId);
-        if (sql.indexOf(":group") >= 0) spec = spec.param("group", group);
+        if (restricted) spec = spec.param("viewer", viewerId);
+        if (group != null && !NO_GROUP.equals(group)) spec = spec.param("group", group);
         return spec.query(UUID.class).list();
     }
 

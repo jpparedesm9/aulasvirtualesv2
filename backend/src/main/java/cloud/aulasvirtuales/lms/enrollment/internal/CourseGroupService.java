@@ -55,9 +55,10 @@ public class CourseGroupService {
     private final Courses courses;
     private final Permissions permissions;
     private final CourseGroups courseGroups;
+    private final CourseGroupQueries queries;
 
     public CourseGroupService(CourseGroupRepository groups, CourseGroupMemberRepository members, EnrollmentRepository enrollments,
-                              EnrolMethodRepository methods, UserAccounts accounts, Courses courses, Permissions permissions, CourseGroups courseGroups) {
+                              EnrolMethodRepository methods, UserAccounts accounts, Courses courses, Permissions permissions, CourseGroupQueries queries) {
         this.groups = groups;
         this.members = members;
         this.enrollments = enrollments;
@@ -65,14 +66,19 @@ public class CourseGroupService {
         this.accounts = accounts;
         this.courses = courses;
         this.permissions = permissions;
-        this.courseGroups = courseGroups;
+        this.queries = queries;
+        this.courseGroups = queries;
     }
 
     @Transactional(readOnly = true)
     public List<CourseGroup> list(UUID courseId) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_VIEW, c);
-        return groups.findByCourseIdOrderBySortOrderAscNameAsc(courseId);
+        List<CourseGroup> all = groups.findByCourseIdOrderBySortOrderAscNameAsc(courseId);
+        UUID me = AuthenticatedPrincipal.current().userId();
+        if (!queries.isRestricted(me, c)) return all;
+        Set<UUID> mine = courseGroups.groupsOf(me, courseId).stream().map(GroupRef::id).collect(Collectors.toSet());
+        return all.stream().filter(g -> mine.contains(g.getId())).toList();      // los demás se omiten, no se ponen a cero
     }
 
     /** Paralelos de quien llama. Con matrícula vigente o con {@code enrol:view}; si no, 404 (el curso no existe para esa persona). */
@@ -88,7 +94,7 @@ public class CourseGroupService {
 
     public CourseGroup create(UUID courseId, String name, String idNumber, String description) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.GROUP_MANAGE, c);
+        requireManage(c);
         String number = blankToNull(idNumber);
         checkName(courseId, name.trim(), null);
         checkIdNumber(courseId, number, null);
@@ -97,7 +103,7 @@ public class CourseGroupService {
 
     public CourseGroup update(UUID courseId, UUID groupId, String name, String idNumber, String description) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.GROUP_MANAGE, c);
+        requireManage(c);
         CourseGroup g = find(courseId, groupId);
         if (name != null) {
             String trimmed = name.trim();
@@ -117,7 +123,7 @@ public class CourseGroupService {
     /** Borra el paralelo; sus pertenencias caen en cascada, los métodos de matrícula que lo apuntaban quedan sin paralelo y el curso se reconcilia. */
     public void delete(UUID courseId, UUID groupId) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.GROUP_MANAGE, c);
+        requireManage(c);
         groups.delete(find(courseId, groupId));
         groups.flush();
         reconcileTargets(courseId);      // quien tenía este destino pasa al del siguiente método con destino, si lo hay
@@ -131,6 +137,7 @@ public class CourseGroupService {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_VIEW, c);
         find(courseId, groupId);
+        if (!courseGroups.seesGroup(AuthenticatedPrincipal.current().userId(), courseId, groupId)) throw new DomainException(ErrorCode.NOT_FOUND);
         List<CourseGroupMember> rows = members.findByGroupId(groupId);
         List<UUID> userIds = rows.stream().map(CourseGroupMember::getUserId).toList();
         Map<UUID, UserAccount> users = accounts.findAllById(userIds).stream().collect(Collectors.toMap(UserAccount::id, Function.identity()));
@@ -162,7 +169,7 @@ public class CourseGroupService {
     /** Pone a las personas en el paralelo. Un estudiante se mueve desde su paralelo anterior; un docente acumula. */
     public List<MemberResult> addMembers(UUID courseId, UUID groupId, Collection<UUID> userIds) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.GROUP_MANAGE, c);
+        requireManage(c);
         find(courseId, groupId);
         List<UUID> ids = userIds.stream().distinct().toList();
         Map<UUID, List<Enrollment>> byUser = enrollments.findByCourseIdAndUserIdIn(courseId, ids).stream()
@@ -196,7 +203,7 @@ public class CourseGroupService {
     /** Quita una pertenencia puesta a mano; la que viene de un método de matrícula solo cae con él. */
     public void removeMember(UUID courseId, UUID groupId, UUID userId) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.GROUP_MANAGE, c);
+        requireManage(c);
         find(courseId, groupId);
         CourseGroupMember m = members.findByGroupIdAndUserId(groupId, userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (m.getSourceType() == CourseGroupMember.Source.ENROL) throw new DomainException(ErrorCode.GROUP_MEMBERSHIP_PROTECTED);
@@ -324,6 +331,24 @@ public class CourseGroupService {
         if (number != null && groups.findByCourseIdAndIdNumber(courseId, number).filter(o -> !o.getId().equals(selfId)).isPresent()) {
             throw new DomainException(ErrorCode.GROUP_ID_NUMBER_TAKEN);
         }
+    }
+
+    /** Gestionar paralelos exige {@code group:manage} y no estar restringido: quien lo está no puede levantarse la restricción. */
+    private void requireManage(CourseView c) {
+        require(Capabilities.GROUP_MANAGE, c);
+        if (queries.isRestricted(AuthenticatedPrincipal.current().userId(), c)) throw new DomainException(ErrorCode.FORBIDDEN);
+    }
+
+    /** ¿Puede esta persona gestionar paralelos en el curso, y está su vista limitada a los suyos? */
+    public record Access(boolean canManage, boolean restricted) { }
+
+    @Transactional(readOnly = true)
+    public Access access(UUID courseId) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_VIEW, c);
+        UUID me = AuthenticatedPrincipal.current().userId();
+        boolean restricted = queries.isRestricted(me, c);
+        return new Access(!restricted && permissions.has(me, Capabilities.GROUP_MANAGE, c.nodeId()), restricted);
     }
 
     private void require(String capability, CourseView c) {
