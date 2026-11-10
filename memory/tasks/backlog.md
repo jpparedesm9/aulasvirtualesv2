@@ -1123,3 +1123,11 @@ Rama `feat/cobros-cancelacion`, sin fusionar, empujar ni desplegar. Salen del re
 - [ ] Las bajas con origen de suspensión (`USER_SUSPENDED`, `TENANT_SUSPENDED`) no guardan quién suspendió (`cancel_actor` nulo) ni escriben fila de auditoría.
 - [ ] El diálogo de suspender a un miembro ofrece el reembolso solo si la vista previa es cancelable: no a un miembro que ya canceló y conserva el acceso.
 - [ ] Un checkout `PENDING` aprobado después de suspender su institución cobra una vez antes de que el repaso lo marque (ese cobro no es tardío: no había baja pedida).
+
+### Cancelación de suscripciones: menores de la re-revisión final (2026-11-10)
+
+- Tras un fallo de PayPal durante un cambio de plan, el plan reemplazado queda con una baja de origen `PLATFORM`; si la institución cancela después, en esa fila no se guarda su motivo ni sale el aviso «plan cancelado» (el cobro sí se corta y, si llega tarde, se reembolsa).
+- El barrido de instituciones suspendidas llama a `cancelForSuspension` una vez por cada fila abierta de la institución: llamadas de más a PayPal, sin efecto en dinero.
+- `checkout` puede reutilizar un checkout `PENDING` ya marcado para cancelar; el tic lo retira a los 10 minutos y un cobro se reembolsa como tardío.
+- La caché de 60 s de `TenantResolver` solo se invalida en el nodo local: un barrido en otra réplica podría cancelar el plan de una institución recién reactivada.
+- `SubscriptionStore.openPayPal` ordena por `cancel_at_period_end DESC` con `LIMIT 200`: con muchas filas marcadas, las no marcadas de instituciones suspendidas pueden esperar varios barridos.
