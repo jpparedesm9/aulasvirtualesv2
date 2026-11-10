@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -319,12 +320,55 @@ class SubscriptionFlowTest extends BillingTestSupport {
         Instant proFirstCharge = startTimeSentToPayPal(pro);
         assertThat(proFirstCharge).isCloseTo(Instant.now().plus(141, ChronoUnit.DAYS), within(1, ChronoUnit.MINUTES));
         approveAndReturn(pro);
-        // como PayPal: con start_time futuro, next_billing_time es el propio start_time (el primer cobro)
-        superuser("UPDATE tenant_subscription SET current_period_end = '" + proFirstCharge + "' WHERE id = '" + pro + "'");
+        // por el camino real: la activación deja el fin del periodo en el primer cobro, sin parchear la fila
+        assertThat(sub(pro).currentPeriodEnd()).isCloseTo(proFirstCharge, within(1, ChronoUnit.MINUTES));
         // 141 días × 59 000 / 365 = 22 792 de crédito; Campus anual ⇒ 22 792 × 365 / 169 000 = 49 días
         assertThat(TenantApi.<Integer>json(preview("CAMPUS", "ANNUAL"), "$.creditCents")).isBetween(22_791, 22_792);
         String campus = checkout("CAMPUS", "ANNUAL");
         assertThat(startTimeSentToPayPal(campus)).isCloseTo(Instant.now().plus(49, ChronoUnit.DAYS), within(1, ChronoUnit.MINUTES));
+    }
+
+    @Test
+    void upgradeWithCreditEndsTheFirstPeriodAtTheFirstChargeAndAppliesNow() {
+        annualBasicWithDaysLeft(334);
+        String campus = checkout("CAMPUS", "ANNUAL");
+        Instant firstCharge = startTimeSentToPayPal(campus);
+        approveAndReturn(campus);
+        // aún no cobrada: los días gratis terminan en el primer cobro, no un periodo después
+        assertThat(sub(campus).currentPeriodEnd()).isCloseTo(firstCharge, within(1, ChronoUnit.MINUTES));
+        assertThat(sub(campus).effectiveFrom()).isBeforeOrEqualTo(Instant.now());
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("CAMPUS");
+    }
+
+    @Test
+    void upgradeWithCreditEndsAtTheFirstChargeEvenIfPayPalOmitsNextBillingTime() {
+        annualBasicWithDaysLeft(334);
+        String campus = checkout("CAMPUS", "ANNUAL");
+        Instant firstCharge = startTimeSentToPayPal(campus);
+        FakePayPal.get().omitNextBillingTime(true);
+        approveAndReturn(campus);
+        assertThat(sub(campus).currentPeriodEnd()).isCloseTo(firstCharge, within(1, ChronoUnit.MINUTES));
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("CAMPUS");
+    }
+
+    @Test
+    void cancellingRightAfterAnUpgradeKeepsThePlanOnlyUntilTheFirstCharge() {
+        annualBasicWithDaysLeft(334);
+        String campus = checkout("CAMPUS", "ANNUAL");
+        Instant firstCharge = startTimeSentToPayPal(campus);
+        FakePayPal.get().omitNextBillingTime(true);   // el peor caso: PayPal no dice cuándo cobra
+        approveAndReturn(campus);
+        assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(200);
+        reconciler.tick();   // PayPal ya la tiene CANCELLED: el repaso no le alarga ni le acorta el derecho
+        MvcTestResult o = api.get(admin, "/api/tenant/billing");
+        assertThat(TenantApi.<String>json(o, "$.entitlement.planCode")).isEqualTo("CAMPUS");
+        assertThat(TenantApi.<Boolean>json(o, "$.entitlement.cancelAtPeriodEnd")).isTrue();
+        assertThat(Instant.parse(TenantApi.<String>json(o, "$.entitlement.periodEnd"))).isCloseTo(firstCharge, within(1, ChronoUnit.MINUTES));
+        SubscriptionStore.Sub cancelled = sub(campus);
+        assertThat(cancelled.currentPeriodEnd()).isCloseTo(firstCharge, within(1, ChronoUnit.MINUTES));
+        // vence al llegar el primer cobro que ya no ocurrirá, no un periodo después
+        assertThat(SubscriptionService.isDue(cancelled, firstCharge.minus(1, ChronoUnit.HOURS), Duration.ZERO)).isFalse();
+        assertThat(SubscriptionService.isDue(cancelled, firstCharge.plus(1, ChronoUnit.HOURS), Duration.ZERO)).isTrue();
     }
 
     @Test

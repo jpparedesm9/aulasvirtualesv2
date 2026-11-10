@@ -320,6 +320,35 @@ class WithdrawalTransitionsTest extends WithdrawalTestSupport {
         assertThat(ledgerSum(t.tenantId())).isEqualTo(10_000);   // se devuelve exactamente el bruto
     }
 
+    /**
+     * Retiro heredado (solicitado antes de ADR-0104) con comisión: su fila y sus asientos WITHDRAWAL (neto) y COMMISSION, como los
+     * escribía la reserva anterior. Rechazarlo devuelve el bruto completo y el saldo vuelve al de antes de solicitarlo.
+     */
+    @Test
+    void rejectingALegacyWithdrawalWithCommissionReturnsTheFullGross() {
+        credit(t.tenantId(), 10_000);
+        long before = tenantBalance.of(t.tenantId()).availableCents();
+        UUID id = UUID.randomUUID();
+        jdbc().sql("""
+                INSERT INTO withdrawal (id, tenant_id, requested_by, status, gross_cents, commission_pct, commission_cents, net_cents, method,
+                                        destination_enc, destination_hint)
+                VALUES (:id, :t, :by, 'REQUESTED', 10000, 10, 1000, 9000, 'PAYPAL', :enc, 'pa***@x.test')""")
+                .param("id", id).param("t", t.tenantId()).param("by", t.adminUserId()).param("enc", new byte[] {1}).update();
+        for (Object[] e : List.<Object[]>of(new Object[] {"WITHDRAWAL", -9_000L, "retiro " + id}, new Object[] {"COMMISSION", -1_000L, "comisión 10 % del retiro " + id})) {
+            jdbc().sql("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, withdrawal_id, note) VALUES (:id, :t, :k, :a, :at, :w, :n)")
+                    .param("id", UUID.randomUUID()).param("t", t.tenantId()).param("k", e[0]).param("a", e[1])
+                    .param("at", WithdrawalLedgerStore.DEBIT_AVAILABLE_AT).param("w", id).param("n", e[2]).update();
+        }
+        assertThat(tenantBalance.of(t.tenantId()).availableCents()).isEqualTo(before - 10_000);
+
+        assertThat(service.reject(id, rootId, "retiro heredado").changed()).isTrue();
+
+        assertThat(withdrawalLedger.ofWithdrawal(id)).extracting(WithdrawalLedgerStore.Entry::kind, WithdrawalLedgerStore.Entry::amountCents)
+                .containsExactlyInAnyOrder(tuple("WITHDRAWAL", -9_000L), tuple("COMMISSION", -1_000L), tuple("ADJUSTMENT", 10_000L));
+        assertThat(tenantBalance.of(t.tenantId()).availableCents()).isEqualTo(before);
+        assertThat(ledgerSum(t.tenantId())).isEqualTo(10_000);
+    }
+
     private void refund(long cents) {
         jdbc().sql("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, note) VALUES (:id, :t, 'REFUND', :a, now() - interval '1 minute', 'reembolso de prueba')")
                 .param("id", UUID.randomUUID()).param("t", t.tenantId()).param("a", -cents).update();

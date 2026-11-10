@@ -55,6 +55,7 @@ public final class FakePayPal {
     private volatile boolean failSubscriptionReads;   // GET .../subscriptions/{id} responde 500
     private volatile String lastWebhookEvent;   // texto crudo (bytes UTF-8) del último webhook_event verificado
     private volatile String forcedBody;   // si no es nulo, toda petición responde 200 con este cuerpo (no JSON, vacío...)
+    private volatile boolean omitNextBillingTime;   // activate() deja la suscripción sin billing_info.next_billing_time
 
     private FakePayPal() {
         try {
@@ -70,7 +71,9 @@ public final class FakePayPal {
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
     public void reset() { subs.clear(); plans.clear(); orders.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false;
-        failSubscriptionReads = false; lastWebhookEvent = null; }
+        failSubscriptionReads = false; lastWebhookEvent = null; omitNextBillingTime = false; }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), {@link #activate} no informa {@code next_billing_time}. */
+    public void omitNextBillingTime(boolean omit) { omitNextBillingTime = omit; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la creación de planes de facturación falla con 422. */
     public void failPlanCreation(boolean fail) { failPlanCreation = fail; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la cancelación de suscripciones falla con 422. */
@@ -93,10 +96,13 @@ public final class FakePayPal {
         return requests.stream().filter(r -> r.method().equals(method) && r.path().startsWith(pathPrefix)).count();
     }
 
-    /** La persona aprobó en PayPal: ACTIVE y próximo cobro un mes después del inicio (o del momento, si el inicio ya pasó). */
+    /**
+     * La persona aprobó en PayPal: ACTIVE. Como PayPal, con {@code start_time} futuro el próximo cobro es el propio inicio (el primer
+     * cobro aún no ocurrió); si el inicio ya pasó, un mes después del momento. Con {@link #omitNextBillingTime} no se informa.
+     */
     public void activate(String id) {
-        subs.computeIfPresent(id, (k, s) -> s.with("ACTIVE",
-                (s.startTime().isAfter(Instant.now()) ? s.startTime() : Instant.now()).plus(30, ChronoUnit.DAYS)));
+        subs.computeIfPresent(id, (k, s) -> s.with("ACTIVE", omitNextBillingTime ? null
+                : s.startTime().isAfter(Instant.now()) ? s.startTime() : Instant.now().plus(30, ChronoUnit.DAYS)));
     }
     public void suspend(String id) { subs.computeIfPresent(id, (k, s) -> s.with("SUSPENDED", s.nextBillingTime())); }
     /** La persona aprobó el pedido en PayPal (pendiente de captura). */

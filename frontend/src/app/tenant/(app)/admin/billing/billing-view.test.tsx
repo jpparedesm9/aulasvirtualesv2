@@ -152,12 +152,13 @@ describe('BillingView', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it('uses the downgrade text with the date when moving to a smaller plan', async () => {
-    mockApi({});
+  it('uses the downgrade text with the first charge date of the preview when moving to a smaller plan', async () => {
+    mockApi({ [`GET ${previewUrl('BASIC')}`]: () => Response.json({ upgrade: false, creditCents: 0, firstChargeAt: '2026-11-20T12:00:00Z' }) });
     const pro = paid({ entitlement: { ...paid().entitlement, planCode: 'PRO', maxUsers: 100 }, current: sub({ planCode: 'PRO', planName: 'Pro' }) });
     render(<BillingView initial={pro} locale="es" paypalReturn={null} />);
     await userEvent.click(within(screen.getByRole('heading', { name: 'Básico' }).closest('[data-plan]') as HTMLElement).getByRole('button', { name: 'Elegir' }));
-    expect(within(await screen.findByRole('alertdialog')).getByText(/Conservas tu plan actual hasta el .*; ese día pasas a Básico\./)).toBeInTheDocument();
+    const day = new Intl.DateTimeFormat('es', { dateStyle: 'medium' }).format(new Date('2026-11-20T12:00:00Z'));
+    expect(await within(await screen.findByRole('alertdialog')).findByText(`Conservas tu plan actual hasta el ${day}; ese día pasas a Básico.`)).toBeInTheDocument();
   });
 
   describe('upgrade with credit in days', () => {
@@ -185,7 +186,7 @@ describe('BillingView', () => {
       expect(screen.getByRole('alertdialog').textContent).not.toMatch(/se descuenta|se cobra ahora|termine el periodo/);
     });
 
-    it('a failed preview falls back to a neutral text and still lets the purchase go on', async () => {
+    it('a failed preview falls back to a neutral text (neither upgrade nor downgrade) and still lets the purchase go on', async () => {
       const assign = vi.fn();
       vi.stubGlobal('location', { ...window.location, assign });
       const calls = mockApi({
@@ -194,19 +195,30 @@ describe('BillingView', () => {
       }, paid());
       render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
       const dialog = await openPro();
-      expect(await dialog.findByText('El nuevo plan se activa ahora mismo. PayPal te mostrará el cobro antes de que lo apruebes.')).toBeInTheDocument();
+      expect(await dialog.findByText('Te llevamos a PayPal para aprobar el pago. Vuelves aquí al terminar.')).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog').textContent).not.toMatch(/se activa ahora|Conservas tu plan/);
       await userEvent.click(dialog.getByRole('button', { name: 'Continuar a PayPal' }));
       await waitFor(() => expect(assign).toHaveBeenCalledWith('https://paypal.test/approve/abc'));
       expect(calls.find((c) => c.url === 'tenant/billing/checkout')?.body).toEqual({ planCode: 'PRO', period: 'MONTHLY' });
     });
 
-    it('does not ask a preview for a downgrade', async () => {
-      const calls = mockApi({});
+    it('the backend decides: a plan with more users that the preview calls no upgrade gets the downgrade text and date', async () => {
+      const calls = mockApi({ [`GET ${previewUrl('PRO')}`]: () => Response.json({ upgrade: false, creditCents: 0, firstChargeAt: '2026-11-01T12:00:00Z' }) }, paid());
+      render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
+      const dialog = await openPro();
+      const day = new Intl.DateTimeFormat('es', { dateStyle: 'medium' }).format(new Date('2026-11-01T12:00:00Z'));
+      expect(await dialog.findByText(`Conservas tu plan actual hasta el ${day}; ese día pasas a Pro.`)).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog').textContent).not.toMatch(/se activa|se descuenta/);
+      expect(calls.some((c) => c.method === 'GET' && c.url === previewUrl('PRO'))).toBe(true);
+    });
+
+    it('the backend decides: a plan with fewer users that the preview calls an upgrade gets the upgrade text', async () => {
+      mockApi({ [`GET ${previewUrl('BASIC')}`]: () => Response.json({ upgrade: true, creditCents: 0, firstChargeAt: '2026-10-15T00:00:00Z' }) });
       const pro = paid({ entitlement: { ...paid().entitlement, planCode: 'PRO', maxUsers: 100 }, current: sub({ planCode: 'PRO', planName: 'Pro' }) });
       render(<BillingView initial={pro} locale="es" paypalReturn={null} />);
       await userEvent.click(within(screen.getByRole('heading', { name: 'Básico' }).closest('[data-plan]') as HTMLElement).getByRole('button', { name: 'Elegir' }));
-      await screen.findByRole('alertdialog');
-      expect(calls.some((c) => c.url.includes('checkout/preview'))).toBe(false);
+      expect(await within(await screen.findByRole('alertdialog')).findByText('El nuevo plan se activa y se cobra ahora mismo.')).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog').textContent).not.toMatch(/Conservas tu plan/);
     });
   });
 
@@ -226,10 +238,11 @@ describe('BillingView', () => {
     });
 
     it('MANUAL + same plan: continuation copy with the assigned plan end, not the downgrade text', async () => {
-      mockApi({});
+      mockApi({ [`GET ${previewUrl('BASIC')}`]: () => Response.json({ upgrade: false, creditCents: 0, firstChargeAt: '2026-11-01T12:00:00Z' }) });
       render(<BillingView initial={gift('MANUAL')} locale="es" paypalReturn={null} />);
       const dialog = await chooseIn('Básico');
-      expect(dialog.getByText(/El nuevo plan empezará a cobrarse cuando termine tu plan asignado el .*\./)).toBeInTheDocument();
+      const day = new Intl.DateTimeFormat('es', { dateStyle: 'medium' }).format(new Date('2026-11-01T12:00:00Z'));
+      expect(await dialog.findByText(`El nuevo plan empezará a cobrarse cuando termine tu plan asignado el ${day}.`)).toBeInTheDocument();
       expect(screen.getByRole('alertdialog').textContent).not.toMatch(/ese día pasas|ya pagaste/);
     });
 

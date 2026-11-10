@@ -263,7 +263,11 @@ public class SubscriptionService {
                 return new Outcome(u, null);
             }
             Instant start = remote.startTime() != null ? remote.startTime() : (fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now);
-            Instant end = remote.nextBillingTime() != null ? remote.nextBillingTime() : plus(start, fresh.period());
+            // Inicio futuro (subida con crédito o cambio programado): aún no se ha cobrado nada, así que el periodo termina en el primer
+            // cobro, diga lo que diga PayPal. Si el periodo se alargara (p. ej. a inicio + periodo, cuando falta next_billing_time), cancelar
+            // justo después conservaría el plan un periodo sin pagar y una segunda subida acreditaría esos días.
+            Instant end = start.isAfter(now) ? start
+                    : remote.nextBillingTime() != null ? remote.nextBillingTime() : plus(start, fresh.period());
             boolean isFirst = fresh.status() == SubscriptionStatus.PENDING;
             Sub updated = fresh.with(SubscriptionStatus.ACTIVE, start, end, !isFirst && fresh.cancelAtPeriodEnd());
             if (isFirst) updated = activateFirstTime(updated, now, cancelled);

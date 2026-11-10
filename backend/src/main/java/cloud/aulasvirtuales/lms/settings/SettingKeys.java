@@ -88,7 +88,10 @@ public final class SettingKeys {
     public static final String BILLING_ANNUAL_DISCOUNT_PCT = "billing.annual_discount_pct";
     public static final String BILLING_GRACE_DAYS = "billing.grace_days";
     public static final String BILLING_SALES_CONTACT_URL = "billing.sales_contact_url";
-    /** Comisión de la plataforma sobre cada retiro (antes {@code billing.payout_fee_pct}; V31 renombra la fila). */
+    /**
+     * Comisión global de la plataforma por venta, para los planes sin comisión propia (ADR-0104: se cobra al vender, no al retirar). El
+     * nombre es histórico: antes era la comisión de cada retiro ({@code billing.payout_fee_pct}; V31 renombró la fila).
+     */
     public static final String BILLING_WITHDRAWAL_COMMISSION_PCT = "billing.withdrawal_commission_pct";
     public static final String BILLING_WITHDRAWAL_MIN_CENTS = "billing.withdrawal_min_cents";
     /** Correo del superadmin que recibe las solicitudes de retiro nuevas (opcional). */
