@@ -1,3 +1,4 @@
+import backendCases from '../../../../backend/src/test/resources/theming/contrast-cases.json';
 import cases from './fixtures/contrast-cases.json';
 import catalog from './fixtures/catalog.json';
 import { checkContrast, contrastRatio, mixSrgb, violationKey } from './contrast';
@@ -39,3 +40,7 @@ it.each((catalog as { code: string; tokens: ThemeTokens }[]).map((t) => [t.code,
     expect(checkContrast(tokens)).toEqual([]);
   },
 );
+
+it('los casos de contraste del backend son los mismos', () => {
+  expect(backendCases).toEqual(cases);
+});
