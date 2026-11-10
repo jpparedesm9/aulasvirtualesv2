@@ -32,10 +32,10 @@ public class CatalogController {
     public record Move(UUID parentId) { }
 
     public record CourseDto(UUID id, UUID categoryId, String shortName, String fullName, String idNumber, String summary,
-                            boolean visible, Instant startAt, Instant endAt) {
+                            boolean visible, Instant startAt, Instant endAt, String groupMode) {
         static CourseDto of(Course c) {
             return new CourseDto(c.getId(), c.getCategoryId(), c.getShortName(), c.getFullName(), c.getIdNumber(), c.getSummary(),
-                    c.isVisible(), c.getStartAt(), c.getEndAt());
+                    c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode());
         }
     }
     public record CreateCourse(UUID categoryId, @NotBlank(message = "{validation.required}") @Size(max = 100) String shortName,
@@ -44,7 +44,7 @@ public class CatalogController {
                                Instant startAt, Instant endAt) { }
     public record PatchCourse(@Size(min = 1, max = 100) String shortName, @Size(min = 1, max = 255) String fullName,
                               @Size(max = 100) String idNumber, @Size(max = 20000) String summary, Boolean visible,
-                              Instant startAt, Instant endAt, Boolean clearDates) { }
+                              Instant startAt, Instant endAt, Boolean clearDates, String groupMode) { }
     public record MoveCourse(UUID categoryId) { }
 
     private final CatalogService catalog;
@@ -108,13 +108,13 @@ public class CatalogController {
         boolean clear = Boolean.TRUE.equals(b.clearDates());
         boolean datesGiven = clear || b.startAt() != null || b.endAt() != null;
         return CourseDto.of(catalog.updateCourse(id, b.shortName(), b.fullName(), b.idNumber(), b.summary(), b.visible(),
-                clear ? null : b.startAt(), clear ? null : b.endAt(), datesGiven, null, false));
+                clear ? null : b.startAt(), clear ? null : b.endAt(), datesGiven, null, false, b.groupMode()));
     }
 
     /** {@code categoryId} nulo = sin categoría (cuelga de la raíz). */
     @PostMapping("/courses/{id}/move")
     public CourseDto moveCourse(@PathVariable UUID id, @RequestBody MoveCourse b) {
-        return CourseDto.of(catalog.updateCourse(id, null, null, null, null, null, null, null, false, b.categoryId(), b.categoryId() == null));
+        return CourseDto.of(catalog.updateCourse(id, null, null, null, null, null, null, null, false, b.categoryId(), b.categoryId() == null, null));
     }
 
     @DeleteMapping("/courses/{id}")

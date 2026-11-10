@@ -137,8 +137,11 @@ public class CatalogService implements Courses {
         return c;
     }
 
+    private static final Set<String> GROUP_MODES = Set.of("NONE", "VISIBLE", "SEPARATE");
+
     public Course updateCourse(UUID id, String shortName, String fullName, String idNumber, String summary, Boolean visible,
-                               Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot) {
+                               Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot,
+                               String groupMode) {
         UUID me = userId();
         Course c = course(id);
         boolean wasVisible = c.isVisible();
@@ -160,6 +163,10 @@ public class CatalogService implements Courses {
         if (datesGiven) {
             validateDates(startAt, endAt);
             c.setDates(startAt, endAt);
+        }
+        if (groupMode != null) {
+            if (!GROUP_MODES.contains(groupMode)) throw new DomainException(ErrorCode.VALIDATION);
+            c.setGroupMode(groupMode);
         }
         if (newCategoryId != null || moveToRoot) {
             long parentNode = newCategoryId == null ? permissions.systemNodeId() : category(newCategoryId).getNodeId();
@@ -187,7 +194,7 @@ public class CatalogService implements Courses {
     }
 
     public record CourseAccess(boolean canUpdate, boolean canDelete, boolean canViewEnrolments, boolean canManageEnrolments,
-                               boolean canConfigureEnrolments) { }
+                               boolean canConfigureEnrolments, boolean canManageGroups) { }
 
     /** Qué puede hacer el usuario actual sobre el curso (las capabilities se evalúan en el nodo del curso). */
     @Transactional(readOnly = true)
@@ -197,7 +204,7 @@ public class CatalogService implements Courses {
         long n = c.getNodeId();
         return new CourseAccess(permissions.has(me, Capabilities.COURSE_UPDATE, n), permissions.has(me, Capabilities.COURSE_DELETE, n),
                 permissions.has(me, Capabilities.ENROL_VIEW, n), permissions.has(me, Capabilities.ENROL_MANAGE, n),
-                permissions.has(me, Capabilities.ENROL_CONFIG, n));
+                permissions.has(me, Capabilities.ENROL_CONFIG, n), permissions.has(me, Capabilities.GROUP_MANAGE, n));
     }
 
     /** Curso visible para el usuario actual: 404 si está oculto y no tiene {@code course:viewhidden} sobre él. */
@@ -334,6 +341,6 @@ public class CatalogService implements Courses {
 
     static CourseView view(Course c) {
         return new CourseView(c.getId(), c.getCategoryId(), c.getNodeId(), c.getShortName(), c.getFullName(), c.getIdNumber(),
-                c.getSummary(), c.isVisible(), c.getStartAt(), c.getEndAt());
+                c.getSummary(), c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode());
     }
 }

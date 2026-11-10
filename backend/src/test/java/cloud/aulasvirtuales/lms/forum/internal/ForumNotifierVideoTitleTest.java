@@ -35,7 +35,7 @@ class ForumNotifierVideoTitleTest {
     private final UUID itemId = UUID.randomUUID();
     private final UUID topicId = UUID.randomUUID();
     private final UUID recipient = UUID.randomUUID();
-    private final CourseView course = new CourseView(courseId, null, 1L, "C", "Curso", null, "", true, null, null);
+    private final CourseView course = new CourseView(courseId, null, 1L, "C", "Curso", null, "", true, null, null, "NONE");
     private final SpaceView space = new SpaceView(UUID.randomUUID(), courseId, SpaceView.Kind.VIDEO, true, false);
     private ForumNotifier notifier;
 

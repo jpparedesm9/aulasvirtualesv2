@@ -19,6 +19,7 @@ public class Course {
     @Column(nullable = false) private boolean visible = true;
     @Column(name = "start_at") private Instant startAt;
     @Column(name = "end_at") private Instant endAt;
+    @Column(name = "group_mode", nullable = false) private String groupMode = "NONE";
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
     @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
 
@@ -42,6 +43,7 @@ public class Course {
     public boolean isVisible() { return visible; }
     public Instant getStartAt() { return startAt; }
     public Instant getEndAt() { return endAt; }
+    public String getGroupMode() { return groupMode; }
 
     public void setCategoryId(UUID categoryId) { this.categoryId = categoryId; touch(); }
     public void setShortName(String shortName) { this.shortName = shortName; touch(); }
@@ -50,5 +52,6 @@ public class Course {
     public void setSummary(String summary) { this.summary = summary; touch(); }
     public void setVisible(boolean visible) { this.visible = visible; touch(); }
     public void setDates(Instant startAt, Instant endAt) { this.startAt = startAt; this.endAt = endAt; touch(); }
+    public void setGroupMode(String groupMode) { this.groupMode = groupMode; touch(); }
     private void touch() { this.updatedAt = Instant.now(); }
 }

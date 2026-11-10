@@ -80,6 +80,8 @@ class BackupFlowTest extends AbstractIntegrationTest {
         api.post(admin, "/api/tenant/cohorts/" + cohort + "/members", "{\"userIds\":[\"%s\"]}".formatted(student));
         api.post(admin, "/api/tenant/courses/" + course + "/enrol-methods", "{\"type\":\"COHORT\",\"cohortId\":\"%s\"}".formatted(cohort));
         api.post(admin, "/api/tenant/courses/" + course + "/enrollments", "{\"userIds\":[\"%s\"],\"roleCode\":\"teacher\"}".formatted(teacher));
+        api.post(admin, "/api/tenant/courses/" + course + "/groups", "{\"name\":\"Paralelo A\"}");
+        api.patch(admin, "/api/tenant/courses/" + course, "{\"groupMode\":\"SEPARATE\"}");
         api.patch(admin, "/api/tenant/settings", "{}");
         return new World(course, sub, teacher, student, cohort);
     }
@@ -150,6 +152,9 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(inMyCourses("estudiante", w.courseId())).isTrue();
         assertThat(teacherManagesCourse(w.courseId())).isTrue();
         assertThat(api.get(adminAfter, "/api/tenant/cohorts/" + w.cohortId() + "/members")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(1);
+        // los paralelos y el modo del curso vuelven con él
+        assertThat(api.get(adminAfter, "/api/tenant/courses/" + w.courseId() + "/groups")).hasStatusOk().bodyJson().extractingPath("$[0].name").isEqualTo("Paralelo A");
+        assertThat(api.get(adminAfter, "/api/tenant/courses/" + w.courseId())).hasStatusOk().bodyJson().extractingPath("$.groupMode").isEqualTo("SEPARATE");
         // la restauración dejó un respaldo de seguridad previo y no tocó el historial de trabajos
         assertThat(api.get(adminAfter, "/api/tenant/backups")).hasStatusOk()
                 .bodyJson().extractingPath("$.content[?(@.trigger=='PRE_RESTORE')].status").asArray().containsExactly("COMPLETED");
