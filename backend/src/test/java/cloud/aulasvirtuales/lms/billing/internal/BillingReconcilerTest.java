@@ -383,4 +383,32 @@ class BillingReconcilerTest extends BillingTestSupport {
             assertThat(rs.getBoolean(1)).isTrue();
         }
     }
+    /**
+     * Cobros tardíos sin reembolsar (de cualquier tipo): el tic rápido los reembolsa con la clave «late-» + venta. Con PayPal caído
+     * la pasada se detiene tras 5 fallos seguidos (no sostiene el candado compartido); el resto espera al siguiente tic.
+     */
+    @Test
+    void theRetryTickRefundsLateChargesAndStopsAfterFiveConsecutivePayPalFailures() {
+        List<String> sales = new java.util.ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            String sale = "SALE-LT-" + UUID.randomUUID();
+            sales.add(sale);
+            superuser(("INSERT INTO billing_payment (id, tenant_id, kind, amount_cents, paypal_sale_id, status, paid_at, late_charge)"
+                    + " VALUES ('%s', '%s', 'PLATFORM_PLAN', 2000, '%s', 'COMPLETED', now() - interval '%d minutes', true)").formatted(UUID.randomUUID(), t.tenantId(), sale, 10 - i));
+        }
+        FakePayPal.get().failRefund(true);
+        reconciler.retryCancels();
+        assertThat(FakePayPal.get().count("POST", "/v1/payments/sale/")).isEqualTo(5);
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = '" + t.tenantId() + "' AND status = 'COMPLETED'")).isEqualTo(7);
+        FakePayPal.get().failRefund(false);
+        reconciler.retryCancels();
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = '" + t.tenantId() + "' AND status = 'REFUNDED'")).isEqualTo(7);
+        for (String sale : sales) {
+            assertThat(FakePayPal.get().refundIds(sale)).hasSize(1);
+            assertThat(FakePayPal.get().refundRequestIds(sale)).containsOnly("late-" + sale);
+        }
+        long calls = FakePayPal.get().count("POST", "/v1/payments/sale/");
+        reconciler.retryCancels();   // ya reembolsados: no se vuelve a llamar a PayPal
+        assertThat(FakePayPal.get().count("POST", "/v1/payments/sale/")).isEqualTo(calls);
+    }
 }

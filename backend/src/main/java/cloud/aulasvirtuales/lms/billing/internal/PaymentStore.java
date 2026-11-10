@@ -26,6 +26,9 @@ public class PaymentStore {
         }
     }
 
+    /** Cobro tardío aún sin reembolsar (spec §4.1.3). */
+    public record LateCharge(UUID paymentId, String paypalSaleId) { }
+
     private static final String COLS = "id, tenant_id, subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at, refunded_at, late_charge";
     private final JdbcClient jdbc;
 
@@ -70,10 +73,10 @@ public class PaymentStore {
         return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE paypal_sale_id = :s").param("s", saleId).query(PaymentStore::map).optional();
     }
 
-    /** El último cobro (por fecha de pago) de la suscripción de plan indicada, si lo hay. */
+    /** El último cobro (por fecha de pago) de la suscripción de plan indicada, si lo hay. Un cobro tardío no cuenta: no paga ningún periodo. */
     @Transactional(readOnly = true)
     public Optional<Payment> latestOfSubscription(UUID subscriptionId) {
-        return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE subscription_id = :s ORDER BY paid_at DESC, id LIMIT 1")
+        return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE subscription_id = :s AND NOT late_charge ORDER BY paid_at DESC, id LIMIT 1")
                 .param("s", subscriptionId).query(PaymentStore::map).optional();
     }
 
@@ -96,6 +99,29 @@ public class PaymentStore {
                 .param("id", id).param("tenant", tenantId).param("msub", memberSubscriptionId).param("amount", amountCents).param("sale", saleId)
                 .param("paid", SubscriptionStore.odt(paidAt)).param("fee", charges.feeCents()).param("estimated", charges.feeEstimated())
                 .param("pct", charges.commissionPct()).param("commission", charges.commissionCents()).update() == 1;
+    }
+
+    /**
+     * Cobro tardío de membresía (spec §4.1.3): sin cargos (tarifa y comisión nulas) porque no entra en el libro mayor. {@code true} si
+     * se insertó ahora; un mismo paypal_sale_id nunca entra dos veces. Se une a la transacción del llamador.
+     */
+    @Transactional
+    public boolean insertLateMembershipIfAbsent(UUID id, UUID tenantId, UUID memberSubscriptionId, int amountCents, String saleId, Instant paidAt) {
+        return jdbc.sql("""
+                INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at, late_charge)
+                VALUES (:id, :tenant, :msub, 'MEMBERSHIP', :amount, :sale, 'COMPLETED', :paid, true)
+                ON CONFLICT (paypal_sale_id) DO NOTHING""")
+                .param("id", id).param("tenant", tenantId).param("msub", memberSubscriptionId).param("amount", amountCents).param("sale", saleId)
+                .param("paid", SubscriptionStore.odt(paidAt)).update() == 1;
+    }
+
+    /** Cobros tardíos (de cualquier tipo) aún sin reembolsar, los más antiguos primero. */
+    @Transactional(readOnly = true)
+    public List<LateCharge> lateChargesToRefund(int limit) {
+        return jdbc.sql("""
+                SELECT id, paypal_sale_id FROM billing_payment WHERE late_charge AND status = 'COMPLETED' AND paypal_sale_id IS NOT NULL
+                 ORDER BY paid_at, id LIMIT :l""")
+                .param("l", limit).query((rs, n) -> new LateCharge(rs.getObject("id", UUID.class), rs.getString("paypal_sale_id"))).list();
     }
 
     /** Bruto y comisión del pago (0 si la columna es nula: pagos anteriores a la venta neta). */

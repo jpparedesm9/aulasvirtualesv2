@@ -36,6 +36,20 @@ class PayPalGatewayTest extends BillingTestSupport {
         });
     }
 
+    /** Un reembolso que PayPal no da por hecho (fallido o cancelado) nunca cuenta como hecho; «pending» sí (PayPal lo aceptó). */
+    @Test
+    void onlyACompletedOrPendingRefundIsAccepted() {
+        FakePayPal.get().refundState("failed");
+        assertThatThrownBy(() -> gateway.refundSale("SALE-11", "key-3")).isInstanceOfSatisfying(DomainException.class,
+                e -> assertThat(e.code()).isEqualTo(ErrorCode.PAYPAL_ERROR));
+        FakePayPal.get().refundState("cancelled");
+        assertThatThrownBy(() -> gateway.refundSale("SALE-11", "key-3")).isInstanceOf(DomainException.class);
+        FakePayPal.get().refundState("PENDING");
+        assertThat(gateway.refundSale("SALE-11", "key-3").amountCents()).isEqualTo(2000);
+        FakePayPal.get().refundState("Completed");
+        assertThat(gateway.refundSale("SALE-11", "key-3").refundId()).startsWith("REF-");
+    }
+
     @Test
     void createSubscriptionWithStartTimeSendsIt() {
         String plan = gateway.createMonthlyPlan("Plan de prueba", 2000);

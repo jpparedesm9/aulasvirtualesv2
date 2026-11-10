@@ -38,18 +38,21 @@ public class BillingReconciler {
     private final BillingSettings settings;
     private final DataSource dataSource;
     private final ObjectProvider<PayPalSubscriptionHandler> handlers;
+    private final LateChargeRefunds lateCharges;
 
     BillingReconciler(SubscriptionStore subs, SubscriptionService service, BillingSettings settings, DataSource dataSource,
-                      ObjectProvider<PayPalSubscriptionHandler> handlers) {
+                      ObjectProvider<PayPalSubscriptionHandler> handlers, LateChargeRefunds lateCharges) {
         this.subs = subs; this.service = service; this.settings = settings; this.dataSource = dataSource; this.handlers = handlers;
+        this.lateCharges = lateCharges;
     }
 
     @Scheduled(fixedDelayString = "${app.billing.reconcile-delay:PT6H}", initialDelayString = "${app.billing.reconcile-initial-delay:PT5M}")
     public void tick() { underLock("Repaso de cobros", this::run); }
 
     /**
-     * Tic rápido (spec §4.1: primer reintento de una baja pendiente en 15 minutos como máximo): solo reintenta en PayPal las bajas
-     * pedidas y aún sin confirmar. Bajo el mismo candado de sesión que el repaso: nunca se solapa con él ni con otro nodo.
+     * Tic rápido (spec §4.1: primer reintento de una baja pendiente en 15 minutos como máximo): reintenta en PayPal las bajas pedidas y
+     * aún sin confirmar y los reembolsos de los cobros tardíos (de planes y de membresías: todos son pagos de billing). Bajo el mismo
+     * candado de sesión que el repaso: nunca se solapa con él ni con otro nodo. Cada pasada se detiene tras 5 fallos seguidos de PayPal.
      */
     @Scheduled(fixedDelayString = "${app.billing.cancel-retry-delay:PT10M}", initialDelayString = "${app.billing.cancel-retry-initial-delay:PT2M}")
     public void retryCancels() { underLock("Reintento de bajas", this::retryPendingCancels); }
@@ -78,7 +81,10 @@ public class BillingReconciler {
         }
     }
 
-    /** Membresías (y demás suscripciones ajenas) por el SPI. Las bajas pendientes de los planes de institución llegan en otra tarea. */
+    /**
+     * Membresías (y demás suscripciones ajenas) por el SPI; después, los cobros tardíos sin reembolsar. Las bajas pendientes de los
+     * planes de institución llegan en otra tarea.
+     */
     private void retryPendingCancels() {
         for (PayPalSubscriptionHandler h : handlers.orderedStream().toList()) {
             try {
@@ -86,6 +92,11 @@ public class BillingReconciler {
             } catch (RuntimeException e) {
                 log.warn("Reintento de bajas de {} fallido ({})", h.getClass().getSimpleName(), e.getClass().getSimpleName());
             }
+        }
+        try {
+            lateCharges.retryPending();
+        } catch (RuntimeException e) {
+            log.warn("Reembolso de cobros tardíos fallido ({})", e.getClass().getSimpleName());
         }
     }
 

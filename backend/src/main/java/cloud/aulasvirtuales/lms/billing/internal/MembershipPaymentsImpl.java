@@ -6,19 +6,44 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 class MembershipPaymentsImpl implements MembershipPayments {
 
-    private final PaymentStore payments;
+    private static final Logger log = LoggerFactory.getLogger(MembershipPaymentsImpl.class);
 
-    MembershipPaymentsImpl(PaymentStore payments) { this.payments = payments; }
+    private final PaymentStore payments;
+    private final LateChargeRefunds lateCharges;
+
+    MembershipPaymentsImpl(PaymentStore payments, LateChargeRefunds lateCharges) {
+        this.payments = payments;
+        this.lateCharges = lateCharges;
+    }
 
     @Override
     public Optional<UUID> recordSale(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt, SaleCharges charges) {
         UUID id = UUID.randomUUID();
         return payments.insertMembershipIfAbsent(id, tenantId, memberSubscriptionId, amountCents, paypalSaleId, paidAt, charges) ? Optional.of(id) : Optional.empty();
+    }
+
+    @Override
+    public Optional<UUID> recordLateCharge(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt) {
+        UUID id = UUID.randomUUID();
+        return payments.insertLateMembershipIfAbsent(id, tenantId, memberSubscriptionId, amountCents, paypalSaleId, paidAt) ? Optional.of(id) : Optional.empty();
+    }
+
+    @Override
+    public boolean refundLateCharge(UUID paymentId) {
+        try {
+            return payments.byId(paymentId).filter(p -> p.lateCharge() && "COMPLETED".equals(p.status()) && "MEMBERSHIP".equals(p.kind()) && p.paypalSaleId() != null)
+                    .map(p -> lateCharges.refund(p.id(), p.paypalSaleId())).orElse(false);
+        } catch (RuntimeException e) {   // sin base de datos: el tic lo reintenta
+            log.warn("Cobro tardío {}: no se pudo leer para reembolsarlo ({})", paymentId, e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     @Override

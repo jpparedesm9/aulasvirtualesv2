@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
+import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
 import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalClient;
@@ -36,6 +37,10 @@ public class PayPalWebhookService {
     /** Tope del cuerpo en bytes (spec §7); el controlador lee a lo sumo uno más para saber si se pasó. */
     public static final int MAX_BODY = 64 * 1024;
     static final String UNKNOWN_SUBSCRIPTION = "unknown subscription";
+    /** Nota del evento de un cobro tardío de plan (spec §4.1.3). */
+    public static final String LATE_CHARGE = "cobro tardío: se reembolsa entero";
+    /** Nota del evento del reembolso o reversión de un cobro tardío: no se asienta nada. */
+    public static final String LATE_CHARGE_ABSORBED = "cobro tardío: lo absorbe la plataforma";
 
     private final PayPalClient paypal;
     private final PayPalConfigProvider config;
@@ -48,11 +53,13 @@ public class PayPalWebhookService {
     private final ObjectProvider<PayPalSubscriptionHandler> handlers;
     private final TransactionTemplate tx;
     private final PackService packs;
+    private final LateChargeRefunds lateCharges;
 
     PayPalWebhookService(PayPalClient paypal, PayPalConfigProvider config, PayPalEventStore events, SubscriptionStore subs, SubscriptionService subscriptions,
                          PaymentStore payments, BillingNotifier notifier, ObjectMapper mapper, ObjectProvider<PayPalSubscriptionHandler> handlers,
-                         PlatformTransactionManager txManager, PackService packs) {
+                         PlatformTransactionManager txManager, PackService packs, LateChargeRefunds lateCharges) {
         this.packs = packs;
+        this.lateCharges = lateCharges;
         this.paypal = paypal;
         this.config = config;
         this.events = events;
@@ -169,7 +176,7 @@ public class PayPalWebhookService {
     /**
      * Registra el pago (el sale id es único: un reintento no lo duplica), concilia (extiende el periodo; un PAST_DUE vuelve a ACTIVE) y
      * avisa solo la primera vez. Si PayPal no responde en la conciliación, el pago y el aviso ya están y se relanza el fallo: PayPal
-     * reintenta y la conciliación se completa.
+     * reintenta y la conciliación se completa. Un cobro tardío (ejecutado después de pedida la baja) sigue {@link #lateCharge}.
      */
     private String saleCompleted(Sub s, PayPalSubscriptionHandler.Sale sale) {
         if (sale == null) {
@@ -177,6 +184,8 @@ public class PayPalWebhookService {
             subscriptions.reconcile(s);
             return "invalid sale";
         }
+        Optional<String> late = lateCharge(s, sale);
+        if (late.isPresent()) return late.get();
         boolean inserted = payments.insertIfAbsent(new PaymentStore.Payment(UUID.randomUUID(), s.tenantId(), s.id(), "PLATFORM_PLAN", sale.amountCents(),
                 sale.saleId(), "COMPLETED", sale.paidAt(), null));
         RuntimeException failure = null;
@@ -191,9 +200,40 @@ public class PayPalWebhookService {
     }
 
     /**
-     * Reembolso o reversión. Un pago que no es de membresía pasa a REFUNDED sin más. Uno de membresía se ofrece a los manejadores dentro
-     * de una transacción y con la fila del pago bloqueada (P3): el manejador calcula bajo ese bloqueo lo que queda por reembolsar, así
-     * que dos reembolsos simultáneos no debitan más que el pago. Después, en la misma transacción, el pago pasa a REFUNDED solo si lo
+     * Cobro tardío de un plan (spec §4.1.3): bajo el bloqueo de la suscripción se relee su baja; si el cobro es posterior a la petición,
+     * se guarda el pago con {@code late_charge} y nada más (sin conciliar, así que el periodo no se extiende, y sin «pago recibido»).
+     * Fuera de la transacción se reembolsa entero (si falla, lo reintenta el tic rápido) y se reintenta la baja en PayPal. Nunca lanza
+     * por PayPal. Vacío si el cobro no es tardío.
+     */
+    private Optional<String> lateCharge(Sub s, PayPalSubscriptionHandler.Sale sale) {
+        Optional<UUID> recorded = tx.execute(st -> {
+            subs.lock(s.id());
+            Sub fresh = subs.byId(s.id()).orElse(s);
+            if (!Cancellation.isLateCharge(fresh.cancellation(), sale.paidAt())) return null;
+            UUID id = UUID.randomUUID();
+            boolean inserted = payments.insertIfAbsent(new PaymentStore.Payment(id, fresh.tenantId(), fresh.id(), "PLATFORM_PLAN", sale.amountCents(), sale.saleId(),
+                    "COMPLETED", sale.paidAt(), null, true));
+            return inserted ? Optional.of(id) : Optional.<UUID>empty();
+        });
+        if (recorded == null) return Optional.empty();
+        if (recorded.isPresent()) {   // un reenvío no vuelve a reembolsar: si el primero falló, el tic lo reintenta
+            log.warn("Cobro tardío {} de la suscripción {}: llegó con la baja pedida, se reembolsa entero", recorded.get(), s.id());
+            lateCharges.refund(recorded.get(), sale.saleId());
+            try {
+                subscriptions.retryRequestedCancel(s);
+            } catch (RuntimeException e) {
+                log.warn("Cobro tardío de la suscripción {}: no se pudo reintentar la baja ({})", s.id(), e.getClass().getSimpleName());
+            }
+        }
+        return Optional.of(LATE_CHARGE);
+    }
+
+    /**
+     * Reembolso o reversión. Un cobro tardío, sea del tipo que sea, no entró en el libro mayor: nada se asienta ni se ofrece a los
+     * manejadores (nota {@link #LATE_CHARGE_ABSORBED}) y pasa a REFUNDED si la reversión o el reembolso es total. Un pago que no es de
+     * membresía pasa a REFUNDED sin más. Uno de membresía se ofrece a los manejadores dentro de una transacción y con la fila del pago
+     * bloqueada (P3): el manejador calcula bajo ese bloqueo lo que queda por reembolsar, así que dos reembolsos simultáneos no debitan
+     * más que el pago. Después, en la misma transacción, el pago pasa a REFUNDED solo si lo
      * reembolsado en el libro mayor alcanza el bruto; uno parcial lo deja COMPLETED. La referencia externa es el id del reembolso
      * ({@code resource.id}) o, en una reversión (cuyo recurso es la propia venta), el id del evento, que PayPal repite al reintentar
      * (pendiente de comprobar en sandbox). El derecho del miembro no se toca (decisión humana). La nota del primer manejador que la dé
@@ -205,6 +245,11 @@ public class PayPalWebhookService {
         Optional<PaymentStore.Payment> found = payments.bySaleId(saleId);
         if (found.isEmpty()) return "unknown payment";
         PaymentStore.Payment p = found.get();
+        if (p.lateCharge()) {
+            // uno parcial (hecho a mano en PayPal) lo deja COMPLETED: el tic pide el reembolso total, que devuelve lo que falte
+            if (type.endsWith("REVERSED") || refundedCents(resource, p.amountCents()) >= p.amountCents()) payments.markRefunded(p.id());
+            return LATE_CHARGE_ABSORBED;
+        }
         if (!"MEMBERSHIP".equals(p.kind())) {
             payments.markRefunded(p.id());
             return null;

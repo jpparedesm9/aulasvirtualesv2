@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cloud.aulasvirtuales.lms.billing.CancelOrigin;
 import cloud.aulasvirtuales.lms.billing.CancelReason;
 import cloud.aulasvirtuales.lms.billing.MembershipPayments;
+import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.billing.internal.BillingReconciler;
 import cloud.aulasvirtuales.lms.billing.internal.ExemptionStore;
@@ -324,6 +325,144 @@ class MemberLifecycleTest extends MembershipTestSupport {
         lifecycle.reconcile(s);   // la conciliación reintenta la baja y la confirma, sin mover el periodo
         assertThat(reload(s).currentPeriodEnd()).isEqualTo(end);
         assertThat(reload(s).cancellation().pending()).isFalse();
+    }
+
+    private long ledgerEntries() { return superuserCount("SELECT count(*) FROM ledger_entry WHERE tenant_id = '" + t.tenantId() + "'"); }
+
+    /**
+     * Spec §4.1.3: un cobro ejecutado después de pedir la baja (PayPal aún no la había confirmado) se guarda como tardío, se reembolsa
+     * entero en PayPal, no entra en el libro mayor ni alarga el periodo, y la baja se reintenta.
+     */
+    @Test
+    void aChargeAfterTheCancellationRequestIsRefundedInFullAndNeverReachesTheLedger() {
+        MemberSub s = activeMember("socio40");
+        FakePayPal.get().failCancellation(true);
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        assertThat(reload(s).cancellation().pending()).isTrue();
+        FakePayPal.get().failCancellation(false);
+        LedgerBalance before = ledger.balance(t.tenantId());
+        long entries = ledgerEntries();
+        Instant end = reload(s).currentPeriodEnd();
+        String saleId = "SALE-M-" + UUID.randomUUID();
+        FakePayPal.get().registerSale(saleId, "15.00");
+        PayPalSubscriptionHandler.Sale sale = new PayPalSubscriptionHandler.Sale(saleId, 1500, Instant.now(), 60);
+        assertThat(lifecycle.recordSale(s, sale)).isEqualTo(MemberSubscriptionService.LATE_CHARGE);   // la nota que se guarda con el evento
+        assertThat(paymentsWhere(s, "late_charge AND paypal_sale_id = '" + saleId + "' AND kind = 'MEMBERSHIP' AND amount_cents = 1500 AND status = 'REFUNDED'"
+                + " AND fee_cents IS NULL AND commission_cents IS NULL")).isEqualTo(1);
+        assertThat(FakePayPal.get().refundIds(saleId)).hasSize(1);
+        assertThat(FakePayPal.get().refundRequestIds(saleId)).containsOnly("late-" + saleId);
+        assertThat(FakePayPal.get().refundBody(saleId)).isEqualTo("{}");   // total: sin importe
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(before);
+        assertThat(ledgerEntries()).isEqualTo(entries);
+        assertThat(reload(s).currentPeriodEnd()).isEqualTo(end);
+        assertThat(reload(s).cancellation().pending()).isFalse();   // la baja se reintentó y PayPal la aceptó
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(lifecycle.recordSale(s, sale)).isEqualTo(MemberSubscriptionService.LATE_CHARGE);   // reenvío
+        assertThat(FakePayPal.get().refundIds(saleId)).hasSize(1);
+        assertThat(ledgerEntries()).isEqualTo(entries);
+    }
+
+    /** El webhook del reembolso de un cobro tardío lo marca REFUNDED sin asientos ni aviso, y el tic ya no lo reembolsa. */
+    @Test
+    void theRefundWebhookOfALateChargeMarksItRefundedWithoutEntries() {
+        MemberSub s = activeMember("socio41");
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        FakePayPal.get().failRefund(true);
+        String saleId = "SALE-M-" + UUID.randomUUID();
+        lifecycle.recordSale(s, new PayPalSubscriptionHandler.Sale(saleId, 1500, Instant.now(), null));
+        assertThat(paymentsWhere(s, "late_charge AND status = 'COMPLETED'")).isEqualTo(1);   // el reembolso falló: queda por reembolsar
+        LedgerBalance before = ledger.balance(t.tenantId());
+        long entries = ledgerEntries();
+        String eventId = "WH-M-" + UUID.randomUUID();
+        assertThat(webhook(eventId, "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-" + UUID.randomUUID() + "\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"15.00\"}}")
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(paymentsWhere(s, "late_charge AND status = 'REFUNDED' AND refunded_at IS NOT NULL")).isEqualTo(1);
+        assertThat(ledgerEntries()).isEqualTo(entries);
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(before);
+        assertThat(notices("membership.refund")).isZero();
+        assertThat(eventStore.errorOf(eventId)).contains(cloud.aulasvirtuales.lms.billing.internal.PayPalWebhookService.LATE_CHARGE_ABSORBED);
+        FakePayPal.get().failRefund(false);
+        long calls = FakePayPal.get().count("POST", "/v1/payments/sale/" + saleId);
+        reconciler.retryCancels();
+        assertThat(FakePayPal.get().count("POST", "/v1/payments/sale/" + saleId)).isEqualTo(calls);
+    }
+
+    /** Si PayPal no acepta el reembolso, el tic lo reintenta con la misma clave hasta lograrlo, y después no lo repite. */
+    @Test
+    void aFailedLateChargeRefundIsRetriedByTheTickOnceAndOnlyOnce() {
+        MemberSub s = activeMember("socio42");
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        FakePayPal.get().failRefund(true);
+        String saleId = "SALE-M-" + UUID.randomUUID();
+        assertThat(lifecycle.recordSale(s, new PayPalSubscriptionHandler.Sale(saleId, 1500, Instant.now(), null)))
+                .isEqualTo(MemberSubscriptionService.LATE_CHARGE);   // nunca lanza: el webhook no falla
+        assertThat(paymentsWhere(s, "late_charge AND status = 'COMPLETED'")).isEqualTo(1);
+        reconciler.retryCancels();   // PayPal sigue fallando
+        assertThat(paymentsWhere(s, "late_charge AND status = 'COMPLETED'")).isEqualTo(1);
+        FakePayPal.get().failRefund(false);
+        reconciler.retryCancels();
+        assertThat(paymentsWhere(s, "late_charge AND status = 'REFUNDED'")).isEqualTo(1);
+        assertThat(FakePayPal.get().refundIds(saleId)).hasSize(1);
+        assertThat(FakePayPal.get().refundRequestIds(saleId)).hasSize(3).containsOnly("late-" + saleId);
+        reconciler.retryCancels();   // ya reembolsado: no se reembolsa de nuevo
+        assertThat(FakePayPal.get().refundRequestIds(saleId)).hasSize(3);
+        assertThat(FakePayPal.get().refundIds(saleId)).hasSize(1);
+    }
+
+    /**
+     * Review Focus 3: un cobro ejecutado un segundo ANTES de pedir la baja, cuyo aviso llega después, es legítimo: venta neta en el libro
+     * mayor, periodo extendido (aunque PayPal ya tenga la baja), sin reembolso, y la baja sigue pedida para el fin del periodo nuevo.
+     * Repetir el aviso no lo vuelve a extender.
+     */
+    @Test
+    void aChargeExecutedBeforeTheCancellationRequestIsKeptAndExtendsThePeriod() {
+        MemberSub s = activeMember("socio43");
+        superuser("UPDATE member_subscription SET current_period_end = now() + interval '1 hour' WHERE id = '" + s.id() + "'");   // renovación inminente
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        MemberSub requested = reload(s);
+        Instant requestedAt = requested.cancellation().requestedAt();
+        String saleId = "SALE-M-" + UUID.randomUUID();
+        PayPalSubscriptionHandler.Sale sale = new PayPalSubscriptionHandler.Sale(saleId, 1500, requestedAt.minusSeconds(1), null);
+        assertThat(lifecycle.recordSale(s, sale)).isNull();
+        assertThat(paymentsWhere(s, "paypal_sale_id = '" + saleId + "' AND NOT late_charge AND status = 'COMPLETED'")).isEqualTo(1);
+        assertThat(entries(s, "SALE", 1500)).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry e JOIN billing_payment p ON p.id = e.payment_id WHERE p.paypal_sale_id = '" + saleId
+                + "' AND e.kind IN ('PROCESSOR_FEE','SALE_COMMISSION') AND e.amount_cents < 0")).isEqualTo(2);
+        assertThat(FakePayPal.get().refundRequestIds(saleId)).isEmpty();
+        MemberSub extended = reload(s);
+        assertThat(extended.currentPeriodEnd()).isAfter(Instant.now().plus(Duration.ofDays(27)));
+        assertThat(extended.cancelAtPeriodEnd()).isTrue();
+        assertThat(extended.cancellation().requestedAt()).isEqualTo(requestedAt);
+        assertThat(extended.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(lifecycle.recordSale(s, sale)).isNull();   // reenvío
+        lifecycle.reconcile(s);
+        assertThat(reload(s).currentPeriodEnd()).isEqualTo(extended.currentPeriodEnd());
+        assertThat(entries(s, "SALE", 1500)).isEqualTo(1);
+        // un cobro legítimo antiguo (ya reflejado en el periodo, p. ej. el primero) se asienta pero no lo vuelve a alargar
+        lifecycle.recordSale(s, new PayPalSubscriptionHandler.Sale("SALE-M-" + UUID.randomUUID(), 1500, requestedAt.minus(Duration.ofDays(20)), null));
+        assertThat(entries(s, "SALE", 1500)).isEqualTo(2);
+        assertThat(reload(s).currentPeriodEnd()).isEqualTo(extended.currentPeriodEnd());
+    }
+
+    /** Tope de tiempo del tic: con PayPal caído, la pasada de bajas pendientes se detiene tras 5 fallos seguidos. */
+    @Test
+    void aCancelRetryPassStopsAfterFiveConsecutivePayPalFailures() {
+        FakePayPal.get().failCancellation(true);
+        for (int i = 0; i < 7; i++) {
+            MemberSub s = activeMember("socio5" + i);
+            lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        }
+        assertThat(superuserCount("SELECT count(*) FROM member_subscription WHERE tenant_id = '" + t.tenantId()
+                + "' AND cancel_requested_at IS NOT NULL AND cancel_confirmed_at IS NULL")).isEqualTo(7);
+        FakePayPal.get().failSubscriptionReads(true);
+        long reads = FakePayPal.get().count("GET", "/v1/billing/subscriptions/");
+        lifecycle.retryPendingCancels();
+        assertThat(FakePayPal.get().count("GET", "/v1/billing/subscriptions/") - reads).isEqualTo(5);
+        FakePayPal.get().failSubscriptionReads(false);
+        FakePayPal.get().failCancellation(false);
+        lifecycle.retryPendingCancels();
+        assertThat(superuserCount("SELECT count(*) FROM member_subscription WHERE tenant_id = '" + t.tenantId()
+                + "' AND cancel_requested_at IS NOT NULL AND cancel_confirmed_at IS NULL")).isZero();
     }
 
     /** Baja durante la gracia de un pago fallido (periodo vencido) con PayPal fallando: sin acceso al instante; vence al confirmarse. */

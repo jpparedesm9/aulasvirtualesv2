@@ -13,4 +13,13 @@ public record Cancellation(Instant requestedAt, CancelOrigin origin, String reas
                            Instant confirmedAt) {
     /** ¿Falta confirmar la baja en PayPal? */
     public boolean pending() { return confirmedAt == null; }
+
+    /**
+     * Cobro tardío (spec §4.1.3): PayPal lo ejecutó DESPUÉS de pedida la baja (se compara la hora del cobro, no la de llegada del
+     * webhook). Uno del mismo instante o anterior es legítimo. Sin fecha de petición (sin baja, o marcada antes de registrarla) nunca
+     * lo es.
+     */
+    public static boolean isLateCharge(Cancellation c, Instant paidAt) {
+        return c != null && c.requestedAt() != null && paidAt != null && paidAt.isAfter(c.requestedAt());
+    }
 }

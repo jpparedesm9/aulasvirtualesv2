@@ -335,6 +335,22 @@ public class SubscriptionService {
         return expireNow(fresh);
     }
 
+    /**
+     * Tras un cobro tardío (spec §4.1.3): PayPal acaba de cobrar, así que se le vuelve a pedir la baja (fuera de toda transacción),
+     * esté la fila como esté (si ya no cobra, {@link #cancelStrict} lo da por bueno). Si la acepta y la baja estaba pendiente, se anota
+     * confirmada bajo el bloqueo. No toca el estado ni el periodo. Sin confirmación queda como estaba.
+     */
+    public Sub retryRequestedCancel(Sub s) {
+        Sub cur = subs.byId(s.id()).orElse(s);
+        if (cur.source() != SubscriptionSource.PAYPAL || !tryCancel(cur, "Baja pedida")) return cur;
+        if (cur.cancellation() == null || !cur.cancellation().pending()) return cur;
+        return tx.execute(st -> {
+            Sub fresh = locked(cur);
+            subs.confirmCancel(fresh.id(), Instant.now());
+            return subs.byId(fresh.id()).orElse(fresh);
+        });
+    }
+
     public Sub markPastDue(Sub s) { return emit(tx.execute(st -> pastDue(s))); }
 
     private Outcome pastDue(Sub s) {

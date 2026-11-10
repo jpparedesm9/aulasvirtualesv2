@@ -55,12 +55,18 @@ public class MemberSubscriptionService implements Memberships {
     static final int MAX_PER_TICK = 200;
     /** Bajas pendientes de confirmar en PayPal que se reintentan por pasada del tic rápido. */
     static final int MAX_CANCEL_RETRIES_PER_TICK = 500;
+    /** Un cobro legítimo con la baja pedida es la renovación si se cobró a partir de esta antelación respecto del fin del periodo. */
+    static final Duration RENEWAL_WINDOW = Duration.ofDays(15);
+    /** Fallos seguidos de PayPal tras los que se detiene una pasada del tic rápido (con PayPal caído, 500 filas × 15 s serían horas). */
+    static final int MAX_CONSECUTIVE_PAYPAL_FAILURES = 5;
     /** Filas por pasada del barrido; solo las pruebas lo cambian (sin otro contexto de Spring). */
     private volatile int sweepLimit = MAX_PER_TICK;
     /** Notas que se guardan junto al evento de PayPal cuando un cobro no se puede asentar (P5). */
     static final String TENANT_MISMATCH = "institución del pago y de la membresía no coinciden: no se asienta";
     static final String SALE_OF_ANOTHER = "venta ya registrada para otra suscripción: no se asienta";
     static final String NOTHING_TO_REFUND = "sin importe por reembolsar: no se asienta";
+    /** Nota del evento de un cobro tardío (spec §4.1.3). */
+    static final String LATE_CHARGE = "cobro tardío: se reembolsa entero";
 
     /** Resultado de una escritura: la fila resultante y el aviso (si procede) que se emite después del commit. */
     private record Outcome(MemberSub sub, Runnable notice) { }
@@ -229,8 +235,8 @@ public class MemberSubscriptionService implements Memberships {
 
     /**
      * Regla de la baja al conciliar: con la baja pedida, el periodo de la fila no se mueve aunque PayPal informe otro (lo pagado
-     * termina donde estaba). Una fila sin periodo (PENDING) sí lo toma de PayPal. Aquí va la única excepción prevista: un cobro
-     * legítimo registrado justo antes de la petición.
+     * termina donde estaba). Una fila sin periodo (PENDING) sí lo toma de PayPal. La única excepción, un cobro legítimo ejecutado antes
+     * de la petición, no pasa por aquí: lo extiende {@link #recordSale} con la venta, en la misma transacción que sus asientos.
      */
     private static boolean periodFrozenByCancel(MemberSub fresh) {
         return cancelRequested(fresh) && fresh.currentPeriodEnd() != null;
@@ -316,11 +322,19 @@ public class MemberSubscriptionService implements Memberships {
 
     // ------------------------------------------------------------------ cobros y reembolsos (spec B §4.5)
 
+    /** Resultado de asentar una venta: la nota del evento y, si fue un cobro tardío recién registrado, su pago (para reembolsarlo). */
+    private record SaleRecorded(String note, boolean late, UUID latePaymentId) { }
+
     /**
-     * Pago de membresía y sus asientos (bruto, tarifa y comisión) en UNA transacción (la venta y los asientos son únicos: un reintento no
-     * duplica nada); después concilia (extiende el periodo; un PAST_DUE vuelve a ACTIVE). La comisión del plan vigente y la tarifa estimada
-     * se resuelven antes de abrir la transacción y quedan fijadas en el pago; si esa consulta falla, se relanza sin escribir nada. Si
+     * Pago de membresía y sus asientos (bruto, tarifa y comisión) en UNA transacción, bajo el bloqueo de la fila (la baja se registra
+     * bajo el mismo bloqueo: la comparación con su fecha es exacta). La venta y los asientos son únicos: un reintento no duplica nada.
+     * Después concilia (extiende el periodo; un PAST_DUE vuelve a ACTIVE). La comisión del plan vigente y la tarifa estimada se
+     * resuelven antes de abrir la transacción y quedan fijadas en el pago; si esa consulta falla, se relanza sin escribir nada. Si
      * PayPal no responde al conciliar, se relanza: PayPal reintenta.
+     *
+     * <p>Con la baja pedida (spec §4.1.3): un cobro ejecutado DESPUÉS de la petición es tardío ({@link #refundLateCharge}); uno anterior o del
+     * mismo instante es legítimo, se asienta como hoy y extiende el periodo en la misma transacción ({@link #extendForLegitimateSale}),
+     * porque la conciliación de una fila con la baja pedida no lo mueve.
      */
     public String recordSale(MemberSub s, PayPalSubscriptionHandler.Sale sale) {
         if (sale == null) {
@@ -328,31 +342,77 @@ public class MemberSubscriptionService implements Memberships {
             reconcile(s);
             return "invalid sale";
         }
-        SaleCharges charges = SaleCharges.of(sale.amountCents(), sale.feeCents(), terms.estimateProcessorFeeCents(sale.amountCents()),
+        // la fecha de la petición nunca cambia una vez escrita: si ya es tardío, lo será bajo el bloqueo (y no hacen falta los cargos)
+        boolean lateAlready = Cancellation.isLateCharge(subs.byId(s.id()).orElse(s).cancellation(), sale.paidAt());
+        SaleCharges charges = lateAlready ? null : SaleCharges.of(sale.amountCents(), sale.feeCents(), terms.estimateProcessorFeeCents(sale.amountCents()),
                 terms.commissionPct(s.tenantId()));
-        String note;
+        SaleRecorded recorded;
         try {
-            note = write(s.tenantId(), () -> {
-                Optional<UUID> inserted = payments.recordSale(s.tenantId(), s.id(), sale.amountCents(), sale.saleId(), sale.paidAt(), charges);
-                if (inserted.isEmpty()) {
-                    // venta ya registrada: si es la de esta suscripción, su asiento entró con ella; si es de otra (o de un plan), no se toca nada
-                    return subs.saleOwner(sale.saleId()).filter(o -> !s.id().equals(o.memberSubscriptionId())).map(o -> {
-                        log.warn("Venta de PayPal de la membresía {} ya registrada en el pago {} de otra suscripción", s.id(), o.paymentId());
-                        return SALE_OF_ANOTHER;
-                    }).orElse(null);
+            recorded = write(s.tenantId(), () -> {
+                MemberSub fresh = locked(s);
+                if (Cancellation.isLateCharge(fresh.cancellation(), sale.paidAt())) {
+                    Optional<UUID> late = payments.recordLateCharge(s.tenantId(), s.id(), sale.amountCents(), sale.saleId(), sale.paidAt());
+                    return new SaleRecorded(late.isPresent() ? LATE_CHARGE : alreadyRecorded(s, sale).orElse(LATE_CHARGE), true, late.orElse(null));
                 }
+                Optional<UUID> inserted = payments.recordSale(s.tenantId(), s.id(), sale.amountCents(), sale.saleId(), sale.paidAt(), charges);
+                // venta ya registrada: si es la de esta suscripción, su asiento entró con ella; si es de otra (o de un plan), no se toca nada
+                if (inserted.isEmpty()) return new SaleRecorded(alreadyRecorded(s, sale).orElse(null), false, null);
                 UUID paymentId = inserted.get();
                 // P5: el libro mayor no comprueba que pago e institución casen; se verifica con la fila del pago antes de asentar
                 if (!subs.paymentOwner(paymentId).map(o -> o.consistent(s.tenantId())).orElse(false)) throw new TenantMismatch();
                 ledger.recordSale(s.tenantId(), paymentId, sale.amountCents(), charges, sale.paidAt());
-                return null;
+                extendForLegitimateSale(fresh, sale.paidAt());
+                return new SaleRecorded(null, false, null);
             });
         } catch (TenantMismatch e) {   // se deshizo el pago entero: ni cobro ni asiento
             log.warn("Venta de PayPal de la membresía {}: la institución del pago no coincide; no se asienta", s.id());
             return TENANT_MISMATCH;
         }
+        if (recorded.late()) {
+            if (recorded.latePaymentId() != null) refundLateCharge(s, recorded.latePaymentId());
+            return recorded.note();
+        }
         reconcile(s);
-        return note;
+        return recorded.note();
+    }
+
+    /** Nota si la venta ya estaba registrada en el pago de OTRA suscripción (o de un plan); vacío si es de esta. */
+    private Optional<String> alreadyRecorded(MemberSub s, PayPalSubscriptionHandler.Sale sale) {
+        return subs.saleOwner(sale.saleId()).filter(o -> !s.id().equals(o.memberSubscriptionId())).map(o -> {
+            log.warn("Venta de PayPal de la membresía {} ya registrada en el pago {} de otra suscripción", s.id(), o.paymentId());
+            return SALE_OF_ANOTHER;
+        });
+    }
+
+    /**
+     * Cobro legítimo con la baja pedida (dentro de la transacción del cobro, bajo el bloqueo y solo si la venta se insertó ahora): si es
+     * la renovación (cobrado en los últimos {@link #RENEWAL_WINDOW} del periodo o después de su fin), el periodo se alarga un mes desde
+     * su fin, como lo haría PayPal desde su fecha de cobro. Uno anterior ya está reflejado en el periodo (p. ej. el primero, cuyo fin
+     * fijó la activación) y no lo mueve. La baja sigue pedida y vale para el fin del periodo nuevo.
+     */
+    private void extendForLegitimateSale(MemberSub fresh, Instant paidAt) {
+        Instant end = fresh.currentPeriodEnd();
+        if (!cancelRequested(fresh) || end == null || paidAt.isBefore(end.minus(RENEWAL_WINDOW))) return;
+        if (fresh.status() != SubscriptionStatus.ACTIVE && fresh.status() != SubscriptionStatus.PAST_DUE) return;
+        subs.update(fresh.with(fresh.status(), fresh.currentPeriodStart(), plusMonth(end), fresh.cancelAtPeriodEnd()));
+    }
+
+    /**
+     * Cobro tardío recién registrado (sin asientos, periodo intacto, sin aviso): fuera de toda transacción se reembolsa entero en PayPal
+     * (si falla, el tic rápido de billing lo reintenta con la misma clave) y se vuelve a pedir la baja, esté la fila como esté (PayPal
+     * acaba de cobrar: si ya no cobra, {@link #cancelStrict} lo da por bueno); si lo acepta y la baja estaba pendiente, se confirma.
+     * Nunca lanza.
+     */
+    private void refundLateCharge(MemberSub s, UUID paymentId) {
+        log.warn("Cobro tardío {} de la membresía {}: llegó con la baja pedida, se reembolsa entero", paymentId, s.id());
+        payments.refundLateCharge(paymentId);
+        try {
+            MemberSub cur = subs.byId(s.id()).orElse(s);
+            if (!chargedByPayPal(cur) || !tryCancel(cur, "Baja pedida")) return;   // sin confirmar: el tic rápido la reintenta
+            if (cur.status().open() && cur.cancellation() != null && cur.cancellation().pending()) emit(confirmed(cur));
+        } catch (RuntimeException e) {
+            log.warn("Cobro tardío de la membresía {}: no se pudo reintentar la baja ({})", s.id(), e.getClass().getSimpleName());
+        }
     }
 
     /** Pago e institución no casan dentro de la transacción del cobro: deshace el pago recién insertado. */
@@ -465,21 +525,32 @@ public class MemberSubscriptionService implements Memberships {
     /**
      * Reintenta las bajas pendientes de confirmar en PayPal, las más antiguas primero. Por cada una se lee PayPal: si ya no cobra (o
      * no la conoce) se confirma; si sigue cobrando, se pide la baja y se confirma si PayPal la acepta. El fallo de una fila se registra
-     * y la pasada sigue con la siguiente.
+     * y la pasada sigue con la siguiente, salvo tras {@link #MAX_CONSECUTIVE_PAYPAL_FAILURES} fallos seguidos: con PayPal caído la pasada
+     * se detiene para no sostener el candado compartido del tic; el resto espera al siguiente.
      */
     public void retryPendingCancels() {
+        int failures = 0;
         for (MemberSub s : subs.pendingCancels(MAX_CANCEL_RETRIES_PER_TICK)) {
+            boolean settled;
             try {
-                retryCancel(s);
+                settled = retryCancel(s);
             } catch (RuntimeException e) {
                 log.warn("Reintento de bajas: membresía {} no procesada ({})", s.id(), e.getClass().getSimpleName());
+                settled = false;
+            }
+            if (settled) {
+                failures = 0;
+            } else if (++failures >= MAX_CONSECUTIVE_PAYPAL_FAILURES) {
+                log.warn("Reintento de bajas: {} fallos seguidos de PayPal; el resto espera al siguiente tic", failures);
+                return;
             }
         }
     }
 
-    private MemberSub retryCancel(MemberSub s) {
+    /** {@code false} si PayPal no confirmó una baja pendiente; {@code true} si quedó confirmada o no había nada que reintentar. */
+    private boolean retryCancel(MemberSub s) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
-        if (!cur.status().open() || cur.cancellation() == null || !cur.cancellation().pending() || !chargedByPayPal(cur)) return cur;
+        if (!cur.status().open() || cur.cancellation() == null || !cur.cancellation().pending() || !chargedByPayPal(cur)) return true;
         PayPalStatus remote = null;
         try {
             remote = PayPalStatus.of(paypal.getSubscription(cur.paypalSubscriptionId()).status());
@@ -487,7 +558,8 @@ public class MemberSubscriptionService implements Memberships {
             if (!notFound(e)) throw e;
         }
         boolean stopped = remote == null || remote.notCharging() || tryCancel(cur, "Baja pedida");
-        return stopped ? emit(confirmed(cur)) : cur;
+        if (stopped) emit(confirmed(cur));
+        return stopped;
     }
 
     // ------------------------------------------------------------------ repaso (bajo el candado de sesión de billing, sin transacción exterior)

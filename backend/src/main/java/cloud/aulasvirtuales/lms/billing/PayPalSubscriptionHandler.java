@@ -41,7 +41,8 @@ public interface PayPalSubscriptionHandler {
     /**
      * Se llama dentro de la transacción de billing, con la fila del pago bloqueada; después billing marca el pago REFUNDED si lo
      * reembolsado alcanza el bruto. Debe ser idempotente por {@code externalRef} (PayPal reenvía). Devuelve la nota que se guarda junto
-     * al evento si el manejador no lo asienta ({@code null} = sin nota).
+     * al evento si el manejador no lo asienta ({@code null} = sin nota). Nunca se llama para un cobro tardío ({@code late_charge}, spec
+     * §4.1.3): no entró en el libro mayor, así que billing lo marca REFUNDED sin asentar nada (lo absorbe la plataforma).
      */
     String onPaymentReversed(Reversal reversal);
 
@@ -50,7 +51,9 @@ public interface PayPalSubscriptionHandler {
 
     /**
      * Tic rápido de billing (cada 10 minutos por defecto), bajo el mismo candado de sesión que el repaso y sin transacción exterior:
-     * reintenta en PayPal las bajas pedidas que aún no están confirmadas. El fallo de una suscripción no debe abortar el resto.
+     * reintenta en PayPal las bajas pedidas que aún no están confirmadas. El fallo de una suscripción no debe abortar el resto, pero
+     * tras 5 fallos seguidos de PayPal la pasada debe detenerse (el resto espera al siguiente tic): el candado es compartido. Los
+     * reembolsos de los cobros tardíos no pasan por aquí: los reintenta billing en el mismo tic (son pagos suyos).
      */
     void retryPendingCancels();
 }

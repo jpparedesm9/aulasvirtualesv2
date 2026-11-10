@@ -57,6 +57,7 @@ public final class FakePayPal {
     private final AtomicInteger seq = new AtomicInteger();
     private volatile boolean failCancellation;   // POST .../cancel responde 422 aunque la suscripción sea ACTIVE o SUSPENDED
     private volatile boolean failRefund;   // POST .../sale/{id}/refund responde 422
+    private volatile String refundState = "completed";   // «state» del reembolso que devuelve PayPal
     private volatile boolean failPlanCreation;   // POST /v1/billing/plans responde 422
     private volatile boolean failSubscriptionReads;   // GET .../subscriptions/{id} responde 500
     private volatile String lastWebhookEvent;   // texto crudo (bytes UTF-8) del último webhook_event verificado
@@ -76,7 +77,7 @@ public final class FakePayPal {
 
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
-    public void reset() { subs.clear(); plans.clear(); orders.clear(); sales.clear(); refundsByKey.clear(); refundIds.clear(); refundKeys.clear(); refundBodies.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false; failRefund = false;
+    public void reset() { subs.clear(); plans.clear(); orders.clear(); sales.clear(); refundsByKey.clear(); refundIds.clear(); refundKeys.clear(); refundBodies.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false; failRefund = false; refundState = "completed";
         failSubscriptionReads = false; lastWebhookEvent = null; omitNextBillingTime = false; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), {@link #activate} no informa {@code next_billing_time}. */
     public void omitNextBillingTime(boolean omit) { omitNextBillingTime = omit; }
@@ -86,6 +87,8 @@ public final class FakePayPal {
     public void failCancellation(boolean fail) { failCancellation = fail; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), reembolsar una venta falla con 422. */
     public void failRefund(boolean fail) { failRefund = fail; }
+    /** Hasta el siguiente {@link #reset()}, los reembolsos responden 201 con este {@code state} (p. ej. «pending», «failed»). */
+    public void refundState(String state) { refundState = state; }
     /** Declara una venta v1 con su total en dólares («20.00»); una venta no declarada se reembolsa por 20.00. */
     public void registerSale(String saleId, String total) { sales.put(saleId, total); }
     /** Ids de los reembolsos creados para la venta (uno por clave de idempotencia distinta). */
@@ -291,7 +294,7 @@ public final class FakePayPal {
                 if (key != null) refundsByKey.put(key, id);
                 refundIds.computeIfAbsent(saleId, k -> new CopyOnWriteArrayList<>()).add(id);
             }
-            reply(ex, 201, "{\"id\":\"" + id + "\",\"state\":\"completed\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"" + total + "\",\"currency\":\"USD\"}}");
+            reply(ex, 201, "{\"id\":\"" + id + "\",\"state\":\"" + refundState + "\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"" + total + "\",\"currency\":\"USD\"}}");
         }
     }
 

@@ -27,7 +27,8 @@ public interface PayPalGateway {
 
     /**
      * Reembolso total de una venta de suscripción (id v1 de {@code PAYMENT.SALE.COMPLETED}). La misma {@code idempotencyKey} devuelve el
-     * mismo reembolso. Un fallo lanza {@code DomainException(PAYPAL_ERROR)} con la propiedad {@code status}. Ver
+     * mismo reembolso. Un fallo lanza {@code DomainException(PAYPAL_ERROR)} con la propiedad {@code status}; también si PayPal devuelve
+     * el reembolso en un estado que no es {@code completed} ni {@code pending} (sin {@code status}: el HTTP fue correcto). Ver
      * <a href="https://developer.paypal.com/api/deprecated/payments/v1/sale-refund">Refund sale</a>.
      */
     RefundResult refundSale(String saleId, String idempotencyKey);
