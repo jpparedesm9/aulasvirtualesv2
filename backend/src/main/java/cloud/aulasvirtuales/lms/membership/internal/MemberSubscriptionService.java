@@ -25,7 +25,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -575,13 +574,13 @@ public class MemberSubscriptionService implements Memberships {
      * Devuelve cuántas marcó.
      */
     public int cancelForSuspendedTenant(UUID tenantId) {
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);   // la precisión de timestamptz: se vuelve a leer por igualdad
-        int marked = subs.requestCancelForTenant(tenantId, new Cancellation(now, CancelOrigin.TENANT_SUSPENDED, null, null, null, null, null));
-        if (marked > 0) {
-            log.info("Institución {} suspendida: {} membresías con la baja pedida", tenantId, marked);
-            notifier.cancelledByTenantSuspension(tenantId, subs.usersWithCancelRequestedAt(tenantId, CancelOrigin.TENANT_SUSPENDED, now));
+        List<UUID> marked = subs.requestCancelForTenant(tenantId,
+                new Cancellation(Instant.now(), CancelOrigin.TENANT_SUSPENDED, null, null, null, null, null));
+        if (!marked.isEmpty()) {
+            log.info("Institución {} suspendida: {} membresías con la baja pedida", tenantId, marked.size());
+            notifier.cancelledByTenantSuspension(tenantId, marked.stream().distinct().toList());
         }
-        return marked;
+        return marked.size();
     }
 
     /** Estado de la cuenta por la API pública de identity, bajo la institución de la fila (app_user tiene RLS). */

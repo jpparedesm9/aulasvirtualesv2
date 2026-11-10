@@ -89,6 +89,42 @@ class MembershipStoresTest extends MembershipTestSupport {
         assertThat(memberSubs.byId(id).orElseThrow().cancellation()).isEqualTo(first);
     }
 
+    /**
+     * La baja masiva de una institución suspendida no toma el bloqueo de cada fila: quien leyó la fila antes (sin marca) y escribe
+     * después no puede devolver {@code cancel_at_period_end} a falso. Marca solo las de PayPal abiertas sin baja pedida y devuelve sus
+     * usuarios en la misma sentencia.
+     */
+    @Test
+    void theTenantWideCancelSurvivesAStaleUpdateAndReturnsTheMarkedUsers() {
+        UUID other = UUID.fromString(api.createUser(admin, "tw1"));
+        UUID already = UUID.fromString(api.createUser(admin, "tw2"));
+        UUID pendingUser = UUID.fromString(api.createUser(admin, "tw3"));
+        UUID id = paypalRow(t.adminUserId(), SubscriptionStatus.ACTIVE, "I-tw-" + UUID.randomUUID());
+        UUID pastDue = paypalRow(other, SubscriptionStatus.PAST_DUE, "I-tw2-" + UUID.randomUUID());
+        UUID asked = paypalRow(already, SubscriptionStatus.ACTIVE, "I-tw3-" + UUID.randomUUID());
+        UUID pending = paypalRow(pendingUser, SubscriptionStatus.PENDING, "I-tw4-" + UUID.randomUUID());
+        Cancellation earlier = request(Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MILLIS));
+        memberSubs.requestCancel(asked, earlier);
+        MemberSub stale = memberSubs.byId(id).orElseThrow();   // un escritor con el bloqueo de la fila la leyó sin marca
+        assertThat(stale.cancelAtPeriodEnd()).isFalse();
+
+        List<UUID> users = memberSubs.requestCancelForTenant(t.tenantId(),
+                new Cancellation(Instant.now(), CancelOrigin.TENANT_SUSPENDED, null, null, null, null, null));
+        memberSubs.update(stale.with(SubscriptionStatus.ACTIVE, stale.currentPeriodStart(), stale.currentPeriodEnd().plusSeconds(86_400), false));
+
+        assertThat(users).containsExactlyInAnyOrder(t.adminUserId(), other);
+        MemberSub cur = memberSubs.byId(id).orElseThrow();
+        assertThat(cur.cancelAtPeriodEnd()).isTrue();   // la escritura con la lectura vieja no borra la marca
+        assertThat(cur.currentPeriodEnd()).isEqualTo(stale.currentPeriodEnd().plusSeconds(86_400));   // el resto de la escritura sí vale
+        assertThat(cur.cancellation().origin()).isEqualTo(CancelOrigin.TENANT_SUSPENDED);
+        assertThat(cur.cancellation().pending()).isTrue();
+        assertThat(memberSubs.byId(pastDue).orElseThrow().cancellation().origin()).isEqualTo(CancelOrigin.TENANT_SUSPENDED);
+        assertThat(memberSubs.byId(asked).orElseThrow().cancellation()).isEqualTo(earlier);   // no pisa una baja ya pedida
+        assertThat(memberSubs.byId(pending).orElseThrow().cancellation()).isNull();   // una PENDING no se marca
+        assertThat(memberSubs.requestCancelForTenant(t.tenantId(),
+                new Cancellation(Instant.now(), CancelOrigin.TENANT_SUSPENDED, null, null, null, null, null))).isEmpty();   // repetirla no marca nada
+    }
+
     @Test
     void confirmCancelOnlyActsOnAPendingCancellation() {
         UUID id = paypalRow(t.adminUserId(), SubscriptionStatus.ACTIVE, "I-mcc-" + UUID.randomUUID());
