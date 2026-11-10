@@ -8,6 +8,15 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Frente A: revisión de teclado (2026-11-10)
+- **Los diálogos controlados con `open` pierden el foco al cerrar:** Radix solo devuelve el foco al `Trigger` propio; un diálogo abierto desde un botón o una fila con `useState` lo dejaba en `<body>`. `useFocusReturn` (`components/ui/focus-return.tsx`) recuerda quién abrió con un hijo invisible que se renderiza antes de que nada mueva el foco (un `autoFocus` en el contenido ya lo habría movido).
+- **Un `iframe` con controles propios mete todos sus controles en el Tab:** la vista previa del tema tenía ≥ 80 paradas; `tabindex=-1` en el `iframe` las saca del orden sin quitarle el título.
+- **Una barra fija tapa lo que recibe el foco:** el navegador alinea el control con el borde del visor, justo bajo la barra; `scroll-padding-top: var(--topbar-height)` en `html` y `scroll-padding-bottom` cuando hay una barra de acciones abajo (`data-sticky-actions`). Un contenedor con `overflow` recorta además el anillo de los controles de su borde: holgura (`p-2 -m-2`) y `scroll-p-2`.
+- **Una columna de rejilla se ensancha con un título que no se parte:** un `truncate` dentro de un elemento de rejilla sin `min-w-0` hace crecer la columna (el índice del aula rebasó 10 px); y un icono dentro de un botón flexible sin `shrink-0` llega a 0 px.
+- **La escala de espaciado del proyecto no es la de Tailwind** (`p-2` = 4 px, `-m-2` = −4 px): está en la cabecera de `tailwind.css`, pero conviene recordarla al calcular holguras de anillos de foco (2 px de contorno + 2 de separación).
+- **Una auditoría de teclado automática da falsos positivos si no espera:** la portada usa `scroll-behavior: smooth` y se leían posiciones a mitad de animación (esperar ~120 ms tras cada Tab); en `pnpm dev` el indicador de Next.js (`nextjs-portal`) cuenta como parada sin nombre y tapa la esquina superior izquierda del aula.
+- **El «Ver más» de una tabla apilada necesita contexto:** con varias filas todos se llaman igual; se resolvió con `aria-describedby` hacia la celda que identifica la fila.
+
 ## Requisitos técnicos: auditoría (2026-11-10)
 - **La skill `aulasvirtuales` describe la v1, no este repositorio.** Habla de `course_groups`, `academic_terms` e importación de usuarios por Excel, que aquí no existen. Para saber qué hay en la v2 se mira el código y esta memoria, no la skill.
 - **`PRODUCT.md` puede ir por delante del código.** Su línea 16 afirma «paralelos, periodos, importación masiva» y ninguna de las tres existe. Antes de dar un requisito por cumplido, buscar la migración y el controlador.

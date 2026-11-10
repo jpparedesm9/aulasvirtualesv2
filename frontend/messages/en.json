@@ -156,7 +156,7 @@
     "methodTitle": "How it was evaluated",
     "methodAxe": "Automatically with axe, in component tests and in end-to-end tests.",
     "methodManual": "With manual review using {readers}.",
-    "methodNoReaders": "screen readers",
+    "methodManualPending": "With a keyboard review in a browser; the screen reader review is pending.",
     "methodDate": "Last evaluated: {date}.",
     "exceptionsTitle": "Known exceptions",
     "exceptionMeetings": "The online meeting room is provided by a third party and we do not control its accessibility.",

@@ -23,6 +23,8 @@ export default async function AccessibilityStatementPage() {
   const [t, locale] = await Promise.all([getTranslations('accessibility'), getLocale()]);
   const evaluatedOn = new Date(`${STATEMENT.evaluatedOn}T00:00:00Z`);
   const readers = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(STATEMENT.screenReaders);
+  // Sin lectores de pantalla registrados la declaración no afirma que se hayan usado: dice qué se revisó y que esa revisión está pendiente.
+  const manual = STATEMENT.screenReaders.length > 0 ? t('methodManual', { readers }) : t('methodManualPending');
   const h2 = 'text-base font-semibold text-fg-primary';
   const body = 'mt-2 text-sm text-fg-muted';
   return (
@@ -37,7 +39,7 @@ export default async function AccessibilityStatementPage() {
           <h2 id="a11y-method" className={h2}>{t('methodTitle')}</h2>
           <ul className="mt-2 grid list-disc gap-1 pl-5 text-sm text-fg-muted">
             <li>{t('methodAxe')}</li>
-            <li>{t('methodManual', { readers: readers || t('methodNoReaders') })}</li>
+            <li>{manual}</li>
             <li>{t('methodDate', { date: evaluatedOn.toLocaleDateString(locale, { dateStyle: 'long', timeZone: 'UTC' }) })}</li>
           </ul>
         </section>
