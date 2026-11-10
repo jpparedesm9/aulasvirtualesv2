@@ -59,6 +59,56 @@ describe('Foco al cerrar un diálogo controlado (sin Trigger)', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(opener).not.toHaveFocus();
   });
+
+  it('no roba el foco si algo ya lo tomó al cerrarse', async () => {
+    function Otro() {
+      const [open, setOpen] = useState(false);
+      return <><Button onClick={() => setOpen(true)}>Abrir</Button><input aria-label="Otro" /><Dialog open={open} onOpenChange={setOpen}><DialogContent title="Editar" closeLabel="Cerrar" onCloseAutoFocus={() => screen.getByLabelText('Otro').focus()}><p>Hola</p></DialogContent></Dialog></>;
+    }
+    const opener = await abrir(<Otro />, 'dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByLabelText('Otro')).toHaveFocus());
+    expect(opener).not.toHaveFocus();
+  });
+
+  it('si quien lo abrió ya no está en la página, no falla y el foco queda en <body>', async () => {
+    function Efimero() {
+      const [open, setOpen] = useState(false);
+      return <>{open ? null : <Button onClick={() => setOpen(true)}>Abrir</Button>}<Dialog open={open} onOpenChange={setOpen}><DialogContent title="Editar" closeLabel="Cerrar"><p>Hola</p></DialogContent></Dialog></>;
+    }
+    await abrir(<Efimero />, 'dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.body).toHaveFocus();
+  });
+
+  it('un diálogo dentro de otro: al cerrar la confirmación el foco vuelve a su botón y al cerrar el diálogo, al primero', async () => {
+    function Anidado() {
+      const [open, setOpen] = useState(false);
+      const [confirm, setConfirm] = useState(false);
+      return (
+        <>
+          <Button onClick={() => setOpen(true)}>Abrir</Button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent title="Editar" closeLabel="Cerrar">
+              <Button onClick={() => setConfirm(true)}>Eliminar</Button>
+              <AlertDialog open={confirm} onOpenChange={setConfirm}><AlertDialogContent title="¿Seguro?" confirmLabel="Sí" cancelLabel="No" onConfirm={vi.fn()} /></AlertDialog>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    const opener = await abrir(<Anidado />, 'dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+    await screen.findByRole('alertdialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Eliminar' })).toHaveFocus());
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
 });
 
 describe('AlertDialog', () => {

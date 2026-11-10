@@ -7,7 +7,7 @@ export function Brand({ name, logoUrl, size = 28, href, title, compact, classNam
   const inner = (
     <span className={cn('inline-flex max-w-full items-center gap-2.5', className)}>
       <img src={logoUrl ?? '/brand/logo-mark.svg'} alt="" width={size} height={size} className="shrink-0 rounded-md object-contain" />
-      <span className={compact ? 'sr-only' : 'min-w-0 truncate text-sm font-semibold text-fg-primary'}>{name}</span>
+      <span title={compact ? undefined : name} className={compact ? 'sr-only' : 'min-w-0 truncate text-sm font-semibold text-fg-primary'}>{name}</span>
     </span>
   );
   return href ? <AppLink href={href} title={title} className="inline-block max-w-full rounded-sm align-middle focus-visible:focus-ring">{inner}<LinkPendingReporter /></AppLink> : inner;

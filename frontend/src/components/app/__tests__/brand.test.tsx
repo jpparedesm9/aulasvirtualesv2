@@ -15,4 +15,11 @@ describe('Brand', () => {
     const name = screen.getByText('Instituto Superior Tecnológico de Nombre Larguísimo');
     expect(name).toHaveClass('truncate', 'min-w-0');
   });
+
+  // El nombre truncado debe poder leerse completo (al pasar el puntero) sin cambiar el nombre accesible del enlace.
+  it('el nombre truncado lleva el nombre completo en title y el enlace conserva su nombre accesible', () => {
+    render(<Brand name="Instituto Superior Tecnológico de Nombre Larguísimo" href="/" title="Ir a la página principal" />);
+    expect(screen.getByText('Instituto Superior Tecnológico de Nombre Larguísimo')).toHaveAttribute('title', 'Instituto Superior Tecnológico de Nombre Larguísimo');
+    expect(screen.getByRole('link')).toHaveAccessibleName('Instituto Superior Tecnológico de Nombre Larguísimo');
+  });
 });
