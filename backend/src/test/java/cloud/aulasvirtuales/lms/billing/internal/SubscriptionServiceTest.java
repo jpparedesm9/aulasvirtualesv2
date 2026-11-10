@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import cloud.aulasvirtuales.lms.billing.CancelOrigin;
 import cloud.aulasvirtuales.lms.billing.CancelReason;
+import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.PlanKind;
 import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
@@ -16,8 +17,13 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +37,8 @@ class SubscriptionServiceTest extends BillingTestSupport {
 
     @Autowired SubscriptionService service;
     @Autowired BillingReconciler reconciler;
+    @Autowired PayPalWebhookService webhooks;
+    @Autowired PaymentStore payments;
 
     /** El catálogo es global: el checkout crea planes de PayPal perezosos y una prueba quita el tope de Campus; se deja como lo sembró V42. */
     @AfterEach
@@ -113,18 +121,170 @@ class SubscriptionServiceTest extends BillingTestSupport {
         assertThat(sub(basic).cancellation().pending()).isTrue();
     }
 
+    /**
+     * Seis bajas pendientes de esta institución, las más antiguas de toda la tabla (pedidas hace años, en orden), cada una con su
+     * suscripción ACTIVE en PayPal. Se crean con checkouts de planes y periodos distintos (el checkout reutiliza uno igual reciente).
+     */
+    private List<Sub> sixPendingCancels() {
+        String[][] combos = {{"BASIC", "MONTHLY"}, {"BASIC", "ANNUAL"}, {"PRO", "MONTHLY"}, {"PRO", "ANNUAL"}, {"CAMPUS", "MONTHLY"}, {"CAMPUS", "ANNUAL"}};
+        List<Sub> rows = new ArrayList<>();
+        for (int i = 0; i < combos.length; i++) {
+            UUID id = service.checkout(t.tenantId(), t.adminUserId(), combos[i][0], SubscriptionPeriod.valueOf(combos[i][1])).subscriptionId();
+            FakePayPal.get().activate(paypalIdOf(id));
+            superuser("UPDATE tenant_subscription SET status = 'ACTIVE', effective_from = now() - interval '1 day', current_period_start = now(), current_period_end = now() + interval '20 days' WHERE id = '" + id + "'");
+            subs.requestCancel(id, new Cancellation(Instant.parse("2001-01-01T00:00:00Z").plusSeconds(i), CancelOrigin.SELF, null, null, null, null, null));
+            rows.add(sub(id));
+        }
+        return rows;
+    }
+
+    private long reads(Sub s) { return FakePayPal.get().count("GET", "/v1/billing/subscriptions/" + s.paypalSubscriptionId()); }
+
     @Test
-    void theFastTickStopsAfterFiveConsecutivePayPalOutages() {
+    void theFastTickStopsAfterFiveConsecutivePayPalOutagesAndLeavesTheSixthUntouched() {
+        List<Sub> rows = sixPendingCancels();
+        FakePayPal.get().failSubscriptionReads(true);   // 500: caída de PayPal
+        assertThatCode(reconciler::retryCancels).doesNotThrowAnyException();
+        for (int i = 0; i < 5; i++) assertThat(reads(rows.get(i))).as("fila %d", i).isEqualTo(1);
+        assertThat(reads(rows.get(5))).isZero();   // la pasada se detuvo: la sexta ni se leyó
+        assertThat(rows).allSatisfy(r -> assertThat(sub(r.id()).cancellation().pending()).isTrue());
+        FakePayPal.get().failSubscriptionReads(false);
+        reconciler.retryCancels();
+        assertThat(rows).allSatisfy(r -> assertThat(sub(r.id()).cancellation().pending()).isFalse());
+    }
+
+    @Test
+    void rowsThatPayPalRefusesAreSkippedWithoutStoppingThePass() {
+        List<Sub> rows = sixPendingCancels();
+        for (int i = 0; i < 5; i++) FakePayPal.get().refuseCancellation(rows.get(i).paypalSubscriptionId());   // 422 propio de cada fila
+        reconciler.retryCancels();
+        for (int i = 0; i < 5; i++) {
+            assertThat(sub(rows.get(i).id()).cancellation().pending()).isTrue();
+            assertThat(FakePayPal.get().subscription(rows.get(i).paypalSubscriptionId()).orElseThrow().status()).isEqualTo("ACTIVE");
+        }
+        assertThat(sub(rows.get(5).id()).cancellation().pending()).isFalse();   // la sexta se procesó en la misma pasada
+        assertThat(FakePayPal.get().subscription(rows.get(5).paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+    }
+
+    // ------------------------------------------------------------------ cobro legítimo que se conserva: siempre da su periodo
+
+    /** Venta de PayPal por la entrada del servicio (sin pasar por el límite de 60 webhooks por minuto del endpoint). */
+    private void sale(UUID subscriptionId, String saleId, Instant paidAt) {
+        String body = FakePayPal.get().webhookEvent("WH-S-" + UUID.randomUUID(), "PAYMENT.SALE.COMPLETED", "{\"id\":\"" + saleId
+                + "\",\"billing_agreement_id\":\"" + paypalIdOf(subscriptionId) + "\",\"amount\":{\"total\":\"25.00\",\"currency\":\"USD\"},\"create_time\":\"" + paidAt + "\"}");
+        Map<String, String> headers = Map.of("PAYPAL-AUTH-ALGO", "SHA256withRSA", "PAYPAL-CERT-URL", "https://api.sandbox.paypal.com/cert",
+                "PAYPAL-TRANSMISSION-ID", "tx-" + UUID.randomUUID(), "PAYPAL-TRANSMISSION-SIG", "ok", "PAYPAL-TRANSMISSION-TIME", "2026-10-14T10:00:00Z");
+        assertThat(webhooks.handle(headers, body.getBytes(StandardCharsets.UTF_8))).isEqualTo(200);
+    }
+
+    private static Instant plusMonth(Instant i) { return i.atOffset(ZoneOffset.UTC).plusMonths(1).toInstant(); }
+
+    /** El plan sigue en vigor hasta {@code end} y, pasado ese fin, el repaso lo vence y la institución pasa al plan gratuito. */
+    private void inForceUntilThenFree(UUID id, Instant end) {
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(sub(id).currentPeriodEnd()).isEqualTo(end);
+        assertThat(sub(id).cancelAtPeriodEnd()).isTrue();
+        assertThat(planCode()).isEqualTo("BASIC");
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + id + "'");
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(planCode()).isEqualTo(plans.free().code());
+    }
+
+    /** Renovación cobrada en T (el periodo aún no se movió), baja confirmada en T + 1 min, y después llega la venta. */
+    @Test
+    void aRenewalChargedJustBeforeAConfirmedCancelStillGivesItsPaidPeriod() {
         UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        Instant renewal = sub(basic).currentPeriodEnd();
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        assertThat(sub(basic).cancellation().pending()).isFalse();
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.ACTIVE);   // la baja no la vence por un periodo que acaba de pasar
+        sale(basic, "SALE-R-" + UUID.randomUUID(), renewal);
+        inForceUntilThenFree(basic, plusMonth(renewal));
+    }
+
+    @Test
+    void aRenewalChargedJustBeforeACancelConfirmedByTheFastTickStillGivesItsPaidPeriod() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        Instant renewal = sub(basic).currentPeriodEnd();
         FakePayPal.get().failCancellation(true);
         service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
         FakePayPal.get().failCancellation(false);
-        FakePayPal.get().failSubscriptionReads(true);   // 500: caída de PayPal
-        assertThatCode(reconciler::retryCancels).doesNotThrowAnyException();
-        assertThat(sub(basic).cancellation().pending()).isTrue();
-        FakePayPal.get().failSubscriptionReads(false);
         reconciler.retryCancels();
         assertThat(sub(basic).cancellation().pending()).isFalse();
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        sale(basic, "SALE-R-" + UUID.randomUUID(), renewal);
+        inForceUntilThenFree(basic, plusMonth(renewal));
+    }
+
+    /** El repaso ya la venció (baja confirmada y periodo pasado) cuando llega la venta legítima: se reabre con el periodo pagado. */
+    @Test
+    void aLegitimateRenewalReopensARowThatExpiredAfterItsCancel() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        Instant renewal = sub(basic).currentPeriodEnd();
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        reconciler.tick();
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(planCode()).isEqualTo(plans.free().code());
+        sale(basic, "SALE-R-" + UUID.randomUUID(), renewal);
+        inForceUntilThenFree(basic, plusMonth(renewal));
+    }
+
+    @Test
+    void aLateChargeOnAnExpiredRowIsRefundedAndDoesNotReopenIt() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        reconciler.tick();
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        String saleId = "SALE-L-" + UUID.randomUUID();
+        FakePayPal.get().registerSale(saleId, "25.00");
+        sale(basic, saleId, Instant.now());   // cobrado después de pedir la baja
+        assertThat(payments.bySaleId(saleId).orElseThrow().lateCharge()).isTrue();
+        assertThat(payments.bySaleId(saleId).orElseThrow().status()).isEqualTo("REFUNDED");
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(planCode()).isEqualTo(plans.free().code());
+    }
+
+    /** Una baja vencida hace tiempo no se reabre: el periodo que pagaría la venta ya terminó. */
+    @Test
+    void aLegitimateSaleNeverReopensARowWhosePaidPeriodIsAlreadyOver() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '40 days' WHERE id = '" + basic + "'");
+        Instant oldEnd = sub(basic).currentPeriodEnd();
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        reconciler.tick();
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        sale(basic, "SALE-O-" + UUID.randomUUID(), oldEnd);
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(sub(basic).currentPeriodEnd()).isEqualTo(oldEnd);
+        assertThat(planCode()).isEqualTo(plans.free().code());
+    }
+
+    /** Con un cambio programado la vigente ya está marcada (sin datos de la baja): cancelar registra origen, motivo y quién, y avisa una vez. */
+    @Test
+    void cancellingWithAScheduledChangeRecordsTheReasonOnTheCurrentPlan() {
+        UUID pro = activePlan("PRO", SubscriptionPeriod.MONTHLY);
+        UUID basic = service.checkout(t.tenantId(), t.adminUserId(), "BASIC", SubscriptionPeriod.MONTHLY).subscriptionId();
+        FakePayPal.get().activate(paypalIdOf(basic));
+        service.reconcile(sub(basic));   // bajada aprobada: empieza al fin de Pro, que queda marcada
+        assertThat(sub(pro).cancelAtPeriodEnd()).isTrue();
+        assertThat(sub(pro).cancellation()).isNull();
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.plan("PRICE", "caro"));
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        Sub cancelled = sub(pro);
+        assertThat(cancelled.cancellation().origin()).isEqualTo(CancelOrigin.SELF);
+        assertThat(cancelled.cancellation().reasonCode()).isEqualTo("PRICE");
+        assertThat(cancelled.cancellation().reasonText()).isEqualTo("caro");
+        assertThat(cancelled.cancellation().actor()).isEqualTo(t.adminUserId());
+        assertThat(cancelled.cancellation().pending()).isFalse();
+        assertThat(notices("billing.subscription-cancelled")).isEqualTo(1);
+        assertThatThrownBy(() -> service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE))
+                .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.BILLING_STATE));
+        assertThat(notices("billing.subscription-cancelled")).isEqualTo(1);
     }
 
     @Test

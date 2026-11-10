@@ -377,15 +377,29 @@ public class SubscriptionService {
 
     /**
      * Cobro legítimo con la baja pedida (dentro de la transacción del cobro, bajo el bloqueo de la fila y solo si la venta se registró
-     * ahora): si es la renovación (cobrada en los últimos {@link #RENEWAL_WINDOW} del periodo o después de su fin), el periodo se alarga
-     * uno desde su fin, como lo haría PayPal desde su fecha de cobro (con la baja ya confirmada PayPal responde CANCELLED y no da el
-     * próximo cobro). Uno anterior ya está reflejado en el periodo y no lo mueve. La baja sigue pedida y vale para el fin del periodo nuevo.
+     * ahora; los tardíos nunca llegan aquí): un cobro que se conserva siempre da su periodo, sea cual sea el orden de la baja, su
+     * confirmación, el repaso y la venta. Si es la renovación (cobrada en los últimos {@link #RENEWAL_WINDOW} del periodo o después de su
+     * fin), el periodo pasa a ser {@code [fin, fin + periodo]}, como lo haría PayPal desde su fecha de cobro (con la baja ya confirmada
+     * PayPal responde CANCELLED y no da el próximo cobro). Uno anterior ya está reflejado en el periodo y no lo mueve.
+     *
+     * <p>ACTIVE o PAST_DUE: se alarga sin más. EXPIRED con la baja confirmada (vencida porque se canceló, p. ej. por el repaso al pasar el
+     * fin antes de que llegara la venta): se reabre ACTIVE, aún marcada, con el periodo nuevo, solo si ese periodo sigue por delante; una
+     * fila vencida hace tiempo (el periodo que pagaría ya terminó) no se reabre. La baja sigue pedida y vale para el fin del periodo nuevo.
      */
     void extendForLegitimateSale(Sub fresh, Instant paidAt) {
         Instant end = fresh.currentPeriodEnd();
         if (!cancelRequested(fresh) || end == null || paidAt.isBefore(end.minus(RENEWAL_WINDOW))) return;
-        if (fresh.status() != SubscriptionStatus.ACTIVE && fresh.status() != SubscriptionStatus.PAST_DUE) return;
-        subs.update(fresh.with(fresh.status(), end, plus(end, fresh.period()), fresh.cancelAtPeriodEnd()));
+        Instant newEnd = plus(end, fresh.period());
+        SubscriptionStatus status = fresh.status();
+        if (status == SubscriptionStatus.EXPIRED) {
+            boolean expiredByCancel = fresh.cancellation() != null && !fresh.cancellation().pending();
+            if (!expiredByCancel || !newEnd.isAfter(Instant.now())) return;
+            status = SubscriptionStatus.ACTIVE;
+            log.warn("Venta legítima de la suscripción {} vencida tras su baja: se reabre hasta {}", fresh.id(), newEnd);
+        } else if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.PAST_DUE) {
+            return;
+        }
+        subs.update(fresh.with(status, end, newEnd, true));
         changed(fresh.tenantId());
     }
 
@@ -523,16 +537,19 @@ public class SubscriptionService {
      */
     private boolean requestCancel(UUID tenantId, CancelOrigin origin, CancelReason reason, UUID actor) {
         Instant now = Instant.now();
-        Optional<Sub> ending = subs.currentOf(tenantId, now).filter(s -> !cancelRequested(s));
         // Lo que aún no rige se cierra: el cambio programado (ACTIVE futura) y todo checkout PENDING, tenga o no effective_from futuro.
         List<Sub> notYet = subs.openOf(tenantId).stream()
                 .filter(s -> s.status() == SubscriptionStatus.PENDING || (s.status() == SubscriptionStatus.ACTIVE && s.effectiveFrom().isAfter(now)))
                 .sorted(Comparator.comparing(Sub::id)).toList();
+        // La vigente se registra si no tiene la baja pedida o, si hay algo que aún no rige que cerrar, si está marcada sin datos de la baja
+        // (la sustituida por un cambio programado): con el cambio cerrado, esta baja es la de la institución y lleva su motivo y su aviso.
+        boolean recordFlagged = !notYet.isEmpty();
+        Optional<Sub> ending = subs.currentOf(tenantId, now).filter(s -> recordable(s, recordFlagged));
         if (notYet.isEmpty() && ending.isEmpty()) return false;
         Optional<Sub> requested = ending.isEmpty() ? Optional.empty() : tx.execute(st -> {
             subs.lockTenant(tenantId);
             Sub fresh = locked(ending.get());
-            if (!fresh.status().open() || cancelRequested(fresh)) return Optional.<Sub>empty();   // otra petición se adelantó
+            if (!fresh.status().open() || !recordable(fresh, recordFlagged)) return Optional.<Sub>empty();   // otra petición se adelantó
             boolean atPayPal = chargedByPayPal(fresh);
             subs.requestCancel(fresh.id(), new Cancellation(now, origin, reason.code(), reason.text(), actor, null, atPayPal ? null : now));
             changed(tenantId);
@@ -563,6 +580,11 @@ public class SubscriptionService {
         return true;
     }
 
+    /** ¿Se puede registrar la baja en la fila? Sin baja pedida, o marcada sin datos de la baja si {@code flagged}. */
+    private static boolean recordable(Sub s, boolean flagged) {
+        return !cancelRequested(s) || (flagged && s.cancellation() == null);
+    }
+
     /** Cierra lo que aún no rige y PayPal confirmó que no cobra; lo demás queda abierto y marcado. Bajo el bloqueo de la institución. */
     private void closeNotYet(List<Sub> notYet, Set<UUID> settled) {
         for (Sub s : notYet) {
@@ -578,13 +600,15 @@ public class SubscriptionService {
     }
 
     /**
-     * Con la baja ya confirmada (PayPal la aceptó o no la cobra PayPal) y sin periodo pagado por delante, la fila vence en el acto (spec
-     * §4.1.4, sin gracia); si no, sigue como está. Bajo el bloqueo de la fila.
+     * Con la baja ya confirmada y sin periodo pagado por delante, la fila vence en el acto (spec §4.1.4, sin gracia): una PAST_DUE (ya no
+     * cobró) o una que no cobra PayPal. Una ACTIVE de PayPal cuyo periodo acaba de pasar no vence aquí: PayPal pudo cobrar la renovación
+     * justo antes de la baja y su venta aún no haber llegado; la vence el repaso ({@link #expireIfDue}) y, si la venta llega después, la
+     * reabre {@link #extendForLegitimateSale}. Bajo el bloqueo de la fila.
      */
     private Outcome endIfNothingPaidAhead(Sub fresh) {
-        boolean active = fresh.status() == SubscriptionStatus.ACTIVE || fresh.status() == SubscriptionStatus.PAST_DUE;
+        boolean expirable = fresh.status() == SubscriptionStatus.PAST_DUE || (fresh.status() == SubscriptionStatus.ACTIVE && !chargedByPayPal(fresh));
         boolean confirmed = fresh.cancellation() != null && !fresh.cancellation().pending();
-        return active && confirmed && !periodAhead(fresh, Instant.now()) ? expireNow(fresh) : new Outcome(fresh, null);
+        return expirable && confirmed && !periodAhead(fresh, Instant.now()) ? expireNow(fresh) : new Outcome(fresh, null);
     }
 
     /**
