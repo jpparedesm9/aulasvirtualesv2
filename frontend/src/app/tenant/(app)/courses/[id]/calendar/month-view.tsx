@@ -234,7 +234,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
       </div>
 
       {selected && !loading ? (
-        <section ref={detailRef} aria-labelledby="month-day-heading" className="grid scroll-mt-24 gap-4">
+        <section ref={detailRef} aria-labelledby="month-day-heading" className="grid scroll-mt-9 gap-4">
           <h3 id="month-day-heading" className="text-sm font-semibold text-fg-primary first-letter:uppercase"><time dateTime={selected}>{dayHeading(noon(selected), locale, 'UTC')}</time></h3>
           {selectedEntries.length === 0 ? (
             <p className="text-sm text-fg-muted">{t('emptyDay')}</p>

@@ -127,7 +127,7 @@ export function PostItem({ courseId, topicId, post, caps, root = false, onRootDe
 
   return (
     <article id={`post-${post.id}`} aria-labelledby={metaId} data-accepted={post.accepted ? 'true' : undefined}
-      className={cn('grid scroll-mt-24 gap-5',
+      className={cn('grid scroll-mt-9 gap-5',
         flat ? cn('gap-4', post.accepted && 'rounded-xl p-5 ring-1 ring-status-success') : cn('rounded-xl border bg-bg-surface p-6', post.accepted ? 'border-status-success ring-1 ring-status-success' : 'border-border-subtle'))}>
       <header id={metaId} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         {flat && visible ? <Avatar name={authorName} size={root ? 'lg' : 'md'} /> : null}

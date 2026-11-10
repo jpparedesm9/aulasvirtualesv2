@@ -62,7 +62,7 @@ export default async function ProfilePage() {
             <p className="text-sm text-fg-muted">{tc('dataSaver.help')}</p>
           </div>
         </Widget>
-        <div id="badges" className="scroll-mt-24"><BadgesSection /></div>
+        <div id="badges" className="scroll-mt-9"><BadgesSection /></div>
         <Link href="/profile/notifications">{tn('preferencesLink')}</Link>
         <Link href="/profile/membership">{t('membershipLink')}</Link>
         <Widget title={ta('changePassword')}>

@@ -21,6 +21,8 @@ describe('focus-ring', () => {
   // La barra superior es fija (`sticky top-0`): al tabular hacia arriba el navegador alinea el control con el borde y la barra lo tapa (WCAG 2.2 · 2.4.11).
   it('el desplazamiento por foco deja sitio bajo la barra superior fija', () => {
     const css = readFileSync(new URL('./tailwind.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/^html\s*\{[^}]*scroll-padding-top:\s*var\(--topbar-height\)/m);
+    // Solo donde hay barra superior de la aplicación: en la portada del apex, la de cada institución y el login se sumaría a los `scroll-mt-*` de las secciones.
+    expect(css).toMatch(/^html:has\(\[data-app-topbar\]\)\s*\{[^}]*scroll-padding-top:\s*var\(--topbar-height\)/m);
+    expect(css).not.toMatch(/^html\s*\{[^}]*scroll-padding-top/m);
   });
 });

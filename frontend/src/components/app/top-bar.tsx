@@ -8,7 +8,7 @@ export function TopBar({ onOpenMenu, onOpenCommand, leading, trailing }: { onOpe
   const t = useTranslations('common');
   return (
     // Fija al desplazar el contenido (como la barra lateral). z-30: sobre el contenido de la página, bajo hojas, diálogos y menús (z-40/z-50).
-    <header className="sticky top-0 z-30 flex h-[var(--topbar-height)] shrink-0 items-center gap-6 border-b border-border-subtle bg-bg-app px-6 sm:px-[1.75rem]">
+    <header data-app-topbar className="sticky top-0 z-30 flex h-[var(--topbar-height)] shrink-0 items-center gap-6 border-b border-border-subtle bg-bg-app px-6 sm:px-[1.75rem]">
       {onOpenMenu ? <IconButton label={t('openMenu')} variant="ghost" className="sidebar:hidden" onClick={onOpenMenu}><Menu className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton> : null}
       {leading}
       {onOpenCommand ? (

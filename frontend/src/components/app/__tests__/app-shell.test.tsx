@@ -24,6 +24,10 @@ describe('AppShell', () => {
     expect(button.querySelector('svg')).toHaveClass('shrink-0');
     expect(button.querySelector('kbd')).toHaveClass('hidden', 'sm:inline');
   });
+  it('la cabecera marca `data-app-topbar` (gancho del scroll-padding global)', () => {
+    const { container } = render(<AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath="/"><p>C</p></AppShell>);
+    expect(container.querySelector('header[data-app-topbar]')).not.toBeNull();
+  });
   it('topbar variant renders horizontal navigation and no sidebar', () => {
     render(<AppShell nav={nav} user={user} brand={brand} navStyle="topbar" currentPath="/"><p>C</p></AppShell>);
     expect(screen.getByRole('navigation', { name: 'Espacio' })).toBeInTheDocument();
