@@ -150,4 +150,55 @@ class PlatformPaymentsControllerTest extends WithdrawalTestSupport {
         assertThat(api.get(admin, "/api/platform/payments").getResponse().getStatus()).isIn(401, 403);
         assertThat(api.get(admin, "/api/platform/ledger/" + t.tenantId()).getResponse().getStatus()).isIn(401, 403);
     }
+
+    /** Bajas pedidas sin confirmar de las dos tablas y cobros tardíos sin reembolsar; las confirmadas no salen; la más antigua primero. */
+    @Test
+    void pendingCancellationsListTheThreeKindsOldestFirstAndSkipConfirmed() {
+        UUID plan = plans.byCode("BASIC").orElseThrow().id();
+        UUID planSub = UUID.randomUUID();
+        jdbc().sql("""
+                INSERT INTO tenant_subscription (id, tenant_id, plan_id, period, source, status, paypal_subscription_id, effective_from,
+                                                 cancel_requested_at, cancel_origin)
+                VALUES (:id, :t, :p, 'MONTHLY', 'PAYPAL', 'ACTIVE', :pp, now(), now() - interval '30 hours', 'SELF')""")
+                .param("id", planSub).param("t", t.tenantId()).param("p", plan).param("pp", "I-PC-" + planSub).update();
+        UUID memberSub = UUID.randomUUID();
+        jdbc().sql("""
+                INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source, paypal_subscription_id,
+                                                 cancel_requested_at, cancel_origin)
+                VALUES (:id, :t, :u, 1500, 'EXPIRED', 'PAYPAL', :pp, now() - interval '50 hours', 'ADMIN')""")
+                .param("id", memberSub).param("t", t.tenantId()).param("u", UUID.randomUUID()).param("pp", "I-PCM-" + memberSub).update();
+        UUID confirmed = UUID.randomUUID();
+        jdbc().sql("""
+                INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source, paypal_subscription_id,
+                                                 cancel_requested_at, cancel_origin, cancel_confirmed_at)
+                VALUES (:id, :t, :u, 1500, 'ACTIVE', 'PAYPAL', :pp, now() - interval '60 hours', 'SELF', now())""")
+                .param("id", confirmed).param("t", t.tenantId()).param("u", UUID.randomUUID()).param("pp", "I-PCC-" + confirmed).update();
+        UUID late = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(late, t.tenantId(), null, "MEMBERSHIP", 1_500, "SALE-T11-" + late, "COMPLETED",
+                Instant.now().minusSeconds(3_600), null, true));
+        jdbc().sql("UPDATE billing_payment SET member_subscription_id = :m WHERE id = :id").param("m", memberSub).param("id", late).update();
+        UUID refundedLate = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(refundedLate, t.tenantId(), null, "MEMBERSHIP", 1_500, "SALE-T11-" + refundedLate, "COMPLETED",
+                Instant.now().minusSeconds(7_200), Instant.now(), true));
+        jdbc().sql("UPDATE billing_payment SET status = 'REFUNDED' WHERE id = :id").param("id", refundedLate).update();
+
+        MvcTestResult r = platformGet("/api/platform/billing/pending-cancellations");
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        String mine = "$[?(@.tenantId=='" + t.tenantId() + "')]";
+        assertThat(TenantApi.<List<String>>json(r, mine + ".kind")).containsExactly("MEMBERSHIP", "PLAN", "LATE_CHARGE");
+        assertThat(TenantApi.<List<String>>json(r, mine + ".subscriptionId")).containsExactly(memberSub.toString(), planSub.toString(), memberSub.toString());
+        assertThat(TenantApi.<List<String>>json(r, mine + ".origin")).containsExactly("ADMIN", "SELF", null);
+        assertThat(TenantApi.<List<String>>json(r, mine + ".tenantName")).allMatch(n -> n != null && !n.isBlank());
+        assertThat(TenantApi.<List<Integer>>json(r, mine + ".ageHours")).containsExactly(50, 30, 1);
+        assertThat(TenantApi.body(r)).doesNotContain(confirmed.toString());
+        List<String> all = TenantApi.json(r, "$[*].requestedAt");
+        assertThat(all).isSorted();
+    }
+
+    @Test
+    void pendingCancellationsRequirePlatformAdmin() {
+        assertThat(api.get(admin, "/api/platform/billing/pending-cancellations").getResponse().getStatus()).isIn(401, 403);
+        assertThat(mvc.get().uri("/api/platform/billing/pending-cancellations").header("Host", PLATFORM_HOST).header("Authorization", "Bearer " + admin)
+                .exchange().getResponse().getStatus()).isIn(401, 403);
+    }
 }

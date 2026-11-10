@@ -38,7 +38,17 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
     @Autowired SubscriptionService plansService;
     @Autowired BillingReconciler reconciler;
     @Autowired Memberships memberships;
+    @Autowired MemberSubscriptionService memberService;
     @Autowired TenantLookup tenantLookup;
+
+    /**
+     * Los dos reintentos de bajas llamados directamente: {@code BillingReconciler.retryCancels()} omite la pasada en silencio si el tic
+     * programado tiene el candado compartido, y eso volvía intermitentes estas pruebas.
+     */
+    private void retryCancels() {
+        plansService.retryPendingCancels();
+        memberService.retryPendingCancels();
+    }
 
     /** El catálogo es global: el checkout crea planes de PayPal perezosos; se deja como lo sembró V42. */
     @AfterEach
@@ -102,7 +112,7 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
         assertThat(notices(NOTICE)).isEqualTo(3);
         assertThat(mails.sent()).extracting(m -> m.to()).containsExactlyInAnyOrder("tsus1@x.test", "tsus2@x.test", "tsus3@x.test");
 
-        reconciler.retryCancels();
+        retryCancels();
 
         for (MemberSub m : members) {
             assertThat(reload(m).cancellation().pending()).isFalse();
@@ -127,7 +137,7 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
         FakePayPal.get().refuseCancellation(b.paypalSubscriptionId());
 
         suspend();
-        reconciler.retryCancels();
+        retryCancels();
 
         assertThat(reload(a).cancellation().pending()).isFalse();
         assertThat(reload(b).cancellation().pending()).isTrue();
@@ -135,7 +145,7 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
         assertThat(reload(b).status()).isEqualTo(SubscriptionStatus.ACTIVE);
 
         FakePayPal.get().acceptCancellation(b.paypalSubscriptionId());
-        reconciler.retryCancels();
+        retryCancels();
 
         assertThat(reload(b).cancellation().pending()).isFalse();
         assertThat(paypalStatus(b.paypalSubscriptionId())).isEqualTo("CANCELLED");
@@ -147,7 +157,7 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
         UUID planId = payPalPlan();
         List<MemberSub> members = List.of(activeMember("tsus7"), activeMember("tsus8"));
         suspend();
-        reconciler.retryCancels();
+        retryCancels();
         List<Instant> updatedAt = members.stream().map(m -> reload(m).updatedAt()).toList();
         long paypalPosts = FakePayPal.get().count("POST", "/");
 
@@ -185,10 +195,10 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
         assertThat(pendingForTenant()).isEqualTo(600);
         assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/I-BULK-")).isZero();
 
-        reconciler.retryCancels();
+        retryCancels();
         assertThat(pendingForTenant()).isEqualTo(100);
 
-        reconciler.retryCancels();
+        retryCancels();
         assertThat(pendingForTenant()).isZero();
         assertThat(ids).allSatisfy(id -> {
             MemberSub s = memberSubs.byId(id).orElseThrow();

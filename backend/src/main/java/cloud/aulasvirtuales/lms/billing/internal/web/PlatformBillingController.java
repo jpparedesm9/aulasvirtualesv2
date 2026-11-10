@@ -11,6 +11,7 @@ import cloud.aulasvirtuales.lms.billing.internal.SubscriptionService;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.ManualSubscription;
+import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PlatformSubscriptionView;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.TenantBillingDetail;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.TenantSubscriptionRow;
@@ -287,8 +288,10 @@ public class PlatformBillingController {
     private static PlatformSubscriptionView portalView(SubscriptionStore.Sub s, Map<UUID, BillingPlanStore.Plan> plans) {
         if (s == null) return null;
         BillingPlanStore.Plan p = plans.get(s.planId());
+        Cancellation c = s.cancellation();
         return new PlatformSubscriptionView(s.id(), p == null ? null : p.code(), p == null ? null : p.name(), s.period(), s.source(), s.status(), s.effectiveFrom(),
-                s.currentPeriodStart(), s.currentPeriodEnd(), s.cancelAtPeriodEnd(), s.note());
+                s.currentPeriodStart(), s.currentPeriodEnd(), s.cancelAtPeriodEnd(), s.note(),
+                c == null ? null : c.requestedAt(), c == null ? null : c.origin(), c == null ? null : c.reasonCode(), c == null ? null : c.reasonText());
     }
 
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }

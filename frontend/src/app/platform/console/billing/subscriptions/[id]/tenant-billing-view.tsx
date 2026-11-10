@@ -11,7 +11,7 @@ import {
 import { useApiForm } from '@/components/forms/use-api-form';
 import { ApiError, isApiError } from '@/lib/api/problem';
 import type { BillingPlanView, BillingSubscriptionStatus, CreditView, PaymentRow, PlatformSubscriptionView, TenantBillingDetail } from '@/lib/api/types';
-import type { Quota } from '@/lib/billing/types';
+import { PLAN_CANCEL_REASONS, type PlanCancelReasonCode, type Quota } from '@/lib/billing/types';
 import { formatUsd } from '@/lib/billing/money';
 import { LedgerAdjustmentDialog } from './ledger-adjustment-dialog';
 import type { LedgerAdjustmentResult } from '@/lib/platform-billing/api';
@@ -59,6 +59,7 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
   const date = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium' }) : '—');
   const users = tenant.maxUsers === null ? t('usersUnlimited', { used: usedUsers }) : `${usedUsers}/${tenant.maxUsers}`;
   const statusBadge = (s: BillingSubscriptionStatus | null) => <Badge tone={s ? STATUS_TONE[s] : 'neutral'} dot>{t(`status${s ?? 'FREE'}`)}</Badge>;
+  const cancelReason = (code: string | null) => (code && (PLAN_CANCEL_REASONS as readonly string[]).includes(code) ? t(`cancelReasons.${code as PlanCancelReasonCode}`) : t('cancelNoReason'));
   const planName = (s: PlatformSubscriptionView) => s.planName ?? s.planCode ?? '—';
 
   const confirmRevoke = async () => {
@@ -100,6 +101,11 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
               { label: t('lblEnd'), value: <>{date(current?.currentPeriodEnd ?? null)}{current?.cancelAtPeriodEnd ? <span className="block text-xs text-fg-muted">{t('cancelsAtEnd')}</span> : null}</> },
               { label: t('lblUsers'), value: <span className="tabular-nums">{users}</span> },
               ...(current?.note ? [{ label: t('lblNote'), value: current.note }] : []),
+              ...(current?.cancelRequestedAt ? [
+                { label: t('cancelRequestedTitle'), value: f.dateTime(new Date(current.cancelRequestedAt), { dateStyle: 'medium' }) },
+                ...(current.cancelOrigin ? [{ label: t('cancelOriginLabel'), value: t(`cancelOrigins.${current.cancelOrigin}`) }] : []),
+                { label: t('cancelReasonLabel'), value: <>{cancelReason(current.cancelReasonCode)}{current.cancelReasonText ? <span className="block text-xs text-fg-muted">{current.cancelReasonText}</span> : null}</> },
+              ] : []),
             ]} />
             {current ? null : <p className="mt-6 text-sm text-fg-muted">{t('freePlanNote')}</p>}
           </Section>

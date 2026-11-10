@@ -7,7 +7,7 @@ import { ENTITLEMENT_V2 } from '@/test/billing-fixtures';
 
 const overview: BillingOverview = {
   entitlement: { planCode: 'FREE', kind: 'FREE', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: null, periodEnd: null, cancelAtPeriodEnd: false, ...ENTITLEMENT_V2 },
-  current: null, scheduled: null, pending: null, plans: [], annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: false, annualFreeMonths: 2, packs: [], credits: [],
+  current: null, scheduled: null, pending: null, plans: [], annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: false, annualFreeMonths: 2, packs: [], credits: [], keepAvailable: false,
 };
 
 function setup() {

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useApiMutation } from '@/lib/api/hooks';
 import { billingApi } from './api';
 import { billingOverviewKey, billingPreviewKey } from './keys';
-import type { BillingOverview, ChangePreview, SubscriptionPeriod } from './types';
+import type { BillingOverview, ChangePreview, PlanCancelBody, SubscriptionPeriod } from './types';
 
 export { billingOverviewKey };
 
@@ -28,7 +28,8 @@ const invalidate = [billingOverviewKey, ['me'] as const];
 
 export function useCheckout() { return useApiMutation((v: { planCode: string; period: SubscriptionPeriod }) => billingApi.checkout(v.planCode, v.period), invalidate); }
 export function useAfterReturn() { return useApiMutation((subscriptionId: string) => billingApi.afterReturn(subscriptionId), invalidate); }
-export function useCancelPlan() { return useApiMutation(() => billingApi.cancel(), invalidate); }
+export function useCancelPlan() { return useApiMutation((body: PlanCancelBody = {}) => billingApi.cancel(body), invalidate); }
+export function useKeepPlan() { return useApiMutation(() => billingApi.keep(), invalidate); }
 export function useRedeemCoupon() { return useApiMutation((code: string) => billingApi.redeem(code), invalidate); }
 export function usePackCheckout() { return useApiMutation((code: string) => billingApi.packCheckout(code), invalidate); }
 export function usePackReturn() { return useApiMutation((orderId: string) => billingApi.packReturn(orderId), invalidate); }

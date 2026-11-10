@@ -3,12 +3,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Card, EmptyState, Field, Input, QuotaBar, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
+import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Card, EmptyState, Field, Input, QuotaBar, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { billingApi } from '@/lib/billing/api';
-import { billingOverviewKey, useAfterReturn, useBillingOverview, useCancelPlan, useChangePreview, useCheckout, usePackCheckout, usePackReturn, useRedeemCoupon } from '@/lib/billing/hooks';
+import { billingOverviewKey, useAfterReturn, useBillingOverview, useCancelPlan, useChangePreview, useCheckout, useKeepPlan, usePackCheckout, usePackReturn, useRedeemCoupon } from '@/lib/billing/hooks';
 import { formatUsd } from '@/lib/billing/money';
-import { quotaExhausted, type BillingOverview, type CreditKind, type PackView, type PriceView, type Quota, type SubscriptionPeriod, type SubscriptionStatus, type SubscriptionView } from '@/lib/billing/types';
+import { goToPayPal } from '@/lib/membership/approval';
+import { PLAN_CANCEL_REASONS, quotaExhausted, type BillingOverview, type PlanCancelBody, type PlanCancelReasonCode, type CreditKind, type PackView, type PriceView, type Quota, type SubscriptionPeriod, type SubscriptionStatus, type SubscriptionView } from '@/lib/billing/types';
 import { PlanGrid } from './plan-grid';
 
 export interface BillingViewProps {
@@ -26,6 +27,7 @@ export interface BillingViewProps {
 type ReturnState = 'idle' | 'activating' | 'pending' | 'nothing' | 'cancelled';
 
 const STATUS_TONE: Record<SubscriptionStatus, 'success' | 'warning' | 'neutral'> = { ACTIVE: 'success', PAST_DUE: 'warning', PENDING: 'warning', CANCELLED: 'neutral', EXPIRED: 'neutral' };
+const MAX_REASON_TEXT = 500;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Unidades de un paquete o crédito en texto: «1 000 consultas de IA», «1 000 minutos de reunión»… */
@@ -46,6 +48,7 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
   const checkout = useCheckout();
   const afterReturn = useAfterReturn();
   const cancelPlan = useCancelPlan();
+  const keepPlan = useKeepPlan();
   const redeem = useRedeemCoupon();
   const packCheckout = usePackCheckout();
   const packReturnMutation = usePackReturn();
@@ -62,6 +65,9 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
   const [choosing, setChoosing] = useState<PriceView | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<'plan' | 'scheduled' | null>(null);
+  const [keeping, setKeeping] = useState(false);
+  const [reason, setReason] = useState<PlanCancelReasonCode | 'NONE'>('NONE');
+  const [reasonText, setReasonText] = useState('');
   const [couponCode, setCouponCode] = useState('');
   const [couponError, setCouponError] = useState<string | null>(null);
   const [returnState, setReturnState] = useState<ReturnState>('idle');
@@ -165,11 +171,29 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
     }
   };
 
+  const openCancel = (what: 'plan' | 'scheduled') => { setReason('NONE'); setReasonText(''); setCancelling(what); };
+
   const confirmCancel = async () => {
-    const ov = await cancelPlan.mutateAsync();
+    // El motivo solo se pide al cancelar el plan vigente y nunca bloquea: sin elegir nada se manda el cuerpo vacío.
+    const body: PlanCancelBody = {};
+    if (cancelling === 'plan') {
+      if (reason !== 'NONE') body.reasonCode = reason;
+      if (reasonText.trim()) body.reasonText = reasonText.trim();
+    }
+    const ov = await cancelPlan.mutateAsync(body);
     qc.setQueryData(billingOverviewKey, ov);
     setCancelling(null);
     toast({ title: t('cancelled'), tone: 'success' });
+  };
+
+  const confirmKeep = async () => {
+    const { approveUrl } = await keepPlan.mutateAsync();
+    goToPayPal(approveUrl);   // navegación completa: el diálogo queda abierto hasta que el navegador cambie de página
+  };
+  const onKeepError = (e: unknown) => {
+    // 409: el estado cambió desde que se cargó la pantalla (ya no se puede mantener): se relee y se cierra.
+    if (isApiError(e) && e.status === 409) { setKeeping(false); void qc.invalidateQueries({ queryKey: billingOverviewKey }); }
+    toast({ title: te('generic'), tone: 'danger' });
   };
 
   const onRedeem = async (e: FormEvent) => {
@@ -250,8 +274,9 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-4">
-                {canCancelPlan ? <Button variant="secondary" onClick={() => setCancelling('plan')}>{t('cancel')}</Button> : null}
-                {scheduledActive ? <Button variant="secondary" onClick={() => setCancelling('scheduled')}>{t('cancelScheduled')}</Button> : null}
+                {canCancelPlan ? <Button variant="secondary" onClick={() => openCancel('plan')}>{t('cancel')}</Button> : null}
+                {data.keepAvailable ? <Button onClick={() => setKeeping(true)}>{t('keep')}</Button> : null}
+                {scheduledActive ? <Button variant="secondary" onClick={() => openCancel('scheduled')}>{t('cancelScheduled')}</Button> : null}
               </div>
             </div>
 
@@ -391,8 +416,27 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
 
       <AlertDialog open={cancelling !== null} onOpenChange={(o) => { if (!o) setCancelling(null); }}>
         {cancelling ? (
-          <AlertDialogContent tone="danger" title={cancelling === 'scheduled' ? t('cancelScheduledTitle') : t('cancelTitle')} description={cancelBody}
+          <AlertDialogContent tone="danger" title={cancelling === 'scheduled' ? t('cancelScheduledTitle') : t('cancelTitle')}
+            description={cancelling === 'plan' ? (
+              <div className="grid gap-6">
+                <p>{cancelBody}</p>
+                <Field htmlFor="cancel-reason" label={t('reasonLabel')}>
+                  <Select id="cancel-reason" value={reason} onValueChange={(v) => setReason(PLAN_CANCEL_REASONS.find((r) => r === v) ?? 'NONE')}
+                    options={[{ value: 'NONE', label: t('reasonNone') }, ...PLAN_CANCEL_REASONS.map((r) => ({ value: r, label: t(`reasons.${r}`) }))]} />
+                </Field>
+                <Field htmlFor="cancel-reason-text" label={t('reasonTextLabel')}>
+                  <Textarea id="cancel-reason-text" maxLength={MAX_REASON_TEXT} value={reasonText} onChange={(e) => setReasonText(e.target.value)} />
+                </Field>
+              </div>
+            ) : cancelBody}
             confirmLabel={t('cancelConfirm')} cancelLabel={tc('cancel')} onConfirm={confirmCancel} onError={() => toast({ title: te('generic'), tone: 'danger' })} />
+        ) : null}
+      </AlertDialog>
+
+      <AlertDialog open={keeping} onOpenChange={setKeeping}>
+        {keeping ? (
+          <AlertDialogContent title={t('keepTitle')} description={t('keepBody')} confirmLabel={t('keepConfirm')} cancelLabel={tc('cancel')}
+            onConfirm={confirmKeep} onError={onKeepError} />
         ) : null}
       </AlertDialog>
     </div>

@@ -17,7 +17,7 @@
     "courses": "Cursos", "calendar": "Calendario", "cohorts": "Cohortes", "billing": "Plan y pagos", "backups": "Respaldos",
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
     "users": "Usuarios", "roles": "Roles", "theme": "Tema", "site": "Página principal", "maintenance": "Mantenimiento", "design": "Componentes", "logout": "Cerrar sesión",
-    "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "bunny": "Vídeo (Bunny)", "videoService": "Servicio de vídeo", "realtimekit": "Reuniones (RealtimeKit)", "mail": "Correo", "paypal": "PayPal", "audit": "Auditoría", "ai": "Inteligencia artificial", "groupBilling": "Cobros", "billingPlans": "Planes", "billingSubscriptions": "Suscripciones", "billingPayments": "Pagos", "billingCoupons": "Cupones", "billingWithdrawals": "Retiros"
+    "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "bunny": "Vídeo (Bunny)", "videoService": "Servicio de vídeo", "realtimekit": "Reuniones (RealtimeKit)", "mail": "Correo", "paypal": "PayPal", "audit": "Auditoría", "ai": "Inteligencia artificial", "groupBilling": "Cobros", "billingPlans": "Planes", "billingSubscriptions": "Suscripciones", "billingPayments": "Pagos", "billingCoupons": "Cupones", "billingWithdrawals": "Retiros", "billingPendingCancellations": "Bajas pendientes"
   },
   "home": {
     "myCourses": "Mis cursos", "myCoursesAll": "Ver todos los cursos",
@@ -259,6 +259,17 @@
     "copy": "Copiar",
     "copied": "Copiado"
   },
+  "platformPendingCancellations": {
+    "title": "Bajas pendientes",
+    "description": "Bajas pedidas que PayPal aún no confirmó y cobros tardíos sin reembolsar. Las más antiguas van primero.",
+    "empty": "No hay bajas pendientes.",
+    "colTenant": "Institución", "colKind": "Tipo", "colRequested": "Pedida", "colOrigin": "Origen", "colAge": "Antigüedad",
+    "kinds": {"MEMBERSHIP": "Membresía", "PLAN": "Plan de la institución", "LATE_CHARGE": "Cobro tardío sin reembolsar"},
+    "origins": {"SELF_MEMBERSHIP": "Lo pidió el miembro", "SELF_PLAN": "Lo pidió la institución", "ADMIN": "Lo pidió la administración", "USER_SUSPENDED": "Se suspendió al usuario", "TENANT_SUSPENDED": "Se suspendió la institución", "PAYPAL": "Lo confirmó PayPal", "PLATFORM": "Lo pidió la plataforma"},
+    "noOrigin": "Sin origen",
+    "hours": "{n} h",
+    "overdue": "Más de 24 h"
+  },
   "platformBilling": {
     "title": "Planes y ajustes",
     "description": "Catálogo de planes que contratan las instituciones y ajustes generales de cobros.",
@@ -383,6 +394,12 @@
     "subsEmptyFilteredBody": "Prueba con otro estado o con otra búsqueda.",
     "usersUnlimited": "{used} (sin tope)",
     "cancelsAtEnd": "Se cancela al terminar el periodo",
+    "cancelRequestedTitle": "Baja pedida",
+    "cancelOriginLabel": "Origen de la baja",
+    "cancelReasonLabel": "Motivo",
+    "cancelNoReason": "No indicó motivo",
+    "cancelOrigins": {"SELF": "La pidió la institución", "ADMIN": "La pidió la administración", "USER_SUSPENDED": "Un usuario fue suspendido", "TENANT_SUSPENDED": "La institución fue suspendida", "PAYPAL": "La confirmó PayPal", "PLATFORM": "La pidió la plataforma"},
+    "cancelReasons": {"PRICE": "El precio", "NOT_USING": "No lo estoy usando", "MISSING_FEATURE": "Falta una función que necesito", "SWITCHING": "Me paso a otra herramienta", "OTHER": "Otro motivo"},
     "viewTenant": "Ver institución",
     "grantPlan": "Asignar plan",
     "revokeManual": "Retirar plan manual",
@@ -1086,6 +1103,9 @@
       "cancelBody": "Mantendrás tu plan actual hasta el {date}. Después pasarás al plan gratuito: nadie pierde acceso, pero se limita el alta de usuarios y se apaga la IA. Puedes volver a elegir un plan cuando quieras.",
       "cancelBodyNoDate": "Mantendrás tu plan actual hasta que termine el periodo. Después pasarás al plan gratuito: nadie pierde acceso, pero se limita el alta de usuarios y se apaga la IA. Puedes volver a elegir un plan cuando quieras.",
       "cancelConfirm": "Sí, cancelar", "cancelled": "Plan cancelado",
+      "reasonLabel": "Motivo (opcional)", "reasonNone": "Prefiero no decirlo", "reasonTextLabel": "Cuéntanos más (opcional)",
+      "reasons": {"PRICE": "El precio", "NOT_USING": "No lo estoy usando", "MISSING_FEATURE": "Falta una función que necesito", "SWITCHING": "Me paso a otra herramienta", "OTHER": "Otro motivo"},
+      "keep": "Mantener mi plan", "keepTitle": "¿Mantener tu plan?", "keepBody": "Tendrás que aprobarlo de nuevo en PayPal. Tu primer cobro será al terminar el periodo ya pagado.", "keepConfirm": "Continuar a PayPal",
       "activating": "Activando tu plan…", "activated": "Plan activado", "returnCancelled": "No se completó el pago en PayPal. Puedes intentarlo de nuevo.",
       "returnPending": "PayPal aún no confirmó el pago. Vuelve a cargar esta página en unos segundos.",
       "returnNothingPending": "No hay ningún pago pendiente de confirmar. El estado de tu plan está abajo; si acabas de pagar, vuelve a cargar la página en unos segundos.",

@@ -137,7 +137,8 @@ public final class BillingDtos {
     public record TenantSubscriptionRow(PlatformBillingQueries.TenantRow tenant, int usedUsers, boolean exempt) { }
     /** Vista de la suscripción para el portal: añade la nota interna (p. ej. la factura de una suscripción manual), que la institución no ve. */
     public record PlatformSubscriptionView(UUID id, String planCode, String planName, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
-                                           Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, String note) { }
+                                           Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, String note,
+                                           Instant cancelRequestedAt, CancelOrigin cancelOrigin, String cancelReasonCode, String cancelReasonText) { }
     public record TenantBillingDetail(TenantSubscriptionRow tenant, PlatformSubscriptionView current, PlatformSubscriptionView scheduled,
                                       List<PlatformSubscriptionView> history, List<PlatformBillingQueries.PaymentRow> payments,
                                       Entitlement entitlement, String exemptionNote, List<CreditView> credits) { }

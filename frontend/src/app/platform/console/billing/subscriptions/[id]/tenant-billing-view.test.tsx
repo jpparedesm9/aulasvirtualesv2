@@ -7,7 +7,8 @@ import { TenantBillingView } from './tenant-billing-view';
 const ID = '00000000-0000-4000-8000-0000000000a1';
 const sub = (over: Partial<PlatformSubscriptionView>): PlatformSubscriptionView => ({
   id: 's1', planCode: 'BASIC', planName: 'Básico', period: 'MONTHLY', source: 'MANUAL', status: 'ACTIVE', effectiveFrom: '2026-10-01T00:00:00Z',
-  currentPeriodStart: '2026-10-01T00:00:00Z', currentPeriodEnd: '2026-12-01T00:00:00Z', cancelAtPeriodEnd: false, note: 'Factura 0012', ...over,
+  currentPeriodStart: '2026-10-01T00:00:00Z', currentPeriodEnd: '2026-12-01T00:00:00Z', cancelAtPeriodEnd: false, note: 'Factura 0012',
+  cancelRequestedAt: null, cancelOrigin: null, cancelReasonCode: null, cancelReasonText: null, ...over,
 });
 const base: TenantBillingDetail = {
   tenant: { tenant: { tenantId: ID, slug: 'instituto-a', name: 'Instituto A', planCode: 'BASIC', period: 'MONTHLY', source: 'MANUAL', status: 'ACTIVE',
@@ -69,6 +70,19 @@ describe('TenantBillingView', () => {
     expect(within(screen.getByRole('region', { name: 'Historial' })).getAllByRole('row')).toHaveLength(3);
     expect(within(screen.getByRole('region', { name: 'Pagos' })).getByText('Cobrado')).toBeInTheDocument();
     await expectNoA11yViolations(container);
+  });
+
+  it('shows who cancelled the plan and why, and nothing when it was not cancelled', () => {
+    const first = render(<TenantBillingView tenantId={ID} initial={base} plans={PLANS} />);
+    expect(screen.queryByText('Baja pedida')).toBeNull();
+    first.unmount();
+    render(<TenantBillingView tenantId={ID} initial={{ ...base, current: sub({ cancelAtPeriodEnd: true, cancelRequestedAt: '2026-11-05T10:00:00Z', cancelOrigin: 'TENANT_SUSPENDED',
+      cancelReasonCode: 'PRICE', cancelReasonText: 'Muy caro para nosotros' }) }} plans={PLANS} />);
+    expect(screen.getByText('Baja pedida')).toBeInTheDocument();
+    expect(screen.getByText(/5 nov 2026/)).toBeInTheDocument();
+    expect(screen.getByText('La institución fue suspendida')).toBeInTheDocument();
+    expect(screen.getByText('El precio')).toBeInTheDocument();
+    expect(screen.getByText('Muy caro para nosotros')).toBeInTheDocument();
   });
 
   it('shows the scheduled change when there is one', () => {

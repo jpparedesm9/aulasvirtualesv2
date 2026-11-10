@@ -17,7 +17,7 @@
     "courses": "Courses", "calendar": "Calendar", "cohorts": "Cohorts", "billing": "Plan and billing", "backups": "Backups",
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
     "users": "Users", "roles": "Roles", "theme": "Theme", "site": "Home page", "maintenance": "Maintenance", "design": "Components", "logout": "Sign out",
-    "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "videoService": "Video service", "realtimekit": "Meetings (RealtimeKit)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals"
+    "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "videoService": "Video service", "realtimekit": "Meetings (RealtimeKit)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals", "billingPendingCancellations": "Pending cancellations"
   },
   "home": {
     "myCourses": "My courses", "myCoursesAll": "Browse all courses",
@@ -259,6 +259,17 @@
     "copy": "Copy",
     "copied": "Copied"
   },
+  "platformPendingCancellations": {
+    "title": "Pending cancellations",
+    "description": "Cancellations requested that PayPal has not confirmed yet and late charges not yet refunded. The oldest come first.",
+    "empty": "There are no pending cancellations.",
+    "colTenant": "Institution", "colKind": "Type", "colRequested": "Requested", "colOrigin": "Origin", "colAge": "Age",
+    "kinds": {"MEMBERSHIP": "Membership", "PLAN": "Institution plan", "LATE_CHARGE": "Late charge not refunded"},
+    "origins": {"SELF_MEMBERSHIP": "Requested by the member", "SELF_PLAN": "Requested by the institution", "ADMIN": "Requested by an administrator", "USER_SUSPENDED": "The user was suspended", "TENANT_SUSPENDED": "The institution was suspended", "PAYPAL": "Confirmed by PayPal", "PLATFORM": "Requested by the platform"},
+    "noOrigin": "No origin",
+    "hours": "{n} h",
+    "overdue": "Over 24 h"
+  },
   "platformBilling": {
     "title": "Plans and settings",
     "description": "Plans institutions can subscribe to and general billing settings.",
@@ -383,6 +394,12 @@
     "subsEmptyFilteredBody": "Try another status or another search.",
     "usersUnlimited": "{used} (no cap)",
     "cancelsAtEnd": "Cancels at the end of the period",
+    "cancelRequestedTitle": "Cancellation requested",
+    "cancelOriginLabel": "Cancellation origin",
+    "cancelReasonLabel": "Reason",
+    "cancelNoReason": "No reason given",
+    "cancelOrigins": {"SELF": "Requested by the institution", "ADMIN": "Requested by an administrator", "USER_SUSPENDED": "A user was suspended", "TENANT_SUSPENDED": "The institution was suspended", "PAYPAL": "Confirmed by PayPal", "PLATFORM": "Requested by the platform"},
+    "cancelReasons": {"PRICE": "The price", "NOT_USING": "I'm not using it", "MISSING_FEATURE": "A feature I need is missing", "SWITCHING": "I'm switching to another tool", "OTHER": "Another reason"},
     "viewTenant": "View institution",
     "grantPlan": "Grant plan",
     "revokeManual": "Remove manual plan",
@@ -1086,6 +1103,9 @@
       "cancelBody": "You keep your current plan until {date}. After that you move to the free plan: nobody loses access, but adding users is limited and AI is turned off. You can choose a plan again whenever you want.",
       "cancelBodyNoDate": "You keep your current plan until the period ends. After that you move to the free plan: nobody loses access, but adding users is limited and AI is turned off. You can choose a plan again whenever you want.",
       "cancelConfirm": "Yes, cancel", "cancelled": "Plan cancelled",
+      "reasonLabel": "Reason (optional)", "reasonNone": "I prefer not to say", "reasonTextLabel": "Tell us more (optional)",
+      "reasons": {"PRICE": "The price", "NOT_USING": "I'm not using it", "MISSING_FEATURE": "A feature I need is missing", "SWITCHING": "I'm switching to another tool", "OTHER": "Another reason"},
+      "keep": "Keep my plan", "keepTitle": "Keep your plan?", "keepBody": "You will need to approve it again in PayPal. Your first charge will be when the period you already paid ends.", "keepConfirm": "Continue to PayPal",
       "activating": "Activating your plan…", "activated": "Plan activated", "returnCancelled": "The payment in PayPal was not completed. You can try again.",
       "returnPending": "PayPal has not confirmed the payment yet. Reload this page in a few seconds.",
       "returnNothingPending": "There is no payment waiting for confirmation. Your plan status is below; if you just paid, reload the page in a few seconds.",
