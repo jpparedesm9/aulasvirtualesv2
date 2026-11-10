@@ -564,7 +564,25 @@ El orden evita que un comando dependa de algo que se crea después: **primero** 
   paquete trae `item_progress` (el avance de cada estudiante) y `assignment_submission` con `assignment_submission_file` (las entregas con su nota).
   Los **archivos** de las entregas viajan como los demás: su fila de `asset` siempre, su contenido solo con «incluir archivos» y dentro del tope de
   tamaño. Un paquete **anterior** a este cambio se sigue restaurando: esas tres tablas quedan vacías y el trabajo lo avisa en `stats.warnings`
-  («table … not present in the backup»). Siguen fuera el foro y las insignias. No hay migración: desplegar esta versión no pide pasos extra.
+  («table … not present in the backup»). Siguen fuera los mensajes del foro y las insignias. No hay migración.
+  - **Antes de desplegar, revisar el tope de 2 GB de los respaldos con archivos.** Los archivos de las entregas pasan a contar para el tope del
+    paquete (`app.backup.max-archive-bytes`, 2147483648) y **no** están limitados por la cuota de archivos de la institución. Un respaldo con
+    archivos que lo supere termina `FAILED` entero, también los datos; en los **programados** nadie recibe aviso y la siguiente ejecución vuelve a
+    fallar. Esta consulta (como `aulas`, en la base de producción) lista las instituciones con respaldo automático con archivos y lo que pesarían:
+
+    ```sql
+    SELECT t.slug, pg_size_pretty(sum(a.size_bytes)) AS archivos, sum(a.size_bytes) > 2147483648 AS supera_el_tope
+      FROM backup_policy p JOIN tenant t ON t.id = p.tenant_id
+      LEFT JOIN asset a ON a.tenant_id = p.tenant_id AND a.status = 'READY'
+     WHERE p.enabled AND p.include_files GROUP BY t.slug ORDER BY sum(a.size_bytes) DESC NULLS LAST;
+    ```
+
+    Si alguna supera el tope, avisar a esa institución y desmarcar «incluir archivos» en su política (el respaldo de datos sigue llevando las
+    notas) antes de desplegar. Que un respaldo programado con archivos caiga a «solo datos» en vez de fallar queda en el backlog.
+  - **Tras un rollback a la versión anterior, no restaurar paquetes creados con esta.** La versión anterior ignora las tres tablas pero sí inserta
+    las filas de `asset` de las entregas, que quedan sin entrega asociada; su barrido diario de huérfanos borra entonces esas filas **y sus
+    objetos en S3**, sin vuelta atrás. Si hay que volver a la versión anterior: restaurar solo paquetes de antes del cambio, o apagar las tareas
+    periódicas (`APP_SCHEDULING_ENABLED=false`) hasta volver a esta versión.
 
 ## 8. Material de curso (V11)
 

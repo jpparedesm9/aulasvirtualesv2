@@ -8,6 +8,13 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Frente B, entrega 1: respaldo ampliado (2026-11-10)
+- **Registrar una tabla en el respaldo cambia también lo que hace una versión ANTERIOR con ese paquete.** La versión vieja ignora las tablas que no conoce pero sí inserta las filas de `asset`; un barrido de huérfanos puede borrar después sus objetos en S3. Al ampliar el respaldo, pensar el rollback y dejarlo en el runbook.
+- **Quitar un filtro de archivos mueve un tope.** Al incluir los archivos de entregas, los respaldos con archivos pueden pasar los 2 GB y fallar enteros; los programados fallan en silencio. Todo cambio en «qué viaja» lleva su consulta previa de tamaños.
+- **Entregar una tarea ya crea su fila en `item_progress`** (participación): una prueba que la inserte a mano choca con la clave primaria.
+- **Las pruebas de «paquete antiguo» se construyen quitando las tablas del ZIP y del `manifest.json`** (JsonPath `$.tables[?(@.name=='x')]`) y volviendo a importarlo por `/backups/uploads` + `/complete`; los avisos de la restauración están en `$.stats.warnings`.
+- **Un revisor que lee el código puede no encontrar defectos y aun así encontrar lo importante:** aquí fueron dos consecuencias operativas, no errores de programación.
+
 ## Despliegue de `v2.1.0` (2026-11-10)
 - **`main` no está en ningún árbol de trabajo:** el checkout principal suele estar en otra rama con cambios sin confirmar. Para fusionar por avance directo sin tocar ningún árbol: `git merge-base --is-ancestor main HEAD && git push . HEAD:refs/heads/main` desde el worktree de la rama; después etiqueta y `git push origin main vX.Y.Z`.
 - **Antes de etiquetar, mirar las migraciones de las otras ramas locales** (`git ls-tree -r --name-only <rama> -- backend/src/main/resources/db/migration`): dos ramas pueden haber tomado el mismo número (`feat/cobros-cancelacion` y el frente A tomaron V44). La que llega segunda renumera.

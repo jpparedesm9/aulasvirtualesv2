@@ -2147,7 +2147,7 @@
     "title": "Respaldos",
     "description": "Copia de seguridad de toda la institución, guardada en el almacenamiento S3.",
     "create": "Crear respaldo",
-    "createBody": "Incluye usuarios, roles, cursos, matrículas, cohortes, tema, el avance de los estudiantes y las entregas de tareas con su nota. No incluye el foro ni las insignias. El paquete se guarda en el almacenamiento S3.",
+    "createBody": "Incluye usuarios, roles, cursos, matrículas, cohortes, tema, el avance de los estudiantes y las entregas de tareas con su nota. No incluye los mensajes del foro ni las insignias. El paquete se guarda en el almacenamiento S3.",
     "includeFiles": "Incluir el contenido de los archivos",
     "includeFilesHelp": "Aumenta el tamaño del paquete. Incluye también los archivos que entregaron los estudiantes. Sin esto se guardan solo los datos de los archivos.",
     "started": "Respaldo iniciado",

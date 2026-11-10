@@ -312,7 +312,7 @@ Contexto: [[estado-actual]] (despliegue a producción del 2026-10-13) · guiones
 
 Rama `feat/progreso-estudiante` ([[0050-progreso-del-estudiante-latido-y-servidor]]). Menores que la revisión final dejó diferidos a propósito.
 
-- [ ] **`BackupContributor` de `item_progress`:** hoy fuera del respaldo; restaurar reinicia el progreso (el `course_item` se recrea en cascada).
+- [x] **`BackupContributor` de `item_progress`:** hecho en el frente B, entrega 1 (2026-11-10): el avance entra en el respaldo y vuelve al restaurar.
 - [ ] **Verificación manual de los `postMessage` de YouTube y Bunny** contra reproductores reales. Hipótesis a comprobar: en YouTube el `listening` quizá deba reenviarse hasta `onReady`; `onStateChange` quizá exija un `addEventListener` explícito; `infoDelivery` solo envía los campos que cambian, así que un mensaje con solo `duration` lo descarta el parser y los ítems de YouTube (`durationSeconds` nulo) podrían no recibir nunca la duración; Bunny debería suscribirse también en el evento `ready` del reproductor.
 - [ ] **Reanudar en YouTube y Bunny:** hoy solo el nativo recibe posición de inicio (desviación de la spec §Frontend «Reanudar»).
 - [ ] **Elegibilidad:** `Enrollments.isStudent` frente a `learner()` (que usa `isEnrolled` para cualquier rol) y `activityParticipated` sin comprobación de elegibilidad.
@@ -1044,10 +1044,14 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
 - [ ] Comprobar dos notas que la auditoría señaló como desfasadas: [[estado-actual]] (sección de despliegue y respaldos) y [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] dicen «sin fusionar a `main`», pero `infra/bin/*.sh` ya está en `main` y se usa en los despliegues. No verificado a mano.
 
 ## Frente B: administración académica (spec aprobada el 2026-11-10)
-- [x] **Entrega 1, respaldo ampliado (implementada en la rama el 2026-11-10, sin desplegar):** `item_progress`, `assignment_submission` y `assignment_submission_file` en el respaldo de la institución; quitar el filtro que excluye los archivos de entregas. Plan: `docs/superpowers/plans/2026-11-10-frente-b-entrega-1-respaldo-ampliado.md` (4 tareas, sin migración), pendiente de ejecutar.
+- [x] **Entrega 1, respaldo ampliado (implementada en la rama el 2026-11-10, sin desplegar):** `item_progress`, `assignment_submission` y `assignment_submission_file` en el respaldo de la institución; quitar el filtro que excluye los archivos de entregas. Plan: `docs/superpowers/plans/2026-11-10-frente-b-entrega-1-respaldo-ampliado.md` (4 tareas, sin migración), ejecutado.
 - [ ] **Entrega 2, paralelos:** `course_group`, modo por curso, visibilidad por asignación, `assignment:grade`, paralelo de destino en métodos de matrícula, audiencia de eventos por paralelo.
 - [ ] **Entrega 3, periodo académico:** `academic_period`, solo lectura al cerrar (una puerta por módulo), tareas automáticas que saltan cursos cerrados.
 - [ ] **Entrega 4, carga masiva de usuarios:** alta sin contraseña, trabajo en segundo plano, cola persistida de bienvenidas, informe por fila; corregir `PRODUCT.md`.
+- [ ] **Respaldo programado con archivos que supera el tope de 2 GB:** hoy termina `FAILED` entero y sin aviso (los archivos de entregas cuentan desde la entrega 1 y no los limita la cuota). Hacer que caiga a «solo datos» con aviso al administrador; mientras tanto, la consulta previa al despliegue de `docs/deploy.md` §7.
+- [ ] **Menores de la revisión de la entrega 1:** texto de ayuda «incluye los archivos de los estudiantes» en la casilla del respaldo automático (`policy-card.tsx`); prueba de la vista del estudiante tras restaurar sin archivos; `BackupTable.withRowFilter` quedó sin uso; el avance restaurado marca completado un ítem de foro cuya actividad no se restaura; una tabla de entregas con textos de 200 000 caracteres puede pedir cientos de MB al restaurar.
+- [ ] **Endurecer la restauración ante paquetes falsificados:** las claves foráneas no pasan por RLS, así que un paquete manipulado puede referenciar filas de otra institución (ya ocurría con matrículas y asistencia; ahora también con entregas). Exige conocer UUID ajenos y tener `backup:manage`.
+- [ ] **Privacidad de los paquetes:** desde la entrega 1 contienen trabajos y notas de estudiantes, sin cifrar en el bucket y con hasta 100 copias retenidas; los datos de un estudiante borrado sobreviven en paquetes antiguos. Decidir retención y cifrado.
 - [ ] **Después del frente B:** foro por paralelo (segunda entrega acordada con el usuario); término configurable por institución («paralelo», «grupo», «sección»); agrupamientos y modo de paralelos por actividad; registro de auditoría por institución (hoy no existe).
 
 ## Frente A: adaptable y accesibilidad — pendientes tras la Tarea 15 (2026-11-10)
