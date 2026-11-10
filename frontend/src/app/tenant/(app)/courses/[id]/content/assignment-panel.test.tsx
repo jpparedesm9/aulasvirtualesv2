@@ -20,7 +20,7 @@ const PAST = '2020-01-01T10:00:00Z';
 const base: AssignmentDto = {
   itemId: 'i1', sectionId: 's1', title: 'Ensayo', instructions: 'Escribe un ensayo.\nSegunda línea <b>no html</b>',
   acceptFiles: true, acceptText: true, acceptLink: true, maxFiles: 3, maxFileBytes: 10 * 1024 * 1024, maxWords: 500,
-  openAt: PAST, dueAt: FUTURE, cutoffAt: FAR, maxPoints: 10, window: 'OPEN', canGrade: false, submission: null, pendingToGrade: null,
+  openAt: PAST, dueAt: FUTURE, cutoffAt: FAR, maxPoints: 10, window: 'OPEN', canEdit: false, canGrade: false, submission: null, pendingToGrade: null,
 };
 const sub: SubmissionDto = { id: 's1', userId: 'u1', text: 'Mi ensayo', linkUrl: null, files: [], submittedAt: '2099-02-01T09:30:00Z', updatedAt: null, late: false, points: null, feedback: null, gradedAt: null };
 
@@ -181,7 +181,7 @@ describe('AssignmentPanel', () => {
   });
 
   it('docente: sin formulario, enlace «Ver entregas» con el contador de pendientes', async () => {
-    mockApi({ ...base, canGrade: true, pendingToGrade: 4 });
+    mockApi({ ...base, canEdit: true, canGrade: true, pendingToGrade: 4 });
     const { container } = render(<AssignmentPanel courseId="c1" item={item} />);
     const link = await screen.findByRole('link', { name: /Ver entregas/ });
     expect(link).toHaveAttribute('href', '/courses/c1/assignments/i1');
@@ -189,6 +189,14 @@ describe('AssignmentPanel', () => {
     expect(screen.queryByRole('button', { name: 'Entregar' })).toBeNull();
     expect(screen.queryByLabelText('Texto')).toBeNull();
     await expectNoA11yViolations(container);
+  });
+
+  it('docente sin edición (califica): ve «Ver entregas» y el contador, sin formulario de entrega', async () => {
+    mockApi({ ...base, canEdit: false, canGrade: true, pendingToGrade: 2 });
+    render(<AssignmentPanel courseId="c1" item={item} />);
+    expect(await screen.findByRole('link', { name: /Ver entregas/ })).toBeInTheDocument();
+    expect(screen.getByText(/2 entregas por calificar/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Entregar' })).toBeNull();
   });
 
   it('409 al entregar: mensaje amigable y se vuelve a leer la tarea', async () => {

@@ -11,7 +11,7 @@ vi.mock('@/lib/auth/server', () => ({
 }));
 vi.mock('./lazy', () => ({ LazySubmissionsPanel: ({ assignment: a, courseTitle }: { assignment: AssignmentDto; courseTitle: string }) => <p>entregas:{a.itemId}:{courseTitle}</p> }));
 
-const assignment = { itemId: 'i1', title: 'Ensayo', canGrade: true } as AssignmentDto;
+const assignment = { itemId: 'i1', title: 'Ensayo', canEdit: true, canGrade: true } as AssignmentDto;
 const course = { id: 'c1', fullName: 'Redacción' };
 const params = { params: Promise.resolve({ id: 'c1', itemId: 'i1' }) };
 const respond = (a: unknown, c: unknown) => m.serverApiOrNull.mockImplementation(async (path: string) => (path.includes('/assignments/') ? a : c));

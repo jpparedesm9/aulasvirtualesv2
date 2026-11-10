@@ -77,7 +77,9 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
         <p className="text-xs text-fg-muted">{courseTitle}</p>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <h1 className="break-words text-2xl font-semibold tracking-tight text-fg-primary">{t('heading', { title: assignment.title })}</h1>
-          <Button ref={editButton} variant="secondary" size="sm" leading={<Pencil className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setEditing(true)}>{t('edit')}</Button>
+          {assignment.canEdit ? (
+            <Button ref={editButton} variant="secondary" size="sm" leading={<Pencil className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setEditing(true)}>{t('edit')}</Button>
+          ) : null}
         </div>
         <p className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-fg-muted">
           <span>{assignment.dueAt ? t('due', { date: format.dateTime(new Date(assignment.dueAt), { dateStyle: 'long', timeStyle: 'short' }) }) : t('noDue')}</span>
@@ -142,8 +144,10 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
         ) : null}
       </Sheet>
 
-      <AddAssignmentDialog open={editing} onOpenChange={setEditing} courseId={courseId} assignment={assignment}
-        onCloseAutoFocus={(e) => { e.preventDefault(); editButton.current?.focus(); }} />
+      {assignment.canEdit ? (
+        <AddAssignmentDialog open={editing} onOpenChange={setEditing} courseId={courseId} assignment={assignment}
+          onCloseAutoFocus={(e) => { e.preventDefault(); editButton.current?.focus(); }} />
+      ) : null}
     </div>
   );
 }

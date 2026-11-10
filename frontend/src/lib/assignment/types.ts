@@ -18,13 +18,13 @@ export interface SubmissionDto {
   points: number | null; feedback: string | null; gradedAt: string | null;
 }
 
-/** `AssignmentViews.AssignmentView`. `submission` es la de quien pregunta (nula si no entregó o si edita el curso); `pendingToGrade` solo para quien califica. */
+/** `AssignmentViews.AssignmentView`. `submission` es la de quien pregunta (nula si no entregó o si puede calificar); `canEdit`: configura la tarea (`course:update`); `canGrade`: califica (`assignment:grade`); `pendingToGrade` solo para quien califica. */
 export interface AssignmentDto {
   itemId: string; sectionId: string; title: string; instructions: string;
   acceptFiles: boolean; acceptText: boolean; acceptLink: boolean;
   maxFiles: number; maxFileBytes: number; maxWords: number | null;
   openAt: string | null; dueAt: string | null; cutoffAt: string | null; maxPoints: number;
-  window: AssignmentWindow; canGrade: boolean; submission: SubmissionDto | null; pendingToGrade: number | null;
+  window: AssignmentWindow; canEdit: boolean; canGrade: boolean; submission: SubmissionDto | null; pendingToGrade: number | null;
 }
 
 /** `AssignmentViews.SubmissionRow`. */

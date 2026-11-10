@@ -7,7 +7,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const sub = (over: Partial<SubmissionDto> = {}): SubmissionDto => ({ id: 's1', userId: 'u1', text: 'hola', linkUrl: null, files: [], submittedAt: iso(T), updatedAt: iso(T),
   late: false, points: null, feedback: null, gradedAt: null, ...over });
 const dto = (over: Partial<AssignmentDto> = {}): AssignmentDto => ({ itemId: 'i1', sectionId: 'sec', title: 'T', instructions: 'x', acceptFiles: true, acceptText: true, acceptLink: true,
-  maxFiles: 2, maxFileBytes: 1000, maxWords: 5, openAt: null, dueAt: iso(T), cutoffAt: iso(T + 60_000), maxPoints: 10, window: 'OPEN', canGrade: false,
+  maxFiles: 2, maxFileBytes: 1000, maxWords: 5, openAt: null, dueAt: iso(T), cutoffAt: iso(T + 60_000), maxPoints: 10, window: 'OPEN', canEdit: false, canGrade: false,
   submission: null, pendingToGrade: null, ...over });
 
 describe('windowState (mismas fronteras que el backend)', () => {
@@ -39,6 +39,7 @@ describe('canEditSubmission (manda la ventana del servidor)', () => {
     expect(canEditSubmission(dto({ window: 'CLOSED' }))).toBe(false);
     expect(canEditSubmission(dto({ openAt: iso(T + 5), window: 'NOT_OPEN' }))).toBe(false);
     expect(canEditSubmission(dto({ canGrade: true }))).toBe(false);
+    expect(canEditSubmission(dto({ canEdit: true }))).toBe(false);
   });
   it('no depende del reloj local: fechas ya pasadas con ventana OPEN siguen siendo editables', () => {
     expect(canEditSubmission(dto({ window: 'OPEN', dueAt: iso(T - 10), cutoffAt: iso(T - 5) }))).toBe(true);

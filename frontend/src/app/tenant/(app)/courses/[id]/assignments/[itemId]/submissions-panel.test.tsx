@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({
 
 const assignment: AssignmentDto = {
   itemId: 'i1', sectionId: 's1', title: 'Ensayo', instructions: 'Escribe.', acceptFiles: false, acceptText: true, acceptLink: false, maxFiles: 3, maxFileBytes: 1024,
-  maxWords: null, openAt: null, dueAt: '2030-05-10T15:00:00Z', cutoffAt: null, maxPoints: 10, window: 'OPEN', canGrade: true, submission: null, pendingToGrade: 2,
+  maxWords: null, openAt: null, dueAt: '2030-05-10T15:00:00Z', cutoffAt: null, maxPoints: 10, window: 'OPEN', canEdit: true, canGrade: true, submission: null, pendingToGrade: 2,
 };
 const row = (userId: string, displayName: string, status: SubmissionRowDto['status'], points: number | null = null): SubmissionRowDto => ({
   userId, displayName, status, submittedAt: status === 'NOT_SUBMITTED' ? null : '2030-05-01T09:30:00Z', points,
@@ -35,11 +35,13 @@ function mockApi(pages: Mock['pages']): Mock {
       return Response.json(d);
     }
     if (url.pathname.endsWith('/submissions')) { const r = m.pages(url); return r instanceof Response ? r : Response.json(r); }
-    return Response.json(assignment);
+    return Response.json(served);
   });
   return m;
 }
-const renderPanel = () => render(<SubmissionsPanel courseId="c1" courseTitle="Redacción" assignment={assignment} />);
+// La tarea que devuelve el servidor al releerla (la pantalla la refresca tras montarse).
+let served: AssignmentDto = assignment;
+const renderPanel = (a: AssignmentDto = assignment) => { served = a; return render(<SubmissionsPanel courseId="c1" courseTitle="Redacción" assignment={a} />); };
 const submissionCalls = (m: Mock) => m.calls.filter((c) => c.method === 'GET' && c.url.includes('/submissions?') || c.url.endsWith('/submissions'));
 
 describe('SubmissionsPanel', () => {
@@ -122,6 +124,14 @@ describe('SubmissionsPanel', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: 'Editar tarea' })).toBeInTheDocument();
     expect(await within(dialog).findByLabelText(/^Título/)).toHaveValue('Ensayo');
+  });
+
+  it('quien califica sin poder editar el curso ve las entregas y el contador, pero no «Editar tarea»', async () => {
+    mockApi(() => ({ items: ALL, nextCursor: null }));
+    renderPanel({ ...assignment, canEdit: false });
+    expect(await screen.findByRole('button', { name: 'Ana Pérez' })).toBeInTheDocument();
+    expect(screen.getByText(/2 entregas por calificar/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar tarea' })).toBeNull();
   });
 
   it('cada celda de datos lleva la etiqueta de su columna', async () => {

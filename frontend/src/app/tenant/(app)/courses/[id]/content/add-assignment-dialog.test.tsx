@@ -13,7 +13,7 @@ const material: CourseMaterialDto = { courseId: 'c1', canEdit: true, sections: [
 
 const saved: AssignmentDto = {
   itemId: 'a9', sectionId: 's1', title: 'Ensayo', instructions: 'Escribe.', acceptFiles: true, acceptText: true, acceptLink: false, maxFiles: 2, maxFileBytes: 5 * 1024 * 1024,
-  maxWords: 300, openAt: null, dueAt: null, cutoffAt: null, maxPoints: 10, window: 'OPEN', canGrade: true, submission: null, pendingToGrade: 0,
+  maxWords: 300, openAt: null, dueAt: null, cutoffAt: null, maxPoints: 10, window: 'OPEN', canEdit: true, canGrade: true, submission: null, pendingToGrade: 0,
 };
 const problem = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify({ status, ...body }), { status, headers: { 'content-type': 'application/problem+json' } });
 

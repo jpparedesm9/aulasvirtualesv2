@@ -30,12 +30,12 @@ export function windowState(now: Date | number, dates: Dates): AssignmentWindow 
 }
 
 /**
- * ¿Puede quien mira entregar o reemplazar su entrega? No si edita el curso, si ya está calificada o si la ventana no admite entregas.
+ * ¿Puede quien mira entregar o reemplazar su entrega? No si edita el curso o califica, si ya está calificada o si la ventana no admite entregas.
  * La ventana es la que evaluó el SERVIDOR (`dto.window`): el reloj del dispositivo no la adelanta (un reloj adelantado ocultaría un
  * formulario que el servidor aún acepta). Los cambios de ventana llegan releyendo la tarea (ver `nextBoundary`).
  */
 export function canEditSubmission(dto: AssignmentDto): boolean {
-  if (dto.canGrade) return false;
+  if (dto.canGrade || dto.canEdit) return false;
   if (dto.submission?.gradedAt) return false;
   return dto.window === 'OPEN' || dto.window === 'LATE';
 }
