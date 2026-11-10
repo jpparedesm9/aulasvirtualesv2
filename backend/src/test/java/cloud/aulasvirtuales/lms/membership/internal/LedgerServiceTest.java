@@ -157,7 +157,25 @@ class LedgerServiceTest extends MembershipTestSupport {
         UUID p = paid1000();
         insertLegacyRefund(p, -700);
         assertThat(ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 500, ref("R-1", p), CHARGES)).isEqualTo(300);
-        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(30);
+        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(100);   // sobre el acumulado: el reembolso antiguo no devolvió nada
+    }
+
+    @Test
+    void commissionIsReturnedOnTheRunningTotalSoAFullRefundReturnsAllOfIt() {
+        UUID p = paid1000();
+        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 333, ref("R-1", p), CHARGES);   // 33,3 → 33
+        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 333, ref("R-2", p), CHARGES);   // 66,6 → 67 − 33 = 34
+        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 334, ref("R-3", p), CHARGES);   // 100 − 67 = 33
+        assertThat(sum(p, LedgerService.REFUND)).isEqualTo(-1000);
+        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(100);   // redondeando cada parcial serían 99
+    }
+
+    @Test
+    void aLegacyRefundOf700ThenARefundOf300ReturnsTheWholeCommission() {
+        UUID p = paid1000();
+        insertLegacyRefund(p, -700);
+        assertThat(ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 300, ref("R-1", p), CHARGES)).isEqualTo(300);
+        assertThat(entries(p, LedgerService.COMMISSION_REFUND)).extracting(LedgerStore.Entry::amountCents).containsExactly(100L);
     }
 
     @Test
@@ -166,11 +184,11 @@ class LedgerServiceTest extends MembershipTestSupport {
         UUID p = payment(sub, 1000);
         MembershipPayments.PaymentCharges odd = new MembershipPayments.PaymentCharges(1000, 99);
         ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 5, ref("R-1", p), odd);     // 99 × 5 / 1000 = 0,495 → 0
-        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 15, ref("R-2", p), odd);    // 1,485 → 1
-        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(1);
+        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 15, ref("R-2", p), odd);    // acumulado 20: 1,98 → 2
+        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(2);
         UUID q = payment(sub, 1000);
         ledger.recordReversal(t.tenantId(), q, LedgerService.REFUND, 500, ref("R-1", q), odd);   // 49,5 → 50
-        ledger.recordReversal(t.tenantId(), q, LedgerService.REFUND, 500, ref("R-2", q), odd);   // 49,5 → 50, pero el tope deja 49
+        ledger.recordReversal(t.tenantId(), q, LedgerService.REFUND, 500, ref("R-2", q), odd);   // acumulado 99 − 50 = 49
         assertThat(sum(q, LedgerService.COMMISSION_REFUND)).isEqualTo(99);
     }
 

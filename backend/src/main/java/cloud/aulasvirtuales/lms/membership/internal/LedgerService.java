@@ -5,8 +5,6 @@ import cloud.aulasvirtuales.lms.billing.MembershipPayments;
 import cloud.aulasvirtuales.lms.billing.SaleCharges;
 import cloud.aulasvirtuales.lms.membership.Ledger;
 import cloud.aulasvirtuales.lms.membership.LedgerBalance;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
@@ -69,9 +67,10 @@ public class LedgerService implements Ledger {
 
     /**
      * Reembolso o reversión de {@code amountCents} (positivo), disponible ya; el saldo puede quedar negativo. El débito se limita a lo
-     * que queda por reembolsar del pago (bruto menos los {@code REFUND} y {@code REVERSAL} ya asentados, con referencia o sin ella), y
-     * por él se devuelve a la institución {@code comisión × débito / bruto} redondeado (mitad hacia arriba), sin pasar de la comisión
-     * aún no devuelta, con la misma referencia. Va dentro de la transacción del webhook, con la fila del pago ya bloqueada: dos
+     * que queda por reembolsar del pago (bruto menos los {@code REFUND} y {@code REVERSAL} ya asentados, con referencia o sin ella).
+     * La comisión se devuelve sobre el ACUMULADO: {@code round(comisión × (ya reembolsado + débito) / bruto) − comisión ya devuelta}
+     * (mitad hacia arriba, entre 0 y lo que queda de comisión), con la misma referencia; así un pago reembolsado del todo devuelve
+     * exactamente su comisión, sin céntimos perdidos por redondear cada parcial. Va dentro de la transacción del webhook, con la fila del pago ya bloqueada: dos
      * reembolsos simultáneos no ven el mismo resto.
      *
      * @return centavos debitados; 0 si la referencia ya estaba asentada o no queda nada por reembolsar
@@ -81,22 +80,23 @@ public class LedgerService implements Ledger {
         if (!REFUND.equals(kind) && !REVERSAL.equals(kind)) throw new IllegalArgumentException("kind");
         if (amountCents <= 0) throw new IllegalArgumentException("amountCents");
         if (externalRef == null || externalRef.isBlank()) throw new IllegalArgumentException("externalRef");
-        long remaining = charges.amountCents() + store.sumOfPayment(paymentId, REFUND, REVERSAL);
-        long debit = Math.min(amountCents, remaining);
+        long refunded = -store.sumOfPayment(paymentId, REFUND, REVERSAL);
+        long debit = Math.min(amountCents, charges.amountCents() - refunded);
         if (debit <= 0) return 0;
         if (!store.insertIfAbsent(new LedgerStore.Entry(UUID.randomUUID(), tenantId, kind, -debit, AVAILABLE_NOW, paymentId, null, null, externalRef, null))) return 0;
-        long returned = Math.min(commissionShare(charges, debit), charges.commissionCents() - store.sumOfPayment(paymentId, COMMISSION_REFUND));
+        long alreadyReturned = store.sumOfPayment(paymentId, COMMISSION_REFUND);
+        long returned = Math.min(Math.max(commissionShare(charges, refunded + debit) - alreadyReturned, 0), charges.commissionCents() - alreadyReturned);
         if (returned > 0) {
             store.insertIfAbsent(new LedgerStore.Entry(UUID.randomUUID(), tenantId, COMMISSION_REFUND, returned, AVAILABLE_NOW, paymentId, null, null, externalRef, null));
         }
         return debit;
     }
 
-    /** {@code comisión × débito / bruto}, redondeado mitad hacia arriba (todo positivo). */
-    static long commissionShare(MembershipPayments.PaymentCharges charges, long debit) {
-        if (charges.amountCents() <= 0 || charges.commissionCents() <= 0) return 0;
-        return BigDecimal.valueOf(charges.commissionCents()).multiply(BigDecimal.valueOf(debit))
-                .divide(BigDecimal.valueOf(charges.amountCents()), 0, RoundingMode.HALF_UP).longValueExact();
+    /** {@code comisión × reembolsado / bruto}, redondeado mitad hacia arriba (todo no negativo; cabe en long: int × int). */
+    static long commissionShare(MembershipPayments.PaymentCharges charges, long refundedCents) {
+        long gross = charges.amountCents();
+        if (gross <= 0 || charges.commissionCents() <= 0) return 0;
+        return (2 * charges.commissionCents() * refundedCents + gross) / (2 * gross);
     }
 
     /** ¿Ya hay un asiento de ese tipo con esa referencia externa (un reenvío del mismo reembolso)? */
