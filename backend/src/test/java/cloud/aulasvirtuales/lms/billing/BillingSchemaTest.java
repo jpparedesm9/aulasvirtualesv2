@@ -153,4 +153,18 @@ class BillingSchemaTest extends AbstractIntegrationTest {
         assertThat(superuserCount("SELECT count(*) FROM tenant_subscription WHERE tenant_id = ?", t.tenantId())).isZero();
         assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = ?", t.tenantId())).isZero();
     }
+
+    @Test
+    void paymentChargesAreNullableAndNonNegative() {
+        TestFixtures.ProvisionedTenant t = provision("bchg");
+        String insert = "INSERT INTO billing_payment (id, tenant_id, kind, amount_cents, status, paid_at%s) VALUES (gen_random_uuid(), '" + t.tenantId()
+                + "', 'PLATFORM_PLAN', 1000, 'COMPLETED', now()%s)";
+        superuser(insert.formatted("", ""));   // sin cargos: todo NULL
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = ? AND fee_cents IS NULL AND fee_estimated IS NULL AND commission_pct IS NULL AND commission_cents IS NULL", t.tenantId())).isEqualTo(1);
+        superuser(insert.formatted(", fee_cents, fee_estimated, commission_pct, commission_cents", ", 84, true, 8.00, 80"));
+        for (String bad : new String[] {", -1, true, 8.00, 80", ", 84, true, -1, 80", ", 84, true, 8.00, -1"}) {
+            assertThatThrownBy(() -> superuser(insert.formatted(", fee_cents, fee_estimated, commission_pct, commission_cents", bad)))
+                    .hasStackTraceContaining("check");
+        }
+    }
 }

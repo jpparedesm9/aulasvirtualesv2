@@ -52,11 +52,39 @@ class MembershipSchemaTest extends BillingTestSupport {
                 .formatted(pay, t.tenantId(), sub, pay));
         String sale = "INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id) VALUES ('%s', '" + t.tenantId() + "', 'SALE', 1500, now(), '" + pay + "')";
         superuser(sale.formatted(UUID.randomUUID()));
-        assertThatThrownBy(() -> superuser(sale.formatted(UUID.randomUUID()))).hasStackTraceContaining("ledger_entry_payment_id_kind_key");
+        assertThatThrownBy(() -> superuser(sale.formatted(UUID.randomUUID()))).hasStackTraceContaining("ledger_entry_sale_once");
         String adjustment = "INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, note) VALUES ('%s', '" + t.tenantId() + "', 'ADJUSTMENT', -10, now(), 'corrección')";
         superuser(adjustment.formatted(UUID.randomUUID()), adjustment.formatted(UUID.randomUUID()));   // sin pago: varios ajustes
         assertThatThrownBy(() -> superuser("UPDATE ledger_entry SET amount_cents = 0 WHERE tenant_id = '" + t.tenantId() + "'")).hasStackTraceContaining("solo añadir");
         assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE tenant_id = '" + t.tenantId() + "'")).isEqualTo(3);
+    }
+
+    private UUID insertMembershipPayment(int cents) {
+        UUID sub = memberRow(t.adminUserId(), "ACTIVE");
+        UUID pay = UUID.randomUUID();
+        superuser("INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', %d, 'SALE-N-%s', 'COMPLETED', now())"
+                .formatted(pay, t.tenantId(), sub, cents, pay));
+        return pay;
+    }
+
+    private void insertEntry(UUID payment, String kind, long cents, String externalRef) {
+        superuser("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id, external_ref) VALUES ('%s', '%s', '%s', %d, now(), '%s', %s)"
+                .formatted(UUID.randomUUID(), t.tenantId(), kind, cents, payment, externalRef == null ? "NULL" : "'" + externalRef + "'"));
+    }
+
+    /** V43: tipos PROCESSOR_FEE/SALE_COMMISSION/COMMISSION_REFUND, varios reembolsos por pago e idempotencia por referencia externa. */
+    @Test
+    void ledgerAcceptsTheNewKindsAndSeveralRefundsPerPayment() {
+        UUID p = insertMembershipPayment(1000);
+        insertEntry(p, "SALE", 1000, null);
+        insertEntry(p, "PROCESSOR_FEE", -84, null);
+        insertEntry(p, "SALE_COMMISSION", -100, null);
+        insertEntry(p, "REFUND", -400, "R-1");
+        insertEntry(p, "REFUND", -600, "R-2");
+        insertEntry(p, "COMMISSION_REFUND", 40, "R-1");
+        assertThatThrownBy(() -> insertEntry(p, "SALE", 1000, null)).hasStackTraceContaining("ledger_entry_sale_once");
+        assertThatThrownBy(() -> insertEntry(p, "PROCESSOR_FEE", -1, null)).hasStackTraceContaining("ledger_entry_sale_once");
+        assertThatThrownBy(() -> insertEntry(p, "REFUND", -1, "R-1")).hasStackTraceContaining("ledger_entry_external_ref");
     }
 
     @Test
