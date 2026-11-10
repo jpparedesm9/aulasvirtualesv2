@@ -5,7 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
-- (nada)
+- backend: el respaldo de la institución incluye el avance de los estudiantes y las entregas de tareas con su nota y sus archivos (estos, solo en respaldos «con archivos»); un paquete anterior se sigue restaurando. Sin migración.
+- frontend: la pantalla de respaldos dice lo que el paquete incluye y lo que no (el foro y las insignias siguen fuera).
 
 ## v2.1.0 (2026-11-10)
 

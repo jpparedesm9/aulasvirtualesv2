@@ -1044,7 +1044,7 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
 - [ ] Comprobar dos notas que la auditoría señaló como desfasadas: [[estado-actual]] (sección de despliegue y respaldos) y [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] dicen «sin fusionar a `main`», pero `infra/bin/*.sh` ya está en `main` y se usa en los despliegues. No verificado a mano.
 
 ## Frente B: administración académica (spec aprobada el 2026-11-10)
-- [ ] **Entrega 1, respaldo ampliado:** `item_progress`, `assignment_submission` y `assignment_submission_file` en el respaldo de la institución; quitar el filtro que excluye los archivos de entregas. Plan: `docs/superpowers/plans/2026-11-10-frente-b-entrega-1-respaldo-ampliado.md` (4 tareas, sin migración), pendiente de ejecutar.
+- [x] **Entrega 1, respaldo ampliado (implementada en la rama el 2026-11-10, sin desplegar):** `item_progress`, `assignment_submission` y `assignment_submission_file` en el respaldo de la institución; quitar el filtro que excluye los archivos de entregas. Plan: `docs/superpowers/plans/2026-11-10-frente-b-entrega-1-respaldo-ampliado.md` (4 tareas, sin migración), pendiente de ejecutar.
 - [ ] **Entrega 2, paralelos:** `course_group`, modo por curso, visibilidad por asignación, `assignment:grade`, paralelo de destino en métodos de matrícula, audiencia de eventos por paralelo.
 - [ ] **Entrega 3, periodo académico:** `academic_period`, solo lectura al cerrar (una puerta por módulo), tareas automáticas que saltan cursos cerrados.
 - [ ] **Entrega 4, carga masiva de usuarios:** alta sin contraseña, trabajo en segundo plano, cola persistida de bienvenidas, informe por fila; corregir `PRODUCT.md`.

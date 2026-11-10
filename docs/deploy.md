@@ -560,6 +560,11 @@ El orden evita que un comando dependa de algo que se crea después: **primero** 
   mover una institución a otra instalación: descargar el paquete (`/download`), registrar la institución en el destino, `POST /backups/uploads`,
   subir con la URL prefirmada, `POST /backups/{id}/complete` y restaurar.
 - Los respaldos de seguridad previos y los programados ocupan espacio en el bucket: ajusta `keepLast` en la política de cada institución.
+- **Qué lleva el paquete (frente B, entrega 1).** Además de usuarios, roles, cursos, matrículas, cohortes, material, tareas, calendario y tema, el
+  paquete trae `item_progress` (el avance de cada estudiante) y `assignment_submission` con `assignment_submission_file` (las entregas con su nota).
+  Los **archivos** de las entregas viajan como los demás: su fila de `asset` siempre, su contenido solo con «incluir archivos» y dentro del tope de
+  tamaño. Un paquete **anterior** a este cambio se sigue restaurando: esas tres tablas quedan vacías y el trabajo lo avisa en `stats.warnings`
+  («table … not present in the backup»). Siguen fuera el foro y las insignias. No hay migración: desplegar esta versión no pide pasos extra.
 
 ## 8. Material de curso (V11)
 
