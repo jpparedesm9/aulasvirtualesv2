@@ -56,7 +56,7 @@ export function DeviceFrame({ children, actions }: { children: ReactNode; action
             const Icon = ICONS[d];
             return (
               <ToggleGroup.Item key={d} value={d}
-                className="inline-flex h-control-sm items-center gap-3 rounded-sm px-4 text-sm font-medium text-fg-muted transition-colors duration-150 focus-visible:focus-ring data-[state=on]:bg-bg-surface data-[state=on]:text-fg-primary data-[state=on]:shadow-xs">
+                className="inline-flex min-h-control-sm items-center gap-3 rounded-sm px-4 text-sm font-medium text-fg-muted transition-colors duration-150 focus-visible:focus-ring data-[state=on]:bg-bg-surface data-[state=on]:text-fg-primary data-[state=on]:shadow-xs">
                 <Icon aria-hidden strokeWidth={1.75} className="size-icon" />
                 {t(d)}
               </ToggleGroup.Item>

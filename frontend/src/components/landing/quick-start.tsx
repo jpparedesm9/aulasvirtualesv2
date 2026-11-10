@@ -44,7 +44,7 @@ export function QuickStart({ baseDomain, directoryEnabled }: { baseDomain: strin
           <span className={TEXT[status]}>{t(SLUG_STATUS_KEY[status], { suggestion: `${slug}-quito` })}</span>
         </span>
         {status === 'error' ? (
-          <button type="button" onClick={retry} className="ml-auto h-control-sm shrink-0 rounded-md bg-fill-subtle px-5 text-xs font-medium text-fg-primary hover:bg-fill-subtle-hover focus-visible:focus-ring">{t('retry')}</button>
+          <button type="button" onClick={retry} className="ml-auto min-h-control-sm shrink-0 rounded-md bg-fill-subtle px-5 text-xs font-medium text-fg-primary hover:bg-fill-subtle-hover focus-visible:focus-ring">{t('retry')}</button>
         ) : null}
       </div>
     </form>

@@ -64,7 +64,7 @@ export function UnitsRail({ courseId, sections, progress, currentId, view, previ
               {stateText ? <span className="sr-only">{`, ${stateText}`}</span> : null}
             </>
           );
-          const skin = cn('inline-flex h-control-sm shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors duration-150',
+          const skin = cn('inline-flex min-h-control-sm shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors duration-150',
             'lg:flex lg:h-auto lg:w-full lg:rounded-lg lg:border-0 lg:px-3 lg:py-2');
           return (
             <li key={s.id} className="flex shrink-0 lg:block">

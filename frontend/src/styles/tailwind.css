@@ -10,7 +10,7 @@
    múltiplos de 4 px (`calc(var(--spacing) * N)`). Por eso `size-4` = 8 px y `gap-2` = 4 px.
    Equivalencias habituales: 4 px=*-2, 8 px=*-4, 12 px=*-5, 16 px=*-6, 24 px=*-8, 32 px=*-9, 40 px=*-10.
    Tamaños semánticos que no caen en la escala (iconos, controles, avatares, texto) se declaran abajo:
-   `size-icon-sm|icon|icon-lg` (14/16/20), `h-control-sm|control|control-lg` (32/40/48),
+   `size-icon-sm|icon|icon-lg` (14/16/20), `min-h-control-sm|control|control-lg` (32/40/48),
    `size-avatar-sm|md|lg|xl` (28/34/40/56), `text-2xs` (11), `text-stat` (32), `text-display` (44). */
 
 @theme {

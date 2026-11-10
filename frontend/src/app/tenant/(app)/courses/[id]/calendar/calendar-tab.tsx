@@ -41,7 +41,7 @@ export interface CalendarTabProps {
 
 const VIEWS: readonly CalendarView[] = ['agenda', 'month'];
 
-const chipClass = (active: boolean) => cn('inline-flex h-control-sm shrink-0 items-center whitespace-nowrap rounded-full border px-5 text-sm font-medium transition-colors duration-150 focus-visible:focus-ring',
+const chipClass = (active: boolean) => cn('inline-flex min-h-control-sm shrink-0 items-center whitespace-nowrap rounded-full border px-5 text-sm font-medium transition-colors duration-150 focus-visible:focus-ring',
   active ? 'border-fill-strong bg-fill-strong text-fg-on-strong' : 'border-border-default bg-bg-surface text-fg-muted hover:bg-fill-subtle hover:text-fg-primary');
 
 /** Chips de filtro, como los del muro. */

@@ -16,7 +16,7 @@ export const buttonVariants = cva(
         danger: 'bg-bg-surface text-status-danger-fg ring-1 ring-inset ring-status-danger/40 hover:bg-status-danger-soft',
       },
       size: {
-        sm: 'h-control-sm rounded-sm px-5 text-sm',
+        sm: 'min-h-control-sm rounded-sm px-5 text-sm',
         md: 'h-control rounded-md px-6 text-sm',
         lg: 'h-control-lg rounded-lg px-8 text-base',
       },
