@@ -541,7 +541,6 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "site_home_revision",                      // historial de publicaciones: no se respalda
                 "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", "forum_post_embedding", // la comunidad queda fuera del respaldo en esta fase
                 "badge_award", "activity_mark",            // gamificación: deriva de la comunidad, que tampoco se respalda
-                "assignment_submission", "assignment_submission_file", // entregas y sus archivos: dato de actividad, fuera del respaldo (la configuración sí va)
                 "site_maintenance",                        // el mantenimiento no se restaura
                 "ai_call",                                 // métrica global de uso de IA sin texto; no se restaura por institución (spec IA §3)
                 "ai_chat_cache",                           // caché re-derivable: se vuelve a llenar sola (spec IA §3)
