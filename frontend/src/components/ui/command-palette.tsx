@@ -5,6 +5,7 @@ import { Dialog as D } from 'radix-ui';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
 import { overlayClassName } from './dialog';
+import { useFocusReturn } from './focus-return';
 
 export interface CommandItem { id: string; label: string; hint?: ReactNode; href?: string; onSelect?: () => void; group?: string }
 export interface CommandPaletteProps { open: boolean; onOpenChange: (open: boolean) => void; items: CommandItem[]; placeholder: string; emptyLabel: string }
@@ -21,11 +22,15 @@ export function useCommandPalette() {
 }
 
 export function CommandPalette({ open, onOpenChange, items, placeholder, emptyLabel }: CommandPaletteProps) {
+  // La abre un botón ajeno o ⌘K, sin `Trigger`: el foco vuelve a quien la abrió (ver `useFocusReturn`).
+  const focusReturn = useFocusReturn();
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className={overlayClassName} />
-        <D.Content aria-describedby={undefined} className="fixed left-1/2 top-[15vh] z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl bg-bg-elevated shadow-xl ring-1 ring-inset ring-border-subtle focus:outline-none">
+        <D.Content aria-describedby={undefined} onCloseAutoFocus={focusReturn.onCloseAutoFocus}
+          className="fixed left-1/2 top-[15vh] z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl bg-bg-elevated shadow-xl ring-1 ring-inset ring-border-subtle focus:outline-none">
+          {focusReturn.capture}
           <D.Title className="sr-only">{placeholder}</D.Title>
           {/* El contenido de Radix se desmonta al cerrar: la consulta y la opción activa se reinician solas. */}
           <PaletteBody items={items} placeholder={placeholder} emptyLabel={emptyLabel} onClose={() => onOpenChange(false)} />
@@ -58,7 +63,7 @@ function PaletteBody({ items, placeholder, emptyLabel, onClose }: Pick<CommandPa
 
   return (
     <>
-      <div className="flex items-center gap-5 border-b border-border-subtle px-6 focus-within:focus-ring">
+      <div className="flex items-center gap-5 border-b border-border-subtle px-6 focus-within:focus-ring focus-within:-outline-offset-2">
         <Search className="size-icon text-fg-subtle" strokeWidth={1.75} aria-hidden />
         <input role="combobox" aria-expanded={hasOptions} aria-controls={hasOptions ? listId : undefined} aria-activedescendant={filtered[current] ? `${listId}-${filtered[current].id}` : undefined} aria-label={placeholder} aria-autocomplete="list"
           autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} placeholder={placeholder}

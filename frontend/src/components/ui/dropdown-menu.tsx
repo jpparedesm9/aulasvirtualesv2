@@ -40,3 +40,14 @@ export function DropdownMenuCheckboxItem({ className, children, ...p }: Componen
     </M.CheckboxItem>
   );
 }
+
+/** Grupo de opciones excluyentes (`menuitemradio`); `DropdownMenuRadioItem` lleva la marca de la elegida en su hueco fijo. */
+export const DropdownMenuRadioGroup = M.RadioGroup;
+export function DropdownMenuRadioItem({ className, children, ...p }: ComponentProps<typeof M.RadioItem>) {
+  return (
+    <M.RadioItem className={cn(menuItemClassName, 'text-fg-default', className)} {...p}>
+      <span className="inline-flex size-icon shrink-0 items-center justify-center"><M.ItemIndicator><Check aria-hidden strokeWidth={1.75} /></M.ItemIndicator></span>
+      {children}
+    </M.RadioItem>
+  );
+}

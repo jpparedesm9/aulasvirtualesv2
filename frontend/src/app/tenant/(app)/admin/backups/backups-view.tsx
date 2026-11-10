@@ -54,23 +54,23 @@ export function BackupsView({ initial, initialPolicy, slug }: { initial: PageRes
     <div className="flex flex-col gap-8">
       <PageHeader title={t('title')} description={t('description')}
         actions={<><Button variant="secondary" onClick={() => open('import')}>{t('import')}</Button><Button onClick={() => open('create')} disabled={busy}>{t('create')}</Button></>} />
-      <Table aria-label={t('tableLabel')}>
+      <Table stack aria-label={t('tableLabel')}>
         <TableHeader>
           <TableRow><TableHead>{t('date')}</TableHead><TableHead>{t('kind')}</TableHead><TableHead>{t('status')}</TableHead><TableHead>{t('size')}</TableHead><TableHead><span className="sr-only">{t('actions')}</span></TableHead></TableRow>
         </TableHeader>
         <TableBody>
           {data.content.length === 0 ? <TableEmpty colSpan={5}>{t('empty')}</TableEmpty> : data.content.map((j) => (
             <TableRow key={j.id}>
-              <TableCell>
+              <TableCell primary>
                 {f.dateTime(new Date(j.createdAt), { dateStyle: 'medium', timeStyle: 'short' })}
               </TableCell>
-              <TableCell>
+              <TableCell label={t('kind')}>
                 <div className="flex flex-wrap items-center gap-3">{t(`kind${j.kind}`)}{j.kind === 'BACKUP' ? <Badge tone="neutral">{t(`trigger${j.trigger}`)}</Badge> : null}{j.includeFiles && j.kind === 'BACKUP' ? <Badge tone="accent">{t('policyFiles')}</Badge> : null}</div>
               </TableCell>
-              <TableCell>
+              <TableCell label={t('status')}>
                 <div className="grid gap-2"><Badge tone={JOB_TONE[j.status]} dot>{t(`status${j.status}`)}</Badge>{j.error ? <span className="text-xs text-status-danger-fg" title={t('errorDetail')}>{j.error}</span> : null}</div>
               </TableCell>
-              <TableCell>{formatBytes(j.sizeBytes)}</TableCell>
+              <TableCell label={t('size')}>{formatBytes(j.sizeBytes)}</TableCell>
               <TableCell>
                 <div className="flex justify-end gap-2">
                   <IconButton label={`${t('detail')}: ${j.filename ?? j.id}`} variant="ghost" size="sm" onClick={() => setDetail(j)}><Info className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>

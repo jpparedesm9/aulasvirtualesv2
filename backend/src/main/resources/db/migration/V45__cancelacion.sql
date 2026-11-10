@@ -5,6 +5,9 @@
 -- additive: columnas nulas (o con DEFAULT) que el backend N-1 ignora. El índice único member_sub_one_open se sustituye por uno más
 -- laxo (member_sub_one_renewing), así que N-1 sigue cumpliendo la unicidad que espera; la vuelta atrás de esquema solo es posible
 -- mientras ningún usuario tenga una marcada y una sucesora abiertas a la vez.
+-- Historia: fue V44 en la rama feat/cobros-cancelacion y se renumeró a V45 al integrar main, que ya tenía
+-- V44__theme_catalog_contrast.sql. Nunca se ha aplicado en producción; una base local que aplicó la antigua V44 de la rama
+-- debe recrearse (docs/deploy.md §38).
 
 -- 1) Datos de la baja, en la suscripción de miembro y en la de plan.
 ALTER TABLE member_subscription

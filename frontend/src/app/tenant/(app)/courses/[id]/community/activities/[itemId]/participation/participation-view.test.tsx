@@ -1,5 +1,6 @@
 import type { ParticipationPage, ParticipationRow } from '@/lib/community/types';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { activity } from '../../../fixtures';
 import { ParticipationView } from './participation-view';
@@ -27,7 +28,7 @@ beforeEach(() => {
 });
 
 const renderView = () => render(<ParticipationView courseId="c1" activity={activity({}, { canModerate: true })} />);
-const names = () => within(screen.getByRole('table')).getAllByRole('rowheader').map((c) => c.textContent?.split('@')[0]?.trim());
+const names = () => within(screen.getByRole('table')).getAllByRole('rowheader').filter((c) => c.hasAttribute('data-primary')).map((c) => c.textContent?.split('@')[0]?.trim());
 
 describe('ParticipationView', () => {
   it('participationShowsZeroParticipationStudents', async () => {
@@ -35,7 +36,11 @@ describe('ParticipationView', () => {
     renderView();
     const ana = (await screen.findByRole('rowheader', { name: /Ana Pérez/ })).closest('tr') as HTMLElement;
     // Participación cero: el estudiante aparece igual, con ceros y sin fechas (no se oculta).
-    expect(within(ana).getAllByRole('cell').map((c) => c.textContent)).toEqual(['0', '0', '—', '—', '0', '0', '—']);
+    expect(within(ana).getAllByRole('cell').slice(0, -1).map((c) => c.textContent)).toEqual(['0', '0', '—Sin fecha', '—Sin fecha', '0', '0', '—Sin insignias']);
+    // El «—» es decorativo y el texto oculto lo dice al lector de pantalla; ningún span usa aria-label.
+    expect(within(ana).getAllByText('Sin fecha')).toHaveLength(2);
+    expect(within(ana).getByText('Sin insignias')).toHaveClass('sr-only');
+    expect(ana.querySelector('span[aria-label]')).toBeNull();
     const luis = screen.getByRole('rowheader', { name: /Luis Gómez/ }).closest('tr') as HTMLElement;
     expect(within(luis).getAllByRole('cell').slice(0, 2).map((c) => c.textContent)).toEqual(['1', '3']);
     expect(urls[0]).toBe('/bff/tenant/courses/c1/forum/activities/s9/participation');
@@ -45,7 +50,7 @@ describe('ParticipationView', () => {
     renderView();
     const table = await screen.findByRole('table', { name: /Participación de los estudiantes en «Debate del tema 1»/ });
     expect(within(table).getAllByRole('columnheader').every((h) => h.getAttribute('scope') === 'col')).toBe(true);
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Estudiante', 'Temas', 'Respuestas', 'Primera participación', 'Última participación', 'Tardíos', 'Aceptadas', 'Insignias']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Estudiante', 'Temas', 'Respuestas', 'Primera participación', 'Última participación', 'Tardíos', 'Aceptadas', 'Insignias', 'Ver más']);
   });
 
   it('tableSortsAndPaginates: keeps the server name order, sorts the loaded rows and loads the next page', async () => {
@@ -134,7 +139,7 @@ describe('ParticipationView', () => {
 
   describe('badges column', () => {
     const rowOf = async (name: RegExp) => (await screen.findByRole('rowheader', { name })).closest('tr') as HTMLElement;
-    const badgeCell = (tr: HTMLElement) => within(tr).getAllByRole('cell').at(-1)!;
+    const badgeCell = (tr: HTMLElement) => within(tr).getAllByRole('cell').at(-2)!;
 
     it('showsBadgesPerStudent', async () => {
       pages.first = { items: [row({ userId: 'u1', name: 'Ana' }), row({ userId: 'u2', name: 'Berta' })], nextCursor: null };
@@ -216,5 +221,11 @@ describe('ParticipationView', () => {
       await screen.findByText(/no están disponibles/);
       await expectNoA11yViolations(container);
     });
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', async () => {
+    renderView();
+    await screen.findAllByRole('cell');
+    expectStackedLabels();
   });
 });

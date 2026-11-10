@@ -1,6 +1,6 @@
 'use client';
 import { Check, CircleDot, Lock } from 'lucide-react';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { useLocale, useTranslations } from 'next-intl';
 import type { MaterialSectionDto } from '@/lib/api/types';
 import { COVER_CLASSES, coverForUnit } from '@/lib/courses/cover';
@@ -64,22 +64,22 @@ export function UnitsRail({ courseId, sections, progress, currentId, view, previ
               {stateText ? <span className="sr-only">{`, ${stateText}`}</span> : null}
             </>
           );
-          const skin = cn('inline-flex h-control-sm shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors duration-150',
-            'lg:flex lg:h-auto lg:w-full lg:rounded-lg lg:border-0 lg:px-3 lg:py-2');
+          const skin = cn('inline-flex min-h-control-sm shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors duration-150',
+            'lg:flex lg:h-auto lg:min-h-0 lg:w-full lg:rounded-lg lg:border-0 lg:px-3 lg:py-2');
           return (
             <li key={s.id} className="flex shrink-0 lg:block">
               {locked ? (
                 <span title={s.publishAt ? t('opensOn', { date: openDate.format(new Date(s.publishAt)) }) : undefined}
                   className={cn(skin, 'cursor-default border-border-subtle bg-bg-sunken text-fg-muted lg:bg-transparent')}>{body}</span>
               ) : (
-                <NextLink href={unitHref(courseId, s.id, { preview })} aria-current={current ? 'page' : undefined} prefetch={onSelect ? false : undefined}
+                <AppLink href={unitHref(courseId, s.id, { preview })} aria-current={current ? 'page' : undefined} prefetch={onSelect ? false : undefined}
                   onClick={onSelect ? (e) => { if (isPlainClick(e)) { e.preventDefault(); onSelect(s.id); } } : undefined}
-                  className={cn(skin, 'focus-visible:focus-ring', current
+                  className={cn(skin, 'focus-visible:focus-ring focus-visible:-outline-offset-2', current
                     ? 'border-fill-strong bg-fill-strong text-fg-on-strong lg:bg-fill-subtle lg:text-fg-primary'
                     : 'border-border-default bg-bg-surface text-fg-muted hover:bg-fill-subtle hover:text-fg-primary lg:bg-transparent')}>
                   {body}
                   <LinkPendingReporter />
-                </NextLink>
+                </AppLink>
               )}
             </li>
           );

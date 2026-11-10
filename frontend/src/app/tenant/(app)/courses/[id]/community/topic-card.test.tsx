@@ -1,4 +1,5 @@
 import { fireEvent, renderWithProviders as render, screen } from '@/test/render';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { topic } from './fixtures';
 import { TopicCard } from './topic-card';
 
@@ -56,5 +57,12 @@ describe('TopicCard', () => {
   it('keeps the plain border on an ordinary topic', () => {
     render(<ul><TopicCard courseId="c1" topic={topic()} /></ul>);
     expect(screen.getByRole('listitem')).not.toHaveClass('border-status-warning');
+  });
+});
+
+describe('TopicCard con ahorro de datos', () => {
+  it('con ahorro de datos la miniatura decorativa no se pinta', () => {
+    const { container } = render(<DataSaverProvider initial={{ pref: 'on', active: true }}><ul><TopicCard courseId="c1" topic={topic({ thumbnail: 'https://files.test/foto.png' })} /></ul></DataSaverProvider>);
+    expect(container.querySelector('img')).toBeNull();
   });
 });

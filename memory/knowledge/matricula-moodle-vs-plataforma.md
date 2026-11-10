@@ -42,6 +42,7 @@ Qué se replicó de Moodle, qué se mejoró y qué falta. Fuentes: [[moodle-matr
 | Prechecks de compatibilidad por versión | ✅ mejorado | Rechaza solo paquetes de esquema **posterior**; acepta anteriores |
 | Restore transaccional con rollback | ✅ mejorado | Moodle no lo tiene; verificación SHA-256 por tabla |
 | Respaldo de seguridad antes de restaurar | ✅ | `PRE_RESTORE` automático |
+| Datos de actividad del estudiante en el respaldo (avance, entregas y notas) | ✅ | Desde el frente B ([[0106-paralelo-como-grupo-del-curso-periodo-y-permiso-de-calificar]]); el foro y las insignias siguen fuera |
 | Backup de curso / actividad, copia, importar de otro curso, reset | ⏳ | [[0008-export-clonado-curso]] |
 | Anonimizar al exportar | ⏳ | |
 | Cifrado del paquete con clave del cliente | ⏳ | Hoy: bucket privado + URLs de 10 min |

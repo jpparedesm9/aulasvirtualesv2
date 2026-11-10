@@ -1,4 +1,5 @@
 import type { RecordingView } from '@/lib/calendar/types';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { act, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { RecordingsPanel } from './recordings-panel';
@@ -69,6 +70,20 @@ describe('RecordingsPanel', () => {
     expect(video).toHaveAttribute('controls');
     await expectNoA11yViolations(document.body);
     expect(count('GET', '/recordings/r1/playback')).toBe(1);
+  });
+
+  it('with data saver the recording video does not preload and by default it preloads metadata', async () => {
+    const { unmount } = panel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver grabación del 3 nov' }));
+    const normal = await screen.findByRole('dialog', { name: 'Grabación del 3 nov' });
+    await waitFor(() => expect(normal.querySelector('video')).not.toBeNull());
+    expect(normal.querySelector('video')).toHaveAttribute('preload', 'metadata');
+    unmount();
+    render(<DataSaverProvider initial={{ pref: 'on', active: true }}><RecordingsPanel eventId="e1" courseId="c1" eventTitle="Clase en vivo" /></DataSaverProvider>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver grabación del 3 nov' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Grabación del 3 nov' });
+    await waitFor(() => expect(dialog.querySelector('video')).not.toBeNull());
+    expect(dialog.querySelector('video')).toHaveAttribute('preload', 'none');
   });
 
   it('closing the video dialog discards the url', async () => {

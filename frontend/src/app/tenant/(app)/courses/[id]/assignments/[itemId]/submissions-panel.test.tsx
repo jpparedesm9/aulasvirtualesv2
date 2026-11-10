@@ -1,5 +1,6 @@
 import type { AssignmentDto, SubmissionDetailDto, SubmissionPageDto, SubmissionRowDto } from '@/lib/assignment/types';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { SubmissionsPanel } from './submissions-panel';
 
@@ -121,5 +122,12 @@ describe('SubmissionsPanel', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: 'Editar tarea' })).toBeInTheDocument();
     expect(await within(dialog).findByLabelText(/^Título/)).toHaveValue('Ensayo');
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', async () => {
+    mockApi(() => ({ items: ALL, nextCursor: null }));
+    renderPanel();
+    await screen.findAllByRole('cell');
+    expectStackedLabels();
   });
 });

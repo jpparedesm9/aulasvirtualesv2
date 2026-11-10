@@ -1,4 +1,5 @@
 import { renderWithProviders as render, screen, userEvent } from '@/test/render';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { DeadlineCard } from './deadline-card';
 import { EventCard } from './event-card';
 import { deadline, event, platformMeeting, weeklyOccurrence } from './fixtures';
@@ -187,5 +188,12 @@ describe('DeadlineCard', () => {
     render(<DeadlineCard deadline={deadline({ kind: 'ACTIVITY', href: '/courses/c1/community/activities/i8' })} timezone="UTC" />);
     expect(screen.getByText('Actividad del foro')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ir a la actividad' })).toHaveAttribute('href', '/courses/c1/community/activities/i8');
+  });
+});
+
+describe('EventCard con ahorro de datos', () => {
+  it('con ahorro de datos la portada decorativa no se pinta', () => {
+    const { container } = render(<DataSaverProvider initial={{ pref: 'on', active: true }}><EventCard event={event({ coverUrl: 'https://cdn.example/c.png' })} now={Date.parse('2026-10-20T12:00:00Z')} timezone="America/Guayaquil" showCourseName={false} onOpen={vi.fn()} /></DataSaverProvider>);
+    expect(container.querySelector('img')).toBeNull();
   });
 });

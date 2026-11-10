@@ -1,6 +1,6 @@
 'use client';
 import { Check, ChevronDown, CircleDot, LayoutGrid } from 'lucide-react';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
@@ -60,7 +60,7 @@ export function OutlinePanel({ sections: all, progress, currentId, onSelect, for
         const counts = progress?.tracked ? progress.sections.find((x) => x.sectionId === s.id)?.counts : undefined;
         const listId = `${base}-${s.id}`;
         return (
-          <section key={s.id}>
+          <section key={s.id} className="min-w-0">
             <h3 className="flex items-center gap-1">
               <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setManual((m) => ({ ...m, [s.id]: !open }))}
                 className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-left text-sm font-semibold text-fg-primary focus-visible:focus-ring">
@@ -69,9 +69,9 @@ export function OutlinePanel({ sections: all, progress, currentId, onSelect, for
                 {counts ? <span className="shrink-0 text-xs font-normal tabular-nums text-fg-muted">{t('sectionProgress', { done: counts.done, total: counts.total })}</span> : null}
               </button>
               {unitHref ? (
-                <NextLink href={unitHref(s.id)} title={tu('openUnit')} className="inline-flex size-control-sm shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-fill-subtle hover:text-fg-primary focus-visible:focus-ring">
+                <AppLink href={unitHref(s.id)} title={tu('openUnit')} className="inline-flex size-control-sm shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-fill-subtle hover:text-fg-primary focus-visible:focus-ring">
                   <LayoutGrid aria-hidden strokeWidth={1.75} className="size-icon-sm" /><span className="sr-only">{tu('openUnitNamed', { unit: unitTitle(s, tu).heading })}</span>
-                </NextLink>
+                </AppLink>
               ) : null}
             </h3>
             <ul id={listId} aria-label={s.title} hidden={!open} className="grid gap-1">

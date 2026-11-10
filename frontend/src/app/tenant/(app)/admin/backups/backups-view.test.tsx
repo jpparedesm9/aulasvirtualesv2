@@ -1,5 +1,6 @@
 import type { BackupJob, BackupPolicy, PageResponse } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen, userEvent } from '@/test/render';
 import { BackupsView } from './backups-view';
 
@@ -60,5 +61,10 @@ describe('BackupsView', () => {
   it('shows the empty state', () => {
     render(<BackupsView initial={page([])} initialPolicy={policy} slug="demo" />);
     expect(screen.getByText('Aún no hay respaldos')).toBeInTheDocument();
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', () => {
+    render(<BackupsView initial={page([job({}), job({ id: 'j2', status: 'FAILED', error: 'x', sizeBytes: null, trigger: 'SCHEDULED' })])} initialPolicy={policy} slug="demo" />);
+    expectStackedLabels();
   });
 });

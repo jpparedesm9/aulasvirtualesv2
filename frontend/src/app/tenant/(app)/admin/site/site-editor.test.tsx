@@ -1,3 +1,4 @@
+import { cleanup } from '@testing-library/react';
 import { MAX_BLOCKS } from './editor-state';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
@@ -28,6 +29,14 @@ const row = (name: string) => screen.getByRole('button', { name });
 const pick = (id: string) => document.querySelector(`[data-canvas-block="${id}"]`) as HTMLElement;
 
 describe('SiteEditor — paleta y lienzo', () => {
+  // La columna izquierda se desplaza por su cuenta (`overflow-y-auto` recorta también en horizontal): sin holgura a los cuatro lados el anillo de foco
+  // (contorno de 2 px + separación de 2 px) de los controles de los bordes, como el asa «Reordenar» del primer bloque, queda cortado.
+  it('la columna con la paleta y el esquema deja holgura para el anillo de foco en sus cuatro lados, también al desplazarse hasta un control', () => {
+    renderEditor();
+    const column = screen.getByRole('region', { name: 'Añadir bloque' }).parentElement!;
+    expect(column).toHaveClass('lg:-m-2', 'lg:p-2', 'lg:scroll-p-2');
+  });
+
   it('adding a hero selects it and shows it in the canvas', async () => {
     renderEditor([]);
     expect(canvas().getByText('La página está vacía. Añade un bloque desde la paleta.')).toBeInTheDocument();
@@ -362,7 +371,8 @@ describe('SiteEditor — propiedades', () => {
 
 describe('SiteEditor — imágenes y cursos destacados', () => {
   beforeEach(() => vi.restoreAllMocks());
-  afterEach(() => vi.unstubAllGlobals());
+  // El envío al desmontar (`leave`) va diferido un tick: se deja salir aquí, hacia el `fetch` de esta prueba, y no hacia el de la siguiente.
+  afterEach(async () => { cleanup(); await new Promise((r) => setTimeout(r, 0)); vi.unstubAllGlobals(); });
 
   it('the canvas renders an image block from the assets map of the page', () => {
     renderEditor([{ id: 'i1', type: 'image', props: { image: { assetId: uuid(7), alt: { es: 'Fachada' } } } } as SiteBlock], { assets: { [uuid(7)]: 'https://cdn.test/fachada.png' } });

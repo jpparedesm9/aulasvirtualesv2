@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.UploadRequest;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import cloud.aulasvirtuales.lms.theming.internal.repo.ThemeRepository;
 import cloud.aulasvirtuales.lms.theming.internal.repo.TenantThemeRepository;
 import com.jayway.jsonpath.JsonPath;
 import java.net.URI;
@@ -36,6 +37,8 @@ class ThemeFlowTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @Autowired Assets assets;
     @Autowired TenantThemeRepository tenantThemes;
+    @Autowired ThemeRepository themes;
+    @Autowired ThemeContrastValidator contrast;
     @Autowired PlatformTransactionManager txManager;
 
     TestFixtures.ProvisionedTenant t;
@@ -239,5 +242,76 @@ class ThemeFlowTest extends AbstractIntegrationTest {
         } finally {
             platformToggle("sunset", true);
         }
+    }
+
+    /** Deja la fila de la institución con unos overrides dados sin pasar por {@code ThemeService} (simula datos anteriores a la regla). */
+    private void saveRowDirectly(String themeCode, java.util.Map<String, Object> overrides) {
+        TransactionTemplate tx = new TransactionTemplate(txManager);
+        TenantContext.runAs(t.tenantId(), () -> tx.executeWithoutResult(s -> {
+            tenantThemes.deleteAll();
+            tenantThemes.flush();
+            var row = new cloud.aulasvirtuales.lms.theming.internal.domain.TenantTheme(themeCode);
+            row.update(themeCode, overrides, null, null, "");
+            tenantThemes.save(row);
+        }));
+    }
+
+    private static final java.util.Map<String, Object> MUTED_FAILING =
+            java.util.Map.of("color", java.util.Map.of("fg", java.util.Map.of("muted", "#bbbbbb")));
+
+    @Test
+    void everyCatalogThemePassesContrast() {
+        TransactionTemplate tx = new TransactionTemplate(txManager);
+        var all = TenantContext.runAs(t.tenantId(), () -> tx.execute(s -> themes.findAll()));
+        assertThat(all).isNotEmpty();
+        for (var theme : all) {
+            assertThat(contrast.check(theme.getTokens())).as(theme.getCode()).isEmpty();
+        }
+    }
+
+    @Test
+    void rejectsOverrideThatMakesTextUnreadable() {
+        assertThat(putTheme("{\"themeCode\":\"aulas\",\"overrides\":{\"color\":{\"fg\":{\"muted\":\"#bbbbbb\"}}}}"))
+                .hasStatus(422).bodyJson().satisfies(j -> {
+                    assertThat(j).extractingPath("$.code").isEqualTo("THEME_INVALID");
+                    assertThat(j).extractingPath("$.errors[0].field").isEqualTo("color.fg.muted");
+                    assertThat(j).extractingPath("$.errors[0].message").asString().doesNotContain(":").startsWith("contraste ");
+                });
+    }
+
+    @Test
+    void unrelatedChangeIsAllowedWhenSavedThemeAlreadyFails() {
+        // el almacenamiento no está configurado en la prueba: el cambio ajeno al color es el CSS propio
+        saveRowDirectly("aulas", MUTED_FAILING);
+        assertThat(putTheme("{\"themeCode\":\"aulas\",\"overrides\":{\"color\":{\"fg\":{\"muted\":\"#bbbbbb\"}}},\"customCss\":\".brand{letter-spacing:.02em}\"}"))
+                .hasStatusOk();
+    }
+
+    @Test
+    void worseningAFailingPairIsRejected() {
+        saveRowDirectly("aulas", MUTED_FAILING);
+        assertThat(putTheme("{\"themeCode\":\"aulas\",\"overrides\":{\"color\":{\"fg\":{\"muted\":\"#dddddd\"}}}}"))
+                .hasStatus(422).bodyJson().extractingPath("$.errors[0].field").isEqualTo("color.fg.muted");
+    }
+
+    @Test
+    void switchingToACleanCatalogThemeIsAllowed() {
+        saveRowDirectly("aulas", MUTED_FAILING);
+        assertThat(putTheme("{\"themeCode\":\"campus\",\"overrides\":{}}")).hasStatusOk();
+    }
+
+    /** Blanco roto: 5,16 a 1 sobre el acento de aulas (#5d54e8), 2,05 a 1 sobre el de slate (#38bdf8). */
+    @Test
+    void keepingOverridesThatFailOnlyOnTheNewBaseIsRejected() {
+        String overrides = "{\"color\":{\"fg\":{\"onBrand\":\"#fafafa\"}}}";
+        assertThat(putTheme("{\"themeCode\":\"aulas\",\"overrides\":" + overrides + "}")).hasStatusOk();
+        assertThat(putTheme("{\"themeCode\":\"slate\",\"overrides\":" + overrides + "}"))
+                .hasStatus(422).bodyJson().extractingPath("$.errors[0].field").isEqualTo("color.fg.onBrand");
+    }
+
+    @Test
+    void legacyNonHexOverrideDoesNotBreakSaving() {
+        saveRowDirectly("aulas", java.util.Map.of("color", java.util.Map.of("fg", java.util.Map.of("muted", "rojo"))));
+        assertThat(putTheme("{\"themeCode\":\"aulas\",\"overrides\":{},\"customCss\":\".brand{letter-spacing:.02em}\"}")).hasStatusOk();
     }
 }

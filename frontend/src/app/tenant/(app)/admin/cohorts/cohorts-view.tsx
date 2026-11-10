@@ -1,5 +1,5 @@
 'use client';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -17,14 +17,14 @@ export function CohortsView({ initial, canManage }: { initial: CohortDto[]; canM
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} actions={canManage ? <Button onClick={() => { setMounted(true); setCreating(true); }}>{t('create')}</Button> : null} />
-      <Table>
+      <Table stack>
         <TableHeader><TableRow><TableHead>{t('name')}</TableHead><TableHead>{t('idNumber')}</TableHead><TableHead>{t('members')}</TableHead></TableRow></TableHeader>
         <TableBody>
           {data.length === 0 ? <TableEmpty colSpan={3}>{t('empty')}</TableEmpty> : data.map((c) => (
             <TableRow key={c.id}>
-              <TableCell className="font-medium"><NextLink href={`/admin/cohorts/${c.id}`} className="rounded-sm text-fg-link hover:underline focus-visible:focus-ring">{c.name}<LinkPendingReporter /></NextLink></TableCell>
-              <TableCell className="font-mono text-xs">{c.idNumber ?? '—'}</TableCell>
-              <TableCell>{c.memberCount}</TableCell>
+              <TableCell primary className="font-medium"><AppLink href={`/admin/cohorts/${c.id}`} className="rounded-sm text-fg-link hover:underline focus-visible:focus-ring">{c.name}<LinkPendingReporter /></AppLink></TableCell>
+              <TableCell label={t('idNumber')} className="font-mono text-xs">{c.idNumber ?? '—'}</TableCell>
+              <TableCell label={t('members')}>{c.memberCount}</TableCell>
             </TableRow>
           ))}
         </TableBody>

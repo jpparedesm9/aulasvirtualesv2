@@ -22,7 +22,7 @@ export function ReactionBar({ courseId, topicId, post, disabled, spaceId }: { co
         return (
           <button key={kind} type="button" aria-pressed={pressed} disabled={disabled}
             onClick={() => react.mutate({ postId: post.id, kind, mine }, { onError: (e) => toast({ title: communityErrorMessage(e, tErr), tone: 'danger' }) })}
-            className={cn('inline-flex h-control-sm items-center gap-3 rounded-full px-5 text-sm ring-1 ring-inset transition-colors duration-150 focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-50',
+            className={cn('inline-flex min-h-control-sm items-center gap-3 rounded-full px-5 text-sm ring-1 ring-inset transition-colors duration-150 focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-50',
               pressed ? 'bg-accent-soft font-medium text-fg-link ring-border-default' : 'bg-transparent text-fg-muted ring-border-subtle hover:bg-fill-subtle')}>
             <span>{t(kind)}</span>
             {count > 0 ? <span className="tabular-nums">{count}</span> : null}

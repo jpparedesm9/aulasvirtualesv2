@@ -1,5 +1,5 @@
 'use client';
-import { Banknote, Building2, CircleSlash, Clapperboard, Film, CreditCard, Gauge, HardDrive, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket, Video } from 'lucide-react';
+import { Accessibility, Banknote, Building2, CircleSlash, Clapperboard, Film, CreditCard, Gauge, HardDrive, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket, Video } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -52,6 +52,7 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
         { href: '/console/settings/realtimekit', label: t('realtimekit'), icon: Video },
         { href: '/console/settings/material', label: t('materialQuotas'), icon: Gauge },
         { href: '/console/settings/mail', label: t('mail'), icon: Mail },
+        { href: '/console/settings/accessibility', label: t('accessibility'), icon: Accessibility },
         { href: '/console/settings/paypal', label: t('paypal'), icon: CreditCard },
         { href: '/console/ai', label: t('ai'), icon: Sparkles, also: ['/console/settings/ai'] },
       ]),

@@ -1,6 +1,6 @@
 'use client';
 import { ChevronDown } from 'lucide-react';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { Fragment } from 'react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui';
 import { cn } from '@/lib/utils/cn';
@@ -12,9 +12,9 @@ function MenuLink({ item, currentPath }: { item: NavItemDef; currentPath: string
   const active = itemActive(item, currentPath);
   return (
     <DropdownMenuItem asChild>
-      <NextLink href={item.href} aria-current={active ? 'page' : undefined} className={cn(active && 'font-medium text-fg-primary')}>
+      <AppLink href={item.href} aria-current={active ? 'page' : undefined} className={cn(active && 'font-medium text-fg-primary')}>
         <Icon className={active ? 'text-accent' : 'text-fg-muted'} strokeWidth={1.75} aria-hidden />{item.label}
-      </NextLink>
+      </AppLink>
     </DropdownMenuItem>
   );
 }
@@ -24,7 +24,7 @@ function Dropdown({ label, entries, currentPath }: { label: string; entries: Nav
   const active = containsActive(entries, currentPath);
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={cn('flex shrink-0 items-center gap-2 rounded-sm px-2.5 py-4 text-sm text-fg-default transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring',
+      <DropdownMenuTrigger className={cn('flex shrink-0 items-center gap-2 rounded-sm px-2.5 py-4 text-sm text-fg-default transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring focus-visible:-outline-offset-2',
         active && 'bg-bg-surface font-medium text-fg-primary shadow-xs ring-1 ring-inset ring-border-subtle')}>
         {label}<ChevronDown className="size-icon-sm text-fg-muted" strokeWidth={1.75} aria-hidden />
       </DropdownMenuTrigger>

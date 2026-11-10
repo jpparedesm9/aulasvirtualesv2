@@ -1,0 +1,9 @@
+[
+  { "a": "#000000", "b": "#ffffff", "ratio": 21 },
+  { "a": "#ffffff", "b": "#ffffff", "ratio": 1 },
+  { "a": "#767676", "b": "#ffffff", "ratio": 4.54 },
+  { "a": "#777777", "b": "#ffffff", "ratio": 4.48 },
+  { "a": "#8c8c84", "b": "#ffffff", "ratio": 3.39 },
+  { "a": "#12b76a", "b": "#ecfdf3", "ratio": 2.49 },
+  { "a": "#007eb7", "b": "#ffffff", "ratio": 4.5, "meets45": false }
+]

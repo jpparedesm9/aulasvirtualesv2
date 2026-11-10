@@ -5,6 +5,7 @@ import { fontClassNames } from '@/lib/fonts';
 import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant, getTheme } from '@/lib/tenant/server';
 import { getMe } from '@/lib/auth/server';
+import { getDataSaver } from '@/lib/data-saver/server';
 import { themeAttributes, type ThemeHtmlAttributes } from '@/lib/theme/css';
 import { Providers } from '@/components/app/providers';
 import type { ResolvedTheme } from '@/lib/tenant/types';
@@ -39,6 +40,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const messages = await getMessages();
   const timeZone = await getTimeZone();
   const { nonce } = await tenantRequest();
+  const dataSaver = await getDataSaver();
   return (
     <html lang={locale} className={fontClassNames} {...attrs}>
       <head>
@@ -49,7 +51,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         {/* Hoja externa del mismo origen (sin nonce): sobrevive a `router.refresh()`, que trae un nonce distinto al de la CSP del documento. */}
         {theme ? <link rel="stylesheet" href={`/theme.css?v=${theme.version}`} /> : null}
       </head>
-      <body className="min-h-dvh bg-bg-app text-fg-default"><Providers locale={locale} messages={messages} timeZone={timeZone}>{children}</Providers></body>
+      <body className="min-h-dvh bg-bg-app text-fg-default"><Providers locale={locale} messages={messages} timeZone={timeZone} dataSaver={dataSaver}>{children}</Providers></body>
     </html>
   );
 }

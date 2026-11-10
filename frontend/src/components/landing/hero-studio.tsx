@@ -67,7 +67,7 @@ export function HeroStudio({ baseDomain, directoryEnabled, cover, intro, note }:
               <span className={blocked ? 'font-medium text-status-danger-fg' : TEXT[status]}>{statusText}</span>
             </span>
             {status === 'error' ? (
-              <button type="button" onClick={retry} className="ml-auto h-control-sm shrink-0 rounded-md bg-fill-subtle px-5 text-xs font-medium text-fg-primary hover:bg-fill-subtle-hover focus-visible:focus-ring">{t('retry')}</button>
+              <button type="button" onClick={retry} className="ml-auto min-h-control-sm shrink-0 rounded-md bg-fill-subtle px-5 text-xs font-medium text-fg-primary hover:bg-fill-subtle-hover focus-visible:focus-ring">{t('retry')}</button>
             ) : null}
           </div>
           {/* Campus mínimo para móvil: reacciona al nombre y al color como el completo. */}

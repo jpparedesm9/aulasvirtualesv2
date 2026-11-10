@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   session: null as null | { access: string; kind: 'USER' | 'PLATFORM' },
   home: null as unknown,
   getSiteHome: vi.fn(),
+  dataSaver: false,
   maintenance: { active: false, title: '', message: '', endsAt: null as string | null },
   maintenanceCalls: [] as unknown[][],
 }));
@@ -21,6 +22,7 @@ vi.mock('@/lib/tenant/server', () => ({
   getTenant: async () => ({ id: 't', slug: 'inst', name: 'Instituto Lumen', status: 'ACTIVE', defaultLocale: 'es', supportedLocales: ['es', 'en'], primaryHostname: 'inst.localhost', storage: { publicBaseUrl: '', uploadOrigin: '' } }),
   getTheme: async () => ({ logoUrl: null }),
 }));
+vi.mock('@/lib/data-saver/server', () => ({ getDataSaver: async () => ({ pref: 'auto', active: m.dataSaver, headerSaves: m.dataSaver }) }));
 vi.mock('@/lib/site/server', () => ({ getSiteHome: (...a: unknown[]) => m.getSiteHome(...a) }));
 vi.mock('next-intl/server', async () => {
   const es = (await import('../../../../messages/es.json')).default as Record<string, unknown>;
@@ -51,7 +53,7 @@ async function renderPage() {
   return render((await resolve(await HomePage())) as ReactElement);
 }
 
-beforeEach(() => { m.maintenanceCalls = []; m.maintenance = { active: false, title: '', message: '', endsAt: null }; m.session = null; m.getSiteHome.mockReset(); m.getSiteHome.mockResolvedValue(response()); });
+beforeEach(() => { m.maintenanceCalls = []; m.maintenance = { active: false, title: '', message: '', endsAt: null }; m.session = null; m.dataSaver = false; m.getSiteHome.mockReset(); m.getSiteHome.mockResolvedValue(response()); });
 
 describe('/ for a visitor', () => {
   it('shows the default hero with the tenant name and a link to /login', async () => {
@@ -85,6 +87,23 @@ describe('/ for a visitor', () => {
     await renderPage();
     expect(screen.getByText('Bienvenidos a la portada publicada')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Instituto Lumen' })).toBeInTheDocument(); // h1 de respaldo (sr-only)
+  });
+});
+
+describe('/ con ahorro de datos', () => {
+  const withImage = { schemaVersion: 1, blocks: [{ id: 'i1', type: 'image', props: { image: { assetId: '11111111-1111-4111-8111-111111111111', alt: { es: 'Foto del campus' } } } }] };
+  const home = () => response({ content: withImage as SiteHomeResponse['content'], assets: { '11111111-1111-4111-8111-111111111111': 'https://cdn.ejemplo.org/a.png' } });
+  it('la portada no pinta la imagen y deja su texto alternativo', async () => {
+    m.dataSaver = true;
+    m.getSiteHome.mockResolvedValue(home());
+    await renderPage();
+    expect(screen.getByRole('main').querySelector('img')).toBeNull(); // el logo de la cabecera queda fuera
+    expect(screen.getByText('Foto del campus')).toBeInTheDocument();
+  });
+  it('sin ahorro de datos la imagen se pinta', async () => {
+    m.getSiteHome.mockResolvedValue(home());
+    await renderPage();
+    expect(screen.getByRole('main').querySelector('img')).toHaveAttribute('src', 'https://cdn.ejemplo.org/a.png');
   });
 });
 

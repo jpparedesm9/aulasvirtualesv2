@@ -1,4 +1,6 @@
 import type { MaterialItemDto } from '@/lib/api/types';
+import { DataSaverProvider } from '@/components/app/data-saver';
+import type { DataSaverInitial } from '@/lib/data-saver/mode';
 import { act, fireEvent, renderWithProviders as render, screen, waitFor } from '@/test/render';
 import { ItemContent } from './item-content';
 import { VideoPlayer } from './video-player';
@@ -296,3 +298,64 @@ describe('VideoPlayer — transcribir bajo demanda', () => {
   });
 });
 
+
+describe('VideoPlayer — ahorro de datos', () => {
+  const ORIGIN = 'https://video.test';
+  const saver = (initial: DataSaverInitial, child = <VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" />) => <DataSaverProvider initial={initial}>{child}</DataSaverProvider>;
+  const ON: DataSaverInitial = { pref: 'on', active: true };
+  const OFF: DataSaverInitial = { pref: 'off', active: false };
+  const serviceVideo = () => { playback = { type: 'iframe', protocol: 'video-service', url: null, embedUrl: `${ORIGIN}/embed/vid_1?t=a`, base: `${ORIGIN}/p/x/vid_1`, playerOrigin: ORIGIN, expiresAt: new Date(Date.now() + 7_200_000).toISOString() }; };
+
+  it('con ahorro de datos el iframe del servicio de vídeo espera al clic', async () => {
+    serviceVideo();
+    render(saver(ON));
+    const load = await screen.findByRole('button', { name: 'Cargar vídeo' });
+    expect(document.querySelector('iframe')).toBeNull();
+    fireEvent.click(load);
+    expect(document.querySelector('iframe')).not.toBeNull();
+  });
+
+  it('con ahorro de datos el iframe de Bunny espera al clic', async () => {
+    playback = { type: 'iframe', url: null, embedUrl: 'https://iframe.mediadelivery.net/embed/1/x?token=t', expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+    render(saver(ON));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar vídeo' }));
+    expect(await screen.findByTitle('Vídeo: Clase')).toBeInTheDocument();
+  });
+
+  it('con ahorro de datos el YouTube de un ítem espera al clic', async () => {
+    render(saver(ON, <ItemContent courseId="c1" item={item('YOUTUBE')} />));
+    expect(document.querySelector('iframe')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar vídeo' }));
+    expect(document.querySelector('iframe')).not.toBeNull();
+  });
+
+  it('con ahorro de datos el vídeo nativo lleva preload="none"', async () => {
+    render(saver(ON));
+    expect(await screen.findByLabelText('Vídeo: Clase')).toHaveAttribute('preload', 'none');
+  });
+
+  it('sin ahorro de datos todo sigue igual: preload="metadata" e iframe inmediato', async () => {
+    const native = render(saver(OFF));
+    expect(await screen.findByLabelText('Vídeo: Clase')).toHaveAttribute('preload', 'metadata');
+    native.unmount();
+    serviceVideo();
+    render(saver(OFF));
+    expect(await screen.findByTitle('Vídeo: Clase')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cargar vídeo' })).not.toBeInTheDocument();
+  });
+
+  it('activar el modo con el vídeo ya montado no lo desmonta', async () => {
+    const { rerender } = render(saver(OFF));
+    const inicial = await screen.findByLabelText('Vídeo: Clase');
+    rerender(saver(ON));
+    expect(screen.getByLabelText('Vídeo: Clase')).toBe(inicial);
+  });
+
+  it('activar el modo con el iframe ya cargado no lo desmonta', async () => {
+    serviceVideo();
+    const { rerender } = render(saver(OFF));
+    const inicial = await screen.findByTitle('Vídeo: Clase');
+    rerender(saver(ON));
+    expect(screen.getByTitle('Vídeo: Clase')).toBe(inicial);
+  });
+});

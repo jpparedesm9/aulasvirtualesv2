@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { useLocale, useTranslations } from 'next-intl';
 import { isApiError } from '@/lib/api/problem';
 import { Alert, Button, EmptyState, Skeleton, useToast } from '@/components/ui';
@@ -27,9 +27,9 @@ function Report({ courseId, report, onResolve }: { courseId: string; report: Rep
       <div className="flex flex-wrap items-center gap-4">
         <Button size="sm" variant="danger" onClick={() => onResolve(report, 'HIDDEN')}>{t('moderation.hide')}</Button>
         <Button size="sm" variant="secondary" onClick={() => onResolve(report, 'DISMISSED')}>{t('moderation.dismiss')}</Button>
-        <Link href={`/courses/${encodeURIComponent(courseId)}/community/${encodeURIComponent(topic.id)}`} className="text-sm text-fg-link hover:underline focus-visible:focus-ring">
+        <AppLink href={`/courses/${encodeURIComponent(courseId)}/community/${encodeURIComponent(topic.id)}`} className="text-sm text-fg-link hover:underline focus-visible:focus-ring">
           {t('moderation.openTopic')}{topic.title ? <span className="sr-only">: {topic.title}</span> : null}
-        </Link>
+        </AppLink>
       </div>
     </li>
   );

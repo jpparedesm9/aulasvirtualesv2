@@ -7,9 +7,11 @@
     "optional": "optional", "required": "required", "copy": "Copy", "copied": "Copied", "reset": "Reset", "none": "None",
     "previous": "Previous", "next": "Next", "paginationStatus": "{from}–{to} of {total}",
     "showPassword": "Show password", "hidePassword": "Hide password", "openMenu": "Open menu", "closeMenu": "Close menu",
-    "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "rail": "Side panel", "skipToContent": "Skip to content", "pagination": "Pagination", "breadcrumbs": "Breadcrumbs"
+    "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "rail": "Side panel", "skipToContent": "Skip to content", "pagination": "Pagination", "breadcrumbs": "Breadcrumbs", "showMore": "Show more", "showLess": "Show less",
+    "dataSaver": { "label": "Data saver", "auto": "Automatic", "on": "On", "off": "Off", "help": "Videos and images load only when you ask, and notifications are checked less often.", "active": "Data saver on", "loadVideo": "Load video", "viewImage": "View image", "view": "View" }
   },
   "nav": {
+    "accessibility": "Accessibility",
     "membership": "Membership", "income": "Income", "withdrawals": "Withdrawals",
     "groupInstitution": "Institution", "groupPeople": "People", "groupAppearance": "Appearance", "groupServices": "Services",
     "materialQuotas": "Material quotas",
@@ -52,6 +54,7 @@
     "couponApplied": "Your {plan} plan is active until {date}.", "couponNotApplied": "We could not apply the invitation code. You can try it again under Administration › Plan."
   },
   "platform": {
+    "accessibilityTitle": "Accessibility", "accessibilityDescription": "Contact address of the accessibility statement every institution publishes at /accesibilidad. If you leave it empty, the statement is not shown.", "accessibilityEmail": "Contact email", "accessibilityEmailHelp": "Address people will see to report accessibility barriers.", "accessibilitySaved": "Contact saved",
     "landingTitle": "Virtual classrooms for your institution", "landingSubtitle": "Create your space, invite your team and choose your theme.", "cta": "Create institution", "platformAccess": "Platform access",
     "tenants": "Institutions", "name": "Name", "slug": "Subdomain", "host": "Primary domain", "status": "Status", "created": "Created",
     "suspend": "Suspend", "activate": "Activate", "suspendConfirm": "Suspend this institution?", "suspendBody": "Its users will not be able to sign in until you activate it.",
@@ -143,6 +146,28 @@
     "unsafe": "The message contains HTML, reference links or an unsafe link.",
     "saveError": "Could not save the change. Please try again.",
     "loadError": "Could not load the maintenance state of this institution."
+  },
+  "accessibility": {
+    "title": "Accessibility",
+    "subtitle": "Accessibility statement of {tenant}",
+    "standardTitle": "Standard and status",
+    "standardBody": "This platform is designed to meet the Web Content Accessibility Guidelines {standard}.",
+    "status": "Conformance status: partially conformant.",
+    "methodTitle": "How it was evaluated",
+    "methodAxe": "Automatically with axe, in component tests and in end-to-end tests.",
+    "methodManual": "With manual review using {readers}.",
+    "methodManualPending": "With an automated keyboard walk in a browser (Chromium), with reviewed screenshots; the screen reader review is pending.",
+    "methodDate": "Last evaluated: {date}.",
+    "exceptionsTitle": "Known exceptions",
+    "exceptionMeetings": "The online meeting room is provided by a third party and we do not control its accessibility.",
+    "exceptionUploads": "Content uploaded by teachers and students (documents, images and videos) may not be accessible.",
+    "exceptionCss": "Custom CSS that an institution adds to its site may affect the accessibility of its pages.",
+    "exceptionVideos": "Videos hosted outside the platform's video service may lack captions.",
+    "exceptionReflow": "On the route {route} the content does not fully adapt to a 320 pixel wide screen.",
+    "contactTitle": "Contact",
+    "contactBody": "If you find an accessibility barrier or need the content in another format, write to us:",
+    "maintainerTitle": "Who maintains the platform",
+    "maintainerBody": "The Aulas Virtuales platform is maintained by its operating team, which handles the accessibility requests received at the contact address."
   },
   "platformMail": {
     "title": "Email",
@@ -1153,7 +1178,7 @@
     },
     "roles": { "title": "Roles", "description": "Roles available in the institution.", "code": "Code", "name": "Name", "archetype": "Archetype", "empty": "There are no roles yet" },
     "theme": {
-      "title": "Theme", "description": "Choose a theme and adjust its tokens.", "catalog": "Catalog", "tokens": "Tokens", "brand": "Brand", "advanced": "Advanced CSS", "preview": "Preview",
+      "title": "Theme", "description": "Choose a theme and adjust its tokens.", "catalog": "Catalog", "tokens": "Tokens", "brand": "Brand", "advanced": "Advanced CSS", "preview": "Preview", "skipPreview": "Skip preview",
       "current": "Current", "choose": "Use this theme", "changeConfirm": "Change theme?", "changeBody": "The token adjustments of the current theme will be discarded.",
       "groupColorBg": "Backgrounds", "groupColorFg": "Text", "groupColorBorder": "Borders", "groupColorFill": "Fills", "groupColorAccent": "Accent", "groupColorStatus": "Status",
       "groupFont": "Typography", "groupRadius": "Radii", "groupLayout": "Layout", "colorScheme": "Scheme", "light": "Light", "dark": "Dark",
@@ -1161,7 +1186,7 @@
       "logo": "Logo", "favicon": "Favicon", "upload": "Upload image", "uploading": "Uploading… {percent}%", "remove": "Remove", "fileTooLarge": "The image is larger than 1 MB", "fileType": "Unsupported format",
       "customCss": "Additional CSS", "customCssWarning": "The CSS applies to all your users. Avoid external URLs.", "charsLeft": "{count} characters left",
       "saved": "Theme saved", "invalidToken": "Invalid value in {path}", "resetToken": "Reset to the theme value",
-      "previewTitle": "Theme preview", "fontBaseSize": "Base size (px)", "sidebarWidth": "Sidebar width (px)", "numberRange": "Between {min} and {max}", "uploadFailed": "Could not upload the image"
+      "previewTitle": "Theme preview", "fontBaseSize": "Base size (px)", "sidebarWidth": "Sidebar width (px)", "contrastRatio": "Contrast {ratio} to 1 against {background}; minimum {min} to 1", "contrastWarningPrefix": "Warning: ", "numberRange": "Between {min} and {max}", "uploadFailed": "Could not upload the image"
     },
     "maintenance": {
       "title": "Maintenance",
@@ -1321,6 +1346,7 @@
         "button": "Templates",
         "title": "Starter templates",
         "description": "Pick a starting point for your home page. You can edit every block afterwards.",
+        "listLabel": "Available starter templates",
             "blocks": "{count, plural, one {# block} other {# blocks}}",
         "use": "Use the “{name}” template",
         "fallbackName": "Our institution",
@@ -2178,9 +2204,9 @@
     "title": "Backups",
     "description": "Backup of the whole institution, stored in S3 storage.",
     "create": "Create backup",
-    "createBody": "Includes users, roles, courses, enrolments, cohorts and theme. The package is stored in S3 storage.",
+    "createBody": "Includes users, roles, courses, enrolments, cohorts, theme, student progress and assignment submissions with their grades. It does not include forum posts or badges. The package is stored in S3 storage.",
     "includeFiles": "Include file contents",
-    "includeFilesHelp": "Makes the package bigger. Without it only the files' records are saved.",
+    "includeFilesHelp": "Makes the package bigger. It also includes the files students submitted. Without it only the files' records are saved.",
     "started": "Backup started",
     "empty": "No backups yet",
     "emptyBody": "Create the first one or enable automatic backups.",
@@ -3117,7 +3143,7 @@
       "csvHelp": "Includes every student, not just the loaded ones. With more than 20,000 students the download is unavailable.",
       "empty": "There are no enrolled students yet.",
       "loading": "Loading participation",
-      "noDate": "—"
+      "noDate": "No date"
     },
     "errors": {
       "generic": "The action could not be completed. Try again.",
@@ -3796,6 +3822,7 @@
   },
   "meet": {
     "title": "Meeting",
+    "dataNotice": "Data saver is on: a meeting uses a lot of data.",
     "recordingNotice": "This meeting is being recorded",
     "recordingQuota": "Your institution used up this month's recording minutes: the meeting can go ahead, but not be recorded.",
     "closed": "The meeting is not open yet",

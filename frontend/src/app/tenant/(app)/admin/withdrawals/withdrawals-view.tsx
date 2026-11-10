@@ -101,7 +101,7 @@ export function WithdrawalsView({ initialSummary, initialHistory }: WithdrawalsV
             {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} variant="rect" className="h-11" />)}
           </div>
         ) : history.length === 0 && page === 0 ? <EmptyState illustration="empty" title={t('historyEmpty')} /> : (
-          <Table aria-labelledby="wd-history">
+          <Table stack aria-labelledby="wd-history">
             <TableHeader>
               <TableRow>
                 <TableHead>{t('colRequested')}</TableHead><TableHead>{t('colGross')}</TableHead>{showCommission ? <TableHead>{t('colCommission')}</TableHead> : null}
@@ -111,12 +111,12 @@ export function WithdrawalsView({ initialSummary, initialHistory }: WithdrawalsV
             <TableBody>
               {history.length === 0 ? <TableEmpty colSpan={showCommission ? 6 : 5}>{t('historyNoMore')}</TableEmpty> : history.map((w) => (
                 <TableRow key={w.id}>
-                  <TableCell>{day(w.requestedAt)}</TableCell>
-                  <TableCell className="tabular-nums">{usd(w.grossCents)}</TableCell>
-                  {showCommission ? <TableCell className="tabular-nums">{usd(w.commissionCents)} <span className="text-xs text-fg-muted">({w.commissionPct} %)</span></TableCell> : null}
-                  <TableCell className="tabular-nums">{usd(w.netCents)}</TableCell>
-                  <TableCell className="font-mono text-xs">{t(`method${w.method}`)} · {w.destinationHint}</TableCell>
-                  <TableCell>
+                  <TableCell primary>{day(w.requestedAt)}</TableCell>
+                  <TableCell label={t('colGross')} className="tabular-nums">{usd(w.grossCents)}</TableCell>
+                  {showCommission ? <TableCell label={t('colCommission')} className="tabular-nums">{usd(w.commissionCents)} <span className="text-xs text-fg-muted">({w.commissionPct} %)</span></TableCell> : null}
+                  <TableCell label={t('colNet')} className="tabular-nums">{usd(w.netCents)}</TableCell>
+                  <TableCell label={t('colDestination')} className="font-mono text-xs">{t(`method${w.method}`)} · {w.destinationHint}</TableCell>
+                  <TableCell label={t('colStatus')}>
                     <Badge tone={WITHDRAWAL_STATUS_TONE[w.status]} dot>{t(`status${w.status}`)}</Badge>
                     {w.status === 'PAID' && w.paidReference ? <span className="block text-xs text-fg-muted">{t('paidRef', { ref: w.paidReference, date: day(w.paidAt) })}</span> : null}
                     {w.status === 'REJECTED' && w.rejectReason ? <span className="block text-xs text-fg-muted">{t('rejectedBecause', { reason: w.rejectReason })}</span> : null}

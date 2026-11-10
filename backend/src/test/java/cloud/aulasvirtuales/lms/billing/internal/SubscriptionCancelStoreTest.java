@@ -15,7 +15,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** V44 en las suscripciones de plan: pedir y confirmar la baja, y la lectura de las pendientes de confirmar. */
+/** V45 en las suscripciones de plan: pedir y confirmar la baja, y la lectura de las pendientes de confirmar. */
 class SubscriptionCancelStoreTest extends BillingTestSupport {
 
     @Autowired PaymentStore payments;

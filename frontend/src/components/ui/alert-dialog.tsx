@@ -3,13 +3,17 @@ import { AlertDialog as A } from 'radix-ui';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
 import { Button } from './button';
+import { useFocusReturn } from './focus-return';
 import { overlayClassName, panelClassName } from './dialog';
 
 export const AlertDialog = A.Root;
 export const AlertDialogTrigger = A.Trigger;
 
 export interface AlertDialogContentProps extends Omit<ComponentProps<typeof A.Content>, 'title'> {
-  title: ReactNode; description?: ReactNode; confirmLabel: string; cancelLabel: string;
+  title: ReactNode; description?: ReactNode;
+  /** Contenido interactivo (opciones de radio, campos): va entre la descripción y los botones y NO forma parte de `aria-describedby`. */
+  body?: ReactNode;
+  confirmLabel: string; cancelLabel: string;
   /** Se espera antes de cerrar. El llamador controla `open` y lo pone a false cuando `onConfirm` resuelve. */
   onConfirm: () => void | Promise<void>;
   /** Si `onConfirm` rechaza, el diálogo sigue abierto y se avisa aquí (p. ej. para mostrar un toast). */
@@ -22,16 +26,18 @@ export interface AlertDialogContentProps extends Omit<ComponentProps<typeof A.Co
  * el llamador controla `open` en `<AlertDialog>` y lo cierra cuando `onConfirm` resuelve. Mientras hay una
  * confirmación en curso, Escape y Cancelar no cierran el diálogo.
  */
-export function AlertDialogContent({ title, description, confirmLabel, cancelLabel, onConfirm, onError, tone = 'default', loading, className, onEscapeKeyDown, ...props }: AlertDialogContentProps) {
+export function AlertDialogContent({ title, description, body, confirmLabel, cancelLabel, onConfirm, onError, tone = 'default', loading, className, onEscapeKeyDown, onCloseAutoFocus, ...props }: AlertDialogContentProps) {
+  const focusReturn = useFocusReturn(onCloseAutoFocus);
   const [busy, setBusy] = useState(false);
   const pending = loading || busy;
   return (
     <A.Portal>
       <A.Overlay className={overlayClassName} />
-      <A.Content className={cn('fixed left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2', panelClassName, className)} onEscapeKeyDown={(e) => { if (pending) e.preventDefault(); else onEscapeKeyDown?.(e); }} {...props}>
+      <A.Content className={cn('fixed left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2', panelClassName, className)} onEscapeKeyDown={(e) => { if (pending) e.preventDefault(); else onEscapeKeyDown?.(e); }} {...props} onCloseAutoFocus={focusReturn.onCloseAutoFocus}>
+        {focusReturn.capture}
         <A.Title className="text-lg font-semibold tracking-tight text-fg-primary">{title}</A.Title>
-        {/* `div`, no `p`: la descripción puede llevar bloques (p. ej. un grupo de radio). */}
         {description ? <A.Description asChild><div className="mt-4 text-sm text-fg-muted">{description}</div></A.Description> : null}
+        {body ? <div className="mt-4">{body}</div> : null}
         <div className="mt-9 flex flex-col-reverse gap-4 sm:flex-row sm:justify-end">
           <A.Cancel asChild><Button variant="secondary" disabled={pending}>{cancelLabel}</Button></A.Cancel>
           <A.Action asChild onClick={async (e) => { e.preventDefault(); setBusy(true); try { await onConfirm(); } catch (err) { onError?.(err); } finally { setBusy(false); } }}>

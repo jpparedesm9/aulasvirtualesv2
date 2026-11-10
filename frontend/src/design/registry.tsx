@@ -283,6 +283,7 @@ export const GALLERY: GalleryEntry[] = [
     </div>
   ) },
   { group: 'Superficies', name: 'VideoFrame', render: () => <div className="max-w-md"><UI.VideoFrame src="https://video.invalid/embed" title="Reproductor de ejemplo" /></div> },
+  { group: 'Superficies', name: 'ClickToLoad', render: () => <div className="max-w-md"><UI.ClickToLoad label="Cargar vídeo" title="Vídeo de ejemplo" meta="12 min" className="aspect-video w-full"><UI.VideoFrame src="https://video.invalid/embed" title="Reproductor de ejemplo" /></UI.ClickToLoad></div> },
   { group: 'Superficies', name: 'NativeVideo', render: () => <div className="max-w-md"><UI.NativeVideo src="https://video.invalid/clase.mp4" title="Vídeo de ejemplo" unsupportedLabel="Tu navegador no puede reproducir este vídeo." onExpired={() => {}} /></div> },
   { group: 'Superficies', name: 'Alert', render: () => (
     <Stack>

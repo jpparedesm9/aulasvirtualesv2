@@ -2,6 +2,7 @@ import type { MaterialItemDto } from '@/lib/api/types';
 import { act, fireEvent, waitFor, renderWithProviders as render, screen } from '@/test/render';
 import { VideoPostersProvider } from '@/lib/material/posters';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { ItemThumb } from './item-thumb';
 
 const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, block: 'RESOURCES', file: null, link: null, video: null } as const;
@@ -96,5 +97,23 @@ describe('ItemThumb', () => {
       expect(container.querySelector('img')).toBeNull();
       expect(invalidate).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('ItemThumb con ahorro de datos', () => {
+  const saver = (ui: React.ReactElement) => render(<DataSaverProvider initial={{ pref: 'on', active: true }}>{ui}</DataSaverProvider>);
+  it('con ahorro de datos la miniatura es el icono y no hay <img>', () => {
+    const { container } = saver(<ItemThumb item={video('https://i.ytimg.com/vi/x/hqdefault.jpg', 75)} />);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('svg')).not.toBeNull();
+    expect(screen.getByText('1:15')).toBeInTheDocument();
+  });
+  it('con ahorro de datos no se piden los pósters firmados', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ posters: {} }));
+    const mat = { sections: [{ id: 's1', items: [{ ...video(null, 60), video: { ...video(null, 60).video!, provider: 'VIDEO_SERVICE' } }] }] } as never;
+    saver(<VideoPostersProvider courseId="c1" material={mat}><span /></VideoPostersProvider>);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
   });
 });

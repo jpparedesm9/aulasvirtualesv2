@@ -1,6 +1,7 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useDataSaver } from '@/components/app/data-saver';
 import { apiFetch } from '@/lib/api/client';
 import type { CourseMaterialDto } from '@/lib/api/types';
 
@@ -36,7 +37,9 @@ export const usePosters = () => useContext(Ctx);
 
 /** Reparte los pósters del curso a las miniaturas; no pide nada si el material no tiene vídeos del servicio listos. */
 export function VideoPostersProvider({ courseId, material, children }: { courseId: string; material: CourseMaterialDto | undefined; children: ReactNode }) {
-  const posters = useVideoPosters(courseId, hasReadyServiceVideo(material));
+  // Con el ahorro de datos las miniaturas no se pintan: tampoco se piden sus URL firmadas.
+  const { active: saver } = useDataSaver();
+  const posters = useVideoPosters(courseId, !saver && hasReadyServiceVideo(material));
   const qc = useQueryClient();
   // Un vídeo del servicio nuevo en READY (subida lista, ítem publicado) no está en los pósters cacheados: se piden de nuevo cuando crece el conjunto.
   const ids = readyIds(material).join(',');

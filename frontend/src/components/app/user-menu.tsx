@@ -1,6 +1,7 @@
 'use client';
 import { ChevronDown, LogOut, User } from 'lucide-react';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
+import { DataSaverMenuControl } from './data-saver-menu-control';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { useTranslations } from 'next-intl';
 import { Avatar, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui';
@@ -16,7 +17,9 @@ export function UserMenu({ user, onLogout, profileHref = '/profile' }: { user: {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
-        {profileHref ? <DropdownMenuItem asChild><NextLink href={profileHref}><User aria-hidden />{t('profile')}<LinkPendingReporter /></NextLink></DropdownMenuItem> : null}
+        {profileHref ? <DropdownMenuItem asChild><AppLink href={profileHref}><User aria-hidden />{t('profile')}<LinkPendingReporter /></AppLink></DropdownMenuItem> : null}
+        <DropdownMenuSeparator />
+        <DataSaverMenuControl />
         <DropdownMenuSeparator />
         <DropdownMenuItem tone="danger" onSelect={() => onLogout?.()}><LogOut aria-hidden />{t('logout')}</DropdownMenuItem>
       </DropdownMenuContent>

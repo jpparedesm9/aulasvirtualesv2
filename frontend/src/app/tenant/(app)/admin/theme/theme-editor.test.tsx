@@ -18,6 +18,22 @@ const problem = (status: number, body: object) => Response.json({ status, ...bod
 describe('ThemeEditor', () => {
   beforeEach(() => { vi.restoreAllMocks(); });
 
+  it('la barra de guardar fija se marca para que el foco no quede tapado por ella', () => {
+    const { container } = render(<ThemeEditor catalog={catalog} current={current} />);
+    expect(container.querySelector('[data-sticky-actions]')).toContainElement(screen.getByRole('button', { name: 'Guardar' }));
+  });
+
+  it('un enlace «Saltar la vista previa» va justo antes del iframe y lleva el foco al botón Guardar', async () => {
+    render(<ThemeEditor catalog={catalog} current={current} />);
+    const skip = screen.getByRole('link', { name: 'Saltar la vista previa' });
+    const frame = screen.getByTitle('Vista previa del tema');
+    expect(skip.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(skip.nextElementSibling).toBe(frame);
+    expect(frame).not.toHaveAttribute('tabindex', '-1');
+    await userEvent.click(skip);
+    expect(screen.getByRole('button', { name: 'Guardar' })).toHaveFocus();
+  });
+
   it('saves only the changed leaves, toasts, revalidates and refreshes the router', async () => {
     const calls: { url: string; method: string; body?: unknown }[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -65,6 +81,66 @@ describe('ThemeEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText('demasiado largo')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'CSS avanzado' })).toHaveAttribute('data-state', 'active');
+  });
+
+  it('un 422 por contraste pinta todas las rutas devueltas y abre la pestaña de tokens', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(problem(422, { code: 'THEME_INVALID', detail: 'contraste insuficiente', errors: [
+      { field: 'color.fg.muted', message: 'contraste 2,1 a 1 sobre bg.surface (mínimo 4,5 a 1)' },
+      { field: 'color.fg.link', message: 'contraste 1,5 a 1 sobre bg.app (mínimo 4,5 a 1)' },
+    ] }));
+    render(<ThemeEditor catalog={catalog} current={current} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('contraste 2,1 a 1 sobre bg.surface (mínimo 4,5 a 1)')).toBeInTheDocument();
+    expect(screen.getByText('contraste 1,5 a 1 sobre bg.app (mínimo 4,5 a 1)')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tokens' })).toHaveAttribute('data-state', 'active');
+  });
+
+  it('corregir el fondo del par quita el error de contraste del primer plano', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(problem(422, { code: 'THEME_INVALID', detail: 'contraste insuficiente', errors: [
+      { field: 'color.fg.muted', message: 'contraste 2,1 a 1 sobre bg.surface (mínimo 4,5 a 1)' },
+    ] }));
+    render(<ThemeEditor catalog={catalog} current={current} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    const muted = await screen.findByLabelText('Textos · muted');
+    expect(muted).toHaveAttribute('aria-invalid', 'true');
+    // Se arregla editando los fondos (el otro lado del par), no el campo que nombra el error.
+    for (const k of ['app', 'surface', 'sunken', 'elevated', 'sidebar']) {
+      const bg = screen.getByLabelText(`Fondos · ${k}`);
+      await userEvent.clear(bg);
+      await userEvent.type(bg, '#ffffff');
+    }
+    expect(screen.getByLabelText('Textos · muted')).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByText(/sobre bg.surface/)).not.toBeInTheDocument();
+  });
+
+  it('un tema que ya incumplía al cargar da aviso; empeorarlo da error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+    render(<ThemeEditor catalog={catalog} current={{ ...current, overrides: { color: { fg: { muted: '#aaaaaa' } } } }} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Tokens' }));
+    const input = screen.getByLabelText('Textos · muted');
+    expect(input).not.toHaveAttribute('aria-invalid');
+    expect(screen.getAllByText(/mínimo 4,5 a 1/)[0]).toHaveClass('text-status-warning-fg');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#cccccc');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#9a9a9a');
+    expect(input).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('tras guardar una mejora, lo guardado pasa a ser la referencia: un valor entre el antiguo y el nuevo ya es un empeoramiento', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (String(input).endsWith('/revalidate') ? new Response(null, { status: 204 }) : Response.json({})));
+    render(<ThemeEditor catalog={catalog} current={{ ...current, overrides: { color: { fg: { muted: '#aaaaaa' } } } }} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Tokens' }));
+    const input = screen.getByLabelText('Textos · muted');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#9a9a9a');
+    expect(input).not.toHaveAttribute('aria-invalid');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await screen.findByText('Tema guardado');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#a4a4a4');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('posts the tokens to the preview frame (same origin only) on change and when the frame is ready', async () => {

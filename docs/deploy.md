@@ -61,6 +61,21 @@
    (`/etc/aulasvirtuales/age-check.key`, modo 600) y solo la usa la prueba semanal de restauración; con ella un servidor comprometido puede leer los **dumps** subidos al bucket,
    pero ya tendría acceso a la base y al token de R2; los **secretos** (`.env`) se cifran solo a la clave del usuario.
 
+### Comprobaciones antes de etiquetar una versión
+
+No hay CI que las ejecute por nosotros: quien etiqueta una versión corre estas dos comprobaciones en su máquina y no etiqueta si alguna falla.
+
+1. `make check`: pruebas del backend y del frontend, lint, tipos y `pnpm build` (este último incluye el presupuesto de peso por ruta de `frontend/scripts/check-bundle.mjs`).
+2. `make e2e-mobile`: la suite móvil de Playwright (`frontend/e2e/mobile-reflow.spec.ts` y `data-saver.spec.ts`, proyecto `mobile`, Pixel 7). Comprueba que las rutas principales no desbordan a 320 px de ancho (WCAG 1.4.10), que axe no encuentra violaciones de WCAG 2.0/2.1/2.2 A y AA y que el modo de ahorro de datos no carga vídeos ni imágenes antes de pedirlo.
+   Necesita el backend de desarrollo en marcha (`make infra` y el backend en el 8080); las rutas que dependen de almacenamiento S3 o de credenciales de plataforma (`E2E_STORAGE_ORIGINS`, `E2E_PLATFORM_EMAIL`/`E2E_PLATFORM_PASSWORD`) se omiten solas si no están configuradas.
+
+Ambas sustituyen al CI: son el único control automático de accesibilidad y de uso móvil antes de publicar.
+
+### Después de desplegar la versión de accesibilidad y modo adaptable
+
+- **Fijar el contacto de accesibilidad** en la consola de plataforma, `/console/settings/accessibility`. Hasta entonces `/accesibilidad` responde 404 y el pie del acceso (`/login`) no muestra el enlace.
+- La migración **V44** corre sola al arrancar el backend (Flyway) y oscurece dos tonos (`fg.muted` y `fg.subtle`) del tema `aurora` del catálogo para que cumplan el contraste mínimo; no toca nada más y sube la versión del tema (la caché de `/theme.css` se renueva sola).
+
 ## 1. Servidor único (retirado)
 
 El compose de servidor único (`docker-compose.prod.yml`, con `frontend`, un S3 propio y un Caddy con TLS bajo demanda) **se retiró el 2026-11-04**: la
@@ -545,6 +560,29 @@ El orden evita que un comando dependa de algo que se crea después: **primero** 
   mover una institución a otra instalación: descargar el paquete (`/download`), registrar la institución en el destino, `POST /backups/uploads`,
   subir con la URL prefirmada, `POST /backups/{id}/complete` y restaurar.
 - Los respaldos de seguridad previos y los programados ocupan espacio en el bucket: ajusta `keepLast` en la política de cada institución.
+- **Qué lleva el paquete (frente B, entrega 1).** Además de usuarios, roles, cursos, matrículas, cohortes, material, tareas, calendario y tema, el
+  paquete trae `item_progress` (el avance de cada estudiante) y `assignment_submission` con `assignment_submission_file` (las entregas con su nota).
+  Los **archivos** de las entregas viajan como los demás: su fila de `asset` siempre, su contenido solo con «incluir archivos» y dentro del tope de
+  tamaño. Un paquete **anterior** a este cambio se sigue restaurando: esas tres tablas quedan vacías y el trabajo lo avisa en `stats.warnings`
+  («table … not present in the backup»). Siguen fuera los mensajes del foro y las insignias. No hay migración.
+  - **Antes de desplegar, revisar el tope de 2 GB de los respaldos con archivos.** Los archivos de las entregas pasan a contar para el tope del
+    paquete (`app.backup.max-archive-bytes`, 2147483648) y **no** están limitados por la cuota de archivos de la institución. Un respaldo con
+    archivos que lo supere termina `FAILED` entero, también los datos; en los **programados** nadie recibe aviso y la siguiente ejecución vuelve a
+    fallar. Esta consulta (como `aulas`, en la base de producción) lista las instituciones con respaldo automático con archivos y lo que pesarían:
+
+    ```sql
+    SELECT t.slug, pg_size_pretty(sum(a.size_bytes)) AS archivos, sum(a.size_bytes) > 2147483648 AS supera_el_tope
+      FROM backup_policy p JOIN tenant t ON t.id = p.tenant_id
+      LEFT JOIN asset a ON a.tenant_id = p.tenant_id AND a.status = 'READY'
+     WHERE p.enabled AND p.include_files GROUP BY t.slug ORDER BY sum(a.size_bytes) DESC NULLS LAST;
+    ```
+
+    Si alguna supera el tope, avisar a esa institución y desmarcar «incluir archivos» en su política (el respaldo de datos sigue llevando las
+    notas) antes de desplegar. Que un respaldo programado con archivos caiga a «solo datos» en vez de fallar queda en el backlog.
+  - **Tras un rollback a la versión anterior, no restaurar paquetes creados con esta.** La versión anterior ignora las tres tablas pero sí inserta
+    las filas de `asset` de las entregas, que quedan sin entrega asociada; su barrido diario de huérfanos borra entonces esas filas **y sus
+    objetos en S3**, sin vuelta atrás. Si hay que volver a la versión anterior: restaurar solo paquetes de antes del cambio, o apagar las tareas
+    periódicas (`APP_SCHEDULING_ENABLED=false`) hasta volver a esta versión.
 
 ## 8. Material de curso (V11)
 
@@ -2636,9 +2674,9 @@ ADR [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] (`memory/decision
 
 **Reversión: no hay vuelta atrás de imagen; se corrige hacia adelante.** La imagen anterior no puede procesar los webhooks de membresía sobre V43: las ventas, los reembolsos y las reversiones responden 500; PayPal reintenta durante un tiempo, pero lo que deje de reintentar se pierde (cobros sin asiento en el libro mayor). Tampoco se puede deshacer V43: volver a crear `UNIQUE (payment_id, kind)` falla en cuanto un pago tenga dos reembolsos parciales. `rollback.sh` se niega por la cabecera `breaking`, y `restore.sh` con el respaldo `pre-deploy-<etiqueta>` descarta todo lo escrito desde el despliegue (ventas incluidas): solo en un desastre del propio despliegue, antes de que entren cobros. Ante un fallo, se arregla con una etiqueta nueva sobre V43. Los asientos `PROCESSOR_FEE`, `SALE_COMMISSION` y `COMMISSION_REFUND` ya escritos son definitivos (el libro mayor es de solo añadir).
 
-## 38. Cobros: cancelación de suscripciones (V44)
+## 38. Cobros: cancelación de suscripciones (V45)
 
-ADR [[0105-baja-con-intencion-primero-y-sucesora]] (`memory/decisions/0105-baja-con-intencion-primero-y-sucesora.md`) · spec `docs/superpowers/specs/2026-11-10-cobros-cancelacion-de-suscripciones-diseno.md`. Backend + frontend (el Worker admin y el público llevan la interfaz nueva). **Nada de esto está en `main`, empujado ni desplegado**: vive en la rama `feat/cobros-cancelacion`, cortada de `main` en `43d6ac97`. Producción corre `v2.0.0` (Flyway V43).
+ADR [[0107-baja-con-intencion-primero-y-sucesora]] (`memory/decisions/0107-baja-con-intencion-primero-y-sucesora.md`) · spec `docs/superpowers/specs/2026-11-10-cobros-cancelacion-de-suscripciones-diseno.md`. Backend + frontend (el Worker admin y el público llevan la interfaz nueva). **Nada de esto está desplegado**: vive en la rama `feat/cobros-cancelacion`, cortada de `main` en `43d6ac97` e integrada con `main` en `97f5a8ed` (commit de fusión en la rama). Producción corre `v2.1.0` (Flyway V44 = `V44__theme_catalog_contrast.sql`, el catálogo de temas).
 
 **Qué cambia para el usuario:**
 - Una baja se registra antes de hablar con PayPal y no se pierde: si PayPal falla, queda «pendiente de confirmar», el usuario la ve como hecha y un tic de fondo la reintenta cada 10 minutos. Ya no hay 502 al cancelar.
@@ -2648,11 +2686,11 @@ ADR [[0105-baja-con-intencion-primero-y-sucesora]] (`memory/decisions/0105-baja-
 - La institución puede cancelar el cobro de un miembro y reembolsarle el último pago (permiso `membership:manage`), con la cifra exacta antes de confirmar.
 - Motivo opcional de baja (miembro y plan); el portal tiene una lista «Bajas pendientes» (membresías, planes y cobros tardíos sin reembolsar, destacadas pasadas 24 h).
 
-**Migración `V44__cancelacion.sql` (`-- compat: additive`):** siete columnas `cancel_*` (`cancel_requested_at`, `cancel_origin`, `cancel_reason_code`, `cancel_reason_text`, `cancel_actor`, `cancel_note`, `cancel_confirmed_at`) en `member_subscription` y en `tenant_subscription`; `member_subscription.succeeds_id` (la sucesora) con su índice; `billing_payment.late_charge` y `billing_payment.admin_refund_requested_at`; el índice único `member_sub_one_open` se sustituye por `member_sub_one_renewing`. Sin `GRANT` (privilegios por defecto). Las filas existentes quedan con los campos nulos.
+**Migración `V45__cancelacion.sql` (`-- compat: additive`):** siete columnas `cancel_*` (`cancel_requested_at`, `cancel_origin`, `cancel_reason_code`, `cancel_reason_text`, `cancel_actor`, `cancel_note`, `cancel_confirmed_at`) en `member_subscription` y en `tenant_subscription`; `member_subscription.succeeds_id` (la sucesora) con su índice; `billing_payment.late_charge` y `billing_payment.admin_refund_requested_at`; el índice único `member_sub_one_open` se sustituye por `member_sub_one_renewing`. Sin `GRANT` (privilegios por defecto). Las filas existentes quedan con los campos nulos.
 
-**Por qué es `additive`:** el backend anterior arranca y atiende contra V44, y el índice nuevo sigue cumpliendo la unicidad que él espera. Pero **no es una garantía de reversión limpia** (ver «Reversión»).
+**Por qué es `additive`:** el backend anterior (`v2.1.0`) arranca y atiende contra V45, y el índice nuevo sigue cumpliendo la unicidad que él espera. Pero **no es una garantía de reversión limpia** (ver «Reversión»).
 
-**Bases locales de desarrollo:** V44 nunca se ha aplicado en producción, pero se editó después de su primer commit en esta rama (la tarea 5 añadió `billing_payment.admin_refund_requested_at`, así que su checksum cambió). Una base local que ya tenga aplicada una V44 anterior falla la validación de Flyway al arrancar: `flyway repair` (o recrear la base) antes de seguir.
+**Numeración y bases locales de desarrollo:** esta migración fue **V44** en la rama y se renumeró a **V45** al integrar `main`, que ya había tomado V44 (`V44__theme_catalog_contrast.sql`, aplicada en producción con `v2.1.0`). **Nunca se ha aplicado en producción**, así que en producción Flyway aplicará V45 sobre V44 sin más. Una base local que aplicó la antigua V44 de la rama (`flyway_schema_history` con `version = '44'` y `script = 'V44__cancelacion.sql'`) no arranca con este código: Flyway ve una V44 con otro nombre y otro checksum y además intentaría aplicar V45 sobre columnas que ya existen. Hay que **recrear esa base**, o bien borrar a mano las columnas e índices de la antigua V44 y su fila de `flyway_schema_history` y ejecutar `flyway repair` antes de arrancar (recrearla es lo sencillo). Antes de la renumeración ya pasaba algo parecido: la tarea 5 editó esa migración (añadió `billing_payment.admin_refund_requested_at`) y cambió su checksum.
 
 **Variables y propiedades nuevas:**
 - `app.billing.cancel-retry-delay` (por defecto `PT10M`): cada cuánto reintenta `BillingReconciler` las bajas pendientes de confirmar y los cobros tardíos sin reembolsar. El spec pide 15 minutos como máximo. `app.billing.cancel-retry-initial-delay` (por defecto `PT2M`) es el retraso del primer tic. El barrido de 6 h (`app.billing.reconcile-delay`) no cambia.
@@ -2660,9 +2698,9 @@ ADR [[0105-baja-con-intencion-primero-y-sucesora]] (`memory/decisions/0105-baja-
 
 **Antes de desplegar, en el portal de PayPal:** comprobar que el webhook registrado incluye el evento `PAYMENT.SALE.REFUNDED`. El código lo pide al crear el webhook (`PayPalClient.WEBHOOK_EVENTS`), pero «Registrar webhook» reutiliza uno existente con la misma URL sin actualizar su lista de eventos. Si falta, añadirlo en el panel de PayPal. Sin él, un reembolso hecho a mano en PayPal no llega al libro mayor.
 
-**Instituciones ya suspendidas al desplegar:** la primera pasada del repaso de cobros (`app.billing.reconcile-initial-delay`, 5 minutos tras arrancar) cancela en PayPal el plan **y las membresías** de toda institución que ya esté SUSPENDED y cuyas suscripciones no tengan la baja pedida: registra la misma baja que el oyente de la suspensión (origen TENANT_SUSPENDED, periodo pagado conservado) y cada miembro afectado recibe el aviso y el correo de baja por suspensión de la institución. Es la red de seguridad del oyente (un evento perdido por un fallo entre el commit y el oyente) y, en este despliegue, el relleno de las suspendidas antes de V44. Antes de desplegar, conviene mirar cuántas instituciones están suspendidas con planes o membresías de PayPal abiertos (`SELECT t.slug FROM tenant t WHERE t.status = 'SUSPENDED' AND (EXISTS (SELECT 1 FROM tenant_subscription s WHERE s.tenant_id = t.id AND s.source = 'PAYPAL' AND s.status IN ('PENDING','ACTIVE','PAST_DUE')) OR EXISTS (SELECT 1 FROM member_subscription m WHERE m.tenant_id = t.id AND m.source = 'PAYPAL' AND m.status IN ('PENDING','ACTIVE','PAST_DUE')))`), porque esos miembros recibirán el correo en esa primera pasada.
+**Instituciones ya suspendidas al desplegar:** la primera pasada del repaso de cobros (`app.billing.reconcile-initial-delay`, 5 minutos tras arrancar) cancela en PayPal el plan **y las membresías** de toda institución que ya esté SUSPENDED y cuyas suscripciones no tengan la baja pedida: registra la misma baja que el oyente de la suspensión (origen TENANT_SUSPENDED, periodo pagado conservado) y cada miembro afectado recibe el aviso y el correo de baja por suspensión de la institución. Es la red de seguridad del oyente (un evento perdido por un fallo entre el commit y el oyente) y, en este despliegue, el relleno de las suspendidas antes de V45. Antes de desplegar, conviene mirar cuántas instituciones están suspendidas con planes o membresías de PayPal abiertos (`SELECT t.slug FROM tenant t WHERE t.status = 'SUSPENDED' AND (EXISTS (SELECT 1 FROM tenant_subscription s WHERE s.tenant_id = t.id AND s.source = 'PAYPAL' AND s.status IN ('PENDING','ACTIVE','PAST_DUE')) OR EXISTS (SELECT 1 FROM member_subscription m WHERE m.tenant_id = t.id AND m.source = 'PAYPAL' AND m.status IN ('PENDING','ACTIVE','PAST_DUE')))`), porque esos miembros recibirán el correo en esa primera pasada.
 
-**Orden:** respaldo previo → `deploy.sh <etiqueta>` (V44 es `additive`: `--yes` basta) → publicar Workers público y admin → comprobar el webhook → humo.
+**Orden:** respaldo previo → `deploy.sh <etiqueta>` (V45 es `additive`: `--yes` basta; Flyway pasa de V44 a V45) → publicar Workers público y admin → comprobar el webhook → humo.
 
 **Humo (con sesión; sin hacer):** no se ha hecho ningún humo en navegador ni con sesión real. Cuando se despliegue:
 1. Miembro de prueba: «Mi membresía» → Cancelar suscripción con motivo; aparece «Termina el {fecha}» y el botón «Mantener mi suscripción».
@@ -2680,8 +2718,10 @@ ADR [[0105-baja-con-intencion-primero-y-sucesora]] (`memory/decisions/0105-baja-
 
 **Límite conocido:** la cola de correo masivo guarda 2000 mensajes. Suspender una institución con más de unos 2000 miembros de pago podría perder algunos correos; los avisos en la aplicación se conservan.
 
-**Reversión (leer antes de desplegar).** V44 es `additive`, así que `rollback.sh` no se negará a volver a `v2.0.0` y un backend anterior arranca. Pero una vez que haya miembros que mantuvieron su suscripción (dos filas abiertas del mismo miembro, la cancelada y su sucesora) o cobros tardíos reembolsados, el backend anterior se comporta mal para esas filas: no conoce las columnas `cancel_*`, no reembolsa cobros tardíos, no reintenta bajas pendientes y espera una sola fila abierta por miembro. Además, si el webhook del reembolso de un cobro tardío de membresía llega después de la reversión, el backend anterior lo trata como el reembolso de un pago normal y **debita el libro mayor de la institución** por un cobro que nunca se le abonó: su manejo de reembolsos no conoce `late_charge`. Tras una reversión, revisar los reembolsos de cobros tardíos recientes (`billing_payment.late_charge`) y corregir con un ajuste si hiciera falta. Volver atrás el esquema también deja de ser posible (no se puede recrear `member_sub_one_open` con dos filas abiertas). Antes de que existan sucesoras o cobros tardíos la reversión es limpia; después, se corrige hacia adelante.
+**Reversión (leer antes de desplegar).** V45 es `additive`, así que `rollback.sh` no se negará a volver a `v2.1.0` y un backend anterior arranca. Pero una vez que haya miembros que mantuvieron su suscripción (dos filas abiertas del mismo miembro, la cancelada y su sucesora) o cobros tardíos reembolsados, el backend anterior se comporta mal para esas filas: no conoce las columnas `cancel_*`, no reembolsa cobros tardíos, no reintenta bajas pendientes y espera una sola fila abierta por miembro. Además, si el webhook del reembolso de un cobro tardío de membresía llega después de la reversión, el backend anterior lo trata como el reembolso de un pago normal y **debita el libro mayor de la institución** por un cobro que nunca se le abonó: su manejo de reembolsos no conoce `late_charge`. Tras una reversión, revisar los reembolsos de cobros tardíos recientes (`billing_payment.late_charge`) y corregir con un ajuste si hiciera falta. Volver atrás el esquema también deja de ser posible (no se puede recrear `member_sub_one_open` con dos filas abiertas). Antes de que existan sucesoras o cobros tardíos la reversión es limpia; después, se corrige hacia adelante.
 
-**Etiqueta:** al llevar una migración `additive` y funciones nuevas, el próximo `vX.Y.Z` sube la `Y` (`CONTRIBUTING.md`, «Versiones»); no la `X`, porque V44 no es `breaking`. Tras `v2.0.0`, esta entrega es **`v2.1.0`**. No hay etiqueta puesta ni entrada fechada en `CHANGELOG.md`.
+**Etiqueta:** al llevar una migración `additive` y funciones nuevas, el próximo `vX.Y.Z` sube la `Y` (`CONTRIBUTING.md`, «Versiones»); no la `X`, porque V45 no es `breaking`. `v2.1.0` ya la usó `main` (accesibilidad y catálogo de temas), así que esta entrega es **`v2.2.0`**. No hay etiqueta puesta ni entrada fechada en `CHANGELOG.md`.
 
 **Pruebas de la rama (2026-11-10, tras la ronda final de revisión):** backend `./mvnw -B verify`: 3212 pruebas, 0 fallos, 0 errores, 0 omitidas, BUILD SUCCESS (la prueba intermitente `MailDispatcherTest.closeWaitsNoLongerThanShutdownWait` no falló en esta ejecución); frontend `pnpm vitest run`: 329 archivos y 4007 pruebas en verde, `pnpm tsc --noEmit` y `pnpm eslint src` limpios.
+
+**Pruebas tras integrar `main` (`97f5a8ed`, 2026-11-10):** backend `./mvnw -B clean verify`: 3246 pruebas, 0 fallos, 0 errores, BUILD SUCCESS; frontend `pnpm vitest run`: 349 archivos y 4178 pruebas, `tsc` y `eslint` limpios, `pnpm build` con el presupuesto de bundle en verde (límite de `/tenant/admin/site` a 311 KB). La e2e (`make e2e-mobile`) no se ejecutó: hace falta antes de etiquetar `v2.2.0`.

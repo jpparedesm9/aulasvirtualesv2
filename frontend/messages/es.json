@@ -7,9 +7,11 @@
     "optional": "opcional", "required": "obligatorio", "copy": "Copiar", "copied": "Copiado", "reset": "Restablecer", "none": "Ninguno",
     "previous": "Anterior", "next": "Siguiente", "paginationStatus": "{from}–{to} de {total}",
     "showPassword": "Mostrar contraseña", "hidePassword": "Ocultar contraseña", "openMenu": "Abrir menú", "closeMenu": "Cerrar menú",
-    "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido", "pagination": "Paginación", "breadcrumbs": "Ruta de navegación"
+    "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido", "pagination": "Paginación", "breadcrumbs": "Ruta de navegación", "showMore": "Ver más", "showLess": "Ver menos",
+    "dataSaver": { "label": "Ahorro de datos", "auto": "Automático", "on": "Activado", "off": "Desactivado", "help": "No carga vídeos ni imágenes hasta que lo pidas y consulta los avisos con menos frecuencia.", "active": "Ahorro de datos activo", "loadVideo": "Cargar vídeo", "viewImage": "Ver imagen", "view": "Ver" }
   },
   "nav": {
+    "accessibility": "Accesibilidad",
     "membership": "Membresía", "income": "Ingresos", "withdrawals": "Retiros",
     "groupInstitution": "Institución", "groupPeople": "Personas", "groupAppearance": "Apariencia", "groupServices": "Servicios",
     "materialQuotas": "Cuotas de material",
@@ -52,6 +54,7 @@
     "couponApplied": "Tu plan {plan} está activo hasta el {date}.", "couponNotApplied": "No pudimos aplicar el código de invitación. Puedes probarlo de nuevo en Administración › Plan."
   },
   "platform": {
+    "accessibilityTitle": "Accesibilidad", "accessibilityDescription": "Correo de contacto de la declaración de accesibilidad que publica cada institución en /accesibilidad. Si lo dejas vacío, la declaración no se muestra.", "accessibilityEmail": "Correo de contacto", "accessibilityEmailHelp": "Dirección que verán las personas usuarias para comunicar barreras de accesibilidad.", "accessibilitySaved": "Contacto guardado",
     "landingTitle": "Aulas virtuales para tu institución", "landingSubtitle": "Crea tu espacio, invita a tu equipo y elige tu tema.", "cta": "Crear institución", "platformAccess": "Acceso de plataforma",
     "tenants": "Instituciones", "name": "Nombre", "slug": "Subdominio", "host": "Dominio principal", "status": "Estado", "created": "Creada",
     "suspend": "Suspender", "activate": "Activar", "suspendConfirm": "¿Suspender esta institución?", "suspendBody": "Sus usuarios no podrán entrar hasta que la actives.",
@@ -143,6 +146,28 @@
     "unsafe": "El mensaje contiene HTML, enlaces de referencia o un enlace no seguro.",
     "saveError": "No se pudo guardar el cambio. Inténtalo de nuevo.",
     "loadError": "No se pudo cargar el estado de mantenimiento de esta institución."
+  },
+  "accessibility": {
+    "title": "Accesibilidad",
+    "subtitle": "Declaración de accesibilidad de {tenant}",
+    "standardTitle": "Norma y estado",
+    "standardBody": "Esta plataforma se diseña para cumplir las Pautas de Accesibilidad para el Contenido Web {standard}.",
+    "status": "Estado de conformidad: parcialmente conforme.",
+    "methodTitle": "Cómo se evaluó",
+    "methodAxe": "Con axe, de forma automática, en las pruebas de componente y en las pruebas de extremo a extremo.",
+    "methodManual": "Con revisión manual usando {readers}.",
+    "methodManualPending": "Con un recorrido automatizado de teclado en un navegador (Chromium), con capturas revisadas; la revisión con lector de pantalla está pendiente.",
+    "methodDate": "Última evaluación: {date}.",
+    "exceptionsTitle": "Excepciones conocidas",
+    "exceptionMeetings": "La sala de reuniones en línea la proporciona un tercero y no controlamos su accesibilidad.",
+    "exceptionUploads": "El contenido que suben docentes y estudiantes (documentos, imágenes y vídeos) puede no ser accesible.",
+    "exceptionCss": "El CSS propio que una institución añade a su sitio puede alterar la accesibilidad de las páginas.",
+    "exceptionVideos": "Los vídeos alojados fuera del servicio de vídeo de la plataforma pueden carecer de subtítulos.",
+    "exceptionReflow": "En la ruta {route} el contenido no se adapta por completo a una pantalla de 320 píxeles de ancho.",
+    "contactTitle": "Contacto",
+    "contactBody": "Si encuentras una barrera de accesibilidad o necesitas el contenido en otro formato, escríbenos:",
+    "maintainerTitle": "Quién mantiene la plataforma",
+    "maintainerBody": "La plataforma Aulas Virtuales la mantiene su equipo operador, que atiende las solicitudes de accesibilidad recibidas en el correo de contacto."
   },
   "platformMail": {
     "title": "Correo",
@@ -1153,7 +1178,7 @@
     },
     "roles": { "title": "Roles", "description": "Roles disponibles en la institución.", "code": "Código", "name": "Nombre", "archetype": "Arquetipo", "empty": "Aún no hay roles" },
     "theme": {
-      "title": "Tema", "description": "Elige un tema y ajusta sus tokens.", "catalog": "Catálogo", "tokens": "Tokens", "brand": "Marca", "advanced": "CSS avanzado", "preview": "Vista previa",
+      "title": "Tema", "description": "Elige un tema y ajusta sus tokens.", "catalog": "Catálogo", "tokens": "Tokens", "brand": "Marca", "advanced": "CSS avanzado", "preview": "Vista previa", "skipPreview": "Saltar la vista previa",
       "current": "Actual", "choose": "Usar este tema", "changeConfirm": "¿Cambiar de tema?", "changeBody": "Se descartarán los ajustes de tokens del tema actual.",
       "groupColorBg": "Fondos", "groupColorFg": "Textos", "groupColorBorder": "Bordes", "groupColorFill": "Rellenos", "groupColorAccent": "Acento", "groupColorStatus": "Estados",
       "groupFont": "Tipografía", "groupRadius": "Radios", "groupLayout": "Disposición", "colorScheme": "Esquema", "light": "Claro", "dark": "Oscuro",
@@ -1161,7 +1186,7 @@
       "logo": "Logotipo", "favicon": "Favicon", "upload": "Subir imagen", "uploading": "Subiendo… {percent}%", "remove": "Quitar", "fileTooLarge": "La imagen supera 1 MB", "fileType": "Formato no admitido",
       "customCss": "CSS adicional", "customCssWarning": "El CSS se aplica a todos tus usuarios. Evita URLs externas.", "charsLeft": "{count} caracteres restantes",
       "saved": "Tema guardado", "invalidToken": "Valor no válido en {path}", "resetToken": "Restablecer al valor del tema",
-      "previewTitle": "Vista previa del tema", "fontBaseSize": "Tamaño base (px)", "sidebarWidth": "Ancho de la barra lateral (px)", "numberRange": "Entre {min} y {max}", "uploadFailed": "No se pudo subir la imagen"
+      "previewTitle": "Vista previa del tema", "fontBaseSize": "Tamaño base (px)", "sidebarWidth": "Ancho de la barra lateral (px)", "contrastRatio": "Contraste {ratio} a 1 con {background}; mínimo {min} a 1", "contrastWarningPrefix": "Aviso: ", "numberRange": "Entre {min} y {max}", "uploadFailed": "No se pudo subir la imagen"
     },
     "maintenance": {
       "title": "Mantenimiento",
@@ -1321,6 +1346,7 @@
         "button": "Plantillas",
         "title": "Plantillas de arranque",
         "description": "Elige un punto de partida para tu portada. Después podrás editar cada bloque.",
+        "listLabel": "Plantillas de arranque disponibles",
             "blocks": "{count, plural, one {# bloque} other {# bloques}}",
         "use": "Usar la plantilla «{name}»",
         "fallbackName": "Nuestra institución",
@@ -2178,9 +2204,9 @@
     "title": "Respaldos",
     "description": "Copia de seguridad de toda la institución, guardada en el almacenamiento S3.",
     "create": "Crear respaldo",
-    "createBody": "Incluye usuarios, roles, cursos, matrículas, cohortes y tema. El paquete se guarda en el almacenamiento S3.",
+    "createBody": "Incluye usuarios, roles, cursos, matrículas, cohortes, tema, el avance de los estudiantes y las entregas de tareas con su nota. No incluye los mensajes del foro ni las insignias. El paquete se guarda en el almacenamiento S3.",
     "includeFiles": "Incluir el contenido de los archivos",
-    "includeFilesHelp": "Aumenta el tamaño del paquete. Sin esto se guardan solo los datos de los archivos.",
+    "includeFilesHelp": "Aumenta el tamaño del paquete. Incluye también los archivos que entregaron los estudiantes. Sin esto se guardan solo los datos de los archivos.",
     "started": "Respaldo iniciado",
     "empty": "Aún no hay respaldos",
     "emptyBody": "Crea el primero o activa los respaldos automáticos.",
@@ -3117,7 +3143,7 @@
       "csvHelp": "Incluye a todos los estudiantes, no solo a los cargados. Con más de 20 000 estudiantes la descarga no está disponible.",
       "empty": "Todavía no hay estudiantes matriculados.",
       "loading": "Cargando participación",
-      "noDate": "—"
+      "noDate": "Sin fecha"
     },
     "errors": {
       "generic": "No se pudo completar la acción. Inténtalo de nuevo.",
@@ -3796,6 +3822,7 @@
   },
   "meet": {
     "title": "Reunión",
+    "dataNotice": "Con el ahorro de datos activo: una reunión consume muchos datos.",
     "recordingNotice": "Esta reunión se graba",
     "recordingQuota": "Tu institución agotó los minutos de grabación de este mes: la reunión se puede hacer, pero no grabar.",
     "closed": "La reunión todavía no está abierta",

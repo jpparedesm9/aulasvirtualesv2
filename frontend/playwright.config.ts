@@ -13,6 +13,8 @@ const chromium = { ...devices['Desktop Chrome'], ...(process.env.E2E_CHROMIUM ? 
 // `teardown` de chromium, para que corra cuando el resto (que sube a S3/Bunny) ha terminado, aunque algo haya fallado, y nunca a la vez.
 // Lo deja «sin configurar» al acabar. Un filtro de fichero lo sigue incluyendo detrás (y sin E2E_PLATFORM_* se omite).
 const VIDEO_SERVICE_SPEC = /material-video-service\.spec\.ts$/;
+// Suite móvil (Pixel 7, 320 px): reflow y ahorro de datos. Va en su propio proyecto (`make e2e-mobile`) y `chromium` no la repite.
+const MOBILE_SPECS = /(mobile-reflow|data-saver)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
@@ -38,7 +40,8 @@ export default defineConfig({
   },
   // E2E_CHROMIUM: ruta a un Chromium ya instalado (entornos sin acceso a la descarga de Playwright).
   projects: [
-    { name: 'chromium', use: chromium, testIgnore: VIDEO_SERVICE_SPEC, teardown: 'video-service' },
+    { name: 'chromium', use: chromium, testIgnore: [VIDEO_SERVICE_SPEC, MOBILE_SPECS], teardown: 'video-service' },
     { name: 'video-service', use: chromium, testMatch: VIDEO_SERVICE_SPEC },
+    { name: 'mobile', use: { ...devices['Pixel 7'], ...(process.env.E2E_CHROMIUM ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM } } : {}) }, testMatch: MOBILE_SPECS },
   ],
 });

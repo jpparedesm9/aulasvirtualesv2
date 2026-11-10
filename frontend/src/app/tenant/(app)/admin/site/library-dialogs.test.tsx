@@ -75,6 +75,7 @@ describe('SiteEditor — plantillas', () => {
     const dialog = await open(u);
     for (const name of ['Institución educativa', 'Academia de cursos', 'Mínima', 'Portada completa']) expect(within(dialog).getByText(name)).toBeInTheDocument();
     expect(within(dialog).getByText(/Solo cambia textos e imágenes\./, { selector: '[data-template="portada-completa"] *' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('list', { name: 'Plantillas de arranque disponibles' })).toBeInTheDocument();   // la clave `listLabel` existe en es.json (antes salía MISSING_MESSAGE)
     expect(within(dialog).getAllByRole('button', { name: /^Usar la plantilla/ })).toHaveLength(4);
     expect(within(dialog).getByText('6 bloques', { selector: '[data-template="institucion-educativa"] *' })).toBeInTheDocument();
     expect(within(dialog).getByText('3 bloques', { selector: '[data-template="minima"] *' })).toBeInTheDocument();

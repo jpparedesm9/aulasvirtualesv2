@@ -4,8 +4,8 @@ import { GALLERY } from './registry';
 
 const SUBPARTS = new Set(['DialogTrigger', 'DialogClose', 'DialogContent', 'DialogFooter', 'AlertDialogTrigger', 'AlertDialogContent', 'SheetTrigger', 'SheetClose', 'SheetContent',
   'DropdownMenuTrigger', 'DropdownMenuContent', 'DropdownMenuItem', 'DropdownMenuSeparator', 'DropdownMenuLabel',
-  'DropdownMenuSub', 'DropdownMenuSubTrigger', 'DropdownMenuSubContent', 'DropdownMenuCheckboxItem', 'PopoverTrigger', 'PopoverContent',
-  'TabsList', 'TabsTrigger', 'TabsContent', 'TableHeader', 'TableBody', 'TableRow', 'TableHead', 'TableCell', 'TableEmpty',
+  'DropdownMenuSub', 'DropdownMenuSubTrigger', 'DropdownMenuSubContent', 'DropdownMenuCheckboxItem', 'DropdownMenuRadioGroup', 'DropdownMenuRadioItem', 'PopoverTrigger', 'PopoverContent',
+  'TabsList', 'TabsTrigger', 'TabsContent', 'TableHeader', 'TableBody', 'TableRow', 'TableHead', 'TableCell', 'TableEmpty', 'TableRowToggle',
   'CardHeader', 'CardTitle', 'CardDescription', 'CardContent', 'CardFooter', 'AvatarGroup']);
 
 it('every exported component has a gallery entry', () => {

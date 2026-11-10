@@ -1,6 +1,7 @@
 'use client';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { useDataSaver } from '@/components/app/data-saver';
 import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Dialog, DialogContent, Link, Skeleton, Spinner } from '@/components/ui';
 import { useDeleteRecording, useRecordingPlayback, useRecordings } from '@/lib/calendar/hooks';
 import type { RecordingView } from '@/lib/calendar/types';
@@ -22,6 +23,7 @@ export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone, 
   const t = useTranslations('calendar.recordings');
   const tc = useTranslations('common');
   const locale = useLocale();
+  const { active: saver } = useDataSaver();
   const { data, isPending, isError, refetch } = useRecordings(eventId);
   const playback = useRecordingPlayback(eventId);
   const remove = useDeleteRecording(eventId);
@@ -71,7 +73,7 @@ export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone, 
             {playback.isError ? (
               <Alert tone="danger">{t(recordingErrorKey(playback.error))}</Alert>
             ) : playback.data ? (
-              <video className="aspect-video w-full rounded-lg bg-black" src={playback.data.url} controls preload="metadata" playsInline />
+              <video className="aspect-video w-full rounded-lg bg-black" src={playback.data.url} controls preload={saver ? 'none' : 'metadata'} playsInline />
             ) : (
               <div className="flex items-center gap-4 text-sm text-fg-muted" role="status"><Spinner />{t('viewLoading')}</div>
             )}

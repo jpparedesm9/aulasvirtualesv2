@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatTime } from '@/app/tenant/(app)/courses/[id]/calendar/format';
+import { useDataSaver } from '@/components/app/data-saver';
 import { Button } from '@/components/ui/button';
 import { Link } from '@/components/ui/link';
 import { isApiError } from '@/lib/api/problem';
@@ -45,6 +46,8 @@ function phaseOf(err: unknown): Phase {
  */
 export function MeetRoom({ eventId }: { eventId: string }) {
   const t = useTranslations('meet');
+  const tc = useTranslations('common');
+  const { active: saver } = useDataSaver();
   const locale = useLocale();
   const zone = useTimeZone() ?? 'UTC';
   const router = useRouter();
@@ -102,16 +105,18 @@ export function MeetRoom({ eventId }: { eventId: string }) {
 
   return (
     <div className="flex h-dvh flex-col bg-bg-app">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{tc('skipToContent')}</a>
       <header className="flex shrink-0 items-center gap-4 border-b border-border-subtle bg-bg-surface px-6 py-3">
         <div className="min-w-0 flex-1">
           {phase.kind === 'ready'
             ? <h1 className="truncate text-sm font-semibold text-fg-primary">{phase.join.title}</h1>
             : <p className="truncate text-sm font-semibold text-fg-primary">{t('title')}</p>}
         </div>
+        {saver ? <p role="status" className="shrink-0 text-xs text-fg-muted">{t('dataNotice')}</p> : null}
         {phase.kind === 'ready' ? <p className="shrink-0 text-xs font-medium text-status-danger-fg">{phase.join.recordingAllowed === false && phase.join.role === 'HOST' ? t('recordingQuota') : t('recordingNotice')}</p> : null}
         {phase.kind === 'ready' || phase.kind === 'loading' ? back : null}
       </header>
-      <main className="min-h-0 flex-1">{body}</main>
+      <main id="main" tabIndex={-1} className="min-h-0 flex-1 outline-none">{body}</main>
     </div>
   );
 }

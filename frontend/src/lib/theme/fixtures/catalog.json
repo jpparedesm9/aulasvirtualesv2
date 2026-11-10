@@ -93,8 +93,8 @@
         "fg": {
           "primary": "#0f172a",
           "default": "#1e293b",
-          "muted": "#64748b",
-          "subtle": "#94a3b8",
+          "muted": "#617086",
+          "subtle": "#7e90aa",
           "disabled": "#cbd5e1",
           "onBrand": "#ffffff",
           "onStrong": "#ffffff",

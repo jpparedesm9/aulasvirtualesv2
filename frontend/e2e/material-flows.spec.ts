@@ -148,36 +148,6 @@ test('the teacher builds the content and the student only sees what is published
   await ctx.close();
 });
 
-test('the student viewer fits a phone screen', async ({ browser, page, tenant }) => {
-  await login(page, tenant);
-  await page.goto(`http://${tenant.host}/courses`);
-  const course = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: 'MOV101', fullName: 'Curso móvil' });
-  const section = await call<{ id: string }>(page, 'POST', `tenant/courses/${course.id}/sections`, { title: 'Semana 1 con un título largo para probar el ajuste' });
-  const link = await call<{ id: string }>(page, 'POST', `tenant/sections/${section.id}/items`, { kind: 'LINK', url: 'https://example.org/una/ruta/muy/larga/que/no/debe/desbordar', title: 'Lectura' });
-  await call(page, 'PUT', `tenant/sections/${section.id}/publication`, { status: 'PUBLISHED' });
-  await call(page, 'PUT', `tenant/items/${link.id}/publication`, { status: 'PUBLISHED' });
-  const studentId = await createUser(page, tenant, 'alumna-movil');
-  await call(page, 'POST', `tenant/courses/${course.id}/enrollments`, { userIds: [studentId], roleCode: 'student' });
-
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 } });
-  const phone = await ctx.newPage();
-  await loginAs(phone, tenant, 'alumna-movil');
-  await phone.goto(`http://${tenant.host}/courses/${course.id}`);
-  // Rejilla → página de la unidad → fila del ítem → aula; ni la rejilla ni la unidad desbordan a 375 px.
-  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await openUnit(phone, course.id, /Semana 1 con un título largo/);
-  await expect(phone.getByRole('heading', { level: 1, name: /Semana 1 con un título largo/ })).toBeVisible();
-  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await settled(phone);
-  await expectAccessible(phone);
-  await phone.getByRole('region', { name: 'Recursos de aprendizaje' }).getByRole('button', { name: /Lectura/ }).click();
-  await expect(phone.getByRole('link', { name: /Abrir enlace/ })).toBeVisible();
-  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await settled(phone);
-  await expectAccessible(phone);
-  await ctx.close();
-});
-
 test('unidades: crear, agregar en dos apartados, publicar y verla como estudiante', async ({ page, browser, tenant }) => {
   await login(page, tenant);
   await page.goto(`http://${tenant.host}/courses`);

@@ -1,5 +1,6 @@
 import type { CohortDto } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen } from '@/test/render';
 import { CohortsView } from './cohorts-view';
 
@@ -21,5 +22,11 @@ describe('CohortsView', () => {
     render(<CohortsView initial={[]} canManage={false} />);
     expect(screen.queryByRole('button', { name: 'Nueva cohorte' })).toBeNull();
     expect(screen.getByText('Aún no hay cohortes')).toBeInTheDocument();
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([cohort]));
+    render(<CohortsView initial={[cohort]} canManage />);
+    expectStackedLabels();
   });
 });

@@ -27,6 +27,11 @@ const titles = () => screen.getAllByRole('listitem').map((li) => li.textContent)
 const transfer = (group: string, payload: object) => ({ types: [sortableMime(group)], getData: () => JSON.stringify(payload), dropEffect: 'none' });
 
 describe('SortableList', () => {
+  it('la lista tiene una sola columna acotada: una fila ancha no ensancha la página a 320 px (reflow)', () => {
+    render(<List onMove={vi.fn()} />);
+    expect(screen.getByRole('list', { name: 'Elementos' })).toHaveClass('grid-cols-1');
+  });
+
   it('reorders with the keyboard, announcing each step, and moves once on drop', async () => {
     const onMove = vi.fn();
     const { container } = render(<List onMove={onMove} />);
@@ -85,6 +90,18 @@ describe('SortableList', () => {
     fireEvent.click(first);
     fireEvent.click(screen.getByRole('button', { name: 'Bajar «Gamma»' }));
     expect(onMove).not.toHaveBeenCalled();
+    await expectNoA11yViolations(container);
+  });
+
+  it('el botón de mover deshabilitado sigue enfocable, conserva su title y un clic real no mueve', async () => {
+    const onMove = vi.fn();
+    const { container } = render(<List onMove={onMove} />);
+    const first = screen.getByRole('button', { name: 'Subir «Alfa»' });
+    await userEvent.click(first);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(first).toHaveAttribute('title', 'Subir «Alfa»');
+    expect(first).toHaveFocus();
+    expect(first.className).not.toContain('aria-disabled:pointer-events-none');
     await expectNoA11yViolations(container);
   });
 

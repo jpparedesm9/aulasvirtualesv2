@@ -1,5 +1,7 @@
 # Cobros: cancelación de suscripciones — plan de implementación
 
+> **Nota de integración (2026-11-10):** al integrar `main` (`97f5a8ed`) en la rama, la migración de este proyecto pasó de `V44__cancelacion.sql` a **`V45__cancelacion.sql`** (`main` ya tenía `V44__theme_catalog_contrast.sql`, aplicada en producción) y su ADR de 0105 a **[[0107-baja-con-intencion-primero-y-sucesora]]** (`main` ya tenía 0105 y 0106). La etiqueta prevista pasa de `v2.1.0` a **`v2.2.0`**. Los asuntos de commit citados abajo conservan el nombre con el que se hicieron.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** que una baja nunca se pierda ni siga cobrando: intención registrada antes de PayPal con reintento, corte del cobro al suspender usuarios e instituciones, «mantener mi suscripción», cancelación y reembolso por la institución, y motivo de baja.
@@ -19,7 +21,7 @@ Rutas de backend relativas a `backend/src/main/java/cloud/aulasvirtuales/lms/` s
 - Módulos (`ModularityTest`): `identity` y `tenancy` no importan `membership` ni `billing`; `billing` no importa `membership`; solo se usa el paquete raíz de otro módulo. Reacciones entre módulos: evento publicado tras el commit o SPI (`PayPalSubscriptionHandler`).
 - El libro mayor es de solo añadir; un reembolso se asienta una vez, con el id del reembolso de PayPal como `external_ref` (`LedgerService.recordReversal`).
 - Tablas de dinero y suscripciones: globales, sin RLS, con `tenant_id` explícito.
-- Migración única `V44__cancelacion.sql`, cabecera `-- compat: additive` (columnas nulas y un índice más laxo; el backend anterior sigue funcionando). Si quien implementa encuentra que no lo es, la etiqueta como `breaking` y lo reporta.
+- Migración única `V45__cancelacion.sql`, cabecera `-- compat: additive` (columnas nulas y un índice más laxo; el backend anterior sigue funcionando). Si quien implementa encuentra que no lo es, la etiqueta como `breaking` y lo reporta.
 - Mensajes de error y avisos en `messages.properties` y `messages_en.properties`; textos de interfaz en `frontend/messages/es.json` y `en.json`. Sin rayas largas ni punto y coma en los textos.
 - Cancelar son dos clics como máximo; el motivo es opcional y nunca bloquea. Nada de ofertas de retención.
 - Acceso tras la baja: hasta `current_period_end`, sin gracia (ya es así en `inForce` para las marcadas).
@@ -38,10 +40,10 @@ Casos que el spec implica y que más probablemente muerdan; cada uno tiene su pr
 
 ---
 
-### Task 1: Datos de la baja (V44) y lectura en los almacenes
+### Task 1: Datos de la baja (V45) y lectura en los almacenes
 
 **Files:**
-- Create: `backend/src/main/resources/db/migration/V44__cancelacion.sql`
+- Create: `backend/src/main/resources/db/migration/V45__cancelacion.sql`
 - Create: `billing/CancelOrigin.java`, `billing/Cancellation.java`
 - Modify: `membership/internal/MemberSubscriptionStore.java`, `billing/internal/SubscriptionStore.java`, `billing/internal/PaymentStore.java`
 - Test: pruebas de los dos almacenes (o las de integración equivalentes que ya existan) y prueba de migración junto a las de V43
@@ -55,9 +57,9 @@ Casos que el spec implica y que más probablemente muerdan; cada uno tiene su pr
   - `MemberSubscriptionStore`: `List<MemberSub> openAllOf(UUID tenantId, UUID userId)` (ordenadas por `created_at`), `Optional<MemberSub> successorOf(UUID id)` (abierta con `succeeds_id = id`). `openOf` pasa a devolver la más antigua de las abiertas.
   - `PaymentStore.Payment` gana `boolean lateCharge`.
 
-- [ ] **Step 1: prueba de migración** que falla: tras V44 existen en ambas tablas `cancel_requested_at`, `cancel_origin`, `cancel_reason_code`, `cancel_reason_text`, `cancel_actor`, `cancel_note`, `cancel_confirmed_at`; en `member_subscription`, `succeeds_id`; en `billing_payment`, `late_charge boolean NOT NULL DEFAULT false`; el índice `member_sub_one_open` ya no existe y `member_sub_one_renewing` es único sobre `(tenant_id, user_id) WHERE status IN ('PENDING','ACTIVE','PAST_DUE') AND NOT cancel_at_period_end`.
+- [ ] **Step 1: prueba de migración** que falla: tras V45 existen en ambas tablas `cancel_requested_at`, `cancel_origin`, `cancel_reason_code`, `cancel_reason_text`, `cancel_actor`, `cancel_note`, `cancel_confirmed_at`; en `member_subscription`, `succeeds_id`; en `billing_payment`, `late_charge boolean NOT NULL DEFAULT false`; el índice `member_sub_one_open` ya no existe y `member_sub_one_renewing` es único sobre `(tenant_id, user_id) WHERE status IN ('PENDING','ACTIVE','PAST_DUE') AND NOT cancel_at_period_end`.
 - [ ] **Step 2:** ejecutar y ver que falla.
-- [ ] **Step 3: escribir V44.** `cancel_origin` con `CHECK` sobre los seis valores; `cancel_reason_code` ≤ 40, `cancel_reason_text` y `cancel_note` ≤ 500 (`CHECK char_length`); `succeeds_id uuid REFERENCES member_subscription(id)`. Filas ya marcadas (`cancel_at_period_end`) quedan con los campos nulos.
+- [ ] **Step 3: escribir V45.** `cancel_origin` con `CHECK` sobre los seis valores; `cancel_reason_code` ≤ 40, `cancel_reason_text` y `cancel_note` ≤ 500 (`CHECK char_length`); `succeeds_id uuid REFERENCES member_subscription(id)`. Filas ya marcadas (`cancel_at_period_end`) quedan con los campos nulos.
 - [ ] **Step 4: pruebas de almacén** que fallan: `requestCancel` dos veces escribe una; `confirmCancel` sobre una no pendiente no cambia nada; `pendingCancels` no devuelve confirmadas, terminales ni sin id de PayPal; con una marcada y una sucesora abiertas, insertar una **tercera** abierta sin marcar lanza `DataIntegrityViolationException`; `openAllOf` devuelve las dos y `successorOf` la segunda.
 - [ ] **Step 5:** implementar records, columnas en `COLS`/`map`/`insert`/`update` y los métodos. Pruebas del módulo verdes.
 - [ ] **Step 6:** `./mvnw -q -B -Dtest='*Store*,*Migration*,ModularityTest' test` verde. Commit `feat(cobros): V44 y datos de la baja en las suscripciones`.
@@ -337,12 +339,12 @@ Casos que el spec implica y que más probablemente muerdan; cada uno tiene su pr
 ### Task 12: Documentación y verificación completa
 
 **Files:**
-- Create: `memory/decisions/0105-baja-con-intencion-primero-y-sucesora.md` (properties `tipo`, `estado`, `fecha`, `tags`; wikilinks)
+- Create: `memory/decisions/0107-baja-con-intencion-primero-y-sucesora.md` (properties `tipo`, `estado`, `fecha`, `tags`; wikilinks)
 - Modify: `memory/decisions/README.md`, `memory/00-index.md`, `memory/context/estado-actual.md`, `memory/knowledge/aprendizajes.md`, `memory/tasks/backlog.md`, `docs/deploy.md` (§38), `CHANGELOG.md` («Sin publicar»)
 
 - [ ] **Step 1:** `./mvnw -B verify` en `backend/` y, en `frontend/`, `pnpm vitest run`, `pnpm tsc --noEmit`, `pnpm eslint src`. Anotar cifras exactas. `MailDispatcherTest.closeWaitsNoLongerThanShutdownWait` es inestable y preexistente: si es el único fallo, repetir esa prueba sola y documentarlo, sin tapar ningún otro.
-- [ ] **Step 2:** ADR-0105: intención antes de PayPal, cobro tardío absorbido por la plataforma, sucesora en vez de reactivar en PayPal (y por qué se descartó suspender/reactivar), eventos de `identity` y `tenancy`, reembolso con saldo suficiente. Enlaza [[0104-venta-neta-comision-al-vender-y-credito-de-subida]].
-- [ ] **Step 3:** `docs/deploy.md` §38: V44 y su etiqueta de compatibilidad, propiedad nueva `app.billing.cancel-retry-delay`, comprobar que el webhook registrado de PayPal incluye `PAYMENT.SALE.REFUNDED`, humo con sesión, y lo que falta verificar en sandbox (reembolso de una venta de suscripción, baja, suscripción con inicio futuro). Aviso de reversión: con sucesoras creadas, un backend anterior falla para esos miembros.
+- [ ] **Step 2:** ADR-0107: intención antes de PayPal, cobro tardío absorbido por la plataforma, sucesora en vez de reactivar en PayPal (y por qué se descartó suspender/reactivar), eventos de `identity` y `tenancy`, reembolso con saldo suficiente. Enlaza [[0104-venta-neta-comision-al-vender-y-credito-de-subida]].
+- [ ] **Step 3:** `docs/deploy.md` §38: V45 y su etiqueta de compatibilidad, propiedad nueva `app.billing.cancel-retry-delay`, comprobar que el webhook registrado de PayPal incluye `PAYMENT.SALE.REFUNDED`, humo con sesión, y lo que falta verificar en sandbox (reembolso de una venta de suscripción, baja, suscripción con inicio futuro). Aviso de reversión: con sucesoras creadas, un backend anterior falla para esos miembros.
 - [ ] **Step 4:** `estado-actual.md` (campo `actualizado`), `aprendizajes.md`, `backlog.md` (pendientes y menores aplazados), `CHANGELOG.md`.
 - [ ] **Step 5:** commit `docs(cobros): ADR-0105, despliegue y memoria de la cancelación de suscripciones`.
 

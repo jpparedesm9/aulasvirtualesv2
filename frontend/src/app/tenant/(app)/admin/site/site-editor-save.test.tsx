@@ -1,4 +1,4 @@
-import { act } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent as ue, waitFor, within } from '@/test/render';
 import { siteStyleFor } from '@/lib/site/styles';
@@ -53,6 +53,9 @@ function fakeTimers() {
   vi.stubGlobal('jest', { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) });
 }
 function realTimers() {
+  // Desmontar con los temporizadores falsos aún activos: el envío diferido de `leave` (un tick) sale ahora, dentro de esta prueba, y no en la siguiente.
+  cleanup();
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(1);
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -503,6 +506,7 @@ describe('SiteEditor — salir de la página', () => {
     await edit(u, '!');
     expect(count(DRAFT)).toBe(0);
     unmount();
+    await advance(0);
     expect(count(DRAFT)).toBe(1);
     const sent = vi.mocked(globalThis.fetch).mock.calls.find(([, init]) => init?.method === 'PUT')!;
     expect(sent[1]).toMatchObject({ keepalive: true });
@@ -515,6 +519,7 @@ describe('SiteEditor — salir de la página', () => {
     const { unmount } = await renderEditor(invalidInitial());
     await breakDoc(u);
     unmount();
+    await advance(0);
     expect(count(DRAFT)).toBe(0);
   });
 

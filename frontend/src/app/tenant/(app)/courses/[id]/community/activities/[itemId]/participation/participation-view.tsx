@@ -2,7 +2,7 @@
 import { Download } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
-import { Alert, Badge, Button, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, buttonVariants } from '@/components/ui';
+import { Alert, Badge, Button, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowToggle, buttonVariants } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { participationCsvUrl } from '@/lib/community/api';
 import { useParticipation } from '@/lib/community/participation';
@@ -23,6 +23,7 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
   const t = useTranslations('community.participation');
   const format = useFormatter();
   const tBadge = useTranslations('gamification');
+  const tc = useTranslations('common');
   const report = useParticipation(courseId, activity.spaceId);
   // Una sola petición por pantalla para todo el curso; si falla o carga, la tabla sale igual (celdas «—»).
   const courseBadges = useCourseBadges(courseId);
@@ -48,7 +49,8 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
   const seen = new Set<string>();
   const rows = report.data.pages.flatMap((p) => p.items).filter((r) => !seen.has(r.userId) && !!seen.add(r.userId));
   const sorted = sortRows(rows, sort);
-  const dateCell = (iso: string | null) => (iso ? <time dateTime={iso}>{format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' })}</time> : <span aria-label={t('noDate')}>—</span>);
+  const labels = { topics: t('topics'), replies: t('replies'), firstAt: t('firstAt'), lastAt: t('lastAt'), late: t('late'), accepted: t('accepted'), badges: t('badges') };
+  const dateCell = (iso: string | null) => (iso ? <time dateTime={iso}>{format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' })}</time> : <><span aria-hidden>—</span><span className="sr-only">{t('noDate')}</span></>);
 
   return (
     <div className="grid gap-7">
@@ -72,7 +74,7 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
       {sort !== 'name' && report.hasNextPage ? <p className="text-xs text-fg-muted">{t('sortNote')}</p> : null}
 
       {rows.length === 0 ? <p className="text-sm text-fg-muted">{t('empty')}</p> : (
-        <Table>
+        <Table stack>
           <caption className="sr-only">{t('caption', { title: activity.title })}</caption>
           <TableHeader>
             <TableRow>
@@ -84,10 +86,11 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
               <TableHead>{t('late')}</TableHead>
               <TableHead>{t('accepted')}</TableHead>
               <TableHead>{t('badges')}</TableHead>
+              <TableHead className="sm:hidden"><span className="sr-only">{tc('showMore')}</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sorted.map((r) => <Row key={r.userId} row={r} noBadges={t('noBadges')} badges={(badgesByUser.get(r.userId) ?? []).map(badgeName)} dateCell={dateCell} lateLabel={t('lateCount', { count: r.late })} />)}
+            {sorted.map((r) => <Row key={r.userId} row={r} labels={labels} moreLabel={tc('showMore')} lessLabel={tc('showLess')} noBadges={t('noBadges')} badges={(badgesByUser.get(r.userId) ?? []).map(badgeName)} dateCell={dateCell} lateLabel={t('lateCount', { count: r.late })} />)}
           </TableBody>
         </Table>
       )}
@@ -100,22 +103,23 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
   );
 }
 
-function Row({ row, badges, noBadges, dateCell, lateLabel }: { row: ParticipationRow; badges: string[]; noBadges: string; dateCell: (iso: string | null) => React.ReactNode; lateLabel: string }) {
+function Row({ row, labels, moreLabel, lessLabel, badges, noBadges, dateCell, lateLabel }: { row: ParticipationRow; labels: Record<'topics' | 'replies' | 'firstAt' | 'lastAt' | 'late' | 'accepted' | 'badges', string>; moreLabel: string; lessLabel: string; badges: string[]; noBadges: string; dateCell: (iso: string | null) => React.ReactNode; lateLabel: string }) {
   return (
     <TableRow>
-      <th scope="row" className="px-6 py-5 text-left align-middle font-medium text-fg-primary">
+      <TableCell primary rowHeader className="text-fg-primary">
         <span className="break-words">{row.name}</span>
         {row.username ? <span className="block text-xs font-normal text-fg-muted">@{row.username}</span> : null}
-      </th>
-      <TableCell>{row.topics}</TableCell>
-      <TableCell>{row.replies}</TableCell>
-      <TableCell>{dateCell(row.firstAt)}</TableCell>
-      <TableCell>{dateCell(row.lastAt)}</TableCell>
+      </TableCell>
+      <TableCell label={labels.topics}>{row.topics}</TableCell>
+      <TableCell label={labels.replies}>{row.replies}</TableCell>
+      <TableCell detail label={labels.firstAt}>{dateCell(row.firstAt)}</TableCell>
+      <TableCell detail label={labels.lastAt}>{dateCell(row.lastAt)}</TableCell>
       {/* «Tarde» va con texto, no solo con color. */}
-      <TableCell>{row.late > 0 ? <Badge tone="warning" size="sm">{lateLabel}</Badge> : 0}</TableCell>
-      <TableCell>{row.acceptedAnswers}</TableCell>
+      <TableCell detail label={labels.late}>{row.late > 0 ? <Badge tone="warning" size="sm">{lateLabel}</Badge> : 0}</TableCell>
+      <TableCell detail label={labels.accepted}>{row.acceptedAnswers}</TableCell>
       {/* Insignias como texto (nombre localizado), nunca solo iconos. */}
-      <TableCell>{badges.length === 0 ? <span aria-label={noBadges}>—</span> : <ul className="flex flex-wrap gap-2">{badges.map((b) => <li key={b}><Badge tone="info" size="sm">{b}</Badge></li>)}</ul>}</TableCell>
+      <TableCell detail label={labels.badges}>{badges.length === 0 ? <><span aria-hidden>—</span><span className="sr-only">{noBadges}</span></> : <ul className="flex flex-wrap gap-2">{badges.map((b) => <li key={b}><Badge tone="info" size="sm">{b}</Badge></li>)}</ul>}</TableCell>
+      <TableRowToggle moreLabel={moreLabel} lessLabel={lessLabel} />
     </TableRow>
   );
 }

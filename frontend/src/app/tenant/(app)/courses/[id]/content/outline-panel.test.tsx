@@ -16,6 +16,12 @@ const progress: CourseProgress = { tracked: true, course: { done: 1, total: 3, p
   items: [{ itemId: 'a', completed: true, position: 0 }, { itemId: 'b', completed: false, position: 30 }] };
 
 describe('OutlinePanel', () => {
+  // El título de la unidad no se parte (truncate): sin min-w-0 la sección crece hasta el ancho del título, rebasa la columna del índice y recorta el anillo de foco del enlace de la unidad.
+  it('cada unidad puede encogerse al ancho del índice aunque su título sea largo', () => {
+    render(<OutlinePanel sections={sections} progress={progress} currentId="a" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Unidad 1/ }).closest('section')).toHaveClass('min-w-0');
+  });
+
   it('abre la sección del ítem actual y marca aria-current', () => {
     render(<OutlinePanel sections={sections} progress={progress} currentId="c" onSelect={() => {}} />);
     expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'true');

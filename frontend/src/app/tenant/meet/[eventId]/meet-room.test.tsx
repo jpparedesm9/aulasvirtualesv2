@@ -1,3 +1,5 @@
+import { expectNoA11yViolations } from '@/test/a11y';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { event } from '@/app/tenant/(app)/courses/[id]/calendar/fixtures';
 import { MeetRoom } from './meet-room';
@@ -36,6 +38,19 @@ const joinCalls = (spy: ReturnType<typeof backend>) => spy.mock.calls.filter(([u
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); kit.props.mockClear(); });
 
 describe('MeetRoom', () => {
+  it('el primer Tab enfoca el enlace de salto y el main es su destino', async () => {
+    backend(() => Response.json(join));
+    render(<MeetRoom eventId="e1" />);
+    await screen.findByTestId('rtk-meeting');
+    await userEvent.tab();
+    const skip = screen.getByRole('link', { name: 'Saltar al contenido' });
+    expect(skip).toHaveFocus();
+    expect(skip).toHaveAttribute('href', '#main');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
+    await expectNoA11yViolations(document.body);
+  });
+
   it('renders closed state with opening time on 409 MEETING_CLOSED', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-03T14:00:00Z') });
     backend(() => problem(409, 'MEETING_CLOSED', { opensAt: '2026-11-03T15:00:00Z', closesAt: '2026-11-03T17:00:00Z' }));
@@ -171,5 +186,21 @@ describe('MeetRoom', () => {
     expect(window.location.href).not.toContain(TOKEN);
     expect(JSON.stringify(Object.entries(localStorage))).not.toContain(TOKEN);
     expect(JSON.stringify(Object.entries(sessionStorage))).not.toContain(TOKEN);
+  });
+});
+
+describe('MeetRoom — ahorro de datos', () => {
+  const NOTICE = 'Con el ahorro de datos activo: una reunión consume muchos datos.';
+  it('con el modo activo avisa en la cabecera con role="status"', async () => {
+    backend(() => Response.json(join));
+    render(<DataSaverProvider initial={{ pref: 'on', active: true }}><MeetRoom eventId="e1" /></DataSaverProvider>);
+    await screen.findByTestId('rtk-meeting');
+    expect(screen.getByRole('status')).toHaveTextContent(NOTICE);
+  });
+  it('sin el modo no hay aviso', async () => {
+    backend(() => Response.json(join));
+    render(<MeetRoom eventId="e1" />);
+    await screen.findByTestId('rtk-meeting');
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });

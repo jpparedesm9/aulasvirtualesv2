@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { ApiError } from '@/lib/api/problem';
 import type { SiteContent } from '@/lib/site/types';
 import { useAutosave, type AutosaveOptions } from './use-autosave';
@@ -291,8 +292,20 @@ describe('useAutosave', () => {
       const { rerender, unmount } = setup(vi.fn(), {}, { saveOnExit });
       rerender({ content: doc('B'), valid: true });
       unmount();
+      await advance(0);
       expect(saveOnExit).toHaveBeenCalledTimes(1);
       expect(saveOnExit).toHaveBeenCalledWith(doc('B'), 1);
+    });
+    it('el doble montaje de StrictMode no envía el borrador de ejemplo: solo lo hace el autoguardado', async () => {
+      const saveOnExit = vi.fn();
+      const save = vi.fn().mockResolvedValue({ draftVersion: 2 });
+      // Contenido distinto de lo guardado desde el principio (portada de ejemplo sin borrador): lo que ve el cleanup simulado de StrictMode.
+      renderHook(() => useAutosave({ content: doc('B'), savedContent: A, valid: true, initialVersion: 1, save, saveOnExit }), { wrapper: StrictMode });
+      await advance(0);
+      expect(saveOnExit).not.toHaveBeenCalled();
+      await advance(1500);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith(doc('B'), 1);
     });
     it('sends nothing when saved, invalid, in conflict, while a save is in flight or after abandon()', async () => {
       const saveOnExit = vi.fn();
@@ -312,6 +325,7 @@ describe('useAutosave', () => {
       abandoned.rerender({ content: doc('B'), valid: true });
       act(() => abandoned.result.current.abandon());
       abandoned.unmount();
+      await advance(0);
       expect(saveOnExit).not.toHaveBeenCalled();
     });
     it('abandon survives a change of validity alone (only a real edit cancels it)', async () => {
@@ -323,6 +337,7 @@ describe('useAutosave', () => {
       rerender({ content: B, valid: false });
       rerender({ content: B, valid: true });
       unmount();
+      await advance(0);
       expect(saveOnExit).not.toHaveBeenCalled();
     });
     it('a real edit after abandon() cancels it', async () => {
@@ -332,6 +347,7 @@ describe('useAutosave', () => {
       act(() => result.current.abandon());
       rerender({ content: doc('BC'), valid: true });
       unmount();
+      await advance(0);
       expect(saveOnExit).toHaveBeenCalledWith(doc('BC'), 1);
     });
     it('hasUnsaved tells whether the local content differs from the saved one', () => {
@@ -375,7 +391,7 @@ describe('useAutosave', () => {
       rerender({ content: doc('BC'), valid: true });
       expect(unload()).toBe(true);
     });
-    it('abandon(false) cancels the abandon', () => {
+    it('abandon(false) cancels the abandon', async () => {
       const saveOnExit = vi.fn();
       const { result, rerender, unmount } = setup(vi.fn(), {}, { saveOnExit });
       rerender({ content: doc('B'), valid: true });
@@ -383,6 +399,7 @@ describe('useAutosave', () => {
       act(() => result.current.abandon(false));
       expect(unload()).toBe(true);
       unmount();
+      await advance(0);
       expect(saveOnExit).toHaveBeenCalledTimes(1);
     });
     it('with a save in flight nothing is sent on unmount; the newer edits go out when it resolves, with the returned version', async () => {

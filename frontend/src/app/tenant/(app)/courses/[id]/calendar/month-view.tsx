@@ -189,7 +189,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
                       aria-current={c.isToday ? 'date' : undefined}
                       aria-label={`${dayHeading(noon(c.date), locale, 'UTC')}, ${t('count', { n: entries.length })}`}
                       onClick={() => { setSelected(c.date); setFocus(c.date); }} onKeyDown={(e) => onCellKeyDown(c.date, e)}
-                      className={cn('relative flex cursor-pointer flex-col gap-1 overflow-hidden border-b border-e border-border-subtle p-1 text-start transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring sm:p-2',
+                      className={cn('relative flex cursor-pointer flex-col gap-1 overflow-hidden border-b border-e border-border-subtle p-1 text-start transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring focus-visible:-outline-offset-2 sm:p-2',
                         CELL_HEIGHT, !c.inMonth && 'bg-fill-subtle/50 text-fg-muted', isSelected && 'bg-fill-subtle ring-2 ring-inset ring-fill-strong')}>
                       <span className={cn('inline-flex size-6 items-center justify-center self-start rounded-full text-xs font-medium tabular-nums', c.isToday ? 'bg-fill-strong text-fg-on-strong' : isSelected ? 'bg-fill-strong/10 font-semibold text-fg-primary' : c.inMonth ? 'text-fg-primary' : 'text-fg-muted')}>
                         {Number(c.date.slice(8))}
@@ -234,7 +234,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
       </div>
 
       {selected && !loading ? (
-        <section ref={detailRef} aria-labelledby="month-day-heading" className="grid scroll-mt-24 gap-4">
+        <section ref={detailRef} aria-labelledby="month-day-heading" className="grid scroll-mt-9 gap-4">
           <h3 id="month-day-heading" className="text-sm font-semibold text-fg-primary first-letter:uppercase"><time dateTime={selected}>{dayHeading(noon(selected), locale, 'UTC')}</time></h3>
           {selectedEntries.length === 0 ? (
             <p className="text-sm text-fg-muted">{t('emptyDay')}</p>

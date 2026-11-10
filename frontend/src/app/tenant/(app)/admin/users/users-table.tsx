@@ -1,6 +1,6 @@
 'use client';
 import { useTranslations } from 'next-intl';
-import NextLink from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState } from 'react';
@@ -41,7 +41,7 @@ export function UsersTable({ initial, page, canManage, canManageRoles, entitleme
     <>
       <PageHeader title={t('title')} description={t('description')} actions={canManage ? <Button onClick={openCreate}>{t('create')}</Button> : null} />
       {live ? <div className="mb-7"><UsersQuotaBanner entitlement={live} canManageBilling={canManageBilling} /></div> : null}
-      <Table>
+      <Table stack>
         <TableHeader>
           <TableRow>
             <TableHead>{t('displayName')}</TableHead>
@@ -53,15 +53,15 @@ export function UsersTable({ initial, page, canManage, canManageRoles, entitleme
         <TableBody>
           {data.content.length === 0 ? <TableEmpty colSpan={4}>{t('empty')}</TableEmpty> : data.content.map((u) => (
             <TableRow key={u.id}>
-              <TableCell className="font-medium">
-                <NextLink href={`/admin/users/${u.id}`} className="inline-flex items-center gap-5 rounded-sm text-fg-link hover:underline focus-visible:focus-ring">
+              <TableCell primary className="font-medium">
+                <AppLink href={`/admin/users/${u.id}`} className="inline-flex items-center gap-5 rounded-sm text-fg-link hover:underline focus-visible:focus-ring">
                   <Avatar name={u.displayName} size="sm" seed={u.id} />{u.displayName}
                 <LinkPendingReporter />
-                </NextLink>
+                </AppLink>
               </TableCell>
-              <TableCell className="font-mono text-xs">{u.username}</TableCell>
-              <TableCell>{u.email}</TableCell>
-              <TableCell>
+              <TableCell label={t('username')} className="font-mono text-xs">{u.username}</TableCell>
+              <TableCell label={t('email')}>{u.email}</TableCell>
+              <TableCell label={t('status')}>
                 <div className="flex flex-wrap items-center gap-3">
                   <Badge tone={USER_STATUS_TONE[u.status] ?? 'neutral'} dot>{t(`status${u.status}`)}</Badge>
                   {u.locked ? <Badge tone="danger">{t('locked')}</Badge> : null}

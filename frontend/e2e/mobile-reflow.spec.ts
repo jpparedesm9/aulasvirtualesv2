@@ -1,0 +1,185 @@
+import type { Browser, Page } from '@playwright/test';
+import { expectAccessible, expectNoHorizontalOverflow } from './a11y';
+import { expect, login, test } from './fixtures';
+import { buildCourseFixture, type CourseFixture } from './support/course-fixtures';
+import { call, hydrated, loginAs } from './support/site-helpers';
+
+/**
+ * Reflow (WCAG 1.4.10): a 320 px de ancho ninguna pantalla se desplaza en horizontal y axe (WCAG 2.0/2.1/2.2 A y AA) no encuentra violaciones.
+ * Las rutas que necesitan almacenamiento S3 o credenciales de plataforma no se cubren aquí (no hay archivos subidos ni consola de plataforma).
+ */
+/** Gancho de la exclusión escrita (spec §4.1): una ruta que no pueda medirse se lista aquí con su motivo. Hoy ninguna lo necesita. */
+const REFLOW_EXCLUIDAS: string[] = [];
+
+const platformEmail = process.env.E2E_PLATFORM_EMAIL;
+const platformPassword = process.env.E2E_PLATFORM_PASSWORD;
+const ACCESIBILIDAD = '/accesibilidad';
+
+/**
+ * La declaración de accesibilidad solo existe con un contacto configurado, y ese contacto es un ajuste de plataforma: se fija (y se borra al
+ * terminar) por la API de la consola con las credenciales E2E_PLATFORM_*. Sin ellas esa ruta se omite.
+ */
+async function conContactoDePlataforma(browser: Browser, accion: () => Promise<void>): Promise<void> {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const platform = await ctx.newPage();
+  try {
+    await platform.goto('/login');
+    await platform.getByLabel(/Correo o usuario/).fill(platformEmail ?? '');
+    await platform.getByLabel(/^Contraseña/).fill(platformPassword ?? '');
+    await platform.getByRole('button', { name: 'Entrar' }).click();
+    await platform.waitForURL(/\/console\/tenants/);
+    await call(platform, 'PUT', 'platform/settings/accessibility', { contactEmail: 'accesibilidad@ejemplo.test' });
+    await accion();
+  } finally {
+    await call(platform, 'PUT', 'platform/settings/accessibility', { contactEmail: '' }).catch(() => undefined);
+    await ctx.close();
+  }
+}
+
+test.use({ viewport: { width: 320, height: 640 } });
+
+let fixture: CourseFixture;
+
+test.beforeAll(async ({ browser, tenant }) => {
+  test.setTimeout(120_000);
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await login(page, tenant);
+  fixture = await buildCourseFixture(page, browser, tenant, 'MOV320');
+  await ctx.close();
+});
+
+/** Las pantallas de la lista: cada una se abre con la sesión del administrador y se comprueba el reflow y la accesibilidad. */
+const rutas = (c: () => CourseFixture): [string, () => string][] => [
+  ['inicio', () => '/'],
+  ['catálogo de cursos', () => '/courses'],
+  ['ficha: Unidades', () => `/courses/${c().courseId}`],
+  ['ficha: Comunidad', () => `/courses/${c().courseId}?tab=community`],
+  ['ficha: Calendario', () => `/courses/${c().courseId}?tab=calendar`],
+  ['ficha: Participantes', () => `/courses/${c().courseId}?tab=participants`],
+  ['ficha: Acerca de', () => `/courses/${c().courseId}?tab=overview`],
+  ['ficha: Métodos de matrícula', () => `/courses/${c().courseId}?tab=methods`],
+  ['ficha: Ajustes', () => `/courses/${c().courseId}?tab=settings`],
+  ['página de unidad', () => `/courses/${c().courseId}/units/${c().sectionId}`],
+  ['aula: enlace', () => `/courses/${c().courseId}/learn?item=${c().linkId}`],
+  ['aula: vídeo', () => `/courses/${c().courseId}/learn?item=${c().videoId}`],
+  ['aula: tarea', () => `/courses/${c().courseId}/learn?item=${c().assignmentId}`],
+  ['panel de entregas', () => `/courses/${c().courseId}/assignments/${c().assignmentId}`],
+  ['calendario (agenda)', () => '/calendar'],
+  ['calendario (mes)', () => '/calendar?vista=mes'],
+  ['perfil', () => '/profile'],
+  ['admin: usuarios', () => '/admin/users'],
+  ['admin: cohortes', () => '/admin/cohorts'],
+  ['admin: categorías', () => '/admin/categories'],
+  ['admin: respaldos', () => '/admin/backups'],
+  ['admin: plan y pagos', () => '/admin/billing'],
+  ['admin: ingresos', () => '/admin/income'],
+  ['admin: tema', () => '/admin/theme'],
+  ['admin: página principal', () => '/admin/site'],
+  ['declaración de accesibilidad', () => ACCESIBILIDAD],
+];
+
+test('/login a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+  await page.goto(`http://${tenant.host}/login`);
+  await page.getByRole('button', { name: 'Entrar' }).waitFor();
+  await expectNoHorizontalOverflow(page);
+  await expectAccessible(page);
+});
+
+test('la vista de la estudiante (rejilla, unidad y aula) cabe en 320 px', async ({ page, tenant }) => {
+  await loginAs(page, tenant, fixture.studentUsername);
+  await page.waitForURL(`http://${tenant.host}/`);
+  await page.goto(`http://${tenant.host}/courses/${fixture.courseId}`);
+  // Rejilla → página de la unidad → fila del ítem → aula; ninguna desborda ni tiene violaciones.
+  await expect(page.getByRole('heading', { name: 'Mis unidades de estudio' })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await expectAccessible(page);
+  await page.getByRole('link', { name: /Unidad 1 con un título largo/ }).click();
+  await page.waitForURL(new RegExp(`/courses/${fixture.courseId}/units/[^/?]+`));
+  await expect(page.getByRole('heading', { level: 1, name: /Unidad 1 con un título largo/ })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await expectAccessible(page);
+  await page.getByRole('region', { name: 'Recursos de aprendizaje' }).getByRole('button', { name: /Lectura/ }).click();
+  await expect(page.getByRole('link', { name: /Abrir enlace/ })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await expectAccessible(page);
+});
+
+test.describe('con la sesión del profesor', () => {
+  // Lo que cambia en su vista respecto de la del administrador y la estudiante: gestión de la ficha, aula con el material completo y panel de calificación.
+  const rutasProfesor: [string, () => string][] = [
+    ['ficha: Unidades', () => `/courses/${fixture.courseId}`],
+    ['ficha: Participantes', () => `/courses/${fixture.courseId}?tab=participants`],
+    ['ficha: Métodos de matrícula', () => `/courses/${fixture.courseId}?tab=methods`],
+    ['aula: tarea', () => `/courses/${fixture.courseId}/learn?item=${fixture.assignmentId}`],
+    ['panel de entregas', () => `/courses/${fixture.courseId}/assignments/${fixture.assignmentId}`],
+  ];
+  test.beforeEach(async ({ page, tenant }) => {
+    await loginAs(page, tenant, fixture.teacherUsername);
+    await page.waitForURL(`http://${tenant.host}/`);
+  });
+  for (const [nombre, ruta] of rutasProfesor) {
+    test(`${nombre} a 320 px: sin desbordamiento y accesible`, async ({ page, tenant }) => {
+      await comprobar(page, tenant.host, ruta());
+    });
+  }
+  test('el editor de contenido de la unidad a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+    await page.goto(`http://${tenant.host}/courses/${fixture.courseId}`);
+    await page.getByRole('button', { name: 'Editar contenido' }).click();
+    await expect(page.getByRole('button', { name: 'Nueva unidad' })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectAccessible(page);
+  });
+});
+
+test.describe('con la sesión del administrador', () => {
+  test.beforeEach(async ({ page, tenant }) => {
+    await login(page, tenant);
+  });
+
+  for (const [nombre, ruta] of rutas(() => fixture)) {
+    test(`${nombre} a 320 px: sin desbordamiento y accesible`, async ({ page, tenant, browser }) => {
+      const path = ruta();
+      test.skip(REFLOW_EXCLUIDAS.includes(path), 'Excluida del reflow: ver el comentario de REFLOW_EXCLUIDAS');
+      test.skip(path === ACCESIBILIDAD && (!platformEmail || !platformPassword), 'E2E_PLATFORM_EMAIL / E2E_PLATFORM_PASSWORD no definidas: sin ellas no se puede configurar el contacto y la declaración responde 404');
+      if (path === ACCESIBILIDAD) return conContactoDePlataforma(browser, () => comprobar(page, tenant.host, path));
+      await comprobar(page, tenant.host, path);
+    });
+  }
+});
+
+test.describe('con el ahorro de datos activo', () => {
+  test('la marca de la cabecera no desborda a 320 px y el menú de usuario queda dentro de la pantalla', async ({ page, tenant }) => {
+    await login(page, tenant);
+    await page.context().addCookies([{ name: 'av_ds', value: 'on', url: `http://${tenant.host}` }]);
+    for (const path of ['/courses', '/']) {
+      await comprobar(page, tenant.host, path);
+      // La marca existe para lectores de pantalla (texto sr-only) y el disparador del menú de usuario no queda fuera del viewport.
+      await expect(page.getByText('Ahorro de datos activo')).toHaveCount(1);
+      const caja = await page.locator('[data-app-topbar] [aria-haspopup="menu"]').last().boundingBox();
+      expect(caja, `disparador del menú de usuario en ${path}`).not.toBeNull();
+      expect(caja!.x + caja!.width, `borde derecho del menú de usuario en ${path}`).toBeLessThanOrEqual(320);
+    }
+  });
+
+  test('la cabecera del aula lleva la marca y cabe en 320 px', async ({ page, tenant }) => {
+    await login(page, tenant);
+    await page.context().addCookies([{ name: 'av_ds', value: 'on', url: `http://${tenant.host}` }]);
+    await comprobar(page, tenant.host, `/courses/${fixture.courseId}/learn?item=${fixture.linkId}`);
+    await expect(page.locator('header').first().getByText('Ahorro de datos activo')).toHaveCount(1);
+  });
+});
+
+async function comprobar(page: Page, host: string, path: string): Promise<void> {
+  await page.goto(`http://${host}${path}`);
+  await page.getByRole('main').first().waitFor();
+  await hydrated(page);
+  // axe mide el contraste con el color ya compuesto: espera a que terminen los fundidos de entrada.
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+  ]));
+  // El reflow se mide con la página asentada: la vista previa del editor de la portada se escala en cuanto el navegador mide su caja (un cuadro después de pintar).
+  await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
+  await expectAccessible(page);
+}

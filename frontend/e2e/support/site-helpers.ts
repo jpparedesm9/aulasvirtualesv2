@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test as base, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { login, registerTenant, type Tenant } from '../fixtures';
 
 export const USER_PASSWORD = 'ClaveUser123!';
@@ -56,6 +56,15 @@ export async function hydrated(page: Page): Promise<void> {
   });
 }
 
+/**
+ * `hydrated` solo prueba que `<main>` ya tiene React. Un control dentro de un trozo de carga diferida (el editor de la
+ * portada) se hidrata después: con la suite entera en paralelo el clic llegaba antes y no disparaba nada.
+ * Espera a que el propio control tenga sus props de React.
+ */
+export async function hydratedControl(control: Locator): Promise<void> {
+  await expect.poll(() => control.evaluate((el) => Object.keys(el).some((k) => k.startsWith('__reactProps$')))).toBe(true);
+}
+
 /** Invalida la caché del BFF de la portada, como hace el editor al publicar (la caché caduca sola a los 60 s). */
 export async function revalidate(page: Page): Promise<void> {
   const status = await page.evaluate(async () => (await fetch('/bff/revalidate', { method: 'POST', credentials: 'same-origin' })).status);
@@ -77,6 +86,9 @@ export async function applyTemplate(page: Page, name: string): Promise<void> {
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await page.getByRole('button', { name: `Usar la plantilla «${name}»` }).click();
+  // Con bloques en el editor (la portada de ejemplo inicial lo es) aplicar una plantilla pide confirmar el reemplazo.
+  const replace = page.getByRole('alertdialog').getByRole('button', { name: 'Reemplazar' });
+  await replace.waitFor({ state: 'visible', timeout: 1_500 }).then(() => replace.click(), () => undefined);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 

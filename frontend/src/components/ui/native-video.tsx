@@ -53,6 +53,8 @@ export interface NativeVideoProps {
    * (arranque, cortes y segundos reproducidos) una sola vez por montaje, al terminar, al ocultarse la página o al desmontar, solo si hubo `play`.
    */
   onPlayback?: (e: NativeVideoPlaybackEvent) => void;
+  /** Cuánto precarga el navegador: con el ahorro de datos `none` (ni metadatos hasta pulsar reproducir). */
+  preload?: 'metadata' | 'none';
   className?: string;
 }
 
@@ -60,7 +62,7 @@ export interface NativeVideoProps {
  * Vídeo servido tal cual desde el almacenamiento (streaming progresivo con Range; ADR-0028). Sin autoplay; solo metadatos al cargar.
  * Un error justo después de una URL nueva no es caducidad (es el formato): se deja de reintentar y se explica qué hacer.
  */
-export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks, onExpired, controlRef, initialTime, onPlayback, className }: NativeVideoProps) {
+export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks, onExpired, controlRef, initialTime, onPlayback, preload = 'metadata', className }: NativeVideoProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const resume = useRef<{ time: number; play: boolean } | null>(null);
   const lastRetry = useRef(Number.NEGATIVE_INFINITY);
@@ -140,7 +142,7 @@ export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks,
   };
   return (
     <div className={cn('grid gap-4', className)}>
-      <video ref={ref} src={src} controls preload="metadata" playsInline aria-label={title} onError={onError} onLoadedMetadata={onLoadedMetadata}
+      <video ref={ref} src={src} controls preload={preload} playsInline aria-label={title} onError={onError} onLoadedMetadata={onLoadedMetadata}
         onTimeUpdate={() => { meter.current.onTimeUpdate(ref.current?.currentTime ?? 0); if (!ref.current?.paused) emit('tick'); }}
         onPause={() => emit('stop')} onEnded={() => { emit('stop'); emitReport(); }} onSeeking={() => emit('stop')}
         onPlay={() => meter.current.onPlay(Date.now())} onPlaying={() => meter.current.onPlaying(Date.now())} onWaiting={() => meter.current.onWaiting()}

@@ -3,6 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { act } from '@testing-library/react';
 import type { CourseMaterialDto } from '@/lib/api/types';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { hasPendingVideos, materialKey, useCourseMaterial, useMaterialActions } from './hooks';
 
 const material: CourseMaterialDto = { courseId: 'c1', canEdit: true, sections: [
@@ -46,6 +47,21 @@ describe('useCourseMaterial polling', () => {
     const r = await run(pendingMaterial('PROCESSING'));
     expect(r.after).toBe(r.before + 1);
     expect(r.later).toBeGreaterThan(r.after);
+  });
+
+  it('con el ahorro de datos sondea cada 50 s (×5) en vez de cada 10 s', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(pendingMaterial('PROCESSING')));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <DataSaverProvider initial={{ pref: 'on', active: true }}><QueryClientProvider client={qc}>{children}</QueryClientProvider></DataSaverProvider>);
+    const { result } = renderHook(() => useCourseMaterial('c1', 'editor'), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    const first = fetch.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(fetch.mock.calls.length).toBe(first);
+    await act(async () => { await vi.advanceTimersByTimeAsync(25_000); });
+    expect(fetch.mock.calls.length).toBe(first + 1);
   });
 
   it('does not poll without pending videos', async () => {

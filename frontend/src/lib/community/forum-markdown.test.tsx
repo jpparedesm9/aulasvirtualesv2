@@ -1,4 +1,5 @@
-import { renderWithProviders as render } from '@/test/render';
+import { DataSaverProvider } from '@/components/app/data-saver';
+import { fireEvent, renderWithProviders as render, screen } from '@/test/render';
 import { ForumMarkdown } from './forum-markdown';
 
 describe('ForumMarkdown', () => {
@@ -54,5 +55,20 @@ describe('ForumMarkdown', () => {
     expect(container.querySelector('iframe')).toBeNull();
     expect(container.querySelector('a')).toBeNull();
     expect(container.textContent).toBe('https://example.com/video');
+  });
+});
+
+describe('ForumMarkdown — ahorro de datos', () => {
+  const YT = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+  it('con el modo activo el vídeo de YouTube espera al clic', () => {
+    const { container } = render(<DataSaverProvider initial={{ pref: 'on', active: true }}><ForumMarkdown source={YT} /></DataSaverProvider>);
+    expect(container.querySelector('iframe')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar vídeo' }));
+    expect(container.querySelector('iframe')!.getAttribute('src')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  });
+  it('sin el modo el vídeo se incrusta de inmediato', () => {
+    const { container } = render(<DataSaverProvider initial={{ pref: 'off', active: false }}><ForumMarkdown source={YT} /></DataSaverProvider>);
+    expect(container.querySelector('iframe')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cargar vídeo' })).toBeNull();
   });
 });

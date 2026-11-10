@@ -1,6 +1,7 @@
 'use client';
 import { Lock } from 'lucide-react';
-import NextLink from 'next/link';
+import { useId } from 'react';
+import { AppLink } from '@/components/ui/app-link';
 import { useLocale, useTranslations } from 'next-intl';
 import { Badge, ProgressBar } from '@/components/ui';
 import type { MaterialSectionDto } from '@/lib/api/types';
@@ -31,6 +32,10 @@ export interface UnitCardProps {
  */
 export function UnitCard({ section, state, percent, context, href, cover, badge, timezone }: UnitCardProps) {
   const t = useTranslations('units');
+  const overlineId = useId();
+  const headingId = useId();
+  const badgeId = useId();
+  const stateId = useId();
   const locale = useLocale();
   const { heading, overline } = unitTitle(section, t);
   const locked = state === 'locked';
@@ -52,17 +57,17 @@ export function UnitCard({ section, state, percent, context, href, cover, badge,
       <div className="flex flex-1 flex-col gap-3 p-6">
         {overline || badge ? (
           <div className="flex items-center justify-between gap-3">
-            {overline ? <p className="text-2xs font-semibold uppercase tracking-wide text-fg-muted">{overline}</p> : <span />}
-            {badge ? <Badge size="sm" tone={badge === 'DRAFT' ? 'neutral' : 'info'}>{t(`badge.${badge}`)}</Badge> : null}
+            {overline ? <p id={overlineId} className="text-2xs font-semibold uppercase tracking-wide text-fg-muted">{overline}</p> : <span />}
+            {badge ? <Badge id={badgeId} size="sm" tone={badge === 'DRAFT' ? 'neutral' : 'info'}>{t(`badge.${badge}`)}</Badge> : null}
           </div>
         ) : null}
-        <h3 className={cn('text-base font-semibold tracking-tight', locked ? 'text-fg-muted' : 'text-fg-primary')}>{heading}</h3>
+        <h3 id={headingId} className={cn('text-base font-semibold tracking-tight', locked ? 'text-fg-muted' : 'text-fg-primary')}>{heading}</h3>
         {context ? <p className="text-sm text-fg-muted">{context}</p> : null}
         {percent !== null || stateText ? (
           <div className="mt-auto grid gap-2 pt-2">
             {percent !== null ? <ProgressBar value={percent} tone={state === 'done' ? 'success' : 'accent'} label={heading} /> : null}
             {stateText ? (
-              <p className="flex items-center gap-1.5 text-xs font-medium text-fg-default">
+              <p id={stateId} className="flex items-center gap-1.5 text-xs font-medium text-fg-default">
                 {locked ? <Lock className="size-icon-sm" aria-hidden strokeWidth={1.75} /> : null}
                 {stateText}
               </p>
@@ -72,14 +77,16 @@ export function UnitCard({ section, state, percent, context, href, cover, badge,
       </div>
     </>
   );
+  // El nombre del enlace es «UNIDAD n» + título; el estado y la insignia de borrador/programada se anuncian como descripción, no se pierden.
+  const describedBy = [badge ? badgeId : null, stateText ? stateId : null].filter(Boolean).join(' ') || undefined;
   const frame = 'flex h-full flex-col overflow-hidden rounded-xl shadow-xs ring-1 ring-inset ring-border-subtle';
   return (
     <li className="flex">
       {href ? (
-        <NextLink href={href} className={cn(frame, 'w-full bg-bg-surface transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-lg focus-visible:focus-ring motion-reduce:hover:translate-y-0')}>
+        <AppLink href={href} aria-labelledby={overline ? `${overlineId} ${headingId}` : headingId} aria-describedby={describedBy} className={cn(frame, 'w-full bg-bg-surface transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-lg focus-visible:focus-ring motion-reduce:hover:translate-y-0')}>
           {body}
           <LinkPendingReporter />
-        </NextLink>
+        </AppLink>
       ) : (
         <div className={cn(frame, 'w-full bg-bg-sunken')}>{body}</div>
       )}

@@ -63,6 +63,15 @@ describe('UnitsGrid', () => {
     expect(within(cards[2]!).getByText('0 recursos · 1 actividad')).toBeInTheDocument();
   });
 
+  it('el enlace de la tarjeta se nombra con el antetítulo y el título (aria-labelledby), sin el estado', async () => {
+    mockApi();
+    const { container } = grid();
+    expect(await screen.findByRole('link', { name: 'Unidad 2 Funciones lineales' })).toBeInTheDocument();
+    // Sin antetítulo (título genérico) el nombre es solo el título.
+    expect(screen.getByRole('link', { name: 'Unidad 1' })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
   it('a unit titled «Sección 1» does not repeat the label', async () => {
     mockApi();
     grid();

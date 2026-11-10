@@ -31,16 +31,18 @@ public class ThemeService {
     private final ThemeRepository themes;
     private final TenantThemeRepository tenantThemes;
     private final ThemeOverridesValidator validator;
+    private final ThemeContrastValidator contrast;
     private final Assets assets;
     private final CustomCssPolicy cssPolicy;
     private final TransactionTemplate newTx;
     private final TransactionTemplate writeTx;
 
     public ThemeService(ThemeRepository themes, TenantThemeRepository tenantThemes, ThemeOverridesValidator validator,
-                        CustomCssPolicy cssPolicy, Assets assets, PlatformTransactionManager txManager) {
+                        ThemeContrastValidator contrast, CustomCssPolicy cssPolicy, Assets assets, PlatformTransactionManager txManager) {
         this.themes = themes;
         this.tenantThemes = tenantThemes;
         this.validator = validator;
+        this.contrast = contrast;
         this.cssPolicy = cssPolicy;
         this.assets = assets;
         this.writeTx = new TransactionTemplate(txManager);
@@ -94,12 +96,29 @@ public class ThemeService {
                 .filter(t -> t.isEnabled() || (existing != null && t.getCode().equals(existing.getThemeCode())))
                 .orElseThrow(() -> new DomainException(ErrorCode.THEME_INVALID, "themeCode: tema desconocido o deshabilitado"));
         validator.validate(u.overrides());
+        requireNoNewContrastFailures(existing, theme, u);
         cssPolicy.validate(u.customCss());
         requirePublicAsset(u.logoAssetId(), "logoAssetId");
         requirePublicAsset(u.faviconAssetId(), "faviconAssetId");
         TenantTheme tt = existing != null ? existing : tenantThemes.saveAndFlush(new TenantTheme(theme.getCode()));
         tt.update(theme.getCode(), u.overrides(), u.logoAssetId(), u.faviconAssetId(), u.customCss());
         return view(tt);
+    }
+
+    /**
+     * Rechaza solo los pares de contraste que el cambio introduce o empeora respecto de lo guardado, para que una
+     * institución con un tema ya incumplidor pueda seguir guardando otros cambios (logo, CSS) sin quedar bloqueada.
+     */
+    private void requireNoNewContrastFailures(TenantTheme existing, Theme requested, ThemeUpdate u) {
+        Map<String, Object> before = existing == null
+                ? requested.getTokens()
+                : JsonMerge.deepMerge(themes.findById(existing.getThemeCode()).orElse(requested).getTokens(), existing.getOverrides());
+        Map<String, Object> after = JsonMerge.deepMerge(requested.getTokens(), u.overrides());
+        List<ThemeContrastValidator.Violation> introduced = contrast.introduced(before, after);
+        if (!introduced.isEmpty()) {
+            throw new DomainException(ErrorCode.THEME_INVALID, "contraste insuficiente")
+                    .withProperty("errors", ThemeContrastValidator.toErrors(introduced));
+        }
     }
 
     private void requirePublicAsset(UUID assetId, String field) {

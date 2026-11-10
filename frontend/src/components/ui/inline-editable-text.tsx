@@ -92,7 +92,7 @@ export function InlineEditableText({ value, onSave, editLabel, inputLabel, savin
         <input ref={input} aria-label={inputLabel} value={draft} maxLength={maxLength} readOnly={saving} aria-busy={saving}
           aria-invalid={failed || undefined} aria-describedby={failed ? errorId : undefined}
           onChange={(e) => { failedDraft.current = null; setDraft(e.target.value); }} onKeyDown={onKeyDown} onBlur={() => void finish(true, false)}
-          className={cn(inputClassName, 'h-control-sm')} />
+          className={cn(inputClassName, 'min-h-control-sm')} />
         <p role="status" className={cn('text-xs text-fg-muted', !saving && 'sr-only')}>{saving ? savingLabel : null}</p>
         {failed ? <p id={errorId} role="alert" className="text-xs text-status-danger-fg">{errorLabel}</p> : null}
       </div>
@@ -100,7 +100,7 @@ export function InlineEditableText({ value, onSave, editLabel, inputLabel, savin
   }
   return (
     <button ref={trigger} type="button" onClick={start} disabled={disabled} aria-label={editLabel} title={editLabel}
-      className={cn('group inline-flex h-control-sm min-w-0 max-w-full items-center gap-3 rounded-sm text-left text-fg-primary transition-colors duration-150 hover:text-fg-link focus-visible:focus-ring disabled:cursor-default disabled:hover:text-fg-primary', className)}>
+      className={cn('group inline-flex min-h-control-sm min-w-0 max-w-full items-center gap-3 rounded-sm text-left text-fg-primary transition-colors duration-150 hover:text-fg-link focus-visible:focus-ring disabled:cursor-default disabled:hover:text-fg-primary', className)}>
       <span className={cn('truncate', textClassName)}>{value}</span>
       {disabled ? null : <Pencil aria-hidden strokeWidth={1.75} className="size-icon-sm shrink-0 text-fg-subtle opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100 motion-reduce:transition-none" />}
     </button>

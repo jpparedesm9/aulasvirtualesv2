@@ -18,7 +18,109 @@ describe('Dialog', () => {
   });
 });
 
+// Muchos diálogos se controlan con `open` desde un botón o una fila (sin `Trigger`): Radix no sabe a quién devolver el foco y lo dejaba en <body>.
+describe('Foco al cerrar un diálogo controlado (sin Trigger)', () => {
+  const abrir = async (ui: React.ReactElement, role: 'dialog' | 'alertdialog') => {
+    render(ui);
+    const opener = screen.getByRole('button', { name: 'Abrir' });
+    await userEvent.click(opener);
+    await screen.findByRole(role);
+    return opener;
+  };
+  const cerrar = async (role: 'dialog' | 'alertdialog', opener: HTMLElement) => {
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole(role)).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  };
+  function Controlado({ children }: { children: (props: { open: boolean; onOpenChange: (o: boolean) => void }) => React.ReactNode }) {
+    const [open, setOpen] = useState(false);
+    return <><Button onClick={() => setOpen(true)}>Abrir</Button>{children({ open, onOpenChange: setOpen })}</>;
+  }
+
+  it('Dialog devuelve el foco al botón que lo abrió', async () => {
+    const opener = await abrir(<Controlado>{(p) => <Dialog {...p}><DialogContent title="Editar" closeLabel="Cerrar"><input aria-label="Nombre" autoFocus /></DialogContent></Dialog>}</Controlado>, 'dialog');
+    await cerrar('dialog', opener);
+  });
+
+  it('AlertDialog devuelve el foco al botón que lo abrió', async () => {
+    const opener = await abrir(<Controlado>{(p) => <AlertDialog {...p}><AlertDialogContent title="¿Seguro?" confirmLabel="Sí" cancelLabel="No" onConfirm={vi.fn()} /></AlertDialog>}</Controlado>, 'alertdialog');
+    await cerrar('alertdialog', opener);
+  });
+
+  it('Sheet devuelve el foco al botón que lo abrió', async () => {
+    const opener = await abrir(<Controlado>{(p) => <Sheet {...p}><SheetContent title="Menú" closeLabel="Cerrar"><a href="/x">Ir</a></SheetContent></Sheet>}</Controlado>, 'dialog');
+    await cerrar('dialog', opener);
+  });
+
+  it('respeta el onCloseAutoFocus del llamador: si lo cancela, no mueve el foco', async () => {
+    const opener = await abrir(<Controlado>{(p) => <Dialog {...p}><DialogContent title="Editar" closeLabel="Cerrar" onCloseAutoFocus={(e) => e.preventDefault()}><p>Hola</p></DialogContent></Dialog>}</Controlado>, 'dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(opener).not.toHaveFocus();
+  });
+
+  it('no roba el foco si algo ya lo tomó al cerrarse', async () => {
+    function Otro() {
+      const [open, setOpen] = useState(false);
+      return <><Button onClick={() => setOpen(true)}>Abrir</Button><input aria-label="Otro" /><Dialog open={open} onOpenChange={setOpen}><DialogContent title="Editar" closeLabel="Cerrar" onCloseAutoFocus={() => screen.getByLabelText('Otro').focus()}><p>Hola</p></DialogContent></Dialog></>;
+    }
+    const opener = await abrir(<Otro />, 'dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByLabelText('Otro')).toHaveFocus());
+    expect(opener).not.toHaveFocus();
+  });
+
+  it('si quien lo abrió ya no está en la página, no falla y el foco queda en <body>', async () => {
+    function Efimero() {
+      const [open, setOpen] = useState(false);
+      return <>{open ? null : <Button onClick={() => setOpen(true)}>Abrir</Button>}<Dialog open={open} onOpenChange={setOpen}><DialogContent title="Editar" closeLabel="Cerrar"><p>Hola</p></DialogContent></Dialog></>;
+    }
+    await abrir(<Efimero />, 'dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.body).toHaveFocus();
+  });
+
+  it('un diálogo dentro de otro: al cerrar la confirmación el foco vuelve a su botón y al cerrar el diálogo, al primero', async () => {
+    function Anidado() {
+      const [open, setOpen] = useState(false);
+      const [confirm, setConfirm] = useState(false);
+      return (
+        <>
+          <Button onClick={() => setOpen(true)}>Abrir</Button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent title="Editar" closeLabel="Cerrar">
+              <Button onClick={() => setConfirm(true)}>Eliminar</Button>
+              <AlertDialog open={confirm} onOpenChange={setConfirm}><AlertDialogContent title="¿Seguro?" confirmLabel="Sí" cancelLabel="No" onConfirm={vi.fn()} /></AlertDialog>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    const opener = await abrir(<Anidado />, 'dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+    await screen.findByRole('alertdialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Eliminar' })).toHaveFocus());
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+});
+
 describe('AlertDialog', () => {
+  it('body se pinta entre la descripción y los botones y queda fuera de aria-describedby', async () => {
+    render(<AlertDialog defaultOpen><AlertDialogContent title="¿Eliminar?" description="Elige el alcance" body={<input type="radio" aria-label="Solo este" />} confirmLabel="Sí" cancelLabel="No" onConfirm={vi.fn()} /></AlertDialog>);
+    const dialog = await screen.findByRole('alertdialog');
+    const described = document.getElementById(dialog.getAttribute('aria-describedby')!)!;
+    expect(described).toHaveTextContent('Elige el alcance');
+    expect(described.contains(screen.getByRole('radio'))).toBe(false);
+    expect(dialog).toContainElement(screen.getByRole('radio'));
+  });
+
   it('confirms with a danger button and awaits onConfirm', async () => {
     const onConfirm = vi.fn().mockResolvedValue(undefined);
     render(<AlertDialog><AlertDialogTrigger asChild><Button>Eliminar</Button></AlertDialogTrigger><AlertDialogContent title="¿Eliminar dominio?" description="No se puede deshacer" confirmLabel="Sí, eliminar" cancelLabel="Cancelar" tone="danger" onConfirm={onConfirm} /></AlertDialog>);
@@ -126,6 +228,21 @@ describe('Overlays: a11y y teclado', () => {
     await userEvent.type(screen.getByRole('combobox', { name: 'Buscar…' }), '{ArrowDown}{Enter}');
     expect(onSelect).toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  // La paleta se abre desde un botón ajeno (estado controlado, sin `DialogTrigger`): Radix no sabe a quién devolver el foco, así que lo hace el componente.
+  it('CommandPalette: al cerrar con Escape devuelve el foco a quien la abrió', async () => {
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      return <><Button onClick={() => setOpen(true)}>Buscar</Button><CommandPalette open={open} onOpenChange={setOpen} placeholder="Buscar páginas…" emptyLabel="Sin resultados" items={[{ id: 'a', label: 'Uno' }]} /></>;
+    }
+    render(<Opener />);
+    const opener = screen.getByRole('button', { name: 'Buscar' });
+    await userEvent.click(opener);
+    await screen.findByRole('dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 
   it('CommandPalette: muestra el estado vacío', async () => {

@@ -130,6 +130,12 @@ describe('Field wiring (fix round)', () => {
     expect(screen.getByRole('checkbox').getAttribute('aria-describedby')).toBe('c-error');
     expect(screen.getByRole('switch')).toHaveAttribute('aria-invalid', 'true');
   });
+  it('un grupo horizontal se apila en pantallas estrechas (reflow a 320 px) y pasa a columnas desde sm', () => {
+    render(<RadioGroup aria-label="Modo" orientation="horizontal" value="a" onValueChange={vi.fn()} options={[{ value: 'a', label: 'Automático' }, { value: 'b', label: 'Activado' }, { value: 'c', label: 'Desactivado' }]} />);
+    const group = screen.getByRole('radiogroup', { name: 'Modo' });
+    expect(group).toHaveClass('sm:grid-flow-col', 'sm:auto-cols-fr');
+    expect(group).not.toHaveClass('grid-flow-col');
+  });
   it('two unnamed RadioGroups do not share ids', () => {
     const opts = [{ value: 'a', label: 'A' }];
     const { container } = render(<div><RadioGroup aria-label="uno" value="a" onValueChange={vi.fn()} options={opts} /><RadioGroup aria-label="dos" value="a" onValueChange={vi.fn()} options={opts} /></div>);

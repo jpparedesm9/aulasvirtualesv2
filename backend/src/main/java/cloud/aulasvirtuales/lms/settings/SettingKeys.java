@@ -120,5 +120,8 @@ public final class SettingKeys {
             REALTIMEKIT_INBOX_BUCKET, REALTIMEKIT_INBOX_ACCESS_KEY, REALTIMEKIT_INBOX_SECRET_KEY, REALTIMEKIT_PRESET_HOST,
             REALTIMEKIT_PRESET_PARTICIPANT);
 
+    /** Correo de contacto de la declaración de accesibilidad (spec Frente A §7.2); sin él la página pública no existe. */
+    public static final String ACCESSIBILITY_CONTACT_EMAIL = "accessibility.contact_email";
+
     private SettingKeys() { }
 }

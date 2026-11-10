@@ -1,6 +1,6 @@
 'use client';
 import { Search } from 'lucide-react';
-import Link from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -26,9 +26,9 @@ function Hit({ courseId, hit, similarity }: { courseId: string; hit: SearchHit; 
   const href = `/courses/${encodeURIComponent(courseId)}/community/${encodeURIComponent(hit.topicId)}`;
   return (
     <li className="grid gap-3 rounded-xl border border-border-subtle bg-bg-surface p-6 transition-colors duration-150 hover:border-border-default motion-reduce:transition-none">
-      <Link href={href} className={`break-words text-base font-medium hover:underline focus-visible:focus-ring ${hit.topicTitle ? 'text-fg-primary' : 'italic text-fg-muted'}`}>
+      <AppLink href={href} className={`break-words text-base font-medium hover:underline focus-visible:focus-ring ${hit.topicTitle ? 'text-fg-primary' : 'italic text-fg-muted'}`}>
         {hit.topicTitle ?? t('search.untitled')}
-      </Link>
+      </AppLink>
       {/* El fragmento es texto plano del servidor: se pinta como texto de React, nunca como HTML. */}
       {hit.snippet ? <p className="line-clamp-3 break-words text-sm text-fg-muted">{hit.snippet}</p> : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-fg-muted">

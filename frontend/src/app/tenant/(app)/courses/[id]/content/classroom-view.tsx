@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Brand } from '@/components/app/brand';
+import { DataSaverBadge } from '@/components/app/data-saver';
 import { Alert, Button, EmptyState, Link, ProgressBar, Sheet, SheetContent, SheetTrigger, Skeleton } from '@/components/ui';
 import { BLOCK_META, unitNumber, unitTitle } from '@/lib/material/blocks';
 import { continueTarget, learnHref, unitHref } from '@/lib/material/classroom';
@@ -79,14 +80,17 @@ export function ClassroomView({ courseId, courseTitle, brand }: { courseId: stri
   return (
     <VideoPostersProvider courseId={courseId} material={material.data}>
     <div className="flex min-h-dvh flex-col bg-bg-app">
+      {entry ? <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{tc('skipToContent')}</a> : null}
       <header className="flex flex-wrap items-center gap-4 border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6">
         {brand ? <><Brand name={brand.name} logoUrl={brand.logoUrl} size={24} href="/" title={tc('goHome')} compact /><span aria-hidden className="h-5 w-px bg-border-subtle" /></> : null}
         <Link href={back.href} className="inline-flex min-w-0 items-center gap-2 text-sm text-fg-link hover:underline focus-visible:focus-ring">
           <ChevronLeft {...ICON} className="size-icon shrink-0" /><span className="truncate">{back.label}</span>
         </Link>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight text-fg-primary">
-          <Link href={courseHref} title={t('classroomCourseTitle', { course: courseTitle })} className="font-semibold text-fg-primary hover:text-fg-primary hover:underline">{courseTitle}</Link>
+        {/* El enlace es un bloque que recorta él mismo (no el h1): un título largo no se sale de su caja ni tapa al botón «Continuar» a 320 px, y mide ≥ 24 px de alto (WCAG 2.5.8). */}
+        <h1 className="min-w-0 flex-1 text-base font-semibold tracking-tight text-fg-primary">
+          <Link href={courseHref} title={t('classroomCourseTitle', { course: courseTitle })} className="block truncate py-1 font-semibold text-fg-primary hover:text-fg-primary hover:underline">{courseTitle}</Link>
         </h1>
+        <DataSaverBadge />
         {progress?.tracked ? <ProgressBar className="hidden w-48 sm:flex" value={progress.course.percent} label={t('classroomProgress')} showValue /> : null}
         {progress?.tracked && target && entry?.item.id !== target.item.id ? <Button size="sm" onClick={() => select(target.item.id)}>{t('classroomContinue')}</Button> : null}
       </header>

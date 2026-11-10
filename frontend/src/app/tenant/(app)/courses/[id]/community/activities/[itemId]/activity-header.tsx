@@ -1,6 +1,6 @@
 'use client';
 import { BarChart3, CalendarClock, Pencil, ShieldCheck } from 'lucide-react';
-import Link from 'next/link';
+import { AppLink } from '@/components/ui/app-link';
 import { useEffect, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { Alert, Badge, Button, buttonVariants } from '@/components/ui';
@@ -25,10 +25,10 @@ function TeacherTools({ activity, canReport, canEdit }: { activity: ActivityDto;
   return (
     <div role="group" aria-label={t('tools')} className="flex flex-wrap items-center gap-3">
       {canReport ? (
-        <Link href={`/courses/${encodeURIComponent(activity.courseId)}/community/activities/${encodeURIComponent(activity.itemId)}/participation`}
+        <AppLink href={`/courses/${encodeURIComponent(activity.courseId)}/community/activities/${encodeURIComponent(activity.itemId)}/participation`}
           className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }))}>
           <BarChart3 className="size-icon" aria-hidden strokeWidth={1.75} />{t('participationLink')}
-        </Link>
+        </AppLink>
       ) : null}
       {canEdit ? <Button ref={trigger} size="sm" variant="secondary" leading={<Pencil className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => { setMounted(true); setOpen(true); }}>{t('edit')}</Button> : null}
       {mounted && canEdit ? (

@@ -10,7 +10,7 @@ export function NotificationRow({ item, onActivate }: { item: NotificationItem; 
   const locale = useLocale();
   return (
     <li className="border-b border-border-subtle last:border-b-0">
-      <button type="button" onClick={() => onActivate(item)} className="flex w-full items-start gap-4 px-6 py-4 text-left hover:bg-fill-subtle focus-visible:focus-ring">
+      <button type="button" onClick={() => onActivate(item)} className="flex w-full items-start gap-4 px-6 py-4 text-left hover:bg-fill-subtle focus-visible:focus-ring focus-visible:-outline-offset-2">
         <span aria-hidden className={cn('mt-2 size-2 shrink-0 rounded-full', item.read ? 'border border-border-default' : 'bg-accent')} />
         <span className="min-w-0 flex-1">
           {item.read ? null : <span className="sr-only">{t('unread')}: </span>}

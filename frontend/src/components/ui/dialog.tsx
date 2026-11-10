@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { Dialog as D } from 'radix-ui';
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
+import { useFocusReturn } from './focus-return';
 import { IconButton } from './icon-button';
 
 export const Dialog = D.Root;
@@ -16,11 +17,13 @@ const SIZES = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl' } as const;
 export interface DialogContentProps extends Omit<ComponentProps<typeof D.Content>, 'title'> { title: ReactNode; description?: ReactNode; size?: keyof typeof SIZES; closeLabel?: string }
 
 /** Diálogo modal accesible: `title` es obligatorio (nombre accesible) y, sin `description`, el título también describe (sr-only). */
-export function DialogContent({ title, description, size = 'md', closeLabel = 'Cerrar', className, children, ...props }: DialogContentProps) {
+export function DialogContent({ title, description, size = 'md', closeLabel = 'Cerrar', className, children, onCloseAutoFocus, ...props }: DialogContentProps) {
+  const focusReturn = useFocusReturn(onCloseAutoFocus);
   return (
     <D.Portal>
       <D.Overlay className={overlayClassName} />
-      <D.Content className={cn('fixed left-1/2 top-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain', panelClassName, SIZES[size], className)} {...props}>
+      <D.Content className={cn('fixed left-1/2 top-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain', panelClassName, SIZES[size], className)} {...props} onCloseAutoFocus={focusReturn.onCloseAutoFocus}>
+        {focusReturn.capture}
         <div className="mb-8 flex items-start justify-between gap-6">
           <div className="grid gap-2">
             <D.Title className="text-lg font-semibold tracking-tight text-fg-primary">{title}</D.Title>

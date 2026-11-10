@@ -60,7 +60,7 @@ export function CoursesView({ initial, categories, mine, canCreate }: { initial:
             <div role="group" aria-label={t('scopeLabel')} className="flex h-control w-fit max-w-full items-center gap-2 rounded-md bg-fill-subtle p-2">
               {scopes.map((s) => (
                 <button key={s.value} type="button" aria-pressed={scope === s.value} onClick={() => choose(s.value)}
-                  className={cn('inline-flex h-control-sm shrink-0 items-center whitespace-nowrap rounded-sm px-5 text-sm font-medium transition-colors duration-150 focus-visible:focus-ring',
+                  className={cn('inline-flex min-h-control-sm shrink-0 items-center whitespace-nowrap rounded-sm px-5 text-sm font-medium transition-colors duration-150 focus-visible:focus-ring',
                     scope === s.value ? 'bg-bg-surface text-fg-primary shadow-xs' : 'text-fg-muted hover:text-fg-primary')}>{s.label}</button>
               ))}
             </div>

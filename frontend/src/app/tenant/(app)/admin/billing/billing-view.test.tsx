@@ -1,4 +1,5 @@
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { useRouter } from 'next/navigation';
 import type { BillingOverview, SubscriptionView } from '@/lib/billing/types';
@@ -405,5 +406,11 @@ describe('BillingView', () => {
     expect(within(table).getByText('Cobrado')).toBeInTheDocument();
     expect(within(table).getByText('Reembolsado')).toBeInTheDocument();
     expect(within(table).getAllByText(/20,00/)).toHaveLength(2);
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', () => {
+    mockApi({});
+    render(<BillingView initial={paid({ payments: [{ id: 'p1', amountCents: 2000, status: 'COMPLETED', paidAt: '2026-10-01T00:00:00Z', planCode: 'BASIC' }] })} locale="es" paypalReturn={null} />);
+    expectStackedLabels();
   });
 });

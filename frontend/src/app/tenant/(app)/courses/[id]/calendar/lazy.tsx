@@ -1,13 +1,17 @@
 'use client';
 import dynamic from 'next/dynamic';
+import { useTranslations } from 'next-intl';
 import { type ComponentProps, Suspense, lazy } from 'react';
 import { DialogLoading } from '@/components/ui/dialog-loading';
 import { Skeleton } from '@/components/ui/skeleton';
 
-const loading = () => <div className="grid gap-5" aria-hidden><Skeleton className="h-10 w-64" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>;
+function CalendarLoading() {
+  const tc = useTranslations('common');
+  return <div className="grid gap-5" role="status" aria-label={tc('loading')}><Skeleton className="h-10 w-64" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>;
+}
 
 /** El calendario y su cliente de datos van en su propio chunk (presupuesto de bundle de la ficha del curso). */
-export const LazyCalendarTab = dynamic(() => import('./calendar-tab').then((m) => m.CalendarTab), { loading });
+export const LazyCalendarTab = dynamic(() => import('./calendar-tab').then((m) => m.CalendarTab), { loading: CalendarLoading });
 /**
  * El formulario de crear o editar un evento se descarga al abrirlo. Va con `React.lazy` y no con `next/dynamic`: no se monta al cargar
  * la ficha (solo al pulsar «Nuevo evento» o «Editar»), así que según la REGLA de `scripts/check-bundle.mjs` queda fuera del presupuesto

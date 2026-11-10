@@ -345,14 +345,14 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
             ))}
           </div>
           {data.credits.length > 0 ? (
-            <Table>
+            <Table stack>
               <TableHeader><TableRow><TableHead>{t('creditDate')}</TableHead><TableHead>{t('creditWhat')}</TableHead><TableHead>{t('creditSource')}</TableHead></TableRow></TableHeader>
               <TableBody>
                 {data.credits.map((c) => (
                   <TableRow key={c.id}>
-                    <TableCell>{date(c.createdAt)}</TableCell>
-                    <TableCell>{unitsLabel(t, c.kind, c.units)}{c.note ? <span className="block text-xs text-fg-muted">{c.note}</span> : null}</TableCell>
-                    <TableCell>{t(`credit${c.source}`)}</TableCell>
+                    <TableCell primary>{date(c.createdAt)}</TableCell>
+                    <TableCell label={t('creditWhat')}>{unitsLabel(t, c.kind, c.units)}{c.note ? <span className="block text-xs text-fg-muted">{c.note}</span> : null}</TableCell>
+                    <TableCell label={t('creditSource')}>{t(`credit${c.source}`)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -382,17 +382,17 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
       <section aria-labelledby="billing-payments-title" className="grid gap-6">
         <h2 id="billing-payments-title" className="text-lg font-semibold text-fg-primary">{t('paymentsTitle')}</h2>
         {payments.length === 0 ? <EmptyState title={t('paymentsEmpty')} /> : (
-          <Table>
+          <Table stack>
             <TableHeader>
               <TableRow><TableHead>{t('paymentDate')}</TableHead><TableHead>{t('paymentPlan')}</TableHead><TableHead>{t('paymentAmount')}</TableHead><TableHead>{t('paymentStatus')}</TableHead></TableRow>
             </TableHeader>
             <TableBody>
               {payments.map((p) => (
                 <TableRow key={p.id}>
-                  <TableCell>{date(p.paidAt)}</TableCell>
-                  <TableCell>{(p.planCode && planNames.get(p.planCode)) || p.planCode || t('paymentPack')}</TableCell>
-                  <TableCell className="tabular-nums">{formatUsd(p.amountCents, locale)}</TableCell>
-                  <TableCell><Badge tone={p.status === 'COMPLETED' ? 'success' : 'neutral'}>{t(`payment${p.status}`)}</Badge></TableCell>
+                  <TableCell primary>{date(p.paidAt)}</TableCell>
+                  <TableCell label={t('paymentPlan')}>{(p.planCode && planNames.get(p.planCode)) || p.planCode || t('paymentPack')}</TableCell>
+                  <TableCell label={t('paymentAmount')} className="tabular-nums">{formatUsd(p.amountCents, locale)}</TableCell>
+                  <TableCell label={t('paymentStatus')}><Badge tone={p.status === 'COMPLETED' ? 'success' : 'neutral'}>{t(`payment${p.status}`)}</Badge></TableCell>
                 </TableRow>
               ))}
             </TableBody>

@@ -1,5 +1,6 @@
 import type { CourseRole, PageResponse, ParticipantDto } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { ParticipantsPanel } from './participants-panel';
 
@@ -94,5 +95,12 @@ describe('ParticipantsPanel', () => {
     mockApi([]);
     render(<ParticipantsPanel courseId="c1" canManage />);
     expect(await screen.findByText('Aún no hay participantes')).toBeInTheDocument();
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', async () => {
+    mockApi([p({})]);
+    render(<ParticipantsPanel courseId="c1" canManage />);
+    await screen.findByText('Ana Pérez');
+    expectStackedLabels();
   });
 });

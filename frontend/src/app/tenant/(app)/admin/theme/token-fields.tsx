@@ -1,8 +1,9 @@
 'use client';
 import { ChevronRight } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import { ColorField, Field, FormMessage, Input, RadioGroup, Select } from '@/components/ui';
+import { violationKey, type ContrastViolation } from '@/lib/theme/contrast';
 import { getTokenAt } from '@/lib/theme/editor';
 import { ALLOWED_FONTS } from '@/lib/theme/fonts';
 import { COLOR_GROUPS, type ThemeTokens } from '@/lib/theme/schema';
@@ -13,6 +14,10 @@ export interface TokenFieldsProps {
   onChange: (path: string, value: unknown) => void;
   /** Errores por ruta de token (`color.accent.default`) devueltos por el backend. */
   errors: Record<string, string>;
+  /** Violaciones de contraste del estado actual. */
+  contrast: ContrastViolation[];
+  /** Claves `violationKey` que ya incumplían al cargar y no han empeorado: se muestran como aviso, no como error. */
+  savedKeys: ReadonlySet<string>;
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -42,8 +47,11 @@ function NumberField({ id, value, min, max, invalid, onCommit, ...aria }: { id: 
 }
 
 function Group({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
+  // Una vez abierto por un error se queda abierto aunque el error se corrija (la persona puede cerrarlo a mano).
+  const [latched, setLatched] = useState(Boolean(open));
+  if (open && !latched) setLatched(true);
   return (
-    <details open={open} className="group rounded-lg bg-bg-surface ring-1 ring-inset ring-border-subtle">
+    <details open={latched} className="group rounded-lg bg-bg-surface ring-1 ring-inset ring-border-subtle">
       <summary className="flex cursor-pointer list-none items-center gap-4 rounded-lg px-6 py-5 text-sm font-semibold text-fg-primary focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-icon shrink-0 text-fg-subtle transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" strokeWidth={1.75} aria-hidden />
         {title}
@@ -63,9 +71,26 @@ function RadioSetting({ legend, value, onValueChange, options, error }: { legend
   );
 }
 
-export function TokenFields({ base, current, onChange, errors }: TokenFieldsProps) {
+/** La peor violación (menor proporción relativa a su mínimo) de una lista. */
+const worst = (list: ContrastViolation[]): ContrastViolation | undefined =>
+  list.reduce<ContrastViolation | undefined>((w, v) => (!w || v.ratio / v.min < w.ratio / w.min ? v : w), undefined);
+
+export function TokenFields({ base, current, onChange, errors, contrast, savedKeys }: TokenFieldsProps) {
   const t = useTranslations('admin.theme');
-  const hasError = (prefix: string) => Object.keys(errors).some((p) => p === prefix || p.startsWith(`${prefix}.`));
+  const format = useFormatter();
+  // Por campo: un error nuevo gana a un aviso; entre varios del mismo tipo, el peor.
+  const contrastErrors = new Map<string, ContrastViolation>();
+  const contrastWarnings = new Map<string, ContrastViolation>();
+  for (const [map, list] of [[contrastErrors, contrast.filter((v) => !savedKeys.has(violationKey(v)))], [contrastWarnings, contrast.filter((v) => savedKeys.has(violationKey(v)))]] as const) {
+    for (const path of new Set(list.map((v) => v.path))) map.set(path, worst(list.filter((v) => v.path === path))!);
+  }
+  const hasError = (prefix: string) => [...Object.keys(errors), ...contrastErrors.keys()].some((p) => p === prefix || p.startsWith(`${prefix}.`));
+  const tokenLabel = (path: string) => {
+    const [, group, key] = path.split('.') as [string, keyof typeof COLOR_GROUPS, string];
+    return `${t(GROUP_KEY[group])} · ${key}`;
+  };
+  const num = (n: number) => format.number(n, { maximumFractionDigits: 2 });
+  const contrastText = (v: ContrastViolation) => t('contrastRatio', { ratio: num(v.ratio), background: tokenLabel(v.against), min: num(v.min) });
   const text = (path: string) => String(getTokenAt(current, path));
 
   const colorField = (group: keyof typeof COLOR_GROUPS, key: string) => {
@@ -73,9 +98,13 @@ export function TokenFields({ base, current, onChange, errors }: TokenFieldsProp
     const label = `${t(GROUP_KEY[group])} · ${key}`;
     const value = text(path);
     const changed = value !== String(getTokenAt(base, path));
+    const failing = contrastErrors.get(path);
+    const warning = failing ? undefined : contrastWarnings.get(path);
+    // El texto local es el vivo; el del backend solo se muestra mientras el cálculo local no diga nada del campo.
+    const error = failing ? contrastText(failing) : errors[path];
     return (
-      <Field key={path} htmlFor={`token-${path}`} label={label} error={errors[path]}>
-        <ColorField id={`token-${path}`} aria-label={label} value={value} invalid={errors[path] ? true : undefined}
+      <Field key={path} htmlFor={`token-${path}`} label={label} error={error} help={warning ? <span className="text-status-warning-fg">{t('contrastWarningPrefix')}{contrastText(warning)}</span> : undefined}>
+        <ColorField id={`token-${path}`} aria-label={label} value={value} invalid={error ? true : undefined}
           onChange={(hex) => { if (HEX.test(hex)) onChange(path, hex.toLowerCase()); }}
           onReset={changed ? () => onChange(path, getTokenAt(base, path)) : undefined} resetLabel={t('resetToken')} />
       </Field>

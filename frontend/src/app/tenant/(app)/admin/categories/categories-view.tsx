@@ -43,16 +43,16 @@ export function CategoriesView({ initial }: { initial: CategoryDto[] }) {
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} actions={<Button onClick={() => open(null)}>{t('create')}</Button>} />
-      <Table aria-label={t('title')}>
+      <Table stack aria-label={t('title')}>
         <TableHeader>
           <TableRow><TableHead>{t('name')}</TableHead><TableHead>{t('idNumber')}</TableHead><TableHead>{t('visibility')}</TableHead><TableHead><span className="sr-only">{tc('actions')}</span></TableHead></TableRow>
         </TableHeader>
         <TableBody>
           {rows.length === 0 ? <TableEmpty colSpan={4}>{t('empty')}</TableEmpty> : rows.map(({ category: c, depth }) => (
             <TableRow key={c.id}>
-              <TableCell className="font-medium"><span style={{ paddingInlineStart: `${depth * 1.5}rem` }}>{depth > 0 ? '↳ ' : ''}{c.name}</span></TableCell>
-              <TableCell className="font-mono text-xs">{c.idNumber ?? '—'}</TableCell>
-              <TableCell>{c.visible ? <Badge tone="success" dot>{t('visible')}</Badge> : <Badge tone="warning" dot>{t('hidden')}</Badge>}</TableCell>
+              <TableCell primary className="font-medium"><span style={{ paddingInlineStart: `${depth * 1.5}rem` }}>{depth > 0 ? '↳ ' : ''}{c.name}</span></TableCell>
+              <TableCell label={t('idNumber')} className="font-mono text-xs">{c.idNumber ?? '—'}</TableCell>
+              <TableCell label={t('visibility')}>{c.visible ? <Badge tone="success" dot>{t('visible')}</Badge> : <Badge tone="warning" dot>{t('hidden')}</Badge>}</TableCell>
               <TableCell>
                 <div className="flex justify-end gap-2">
                   <IconButton label={`${tc('edit')}: ${c.name}`} variant="ghost" size="sm" onClick={() => open(c)}><Pencil className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>

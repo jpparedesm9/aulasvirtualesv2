@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render as rtlRender } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { ToastProvider, TooltipProvider } from '@/components/ui';
 import { formatUsd } from '@/lib/billing/money';
@@ -254,6 +255,12 @@ describe('WithdrawalsView', () => {
     expect(await screen.findByText('No se pudo cargar tu saldo de retiros.')).toBeInTheDocument();
     expect(screen.getByText(usd(7_000))).toBeInTheDocument();   // se conserva el último saldo conocido
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', () => {
+    mockApi();
+    render(<WithdrawalsView initialSummary={summary()} initialHistory={[wd({})]} />);
+    expectStackedLabels();
   });
 });
 

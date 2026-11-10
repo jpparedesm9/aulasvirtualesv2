@@ -87,7 +87,7 @@ class MembershipSchemaTest extends BillingTestSupport {
         assertThatThrownBy(() -> insertEntry(p, "REFUND", -1, "R-1")).hasStackTraceContaining("ledger_entry_external_ref");
     }
 
-    /** V44: datos de la baja en ambas tablas, sucesora en la membresía, cobro tardío, reembolso pedido por la institución y el índice único pasa a las que siguen renovando. */
+    /** V45: datos de la baja en ambas tablas, sucesora en la membresía, cobro tardío, reembolso pedido por la institución y el índice único pasa a las que siguen renovando. */
     @Test
     void v44AddsTheCancellationColumnsAndRelaxesTheOpenIndex() {
         for (String table : new String[] {"member_subscription", "tenant_subscription"}) {

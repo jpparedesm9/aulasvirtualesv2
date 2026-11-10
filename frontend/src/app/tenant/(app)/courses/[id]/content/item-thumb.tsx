@@ -1,5 +1,6 @@
 'use client';
 import { useRef, useState } from 'react';
+import { useDataSaver } from '@/components/app/data-saver';
 import type { MaterialItemDto } from '@/lib/api/types';
 import { isHttpsUrl } from '@/components/ui/video-frame';
 import { usePosters } from '@/lib/material/posters';
@@ -12,11 +13,13 @@ import { formatDuration, KIND_ICONS } from './item-meta';
  */
 export function ItemThumb({ item, className }: { item: MaterialItemDto; className?: string }) {
   const { posters, refreshPosters } = usePosters();
+  // Con el ahorro de datos la miniatura es decorativa y no se pide: se pinta el icono del tipo (valor en vivo, no hay nada que desmontar).
+  const { active: saver } = useDataSaver();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const refreshed = useRef(false);
   // `thumbnailUrl` (YouTube/Bunny) gana; si no, el póster firmado del servicio de vídeo. Si falla (caducado) se piden pósters nuevos UNA vez por montaje.
   const url = item.video?.thumbnailUrl ?? posters[item.id] ?? null;
-  const showImage = !!url && failedUrl !== url && isHttpsUrl(url);
+  const showImage = !saver && !!url && failedUrl !== url && isHttpsUrl(url);
   const onError = () => {
     setFailedUrl(url);
     if (refreshed.current) return;

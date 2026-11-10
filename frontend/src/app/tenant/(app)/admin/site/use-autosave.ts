@@ -65,6 +65,8 @@ interface Core {
   verify?: AutosaveOptions['verify']; saveOnExit?: AutosaveOptions['saveOnExit'];
   /** Contenido del último intento que falló sin saberse si el servidor lo aplicó (red o 5xx). */
   ambiguous: SiteContent | null; hold: boolean; left: boolean;
+  /** Envío diferido al desmontar (`leave`), cancelable si el montaje vuelve de inmediato. */
+  leaveTimer?: ReturnType<typeof setTimeout>;
 }
 
 const offlineNow = () => typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -227,7 +229,9 @@ export function useAutosave({ content, savedContent = content, initialVersion, v
     controls.schedule(AUTOSAVE_DELAY_MS);
   }, [content, valid, controls]);
 
-  useEffect(() => () => { controls.clearTimer(); controls.leave(); }, [controls]);
+  // `leave` va diferido un tick: en desarrollo StrictMode desmonta y vuelve a montar al instante, y enviar entonces (con el borrador de ejemplo aún sin guardar)
+  // se cruzaba con el autoguardado y daba un 409 contra uno mismo. Al volver a montar, el efecto de arriba cancela el envío pendiente.
+  useEffect(() => { const st = core.current; clearTimeout(st.leaveTimer); return () => { controls.clearTimer(); st.leaveTimer = setTimeout(controls.leave, 0); }; }, [controls]);
 
   // Al volver la conexión se reintenta enseguida; mientras haya cambios sin guardar (todo estado salvo «saved») el navegador avisa al salir.
   const unsaved = status !== 'saved';

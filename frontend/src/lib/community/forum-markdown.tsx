@@ -1,5 +1,8 @@
 'use client';
 import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { useDataSaver } from '@/components/app/data-saver';
+import { ClickToLoad } from '@/components/ui/click-to-load';
 import { youTubeId } from '@/lib/material/files';
 import { renderInline } from '@/lib/site/markdown';
 
@@ -50,8 +53,24 @@ function blocks(source: string): Block[] {
   return out;
 }
 
-export function ForumMarkdown({ source, className }: { source: string; className?: string }) {
+/** Vídeo de YouTube de un tema: con el ahorro de datos (decidido al montar) espera al clic. */
+function ForumVideo({ id }: { id: string }) {
   const t = useTranslations('community');
+  const tds = useTranslations('common.dataSaver');
+  const { active } = useDataSaver();
+  const [saver] = useState(() => active);
+  const frame = (
+    <iframe src={`https://www.youtube-nocookie.com/embed/${id}`} title={t('markdown.videoTitle')} loading="lazy" allowFullScreen
+      referrerPolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" className="size-full border-0" />
+  );
+  return (
+    <div className="aspect-video w-full max-w-xl overflow-hidden rounded-md">
+      {saver ? <ClickToLoad label={tds('loadVideo')} title={t('markdown.videoTitle')} className="size-full rounded-md">{frame}</ClickToLoad> : frame}
+    </div>
+  );
+}
+
+export function ForumMarkdown({ source, className }: { source: string; className?: string }) {
   const parsed = blocks(source);
   if (parsed.length === 0) return null;
   return (
@@ -61,12 +80,7 @@ export function ForumMarkdown({ source, className }: { source: string; className
           case 'p': return <p key={i} className="whitespace-pre-line break-words">{renderInline(b.text, true)}</p>;
           case 'ul': return <ul key={i} className="list-disc space-y-1 ps-6">{b.items.map((item, k) => <li key={k} className="break-words">{renderInline(item, true)}</li>)}</ul>;
           case 'quote': return <blockquote key={i} className="whitespace-pre-line break-words border-s-4 border-border-subtle ps-4 text-fg-muted">{renderInline(b.text, true)}</blockquote>;
-          case 'video': return (
-            <div key={i} className="aspect-video w-full max-w-xl overflow-hidden rounded-md">
-              <iframe src={`https://www.youtube-nocookie.com/embed/${b.id}`} title={t('markdown.videoTitle')} loading="lazy" allowFullScreen
-                referrerPolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" className="size-full border-0" />
-            </div>
-          );
+          case 'video': return <ForumVideo key={i} id={b.id} />;
         }
       })}
     </div>

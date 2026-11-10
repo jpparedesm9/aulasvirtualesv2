@@ -128,7 +128,7 @@ Cuando PayPal avisa de un cobro fallido o suspende la suscripción, pasa a «pag
 
 - En `member_subscription` y `tenant_subscription`: cuándo se pidió la baja, origen, motivo (código de lista y texto libre), quién la pidió, nota del administrador y cuándo la confirmó PayPal (vacío = pendiente). Todo nulo para las filas existentes.
 - «Mantener mi suscripción» necesita que un miembro tenga a la vez una suscripción cancelada aún vigente y su sucesora; el índice `member_sub_one_open` hoy lo impide. Debe seguir siendo imposible tener dos suscripciones que cobren a la vez al mismo miembro en la misma institución.
-- Una migración nueva (V44). Si un backend anterior sigue funcionando contra el esquema nuevo, se etiqueta `additive`; si no, `breaking`, con las consecuencias de `CONTRIBUTING.md`.
+- Una migración nueva (V45; fue V44 hasta integrar `main`, que ya tenía `V44__theme_catalog_contrast.sql`). Si un backend anterior sigue funcionando contra el esquema nuevo, se etiqueta `additive`; si no, `breaking`, con las consecuencias de `CONTRIBUTING.md`.
 
 ## 6. Restricciones
 

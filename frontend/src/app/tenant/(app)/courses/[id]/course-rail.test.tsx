@@ -1,5 +1,6 @@
 import type { CourseDto, CourseMaterialDto, MaterialItemDto } from '@/lib/api/types';
 import type { CalendarPage } from '@/lib/calendar/types';
+import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, within } from '@/test/render';
 import { deadline, event } from './calendar/fixtures';
 import { CourseRail } from './course-rail';
@@ -67,7 +68,7 @@ describe('CourseRail', () => {
 
   it('shows the next three events and deadlines of the course and a link to the Calendario tab', async () => {
     mockApi();
-    render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    const { container } = render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
     const heading = await screen.findByRole('heading', { level: 2, name: 'Próximos eventos' });
     const items = screen.getAllByRole('listitem');
     expect(items.map((li) => li.textContent)).toEqual([expect.stringContaining('Clase en vivo'), expect.stringContaining('Práctica 3'), expect.stringContaining('Taller')]);
@@ -76,10 +77,16 @@ describe('CourseRail', () => {
     expect(within(items[0]!).getByText('3')).toBeInTheDocument();
     expect(within(items[0]!).getByText('10:00')).toBeInTheDocument();
     expect(items[0]!.querySelector('time')).toHaveAttribute('datetime', '2026-11-03T15:00:00Z');
+    // El lector oye la fecha completa en un <time>; el mes abreviado y el número (decorativos) quedan ocultos.
+    expect(within(items[0]!).getByText('martes, 3 de noviembre')).toHaveClass('sr-only');
+    expect(within(items[0]!).getByText('nov')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(items[0]!).getByText('3')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(items[1]!).getByText('jueves, 5 de noviembre')).toBeInTheDocument();
     expect(within(items[1]!).getByText('5')).toBeInTheDocument();
     expect(within(items[1]!).getByText('entrega')).toBeInTheDocument();
     expect(heading.closest('section')).toHaveAttribute('aria-labelledby', heading.id);
     expect(screen.getByRole('link', { name: 'Ver calendario' })).toHaveAttribute('href', '/courses/c1?tab=calendar');
+    await expectNoA11yViolations(container);
   });
 
   it('hides the widget when there is nothing upcoming', async () => {

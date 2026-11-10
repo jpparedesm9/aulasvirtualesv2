@@ -1,6 +1,7 @@
 import type { CourseMaterialDto, MaterialItemDto } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { lockedSection } from '../units/fixtures';
 import { ClassroomView } from './classroom-view';
 
@@ -43,6 +44,39 @@ describe('ClassroomView', () => {
     render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
     expect(await screen.findByRole('heading', { name: 'Segundo', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: /Progreso del curso/ })).toHaveAttribute('aria-valuenow', '33');
+  });
+
+  it('el título del curso es un bloque que se recorta por sí mismo, de al menos 24 px: un título largo no se sale de su caja (reflow a 320 px)', async () => {
+    mockApi();
+    render(<ClassroomView courseId="c1" courseTitle="Un curso con un nombre larguísimo que en una pantalla estrecha no cabe en una sola línea" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    const title = screen.getByRole('link', { name: /Un curso con un nombre larguísimo/ });
+    expect(title).toHaveClass('block', 'truncate', 'py-1');
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveClass('truncate');
+  });
+
+  it('con el ahorro de datos activo la cabecera del aula lleva la marca (sin AppShell no había ninguna)', async () => {
+    mockApi();
+    render(<DataSaverProvider initial={{ pref: 'on', active: true }}><ClassroomView courseId="c1" courseTitle="Curso Inicial" /></DataSaverProvider>);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    expect(screen.getAllByRole('banner')[0]).toContainElement(screen.getByText('Ahorro de datos activo'));
+  });
+
+  it('sin el modo activo la cabecera no lleva marca', async () => {
+    mockApi();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    expect(screen.queryByText('Ahorro de datos activo')).toBeNull();
+  });
+
+  it('el primer Tab enfoca el enlace de salto al contenido', async () => {
+    mockApi();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'Saltar al contenido' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Saltar al contenido' })).toHaveAttribute('href', '#main');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
   });
 
   it('la cabecera lleva la marca hacia la página principal, «Volver a la unidad» del ítem y el título del curso hacia la ficha', async () => {
