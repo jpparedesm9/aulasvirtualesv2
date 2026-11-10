@@ -3,11 +3,13 @@ import { renderWithProviders as render, screen, userEvent, within } from '@/test
 import type { IncomeView as Income, MemberRow, MembershipPaymentRow } from '@/lib/membership/types';
 import { IncomeView } from './income-view';
 
-const months = Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, grossCents: i === 11 ? 3000 : 0, refundsCents: i === 11 ? 500 : 0 }));
+const months = Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, grossCents: i === 11 ? 3000 : 0, refundsCents: i === 11 ? 500 : 0,
+  feesCents: i === 11 ? 252 : 0, commissionCents: i === 11 ? 300 : 0, netCents: i === 11 ? 1948 : 0 }));
 const income: Income = { availableCents: 1200, pendingCents: 3000, months, activeMembers: 2, mrrCents: 3000, holdDays: 7 };
 const member: MemberRow = { subscriptionId: 's1', userId: 'u1', displayName: 'Ana Pérez', email: 'ana@x.test', status: 'ACTIVE', source: 'PAYPAL', priceCents: 1500,
   currentPeriodEnd: '2026-11-14T00:00:00Z', cancelAtPeriodEnd: true, createdAt: '2026-10-14T00:00:00Z' };
-const payment: MembershipPaymentRow = { id: 'p1', memberName: null, amountCents: 1500, status: 'REFUNDED', paidAt: '2026-10-14T00:00:00Z', refundedAt: '2026-10-15T00:00:00Z' };
+const payment: MembershipPaymentRow = { id: 'p1', memberName: null, amountCents: 1500, status: 'REFUNDED', paidAt: '2026-10-14T00:00:00Z', refundedAt: '2026-10-15T00:00:00Z',
+  feeCents: 111, commissionCents: 150, netCents: 1239 };
 
 function mockApi(view: Income = income) {
   const urls: string[] = [];
@@ -60,6 +62,31 @@ describe('IncomeView', () => {
     render(<IncomeView initial={income} locale="es" />);
     expect(screen.getByText(/Neto por mes de la venta/)).toBeVisible();
     expect(screen.getByRole('img', { name: 'Ingresos netos por mes' })).toBeInTheDocument();
+  });
+
+  it('breaks each month into gross, refunds, fees, commission and what the institution receives', () => {
+    mockApi();
+    render(<IncomeView initial={income} locale="es" />);
+    const table = screen.getByRole('table', { name: 'Detalle por mes' });
+    for (const col of ['Bruto', 'Reembolsos', 'Tarifa del procesador', 'Comisión', 'Neto']) expect(within(table).getByRole('columnheader', { name: col })).toBeInTheDocument();
+    const row = within(table).getByRole('row', { name: /dic/i });
+    expect(row).toHaveTextContent(/30,00/);
+    expect(row).toHaveTextContent(/5,00/);
+    expect(row).toHaveTextContent(/2,52/);
+    expect(row).toHaveTextContent(/3,00/);
+    expect(row).toHaveTextContent(/19,48/);
+    expect(within(table).getAllByRole('row')).toHaveLength(2);   // solo los meses con movimiento
+  });
+
+  it('shows the fee, the commission and the net of each payment', async () => {
+    mockApi();
+    render(<IncomeView initial={income} locale="es" />);
+    const payments = await screen.findByRole('table', { name: 'Pagos' });
+    for (const col of ['Tarifa', 'Comisión', 'Neto']) expect(within(payments).getByRole('columnheader', { name: col })).toBeInTheDocument();
+    const row = await within(payments).findByRole('row', { name: /Miembro eliminado/ });
+    expect(row).toHaveTextContent(/1,11/);
+    expect(row).toHaveTextContent(/1,50/);
+    expect(row).toHaveTextContent(/12,39/);
   });
 
   it('explains a negative balance without alarm', async () => {

@@ -19,7 +19,7 @@ import { PAYMENT_TYPES, type PaymentType, type PaymentsPage, type UnifiedPayment
 import { BillingPager } from '../billing-pager';
 
 const SEARCH_DELAY_MS = 350;
-const TYPE_TONE: Record<PaymentType, 'success' | 'info' | 'warning' | 'neutral'> = { PLATFORM_PLAN: 'success', MEMBERSHIP: 'info', REFUND: 'warning', WITHDRAWAL: 'neutral' };
+const TYPE_TONE: Record<PaymentType, 'success' | 'info' | 'warning' | 'neutral'> = { PLATFORM_PLAN: 'success', ADDON_PACK: 'success', MEMBERSHIP: 'info', REFUND: 'warning', WITHDRAWAL: 'neutral' };
 
 export interface PaymentsViewProps {
   initial: PaymentsPage;
@@ -32,7 +32,7 @@ export interface PaymentsViewProps {
 
 /**
  * «Pagos» (spec C §5–§6, R13): cobros de planes y de membresías, reembolsos y retiros pagados, con totales del filtro.
- * El reembolso manual de A solo se ofrece en cobros de plan completados (en las membresías el backend responde 409).
+ * El reembolso manual de A solo se ofrece en cobros de plan y de paquetes completados (en las membresías el backend responde 409).
  * Un fallo de carga muestra el error con reintento, nunca el texto de «sin pagos».
  */
 export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenantUnresolved, page }: PaymentsViewProps) {
@@ -72,7 +72,7 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
     await refund.mutateAsync(id);
     // Se oculta el botón al instante; la relectura trae también los totales corregidos.
     qc.setQueriesData<PaymentsPage>({ queryKey: unifiedPaymentsKey() }, (old) => old && {
-      ...old, rows: old.rows.map((r) => (r.type === 'PLATFORM_PLAN' && r.id === id ? { ...r, status: 'REFUNDED' } : r)),
+      ...old, rows: old.rows.map((r) => ((r.type === 'PLATFORM_PLAN' || r.type === 'ADDON_PACK') && r.id === id ? { ...r, status: 'REFUNDED' } : r)),
     });
     await qc.invalidateQueries({ queryKey: unifiedPaymentsKey() });
     toast({ title: t('refunded'), tone: 'success' });
@@ -126,6 +126,7 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
           <section aria-label={t('totalsTitle')} className="grid gap-4">
             <div className="grid gap-6 sm:grid-cols-3">
               <Stat label={t('totalPlans')} value={usd(totals.platformPlanCents)} />
+              <Stat label={t('totalPacks')} value={usd(totals.addonPackCents)} />
               <Stat label={t('totalMemberships')} value={usd(totals.membershipCents)} />
               <Stat label={t('totalRefunds')} value={usd(totals.refundCents)} />
               <Stat label={t('totalWithdrawals')} value={usd(totals.withdrawalCents)} />
@@ -153,14 +154,14 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
                     <TableCell><Link href={`/console/billing/ledger/${p.tenantId}`} className="font-mono text-xs">{p.tenantSlug}</Link></TableCell>
                     <TableCell>
                       <Badge tone={TYPE_TONE[p.type]}>{t(`type${p.type}`)}</Badge>
-                      {(p.type === 'PLATFORM_PLAN' || p.type === 'MEMBERSHIP') && (p.status === 'COMPLETED' || p.status === 'REFUNDED')
+                      {(p.type === 'PLATFORM_PLAN' || p.type === 'ADDON_PACK' || p.type === 'MEMBERSHIP') && (p.status === 'COMPLETED' || p.status === 'REFUNDED')
                         ? <span className="block text-xs text-fg-muted">{t(`payment${p.status}`)}</span> : null}
                     </TableCell>
                     <TableCell className="tabular-nums">{usd(p.amountCents)}</TableCell>
                     <TableCell className="tabular-nums">{p.commissionCents === null ? '—' : usd(p.commissionCents)}</TableCell>
                     <TableCell className="font-mono text-xs">{p.reference ?? '—'}</TableCell>
                     <TableCell className="text-right">
-                      {p.type === 'PLATFORM_PLAN' && p.status === 'COMPLETED' ? (
+                      {(p.type === 'PLATFORM_PLAN' || p.type === 'ADDON_PACK') && p.status === 'COMPLETED' ? (
                         <Button variant="secondary" size="sm" onClick={() => setTarget(p)}>{t('markRefunded')}<span className="sr-only"> {p.tenantSlug}</span></Button>
                       ) : null}
                     </TableCell>

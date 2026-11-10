@@ -8,7 +8,7 @@ import { PAYMENT_TYPES, type PaymentType, type PaymentsPage } from '@/lib/platfo
 import { PaymentsView } from './payments-view';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EMPTY: PaymentsPage = { rows: [], totals: { platformPlanCents: 0, membershipCents: 0, refundCents: 0, withdrawalCents: 0, commissionCents: 0, cashFlowCents: 0 } };
+const EMPTY: PaymentsPage = { rows: [], totals: { platformPlanCents: 0, addonPackCents: 0, membershipCents: 0, refundCents: 0, withdrawalCents: 0, commissionCents: 0, cashFlowCents: 0 } };
 
 export default async function BillingPaymentsPage({ searchParams }: { searchParams: Promise<{ type?: string; from?: string; to?: string; tenant?: string; page?: string }> }) {
   const t = await getTranslations('platformBilling');

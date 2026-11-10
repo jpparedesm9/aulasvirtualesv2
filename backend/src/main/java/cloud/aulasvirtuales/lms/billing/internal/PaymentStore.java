@@ -102,11 +102,13 @@ public class PaymentStore {
     @Transactional(readOnly = true)
     public List<MembershipPayments.MembershipPayment> membershipPage(UUID tenantId, int page, int size) {
         return jdbc.sql("""
-                SELECT id, member_subscription_id, amount_cents, status, paid_at, refunded_at FROM billing_payment
+                SELECT id, member_subscription_id, amount_cents, status, paid_at, refunded_at, coalesce(fee_cents, 0) AS fee_cents,
+                       coalesce(commission_cents, 0) AS commission_cents FROM billing_payment
                  WHERE tenant_id = :t AND kind = 'MEMBERSHIP' ORDER BY paid_at DESC, id OFFSET :off LIMIT :size""")
                 .param("t", tenantId).param("off", (long) Math.max(0, page) * size).param("size", size)
                 .query((rs, n) -> new MembershipPayments.MembershipPayment(rs.getObject("id", UUID.class), rs.getObject("member_subscription_id", UUID.class),
-                        rs.getInt("amount_cents"), rs.getString("status"), SubscriptionStore.ts(rs, "paid_at"), SubscriptionStore.ts(rs, "refunded_at"))).list();
+                        rs.getInt("amount_cents"), rs.getString("status"), SubscriptionStore.ts(rs, "paid_at"), SubscriptionStore.ts(rs, "refunded_at"),
+                        rs.getInt("fee_cents"), rs.getInt("commission_cents"))).list();
     }
 
     @Transactional(readOnly = true)

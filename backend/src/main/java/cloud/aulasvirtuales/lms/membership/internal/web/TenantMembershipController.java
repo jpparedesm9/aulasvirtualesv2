@@ -90,7 +90,7 @@ public class TenantMembershipController {
         UUID tenantId = TenantContext.require();
         int m = Math.max(1, Math.min(months, 24));
         LedgerBalance b = ledger.balance(tenantId);
-        List<MonthView> series = ledger.lastMonths(tenantId, m).stream().map(x -> new MonthView(x.month(), x.grossCents(), x.refundsCents())).toList();
+        List<MonthView> series = ledger.lastMonths(tenantId, m).stream().map(x -> new MonthView(x.month(), x.grossCents(), x.refundsCents(), x.feesCents(), x.commissionCents(), x.netCents())).toList();
         return new IncomeView(b.availableCents(), b.pendingCents(), series, memberships.activeMemberIds(tenantId).size(), subs.mrrCents(tenantId), terms.holdDays());
     }
 
@@ -129,7 +129,8 @@ public class TenantMembershipController {
                 .collect(Collectors.toMap(UserAccount::id, UserAccount::displayName, (a, b) -> a));
         List<PaymentRow> content = rows.stream().map(r -> {
             UUID userId = r.memberSubscriptionId() == null ? null : userBySub.get(r.memberSubscriptionId());
-            return new PaymentRow(r.id(), userId == null ? null : names.get(userId), r.amountCents(), r.status(), r.paidAt(), r.refundedAt());
+            return new PaymentRow(r.id(), userId == null ? null : names.get(userId), r.amountCents(), r.status(), r.paidAt(), r.refundedAt(),
+                    r.feeCents(), r.commissionCents(), r.amountCents() - r.feeCents() - r.commissionCents());
         }).toList();
         return new PageResponse<>(content, payments.count(tenantId), p, s);
     }

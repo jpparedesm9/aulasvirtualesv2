@@ -241,7 +241,7 @@ class LedgerServiceTest extends MembershipTestSupport {
         ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 500, "R-" + pay, new MembershipPayments.PaymentCharges(1500, 0));
         List<LedgerStore.MonthTotal> months = ledger.lastMonths(t.tenantId(), 12);
         assertThat(months).hasSize(12);
-        assertThat(months.get(11)).isEqualTo(new LedgerStore.MonthTotal(YearMonth.now(ZoneOffset.UTC).toString(), 1500, 500));
+        assertThat(months.get(11)).isEqualTo(new LedgerStore.MonthTotal(YearMonth.now(ZoneOffset.UTC).toString(), 1500, 500, 0, 0, 1000));
         assertThat(months.get(0).grossCents()).isZero();
         assertThat(months.get(0).month()).isEqualTo(YearMonth.now(ZoneOffset.UTC).minusMonths(11).toString());
     }

@@ -65,6 +65,47 @@ class PlatformPaymentsControllerTest extends WithdrawalTestSupport {
         assertThat(platformGet("/api/platform/payments?type=NOPE").getResponse().getStatus()).isEqualTo(422);
     }
 
+    /** Los paquetes de créditos tienen su propia categoría, su filtro y, al reembolsarse a mano, su fila REFUND como los planes. */
+    @Test
+    void packPaymentsHaveTheirOwnBucketAndTheirRefundRow() {
+        UUID pack = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(pack, t.tenantId(), null, "ADDON_PACK", 2_000, "SALE-C8-" + pack, "COMPLETED",
+                Instant.now().minusSeconds(600), null));
+        payments.markRefunded(pack);
+        UUID kept = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(kept, t.tenantId(), null, "ADDON_PACK", 700, "SALE-C8-" + kept, "COMPLETED",
+                Instant.now().minusSeconds(300), null));
+
+        MvcTestResult all = platformGet("/api/platform/payments?tenantId=" + t.tenantId());
+        assertThat(all.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<List<String>>json(all, "$.rows[*].type")).containsExactlyInAnyOrder("ADDON_PACK", "ADDON_PACK", "REFUND");
+        assertThat(TenantApi.<Integer>json(all, "$.totals.addonPackCents")).isEqualTo(2_700);
+        assertThat(TenantApi.<Integer>json(all, "$.totals.platformPlanCents")).isZero();
+        assertThat(TenantApi.<Integer>json(all, "$.totals.refundCents")).isEqualTo(-2_000);
+        assertThat(TenantApi.<Integer>json(all, "$.totals.cashFlowCents")).isEqualTo(700);
+
+        MvcTestResult onlyPacks = platformGet("/api/platform/payments?type=ADDON_PACK&tenantId=" + t.tenantId());
+        assertThat(onlyPacks.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<List<String>>json(onlyPacks, "$.rows[*].type")).containsExactly("ADDON_PACK", "ADDON_PACK");
+    }
+
+    /** La comisión de la plataforma sale de las ventas: comisiones cobradas menos las devueltas en reembolsos, en positivo. */
+    @Test
+    void platformCommissionComesFromSales() {
+        UUID member = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(member, t.tenantId(), null, "MEMBERSHIP", 1_000, "SALE-C8-" + member, "COMPLETED",
+                Instant.now().minusSeconds(1_800), null));
+        jdbc().sql("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id) VALUES (:id, :t, 'SALE_COMMISSION', -100, now(), :p)")
+                .param("id", UUID.randomUUID()).param("t", t.tenantId()).param("p", member).update();
+        jdbc().sql("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id, external_ref) VALUES (:id, :t, 'COMMISSION_REFUND', 40, now(), :p, 'R-1')")
+                .param("id", UUID.randomUUID()).param("t", t.tenantId()).param("p", member).update();
+
+        MvcTestResult r = platformGet("/api/platform/payments?tenantId=" + t.tenantId());
+        assertThat(TenantApi.<Integer>json(r, "$.totals.commissionCents")).isEqualTo(60);
+        assertThat(TenantApi.<Integer>json(platformGet("/api/platform/payments?type=PLATFORM_PLAN&tenantId=" + t.tenantId()), "$.totals.commissionCents")).isZero();
+        assertThat(TenantApi.<Integer>json(platformGet("/api/platform/payments?from=2099-01-01T00:00:00Z&tenantId=" + t.tenantId()), "$.totals.commissionCents")).isZero();
+    }
+
     @Test
     void ledgerOfATenantListsItsEntriesWithTheBalance() {
         credit(t.tenantId(), 10_000);

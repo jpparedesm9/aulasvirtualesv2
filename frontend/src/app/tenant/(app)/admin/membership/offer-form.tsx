@@ -1,11 +1,12 @@
 'use client';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import * as z from 'zod/mini';
 import { Alert, Button, Card, Field, Input, Switch, Textarea, useToast } from '@/components/ui';
 import { Link } from '@/components/ui/link';
 import { useApiForm } from '@/components/forms/use-api-form';
 import { ApiError, isApiError } from '@/lib/api/problem';
 import { useOffer, useUpdateOffer } from '@/lib/membership/hooks';
+import { formatUsd } from '@/lib/billing/money';
 import { centsToInput, parseUsdToCents } from '@/lib/membership/money';
 import type { OfferView } from '@/lib/membership/types';
 
@@ -26,6 +27,7 @@ export function OfferForm({ initial, publicUrl }: { initial: OfferView; publicUr
   const t = useTranslations('admin.membership');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
+  const locale = useLocale();
   const { toast } = useToast();
   const { data = initial } = useOffer(initial);
   const save = useUpdateOffer();
@@ -47,6 +49,9 @@ export function OfferForm({ initial, publicUrl }: { initial: OfferView; publicUr
     onSuccess: () => toast({ title: t('saved'), tone: 'success' }),
   });
   const { register, watch, setValue, formState: { errors } } = form;
+  // La estimación es del precio guardado: mientras se edita otro precio se oculta para no mostrar una cifra que no corresponde.
+  const typedPrice = parseUsdToCents(watch('price'));
+  const showEstimate = data.priceCents > 0 && typedPrice === data.priceCents;
   const msg = (m?: string) => (m === 'tooLong' ? t('tooLong') : m === 'priceInvalid' ? t('priceInvalid') : m);
   return (
     <div className="grid gap-7">
@@ -64,6 +69,7 @@ export function OfferForm({ initial, publicUrl }: { initial: OfferView; publicUr
             <Field htmlFor="offer-price" label={t('price')} help={t('priceHelp')} error={msg(errors.price?.message)}>
               <Input id="offer-price" inputMode="decimal" autoComplete="off" {...register('price')} />
             </Field>
+            {showEstimate ? <p className="-mt-3 text-sm text-fg-muted">{t('estimatedNet', { amount: formatUsd(data.estimatedNetCents, locale) })}</p> : null}
             <Field htmlFor="offer-title" label={t('titleLabel')} help={t('titleHelp')} error={msg(errors.title?.message)}>
               <Input id="offer-title" maxLength={80} {...register('title')} />
             </Field>

@@ -3,7 +3,7 @@ import { renderWithProviders as render, screen, userEvent } from '@/test/render'
 import type { OfferView } from '@/lib/membership/types';
 import { OfferForm } from './offer-form';
 
-const base: OfferView = { enabled: false, priceCents: 1500, title: 'Comunidad', benefits: 'Todo', sellingEnabled: true, paypalConfigured: true };
+const base: OfferView = { enabled: false, priceCents: 1500, title: 'Comunidad', benefits: 'Todo', sellingEnabled: true, paypalConfigured: true, estimatedNetCents: 1239 };
 const problem = (status: number, code: string) => new Response(JSON.stringify({ status, code, detail: code }), { status, headers: { 'content-type': 'application/problem+json' } });
 
 describe('OfferForm', () => {
@@ -71,6 +71,20 @@ describe('OfferForm', () => {
     await userEvent.type(price, '15');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Para vender membresías la institución necesita el plan Comunidad.');
+  });
+
+  it('tells the institution what it receives per charge at the saved price, and hides the estimate while the price is being edited', async () => {
+    render(<OfferForm initial={base} publicUrl="https://demo.test/unirse" />);
+    expect(screen.getByText(/Recibes ≈/)).toHaveTextContent(/Recibes ≈ .*12,39.* por cobro/);
+    const price = screen.getByLabelText(/Precio mensual/);
+    await userEvent.clear(price);
+    await userEvent.type(price, '20');
+    expect(screen.queryByText(/Recibes ≈/)).toBeNull();
+  });
+
+  it('shows no estimate for a free offer', () => {
+    render(<OfferForm initial={{ ...base, priceCents: 0, estimatedNetCents: 0 }} publicUrl="https://demo.test/unirse" />);
+    expect(screen.queryByText(/Recibes ≈/)).toBeNull();
   });
 
   it('has no axe violations', async () => {

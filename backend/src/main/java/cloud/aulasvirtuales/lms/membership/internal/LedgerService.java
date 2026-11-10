@@ -125,7 +125,7 @@ public class LedgerService implements Ledger {
         List<LedgerStore.MonthTotal> out = new ArrayList<>(months);
         for (int i = 0; i < months; i++) {
             String key = first.plusMonths(i).toString();
-            out.add(found.getOrDefault(key, new LedgerStore.MonthTotal(key, 0, 0)));
+            out.add(found.getOrDefault(key, LedgerStore.MonthTotal.empty(key)));
         }
         return out;
     }

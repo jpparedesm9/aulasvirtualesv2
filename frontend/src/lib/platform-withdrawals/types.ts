@@ -27,7 +27,7 @@ export interface PlatformWithdrawalDetail {
 
 export interface WithdrawalCounts { requested: number; approved: number }
 
-export const PAYMENT_TYPES = ['PLATFORM_PLAN', 'MEMBERSHIP', 'REFUND', 'WITHDRAWAL'] as const;
+export const PAYMENT_TYPES = ['PLATFORM_PLAN', 'ADDON_PACK', 'MEMBERSHIP', 'REFUND', 'WITHDRAWAL'] as const;
 export type PaymentType = (typeof PAYMENT_TYPES)[number];
 
 /**
@@ -40,12 +40,12 @@ export interface UnifiedPaymentRow {
 }
 
 export interface PaymentTotals {
-  platformPlanCents: number; membershipCents: number; refundCents: number; withdrawalCents: number; commissionCents: number; cashFlowCents: number;
+  platformPlanCents: number; addonPackCents: number; membershipCents: number; refundCents: number; withdrawalCents: number; commissionCents: number; cashFlowCents: number;
 }
 
 export interface PaymentsPage { rows: UnifiedPaymentRow[]; totals: PaymentTotals }
 
-export type LedgerKind = 'SALE' | 'REFUND' | 'REVERSAL' | 'WITHDRAWAL' | 'COMMISSION' | 'ADJUSTMENT';
+export type LedgerKind = 'SALE' | 'REFUND' | 'REVERSAL' | 'WITHDRAWAL' | 'COMMISSION' | 'PROCESSOR_FEE' | 'SALE_COMMISSION' | 'COMMISSION_REFUND' | 'ADJUSTMENT';
 
 /** Los débitos de un retiro llevan `availableAt` = 1970 (cuentan como disponibles desde siempre): la vista solo muestra fechas futuras. */
 export interface LedgerRow {

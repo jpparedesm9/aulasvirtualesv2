@@ -103,7 +103,7 @@ describe('PlansView', () => {
     await userEvent.type(within(dialog).getByLabelText(/^Nombre/), 'Pro 50');
     await userEvent.type(within(dialog).getByLabelText(/Usuarios activos al mes/), '50');
     await userEvent.type(within(dialog).getByLabelText(/^Consultas de IA/), '500');
-    await userEvent.type(within(dialog).getByLabelText(/Comisión al retirar/), '6');
+    await userEvent.type(within(dialog).getByLabelText(/Comisión por venta \(%\)/), '6');
     await userEvent.clear(within(dialog).getByLabelText(/Precio mensual/));
     await userEvent.type(within(dialog).getByLabelText(/Precio mensual/), '39.9');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
@@ -133,12 +133,12 @@ describe('PlansView', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { annualFreeMonths: 3 } });
-    expect(screen.getByText(/se descuenta de cada retiro/i)).toBeInTheDocument();
+    expect(screen.getByText(/se aplica a cada venta de membresía/i)).toBeInTheDocument();
   });
 
   it('sends the withdrawal settings in cents and validates the billing contact', async () => {
     render(<PlansView initialPlans={[FREE, BASIC]} initialSettings={settings} />);
-    const fee = screen.getByLabelText(/Comisión de retiros/);
+    const fee = screen.getByLabelText(/Comisión por venta \(planes sin comisión propia\)/);
     await userEvent.clear(fee);
     await userEvent.type(fee, '12');
     const min = screen.getByLabelText(/Retiro mínimo/);

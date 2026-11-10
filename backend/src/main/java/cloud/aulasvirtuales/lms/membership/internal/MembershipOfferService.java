@@ -1,7 +1,9 @@
 package cloud.aulasvirtuales.lms.membership.internal;
 
+import cloud.aulasvirtuales.lms.billing.BillingTerms;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.billing.PayPalGateway;
+import cloud.aulasvirtuales.lms.billing.SaleCharges;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
@@ -20,7 +22,8 @@ public class MembershipOfferService {
 
     public static final int MAX_PRICE_CENTS = 100_000;
 
-    public record OfferView(boolean enabled, int priceCents, String title, String benefits, boolean sellingEnabled, boolean paypalConfigured) { }
+    /** {@code estimatedNetCents}: lo que recibiría la institución por un cobro al precio vigente (precio − tarifa estimada − comisión de su plan); 0 si el precio es 0. */
+    public record OfferView(boolean enabled, int priceCents, String title, String benefits, boolean sellingEnabled, boolean paypalConfigured, int estimatedNetCents) { }
     public record PayPalPlan(String id, int priceCents) { }
 
     private final MembershipOfferStore offers;
@@ -28,18 +31,28 @@ public class MembershipOfferService {
     private final PayPalGateway paypal;
     private final TenantLookup tenants;
     private final SessionAdvisoryLock lock;
+    private final BillingTerms terms;
 
-    MembershipOfferService(MembershipOfferStore offers, Entitlements entitlements, PayPalGateway paypal, TenantLookup tenants, SessionAdvisoryLock lock) {
+    MembershipOfferService(MembershipOfferStore offers, Entitlements entitlements, PayPalGateway paypal, TenantLookup tenants, SessionAdvisoryLock lock,
+                           BillingTerms terms) {
         this.offers = offers;
         this.entitlements = entitlements;
         this.paypal = paypal;
         this.tenants = tenants;
         this.lock = lock;
+        this.terms = terms;
     }
 
     public OfferView view(UUID tenantId) {
         MembershipOfferStore.Offer o = offers.get(tenantId);
-        return new OfferView(o.enabled(), o.priceCents(), o.title(), o.benefits(), entitlements.current(tenantId).sellingEnabled(), paypal.configured());
+        return new OfferView(o.enabled(), o.priceCents(), o.title(), o.benefits(), entitlements.current(tenantId).sellingEnabled(), paypal.configured(),
+                estimatedNetCents(tenantId, o.priceCents()));
+    }
+
+    /** Lo mismo que una venta real a ese precio: cálculo de {@link SaleCharges} con la tarifa estimada y la comisión del plan vigente. */
+    private int estimatedNetCents(UUID tenantId, int priceCents) {
+        if (priceCents <= 0) return 0;
+        return SaleCharges.of(priceCents, null, terms.estimateProcessorFeeCents(priceCents), terms.commissionPct(tenantId)).netCents(priceCents);
     }
 
     public OfferView update(UUID tenantId, boolean enabled, int priceCents, String title, String benefits) {

@@ -23,9 +23,9 @@ const mv = (over: Partial<UnifiedPaymentRow>): UnifiedPaymentRow => ({
 });
 const PAGE: PaymentsPage = {
   rows: [mv({}), mv({ type: 'WITHDRAWAL', id: 'w-1', tenantId: T2, tenantSlug: 'colegio-b', amountCents: -9_000, commissionCents: 1_000, reference: 'PP-123', status: 'PAID' })],
-  totals: { platformPlanCents: 2_500, membershipCents: 0, refundCents: 0, withdrawalCents: -9_000, commissionCents: 1_000, cashFlowCents: -6_500 },
+  totals: { platformPlanCents: 2_500, addonPackCents: 0, membershipCents: 0, refundCents: 0, withdrawalCents: -9_000, commissionCents: 1_000, cashFlowCents: -6_500 },
 };
-const EMPTY_PAGE: PaymentsPage = { rows: [], totals: { platformPlanCents: 0, membershipCents: 0, refundCents: 0, withdrawalCents: 0, commissionCents: 0, cashFlowCents: 0 } };
+const EMPTY_PAGE: PaymentsPage = { rows: [], totals: { platformPlanCents: 0, addonPackCents: 0, membershipCents: 0, refundCents: 0, withdrawalCents: 0, commissionCents: 0, cashFlowCents: 0 } };
 
 interface Call { url: string; method: string }
 let calls: Call[];
@@ -60,6 +60,20 @@ describe('PaymentsView', () => {
     expect(screen.getByText(usd(-6_500))).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'colegio-b' })).toHaveAttribute('href', `/console/billing/ledger/${T2}`);
     await expectNoA11yViolations(container);
+  });
+
+  it('filters by credit packs and shows their total and their manual refund button', async () => {
+    const packPage: PaymentsPage = { rows: [mv({ type: 'ADDON_PACK', id: 'pack-1', tenantSlug: 'instituto-c', amountCents: 1_900, reference: 'SALE-PK' })],
+      totals: { ...EMPTY_PAGE.totals, addonPackCents: 1_900, cashFlowCents: 1_900 } };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(packPage));
+    render(<PaymentsView {...baseProps} initial={packPage} />);
+    const row = screen.getByRole('row', { name: /instituto-c/ });
+    expect(within(row).getByText('Paquete de créditos')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: /Marcar reembolsado/ })).toBeInTheDocument();
+    expect(screen.getByText('Paquetes cobrados')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Tipo' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Paquete de créditos' }));
+    expect(useRouter().replace).toHaveBeenLastCalledWith('/?type=ADDON_PACK');
   });
 
   it('the type filter rewrites the URL', async () => {

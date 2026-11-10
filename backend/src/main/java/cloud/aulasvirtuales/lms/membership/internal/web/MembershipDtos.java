@@ -40,9 +40,11 @@ public final class MembershipDtos {
     }
     public record MyMembership(MembershipJoinService.PublicView offer, MemberView subscription) { }
 
-    public record MonthView(String month, long grossCents, long refundsCents) { }
+    public record MonthView(String month, long grossCents, long refundsCents, long feesCents, long commissionCents, long netCents) { }
     public record IncomeView(long availableCents, long pendingCents, List<MonthView> months, int activeMembers, long mrrCents, int holdDays) { }
     public record MemberRow(UUID subscriptionId, UUID userId, String displayName, String email, SubscriptionStatus status, MemberSource source,
                             int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, Instant createdAt) { }
-    public record PaymentRow(UUID id, String memberName, int amountCents, String status, Instant paidAt, Instant refundedAt) { }
+    /** {@code netCents}: lo que el cobro acredita a la institución (importe − tarifa − comisión), sin descontar reembolsos. */
+    public record PaymentRow(UUID id, String memberName, int amountCents, String status, Instant paidAt, Instant refundedAt, int feeCents, int commissionCents,
+                             int netCents) { }
 }

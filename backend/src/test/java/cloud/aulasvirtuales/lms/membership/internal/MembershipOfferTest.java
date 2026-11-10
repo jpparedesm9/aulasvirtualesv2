@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.membership.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cloud.aulasvirtuales.lms.billing.BillingTerms;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
@@ -19,6 +20,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 class MembershipOfferTest extends MembershipTestSupport {
+
+    @Autowired BillingTerms terms;
 
     @Autowired MembershipOfferService offerService;
 
@@ -40,6 +43,20 @@ class MembershipOfferTest extends MembershipTestSupport {
         assertThat(TenantApi.<Integer>json(read, "$.priceCents")).isEqualTo(1500);
         assertThat(TenantApi.<String>json(read, "$.benefits")).isEqualTo("Todos los cursos\nForo");
         assertThat(offerService.open(t.tenantId())).isTrue();
+    }
+
+    /** Precio 1000 con el plan al 8 %: tarifa estimada 84 y comisión 80, la misma cuenta de una venta real (836). */
+    @Test
+    void offerShowsWhatTheInstitutionReceives() {
+        community();
+        revokePlans(t.tenantId());
+        grantPlan(t.tenantId(), "BASIC");   // comisión del 8 %
+        put(offer(true, 1000));
+        MvcTestResult read = api.get(admin, "/api/tenant/membership/offer");
+        assertThat(TenantApi.<Integer>json(read, "$.estimatedNetCents")).isEqualTo(836);
+        assertThat(TenantApi.<Integer>json(put(offer(true, 0)), "$.estimatedNetCents")).isZero();
+        assertThat(TenantApi.<Integer>json(put(offer(false, 2000)), "$.estimatedNetCents")).isEqualTo(
+                2000 - terms.estimateProcessorFeeCents(2000) - 160);
     }
 
     @Test

@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = "app.platform.admin-api-enabled", havingValue = "true", matchIfMissing = true)
 public class PlatformPaymentsController {
 
-    private static final Set<String> TYPES = Set.of("PLATFORM_PLAN", "MEMBERSHIP", "REFUND", "WITHDRAWAL");
+    private static final Set<String> TYPES = Set.of("PLATFORM_PLAN", "ADDON_PACK", "MEMBERSHIP", "REFUND", "WITHDRAWAL");
 
     private final PlatformPaymentsQueries queries;
     private final WithdrawalService service;

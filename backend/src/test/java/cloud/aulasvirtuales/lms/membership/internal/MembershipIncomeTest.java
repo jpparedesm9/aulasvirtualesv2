@@ -59,6 +59,40 @@ class MembershipIncomeTest extends MembershipTestSupport {
         assertThat(TenantApi.<String>json(payments, "$.content[0].memberName")).isEqualTo("Socio socio1");
     }
 
+    /** Venta de 1000 con tarifa 84 y comisión 100, reembolso de 400 (devuelve 40 de comisión): neto 1000 − 400 − 84 − 60 = 456. */
+    @Test
+    void monthShowsGrossFeesCommissionAndNet() {
+        UUID sub = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1000);
+        UUID pay = UUID.randomUUID();
+        superuser("INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at, fee_cents, commission_pct, commission_cents) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', 1000, 'SALE-NET-%s', 'COMPLETED', now(), 84, 10, 100)"
+                .formatted(pay, t.tenantId(), sub, pay));
+        ledger.recordSale(t.tenantId(), pay, 1000, new SaleCharges(84, false, 10, 100), Instant.now());
+        ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 400, "R-" + pay, new MembershipPayments.PaymentCharges(1000, 100));
+
+        MvcTestResult income = api.get(admin, "/api/tenant/membership/income");
+        assertThat(TenantApi.<Integer>json(income, "$.months[11].grossCents")).isEqualTo(1000);
+        assertThat(TenantApi.<Integer>json(income, "$.months[11].refundsCents")).isEqualTo(400);
+        assertThat(TenantApi.<Integer>json(income, "$.months[11].feesCents")).isEqualTo(84);
+        assertThat(TenantApi.<Integer>json(income, "$.months[11].commissionCents")).isEqualTo(60);
+        assertThat(TenantApi.<Integer>json(income, "$.months[11].netCents")).isEqualTo(456);
+
+        MvcTestResult payments = api.get(admin, "/api/tenant/membership/payments");
+        assertThat(TenantApi.<Integer>json(payments, "$.content[0].feeCents")).isEqualTo(84);
+        assertThat(TenantApi.<Integer>json(payments, "$.content[0].commissionCents")).isEqualTo(100);
+        assertThat(TenantApi.<Integer>json(payments, "$.content[0].netCents")).isEqualTo(816);
+    }
+
+    /** Un cobro anterior a la venta neta (cargos nulos) sale con tarifa y comisión 0. */
+    @Test
+    void aPaymentWithoutStoredChargesShowsZeros() {
+        UUID sub = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1500);
+        payment(sub, 1500);
+        MvcTestResult payments = api.get(admin, "/api/tenant/membership/payments");
+        assertThat(TenantApi.<Integer>json(payments, "$.content[0].feeCents")).isZero();
+        assertThat(TenantApi.<Integer>json(payments, "$.content[0].commissionCents")).isZero();
+        assertThat(TenantApi.<Integer>json(payments, "$.content[0].netCents")).isEqualTo(1500);
+    }
+
     @Test
     void anInstitutionWithoutSalesSeesZerosAndOthersCannotLook() {
         MvcTestResult income = api.get(admin, "/api/tenant/membership/income");
@@ -84,8 +118,8 @@ class MembershipIncomeTest extends MembershipTestSupport {
         ledger.recordAdjustment(t.tenantId(), 700, "ajuste manual");   // sin pago: usa created_at (este mes)
 
         List<LedgerStore.MonthTotal> months = ledger.lastMonths(t.tenantId(), 12);
-        assertThat(months.get(10)).isEqualTo(new LedgerStore.MonthTotal(previous.toString(), 1500, 400));
-        assertThat(months.get(11)).isEqualTo(new LedgerStore.MonthTotal(YearMonth.now(ZoneOffset.UTC).toString(), 0, 0));
+        assertThat(months.get(10)).isEqualTo(new LedgerStore.MonthTotal(previous.toString(), 1500, 400, 0, 0, 1100));
+        assertThat(months.get(11)).isEqualTo(new LedgerStore.MonthTotal(YearMonth.now(ZoneOffset.UTC).toString(), 0, 0, 0, 0, 0));
     }
 
     /**

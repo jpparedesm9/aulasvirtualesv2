@@ -12,8 +12,8 @@ const TONE: Record<MemberStatus, 'success' | 'warning' | 'neutral'> = { ACTIVE: 
 const SIZE = 20;
 
 /**
- * Panel de ingresos (spec B §4.5, §5): saldo disponible y en retención, meses, miembros y pagos. La serie mensual es NETA POR MES DE LA VENTA
- * (un reembolso resta del mes del cobro que revierte), por eso lleva un texto visible que lo aclara. Importes en centavos enteros.
+ * Panel de ingresos (spec B §4.5, §5): saldo disponible y en retención, meses, miembros y pagos. La serie mensual es lo que recibe la institución
+ * (bruto − reembolsos − tarifa del procesador − comisión) POR MES DE LA VENTA (un reembolso resta del mes del cobro que revierte), por eso lleva un texto visible que lo aclara. Importes en centavos enteros.
  */
 export function IncomeView({ initial, locale }: { initial?: Income; locale: string }) {
   const t = useTranslations('admin.income');
@@ -56,7 +56,28 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
           <Card>
             <CardHeader><CardTitle>{t('monthsTitle')}</CardTitle><CardDescription>{t('monthsDescription')}</CardDescription></CardHeader>
             <MonthlyBars label={t('monthsTitle')} format={money} columns={{ month: t('colMonth'), value: t('colNet') }} caption={t('monthsCaption')}
-              data={data.months.map((m) => ({ key: m.month, label: monthLabel(m.month), value: m.grossCents - m.refundsCents }))} />
+              data={data.months.map((m) => ({ key: m.month, label: monthLabel(m.month), value: m.netCents }))} />
+            {data.months.some((m) => m.grossCents !== 0 || m.refundsCents !== 0 || m.feesCents !== 0 || m.commissionCents !== 0) ? (
+              <div className="mt-6"><Table>
+                <caption className="sr-only">{t('monthsDetail')}</caption>
+                <TableHeader><TableRow>
+                  <TableHead>{t('colMonth')}</TableHead><TableHead>{t('colGross')}</TableHead><TableHead>{t('colRefunds')}</TableHead>
+                  <TableHead>{t('colProcessorFee')}</TableHead><TableHead>{t('colCommission')}</TableHead><TableHead>{t('colNet')}</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
+                  {data.months.filter((m) => m.grossCents !== 0 || m.refundsCents !== 0 || m.feesCents !== 0 || m.commissionCents !== 0).map((m) => (
+                    <TableRow key={m.month}>
+                      <TableCell>{monthLabel(m.month)}</TableCell>
+                      <TableCell className="tabular-nums">{money(m.grossCents)}</TableCell>
+                      <TableCell className="tabular-nums">{money(m.refundsCents)}</TableCell>
+                      <TableCell className="tabular-nums">{money(m.feesCents)}</TableCell>
+                      <TableCell className="tabular-nums">{money(m.commissionCents)}</TableCell>
+                      <TableCell className="tabular-nums">{money(m.netCents)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table></div>
+            ) : null}
           </Card>
         </>
       ) : null}
@@ -97,14 +118,18 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
           <>
             <Table aria-labelledby="income-payments">
               <TableHeader><TableRow>
-                <TableHead>{t('colDate')}</TableHead><TableHead>{t('colMember')}</TableHead><TableHead>{t('colAmount')}</TableHead><TableHead>{t('colStatus')}</TableHead>
+                <TableHead>{t('colDate')}</TableHead><TableHead>{t('colMember')}</TableHead><TableHead>{t('colAmount')}</TableHead><TableHead>{t('colFee')}</TableHead><TableHead>{t('colCommission')}</TableHead>
+                <TableHead>{t('colNet')}</TableHead><TableHead>{t('colStatus')}</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {payments.data.content.length === 0 ? <TableEmpty colSpan={4}>{t('noPayments')}</TableEmpty> : payments.data.content.map((p) => (
+                {payments.data.content.length === 0 ? <TableEmpty colSpan={7}>{t('noPayments')}</TableEmpty> : payments.data.content.map((p) => (
                   <TableRow key={p.id}>
                     <TableCell>{date(p.paidAt)}</TableCell>
                     <TableCell>{p.memberName ?? t('unknownMember')}</TableCell>
                     <TableCell>{money(p.amountCents)}</TableCell>
+                    <TableCell>{money(p.feeCents)}</TableCell>
+                    <TableCell>{money(p.commissionCents)}</TableCell>
+                    <TableCell>{money(p.netCents)}</TableCell>
                     <TableCell><Badge tone={p.status === 'COMPLETED' ? 'success' : 'neutral'}>{t(`payment${p.status}`)}</Badge></TableCell>
                   </TableRow>
                 ))}

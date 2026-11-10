@@ -12,7 +12,7 @@ import type { LedgerKind, TenantLedgerView } from '@/lib/platform-withdrawals/ty
 import { BillingPager } from '../../billing-pager';
 
 const KIND_TONE: Record<LedgerKind, 'success' | 'warning' | 'danger' | 'neutral' | 'info' | 'accent'> = {
-  SALE: 'success', REFUND: 'warning', REVERSAL: 'danger', WITHDRAWAL: 'neutral', COMMISSION: 'info', ADJUSTMENT: 'accent',
+  SALE: 'success', REFUND: 'warning', REVERSAL: 'danger', WITHDRAWAL: 'neutral', COMMISSION: 'info', PROCESSOR_FEE: 'info', SALE_COMMISSION: 'info', COMMISSION_REFUND: 'success', ADJUSTMENT: 'accent',
 };
 
 /**

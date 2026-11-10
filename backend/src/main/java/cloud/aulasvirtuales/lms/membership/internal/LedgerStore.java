@@ -18,7 +18,10 @@ public class LedgerStore {
     /** {@code externalRef}: referencia en la pasarela (id del reembolso), o nula. */
     public record Entry(UUID id, UUID tenantId, String kind, long amountCents, Instant availableAt, UUID paymentId, UUID withdrawalId, String note,
                         String externalRef, Instant createdAt) { }
-    public record MonthTotal(String month, long grossCents, long refundsCents) { }
+    /** Totales de un mes, todos en positivo: {@code commissionCents} ya descuenta la comisión devuelta; {@code netCents = bruto − reembolsos − tarifas − comisión}. */
+    public record MonthTotal(String month, long grossCents, long refundsCents, long feesCents, long commissionCents, long netCents) {
+        static MonthTotal empty(String month) { return new MonthTotal(month, 0, 0, 0, 0, 0); }
+    }
 
     private final JdbcClient jdbc;
 
@@ -51,7 +54,7 @@ public class LedgerStore {
     }
 
     /**
-     * Ventas brutas y devoluciones (en positivo) por mes UTC desde {@code since}, solo los meses con asientos. El mes es el del PAGO
+     * Ventas brutas, devoluciones, tarifas y comisión neta de devoluciones (todo en positivo) por mes UTC desde {@code since}, solo los meses con asientos. El mes es el del PAGO
      * ({@code billing_payment.paid_at}): una venta registrada tarde por un reintento del webhook o el repaso cae en su mes real, y
      * su reembolso se resta en ese mismo mes. Los asientos sin pago (ADJUSTMENT) usan {@code created_at}.
      */
@@ -60,11 +63,16 @@ public class LedgerStore {
         return jdbc.sql("""
                 SELECT to_char(coalesce(p.paid_at, e.created_at) AT TIME ZONE 'UTC', 'YYYY-MM') AS month,
                        coalesce(sum(e.amount_cents) FILTER (WHERE e.kind = 'SALE'), 0) AS gross,
-                       coalesce(-sum(e.amount_cents) FILTER (WHERE e.kind IN ('REFUND','REVERSAL')), 0) AS refunds
+                       coalesce(-sum(e.amount_cents) FILTER (WHERE e.kind IN ('REFUND','REVERSAL')), 0) AS refunds,
+                       coalesce(-sum(e.amount_cents) FILTER (WHERE e.kind = 'PROCESSOR_FEE'), 0) AS fees,
+                       coalesce(-sum(e.amount_cents) FILTER (WHERE e.kind IN ('SALE_COMMISSION','COMMISSION_REFUND')), 0) AS commission
                   FROM ledger_entry e LEFT JOIN billing_payment p ON p.id = e.payment_id
                  WHERE e.tenant_id = :t AND coalesce(p.paid_at, e.created_at) >= :since GROUP BY 1 ORDER BY 1""")
                 .param("t", tenantId).param("since", MembershipJdbc.odt(since))
-                .query((rs, n) -> new MonthTotal(rs.getString("month"), rs.getLong("gross"), rs.getLong("refunds"))).list();
+                .query((rs, n) -> {
+                    long gross = rs.getLong("gross"), refunds = rs.getLong("refunds"), fees = rs.getLong("fees"), commission = rs.getLong("commission");
+                    return new MonthTotal(rs.getString("month"), gross, refunds, fees, commission, gross - refunds - fees - commission);
+                }).list();
     }
 
     /** Suma con signo de los asientos del pago de esos tipos (0 si no hay). Se une a la transacción del llamador. */
