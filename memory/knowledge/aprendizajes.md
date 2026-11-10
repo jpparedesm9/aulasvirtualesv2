@@ -800,3 +800,9 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Humo de la landing por `grep` engaña con los nombres de plan:** `COMMUNITY`/`Community` aparecen en el HTML como claves i18n embebidas (`kindCOMMUNITY`, `needsCommunityTitle`) aunque el plan no se muestre; mirar el contexto (`grep -o '.\{80\}COMMUNITY.\{80\}'`) antes de dar por fallido el humo.
 - **`psql` desde `ssh … pct exec … bash -c "…"`:** las comillas simples de SQL no sobreviven a las tres capas de comillas; preferir consultas sin literales (`\dt`, columnas numéricas) o `-f` con un archivo en el servidor. Los nombres de columna hay que comprobarlos antes (`billing_plan` usa `monthly_price_cents`, no `price_cents`).
 - **Tareas largas en paralelo:** construir los Workers (`pnpm cf:build`) en local mientras el CT construye la imagen ahorra ~3 min; publicar (`cf:deploy:*`) solo después de que `deploy.sh` termine.
+
+## 2026-11-10 — Ronda final del Frente A
+- **Vitest: `beforeEach(() => mock.mockReset())` con flecha de expresión devuelve el mock**, y una prueba posterior que rechaza una promesa del mock se marca como fallo aunque el código la capture. Usar cuerpo de bloque `{ mock.mockReset(); }`.
+- **Un umbral de contraste se decide con la razón sin redondear** (WCAG no redondea): `#007eb7` sobre blanco es 4,4986 y no cumple 4,5 aunque se muestre «4,5». El redondeo queda para mostrar y para comparar con lo guardado; ambos validadores y el fixture compartido lo recogen.
+- **Una marca en una cabecera de 320 px se mide con el modo activo:** el reflow sin la cookie `av_ds=on` no ve el desborde que causa la marca (era de 440 px en español).
+

@@ -1045,6 +1045,7 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
 
 ## Frente A: adaptable y accesibilidad — pendientes tras la Tarea 15 (2026-11-10)
 - [ ] **Pasada con VoiceOver (usuario):** seguir `docs/accesibilidad/revision-manual.md` («Cómo hacer la pasada con VoiceOver»); al terminar, `'VoiceOver'` en `STATEMENT.screenReaders` (`frontend/src/lib/accessibility/statement.ts`). **NVDA: no realizada**, sin máquina con Windows. Los puntos «cambios de estado se anuncian» y «esquema de encabezados» solo los juzga un lector.
+- [ ] Marca del modo de ahorro de datos en la portada pública y en el inicio de la institución (no hay `AppShell`; la marca existe en el shell de la aplicación y en la cabecera del aula): añadir `DataSaverBadge` donde haya cabecera propia, comprobando que cabe a 320 px.
 - [ ] **Correo de contacto de accesibilidad (operador, tras desplegar):** fijar `accessibility.contact_email` en la consola de plataforma; sin él `/accesibilidad` da 404 y el pie del login no muestra enlace. Desplegar también aplica V44.
 - [ ] **Tarea 16 del plan (operador):** respaldo remoto (`BACKUP_REMOTE` sigue vacío); no hecha.
 - [ ] **Cifra real del ahorro de bytes del modo de ahorro de datos:** sin medir; en `pnpm dev` el JS propio (≈ 4,2 MB) la oculta y YouTube está simulado. Medir con `next start` y una red real, con y sin el modo, en una pantalla con vídeo y miniaturas. No afirmar ningún porcentaje antes.
