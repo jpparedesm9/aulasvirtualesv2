@@ -274,7 +274,8 @@ public class MemberCancellationService {
         if (cur.succeedsId() != null && cur.status() == SubscriptionStatus.PENDING) {
             try {
                 cur = lifecycle.abandonPending(cur);
-            } catch (RuntimeException e) {   // PayPal no deja leerla: nunca 502; la retira el repaso (no cobra sin aprobar)
+            } catch (DomainException e) {   // PayPal no deja leerla: nunca 502; la retira el repaso (no cobra sin aprobar)
+                if (!MemberSubscriptionService.paypalUnavailable(e)) throw e;
                 log.warn("Baja por la institución: no se pudo retirar la sucesora {} ({})", cur.id(), e.getClass().getSimpleName());
                 return cur;
             }

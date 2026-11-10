@@ -537,4 +537,94 @@ class MembershipKeepTest extends MembershipTestSupport {
         assertThat(a.currentPeriodStart()).isEqualTo(reload(m.sub()).currentPeriodEnd());
         assertThat(a.currentPeriodEnd()).isEqualTo(a.currentPeriodStart());
     }
+
+    // ------------------------------------------------------------------ ronda de correcciones 2
+
+    /**
+     * Una sucesora nunca recibe un periodo que no se le cobró: hasta su primera venta su fin es su inicio, por muchas conciliaciones
+     * que haya y venga o no el próximo cobro de PayPal (también pasado el inicio). Solo una venta registrada la alarga.
+     */
+    @Test
+    void untilItsFirstSaleASuccessorsEndStaysAtItsStartWhateverTheReconciles() {
+        Member m = member("keep22");
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatusOk();
+        MemberSub succ = successorOf(m.sub());
+        FakePayPal.get().omitNextBillingTime(true);
+        try {
+            FakePayPal.get().activate(succ.paypalSubscriptionId());
+            join.afterReturn(t.tenantId(), succ.id());
+            Instant start = reload(succ).currentPeriodStart();
+            lifecycle.reconcile(succ);
+            lifecycle.reconcile(succ);
+            lifecycle.sweep();
+            assertThat(reload(succ).currentPeriodStart()).isEqualTo(start);
+            assertThat(reload(succ).currentPeriodEnd()).isEqualTo(start);
+
+            // pasado el inicio y sin venta aún: tampoco
+            Instant at = Instant.now().minusSeconds(60);
+            superuser("UPDATE member_subscription SET current_period_end = '" + at + "' WHERE id = '" + m.sub().id() + "'");
+            superuser("UPDATE member_subscription SET current_period_start = '" + at + "', current_period_end = '" + at + "' WHERE id = '" + succ.id() + "'");
+            lifecycle.reconcile(succ);
+            lifecycle.sweep();
+            assertThat(reload(succ).currentPeriodEnd()).isEqualTo(at);
+            assertThat(active(succ.userId())).isTrue();   // sin baja: en vigor hasta su fin más la gracia
+
+            // la primera venta registrada sí la alarga
+            lifecycle.recordSale(succ, new PayPalSubscriptionHandler.Sale("SALE-K-" + UUID.randomUUID(), 1500, Instant.now(), null));
+            assertThat(reload(succ).currentPeriodEnd()).isAfter(Instant.now().plus(Duration.ofDays(27)));
+        } finally {
+            FakePayPal.get().omitNextBillingTime(false);
+        }
+    }
+
+    /** Además, con el próximo cobro informado (= inicio) y la conciliación de cada pasada, el fin sigue en el inicio. */
+    @Test
+    void anUnchargedSuccessorReconciledByTheSweepKeepsItsEndAtItsStart() {
+        Member m = member("keep23");
+        MemberSub succ = keptAndApproved(m);
+        Instant start = succ.currentPeriodStart();
+        Instant at = Instant.now().minusSeconds(60);
+        superuser("UPDATE member_subscription SET current_period_end = '" + at + "' WHERE id = '" + m.sub().id() + "'");
+        superuser("UPDATE member_subscription SET current_period_start = '" + at + "', current_period_end = '" + at + "' WHERE id = '" + succ.id() + "'");
+        FakePayPal.get().started(succ.paypalSubscriptionId(), at);   // PayPal informa el próximo cobro a un mes: aún no cobró
+
+        lifecycle.reconcile(succ);
+
+        assertThat(start).isAfter(at);
+        assertThat(reload(succ).currentPeriodEnd()).isEqualTo(at);
+    }
+
+    /**
+     * PayPal devuelve un inicio un segundo posterior al fin de la cancelada: el inicio local de la sucesora es el fin de la cancelada,
+     * así que en ningún instante del relevo falta una fila en vigor y no se suspende ninguna matrícula.
+     */
+    @Test
+    void aStartEchoedLaterByPayPalLeavesNoInstantWithoutAccess() {
+        course("KEEP-C", true);
+        Member m = member("keep24");
+        UUID userId = m.sub().userId();
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatusOk();
+        MemberSub pred = reload(m.sub());
+        Instant e = pred.currentPeriodEnd();
+        MemberSub succ = successorOf(pred);
+        FakePayPal.get().started(succ.paypalSubscriptionId(), e.plusSeconds(1));
+        FakePayPal.get().activate(succ.paypalSubscriptionId());   // próximo cobro = inicio devuelto (e + 1 s)
+
+        assertThat(join.afterReturn(t.tenantId(), succ.id())).isEqualTo(SubscriptionStatus.ACTIVE);
+        lifecycle.reconcile(succ);
+        lifecycle.sweep();
+
+        MemberSub s = reload(succ);
+        assertThat(s.currentPeriodStart()).isEqualTo(e);
+        assertThat(s.currentPeriodEnd()).isEqualTo(e);
+        MemberSub p = reload(pred);
+        for (long ms : new long[] {-1000, 0, 1, 500, 999, 1000, 1001, 60_000}) {
+            Instant at = e.plusMillis(ms);
+            assertThat(MemberSubscriptionService.inForce(p, at, GRACE) || MemberSubscriptionService.inForce(s, at, GRACE)).as("en vigor en e%+d ms", ms).isTrue();
+        }
+        assertThat(membershipEnrollments(userId, "ACTIVE")).isEqualTo(1);
+        assertThat(membershipEnrollments(userId, "SUSPENDED")).isZero();
+    }
 }

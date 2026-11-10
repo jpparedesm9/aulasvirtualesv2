@@ -285,11 +285,14 @@ public class MemberSubscriptionService implements Memberships {
             if (periodFrozenByCancel(fresh)) {   // PayPal informa el próximo cobro, que no debe ocurrir: el periodo no se mueve
                 start = fresh.currentPeriodStart();
                 end = fresh.currentPeriodEnd();
+            } else if (fresh.succeedsId() != null) {
+                // sucesora: su inicio local es el fin de la cancelada (sin hueco aunque PayPal devuelva otro instante) y, hasta su primera
+                // venta registrada, su fin es su inicio: nunca un periodo que no se le cobró, venga o no el próximo cobro de PayPal
+                start = fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : successorStart(fresh, remote, now);
+                end = charged(fresh) ? (remote.nextBillingTime() != null ? remote.nextBillingTime() : plusMonth(start)) : start;
             } else {
                 start = remote.startTime() != null ? remote.startTime() : fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now;
-                // sucesora con inicio futuro: su primer periodo termina en su primer cobro (nunca un mes sin cobrar en vigor)
-                boolean successorAhead = fresh.succeedsId() != null && fresh.status() == SubscriptionStatus.PENDING && start.isAfter(now);
-                end = remote.nextBillingTime() != null ? remote.nextBillingTime() : successorAhead ? start : plusMonth(start);
+                end = remote.nextBillingTime() != null ? remote.nextBillingTime() : plusMonth(start);
             }
             boolean first = fresh.status() == SubscriptionStatus.PENDING;
             boolean recovered = fresh.status() == SubscriptionStatus.PAST_DUE;
@@ -345,6 +348,21 @@ public class MemberSubscriptionService implements Memberships {
         if (approvedSuccessor(u).isPresent()) return new Outcome(u, null);
         return new Outcome(u, () -> { notifier.expired(u); notifier.memberLeft(u); });
     }
+
+    /**
+     * Inicio local de una sucesora al aprobarse: el fin de la cancelada a la que releva (el {@code start_time} que se pidió a PayPal).
+     * Si PayPal devuelve un instante anterior se toma ese; uno posterior (redondeo) nunca, porque abriría un hueco sin acceso. Sin
+     * cancelada legible, el de PayPal o ahora.
+     */
+    private Instant successorStart(MemberSub fresh, PayPalGateway.RemoteSubscription remote, Instant now) {
+        Instant echoed = remote.startTime();
+        Instant predecessorEnd = subs.byId(fresh.succeedsId()).map(MemberSub::currentPeriodEnd).orElse(null);
+        if (predecessorEnd == null) return echoed != null ? echoed : now;
+        return echoed != null && echoed.isBefore(predecessorEnd) ? echoed : predecessorEnd;
+    }
+
+    /** ¿Tiene ya una venta registrada (no tardía)? Lo único que da periodo a una sucesora. */
+    private boolean charged(MemberSub s) { return payments.lastSale(s.id()).filter(p -> !p.lateCharge()).isPresent(); }
 
     /** La sucesora aprobada (ACTIVE o PAST_DUE) de la fila, si la hay. */
     private Optional<MemberSub> approvedSuccessor(MemberSub s) {
@@ -559,7 +577,8 @@ public class MemberSubscriptionService implements Memberships {
         if (s.succeedsId() != null && s.status() == SubscriptionStatus.PENDING) {
             try {
                 s = abandonPending(s);
-            } catch (RuntimeException e) {   // PayPal no deja leerla: nunca 502; se sigue con la cancelada y el repaso la retira después
+            } catch (DomainException e) {   // PayPal no deja leerla: nunca 502; se sigue con la cancelada y el repaso la retira después
+                if (!paypalUnavailable(e)) throw e;
                 log.warn("Baja del miembro: no se pudo retirar la sucesora {} ({}); se sigue con la cancelada", s.id(), e.getClass().getSimpleName());
                 if (open.size() < 2) return s;
                 s = open.get(open.size() - 2);
@@ -1003,6 +1022,9 @@ public class MemberSubscriptionService implements Memberships {
             return false;
         }
     }
+
+    /** ¿Fallo de PayPal (error o sin configurar)? Los únicos que una baja se traga para no responder 502. */
+    static boolean paypalUnavailable(DomainException e) { return e.code() == ErrorCode.PAYPAL_ERROR || e.code() == ErrorCode.PAYPAL_NOT_CONFIGURED; }
 
     private static boolean notFound(DomainException e) { return Integer.valueOf(404).equals(e.properties().get("status")); }
 
