@@ -8,6 +8,19 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Requisitos técnicos: auditoría (2026-11-10)
+- **La skill `aulasvirtuales` describe la v1, no este repositorio.** Habla de `course_groups`, `academic_terms` e importación de usuarios por Excel, que aquí no existen. Para saber qué hay en la v2 se mira el código y esta memoria, no la skill.
+- **`PRODUCT.md` puede ir por delante del código.** Su línea 16 afirma «paralelos, periodos, importación masiva» y ninguna de las tres existe. Antes de dar un requisito por cumplido, buscar la migración y el controlador.
+- **El CSV que existe es de matrículas, no de usuarios.** `EnrolmentCsv` matricula cuentas que ya existen y responde «user not found» para las demás. «Carga masiva de usuarios» es otra función.
+- **Tres estándares cuelgan del calificador.** SCORM, LTI (AGS) y xAPI necesitan un sitio donde dejar la nota. `AssignmentGraded` ya se publica y nadie lo escucha: es el primer consumidor natural ([[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]]).
+- **Contenido SCORM: origen separado.** La API del runtime (`API`, `API_1484_11`) se busca en las ventanas padre, lo que empuja a servir el paquete en el mismo origen que la aplicación. No hacerlo: es JavaScript de terceros. Página envoltorio en el origen del contenido y `postMessage` hacia el aula.
+- **«Falta X» no es lo mismo que «X no está en todos los caminos».** La auditoría dio los subtítulos como hueco porque faltan en vídeo S3, Bunny y grabaciones; el usuario corrigió que ya existen, y es cierto: el proveedor predeterminado (servicio de vídeo) los trae. Al auditar, separar el camino por defecto de los residuales antes de llamar hueco a algo.
+- **Certificados necesitan «curso culminado», que no existe.** Solo hay completado por ítem, y el automático del vídeo no es a prueba de manipulación ([[backlog]]). La regla de culminación es la primera pieza del frente C.
+- **La revisión de constructor paga.** El borrador del frente A daba por hecho que las portadas de curso y los avatares eran imágenes (son degradados CSS e iniciales), que los colores podían ser `rgba` (solo `#RRGGBB`), que `components/ui/link.tsx` era el único envoltorio de `next/link` (hay 21 importaciones directas) y que axe ya medía WCAG 2.1 (`e2e/a11y.ts` no lleva `wcag21a` ni `wcag21aa`). Un lector sin contexto, con el repositorio delante, lo encontró todo.
+- **El anillo de foco no llega a 3:1.** `focus-ring` es una sombra con alfa de 0,18 a 0,25; en controles sin borde es lo único que se ve. Cifra del revisor (cerca de 1,3:1), sin confirmar con una prueba.
+- **El guardado del tema es una sola petición** (colores, logotipo, favicon, CSS). Cualquier validación nueva que se aplique siempre bloquea también cambios que no tienen que ver; hay que comparar con lo guardado.
+- **Auditar por frentes con agentes de solo lectura funciona si el encargo es neutro.** Pedir «estado real con `ruta:línea`, distinguiendo código de documentos» devolvió hechos comprobables; las afirmaciones clave se verificaron después a mano (`ItemKind`, `AuthMethod`, `EnrolMethod`, consumidores de `AssignmentGraded`, uso de `tracks`).
+
 ## Cobros: dinero correcto (2026-11-10)
 - **Índices parciales e `ON CONFLICT`:** al cambiar la unicidad completa `(pago, tipo)` por índices parciales (V43), `ON CONFLICT (cols)` deja de inferir el índice y falla. Usar `ON CONFLICT DO NOTHING` sin objetivo y comprobar el resultado (filas afectadas) para saber si el asiento ya existía.
 - **Reembolsos proporcionales sobre el acumulado:** devolver la comisión por parcial pierde centavos por redondeo; calcularla sobre el total acumulado reembolsado y restar lo ya devuelto hace que un reembolso total devuelva la comisión exacta.
