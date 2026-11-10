@@ -1123,7 +1123,7 @@
       "logo": "Logotipo", "favicon": "Favicon", "upload": "Subir imagen", "uploading": "Subiendo… {percent}%", "remove": "Quitar", "fileTooLarge": "La imagen supera 1 MB", "fileType": "Formato no admitido",
       "customCss": "CSS adicional", "customCssWarning": "El CSS se aplica a todos tus usuarios. Evita URLs externas.", "charsLeft": "{count} caracteres restantes",
       "saved": "Tema guardado", "invalidToken": "Valor no válido en {path}", "resetToken": "Restablecer al valor del tema",
-      "previewTitle": "Vista previa del tema", "fontBaseSize": "Tamaño base (px)", "sidebarWidth": "Ancho de la barra lateral (px)", "numberRange": "Entre {min} y {max}", "uploadFailed": "No se pudo subir la imagen"
+      "previewTitle": "Vista previa del tema", "fontBaseSize": "Tamaño base (px)", "sidebarWidth": "Ancho de la barra lateral (px)", "contrastRatio": "Contraste {ratio} a 1 con {background}; mínimo {min} a 1", "numberRange": "Entre {min} y {max}", "uploadFailed": "No se pudo subir la imagen"
     },
     "maintenance": {
       "title": "Mantenimiento",

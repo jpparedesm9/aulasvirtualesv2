@@ -67,6 +67,33 @@ describe('ThemeEditor', () => {
     expect(screen.getByRole('tab', { name: 'CSS avanzado' })).toHaveAttribute('data-state', 'active');
   });
 
+  it('un 422 por contraste pinta todas las rutas devueltas y abre la pestaña de tokens', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(problem(422, { code: 'THEME_INVALID', detail: 'contraste insuficiente', errors: [
+      { field: 'color.fg.muted', message: 'contraste 2,1 a 1 sobre bg.surface (mínimo 4,5 a 1)' },
+      { field: 'color.fg.link', message: 'contraste 1,5 a 1 sobre bg.app (mínimo 4,5 a 1)' },
+    ] }));
+    render(<ThemeEditor catalog={catalog} current={current} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('contraste 2,1 a 1 sobre bg.surface (mínimo 4,5 a 1)')).toBeInTheDocument();
+    expect(screen.getByText('contraste 1,5 a 1 sobre bg.app (mínimo 4,5 a 1)')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tokens' })).toHaveAttribute('data-state', 'active');
+  });
+
+  it('un tema que ya incumplía al cargar da aviso; empeorarlo da error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+    render(<ThemeEditor catalog={catalog} current={{ ...current, overrides: { color: { fg: { muted: '#aaaaaa' } } } }} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Tokens' }));
+    const input = screen.getByLabelText('Textos · muted');
+    expect(input).not.toHaveAttribute('aria-invalid');
+    expect(screen.getAllByText(/mínimo 4,5 a 1/)[0]).toHaveClass('text-status-warning-fg');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#cccccc');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#9a9a9a');
+    expect(input).not.toHaveAttribute('aria-invalid');
+  });
+
   it('posts the tokens to the preview frame (same origin only) on change and when the frame is ready', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
     render(<ThemeEditor catalog={catalog} current={current} />);

@@ -1,11 +1,12 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger, useToast } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { isApiError } from '@/lib/api/problem';
 import type { TenantThemeView, ThemeSummary, ThemeUpdate } from '@/lib/api/types';
+import { checkContrast, violationKey } from '@/lib/theme/contrast';
 import { diffOverrides, setTokenAt } from '@/lib/theme/editor';
 import { mergeTokens, type ThemeTokens } from '@/lib/theme/schema';
 import { BrandUploader, type BrandAsset } from './brand-uploader';
@@ -47,6 +48,14 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
   const [saving, setSaving] = useState(false);
 
   const base = tokensOf(catalog, themeCode);
+
+  // Contraste: lo que ya incumplía al cargar es un aviso mientras no empeore; lo nuevo (o lo que empeora) es un error.
+  const [initialRatios] = useState(() => new Map(checkContrast(tokens).map((v) => [violationKey(v), v.ratio])));
+  const contrast = useMemo(() => checkContrast(tokens), [tokens]);
+  const savedKeys = useMemo(
+    () => new Set(contrast.filter((v) => (initialRatios.get(violationKey(v)) ?? Infinity) <= v.ratio).map(violationKey)),
+    [contrast, initialRatios],
+  );
 
   // URLs de logo/favicon ya guardados: el backend solo da el id de activo; la URL se pide una vez al montar.
   useEffect(() => {
@@ -135,7 +144,7 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
               <TabsTrigger value="advanced">{t('advanced')}</TabsTrigger>
             </TabsList>
             <TabsContent value="catalog"><CatalogPicker catalog={catalog} themeCode={themeCode} base={base} tokens={tokens} onPick={onPick} /></TabsContent>
-            <TabsContent value="tokens"><TokenFields base={base} current={tokens} onChange={onToken} errors={errors} /></TabsContent>
+            <TabsContent value="tokens"><TokenFields base={base} current={tokens} onChange={onToken} errors={errors} contrast={contrast} savedKeys={savedKeys} /></TabsContent>
             <TabsContent value="brand"><BrandUploader logo={logo} favicon={favicon} onLogoChange={setLogo} onFaviconChange={setFavicon} /></TabsContent>
             <TabsContent value="advanced"><CustomCssField value={customCss} onChange={onCss} error={errors.customCss} /></TabsContent>
           </Tabs>
