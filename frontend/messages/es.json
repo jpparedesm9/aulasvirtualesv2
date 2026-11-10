@@ -156,7 +156,7 @@
     "methodTitle": "Cómo se evaluó",
     "methodAxe": "Con axe, de forma automática, en las pruebas de componente y en las pruebas de extremo a extremo.",
     "methodManual": "Con revisión manual usando {readers}.",
-    "methodManualPending": "Con una revisión del teclado en un navegador; la revisión con lector de pantalla está pendiente.",
+    "methodManualPending": "Con un recorrido automatizado de teclado en un navegador (Chromium), con capturas revisadas; la revisión con lector de pantalla está pendiente.",
     "methodDate": "Última evaluación: {date}.",
     "exceptionsTitle": "Excepciones conocidas",
     "exceptionMeetings": "La sala de reuniones en línea la proporciona un tercero y no controlamos su accesibilidad.",

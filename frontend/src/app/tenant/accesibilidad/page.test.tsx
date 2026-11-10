@@ -46,7 +46,8 @@ describe('tenant /accesibilidad', () => {
   it('sin lectores de pantalla usados no afirma que se hayan usado: dice que esa revisión está pendiente', async () => {
     respond(200, { contactEmail: 'a@b.test' });
     render(await AccessibilityStatementPage());
-    expect(screen.getByText(/revisión del teclado/)).toHaveTextContent(/lector de pantalla está pendiente/);
+    expect(screen.getByText(/recorrido automatizado de teclado/)).toHaveTextContent(/lector de pantalla está pendiente/);
+    expect(screen.queryByText(/revisión del teclado/)).not.toBeInTheDocument();
     expect(screen.queryByText(/VoiceOver/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Con revisión manual usando/)).not.toBeInTheDocument();
   });
