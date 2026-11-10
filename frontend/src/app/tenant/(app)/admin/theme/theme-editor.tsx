@@ -156,11 +156,13 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
         </div>
         <div className="min-w-0 flex-1 lg:sticky lg:top-[calc(var(--topbar-height)+var(--spacing-9))] lg:self-start">
           <h2 className="mb-5 text-sm font-medium text-fg-default">{t('preview')}</h2>
+          <a href="#theme-save" onClick={(e) => { e.preventDefault(); document.getElementById('theme-save')?.focus(); }}
+            className="sr-only focus:not-sr-only focus:mb-3 focus:inline-block focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{t('skipPreview')}</a>
           <PreviewFrame ref={frameRef} src={PREVIEW_SRC} title={t('previewTitle')} />
         </div>
       </div>
       <div data-sticky-actions className="sticky bottom-0 z-10 flex justify-end border-t border-border-subtle bg-bg-app py-6">
-        <Button loading={saving} onClick={save}>{tc('save')}</Button>
+        <Button id="theme-save" loading={saving} onClick={save}>{tc('save')}</Button>
       </div>
     </div>
   );

@@ -23,6 +23,17 @@ describe('ThemeEditor', () => {
     expect(container.querySelector('[data-sticky-actions]')).toContainElement(screen.getByRole('button', { name: 'Guardar' }));
   });
 
+  it('un enlace «Saltar la vista previa» va justo antes del iframe y lleva el foco al botón Guardar', async () => {
+    render(<ThemeEditor catalog={catalog} current={current} />);
+    const skip = screen.getByRole('link', { name: 'Saltar la vista previa' });
+    const frame = screen.getByTitle('Vista previa del tema');
+    expect(skip.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(skip.nextElementSibling).toBe(frame);
+    expect(frame).not.toHaveAttribute('tabindex', '-1');
+    await userEvent.click(skip);
+    expect(screen.getByRole('button', { name: 'Guardar' })).toHaveFocus();
+  });
+
   it('saves only the changed leaves, toasts, revalidates and refreshes the router', async () => {
     const calls: { url: string; method: string; body?: unknown }[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {

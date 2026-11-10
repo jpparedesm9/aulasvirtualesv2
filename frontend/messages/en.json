@@ -1140,7 +1140,7 @@
     },
     "roles": { "title": "Roles", "description": "Roles available in the institution.", "code": "Code", "name": "Name", "archetype": "Archetype", "empty": "There are no roles yet" },
     "theme": {
-      "title": "Theme", "description": "Choose a theme and adjust its tokens.", "catalog": "Catalog", "tokens": "Tokens", "brand": "Brand", "advanced": "Advanced CSS", "preview": "Preview",
+      "title": "Theme", "description": "Choose a theme and adjust its tokens.", "catalog": "Catalog", "tokens": "Tokens", "brand": "Brand", "advanced": "Advanced CSS", "preview": "Preview", "skipPreview": "Skip preview",
       "current": "Current", "choose": "Use this theme", "changeConfirm": "Change theme?", "changeBody": "The token adjustments of the current theme will be discarded.",
       "groupColorBg": "Backgrounds", "groupColorFg": "Text", "groupColorBorder": "Borders", "groupColorFill": "Fills", "groupColorAccent": "Accent", "groupColorStatus": "Status",
       "groupFont": "Typography", "groupRadius": "Radii", "groupLayout": "Layout", "colorScheme": "Scheme", "light": "Light", "dark": "Dark",
