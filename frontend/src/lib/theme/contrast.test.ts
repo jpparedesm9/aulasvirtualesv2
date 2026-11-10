@@ -33,3 +33,9 @@ it('salta un color que no es #RRGGBB', () => {
   expect(() => checkContrast(con('color.fg.muted', 'rojo'))).not.toThrow();
   expect(checkContrast(con('color.fg.muted', 'rojo')).some((x) => x.path === 'color.fg.muted')).toBe(false);
 });
+it.each((catalog as { code: string; tokens: ThemeTokens }[]).map((t) => [t.code, t.tokens] as const))(
+  'el tema %s del catálogo no tiene violaciones',
+  (_code, tokens) => {
+    expect(checkContrast(tokens)).toEqual([]);
+  },
+);
