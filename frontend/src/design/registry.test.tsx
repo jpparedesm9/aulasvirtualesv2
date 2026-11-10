@@ -4,7 +4,7 @@ import { GALLERY } from './registry';
 
 const SUBPARTS = new Set(['DialogTrigger', 'DialogClose', 'DialogContent', 'DialogFooter', 'AlertDialogTrigger', 'AlertDialogContent', 'SheetTrigger', 'SheetClose', 'SheetContent',
   'DropdownMenuTrigger', 'DropdownMenuContent', 'DropdownMenuItem', 'DropdownMenuSeparator', 'DropdownMenuLabel',
-  'DropdownMenuSub', 'DropdownMenuSubTrigger', 'DropdownMenuSubContent', 'DropdownMenuCheckboxItem', 'PopoverTrigger', 'PopoverContent',
+  'DropdownMenuSub', 'DropdownMenuSubTrigger', 'DropdownMenuSubContent', 'DropdownMenuCheckboxItem', 'DropdownMenuRadioGroup', 'DropdownMenuRadioItem', 'PopoverTrigger', 'PopoverContent',
   'TabsList', 'TabsTrigger', 'TabsContent', 'TableHeader', 'TableBody', 'TableRow', 'TableHead', 'TableCell', 'TableEmpty',
   'CardHeader', 'CardTitle', 'CardDescription', 'CardContent', 'CardFooter', 'AvatarGroup']);
 

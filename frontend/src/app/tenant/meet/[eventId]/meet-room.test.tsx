@@ -1,3 +1,4 @@
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { event } from '@/app/tenant/(app)/courses/[id]/calendar/fixtures';
 import { MeetRoom } from './meet-room';
@@ -171,5 +172,21 @@ describe('MeetRoom', () => {
     expect(window.location.href).not.toContain(TOKEN);
     expect(JSON.stringify(Object.entries(localStorage))).not.toContain(TOKEN);
     expect(JSON.stringify(Object.entries(sessionStorage))).not.toContain(TOKEN);
+  });
+});
+
+describe('MeetRoom — ahorro de datos', () => {
+  const NOTICE = 'Con el ahorro de datos activo: una reunión consume muchos datos.';
+  it('con el modo activo avisa en la cabecera con role="status"', async () => {
+    backend(() => Response.json(join));
+    render(<DataSaverProvider initial={{ pref: 'on', active: true }}><MeetRoom eventId="e1" /></DataSaverProvider>);
+    await screen.findByTestId('rtk-meeting');
+    expect(screen.getByRole('status')).toHaveTextContent(NOTICE);
+  });
+  it('sin el modo no hay aviso', async () => {
+    backend(() => Response.json(join));
+    render(<MeetRoom eventId="e1" />);
+    await screen.findByTestId('rtk-meeting');
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });

@@ -8,7 +8,7 @@
     "previous": "Anterior", "next": "Siguiente", "paginationStatus": "{from}–{to} de {total}",
     "showPassword": "Mostrar contraseña", "hidePassword": "Ocultar contraseña", "openMenu": "Abrir menú", "closeMenu": "Cerrar menú",
     "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido", "pagination": "Paginación", "breadcrumbs": "Ruta de navegación",
-    "dataSaver": { "label": "Ahorro de datos", "auto": "Automático", "on": "Activado", "off": "Desactivado", "help": "No carga vídeos ni imágenes hasta que lo pidas y consulta los avisos con menos frecuencia.", "active": "Ahorro de datos activo" }
+    "dataSaver": { "label": "Ahorro de datos", "auto": "Automático", "on": "Activado", "off": "Desactivado", "help": "No carga vídeos ni imágenes hasta que lo pidas y consulta los avisos con menos frecuencia.", "active": "Ahorro de datos activo", "loadVideo": "Cargar vídeo" }
   },
   "nav": {
     "membership": "Membresía", "income": "Ingresos", "withdrawals": "Retiros",
@@ -3740,6 +3740,7 @@
   },
   "meet": {
     "title": "Reunión",
+    "dataNotice": "Con el ahorro de datos activo: una reunión consume muchos datos.",
     "recordingNotice": "Esta reunión se graba",
     "recordingQuota": "Tu institución agotó los minutos de grabación de este mes: la reunión se puede hacer, pero no grabar.",
     "closed": "La reunión todavía no está abierta",

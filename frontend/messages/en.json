@@ -8,7 +8,7 @@
     "previous": "Previous", "next": "Next", "paginationStatus": "{from}–{to} of {total}",
     "showPassword": "Show password", "hidePassword": "Hide password", "openMenu": "Open menu", "closeMenu": "Close menu",
     "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "rail": "Side panel", "skipToContent": "Skip to content", "pagination": "Pagination", "breadcrumbs": "Breadcrumbs",
-    "dataSaver": { "label": "Data saver", "auto": "Automatic", "on": "On", "off": "Off", "help": "Videos and images load only when you ask, and notifications are checked less often.", "active": "Data saver on" }
+    "dataSaver": { "label": "Data saver", "auto": "Automatic", "on": "On", "off": "Off", "help": "Videos and images load only when you ask, and notifications are checked less often.", "active": "Data saver on", "loadVideo": "Load video" }
   },
   "nav": {
     "membership": "Membership", "income": "Income", "withdrawals": "Withdrawals",
@@ -3740,6 +3740,7 @@
   },
   "meet": {
     "title": "Meeting",
+    "dataNotice": "Data saver is on: a meeting uses a lot of data.",
     "recordingNotice": "This meeting is being recorded",
     "recordingQuota": "Your institution used up this month's recording minutes: the meeting can go ahead, but not be recorded.",
     "closed": "The meeting is not open yet",

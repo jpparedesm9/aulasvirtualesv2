@@ -1,7 +1,8 @@
 'use client';
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
-import { Alert, NativeVideo, Skeleton, VideoFrame } from '@/components/ui';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useDataSaver } from '@/components/app/data-saver';
+import { Alert, ClickToLoad, NativeVideo, Skeleton, VideoFrame } from '@/components/ui';
 import { isHttpUrl, type NativeVideoControl } from '@/components/ui/native-video';
 import { isHttpsUrl } from '@/components/ui/video-frame';
 import type { MaterialItemDto, MediaProvider, VideoStatus } from '@/lib/api/types';
@@ -53,6 +54,13 @@ const sameOrigin = (url: string, origin: string | null | undefined) => {
 
 export function VideoPlayer({ itemId, title, status, provider, controlRef, initialTime, durationSeconds, courseId, hasKnowledge = false, canEdit = false, item }: VideoPlayerProps) {
   const t = useTranslations('material');
+  const tds = useTranslations('common.dataSaver');
+  // Con el ahorro de datos el iframe espera al clic. Se decide una sola vez al montar: cambiar el interruptor no desmonta un reproductor en marcha.
+  const { active } = useDataSaver();
+  const [saver] = useState(() => active);
+  const gate = (frame: ReactNode) => (saver
+    ? <ClickToLoad label={tds('loadVideo')} title={t('videoTitle', { title })} className="aspect-video w-full">{frame}</ClickToLoad>
+    : frame);
   // El control del <video> llega por ref; el panel (y quien pase `controlRef`) reciben un objeto estable que lo delega, sin depender de cuándo se monta cada uno.
   // Con el servicio de vídeo, el control es el del iframe (`service`), que se fija al conocer el origen de entrega.
   const inner = useRef<NativeVideoControl>(null);
@@ -116,7 +124,7 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
     return (
       <div className="grid gap-8">
         <DockedPlayer started={started} control={control}>
-        <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={start}
+        <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={start} preload={saver ? 'none' : 'metadata'}
           onPlayback={(e) => {
             // El informe no depende de `tracked`: también la vista previa del docente reproduce desde el borde y cuenta.
             if (e.type === 'report') void sendPlaybackReport(itemId, { startupMs: e.startupMs, stalls: e.stalls, playedSeconds: e.playedSeconds });
@@ -137,7 +145,7 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
         <div className="grid gap-3">
           {playableWhileProcessing ? <Alert tone="info">{t('videoProcessingPlayable')}</Alert> : null}
           <DockedPlayer started={started} control={control}>
-            <VideoFrame src={frameSrc} title={t('videoTitle', { title })} allow="fullscreen; autoplay" iframeRef={frame.iframeRef} onLoad={frame.onLoad} />
+            {gate(<VideoFrame src={frameSrc} title={t('videoTitle', { title })} allow="fullscreen; autoplay" iframeRef={frame.iframeRef} onLoad={frame.onLoad} />)}
           </DockedPlayer>
         </div>
         {knowledge ?? transcribe}
@@ -147,5 +155,5 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
     );
   }
   if (!data.embedUrl || !isHttpsUrl(data.embedUrl)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
-  return <VideoFrame src={data.embedUrl} title={t('videoTitle', { title })} iframeRef={frame.iframeRef} onLoad={frame.onLoad} />;
+  return gate(<VideoFrame src={data.embedUrl} title={t('videoTitle', { title })} iframeRef={frame.iframeRef} onLoad={frame.onLoad} />);
 }

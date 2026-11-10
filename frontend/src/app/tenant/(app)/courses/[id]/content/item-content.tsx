@@ -3,7 +3,8 @@ import dynamic from 'next/dynamic';
 import { Download, ExternalLink } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, buttonVariants, Card, CardContent, Link, Skeleton, useToast, VideoFrame } from '@/components/ui';
+import { useDataSaver } from '@/components/app/data-saver';
+import { Alert, Button, buttonVariants, Card, CardContent, ClickToLoad, Link, Skeleton, useToast, VideoFrame } from '@/components/ui';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { MaterialFileInfo, MaterialItemDto } from '@/lib/api/types';
 import { canShowInline } from '@/lib/material/files';
@@ -34,6 +35,10 @@ export const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
 export function ItemContent({ courseId, item, initialTime, canEdit = false }: { courseId: string; item: MaterialItemDto; initialTime?: number; canEdit?: boolean }) {
   const t = useTranslations('material');
+  const tds = useTranslations('common.dataSaver');
+  // Con el ahorro de datos el embed de YouTube espera al clic; se decide al montar para no desmontar un vídeo en marcha.
+  const { active: saverActive } = useDataSaver();
+  const [saver] = useState(() => saverActive);
   // Progreso (hooks antes de cualquier return): con `tracked=false` (quien edita) no hacen nada y no hay más peticiones que el GET del progreso.
   const tracked = useCourseProgress(courseId).data?.tracked === true;
   const youtube = !!item.video && item.video.provider === 'YOUTUBE' && isYouTubeEmbed(item.video.embedUrl);
@@ -49,7 +54,8 @@ export function ItemContent({ courseId, item, initialTime, canEdit = false }: { 
     if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;
     // `enablejsapi=1` solo cuando se mide: sin progreso el embed queda exactamente como antes.
     const active = tracked && IFRAME_ADAPTERS_ENABLED;
-    return <VideoFrame src={active ? youtubeEmbedUrl(item.video.embedUrl!) : item.video.embedUrl!} title={t('videoTitle', { title: item.title })} iframeRef={yt.iframeRef} onLoad={yt.onLoad} />;
+    const frame = <VideoFrame src={active ? youtubeEmbedUrl(item.video.embedUrl!) : item.video.embedUrl!} title={t('videoTitle', { title: item.title })} iframeRef={yt.iframeRef} onLoad={yt.onLoad} />;
+    return saver ? <ClickToLoad label={tds('loadVideo')} title={t('videoTitle', { title: item.title })} className="aspect-video w-full">{frame}</ClickToLoad> : frame;
   }
   if (item.link) {
     // Solo http(s): un javascript: o data: en el DTO no debe llegar a un href.

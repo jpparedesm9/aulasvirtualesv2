@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatTime } from '@/app/tenant/(app)/courses/[id]/calendar/format';
+import { useDataSaver } from '@/components/app/data-saver';
 import { Button } from '@/components/ui/button';
 import { Link } from '@/components/ui/link';
 import { isApiError } from '@/lib/api/problem';
@@ -45,6 +46,7 @@ function phaseOf(err: unknown): Phase {
  */
 export function MeetRoom({ eventId }: { eventId: string }) {
   const t = useTranslations('meet');
+  const { active: saver } = useDataSaver();
   const locale = useLocale();
   const zone = useTimeZone() ?? 'UTC';
   const router = useRouter();
@@ -108,6 +110,7 @@ export function MeetRoom({ eventId }: { eventId: string }) {
             ? <h1 className="truncate text-sm font-semibold text-fg-primary">{phase.join.title}</h1>
             : <p className="truncate text-sm font-semibold text-fg-primary">{t('title')}</p>}
         </div>
+        {saver ? <p role="status" className="shrink-0 text-xs text-fg-muted">{t('dataNotice')}</p> : null}
         {phase.kind === 'ready' ? <p className="shrink-0 text-xs font-medium text-status-danger-fg">{phase.join.recordingAllowed === false && phase.join.role === 'HOST' ? t('recordingQuota') : t('recordingNotice')}</p> : null}
         {phase.kind === 'ready' || phase.kind === 'loading' ? back : null}
       </header>

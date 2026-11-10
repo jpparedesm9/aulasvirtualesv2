@@ -45,6 +45,7 @@ export * from './collapsible-section';
 export * from './sortable-list';
 export * from './native-video';
 export * from './video-frame';
+export * from './click-to-load';
 export * from './copy-field';
 export * from './upload-row';
 export * from './load-more';
