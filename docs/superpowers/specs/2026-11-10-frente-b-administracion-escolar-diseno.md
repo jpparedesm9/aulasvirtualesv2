@@ -107,6 +107,7 @@ Riesgo aceptado: en `SEPARATE`, un docente recién matriculado ve todo el curso 
 |---|---|
 | Participantes del curso (`GET /courses/{id}/participants`) | Columna «Paralelo», filtro por paralelo y por «sin paralelo», acción «Mover a paralelo» (una persona o varias). En `SEPARATE`, un docente asignado solo recibe a los de sus paralelos. Hoy la lista devuelve una fila por matrícula, no por persona: el paralelo, «mover» y los contadores se calculan **por persona** |
 | Entregas y calificación (`/courses/{id}/assignments/{itemId}/submissions`) | Filtro por paralelo. En `SEPARATE`, listar, ver y calificar a alguien de otro paralelo responde 404. El contador de «pendientes de calificar» cuenta solo lo visible para quien mira |
+| Avance de los participantes (`GET /courses/{id}/progress/participants`) | Filtro por paralelo, con el mismo alcance que la lista de participantes |
 | Participación del foro (informe y su CSV, que son por cada foro de actividad) | Filtro por paralelo, con el mismo alcance. El foro en sí no cambia |
 | Calendario | El diálogo de evento de un curso con paralelos ofrece «Dirigido a: todo el curso / paralelo X». `EventAudience` (el único sitio que decide la audiencia, también para avisos, recordatorios y el calendario suscrito) añade la regla: con paralelo, solo sus miembros y los docentes que lo ven. Un evento va a una cohorte **o** a un paralelo, nunca a los dos |
 | Matricular a mano y editar matrícula | Selector de paralelo |
