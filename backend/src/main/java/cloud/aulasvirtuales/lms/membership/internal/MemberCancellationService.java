@@ -14,6 +14,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -84,9 +85,10 @@ public class MemberCancellationService {
 
     /** Vista previa de la baja del miembro. 404 si no tiene suscripción abierta. */
     public Preview preview(UUID tenantId, UUID userId) {
-        MemberSub s = open(tenantId, userId);
+        List<MemberSub> open = open(tenantId, userId);
+        MemberSub s = paid(open);
         Assessment a = assess(s);
-        boolean cancellable = s.status() != SubscriptionStatus.PENDING && !MemberSubscriptionService.cancelRequested(s);
+        boolean cancellable = open.stream().anyMatch(o -> o.status() != SubscriptionStatus.PENDING && !MemberSubscriptionService.cancelRequested(o));
         return new Preview(cancellable, s.currentPeriodEnd(), a.block() == null, a.debitCents(), a.block());
     }
 
@@ -104,13 +106,19 @@ public class MemberCancellationService {
      */
     public Result cancel(UUID tenantId, UUID userId, boolean refundLastPayment, String note, UUID actor) {
         String n = note(note);
-        MemberSub s = open(tenantId, userId);
-        if (s.status() == SubscriptionStatus.PENDING) throw new DomainException(ErrorCode.BILLING_STATE);
+        List<MemberSub> open = open(tenantId, userId);
+        if (open.get(0).status() == SubscriptionStatus.PENDING) throw new DomainException(ErrorCode.BILLING_STATE);
+        MemberSub s = paid(open);
         Assessment a = refundLastPayment ? assess(s) : null;
         if (a != null && a.block() != null) throw refundNotAllowed(a.block());
-        boolean requestedBefore = MemberSubscriptionService.cancelRequested(s);
-        MemberSub cur = lifecycle.requestCancel(s, CancelOrigin.ADMIN, CancelReason.NONE, actor, n);
-        boolean wrote = !requestedBefore && cur.cancellation() != null && cur.cancellation().origin() == CancelOrigin.ADMIN;
+        // con «mantener» hay dos cobros que cortar: la cancelada (ya marcada) y su sucesora (se cierra si aún no cobró)
+        boolean wrote = false;
+        MemberSub cur = s;
+        for (MemberSub o : open) {
+            MemberSub r = stop(o, actor, n);
+            wrote |= !MemberSubscriptionService.cancelRequested(o) && r.cancellation() != null && r.cancellation().origin() == CancelOrigin.ADMIN;
+            if (o.id().equals(s.id())) cur = r;
+        }
         String detail = "tenant=" + tenantId + " member=" + userId + " subscription=" + s.id();
 
         if (a == null) return done(cur, wrote, RefundOutcome.NONE, 0, actor, detail + " refund=NONE note=" + n);
@@ -237,8 +245,37 @@ public class MemberCancellationService {
         return (int) Math.max(0, left - commissionLeft);
     }
 
-    private MemberSub open(UUID tenantId, UUID userId) {
-        return subs.openOf(tenantId, userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    /** Las abiertas del miembro, la más antigua primero (con «mantener», la cancelada y su sucesora). 404 si no tiene ninguna. */
+    private List<MemberSub> open(UUID tenantId, UUID userId) {
+        List<MemberSub> open = subs.openAllOf(tenantId, userId);
+        if (open.isEmpty()) throw new DomainException(ErrorCode.NOT_FOUND);
+        return open;
+    }
+
+    /**
+     * La que de verdad se pagó, a la que se refiere el reembolso y cuyo periodo se muestra: la más reciente con un cobro (no tardío);
+     * sin ninguno, la más antigua. Una sucesora que aún no cobró nunca lo es.
+     */
+    private MemberSub paid(List<MemberSub> open) {
+        for (int i = open.size() - 1; i >= 0; i--) {
+            MemberSub o = open.get(i);
+            if (o.status() != SubscriptionStatus.PENDING && payments.lastSale(o.id()).filter(p -> !p.lateCharge()).isPresent()) return o;
+        }
+        return open.get(0);
+    }
+
+    /**
+     * Corta el cobro de una abierta (origen ADMIN): {@link MemberSubscriptionService#requestCancel}; una sucesora que nunca cobró se
+     * cierra al confirmarlo PayPal. Una sucesora que espera la aprobación en PayPal se retira como un checkout abandonado (si PayPal ya
+     * la aprobó, se concilia y se le pide la baja).
+     */
+    private MemberSub stop(MemberSub o, UUID actor, String note) {
+        MemberSub cur = o;
+        if (cur.succeedsId() != null && cur.status() == SubscriptionStatus.PENDING) {
+            cur = lifecycle.abandonPending(cur);
+            if (!cur.status().open() || cur.status() == SubscriptionStatus.PENDING) return cur;
+        }
+        return lifecycle.requestCancel(cur, CancelOrigin.ADMIN, CancelReason.NONE, actor, note);
     }
 
     /** Nota del administrador: un texto recortado; en blanco cuenta como ausente; más de {@value #MAX_NOTE} caracteres, 422. */

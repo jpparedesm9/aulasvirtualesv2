@@ -19,6 +19,7 @@ import cloud.aulasvirtuales.lms.membership.internal.MembershipOfferService.Offer
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.CancelRequest;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.IncomeView;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.JoinResponse;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.KeepResponse;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberCancelPreview;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberCancelRequest;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberCancelResponse;
@@ -177,6 +178,13 @@ public class TenantMembershipController {
         lifecycle.cancelByMember(TenantContext.require(), userId(), reason);
         return me();
     }
+
+    /**
+     * «Mantener mi suscripción»: crea la sucesora de la cancelada con el primer cobro al fin de lo ya pagado y devuelve el enlace de
+     * aprobación en PayPal. 409 BILLING_STATE si no hay nada que mantener o la oferta está cerrada o es gratuita.
+     */
+    @PostMapping("/me/keep")
+    public KeepResponse keep() { return new KeepResponse(join.keep(TenantContext.require(), userId())); }
 
     private static UUID userId() {
         AuthenticatedPrincipal p = AuthenticatedPrincipal.current();

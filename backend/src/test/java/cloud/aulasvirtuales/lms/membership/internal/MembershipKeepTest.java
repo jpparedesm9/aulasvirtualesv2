@@ -1,0 +1,431 @@
+package cloud.aulasvirtuales.lms.membership.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.billing.CancelOrigin;
+import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.identity.UserAccount;
+import cloud.aulasvirtuales.lms.membership.Memberships;
+import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+/**
+ * «Mantener mi suscripción» (spec cancelación §4.3): una sucesora PENDING que releva a la cancelada, creada en PayPal con el primer
+ * cobro el día en que termina lo ya pagado. Sin hueco de acceso, sin dos cobros por el mismo periodo, sin avisos de alta ni de baja en
+ * el relevo. Incluye el cobro legítimo de la renovación que llega tras la baja (Ruling 15): nunca queda sin su periodo.
+ */
+class MembershipKeepTest extends MembershipTestSupport {
+
+    private static final String ME = "/api/tenant/membership/me";
+    private static final String KEEP = "/api/tenant/membership/me/keep";
+    private static final String CANCEL = "/api/tenant/membership/me/cancel";
+    private static final Duration GRACE = Duration.ofDays(7);
+
+    @Autowired Memberships memberships;
+    @Autowired MembershipJoinService join;
+    @Autowired LedgerService ledger;
+
+    private record Member(String token, MemberSub sub) { }
+
+    @BeforeEach
+    void openPaidOffer() {
+        community();
+        offers.upsert(t.tenantId(), true, 1500, "Comunidad", null);
+    }
+
+    /** Usuario con sesión que se une a la membresía de pago y la aprueba en PayPal (ACTIVE). */
+    private Member member(String username) {
+        api.createUser(admin, username);
+        String token = api.login(username, "ClaveUser123");
+        String id = TenantApi.json(api.post(token, "/api/tenant/membership/join", "{}"), "$.subscriptionId");
+        MemberSub s = memberSubs.byId(UUID.fromString(id)).orElseThrow();
+        FakePayPal.get().activate(s.paypalSubscriptionId());
+        return new Member(token, lifecycle.reconcile(s));
+    }
+
+    private MemberSub reload(MemberSub s) { return memberSubs.byId(s.id()).orElseThrow(); }
+
+    private MemberSub successorOf(MemberSub s) { return memberSubs.successorOf(s.id()).orElseThrow(); }
+
+    private boolean active(UUID userId) { return memberships.isActiveMember(t.tenantId(), userId); }
+
+    private String paypalStatus(MemberSub s) { return FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status(); }
+
+    private MvcTestResult me(Member m) { return api.get(m.token(), ME); }
+
+    /** Cancela, mantiene y aprueba en PayPal: devuelve la sucesora ya ACTIVE. */
+    private MemberSub keptAndApproved(Member m) {
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatusOk();
+        MemberSub succ = successorOf(m.sub());
+        FakePayPal.get().activate(succ.paypalSubscriptionId());
+        assertThat(join.afterReturn(t.tenantId(), succ.id())).isEqualTo(SubscriptionStatus.ACTIVE);
+        return reload(succ);
+    }
+
+    private void periodEndsNow(MemberSub s) {
+        superuser("UPDATE member_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + s.id() + "'");
+    }
+
+    private long membershipEnrollments(UUID userId, String status) {
+        return superuserCount("""
+                SELECT count(*) FROM enrollment e JOIN enrol_method m ON m.id = e.method_id
+                 WHERE m.type = 'MEMBERSHIP' AND e.user_id = '%s' AND e.status = '%s'""".formatted(userId, status));
+    }
+
+    // ------------------------------------------------------------------ mantener y aprobar
+
+    @Test
+    void keepingAndApprovingHandsOverWithoutAGapAndWithoutChargingTwice() {
+        Member m = member("keep1");
+        MemberSub pred = m.sub();
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        pred = reload(pred);
+        assertThat(active(pred.userId())).isTrue();   // antes del relevo
+        MvcTestResult view = me(m);
+        assertThat(TenantApi.<Boolean>json(view, "$.subscription.keepAvailable")).isTrue();
+        assertThat(TenantApi.<Integer>json(view, "$.subscription.keepPriceCents")).isEqualTo(1500);
+        assertThat(TenantApi.<Object>json(view, "$.subscription.successor")).isNull();
+
+        MvcTestResult kept = api.post(m.token(), KEEP, "{}");
+        assertThat(kept).hasStatusOk();
+        assertThat(TenantApi.<String>json(kept, "$.approveUrl")).isNotBlank();
+        MemberSub succ = successorOf(pred);
+        assertThat(succ.status()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(succ.succeedsId()).isEqualTo(pred.id());
+        assertThat(succ.priceCents()).isEqualTo(1500);
+        assertThat(FakePayPal.get().subscription(succ.paypalSubscriptionId()).orElseThrow().startTime()).isEqualTo(pred.currentPeriodEnd());
+        assertThat(superuserCount("SELECT count(*) FROM member_subscription WHERE id = '" + succ.id() + "' AND NOT created_account")).isEqualTo(1);
+
+        FakePayPal.get().activate(succ.paypalSubscriptionId());
+        assertThat(join.afterReturn(t.tenantId(), succ.id())).isEqualTo(SubscriptionStatus.ACTIVE);
+        succ = reload(succ);
+        assertThat(succ.currentPeriodStart()).isEqualTo(pred.currentPeriodEnd());   // el primer periodo termina en el primer cobro
+        assertThat(succ.currentPeriodEnd()).isEqualTo(pred.currentPeriodEnd());
+        assertThat(memberSubs.openAllOf(t.tenantId(), pred.userId())).hasSize(2);
+        assertThat(active(pred.userId())).isTrue();   // durante
+        assertThat(notices("membership.welcome")).isEqualTo(1);   // solo la del alta original
+        assertThat(notices("membership.member-joined")).isEqualTo(1);
+        assertThat(notices("membership.kept")).isEqualTo(1);
+        view = me(m);
+        assertThat(TenantApi.<String>json(view, "$.subscription.id")).isEqualTo(pred.id().toString());
+        assertThat(TenantApi.<String>json(view, "$.subscription.successor.status")).isEqualTo("ACTIVE");
+        assertThat(TenantApi.<Integer>json(view, "$.subscription.successor.priceCents")).isEqualTo(1500);
+        assertThat(Instant.parse(TenantApi.<String>json(view, "$.subscription.successor.firstChargeAt"))).isEqualTo(pred.currentPeriodEnd());
+        assertThat(TenantApi.<Boolean>json(view, "$.subscription.keepAvailable")).isFalse();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");
+
+        // relevo: la cancelada vence y la sucesora cobra su primer periodo con una venta normal
+        periodEndsNow(pred);
+        assertThat(lifecycle.expireIfDue(reload(pred), GRACE).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(active(pred.userId())).isTrue();   // después
+        String saleId = "SALE-K-" + UUID.randomUUID();
+        assertThat(lifecycle.recordSale(succ, new PayPalSubscriptionHandler.Sale(saleId, 1500, Instant.now(), null))).isNull();
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE member_subscription_id = '" + succ.id() + "' AND NOT late_charge")).isEqualTo(1);
+        assertThat(paypalStatus(pred)).isEqualTo("CANCELLED");   // la cancelada nunca vuelve a cobrar
+        assertThat(active(pred.userId())).isTrue();
+        assertThat(TenantApi.<String>json(me(m), "$.subscription.id")).isEqualTo(succ.id().toString());
+    }
+
+    @Test
+    void theSuccessorUsesTodaysOfferPriceShownBeforehand() {
+        Member m = member("keep2");
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        offerService.update(t.tenantId(), true, 2500, "Comunidad", null);
+
+        assertThat(TenantApi.<Integer>json(me(m), "$.subscription.keepPriceCents")).isEqualTo(2500);
+        assertThat(TenantApi.<Integer>json(me(m), "$.subscription.priceCents")).isEqualTo(1500);   // lo que pagaba
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatusOk();
+
+        MemberSub succ = successorOf(m.sub());
+        assertThat(succ.priceCents()).isEqualTo(2500);
+        assertThat(FakePayPal.get().planPrice(FakePayPal.get().subscription(succ.paypalSubscriptionId()).orElseThrow().planId())).contains("25.00");
+    }
+
+    @Test
+    void notApprovingLeavesTheCancelledSubscriptionAsItWasAndTheSuccessorIsClosedAfter24Hours() {
+        Member m = member("keep3");
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        MemberSub pred = reload(m.sub());
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatusOk();
+        MemberSub succ = successorOf(pred);
+        superuser("UPDATE member_subscription SET created_at = now() - interval '25 hours' WHERE id = '" + succ.id() + "'");
+
+        lifecycle.sweep();
+
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        MemberSub after = reload(pred);
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(after.cancelAtPeriodEnd()).isTrue();
+        assertThat(after.currentPeriodEnd()).isEqualTo(pred.currentPeriodEnd());
+        assertThat(active(pred.userId())).isTrue();
+        // la cuenta ya existía: cerrar la sucesora nunca la borra
+        assertThat(TenantContext.runAs(t.tenantId(), () -> userAccounts.findById(pred.userId())).map(UserAccount::status))
+                .contains(UserAccount.UserStatusView.ACTIVE);
+        assertThat(TenantApi.<Boolean>json(me(m), "$.subscription.keepAvailable")).isTrue();
+    }
+
+    @Test
+    void keepingAgainClosesThePreviousUnapprovedSuccessorFirst() {
+        Member m = member("keep4");
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatusOk();
+        MemberSub first = successorOf(m.sub());
+
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatusOk();
+
+        assertThat(reload(first).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        MemberSub second = successorOf(m.sub());
+        assertThat(second.id()).isNotEqualTo(first.id());
+        assertThat(second.status()).isEqualTo(SubscriptionStatus.PENDING);
+    }
+
+    @Test
+    void cancellingTheSuccessorBeforeItStartsClosesItAndPutsTheMemberBackToCancelled() {
+        Member m = member("keep5");
+        MemberSub succ = keptAndApproved(m);
+        MemberSub pred = reload(m.sub());
+
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+
+        MemberSub closed = reload(succ);
+        assertThat(closed.status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(closed.cancellation().origin()).isEqualTo(CancelOrigin.SELF);
+        assertThat(paypalStatus(succ)).isEqualTo("CANCELLED");
+        MemberSub after = reload(pred);
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(after.currentPeriodEnd()).isEqualTo(pred.currentPeriodEnd());
+        assertThat(after.cancellation().requestedAt()).isEqualTo(pred.cancellation().requestedAt());
+        assertThat(active(pred.userId())).isTrue();
+        MvcTestResult view = me(m);
+        assertThat(TenantApi.<String>json(view, "$.subscription.id")).isEqualTo(pred.id().toString());
+        assertThat(TenantApi.<Boolean>json(view, "$.subscription.keepAvailable")).isTrue();
+        assertThat(TenantApi.<Object>json(view, "$.subscription.successor")).isNull();
+    }
+
+    @Test
+    void cancellingTheSuccessorWhenPayPalFailsIsRecordedFirstAndTheTickClosesIt() {
+        Member m = member("keep6");
+        MemberSub succ = keptAndApproved(m);
+        FakePayPal.get().failCancellation(true);
+
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();   // nunca 502
+
+        assertThat(reload(succ).cancellation().pending()).isTrue();
+        assertThat(reload(succ).cancelAtPeriodEnd()).isTrue();
+        FakePayPal.get().failCancellation(false);
+        lifecycle.retryPendingCancels();
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(paypalStatus(succ)).isEqualTo("CANCELLED");
+        assertThat(TenantApi.<Boolean>json(me(m), "$.subscription.keepAvailable")).isTrue();
+    }
+
+    @Test
+    void whenTheCancelledOneEndsWithAnApprovedSuccessorThereIsNoExpiredOrLeftNoticeAndEnrollmentsStay() {
+        course("KEEP-A", true);
+        Member m = member("keep7");
+        UUID userId = m.sub().userId();
+        assertThat(membershipEnrollments(userId, "ACTIVE")).isEqualTo(1);
+        MemberSub succ = keptAndApproved(m);
+        MemberSub pred = reload(m.sub());
+        superuser("UPDATE member_subscription SET current_period_end = now() + interval '1 day' WHERE id = '" + pred.id() + "'");
+        lifecycle.markExpiring(reload(pred));
+        assertThat(notices("membership.expiring")).isZero();   // no termina: la sucesora toma el relevo
+
+        periodEndsNow(pred);
+        lifecycle.sweep();
+
+        assertThat(reload(pred).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(notices("membership.expired")).isZero();
+        assertThat(notices("membership.member-left")).isZero();
+        assertThat(membershipEnrollments(userId, "ACTIVE")).isEqualTo(1);
+        assertThat(membershipEnrollments(userId, "SUSPENDED")).isZero();
+        assertThat(active(userId)).isTrue();
+    }
+
+    // ------------------------------------------------------------------ suspensiones (Review Focus 5)
+
+    @Test
+    void suspendingTheUserCancelsBothTheCancelledOneAndItsApprovedSuccessor() {
+        Member m = member("keep8");
+        MemberSub succ = keptAndApproved(m);
+        MemberSub pred = reload(m.sub());
+
+        assertThat(api.patch(admin, "/api/tenant/users/" + pred.userId(), "{\"status\":\"SUSPENDED\"}")).hasStatusOk();
+
+        assertThat(reload(pred).cancelAtPeriodEnd()).isTrue();
+        assertThat(reload(pred).cancellation().origin()).isEqualTo(CancelOrigin.SELF);   // ya tenía su baja: no se pisa
+        MemberSub s = reload(succ);
+        assertThat(s.cancellation().origin()).isEqualTo(CancelOrigin.USER_SUSPENDED);
+        assertThat(s.cancellation().pending()).isFalse();
+        assertThat(s.status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(paypalStatus(succ)).isEqualTo("CANCELLED");
+        assertThat(paypalStatus(pred)).isEqualTo("CANCELLED");
+        assertThat(notices("membership.cancelled-by-suspension")).isEqualTo(1);
+
+        assertThat(api.patch(admin, "/api/tenant/users/" + pred.userId(), "{\"status\":\"ACTIVE\"}")).hasStatusOk();
+        assertThat(active(pred.userId())).isTrue();   // lo pagado sigue hasta su fin
+    }
+
+    @Test
+    void suspendingTheInstitutionReachesTheSuccessorAndTheTickCancelsItAtPayPal() {
+        Member m = member("keep9");
+        MemberSub succ = keptAndApproved(m);
+        MemberSub pred = reload(m.sub());
+
+        assertThat(platformPost("/api/platform/tenants/" + t.tenantId() + "/suspend", "{}").getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(reload(succ).cancellation().origin()).isEqualTo(CancelOrigin.TENANT_SUSPENDED);
+        assertThat(reload(pred).cancellation().origin()).isEqualTo(CancelOrigin.SELF);
+        lifecycle.retryPendingCancels();
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(paypalStatus(succ)).isEqualTo("CANCELLED");
+
+        assertThat(platformPost("/api/platform/tenants/" + t.tenantId() + "/activate", "{}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(active(pred.userId())).isTrue();
+    }
+
+    // ------------------------------------------------------------------ cuándo no se puede mantener
+
+    @Test
+    void withTheOfferDisabledOrFreeThereIsNoKeepAndTheEndpointAnswers409() {
+        Member m = member("keep10");
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");   // sin baja pedida
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+
+        offers.upsert(t.tenantId(), false, 1500, "Comunidad", null);
+        assertThat(TenantApi.<Boolean>json(me(m), "$.subscription.keepAvailable")).isFalse();
+        assertThat(TenantApi.<Object>json(me(m), "$.subscription.keepPriceCents")).isNull();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");
+
+        offers.upsert(t.tenantId(), true, 0, "Comunidad", null);
+        assertThat(TenantApi.<Boolean>json(me(m), "$.subscription.keepAvailable")).isFalse();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");
+
+        offers.upsert(t.tenantId(), true, 1500, "Comunidad", null);
+        periodEndsNow(m.sub());   // sin periodo por delante
+        assertThat(TenantApi.<Boolean>json(me(m), "$.subscription.keepAvailable")).isFalse();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");
+        assertThat(memberSubs.successorOf(m.sub().id())).isEmpty();
+    }
+
+    // ------------------------------------------------------------------ la institución cancela con una sucesora
+
+    @Test
+    void theAdminCancelStopsBothChargesAndRefundsTheLastPaymentOfThePaidOne() {
+        Member m = member("keep11");
+        String saleId = "SALE-K-" + UUID.randomUUID();
+        FakePayPal.get().registerSale(saleId, "15.00");
+        lifecycle.recordSale(m.sub(), new PayPalSubscriptionHandler.Sale(saleId, 1500, Instant.now(), null));
+        MemberSub succ = keptAndApproved(m);
+        MemberSub pred = reload(m.sub());
+        ledger.recordAdjustment(t.tenantId(), 10_000, "saldo de prueba");
+
+        MvcTestResult r = api.post(admin, "/api/tenant/membership/members/" + pred.userId() + "/cancel", "{\"refundLastPayment\":true}");
+
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<String>json(r, "$.refund")).isEqualTo("DONE");
+        assertThat(FakePayPal.get().refundIds(saleId)).hasSize(1);
+        assertThat(reload(pred).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(reload(succ).cancellation().origin()).isEqualTo(CancelOrigin.ADMIN);
+        assertThat(paypalStatus(succ)).isEqualTo("CANCELLED");
+        assertThat(active(pred.userId())).isFalse();
+    }
+
+    @Test
+    void theAdminCancelWithoutRefundClosesTheSuccessorAndKeepsThePaidPeriod() {
+        Member m = member("keep12");
+        MemberSub succ = keptAndApproved(m);
+        MemberSub pred = reload(m.sub());
+        assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/tenant/membership/members/" + pred.userId() + "/cancel-preview"), "$.cancellable")).isTrue();
+
+        assertThat(api.post(admin, "/api/tenant/membership/members/" + pred.userId() + "/cancel", "{\"refundLastPayment\":false}")).hasStatusOk();
+
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(paypalStatus(succ)).isEqualTo("CANCELLED");
+        assertThat(reload(pred).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(active(pred.userId())).isTrue();
+        assertThat(notices("membership.cancelled-by-admin")).isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------ Ruling 15: la renovación cobrada justo antes de la baja
+
+    @Test
+    void theCancelPathDoesNotExpireAnActivePayPalRowWhoseRenewalWasChargedMomentsAgo() {
+        MemberSub s = activeMember("keep13");
+        periodEndsNow(s);   // PayPal cobró la renovación hace un momento; su aviso aún no llegó
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        MemberSub c = reload(s);
+        assertThat(c.cancellation().pending()).isFalse();
+        assertThat(c.status()).isEqualTo(SubscriptionStatus.ACTIVE);   // no vence en el acto
+        Instant oldEnd = c.currentPeriodEnd();
+
+        String saleId = "SALE-K-" + UUID.randomUUID();
+        assertThat(lifecycle.recordSale(s, new PayPalSubscriptionHandler.Sale(saleId, 1500, c.cancellation().requestedAt().minusSeconds(60), null))).isNull();
+
+        MemberSub after = reload(s);
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(after.currentPeriodEnd()).isAfter(oldEnd.plus(Duration.ofDays(27)));
+        assertThat(after.cancelAtPeriodEnd()).isTrue();
+        assertThat(active(s.userId())).isTrue();
+    }
+
+    @Test
+    void aLegitimateRenewalArrivingAfterTheSweepExpiredTheCancelledRowReopensIt() {
+        course("KEEP-B", true);
+        MemberSub s = activeMember("keep14");
+        periodEndsNow(s);
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        assertThat(lifecycle.expireIfDue(reload(s), GRACE).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(active(s.userId())).isFalse();
+        assertThat(membershipEnrollments(s.userId(), "SUSPENDED")).isEqualTo(1);
+        MemberSub expired = reload(s);
+
+        PayPalSubscriptionHandler.Sale sale = new PayPalSubscriptionHandler.Sale("SALE-K-" + UUID.randomUUID(), 1500,
+                expired.cancellation().requestedAt().minusSeconds(60), null);
+        assertThat(lifecycle.recordSale(s, sale)).isNull();
+
+        MemberSub reopened = reload(s);
+        assertThat(reopened.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(reopened.cancelAtPeriodEnd()).isTrue();
+        assertThat(reopened.currentPeriodEnd()).isAfter(Instant.now().plus(Duration.ofDays(27)));
+        assertThat(active(s.userId())).isTrue();
+        assertThat(membershipEnrollments(s.userId(), "ACTIVE")).isEqualTo(1);   // MembershipChanged: la matrícula vuelve
+        assertThat(lifecycle.recordSale(s, sale)).isNull();   // reenvío: no la alarga otra vez
+        assertThat(reload(s).currentPeriodEnd()).isEqualTo(reopened.currentPeriodEnd());
+    }
+
+    @Test
+    void aLateChargeOrARowExpiredLongAgoIsNeverReopened() {
+        MemberSub late = activeMember("keep15");
+        periodEndsNow(late);
+        lifecycle.cancelByMember(t.tenantId(), late.userId(), null);
+        lifecycle.expireIfDue(reload(late), GRACE);
+        String lateSale = "SALE-K-" + UUID.randomUUID();
+        FakePayPal.get().registerSale(lateSale, "15.00");
+        assertThat(lifecycle.recordSale(late, new PayPalSubscriptionHandler.Sale(lateSale, 1500, Instant.now().plusSeconds(1), null)))
+                .isEqualTo(MemberSubscriptionService.LATE_CHARGE);
+        assertThat(reload(late).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+
+        MemberSub old = activeMember("keep16");
+        superuser("UPDATE member_subscription SET current_period_end = now() - interval '40 days' WHERE id = '" + old.id() + "'");
+        lifecycle.cancelByMember(t.tenantId(), old.userId(), null);
+        lifecycle.expireIfDue(reload(old), GRACE);
+        assertThat(reload(old).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        lifecycle.recordSale(old, new PayPalSubscriptionHandler.Sale("SALE-K-" + UUID.randomUUID(), 1500,
+                reload(old).cancellation().requestedAt().minusSeconds(60), null));
+        assertThat(reload(old).status()).isEqualTo(SubscriptionStatus.EXPIRED);   // el periodo que pagaría ya terminó
+    }
+}

@@ -63,6 +63,11 @@ public class MembershipNotifier {
     public void expiring(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRING, () -> day(s.currentPeriodEnd())); }
     public void expired(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRED, () -> day(Instant.now())); }
     public void cancelled(MemberSub s) { toMember(s, MembershipNotificationTypes.CANCELLED, () -> day(s.currentPeriodEnd())); }
+    /** Al miembro: mantuvo su membresía (spec §4.3, sucesora aprobada). Fecha: el primer cobro de la sucesora; importe: su precio. */
+    public void kept(MemberSub s) {
+        send(s == null ? null : s.tenantId(), MembershipNotificationTypes.KEPT, () -> List.of(s.userId()), () -> day(s.currentPeriodStart()),
+                s == null ? "" : money(s.priceCents()), () -> "", null, MEMBER_LINK);
+    }
     /**
      * Al miembro: la institución canceló su membresía (spec §4.4). Fecha: hasta cuándo conserva el acceso (hoy si se le reembolsó o
      * ya no está vigente); importe: lo reembolsado ({@code USD 0.00} sin reembolso).

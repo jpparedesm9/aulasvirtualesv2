@@ -59,6 +59,13 @@ public class MemberSubscriptionService implements Memberships {
     static final Duration RENEWAL_WINDOW = Duration.ofDays(15);
     /** Fallos seguidos de PayPal tras los que se detiene una pasada del tic rápido (con PayPal caído, 500 filas × 15 s serían horas). */
     static final int MAX_CONSECUTIVE_PAYPAL_FAILURES = 5;
+    /** Página del miembro a la que PayPal devuelve tras aprobar (o abandonar) una sucesora de «mantener». */
+    static final String KEEP_RETURN_PATH = "/profile/membership";
+    /**
+     * Lo mínimo que debe quedarle a la cancelada para mantenerla: PayPal solo acepta un inicio futuro y la aprobación lleva unos minutos
+     * (con el inicio ya pasado PayPal cobraría al aprobar, encima de días ya pagados).
+     */
+    static final Duration KEEP_MIN_LEFT = Duration.ofMinutes(10);
     /** Filas por pasada del barrido; solo las pruebas lo cambian (sin otro contexto de Spring). */
     private volatile int sweepLimit = MAX_PER_TICK;
     /** Notas que se guardan junto al evento de PayPal cuando un cobro no se puede asentar (P5). */
@@ -98,9 +105,12 @@ public class MemberSubscriptionService implements Memberships {
 
     // ------------------------------------------------------------------ Memberships
 
+    /** Vigente si ALGUNA de sus abiertas está en vigor (la cancelada hasta su fin y, con «mantener», su sucesora desde su aprobación). */
     @Override
     public boolean isActiveMember(UUID tenantId, UUID userId) {
-        return subs.openOf(tenantId, userId).filter(s -> inForce(s, Instant.now(), grace())).isPresent();
+        Instant now = Instant.now();
+        Duration grace = grace();
+        return subs.openAllOf(tenantId, userId).stream().anyMatch(s -> inForce(s, now, grace));
     }
 
     @Override
@@ -140,9 +150,23 @@ public class MemberSubscriptionService implements Memberships {
      */
     public PayPalGateway.RemoteSubscription attachPayPal(MemberSub pending, String planId, String hostname) {
         String base = "https://" + hostname + "/unirse";
+        return attachPayPal(pending, planId, null, base + "/retorno?sub=" + pending.id(), base + "?cancelado=1");
+    }
+
+    /**
+     * «Mantener mi suscripción» (spec §4.3): como {@link #attachPayPal(MemberSub, String, String)} para una sucesora, con el primer cobro
+     * en {@code startTime} (el fin de lo ya pagado). La persona tiene sesión: PayPal la devuelve a «Mi membresía» con el id de la
+     * sucesora ({@value #KEEP_RETURN_PATH}{@code ?sub=<id>}), que la página concilia con el retorno público de siempre.
+     */
+    public PayPalGateway.RemoteSubscription attachSuccessor(MemberSub successor, String planId, Instant startTime, String hostname) {
+        String base = "https://" + hostname + KEEP_RETURN_PATH;
+        return attachPayPal(successor, planId, startTime, base + "?sub=" + successor.id(), base + "?cancelado=1");
+    }
+
+    private PayPalGateway.RemoteSubscription attachPayPal(MemberSub pending, String planId, Instant startTime, String returnUrl, String cancelUrl) {
         PayPalGateway.RemoteSubscription created;
         try {
-            created = paypal.createSubscription(planId, pending.id().toString(), base + "/retorno?sub=" + pending.id(), base + "?cancelado=1");
+            created = paypal.createSubscription(planId, pending.id().toString(), startTime, returnUrl, cancelUrl);
             if (created == null || created.id() == null || created.id().isBlank() || created.approveUrl() == null) {
                 log.warn("PayPal creó la suscripción de la membresía {} sin id o sin enlace de aprobación", pending.id());
                 throw new DomainException(ErrorCode.PAYPAL_ERROR);
@@ -268,7 +292,9 @@ public class MemberSubscriptionService implements Memberships {
             subs.update(u);
             if (first) activateAccount(u.userId());
             if (first || recovered) changed(u);
-            return new Outcome(u, first ? () -> { notifier.welcome(u); notifier.memberJoined(u); } : null);
+            if (!first) return new Outcome(u, null);
+            // una sucesora aprobada no es un alta: el miembro ya lo era (sin bienvenida ni «miembro nuevo»), solo la confirmación
+            return new Outcome(u, u.succeedsId() != null ? () -> notifier.kept(u) : () -> { notifier.welcome(u); notifier.memberJoined(u); });
         });
     }
 
@@ -295,16 +321,48 @@ public class MemberSubscriptionService implements Memberships {
         boolean first = !cancelRequested(fresh) && subs.requestCancel(fresh.id(), new Cancellation(now, CancelOrigin.PAYPAL, null, null, null, null, now));
         if (!first) subs.confirmCancel(fresh.id(), now);
         MemberSub u = reread(fresh);
+        if (notStarted(u, now)) {   // sucesora cancelada desde PayPal antes de su primer cobro: vuelve a «cancelada, acceso hasta…»
+            Outcome closed = closeNotStarted(u);
+            return new Outcome(closed.sub(), first ? () -> notifier.cancelled(u) : null);
+        }
         if (periodAhead(u, now)) return new Outcome(u, first ? () -> notifier.cancelled(u) : null);
         return expireNow(u);
     }
 
-    /** Vence la fila (ya bajo su bloqueo): pierde el acceso y las matrículas se suspenden tras el commit. */
+    /**
+     * Vence la fila (ya bajo su bloqueo): pierde el acceso y las matrículas se suspenden tras el commit. Con una sucesora aprobada
+     * («mantener») el miembro no se va: sin avisos de vencimiento ni de baja (la sucesora sigue en vigor y la matrícula no cambia).
+     */
     private Outcome expireNow(MemberSub fresh) {
         MemberSub u = fresh.with(SubscriptionStatus.EXPIRED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
         subs.update(u);
         changed(u);
+        if (approvedSuccessor(u).isPresent()) return new Outcome(u, null);
         return new Outcome(u, () -> { notifier.expired(u); notifier.memberLeft(u); });
+    }
+
+    /** La sucesora aprobada (ACTIVE o PAST_DUE) de la fila, si la hay. */
+    private Optional<MemberSub> approvedSuccessor(MemberSub s) {
+        return subs.successorOf(s.id()).filter(x -> x.status() == SubscriptionStatus.ACTIVE || x.status() == SubscriptionStatus.PAST_DUE);
+    }
+
+    /**
+     * ¿Sucesora aprobada que aún no cobró nunca? Su primer cobro es su inicio ({@code start_time} en PayPal, que no cobra antes), así
+     * que mientras el inicio sea futuro no hay nada pagado.
+     */
+    static boolean notStarted(MemberSub s, Instant now) {
+        return s.succeedsId() != null && s.status() == SubscriptionStatus.ACTIVE && s.currentPeriodStart() != null && s.currentPeriodStart().isAfter(now);
+    }
+
+    /**
+     * Cierra (CANCELLED) una sucesora que nunca cobró, con su baja ya confirmada en PayPal (spec §4.3): el miembro queda como antes de
+     * «mantener» (la cancelada sigue con su fecha). Bajo el bloqueo de la fila; sin avisos (los da quien la cancela).
+     */
+    private Outcome closeNotStarted(MemberSub fresh) {
+        MemberSub u = fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
+        subs.update(u);
+        changed(u);
+        return new Outcome(u, null);
     }
 
     /**
@@ -403,12 +461,30 @@ public class MemberSubscriptionService implements Memberships {
      * la renovación (cobrado en los últimos {@link #RENEWAL_WINDOW} del periodo o después de su fin), el periodo se alarga un mes desde
      * su fin, como lo haría PayPal desde su fecha de cobro. Uno anterior ya está reflejado en el periodo (p. ej. el primero, cuyo fin
      * fijó la activación) y no lo mueve. La baja sigue pedida y vale para el fin del periodo nuevo.
+     *
+     * <p>Un cobro que se conserva siempre da su periodo, sea cual sea el orden de la baja, su confirmación, el repaso y la venta (como
+     * billing): EXPIRED con la baja confirmada y el periodo ya pasado (vencida porque se canceló, p. ej. por el repaso antes de que
+     * llegara la venta) se reabre ACTIVE, aún marcada, con el periodo nuevo y {@link MembershipChanged}, solo si ese periodo sigue por
+     * delante. Nunca una vencida hace tiempo (lo que pagaría ya terminó) ni una vencida por un reembolso de la institución (su periodo
+     * seguía por delante al vencer: la institución terminó el acceso a propósito).
      */
     private void extendForLegitimateSale(MemberSub fresh, Instant paidAt) {
         Instant end = fresh.currentPeriodEnd();
         if (!cancelRequested(fresh) || end == null || paidAt.isBefore(end.minus(RENEWAL_WINDOW))) return;
-        if (fresh.status() != SubscriptionStatus.ACTIVE && fresh.status() != SubscriptionStatus.PAST_DUE) return;
-        subs.update(fresh.with(fresh.status(), fresh.currentPeriodStart(), plusMonth(end), fresh.cancelAtPeriodEnd()));
+        Instant now = Instant.now();
+        Instant newEnd = plusMonth(end);
+        SubscriptionStatus status = fresh.status();
+        if (status == SubscriptionStatus.EXPIRED) {
+            boolean expiredByCancel = fresh.cancellation() != null && !fresh.cancellation().pending() && !end.isAfter(now);
+            if (!expiredByCancel || !newEnd.isAfter(now)) return;
+            status = SubscriptionStatus.ACTIVE;
+            log.warn("Venta legítima de la membresía {} vencida tras su baja: se reabre hasta {}", fresh.id(), newEnd);
+        } else if (status != SubscriptionStatus.ACTIVE && status != SubscriptionStatus.PAST_DUE) {
+            return;
+        }
+        MemberSub u = fresh.with(status, end, newEnd, true);
+        subs.update(u);
+        if (fresh.status() == SubscriptionStatus.EXPIRED) changed(u);
     }
 
     /**
@@ -466,9 +542,19 @@ public class MemberSubscriptionService implements Memberships {
     /**
      * «Cancelar suscripción» del propio miembro (origen SELF, motivo opcional): ver {@link #requestCancel}. Nunca falla porque PayPal
      * falle; repetirla no hace nada. 404 sin suscripción abierta; 409 BILLING_STATE si la abierta aún espera la aprobación en PayPal.
+     *
+     * <p>Con «mantener» (spec §4.3) la baja es la de la sucesora, la abierta más reciente: si aún no cobró nunca se cierra (CANCELLED)
+     * al confirmarla PayPal y el miembro vuelve a «cancelada, acceso hasta…»; si espera la aprobación en PayPal se retira como un
+     * checkout abandonado (si PayPal ya la aprobó, se concilia y se le pide la baja).
      */
     public MemberSub cancelByMember(UUID tenantId, UUID userId, CancelReason reason) {
-        MemberSub s = subs.openOf(tenantId, userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        List<MemberSub> open = subs.openAllOf(tenantId, userId);
+        if (open.isEmpty()) throw new DomainException(ErrorCode.NOT_FOUND);
+        MemberSub s = open.get(open.size() - 1);
+        if (s.succeedsId() != null && s.status() == SubscriptionStatus.PENDING) {
+            s = abandonPending(s);
+            if (!s.status().open()) return s;
+        }
         return requestCancel(s, CancelOrigin.SELF, reason, userId, null);
     }
 
@@ -529,7 +615,8 @@ public class MemberSubscriptionService implements Memberships {
 
     /** Avisos de una baja recién registrada, ya fuera de la transacción. «Cancelada» solo si conserva el acceso: si venció, avisó {@link #expireNow}. */
     private void notifyCancelRequested(MemberSub s, CancelOrigin origin, CancelReason reason) {
-        boolean keepsAccess = s.status().open() && periodAhead(s, Instant.now());
+        // una sucesora cerrada sin cobrar: el miembro sigue con la cancelada y su fecha de fin (la del inicio de la sucesora)
+        boolean keepsAccess = (s.status().open() || (s.succeedsId() != null && s.status() == SubscriptionStatus.CANCELLED)) && periodAhead(s, Instant.now());
         emit(new Outcome(s, () -> {
             if (keepsAccess && (origin == CancelOrigin.SELF || origin == CancelOrigin.PAYPAL)) notifier.cancelled(s);
             if (origin == CancelOrigin.SELF) notifier.memberCancelled(s, reason);
@@ -583,6 +670,26 @@ public class MemberSubscriptionService implements Memberships {
         return marked.size();
     }
 
+    // ------------------------------------------------------------------ «Mantener mi suscripción» (spec §4.3)
+
+    /**
+     * La cancelada que se puede mantener entre las abiertas de un miembro: la más reciente ACTIVE o PAST_DUE con la baja pedida y al
+     * menos {@link #KEEP_MIN_LEFT} de periodo por delante. Vacío si alguna abierta ACTIVE o PAST_DUE se renueva (sin baja pedida: ya hay
+     * una sucesora aprobada o nunca canceló). Una sucesora PENDING no lo impide: «mantener» la retira antes de crear otra.
+     */
+    static Optional<MemberSub> keepable(List<MemberSub> open, Instant now) {
+        MemberSub found = null;
+        for (MemberSub s : open) {
+            if (s.status() != SubscriptionStatus.ACTIVE && s.status() != SubscriptionStatus.PAST_DUE) continue;
+            if (!cancelRequested(s)) return Optional.empty();
+            if (s.currentPeriodEnd() != null && s.currentPeriodEnd().isAfter(now.plus(KEEP_MIN_LEFT))) found = s;
+        }
+        return Optional.ofNullable(found);
+    }
+
+    /** La sucesora aprobada (ACTIVE o PAST_DUE) de la suscripción indicada, si la hay. */
+    public Optional<MemberSub> approvedSuccessorOf(MemberSub s) { return approvedSuccessor(s); }
+
     /** Estado de la cuenta por la API pública de identity, bajo la institución de la fila (app_user tiene RLS). */
     private boolean accountSuspended(MemberSub s) {
         return TenantContext.runAs(s.tenantId(), () -> accounts.findById(s.userId()).map(u -> u.status() == UserAccount.UserStatusView.SUSPENDED).orElse(false));
@@ -595,12 +702,25 @@ public class MemberSubscriptionService implements Memberships {
     private Outcome confirmed(MemberSub s) {
         return write(s.tenantId(), () -> {
             MemberSub fresh = locked(s);
-            Instant now = Instant.now();
-            subs.confirmCancel(fresh.id(), now);
-            MemberSub u = reread(fresh);
-            boolean active = u.status() == SubscriptionStatus.ACTIVE || u.status() == SubscriptionStatus.PAST_DUE;   // una PENDING no vence aquí
-            return active && !periodAhead(u, now) ? expireNow(u) : new Outcome(u, null);
+            subs.confirmCancel(fresh.id(), Instant.now());
+            return endIfNothingPaidAhead(reread(fresh));
         });
+    }
+
+    /**
+     * Con la baja ya confirmada: una sucesora que nunca cobró se cierra ({@link #closeNotStarted}); sin periodo pagado por delante, la
+     * fila vence en el acto (spec §4.1.4, sin gracia) si es PAST_DUE (ya no cobró) o no la cobra PayPal. Una ACTIVE de PayPal cuyo
+     * periodo acaba de pasar no vence aquí (Ruling 15, como billing): PayPal pudo cobrar la renovación justo antes de la baja y su venta
+     * aún no haber llegado; la vence el repaso ({@link #expireIfDue}) y, si la venta llega después, la reabre
+     * {@link #extendForLegitimateSale}. Una PENDING no vence aquí. Bajo el bloqueo de la fila.
+     */
+    private Outcome endIfNothingPaidAhead(MemberSub fresh) {
+        Instant now = Instant.now();
+        boolean confirmed = fresh.cancellation() != null && !fresh.cancellation().pending();
+        if (!confirmed) return new Outcome(fresh, null);
+        if (notStarted(fresh, now)) return closeNotStarted(fresh);
+        boolean expirable = fresh.status() == SubscriptionStatus.PAST_DUE || (fresh.status() == SubscriptionStatus.ACTIVE && !chargedByPayPal(fresh));
+        return expirable && !periodAhead(fresh, now) ? expireNow(fresh) : new Outcome(fresh, null);
     }
 
     // ------------------------------------------------------------------ reintento rápido de bajas (tic de billing, bajo su candado de sesión)
@@ -810,6 +930,7 @@ public class MemberSubscriptionService implements Memberships {
         return emit(write(s.tenantId(), () -> {
             MemberSub fresh = locked(s);
             if (!fresh.status().open() || fresh.expiringNotifiedAt() != null) return new Outcome(fresh, null);
+            if (approvedSuccessor(fresh).isPresent()) return new Outcome(fresh, null);   // no termina: la sucesora toma el relevo
             MemberSub u = fresh.withExpiringNotified(Instant.now());
             subs.update(u);
             return new Outcome(u, () -> notifier.expiring(u));
