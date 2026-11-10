@@ -178,6 +178,21 @@ describe('PlansView', () => {
     expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { holdDays: 3 } });
   });
 
+  it('saves 45 hold days and rejects 181', async () => {
+    render(<PlansView initialPlans={[FREE, BASIC]} initialSettings={settings} />);
+    const hold = screen.getByLabelText(/Días de retención/);
+    await userEvent.clear(hold);
+    await userEvent.type(hold, '181');
+    await userEvent.click(within(hold.closest('form')!).getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Indica un entero entre 0 y 180.')).toBeInTheDocument();
+    expect(writes()).toHaveLength(0);
+    await userEvent.clear(hold);
+    await userEvent.type(hold, '45');
+    await userEvent.click(within(hold.closest('form')!).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { holdDays: 45 } });
+  });
+
   it('rejects out-of-range free months', async () => {
     render(<PlansView initialPlans={[FREE, BASIC]} initialSettings={settings} />);
     const months = screen.getByLabelText(/Meses gratis del pago anual/);

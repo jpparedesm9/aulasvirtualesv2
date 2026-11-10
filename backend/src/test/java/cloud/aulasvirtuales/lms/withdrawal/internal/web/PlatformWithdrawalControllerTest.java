@@ -54,6 +54,18 @@ class PlatformWithdrawalControllerTest extends WithdrawalTestSupport {
     }
 
     @Test
+    void approveWithANegativeBalanceIsATypedConflictWithTheFormattedAmount() {
+        credit(t.tenantId(), 5_000);
+        String id = requestBank(5_000);
+        credit(t.tenantId(), -600);
+        MvcTestResult r = platformPost("/api/platform/withdrawals/" + id + "/approve", "{}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(409);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo("WITHDRAWAL_BALANCE_NEGATIVE");
+        assertThat(TenantApi.<Integer>json(r, "$.availableCents")).isEqualTo(-600);
+        assertThat(TenantApi.<String>json(r, "$.detail")).contains("6.00").doesNotContain("{0}");
+    }
+
+    @Test
     void pagingIsBounded() {
         credit(t.tenantId(), 10_000);
         String id = requestBank(10_000);

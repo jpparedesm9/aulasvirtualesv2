@@ -236,10 +236,13 @@ describe('WithdrawalDetail', () => {
     expect(screen.getAllByText(usd(10_000))).toHaveLength(2);   // bruto y neto iguales
   });
 
-  it('flags a negative balance and shows no actions on a closed withdrawal', () => {
+  it('flags a negative balance only while the withdrawal can still be rejected', () => {
     mockApi({});
-    render(<WithdrawalDetail id="w-1" initial={detail({ withdrawal: row({ status: 'PAID', paidReference: 'PP-9', paidAt: '2026-10-15T10:00:00Z', tenantAvailableCents: -3_000 }) })} />);
+    const { unmount } = render(<WithdrawalDetail id="w-1" initial={detail({ withdrawal: row({ status: 'REQUESTED', tenantAvailableCents: -3_000 }) })} />);
     expect(screen.getByRole('alert')).toHaveTextContent('El saldo disponible de la institución es negativo. No transfieras: rechaza la solicitud.');
+    unmount();
+    render(<WithdrawalDetail id="w-1" initial={detail({ withdrawal: row({ status: 'PAID', paidReference: 'PP-9', paidAt: '2026-10-15T10:00:00Z', tenantAvailableCents: -3_000 }) })} />);
+    expect(screen.queryByText(/saldo disponible de la institución es negativo/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Aprobar' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Rechazar' })).toBeNull();
   });

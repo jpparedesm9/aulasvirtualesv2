@@ -104,7 +104,7 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
         {hasCommission ? <Stat label={t('commissionLabel', { pct: w.commissionPct })} value={usd(w.commissionCents)} /> : null}
         <Stat label={t('colNet')} value={usd(w.netCents)} tone="accent" />
       </div>
-      {w.tenantAvailableCents < 0 ? <Alert tone="danger">{t('negativeBalance')}</Alert> : null}
+      {w.tenantAvailableCents < 0 && (w.status === 'REQUESTED' || w.status === 'APPROVED') ? <Alert tone="danger">{t('negativeBalance')}</Alert> : null}
       <section aria-label={t('colBalance')}>
         <KeyValue columns={2} items={[
           { label: `${t('colBalance')} · ${t('ledgerAvailable')}`, value: usd(w.tenantAvailableCents) },

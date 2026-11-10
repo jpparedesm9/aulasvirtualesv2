@@ -141,7 +141,7 @@ public class WithdrawalService {
             if (w.status() != WithdrawalStatus.REQUESTED) throw state();
             // El saldo se revalida bajo el bloqueo: un reembolso o disputa posterior a la solicitud pudo dejarlo negativo (la reserva ya está descontada).
             long available = balance.of(w.tenantId()).availableCents();
-            if (available < 0) throw new DomainException(ErrorCode.WITHDRAWAL_BALANCE_NEGATIVE).withProperty("availableCents", available);
+            if (available < 0) throw new DomainException(ErrorCode.WITHDRAWAL_BALANCE_NEGATIVE, Money.usd(available)).withProperty("availableCents", available);
             if (!store.approve(w.id(), actor)) throw state();
             store.event(w.id(), w.tenantId(), "APPROVED", PLATFORM_USER, actor, null);
             return reread(w.id());

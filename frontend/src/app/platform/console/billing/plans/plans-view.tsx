@@ -18,7 +18,7 @@ const CODE_RE = /^[A-Z][A-Z0-9_]{1,31}$/;
 /** Mensajes de validación (claves de `platformBilling`): el esquema devuelve la clave y la vista la traduce. */
 const ERR = {
   required: 'errRequired', codeInvalid: 'errCode', maxUsersInvalid: 'errMaxUsers', priceInvalid: 'errPrice', sortInvalid: 'errSort',
-  pctInvalid: 'errPct', daysInvalid: 'errDays', feeInvalid: 'errFee', urlInvalid: 'errUrl', minInvalid: 'errWithdrawalMin', emailInvalid: 'errEmail',
+  pctInvalid: 'errPct', daysInvalid: 'errDays', holdDaysInvalid: 'errHoldDays', feeInvalid: 'errFee', urlInvalid: 'errUrl', minInvalid: 'errWithdrawalMin', emailInvalid: 'errEmail',
   quotaInvalid: 'errQuota', monthsInvalid: 'errMonths',
 } as const;
 /** Cupos del plan (v2): texto del formulario → entero ≥ 0, o vacío = sin límite. */
@@ -286,7 +286,7 @@ const settingsSchema = z.object({
   z.refine((v) => { const n = parseInteger(v.withdrawalCommissionPct); return n !== null && n <= 50; }, { path: ['withdrawalCommissionPct'], error: 'feeInvalid' }),
   z.refine((v) => { const c = usdToCents(v.withdrawalMinUsd); return c !== null && c >= 100 && c <= 10_000_000; }, { path: ['withdrawalMinUsd'], error: 'minInvalid' }),
   z.refine((v) => v.contactEmail === '' || EMAIL_RE.test(v.contactEmail), { path: ['contactEmail'], error: 'emailInvalid' }),
-  z.refine((v) => { const n = parseInteger(v.holdDays); return n !== null && n <= 30; }, { path: ['holdDays'], error: 'daysInvalid' }),
+  z.refine((v) => { const n = parseInteger(v.holdDays); return n !== null && n <= 180; }, { path: ['holdDays'], error: 'holdDaysInvalid' }),
 );
 
 const settingsDefaults = (s: BillingSettingsView) => ({
@@ -349,7 +349,7 @@ function SettingsCard({ settings }: { settings: BillingSettingsView }) {
             <Input id="bs-grace" type="number" inputMode="numeric" min={0} max={30} step={1} {...register('graceDays')} />
           </Field>
           <Field htmlFor="bs-hold" label={t('holdDays')} help={t('holdDaysHelp')} error={msg(errors.holdDays?.message)}>
-            <Input id="bs-hold" type="number" inputMode="numeric" min={0} max={30} step={1} {...register('holdDays')} />
+            <Input id="bs-hold" type="number" inputMode="numeric" min={0} max={180} step={1} {...register('holdDays')} />
           </Field>
           <Field htmlFor="bs-sales" label={t('salesContactUrl')} help={t('salesContactHelp')} error={msg(errors.salesContactUrl?.message)}>
             <Input id="bs-sales" autoComplete="off" spellCheck={false} placeholder="https://" {...register('salesContactUrl')} />
