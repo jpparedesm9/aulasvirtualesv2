@@ -137,6 +137,21 @@ describe('Overlays: a11y y teclado', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  // La paleta se abre desde un botón ajeno (estado controlado, sin `DialogTrigger`): Radix no sabe a quién devolver el foco, así que lo hace el componente.
+  it('CommandPalette: al cerrar con Escape devuelve el foco a quien la abrió', async () => {
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      return <><Button onClick={() => setOpen(true)}>Buscar</Button><CommandPalette open={open} onOpenChange={setOpen} placeholder="Buscar páginas…" emptyLabel="Sin resultados" items={[{ id: 'a', label: 'Uno' }]} /></>;
+    }
+    render(<Opener />);
+    const opener = screen.getByRole('button', { name: 'Buscar' });
+    await userEvent.click(opener);
+    await screen.findByRole('dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
   it('CommandPalette: muestra el estado vacío', async () => {
     render(<CommandPalette open onOpenChange={vi.fn()} placeholder="Buscar…" emptyLabel="Sin resultados" items={[{ id: 'a', label: 'Uno' }]} />);
     await userEvent.type(screen.getByRole('combobox', { name: 'Buscar…' }), 'zzz');
