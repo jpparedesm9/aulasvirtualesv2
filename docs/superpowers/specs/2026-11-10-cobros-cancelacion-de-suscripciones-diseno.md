@@ -45,9 +45,9 @@ Vale para las dos suscripciones y para cualquier origen (§4.2 a §4.5):
 
 1. **Primero se registra la intención, después se llama a PayPal.** La baja queda escrita (fecha, origen, motivo, quién) y la suscripción marcada como «no se renueva» antes de hablar con PayPal y fuera de cualquier transacción de base de datos, como hoy.
 2. **Si PayPal confirma**, la baja queda confirmada. Si no confirma (error, tiempo agotado), queda **pendiente de confirmar**: el usuario ve su baja como hecha, y un proceso de fondo reintenta hasta lograrlo. El primer reintento ocurre como muy tarde a los **15 minutos**; no basta el barrido de 6 h.
-3. **Un cobro que llegue con la baja ya pedida se devuelve entero y solo.** Se prometió «no se te volverá a cobrar»: si PayPal cobra antes de que la cancelación se confirme, la aplicación reembolsa ese cobro completo en PayPal, no extiende el periodo y avisa al superadministrador. El libro mayor queda como venta más reembolso (reglas de ADR-0104).
+3. **Un cobro que llegue con la baja ya pedida se devuelve entero y solo.** Se prometió «no se te volverá a cobrar»: si PayPal cobra antes de que la cancelación se confirme, la aplicación reembolsa ese cobro completo en PayPal, no extiende el periodo y lo muestra al superadministrador en el portal (§4.7) hasta que el reembolso quede hecho.
    - **Qué cobro cuenta:** el que PayPal ejecutó **después** del momento en que se pidió la baja (se compara la hora del cobro que da PayPal con la hora registrada de la petición, no la hora de llegada del webhook). Un cobro ejecutado antes de la petición es legítimo aunque su aviso llegue después: se conserva, el periodo se extiende y la baja vale para el fin de ese periodo nuevo.
-   - **Quién lo paga:** la plataforma. El fallo es de la plataforma, no de la institución: el saldo de la institución queda exactamente como si ese cobro no hubiera existido (se le devuelven también la tarifa del procesador y la comisión asentadas), y la tarifa que PayPal no devuelve la absorbe la plataforma. No se comprueba el saldo de la institución y este reembolso nunca se bloquea.
+   - **Quién lo paga:** la plataforma. El fallo es de la plataforma, no de la institución: el saldo de la institución queda exactamente como si ese cobro no hubiera existido (el cobro no llega a su libro mayor, o entra y sale completo: queda a criterio de quien lo construye), y la tarifa que PayPal no devuelve la absorbe la plataforma. No se comprueba el saldo de la institución y este reembolso nunca se bloquea.
 4. **El acceso sigue hasta el fin del periodo pagado**, sin días de gracia. Si no hay periodo pagado por delante (suscripción gratuita o manual, o periodo ya vencido), la baja es inmediata, como hoy.
 5. **Origen de la baja**, uno de: el propio miembro o institución, un administrador de la institución, suspensión del usuario, suspensión de la institución, PayPal (cancelada desde la cuenta de PayPal), la plataforma.
 
@@ -116,7 +116,7 @@ Al pasar a Gratis no se borra nada ni se desactiva a nadie: si la institución s
 - **Institución, lista de miembros** (hoy en Ingresos): estado del cobro de cada miembro, uno de: activa · cancelada, termina el {fecha} · pago fallido · baja pendiente de confirmar. Con origen y motivo de la baja cuando existan, y la acción «Cancelar suscripción». Un resumen de motivos de baja del periodo (cuántas por cada motivo).
 - **Institución, lista de usuarios:** el diálogo de suspender de §4.4.
 - **Institución, «Plan y uso»:** «Cancelar plan» o «Mantener mi plan».
-- **Portal del superadministrador:** una lista de bajas pendientes de confirmar en PayPal (membresías y planes) con su antigüedad, y el motivo de baja en el detalle de cobros de cada institución. Una baja pendiente más de 24 h aparece destacada.
+- **Portal del superadministrador:** una lista de bajas pendientes de confirmar en PayPal (membresías y planes) con su antigüedad, los cobros posteriores a una baja aún sin reembolsar, y el motivo de baja en el detalle de cobros de cada institución. Una baja pendiente más de 24 h aparece destacada.
 
 Todos los textos en español e inglés.
 
