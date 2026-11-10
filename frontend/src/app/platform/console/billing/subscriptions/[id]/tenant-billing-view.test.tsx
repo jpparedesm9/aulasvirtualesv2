@@ -158,4 +158,37 @@ describe('TenantBillingView', () => {
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Retirar plan' }));
     expect(await screen.findByText('No hay ningún plan manual vigente que retirar.')).toBeInTheDocument();
   });
+
+  describe('ledger adjustment', () => {
+    it('opens the dialog, requires a note and refreshes the shown balance on confirm', async () => {
+      mockApi((c) => (c.url.endsWith('/ledger-adjustments')
+        ? Response.json({ id: 'e1', availableCents: 1500, pendingCents: 300 }, { status: 201 }) : Response.json(base)));
+      render(<TenantBillingView tenantId={ID} initial={base} plans={PLANS} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Registrar ajuste' }));
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.type(within(dialog).getByLabelText(/Importe/), '-25.50');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Registrar ajuste' }));
+      expect(await within(dialog).findByText('Escribe la nota del ajuste.')).toBeInTheDocument();
+      expect(writes()).toHaveLength(0);
+      await userEvent.type(within(dialog).getByLabelText(/Nota/), 'Cobro duplicado');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Registrar ajuste' }));
+      await waitFor(() => expect(writes()).toHaveLength(1));
+      expect(writes()[0]).toEqual({ url: `/bff/platform/billing/tenants/${ID}/ledger-adjustments`, method: 'POST', body: { amountCents: -2550, note: 'Cobro duplicado' } });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      const balance = screen.getByRole('region', { name: 'Libro mayor' });
+      expect(balance).toHaveTextContent(/15,00/);
+      expect(balance).toHaveTextContent(/3,00/);
+    });
+
+    it('rejects a zero or malformed amount without calling the API', async () => {
+      render(<TenantBillingView tenantId={ID} initial={base} plans={PLANS} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Registrar ajuste' }));
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.type(within(dialog).getByLabelText(/Nota/), 'x');
+      await userEvent.type(within(dialog).getByLabelText(/Importe/), '0');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Registrar ajuste' }));
+      expect(await within(dialog).findByText(/Indica un importe en dólares/)).toBeInTheDocument();
+      expect(writes()).toHaveLength(0);
+    });
+  });
 });

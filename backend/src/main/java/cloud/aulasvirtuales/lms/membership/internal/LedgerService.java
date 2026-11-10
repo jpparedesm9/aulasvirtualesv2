@@ -112,6 +112,9 @@ public class LedgerService implements Ledger {
     }
 
     @Override
+    public UUID adjust(UUID tenantId, long amountCents, String note) { return recordAdjustment(tenantId, amountCents, note); }
+
+    @Override
     public LedgerBalance balance(UUID tenantId) { return store.balance(tenantId); }
 
     /** Los últimos {@code months} meses UTC (el actual el último), con ceros donde no hubo asientos. */

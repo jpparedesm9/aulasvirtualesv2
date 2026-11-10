@@ -1,4 +1,4 @@
-import { formatUsd, monthlyEquivalent } from './money';
+import { formatUsd, monthlyEquivalent, parseUsdToCents } from './money';
 
 describe('money', () => {
   it('formats cents as USD in the given locale', () => {
@@ -8,5 +8,17 @@ describe('money', () => {
   });
   it('computes the monthly equivalent of an annual price', () => {
     expect(monthlyEquivalent(20400)).toBe(1700);
+  });
+  it('parses a signed USD amount into integer cents without floating-point error', () => {
+    expect(parseUsdToCents('-25.00')).toBe(-2500);
+    expect(parseUsdToCents('+25,5')).toBe(2550);
+    expect(parseUsdToCents(' 0.29 ')).toBe(29);
+    expect(parseUsdToCents('1.15')).toBe(115);
+    expect(parseUsdToCents('19.99')).toBe(1999);
+    expect(parseUsdToCents('7')).toBe(700);
+    expect(parseUsdToCents('')).toBeNull();
+    expect(parseUsdToCents('abc')).toBeNull();
+    expect(parseUsdToCents('1.234')).toBeNull();
+    expect(parseUsdToCents('1e3')).toBeNull();
   });
 });

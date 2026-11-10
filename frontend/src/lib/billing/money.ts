@@ -7,3 +7,14 @@ export function formatUsd(cents: number, locale: string): string {
 export function monthlyEquivalent(annualCents: number): number {
   return Math.round(annualCents / 12);
 }
+
+/**
+ * Importe en dólares escrito por una persona (con signo opcional, punto o coma, hasta dos decimales) → centavos enteros, sin pasar por
+ * coma flotante. {@code null} si no es un importe válido.
+ */
+export function parseUsdToCents(input: string): number | null {
+  const m = /^([+-])?(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(input.trim());
+  if (!m) return null;
+  const cents = Number(m[2]) * 100 + Number((m[3] ?? '').padEnd(2, '0'));
+  return m[1] === '-' ? -cents : cents;
+}

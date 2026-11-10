@@ -22,6 +22,8 @@ export interface PlanUpdateBody extends PlanQuotaFields {
 export type SettingsUpdateBody = Partial<BillingSettingsView>;
 export interface ExemptionBody { exempt: boolean; note?: string }
 export interface CreditGrantBody { kind: 'AI' | 'MEETING' | 'RECORDING'; units: number; note?: string }
+export interface LedgerAdjustmentBody { amountCents: number; note: string }
+export interface LedgerAdjustmentResult { id: string; availableCents: number; pendingCents: number }
 export interface ManualSubscriptionBody { planCode: string; period: BillingPeriod; periodEnd: string; note?: string }
 export interface CouponCreateBody { code?: string; planCode: string; period: BillingPeriod; maxRedemptions: number; expiresAt?: string; note?: string; grantDays?: number }
 export interface CouponBatchSendBody { emails: string[]; planCode: string; period: BillingPeriod; grantDays?: number; expiresAt?: string; note?: string; message?: string; locale?: 'es' | 'en' }
@@ -44,6 +46,7 @@ export const platformBillingApi = {
   tenant: (id: string) => api.get<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}`),
   setExemption: (id: string, body: ExemptionBody) => api.put<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}/exemption`, body),
   grantCredits: (id: string, body: CreditGrantBody) => api.post<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}/credits`, body),
+  adjustLedger: (id: string, body: LedgerAdjustmentBody) => api.post<LedgerAdjustmentResult>(`platform/billing/tenants/${enc(id)}/ledger-adjustments`, body),
   grant: (id: string, body: ManualSubscriptionBody) => api.post<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}/subscription`, body),
   revoke: (id: string) => api.delete<TenantBillingDetail>(`platform/billing/tenants/${enc(id)}/subscription`),
   payments: (params: PaymentsParams = {}) => api.get<PaymentRow[]>(`platform/billing/payments${qs(params)}`),

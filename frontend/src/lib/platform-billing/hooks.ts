@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiMutation } from '@/lib/api/hooks';
 import type { BillingPlanView, BillingSettingsView, CouponView, PaymentRow, TenantBillingDetail, TenantSubscriptionRow } from '@/lib/api/types';
 import {
-  platformBillingApi, type CouponBatchSendBody, type CouponCreateBody, type CreditGrantBody, type ExemptionBody, type CouponResendBody, type CouponUpdateBody, type ManualSubscriptionBody, type PaymentsParams, type PlanCreateBody, type PlanUpdateBody,
+  platformBillingApi, type CouponBatchSendBody, type CouponCreateBody, type CreditGrantBody, type ExemptionBody, type LedgerAdjustmentBody, type CouponResendBody, type CouponUpdateBody, type ManualSubscriptionBody, type PaymentsParams, type PlanCreateBody, type PlanUpdateBody,
   type SettingsUpdateBody, type SubscriptionsParams,
 } from './api';
 import { couponsKey, paymentsKey, plansKey, settingsKey, subscriptionsKey, tenantKey } from './keys';
@@ -53,6 +53,11 @@ export function useSetExemption(tenantId: string) {
 }
 export function useGrantCredits(tenantId: string) {
   return useApiMutation((body: CreditGrantBody) => platformBillingApi.grantCredits(tenantId, body), [tenantKey(tenantId)]);
+}
+
+/** Ajuste manual del libro mayor: devuelve el saldo resultante; no hay GET de saldo, así que no invalida nada. */
+export function useAdjustLedger(tenantId: string) {
+  return useApiMutation((body: LedgerAdjustmentBody) => platformBillingApi.adjustLedger(tenantId, body), []);
 }
 
 /** El POST no devuelve cuerpo: el pago se marca como reembolsado en todas las listas en caché y se vuelve a pedir el resto. */

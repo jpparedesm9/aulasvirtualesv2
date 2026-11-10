@@ -13,6 +13,8 @@ import { ApiError, isApiError } from '@/lib/api/problem';
 import type { BillingPlanView, BillingSubscriptionStatus, CreditView, PaymentRow, PlatformSubscriptionView, TenantBillingDetail } from '@/lib/api/types';
 import type { Quota } from '@/lib/billing/types';
 import { formatUsd } from '@/lib/billing/money';
+import { LedgerAdjustmentDialog } from './ledger-adjustment-dialog';
+import type { LedgerAdjustmentResult } from '@/lib/platform-billing/api';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { STATUS_TONE } from '@/lib/platform-billing/format';
 import { useGrantCredits, useGrantSubscription, useRevokeSubscription, useSetExemption, useTenantBilling } from '@/lib/platform-billing/hooks';
@@ -34,6 +36,9 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
   const [granting, setGranting] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [crediting, setCrediting] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
+  // No hay GET del saldo: se muestra el que devolvió el último ajuste hecho en esta página.
+  const [ledger, setLedger] = useState<LedgerAdjustmentResult | null>(null);
   const [exemptNote, setExemptNote] = useState('');
 
   const { tenant: { tenant, usedUsers, exempt }, current, scheduled, history, payments, entitlement, exemptionNote, credits } = detail;
@@ -79,6 +84,7 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
         breadcrumbs={<Breadcrumbs ariaLabel={tc('breadcrumbs')} items={[{ label: t('subsTitle'), href: '/console/billing/subscriptions' }, { label: tenant.name }]} />}
         actions={<>
           {hasManual ? <Button variant="secondary" onClick={() => setRevoking(true)}>{t('revokeManual')}</Button> : null}
+          <Button variant="secondary" onClick={() => setAdjusting(true)}>{t('ledgerAdjust')}</Button>
           <Button variant="secondary" onClick={() => setCrediting(true)}>{t('creditGrant')}</Button>
           <Button onClick={() => setGranting(true)}>{t('grantPlan')}</Button>
         </>} />
@@ -131,6 +137,15 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
             </div>
           </Section>
         </div>
+
+        {ledger ? (
+          <Section title={t('ledgerTitle')} id="tb-ledger">
+            <KeyValue columns={2} items={[
+              { label: t('ledgerAvailable'), value: <span className="tabular-nums">{formatUsd(ledger.availableCents, locale)}</span> },
+              { label: t('ledgerPending'), value: <span className="tabular-nums">{formatUsd(ledger.pendingCents, locale)}</span> },
+            ]} />
+          </Section>
+        ) : null}
 
         <section aria-labelledby="tb-credits" className="grid gap-5">
           <div className="grid gap-1">
@@ -205,6 +220,9 @@ export function TenantBillingView({ tenantId, initial, plans }: TenantBillingVie
       </Dialog>
       <Dialog open={crediting} onOpenChange={setCrediting}>
         {crediting ? <CreditDialog tenantId={tenantId} tenantName={tenant.name} onClose={() => setCrediting(false)} /> : null}
+      </Dialog>
+      <Dialog open={adjusting} onOpenChange={setAdjusting}>
+        {adjusting ? <LedgerAdjustmentDialog tenantId={tenantId} tenantName={tenant.name} onClose={() => setAdjusting(false)} onAdjusted={setLedger} /> : null}
       </Dialog>
       <AlertDialog open={revoking} onOpenChange={setRevoking}>
         <AlertDialogContent tone="danger" title={t('revokeTitle')} description={t('revokeBody', { name: tenant.name })} confirmLabel={t('revokeConfirm')} cancelLabel={tc('cancel')}
