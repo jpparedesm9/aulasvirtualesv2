@@ -166,6 +166,8 @@ button[role='combobox'] ~ select[aria-hidden='true'] { @apply sr-only; }
 
 /* Barra de acciones fija abajo (editor del tema): al tabular, el control enfocado no debe quedar bajo ella (barra ≈ 75 px). */
 html:has([data-sticky-actions]) { scroll-padding-bottom: 6rem; }
+/* Barra superior fija: el control enfocado (o el destino de un ancla) no debe quedar bajo ella. */
+html { scroll-padding-top: var(--topbar-height); }
 
 /* Portada pública: los enlaces del menú a las secciones se desplazan suavemente (salvo con movimiento reducido). */
 @media (prefers-reduced-motion: no-preference) { html:has(main [data-site-style]) { scroll-behavior: smooth; } }

@@ -17,4 +17,10 @@ describe('focus-ring', () => {
     const css = readFileSync(new URL('./tailwind.css', import.meta.url), 'utf8');
     expect(css).toMatch(/html:has\(\[data-sticky-actions\]\)\s*\{\s*scroll-padding-bottom:\s*[\d.]+rem/);
   });
+
+  // La barra superior es fija (`sticky top-0`): al tabular hacia arriba el navegador alinea el control con el borde y la barra lo tapa (WCAG 2.2 · 2.4.11).
+  it('el desplazamiento por foco deja sitio bajo la barra superior fija', () => {
+    const css = readFileSync(new URL('./tailwind.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/^html\s*\{[^}]*scroll-padding-top:\s*var\(--topbar-height\)/m);
+  });
 });
