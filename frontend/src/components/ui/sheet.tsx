@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { Dialog as D } from 'radix-ui';
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
+import { useFocusReturn } from './focus-return';
 import { IconButton } from './icon-button';
 import { overlayClassName } from './dialog';
 
@@ -18,11 +19,13 @@ const SIDES = {
 
 export interface SheetContentProps extends Omit<ComponentProps<typeof D.Content>, 'title'> { side?: 'left' | 'right' | 'bottom'; title: ReactNode; closeLabel?: string }
 
-export function SheetContent({ side = 'left', title, closeLabel = 'Cerrar', className, children, ...props }: SheetContentProps) {
+export function SheetContent({ side = 'left', title, closeLabel = 'Cerrar', className, children, onCloseAutoFocus, ...props }: SheetContentProps) {
+  const focusReturn = useFocusReturn(onCloseAutoFocus);
   return (
     <D.Portal>
       <D.Overlay className={overlayClassName} />
-      <D.Content className={cn('fixed z-50 flex flex-col bg-bg-sidebar shadow-xl duration-200 focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none', SIDES[side], className)} {...props}>
+      <D.Content className={cn('fixed z-50 flex flex-col bg-bg-sidebar shadow-xl duration-200 focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none', SIDES[side], className)} {...props} onCloseAutoFocus={focusReturn.onCloseAutoFocus}>
+        {focusReturn.capture}
         <div className="flex items-center justify-between p-6">
           <D.Title className="text-sm font-semibold text-fg-primary">{title}</D.Title>
           <D.Description className="sr-only">{title}</D.Description>

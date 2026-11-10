@@ -18,6 +18,49 @@ describe('Dialog', () => {
   });
 });
 
+// Muchos diálogos se controlan con `open` desde un botón o una fila (sin `Trigger`): Radix no sabe a quién devolver el foco y lo dejaba en <body>.
+describe('Foco al cerrar un diálogo controlado (sin Trigger)', () => {
+  const abrir = async (ui: React.ReactElement, role: 'dialog' | 'alertdialog') => {
+    render(ui);
+    const opener = screen.getByRole('button', { name: 'Abrir' });
+    await userEvent.click(opener);
+    await screen.findByRole(role);
+    return opener;
+  };
+  const cerrar = async (role: 'dialog' | 'alertdialog', opener: HTMLElement) => {
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole(role)).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  };
+  function Controlado({ children }: { children: (props: { open: boolean; onOpenChange: (o: boolean) => void }) => React.ReactNode }) {
+    const [open, setOpen] = useState(false);
+    return <><Button onClick={() => setOpen(true)}>Abrir</Button>{children({ open, onOpenChange: setOpen })}</>;
+  }
+
+  it('Dialog devuelve el foco al botón que lo abrió', async () => {
+    const opener = await abrir(<Controlado>{(p) => <Dialog {...p}><DialogContent title="Editar" closeLabel="Cerrar"><input aria-label="Nombre" autoFocus /></DialogContent></Dialog>}</Controlado>, 'dialog');
+    await cerrar('dialog', opener);
+  });
+
+  it('AlertDialog devuelve el foco al botón que lo abrió', async () => {
+    const opener = await abrir(<Controlado>{(p) => <AlertDialog {...p}><AlertDialogContent title="¿Seguro?" confirmLabel="Sí" cancelLabel="No" onConfirm={vi.fn()} /></AlertDialog>}</Controlado>, 'alertdialog');
+    await cerrar('alertdialog', opener);
+  });
+
+  it('Sheet devuelve el foco al botón que lo abrió', async () => {
+    const opener = await abrir(<Controlado>{(p) => <Sheet {...p}><SheetContent title="Menú" closeLabel="Cerrar"><a href="/x">Ir</a></SheetContent></Sheet>}</Controlado>, 'dialog');
+    await cerrar('dialog', opener);
+  });
+
+  it('respeta el onCloseAutoFocus del llamador: si lo cancela, no mueve el foco', async () => {
+    const opener = await abrir(<Controlado>{(p) => <Dialog {...p}><DialogContent title="Editar" closeLabel="Cerrar" onCloseAutoFocus={(e) => e.preventDefault()}><p>Hola</p></DialogContent></Dialog>}</Controlado>, 'dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(opener).not.toHaveFocus();
+  });
+});
+
 describe('AlertDialog', () => {
   it('body se pinta entre la descripción y los botones y queda fuera de aria-describedby', async () => {
     render(<AlertDialog defaultOpen><AlertDialogContent title="¿Eliminar?" description="Elige el alcance" body={<input type="radio" aria-label="Solo este" />} confirmLabel="Sí" cancelLabel="No" onConfirm={vi.fn()} /></AlertDialog>);
