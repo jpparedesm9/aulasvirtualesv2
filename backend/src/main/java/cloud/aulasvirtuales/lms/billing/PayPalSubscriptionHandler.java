@@ -12,9 +12,14 @@ public interface PayPalSubscriptionHandler {
 
     /**
      * Venta ya validada: id, importe en centavos (cabe en int) e instante del cobro. {@code feeCents} es la tarifa de PayPal
-     * ({@code transaction_fee.value}); nula si el evento no la trae válida.
+     * ({@code transaction_fee.value}); nula si el evento no la trae válida. {@code paidAtKnown = false}: el evento no traía una fecha
+     * legible y {@code paidAt} es la hora de llegada; esa venta nunca se clasifica como cobro tardío (spec §4.1: se compara la hora del
+     * cobro, nunca la de llegada).
      */
-    record Sale(String saleId, int amountCents, Instant paidAt, Integer feeCents) { }
+    record Sale(String saleId, int amountCents, Instant paidAt, Integer feeCents, boolean paidAtKnown) {
+        /** Venta con la fecha de cobro de PayPal. */
+        public Sale(String saleId, int amountCents, Instant paidAt, Integer feeCents) { this(saleId, amountCents, paidAt, feeCents, true); }
+    }
 
     /**
      * Evento de una suscripción que billing no conoce. {@code subscriptionId} es el id de PayPal verificado ({@code resource.id} o
@@ -52,7 +57,8 @@ public interface PayPalSubscriptionHandler {
     /**
      * Tic rápido de billing (cada 10 minutos por defecto), bajo el mismo candado de sesión que el repaso y sin transacción exterior:
      * reintenta en PayPal las bajas pedidas que aún no están confirmadas. El fallo de una suscripción no debe abortar el resto, pero
-     * tras 5 fallos seguidos de PayPal la pasada debe detenerse (el resto espera al siguiente tic): el candado es compartido. Los
+     * tras 5 caídas seguidas de PayPal ({@link PayPalGateway#outage}) la pasada debe detenerse (el resto espera al siguiente tic): el
+     * candado es compartido. Un rechazo propio de una fila (4xx) se salta sin contar, para que no bloquee a las más nuevas. Los
      * reembolsos de los cobros tardíos no pasan por aquí: los reintenta billing en el mismo tic (son pagos suyos).
      */
     void retryPendingCancels();

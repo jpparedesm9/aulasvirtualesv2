@@ -444,6 +444,40 @@ class MemberLifecycleTest extends MembershipTestSupport {
         assertThat(reload(s).currentPeriodEnd()).isEqualTo(extended.currentPeriodEnd());
     }
 
+    /** Cinco bajas que PayPal rechaza siempre (4xx) a la cabeza de la cola no detienen la pasada: la sexta se confirma en la misma. */
+    @Test
+    void cancellationsThatPayPalRefusesNeverBlockTheNewerOnes() {
+        FakePayPal.get().failCancellation(true);
+        List<MemberSub> members = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            MemberSub s = activeMember("socio6" + i);
+            lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+            members.add(s);
+        }
+        FakePayPal.get().failCancellation(false);
+        for (int i = 0; i < 5; i++) FakePayPal.get().refuseCancellation(members.get(i).paypalSubscriptionId());
+        lifecycle.retryPendingCancels();
+        for (int i = 0; i < 5; i++) assertThat(reload(members.get(i)).cancellation().pending()).isTrue();
+        assertThat(reload(members.get(5)).cancellation().pending()).isFalse();
+        assertThat(FakePayPal.get().subscription(members.get(5).paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+    }
+
+    /**
+     * Una venta sin fecha de cobro legible que llega con la baja pedida se trata como legítima (nunca se compara la hora de llegada):
+     * asientos de la venta, sin reembolso.
+     */
+    @Test
+    void anUndatedSaleAfterTheCancellationRequestIsANormalSale() {
+        MemberSub s = activeMember("socio44");
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        String saleId = "SALE-M-" + UUID.randomUUID();
+        // como la deja parseSale sin create_time legible: hora de llegada y marcada sin fecha (la prueba del plan pasa por el webhook)
+        assertThat(lifecycle.recordSale(s, new PayPalSubscriptionHandler.Sale(saleId, 1500, Instant.now(), null, false))).isNull();
+        assertThat(paymentsWhere(s, "paypal_sale_id = '" + saleId + "' AND NOT late_charge AND status = 'COMPLETED'")).isEqualTo(1);
+        assertThat(entries(s, "SALE", 1500)).isEqualTo(1);
+        assertThat(FakePayPal.get().refundRequestIds(saleId)).isEmpty();
+    }
+
     /** Tope de tiempo del tic: con PayPal caído, la pasada de bajas pendientes se detiene tras 5 fallos seguidos. */
     @Test
     void aCancelRetryPassStopsAfterFiveConsecutivePayPalFailures() {

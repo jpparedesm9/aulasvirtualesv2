@@ -343,14 +343,14 @@ public class MemberSubscriptionService implements Memberships {
             return "invalid sale";
         }
         // la fecha de la petición nunca cambia una vez escrita: si ya es tardío, lo será bajo el bloqueo (y no hacen falta los cargos)
-        boolean lateAlready = Cancellation.isLateCharge(subs.byId(s.id()).orElse(s).cancellation(), sale.paidAt());
+        boolean lateAlready = isLateCharge(subs.byId(s.id()).orElse(s), sale, false);
         SaleCharges charges = lateAlready ? null : SaleCharges.of(sale.amountCents(), sale.feeCents(), terms.estimateProcessorFeeCents(sale.amountCents()),
                 terms.commissionPct(s.tenantId()));
         SaleRecorded recorded;
         try {
             recorded = write(s.tenantId(), () -> {
                 MemberSub fresh = locked(s);
-                if (Cancellation.isLateCharge(fresh.cancellation(), sale.paidAt())) {
+                if (isLateCharge(fresh, sale, true)) {
                     Optional<UUID> late = payments.recordLateCharge(s.tenantId(), s.id(), sale.amountCents(), sale.saleId(), sale.paidAt());
                     return new SaleRecorded(late.isPresent() ? LATE_CHARGE : alreadyRecorded(s, sale).orElse(LATE_CHARGE), true, late.orElse(null));
                 }
@@ -374,6 +374,20 @@ public class MemberSubscriptionService implements Memberships {
         }
         reconcile(s);
         return recorded.note();
+    }
+
+    /**
+     * ¿Cobro tardío? Solo con la hora del cobro de PayPal: una venta sin fecha legible se trata como legítima (nunca se compara la hora
+     * de llegada, spec §4.1) y, con la baja pedida, se registra en voz alta ({@code warn}) para revisarla.
+     */
+    private static boolean isLateCharge(MemberSub s, PayPalSubscriptionHandler.Sale sale, boolean warn) {
+        if (!sale.paidAtKnown()) {
+            if (warn && s.cancellation() != null) {
+                log.warn("Venta {} de la membresía {} sin fecha de cobro legible con la baja pedida: se trata como legítima, revisar", sale.saleId(), s.id());
+            }
+            return false;
+        }
+        return Cancellation.isLateCharge(s.cancellation(), sale.paidAt());
     }
 
     /** Nota si la venta ya estaba registrada en el pago de OTRA suscripción (o de un plan); vacío si es de esta. */
@@ -525,41 +539,45 @@ public class MemberSubscriptionService implements Memberships {
     /**
      * Reintenta las bajas pendientes de confirmar en PayPal, las más antiguas primero. Por cada una se lee PayPal: si ya no cobra (o
      * no la conoce) se confirma; si sigue cobrando, se pide la baja y se confirma si PayPal la acepta. El fallo de una fila se registra
-     * y la pasada sigue con la siguiente, salvo tras {@link #MAX_CONSECUTIVE_PAYPAL_FAILURES} fallos seguidos: con PayPal caído la pasada
-     * se detiene para no sostener el candado compartido del tic; el resto espera al siguiente.
+     * y la pasada sigue con la siguiente. Solo cuentan las caídas de PayPal ({@link PayPalGateway#outage}: sin respuesta, 5xx...): tras
+     * {@link #MAX_CONSECUTIVE_PAYPAL_FAILURES} seguidas la pasada se detiene para no sostener el candado compartido del tic y el resto
+     * espera al siguiente. Un rechazo propio de una fila (4xx) se registra y se salta sin contar: no bloquea a las más nuevas.
      */
     public void retryPendingCancels() {
-        int failures = 0;
+        int outages = 0;
         for (MemberSub s : subs.pendingCancels(MAX_CANCEL_RETRIES_PER_TICK)) {
-            boolean settled;
             try {
-                settled = retryCancel(s);
+                retryCancel(s);
+                outages = 0;
             } catch (RuntimeException e) {
+                if (!PayPalGateway.outage(e)) {   // PayPal rechaza esta fila: se salta sin contar (no bloquea a las demás)
+                    log.warn("Reintento de bajas: PayPal rechazó la de la membresía {} ({}); se salta", s.id(), e.getClass().getSimpleName());
+                    continue;
+                }
                 log.warn("Reintento de bajas: membresía {} no procesada ({})", s.id(), e.getClass().getSimpleName());
-                settled = false;
-            }
-            if (settled) {
-                failures = 0;
-            } else if (++failures >= MAX_CONSECUTIVE_PAYPAL_FAILURES) {
-                log.warn("Reintento de bajas: {} fallos seguidos de PayPal; el resto espera al siguiente tic", failures);
-                return;
+                if (++outages >= MAX_CONSECUTIVE_PAYPAL_FAILURES) {
+                    log.warn("Reintento de bajas: {} fallos seguidos de PayPal; el resto espera al siguiente tic", outages);
+                    return;
+                }
             }
         }
     }
 
-    /** {@code false} si PayPal no confirmó una baja pendiente; {@code true} si quedó confirmada o no había nada que reintentar. */
-    private boolean retryCancel(MemberSub s) {
+    /**
+     * Reintenta una baja pendiente: si PayPal ya no la cobra (o no la conoce) o acepta la baja, se confirma. Si PayPal falla, lanza
+     * (el llamador distingue caída de rechazo de la fila). No hace nada si ya no está pendiente.
+     */
+    private void retryCancel(MemberSub s) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
-        if (!cur.status().open() || cur.cancellation() == null || !cur.cancellation().pending() || !chargedByPayPal(cur)) return true;
+        if (!cur.status().open() || cur.cancellation() == null || !cur.cancellation().pending() || !chargedByPayPal(cur)) return;
         PayPalStatus remote = null;
         try {
             remote = PayPalStatus.of(paypal.getSubscription(cur.paypalSubscriptionId()).status());
         } catch (DomainException e) {
             if (!notFound(e)) throw e;
         }
-        boolean stopped = remote == null || remote.notCharging() || tryCancel(cur, "Baja pedida");
-        if (stopped) emit(confirmed(cur));
-        return stopped;
+        if (remote != null && !remote.notCharging()) cancelStrict(cur, "Baja pedida");
+        emit(confirmed(cur));
     }
 
     // ------------------------------------------------------------------ repaso (bajo el candado de sesión de billing, sin transacción exterior)

@@ -52,7 +52,8 @@ public class BillingReconciler {
     /**
      * Tic rápido (spec §4.1: primer reintento de una baja pendiente en 15 minutos como máximo): reintenta en PayPal las bajas pedidas y
      * aún sin confirmar y los reembolsos de los cobros tardíos (de planes y de membresías: todos son pagos de billing). Bajo el mismo
-     * candado de sesión que el repaso: nunca se solapa con él ni con otro nodo. Cada pasada se detiene tras 5 fallos seguidos de PayPal.
+     * candado de sesión que el repaso: nunca se solapa con él ni con otro nodo. Cada pasada se detiene tras 5 caídas seguidas de PayPal
+     * (un rechazo propio de una fila se salta sin contar).
      */
     @Scheduled(fixedDelayString = "${app.billing.cancel-retry-delay:PT10M}", initialDelayString = "${app.billing.cancel-retry-initial-delay:PT2M}")
     public void retryCancels() { underLock("Reintento de bajas", this::retryPendingCancels); }

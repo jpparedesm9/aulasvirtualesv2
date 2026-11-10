@@ -385,7 +385,7 @@ class BillingReconcilerTest extends BillingTestSupport {
     }
     /**
      * Cobros tardíos sin reembolsar (de cualquier tipo): el tic rápido los reembolsa con la clave «late-» + venta. Con PayPal caído
-     * la pasada se detiene tras 5 fallos seguidos (no sostiene el candado compartido); el resto espera al siguiente tic.
+     * (5xx) la pasada se detiene tras 5 caídas seguidas (no sostiene el candado compartido); el resto espera al siguiente tic.
      */
     @Test
     void theRetryTickRefundsLateChargesAndStopsAfterFiveConsecutivePayPalFailures() {
@@ -396,11 +396,11 @@ class BillingReconcilerTest extends BillingTestSupport {
             superuser(("INSERT INTO billing_payment (id, tenant_id, kind, amount_cents, paypal_sale_id, status, paid_at, late_charge)"
                     + " VALUES ('%s', '%s', 'PLATFORM_PLAN', 2000, '%s', 'COMPLETED', now() - interval '%d minutes', true)").formatted(UUID.randomUUID(), t.tenantId(), sale, 10 - i));
         }
-        FakePayPal.get().failRefund(true);
+        FakePayPal.get().refundOutage(true);   // 503: caída de PayPal
         reconciler.retryCancels();
         assertThat(FakePayPal.get().count("POST", "/v1/payments/sale/")).isEqualTo(5);
         assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = '" + t.tenantId() + "' AND status = 'COMPLETED'")).isEqualTo(7);
-        FakePayPal.get().failRefund(false);
+        FakePayPal.get().refundOutage(false);
         reconciler.retryCancels();
         assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = '" + t.tenantId() + "' AND status = 'REFUNDED'")).isEqualTo(7);
         for (String sale : sales) {
@@ -410,5 +410,25 @@ class BillingReconcilerTest extends BillingTestSupport {
         long calls = FakePayPal.get().count("POST", "/v1/payments/sale/");
         reconciler.retryCancels();   // ya reembolsados: no se vuelve a llamar a PayPal
         assertThat(FakePayPal.get().count("POST", "/v1/payments/sale/")).isEqualTo(calls);
+    }
+    /** Cinco ventas que PayPal rechaza siempre (4xx) a la cabeza de la cola no detienen la pasada: la sexta se reembolsa en el mismo tic. */
+    @Test
+    void lateChargesThatPayPalRefusesNeverBlockTheNewerOnes() {
+        List<String> sales = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            String sale = "SALE-LR-" + UUID.randomUUID();
+            sales.add(sale);
+            superuser(("INSERT INTO billing_payment (id, tenant_id, kind, amount_cents, paypal_sale_id, status, paid_at, late_charge)"
+                    + " VALUES ('%s', '%s', 'PLATFORM_PLAN', 2000, '%s', 'COMPLETED', now() - interval '%d minutes', true)").formatted(UUID.randomUUID(), t.tenantId(), sale, 10 - i));
+            if (i < 5) FakePayPal.get().refuseRefund(sale);
+        }
+        reconciler.retryCancels();
+        for (int i = 0; i < 5; i++) {
+            assertThat(FakePayPal.get().refundRequestIds(sales.get(i))).hasSize(1);
+            assertThat(FakePayPal.get().refundIds(sales.get(i))).isEmpty();
+        }
+        assertThat(FakePayPal.get().refundIds(sales.get(5))).hasSize(1);
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE paypal_sale_id = '" + sales.get(5) + "' AND status = 'REFUNDED'")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = '" + t.tenantId() + "' AND status = 'COMPLETED'")).isEqualTo(5);
     }
 }

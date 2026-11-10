@@ -39,7 +39,7 @@ class MembershipPaymentsImpl implements MembershipPayments {
     public boolean refundLateCharge(UUID paymentId) {
         try {
             return payments.byId(paymentId).filter(p -> p.lateCharge() && "COMPLETED".equals(p.status()) && "MEMBERSHIP".equals(p.kind()) && p.paypalSaleId() != null)
-                    .map(p -> lateCharges.refund(p.id(), p.paypalSaleId())).orElse(false);
+                    .map(p -> lateCharges.refund(p.id(), p.paypalSaleId()) == LateChargeRefunds.Outcome.DONE).orElse(false);
         } catch (RuntimeException e) {   // sin base de datos: el tic lo reintenta
             log.warn("Cobro tardío {}: no se pudo leer para reembolsarlo ({})", paymentId, e.getClass().getSimpleName());
             return false;

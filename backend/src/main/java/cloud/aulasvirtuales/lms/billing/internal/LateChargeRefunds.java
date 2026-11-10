@@ -17,7 +17,7 @@ class LateChargeRefunds {
     private static final Logger log = LoggerFactory.getLogger(LateChargeRefunds.class);
     /** Cobros tardíos que se reintentan por pasada del tic rápido. */
     static final int MAX_PER_TICK = 500;
-    /** Fallos seguidos de PayPal tras los que la pasada se detiene: una caída no sostiene el candado compartido durante horas. */
+    /** Caídas seguidas de PayPal (no rechazos de una venta) tras las que la pasada se detiene: una caída no sostiene el candado compartido durante horas. */
     static final int MAX_CONSECUTIVE_FAILURES = 5;
 
     private final PayPalGateway paypal;
@@ -30,31 +30,43 @@ class LateChargeRefunds {
 
     static String idempotencyKey(String saleId) { return "late-" + saleId; }
 
+    /** Resultado de un intento: hecho, rechazado por PayPal para esa venta (4xx o reembolso fallido) o caída de PayPal. */
+    enum Outcome { DONE, REFUSED, OUTAGE }
+
     /**
-     * Reembolsa el cobro tardío entero. {@code true} si PayPal lo aceptó y el pago quedó REFUNDED; {@code false} (registrado) si falló:
-     * queda COMPLETED y el tic rápido lo reintenta con la misma clave.
+     * Reembolsa el cobro tardío entero. {@link Outcome#DONE} si PayPal lo aceptó y el pago quedó REFUNDED; si no (registrado), queda
+     * COMPLETED y el tic rápido lo reintenta con la misma clave. Nunca lanza.
      */
-    boolean refund(UUID paymentId, String saleId) {
+    Outcome refund(UUID paymentId, String saleId) {
         try {
             PayPalGateway.RefundResult r = paypal.refundSale(saleId, idempotencyKey(saleId));
             payments.markRefunded(paymentId);
             log.info("Cobro tardío {} reembolsado en PayPal ({}); lo absorbe la plataforma", paymentId, r.refundId());
-            return true;
+            return Outcome.DONE;
         } catch (RuntimeException e) {
-            log.warn("Cobro tardío {}: reembolso en PayPal no hecho ({}); lo reintenta el tic", paymentId, e.getClass().getSimpleName());
-            return false;
+            boolean outage = PayPalGateway.outage(e);
+            log.warn("Cobro tardío {}: reembolso en PayPal no hecho ({}, {}); lo reintenta el tic", paymentId, e.getClass().getSimpleName(),
+                    outage ? "PayPal no disponible" : "rechazado para esta venta");
+            return outage ? Outcome.OUTAGE : Outcome.REFUSED;
         }
     }
 
-    /** Reintenta los cobros tardíos sin reembolsar, los más antiguos primero; se detiene tras {@link #MAX_CONSECUTIVE_FAILURES} fallos seguidos. */
+    /**
+     * Reintenta los cobros tardíos sin reembolsar, los más antiguos primero. Un rechazo propio de una venta se salta sin contar (no
+     * bloquea a las más nuevas); tras {@link #MAX_CONSECUTIVE_FAILURES} caídas seguidas de PayPal la pasada se detiene.
+     */
     void retryPending() {
-        int failures = 0;
+        int outages = 0;
         for (PaymentStore.LateCharge c : payments.lateChargesToRefund(MAX_PER_TICK)) {
-            if (refund(c.paymentId(), c.paypalSaleId())) {
-                failures = 0;
-            } else if (++failures >= MAX_CONSECUTIVE_FAILURES) {
-                log.warn("Reembolso de cobros tardíos: {} fallos seguidos de PayPal; el resto espera al siguiente tic", failures);
-                return;
+            switch (refund(c.paymentId(), c.paypalSaleId())) {
+                case DONE -> outages = 0;
+                case REFUSED -> { }
+                case OUTAGE -> {
+                    if (++outages >= MAX_CONSECUTIVE_FAILURES) {
+                        log.warn("Reembolso de cobros tardíos: {} caídas seguidas de PayPal; el resto espera al siguiente tic", outages);
+                        return;
+                    }
+                }
             }
         }
     }

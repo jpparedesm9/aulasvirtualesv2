@@ -170,6 +170,23 @@ class PayPalWebhookTest extends BillingTestSupport {
         assertThat(notices("type = 'billing.payment-received'")).isEqualTo(1);
     }
 
+    /** Un cobro del plan sin fecha legible con la baja pedida se trata como legítimo (nunca se compara la llegada): pago normal y aviso. */
+    @Test
+    void anUndatedPlanChargeAfterTheCancellationRequestIsAnOrdinaryPayment() {
+        String pp = pendingCheckout();
+        FakePayPal.get().activate(pp);
+        post(FakePayPal.get().webhookEvent("WH-L-" + UUID.randomUUID(), "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + pp + "\"}"), "ok");
+        subs.requestCancel(subs.byPayPalId(pp).orElseThrow().id(), new Cancellation(Instant.now().minusSeconds(60), CancelOrigin.SELF, null, null, null, null, null));
+        String saleId = "SALE-L-" + UUID.randomUUID();
+        assertThat(post(FakePayPal.get().webhookEvent("WH-L-" + UUID.randomUUID(), "PAYMENT.SALE.COMPLETED", "{\"id\":\"" + saleId + "\",\"billing_agreement_id\":\"" + pp
+                + "\",\"amount\":{\"total\":\"20.00\",\"currency\":\"USD\"},\"create_time\":\"ayer\"}"), "ok").getResponse().getStatus()).isEqualTo(200);
+        PaymentStore.Payment p = payments.bySaleId(saleId).orElseThrow();
+        assertThat(p.lateCharge()).isFalse();
+        assertThat(p.status()).isEqualTo("COMPLETED");
+        assertThat(FakePayPal.get().refundRequestIds(saleId)).isEmpty();
+        assertThat(notices("type = 'billing.payment-received'")).isEqualTo(1);
+    }
+
     @Test
     void failureWhileProcessingGives500LeavesTheEventUnprocessedAndTheRetryProcessesIt() {
         String pp = pendingCheckout();

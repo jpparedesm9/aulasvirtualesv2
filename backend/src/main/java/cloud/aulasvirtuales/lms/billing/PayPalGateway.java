@@ -1,5 +1,7 @@
 package cloud.aulasvirtuales.lms.billing;
 
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.time.Instant;
 
 /**
@@ -34,6 +36,17 @@ public interface PayPalGateway {
     RefundResult refundSale(String saleId, String idempotencyKey);
 
     RemoteSubscription getSubscription(String id);
+
+    /**
+     * ¿El fallo parece una caída de PayPal (cuenta para el tope de fallos seguidos de los reintentos) o un rechazo propio de esa fila?
+     * Rechazo de la fila: {@code PAYPAL_ERROR} con un {@code status} 4xx, o un reembolso que PayPal devolvió fallido o cancelado
+     * (propiedad {@code refundState}). Todo lo demás (tiempo agotado, sin respuesta, sin {@code status}, 5xx, sin configurar) es caída.
+     */
+    static boolean outage(RuntimeException e) {
+        if (!(e instanceof DomainException d) || d.code() != ErrorCode.PAYPAL_ERROR) return true;
+        if (d.properties().containsKey("refundState")) return false;
+        return !(d.properties().get("status") instanceof Integer status && status >= 400 && status < 500);
+    }
 
     /** PayPal solo admite cancelar ACTIVE o SUSPENDED: con cualquier otro estado responde 422 y aquí se lanza PAYPAL_ERROR. */
     void cancelSubscription(String id, String reason);

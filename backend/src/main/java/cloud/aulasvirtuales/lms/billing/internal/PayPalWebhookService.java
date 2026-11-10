@@ -147,20 +147,23 @@ public class PayPalWebhookService {
     }
 
     /**
-     * Venta con id e importe válidos (centavos que caben en int), o {@code null}. Sin fecha válida, ahora. La tarifa
-     * ({@code transaction_fee.value}) se analiza igual que el importe y queda nula ante cualquier fallo.
+     * Venta con id e importe válidos (centavos que caben en int), o {@code null}. Sin fecha válida, ahora y marcada sin fecha
+     * ({@code paidAtKnown = false}): nunca será un cobro tardío. La tarifa ({@code transaction_fee.value}) se analiza igual que el
+     * importe y queda nula ante cualquier fallo.
      */
     static PayPalSubscriptionHandler.Sale parseSale(JsonNode resource) {
         String saleId = resource.path("id").asString("");
         Integer amount = cents(resource.path("amount").path("total").asString(""));
         if (amount == null || saleId.isBlank()) return null;
         Instant paidAt;
+        boolean known = true;
         try {
             paidAt = Instant.parse(resource.path("create_time").asString(""));
         } catch (DateTimeParseException e) {
             paidAt = Instant.now();
+            known = false;
         }
-        return new PayPalSubscriptionHandler.Sale(saleId, amount, paidAt, cents(resource.path("transaction_fee").path("value").asString("")));
+        return new PayPalSubscriptionHandler.Sale(saleId, amount, paidAt, cents(resource.path("transaction_fee").path("value").asString("")), known);
     }
 
     /** Centavos (int) de un importe decimal no negativo, o {@code null} si falta o no es válido. */
@@ -209,6 +212,12 @@ public class PayPalWebhookService {
         Optional<UUID> recorded = tx.execute(st -> {
             subs.lock(s.id());
             Sub fresh = subs.byId(s.id()).orElse(s);
+            if (!sale.paidAtKnown()) {   // sin la hora del cobro no se compara con la llegada: se trata como legítimo
+                if (fresh.cancellation() != null) {
+                    log.warn("Venta {} de la suscripción {} sin fecha de cobro legible con la baja pedida: se trata como legítima, revisar", sale.saleId(), s.id());
+                }
+                return null;
+            }
             if (!Cancellation.isLateCharge(fresh.cancellation(), sale.paidAt())) return null;
             UUID id = UUID.randomUUID();
             boolean inserted = payments.insertIfAbsent(new PaymentStore.Payment(id, fresh.tenantId(), fresh.id(), "PLATFORM_PLAN", sale.amountCents(), sale.saleId(),
