@@ -1,5 +1,6 @@
 'use client';
 import { Lock } from 'lucide-react';
+import { useId } from 'react';
 import { AppLink } from '@/components/ui/app-link';
 import { useLocale, useTranslations } from 'next-intl';
 import { Badge, ProgressBar } from '@/components/ui';
@@ -31,6 +32,8 @@ export interface UnitCardProps {
  */
 export function UnitCard({ section, state, percent, context, href, cover, badge, timezone }: UnitCardProps) {
   const t = useTranslations('units');
+  const overlineId = useId();
+  const headingId = useId();
   const locale = useLocale();
   const { heading, overline } = unitTitle(section, t);
   const locked = state === 'locked';
@@ -52,11 +55,11 @@ export function UnitCard({ section, state, percent, context, href, cover, badge,
       <div className="flex flex-1 flex-col gap-3 p-6">
         {overline || badge ? (
           <div className="flex items-center justify-between gap-3">
-            {overline ? <p className="text-2xs font-semibold uppercase tracking-wide text-fg-muted">{overline}</p> : <span />}
+            {overline ? <p id={overlineId} className="text-2xs font-semibold uppercase tracking-wide text-fg-muted">{overline}</p> : <span />}
             {badge ? <Badge size="sm" tone={badge === 'DRAFT' ? 'neutral' : 'info'}>{t(`badge.${badge}`)}</Badge> : null}
           </div>
         ) : null}
-        <h3 className={cn('text-base font-semibold tracking-tight', locked ? 'text-fg-muted' : 'text-fg-primary')}>{heading}</h3>
+        <h3 id={headingId} className={cn('text-base font-semibold tracking-tight', locked ? 'text-fg-muted' : 'text-fg-primary')}>{heading}</h3>
         {context ? <p className="text-sm text-fg-muted">{context}</p> : null}
         {percent !== null || stateText ? (
           <div className="mt-auto grid gap-2 pt-2">
@@ -76,7 +79,7 @@ export function UnitCard({ section, state, percent, context, href, cover, badge,
   return (
     <li className="flex">
       {href ? (
-        <AppLink href={href} className={cn(frame, 'w-full bg-bg-surface transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-lg focus-visible:focus-ring motion-reduce:hover:translate-y-0')}>
+        <AppLink href={href} aria-labelledby={overline ? `${overlineId} ${headingId}` : headingId} className={cn(frame, 'w-full bg-bg-surface transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-lg focus-visible:focus-ring motion-reduce:hover:translate-y-0')}>
           {body}
           <LinkPendingReporter />
         </AppLink>

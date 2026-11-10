@@ -216,12 +216,12 @@ export function SortableList<T extends { id: string }>({ listId, group, items, g
             <>
               <IconButton ref={setControl(`${item.id}:up`)} label={labels.moveUp(title)} variant="ghost" size="sm"
                 aria-disabled={at === 0 || undefined} onClick={() => step(item, at, -1)}
-                className="aria-disabled:pointer-events-none aria-disabled:opacity-50">
+                className="aria-disabled:opacity-50">
                 <ArrowUp aria-hidden strokeWidth={1.75} />
               </IconButton>
               <IconButton ref={setControl(`${item.id}:down`)} label={labels.moveDown(title)} variant="ghost" size="sm"
                 aria-disabled={at === total - 1 || undefined} onClick={() => step(item, at, 1)}
-                className="aria-disabled:pointer-events-none aria-disabled:opacity-50">
+                className="aria-disabled:opacity-50">
                 <ArrowDown aria-hidden strokeWidth={1.75} />
               </IconButton>
             </>

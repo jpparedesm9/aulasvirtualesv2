@@ -88,6 +88,18 @@ describe('SortableList', () => {
     await expectNoA11yViolations(container);
   });
 
+  it('el botón de mover deshabilitado sigue enfocable, conserva su title y un clic real no mueve', async () => {
+    const onMove = vi.fn();
+    const { container } = render(<List onMove={onMove} />);
+    const first = screen.getByRole('button', { name: 'Subir «Alfa»' });
+    await userEvent.click(first);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(first).toHaveAttribute('title', 'Subir «Alfa»');
+    expect(first).toHaveFocus();
+    expect(first.className).not.toContain('aria-disabled:pointer-events-none');
+    await expectNoA11yViolations(container);
+  });
+
   it('keeps focus on the move button after the parent reorders the list', async () => {
     function Controlled() {
       const [items, setItems] = useState(initial);
