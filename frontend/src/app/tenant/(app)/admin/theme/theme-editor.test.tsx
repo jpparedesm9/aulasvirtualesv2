@@ -128,6 +128,21 @@ describe('ThemeEditor', () => {
     expect(input).not.toHaveAttribute('aria-invalid');
   });
 
+  it('tras guardar una mejora, lo guardado pasa a ser la referencia: un valor entre el antiguo y el nuevo ya es un empeoramiento', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (String(input).endsWith('/revalidate') ? new Response(null, { status: 204 }) : Response.json({})));
+    render(<ThemeEditor catalog={catalog} current={{ ...current, overrides: { color: { fg: { muted: '#aaaaaa' } } } }} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Tokens' }));
+    const input = screen.getByLabelText('Textos · muted');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#9a9a9a');
+    expect(input).not.toHaveAttribute('aria-invalid');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await screen.findByText('Tema guardado');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#a4a4a4');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('posts the tokens to the preview frame (same origin only) on change and when the frame is ready', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
     render(<ThemeEditor catalog={catalog} current={current} />);

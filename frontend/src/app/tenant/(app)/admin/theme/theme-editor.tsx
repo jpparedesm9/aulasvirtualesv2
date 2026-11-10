@@ -33,6 +33,8 @@ function initialTokens(base: ThemeTokens, overrides: TenantThemeView['overrides'
 
 export interface ThemeEditorProps { catalog: ThemeSummary[]; current: TenantThemeView }
 
+const ratiosOf = (tokens: ThemeTokens) => new Map(checkContrast(tokens).map((v) => [violationKey(v), v.ratio]));
+
 export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
   const t = useTranslations('admin.theme');
   const tc = useTranslations('common');
@@ -51,8 +53,9 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
 
   const base = tokensOf(catalog, themeCode);
 
-  // Contraste: lo que ya incumplía al cargar es un aviso mientras no empeore; lo nuevo (o lo que empeora) es un error.
-  const [initialRatios] = useState(() => new Map(checkContrast(tokens).map((v) => [violationKey(v), v.ratio])));
+  // Contraste: lo que ya incumplía en lo guardado es un aviso mientras no empeore; lo nuevo (o lo que empeora) es un error.
+  // La referencia es lo último guardado (al montar y tras cada guardado correcto), como compara el backend.
+  const [initialRatios, setInitialRatios] = useState(() => ratiosOf(tokens));
   const contrast = useMemo(() => checkContrast(tokens), [tokens]);
   const savedKeys = useMemo(
     () => new Set(contrast.filter((v) => (initialRatios.get(violationKey(v)) ?? Infinity) <= v.ratio).map(violationKey)),
@@ -117,6 +120,7 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
     const body: ThemeUpdate = { themeCode, overrides: diffOverrides(base, tokens), logoAssetId: logo?.assetId ?? null, faviconAssetId: favicon?.assetId ?? null, customCss };
     try {
       await api.put('tenant/theme', body);
+      setInitialRatios(ratiosOf(tokens));
       setErrors({});
       toast({ title: t('saved'), tone: 'success' });
       // Invalida la caché del tema/tenant del host (getTheme/getTenant) y refresca el árbol: el layout apunta a /theme.css?v=<versión> nueva.
