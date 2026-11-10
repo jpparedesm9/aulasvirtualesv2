@@ -229,12 +229,12 @@ class MembershipBillingApiTest extends BillingTestSupport {
     }
 
     @Test
-    void holdDaysDefaultToSevenAndAreEditableFromThePortal() {
-        assertThat(terms.holdDays()).isEqualTo(7);
+    void holdDaysDefaultToFourteenAndAreEditableFromThePortal() {
+        assertThat(terms.holdDays()).isEqualTo(14);
         assertThat(terms.graceDays()).isEqualTo(7);
-        assertThat(TenantApi.<Integer>json(platformGet("/api/platform/billing/settings"), "$.holdDays")).isEqualTo(7);
+        assertThat(TenantApi.<Integer>json(platformGet("/api/platform/billing/settings"), "$.holdDays")).isEqualTo(14);
         assertThat(TenantApi.<Integer>json(platformPut("/api/platform/billing/settings", "{\"holdDays\":3}"), "$.holdDays")).isEqualTo(3);
         assertThat(terms.holdDays()).isEqualTo(3);
-        assertThat(platformPut("/api/platform/billing/settings", "{\"holdDays\":31}").getResponse().getStatus()).isEqualTo(422);
+        assertThat(platformPut("/api/platform/billing/settings", "{\"holdDays\":181}").getResponse().getStatus()).isEqualTo(422);
     }
 }

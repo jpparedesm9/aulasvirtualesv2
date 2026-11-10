@@ -195,6 +195,15 @@ describe('WithdrawalsView', () => {
     expect(screen.queryByLabelText('Importe a retirar (USD)')).toBeNull();
   });
 
+  it('without commission it shows no fee in the description, the preview or the history', async () => {
+    mockApi();
+    render(<WithdrawalsView initialSummary={summary({ commissionPct: 0 })} initialHistory={[wd({ commissionPct: 0, commissionCents: 0, netCents: 10_000 })]} />);
+    expect(screen.getByText(`Mínimo ${usd(2_000)}. Retirar no tiene comisión.`)).toBeInTheDocument();
+    await userEvent.type(amount(), '100');
+    expect(screen.getByText(`Recibirás ${usd(10_000)}, sin comisión. Se procesa en hasta 24 h.`)).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Comisión' })).toBeNull();
+  });
+
   it('the history shows the status, the payment reference and the rejection reason', () => {
     mockApi();
     render(<WithdrawalsView initialSummary={summary()} initialHistory={[

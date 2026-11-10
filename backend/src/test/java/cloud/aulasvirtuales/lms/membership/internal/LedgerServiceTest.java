@@ -42,8 +42,23 @@ class LedgerServiceTest extends MembershipTestSupport {
         assertThat(ledger.recordSale(t.tenantId(), recent, 1500, NONE, Instant.now().minus(Duration.ofDays(2)))).isFalse();
         assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 1500));
         UUID old = payment(sub, 2000);
-        ledger.recordSale(t.tenantId(), old, 2000, NONE, Instant.now().minus(Duration.ofDays(8)));
+        ledger.recordSale(t.tenantId(), old, 2000, NONE, Instant.now().minus(Duration.ofDays(15)));   // retención por defecto: 14 días
         assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(2000, 1500));
+    }
+
+    @Test
+    void holdDaysUpTo180ApplyToTheNextSaleOnly() {
+        UUID sub = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1000);
+        Instant paidAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        UUID first = payment(sub, 1000);
+        ledger.recordSale(t.tenantId(), first, 1000, NONE, paidAt);
+        settings.update(rootId, Map.of(SettingKeys.BILLING_HOLD_DAYS, "45"));
+        UUID second = payment(sub, 1000);
+        ledger.recordSale(t.tenantId(), second, 1000, NONE, paidAt);
+        assertThat(store.ofPayment(first)).extracting(LedgerStore.Entry::availableAt).containsOnly(paidAt.plus(Duration.ofDays(14)));
+        assertThat(store.ofPayment(second)).extracting(LedgerStore.Entry::availableAt).containsOnly(paidAt.plus(Duration.ofDays(45)));
+        settings.update(rootId, Map.of(SettingKeys.BILLING_HOLD_DAYS, "180"));   // el tope del rango
+        assertThat(settings.fresh().values()).containsEntry(SettingKeys.BILLING_HOLD_DAYS, "180");
     }
 
     @Test

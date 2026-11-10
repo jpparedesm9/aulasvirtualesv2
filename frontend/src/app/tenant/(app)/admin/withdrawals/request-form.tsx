@@ -124,7 +124,7 @@ export function RequestForm({ summary }: { summary: WithdrawalSummary }) {
     <Card>
       <CardHeader>
         <h2 className="text-lg font-semibold tracking-tight text-fg-primary">{t('formTitle')}</h2>
-        <CardDescription>{t('formDescription', { min: usd(summary.minCents), pct: summary.commissionPct })}</CardDescription>
+        <CardDescription>{summary.commissionPct > 0 ? t('formDescription', { min: usd(summary.minCents), pct: summary.commissionPct }) : t('formDescriptionFree', { min: usd(summary.minCents) })}</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} noValidate autoComplete="off" className="grid max-w-xl gap-7">
@@ -133,7 +133,8 @@ export function RequestForm({ summary }: { summary: WithdrawalSummary }) {
             <Input id="wd-amount" inputMode="decimal" autoComplete="off" {...register('amount')} />
           </Field>
           <p aria-live="polite" className="min-h-6 text-sm text-fg-default">
-            {preview ? t('preview', { net: usd(preview.netCents), pct: summary.commissionPct, hours: summary.processingHours }) : null}
+            {preview ? (summary.commissionPct > 0 ? t('preview', { net: usd(preview.netCents), pct: summary.commissionPct, hours: summary.processingHours })
+              : t('previewFree', { net: usd(preview.netCents), hours: summary.processingHours })) : null}
           </p>
           <div className="grid gap-3">
             <span id="wd-method" className="text-sm font-medium text-fg-primary">{t('method')}</span>

@@ -40,7 +40,7 @@ class MembershipIncomeTest extends MembershipTestSupport {
         assertThat(TenantApi.<Integer>json(income, "$.pendingCents")).isEqualTo(1239);   // neto: 1500 − tarifa estimada 111 − comisión 150
         assertThat(TenantApi.<Integer>json(income, "$.activeMembers")).isEqualTo(1);
         assertThat(TenantApi.<Integer>json(income, "$.mrrCents")).isEqualTo(1500);
-        assertThat(TenantApi.<Integer>json(income, "$.holdDays")).isEqualTo(7);
+        assertThat(TenantApi.<Integer>json(income, "$.holdDays")).isEqualTo(14);
         assertThat(TenantApi.<List<?>>json(income, "$.months")).hasSize(12);
         assertThat(TenantApi.<String>json(income, "$.months[11].month")).isEqualTo(YearMonth.now(ZoneOffset.UTC).toString());
         assertThat(TenantApi.<Integer>json(income, "$.months[11].grossCents")).isEqualTo(1500);

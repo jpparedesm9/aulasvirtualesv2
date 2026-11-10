@@ -45,14 +45,25 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
     }
 
     @Test
-    void requestReservesTheGrossAndFreezesTheCommission() {
+    void newRequestHasNoCommission() {
+        credit(t.tenantId(), 5_000);
+        Withdrawal w = request(5_000);
+        assertThat(w.commissionCents()).isZero();
+        assertThat(w.commissionPct()).isEqualByComparingTo("0");
+        assertThat(w.netCents()).isEqualTo(5_000);
+        assertThat(withdrawalLedger.ofWithdrawal(w.id())).extracting(WithdrawalLedgerStore.Entry::kind, WithdrawalLedgerStore.Entry::amountCents)
+                .containsExactly(tuple("WITHDRAWAL", -5_000L));
+    }
+
+    @Test
+    void requestReservesTheGross() {
         credit(t.tenantId(), 10_000);
         Withdrawal w = request(10_000);
         assertThat(w.status()).isEqualTo(WithdrawalStatus.REQUESTED);
         assertThat(w.grossCents()).isEqualTo(10_000);
-        assertThat(w.commissionCents()).isEqualTo(1_000);
-        assertThat(w.netCents()).isEqualTo(9_000);
-        assertThat(w.commissionPct()).isEqualByComparingTo("10");
+        assertThat(w.commissionCents()).isZero();
+        assertThat(w.netCents()).isEqualTo(10_000);
+        assertThat(w.commissionPct()).isEqualByComparingTo("0");
         assertThat(w.destinationHint()).isEqualTo("pa***@instituto.test");
         assertThat(ledgerSum(t.tenantId())).isZero();
         WithdrawalService.Summary s = service.summary(t.tenantId());
@@ -86,19 +97,19 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
     @Test
     void aStaleExpectedCommissionIsRejectedBeforeReservingAnything() {
         credit(t.tenantId(), 10_000);
-        setCommission(12);
+        setCommission(12);   // un ajuste antiguo guardado: los retiros ya no lo leen
         assertThatThrownBy(() -> service.request(t.tenantId(), t.adminUserId(), 5_000, BigDecimal.TEN, WithdrawalMethod.PAYPAL,
                 DestinationsTest.paypal("pagos@instituto.test"))).isInstanceOfSatisfying(DomainException.class, e -> {
                     assertThat(e.code()).isEqualTo(ErrorCode.WITHDRAWAL_TERMS_CHANGED);
-                    assertThat(e.properties()).containsEntry("commissionPct", 12).containsEntry("minCents", 2_000L);
+                    assertThat(e.properties()).containsEntry("commissionPct", 0).containsEntry("minCents", 2_000L);
                 });
         assertCode(() -> service.request(t.tenantId(), t.adminUserId(), 5_000, null, WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test")),
                 ErrorCode.WITHDRAWAL_TERMS_CHANGED);
         assertThat(withdrawals.ofTenant(t.tenantId(), 0, 20)).isEmpty();
         assertThat(ledgerSum(t.tenantId())).isEqualTo(10_000);
-        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 5_000, new BigDecimal("12.00"), WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
-        assertThat(w.commissionPct()).isEqualByComparingTo("12");
-        assertThat(w.commissionCents()).isEqualTo(600);
+        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 5_000, new BigDecimal("0.00"), WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
+        assertThat(w.commissionPct()).isEqualByComparingTo("0");
+        assertThat(w.commissionCents()).isZero();
     }
 
     @Test
@@ -158,7 +169,7 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
 
         credit(t.tenantId(), -3_000);   // p. ej. un reembolso confirmado después de solicitar
         assertThat(ledgerCount(w.id(), "WITHDRAWAL")).isEqualTo(1);
-        assertThat(ledgerCount(w.id(), "COMMISSION")).isEqualTo(1);
+        assertThat(ledgerCount(w.id(), "COMMISSION")).isZero();
         assertThat(withdrawals.byId(w.id()).orElseThrow().status()).isEqualTo(WithdrawalStatus.REQUESTED);
         assertThat(tenantBalance.of(t.tenantId()).availableCents()).isEqualTo(-3_000);
 
@@ -246,12 +257,12 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
     }
 
     @Test
-    void roundsHalfUpAtOneCent() {
+    void anyAmountIsWithdrawnInFullWithoutRounding() {
         setMin(100);
         credit(t.tenantId(), 1_000);
-        Withdrawal w = request(105);   // 10 % de 105 = 10,5 → 11
-        assertThat(w.commissionCents()).isEqualTo(11);
-        assertThat(w.netCents()).isEqualTo(94);
+        Withdrawal w = request(105);
+        assertThat(w.commissionCents()).isZero();
+        assertThat(w.netCents()).isEqualTo(105);
         assertThat(ledgerSum(t.tenantId())).isEqualTo(1_000 - 105);
     }
 

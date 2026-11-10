@@ -69,7 +69,7 @@ public final class BillingDtos {
     public record BillingSettingsUpdate(@Min(0) @Max(90) Integer annualDiscountPct, @Min(0) @Max(30) Integer graceDays,
                                         @Size(max = 300) String salesContactUrl, @Min(0) @Max(50) Integer withdrawalCommissionPct,
                                         @Min(100) @Max(10_000_000) Long withdrawalMinCents, @Size(max = 254) String contactEmail,
-                                        @Min(0) @Max(30) Integer holdDays, @Min(0) @Max(6) Integer annualFreeMonths) {
+                                        @Min(0) @Max(180) Integer holdDays, @Min(0) @Max(6) Integer annualFreeMonths) {
         public Map<String, String> toValues() {
             Map<String, String> m = new HashMap<>();
             if (annualDiscountPct != null) m.put(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, annualDiscountPct.toString());

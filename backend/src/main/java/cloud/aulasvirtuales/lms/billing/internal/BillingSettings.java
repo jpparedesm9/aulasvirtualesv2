@@ -24,7 +24,7 @@ public class BillingSettings {
     /** Descuento equivalente, solo informativo (16,67 % → 17 con dos meses gratis). */
     public int annualDiscountPct() { return (int) Math.round(annualFreeMonths() * 100.0 / 12); }
     public int graceDays() { return intOr(SettingKeys.BILLING_GRACE_DAYS, 7); }
-    public int holdDays() { return intOr(SettingKeys.BILLING_HOLD_DAYS, 7); }
+    public int holdDays() { return intOr(SettingKeys.BILLING_HOLD_DAYS, 14); }
     public int withdrawalCommissionPct() { return intOr(SettingKeys.BILLING_WITHDRAWAL_COMMISSION_PCT, 10); }
     /** Parte variable de la tarifa estimada del procesador, en puntos básicos (540 = 5,40 %). */
     public int processorFeeBp() { return intOr(SettingKeys.BILLING_PROCESSOR_FEE_BP, 540); }

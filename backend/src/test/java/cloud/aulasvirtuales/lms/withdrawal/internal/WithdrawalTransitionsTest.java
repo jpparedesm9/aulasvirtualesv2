@@ -299,29 +299,54 @@ class WithdrawalTransitionsTest extends WithdrawalTestSupport {
         assertCode(() -> service.approve(UUID.randomUUID(), rootId), ErrorCode.NOT_FOUND);
     }
 
-    /** Q6: la comisión queda congelada al solicitar; cambiar el ajuste después no toca la fila ni sus asientos al aprobar ni al pagar. */
+    /** Retirar no cobra comisión: ni un ajuste antiguo guardado la reactiva, ni cambia los asientos al aprobar o pagar. */
     @Test
-    void commissionChangeAfterRequestDoesNotTouchIt() {
-        setCommission(10);
+    void storedCommissionSettingIsIgnoredByWithdrawals() {
+        setCommission(25);
         credit(t.tenantId(), 20_000);
+        assertThat(service.summary(t.tenantId()).commissionPct()).isZero();
         Withdrawal a = request(10_000);
         List<WithdrawalLedgerStore.Entry> reserved = withdrawalLedger.ofWithdrawal(a.id());
         assertThat(reserved).extracting(WithdrawalLedgerStore.Entry::kind, WithdrawalLedgerStore.Entry::amountCents)
-                .containsExactlyInAnyOrder(tuple("WITHDRAWAL", -9_000L), tuple("COMMISSION", -1_000L));
-        setCommission(25);
+                .containsExactly(tuple("WITHDRAWAL", -10_000L));
         service.approve(a.id(), rootId);
         Withdrawal paid = service.markPaid(a.id(), rootId, "PP-C1").withdrawal();
-        assertThat(paid.grossCents()).isEqualTo(10_000);
-        assertThat(paid.commissionPct()).isEqualByComparingTo("10");
-        assertThat(paid.commissionCents()).isEqualTo(1_000);
-        assertThat(paid.netCents()).isEqualTo(9_000);
+        assertThat(paid.commissionPct()).isEqualByComparingTo("0");
+        assertThat(paid.commissionCents()).isZero();
+        assertThat(paid.netCents()).isEqualTo(10_000);
         assertThat(withdrawalLedger.ofWithdrawal(a.id())).containsExactlyElementsOf(reserved);   // mismos asientos, ninguno nuevo
-        assertThat(service.summary(t.tenantId()).commissionPct()).isEqualTo(25);
-        Withdrawal b = request(10_000);   // ya al 25 %
-        assertThat(b.commissionCents()).isEqualTo(2_500);
-        setCommission(5);
+        Withdrawal b = request(10_000);
         service.reject(b.id(), rootId, "prueba");
-        assertThat(ledgerSum(t.tenantId())).isEqualTo(10_000);   // se devuelve exactamente el bruto, no un recálculo
+        assertThat(ledgerSum(t.tenantId())).isEqualTo(10_000);   // se devuelve exactamente el bruto
+    }
+
+    private void refund(long cents) {
+        jdbc().sql("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, note) VALUES (:id, :t, 'REFUND', :a, now() - interval '1 minute', 'reembolso de prueba')")
+                .param("id", UUID.randomUUID()).param("t", t.tenantId()).param("a", -cents).update();
+    }
+
+    @Test
+    void approveIsRefusedWhileTheAvailableBalanceIsNegative() {
+        credit(t.tenantId(), 5_000);
+        Withdrawal w = request(5_000);
+        refund(600);
+        assertThatThrownBy(() -> service.approve(w.id(), rootId)).isInstanceOfSatisfying(DomainException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.WITHDRAWAL_BALANCE_NEGATIVE);
+            assertThat(e.properties()).containsEntry("availableCents", -600L);
+        });
+        assertThat(withdrawals.byId(w.id()).orElseThrow().status()).isEqualTo(WithdrawalStatus.REQUESTED);
+        service.reject(w.id(), rootId, "saldo negativo");
+        assertThat(tenantBalance.of(t.tenantId()).availableCents()).isEqualTo(4_400);
+    }
+
+    @Test
+    void markPaidIsNeverBlockedByTheBalance() {
+        credit(t.tenantId(), 5_000);
+        Withdrawal w = request(5_000);
+        service.approve(w.id(), rootId);
+        refund(600);
+        assertThat(service.markPaid(w.id(), rootId, "PP-NEG").withdrawal().status()).isEqualTo(WithdrawalStatus.PAID);
+        assertThat(tenantBalance.of(t.tenantId()).availableCents()).isEqualTo(-600);
     }
 
     @Test

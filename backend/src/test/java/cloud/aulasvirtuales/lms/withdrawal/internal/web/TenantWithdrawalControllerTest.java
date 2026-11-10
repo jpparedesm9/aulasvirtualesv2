@@ -26,7 +26,7 @@ class TenantWithdrawalControllerTest extends WithdrawalTestSupport {
         assertThat(TenantApi.<Integer>json(r, "$.availableCents")).isEqualTo(10_000);
         assertThat(TenantApi.<Integer>json(r, "$.pendingCents")).isEqualTo(2_000);
         assertThat(TenantApi.<Integer>json(r, "$.minCents")).isEqualTo(2_000);
-        assertThat(TenantApi.<Integer>json(r, "$.commissionPct")).isEqualTo(10);
+        assertThat(TenantApi.<Integer>json(r, "$.commissionPct")).isZero();
         assertThat(TenantApi.<Integer>json(r, "$.processingHours")).isEqualTo(24);
         assertThat(TenantApi.body(r)).contains("\"open\":null");
     }
@@ -36,7 +36,7 @@ class TenantWithdrawalControllerTest extends WithdrawalTestSupport {
         credit(t.tenantId(), 10_000);
         MvcTestResult created = requestWithdrawal(10_000, "BANK", BANK_DEST);
         assertThat(created.getResponse().getStatus()).isEqualTo(201);
-        assertThat(TenantApi.<Integer>json(created, "$.netCents")).isEqualTo(9_000);
+        assertThat(TenantApi.<Integer>json(created, "$.netCents")).isEqualTo(10_000);
         assertThat(TenantApi.<String>json(created, "$.destinationHint")).endsWith(" 5566");
         for (MvcTestResult r : List.of(created, api.get(admin, "/api/tenant/withdrawals"), api.get(admin, "/api/tenant/withdrawals/summary"))) {
             assertThat(TenantApi.body(r)).doesNotContain(ACCOUNT).doesNotContain("2201 3344").doesNotContain(DOCUMENT)
@@ -101,18 +101,18 @@ class TenantWithdrawalControllerTest extends WithdrawalTestSupport {
     @Test
     void aCommissionChangedSinceThePreviewIsATypedConflictAndReservesNothing() {
         credit(t.tenantId(), 10_000);
-        setCommission(15);
+        setCommission(15);   // un ajuste antiguo guardado: los retiros ya no lo leen
         MvcTestResult stale = requestWithdrawal(5_000, BigDecimal.TEN, "PAYPAL", PAYPAL_DEST);
         assertThat(stale.getResponse().getStatus()).isEqualTo(409);
         assertThat(TenantApi.<String>json(stale, "$.code")).isEqualTo("WITHDRAWAL_TERMS_CHANGED");
-        assertThat(TenantApi.<Integer>json(stale, "$.commissionPct")).isEqualTo(15);
+        assertThat(TenantApi.<Integer>json(stale, "$.commissionPct")).isZero();
         assertThat(TenantApi.<Integer>json(stale, "$.minCents")).isEqualTo(2_000);
         assertThat(requestWithdrawal(5_000, null, "PAYPAL", PAYPAL_DEST).getResponse().getStatus()).isEqualTo(422);
         assertThat(withdrawals.ofTenant(t.tenantId(), 0, 20)).isEmpty();
         assertThat(ledgerSum(t.tenantId())).isEqualTo(10_000);
-        MvcTestResult ok = requestWithdrawal(5_000, new BigDecimal("15.0"), "PAYPAL", PAYPAL_DEST);
+        MvcTestResult ok = requestWithdrawal(5_000, new BigDecimal("0.0"), "PAYPAL", PAYPAL_DEST);
         assertThat(ok.getResponse().getStatus()).isEqualTo(201);
-        assertThat(TenantApi.<Integer>json(ok, "$.commissionCents")).isEqualTo(750);
+        assertThat(TenantApi.<Integer>json(ok, "$.commissionCents")).isZero();
     }
 
     @Test

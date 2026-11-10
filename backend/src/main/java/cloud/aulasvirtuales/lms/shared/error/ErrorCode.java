@@ -77,6 +77,7 @@ public enum ErrorCode {
     WITHDRAWAL_INSUFFICIENT(HttpStatus.CONFLICT, "error.withdrawal.insufficient"),
     WITHDRAWAL_BELOW_MIN(HttpStatus.UNPROCESSABLE_CONTENT, "error.withdrawal.below-min"),
     WITHDRAWAL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "error.withdrawal.unavailable"),
+    WITHDRAWAL_BALANCE_NEGATIVE(HttpStatus.CONFLICT, "error.withdrawal.balance-negative"),
     WITHDRAWAL_TERMS_CHANGED(HttpStatus.CONFLICT, "error.withdrawal.terms-changed"),
     EVENT_INVALID_WINDOW(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.invalid-window"),
     EVENT_LOCATION_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.location-invalid"),

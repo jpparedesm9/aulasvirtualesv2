@@ -41,6 +41,8 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
   const d = data.destination;
   // Sin destino legible (otra clave, dato dañado o sin clave en el servidor) no se aprueba ni se paga: solo se puede rechazar (F1).
   const readable = data.destinationReadable !== false && d !== null;
+  // Los retiros nuevos no llevan comisión (se cobra en cada venta); los antiguos conservan la suya.
+  const hasCommission = w.commissionCents > 0;
   const usd = (cents: number) => formatUsd(cents, locale);
   const when = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' }) : '—');
   // Cada apertura/cierre del diálogo es una «sesión»: el resultado de una petición de una sesión cerrada no toca el estado.
@@ -51,7 +53,7 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
   const failed = (e: unknown) => {
     const title = !isApiError(e) ? te('generic')
       : e.status === 429 ? te('rateLimited')
-        : e.status === 409 ? (e.code === 'CONFLICT' ? t('errReferenceTaken') : t('errState'))
+        : e.status === 409 ? (e.code === 'CONFLICT' ? t('errReferenceTaken') : e.code === 'WITHDRAWAL_BALANCE_NEGATIVE' ? t('negativeBalance') : t('errState'))
           : e.message || te('generic');
     toast({ title, tone: 'danger' });
   };
@@ -97,12 +99,12 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
         <span className="text-sm text-fg-muted">{t('requestedOn', { date: when(w.requestedAt) })}</span>
         <Link href={`/console/billing/ledger/${w.tenantId}`}>{t('viewLedger', { tenant: w.tenantName ?? w.tenantSlug ?? '' })}</Link>
       </div>
-      <div className="grid gap-6 sm:grid-cols-3">
+      <div className={hasCommission ? 'grid gap-6 sm:grid-cols-3' : 'grid gap-6 sm:grid-cols-2'}>
         <Stat label={t('colGross')} value={usd(w.grossCents)} />
-        <Stat label={t('commissionLabel', { pct: w.commissionPct })} value={usd(w.commissionCents)} />
+        {hasCommission ? <Stat label={t('commissionLabel', { pct: w.commissionPct })} value={usd(w.commissionCents)} /> : null}
         <Stat label={t('colNet')} value={usd(w.netCents)} tone="accent" />
       </div>
-      {w.tenantAvailableCents < 0 ? <Alert tone="warning">{t('negativeBalance', { amount: usd(w.tenantAvailableCents) })}</Alert> : null}
+      {w.tenantAvailableCents < 0 ? <Alert tone="danger">{t('negativeBalance')}</Alert> : null}
       <section aria-label={t('colBalance')}>
         <KeyValue columns={2} items={[
           { label: `${t('colBalance')} · ${t('ledgerAvailable')}`, value: usd(w.tenantAvailableCents) },

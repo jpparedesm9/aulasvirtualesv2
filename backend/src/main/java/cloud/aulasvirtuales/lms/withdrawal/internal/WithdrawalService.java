@@ -134,11 +134,15 @@ public class WithdrawalService {
         });
     }
 
-    /** REQUESTED → APPROVED. Aprobar no mueve saldo (R5): el bruto ya quedó reservado al solicitar. */
+    /** REQUESTED → APPROVED. Aprobar no mueve saldo (R5): el bruto ya quedó reservado al solicitar; pero se niega si el saldo disponible es negativo. Marcar pagada nunca depende del saldo. */
     public Result approve(UUID withdrawalId, UUID actor) {
         Result r = locked(withdrawalId, w -> {
             if (w.status() == WithdrawalStatus.APPROVED) return new Result(w, false);
-            if (w.status() != WithdrawalStatus.REQUESTED || !store.approve(w.id(), actor)) throw state();
+            if (w.status() != WithdrawalStatus.REQUESTED) throw state();
+            // El saldo se revalida bajo el bloqueo: un reembolso o disputa posterior a la solicitud pudo dejarlo negativo (la reserva ya está descontada).
+            long available = balance.of(w.tenantId()).availableCents();
+            if (available < 0) throw new DomainException(ErrorCode.WITHDRAWAL_BALANCE_NEGATIVE).withProperty("availableCents", available);
+            if (!store.approve(w.id(), actor)) throw state();
             store.event(w.id(), w.tenantId(), "APPROVED", PLATFORM_USER, actor, null);
             return reread(w.id());
         });
@@ -165,7 +169,7 @@ public class WithdrawalService {
     }
 
     /**
-     * APPROVED → PAID con la referencia del pago externo; no toca el libro mayor (la reserva ya asentó WITHDRAWAL y COMMISSION). Repetir
+     * APPROVED → PAID con la referencia del pago externo; no toca el libro mayor (la reserva ya asentó WITHDRAWAL). Repetir
      * con la misma referencia es un no-op; con otra, 409. Una referencia ya usada por otro retiro es 409 (el único global la respalda
      * entre instituciones, que no comparten bloqueo: si otra institución la confirma entre la consulta y el UPDATE, el único salta y
      * también responde 409, F8). La referencia se normaliza antes de validarla y compararla (recortada y en mayúsculas, F4): «abc-123» y

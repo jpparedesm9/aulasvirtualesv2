@@ -36,6 +36,8 @@ export function WithdrawalsView({ initialSummary, initialHistory }: WithdrawalsV
   const day = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium' }) : '—');
   const open = summary.open;
   const negative = summary.availableCents < 0;
+  // Los retiros nuevos no llevan comisión: la columna solo aparece si alguna fila antigua la tuvo.
+  const showCommission = (history ?? []).some((w) => w.commissionCents > 0);
   const canRequest = !open && summary.availableCents >= summary.minCents;
   const hasMore = (history?.length ?? 0) >= HISTORY_SIZE;
   const retry = (refetch: () => unknown) => (
@@ -75,7 +77,7 @@ export function WithdrawalsView({ initialSummary, initialHistory }: WithdrawalsV
               { label: t('colStatus'), value: <Badge tone={WITHDRAWAL_STATUS_TONE[open.status]} dot>{t(`status${open.status}`)}</Badge> },
               { label: t('colRequested'), value: day(open.requestedAt) },
               { label: t('colGross'), value: usd(open.grossCents) },
-              { label: t('colNet'), value: t('netWithFee', { net: usd(open.netCents), pct: open.commissionPct }) },
+              { label: t('colNet'), value: open.commissionCents > 0 ? t('netWithFee', { net: usd(open.netCents), pct: open.commissionPct }) : usd(open.netCents) },
               { label: t('colDestination'), value: <span className="font-mono">{t(`method${open.method}`)} · {open.destinationHint}</span> },
             ]} />
             {open.status === 'REQUESTED' ? <div><Button variant="secondary" onClick={() => setConfirming(true)}>{t('cancelRequest')}</Button></div> : null}
@@ -102,16 +104,16 @@ export function WithdrawalsView({ initialSummary, initialHistory }: WithdrawalsV
           <Table aria-labelledby="wd-history">
             <TableHeader>
               <TableRow>
-                <TableHead>{t('colRequested')}</TableHead><TableHead>{t('colGross')}</TableHead><TableHead>{t('colCommission')}</TableHead>
+                <TableHead>{t('colRequested')}</TableHead><TableHead>{t('colGross')}</TableHead>{showCommission ? <TableHead>{t('colCommission')}</TableHead> : null}
                 <TableHead>{t('colNet')}</TableHead><TableHead>{t('colDestination')}</TableHead><TableHead>{t('colStatus')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {history.length === 0 ? <TableEmpty colSpan={6}>{t('historyNoMore')}</TableEmpty> : history.map((w) => (
+              {history.length === 0 ? <TableEmpty colSpan={showCommission ? 6 : 5}>{t('historyNoMore')}</TableEmpty> : history.map((w) => (
                 <TableRow key={w.id}>
                   <TableCell>{day(w.requestedAt)}</TableCell>
                   <TableCell className="tabular-nums">{usd(w.grossCents)}</TableCell>
-                  <TableCell className="tabular-nums">{usd(w.commissionCents)} <span className="text-xs text-fg-muted">({w.commissionPct} %)</span></TableCell>
+                  {showCommission ? <TableCell className="tabular-nums">{usd(w.commissionCents)} <span className="text-xs text-fg-muted">({w.commissionPct} %)</span></TableCell> : null}
                   <TableCell className="tabular-nums">{usd(w.netCents)}</TableCell>
                   <TableCell className="font-mono text-xs">{t(`method${w.method}`)} · {w.destinationHint}</TableCell>
                   <TableCell>

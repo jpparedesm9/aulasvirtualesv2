@@ -58,7 +58,7 @@ class WithdrawalNotificationsTest extends WithdrawalTestSupport {
     void eachStepNotifiesTheInstitutionOnceAndRepeatsDoNot() {
         credit(t.tenantId(), 10_000);
         Withdrawal w = requestPaypal(10_000);
-        assertThat(notices("withdrawal.requested", " AND params->>0 = 'USD 100.00' AND params->>1 = 'USD 90.00' AND params->>4 = '24'")).isEqualTo(1);
+        assertThat(notices("withdrawal.requested", " AND params->>0 = 'USD 100.00' AND params->>1 = 'USD 100.00' AND params->>4 = '24'")).isEqualTo(1);
         service.approve(w.id(), rootId);
         service.approve(w.id(), rootId);
         assertThat(notices("withdrawal.approved", "")).isEqualTo(1);

@@ -52,15 +52,15 @@ class PlatformPaymentsControllerTest extends WithdrawalTestSupport {
         assertThat(TenantApi.<Integer>json(r, "$.totals.platformPlanCents")).isEqualTo(5_000);
         assertThat(TenantApi.<Integer>json(r, "$.totals.membershipCents")).isEqualTo(3_000);
         assertThat(TenantApi.<Integer>json(r, "$.totals.refundCents")).isEqualTo(-6_000);
-        assertThat(TenantApi.<Integer>json(r, "$.totals.withdrawalCents")).isEqualTo(-9_000);
-        assertThat(TenantApi.<Integer>json(r, "$.totals.commissionCents")).isEqualTo(1_000);
-        assertThat(TenantApi.<Integer>json(r, "$.totals.cashFlowCents")).isEqualTo(-7_000);
+        assertThat(TenantApi.<Integer>json(r, "$.totals.withdrawalCents")).isEqualTo(-10_000);
+        assertThat(TenantApi.<Integer>json(r, "$.totals.commissionCents")).isZero();
+        assertThat(TenantApi.<Integer>json(r, "$.totals.cashFlowCents")).isEqualTo(-8_000);
         assertThat(TenantApi.body(r)).contains("\"tenantSlug\":\"" + t.slug() + "\"");
 
         MvcTestResult onlyW = platformGet("/api/platform/payments?type=WITHDRAWAL&tenantId=" + t.tenantId());
         assertThat(TenantApi.<List<String>>json(onlyW, "$.rows[*].type")).containsExactly("WITHDRAWAL");
-        assertThat(TenantApi.<Integer>json(onlyW, "$.rows[0].commissionCents")).isEqualTo(1_000);
-        assertThat(TenantApi.<Integer>json(onlyW, "$.totals.cashFlowCents")).isEqualTo(-9_000);
+        assertThat(TenantApi.<Integer>json(onlyW, "$.rows[0].commissionCents")).isZero();
+        assertThat(TenantApi.<Integer>json(onlyW, "$.totals.cashFlowCents")).isEqualTo(-10_000);
         assertThat(TenantApi.<List<Object>>json(platformGet("/api/platform/payments?tenantId=" + t.tenantId() + "&from=2099-01-01T00:00:00Z"), "$.rows")).isEmpty();
         assertThat(platformGet("/api/platform/payments?type=NOPE").getResponse().getStatus()).isEqualTo(422);
     }
@@ -73,7 +73,7 @@ class PlatformPaymentsControllerTest extends WithdrawalTestSupport {
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         assertThat(TenantApi.<String>json(r, "$.slug")).isEqualTo(t.slug());
         assertThat(TenantApi.<Integer>json(r, "$.availableCents")).isZero();
-        assertThat(TenantApi.<List<String>>json(r, "$.entries[*].kind")).containsExactlyInAnyOrder("ADJUSTMENT", "WITHDRAWAL", "COMMISSION");
+        assertThat(TenantApi.<List<String>>json(r, "$.entries[*].kind")).containsExactlyInAnyOrder("ADJUSTMENT", "WITHDRAWAL");
         assertThat(TenantApi.body(r)).contains(w.id().toString());
         assertThat(platformGet("/api/platform/ledger/" + UUID.randomUUID()).getResponse().getStatus()).isEqualTo(404);
     }

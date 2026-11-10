@@ -106,8 +106,8 @@ class MembershipSchemaTest extends BillingTestSupport {
 
     @Test
     void holdDaysSettingIsValidated() {
-        settings.validate(SettingKeys.BILLING_HOLD_DAYS, "7");
-        assertThatThrownBy(() -> settings.validate(SettingKeys.BILLING_HOLD_DAYS, "31")).isInstanceOf(DomainException.class);
+        settings.validate(SettingKeys.BILLING_HOLD_DAYS, "180");
+        assertThatThrownBy(() -> settings.validate(SettingKeys.BILLING_HOLD_DAYS, "181")).isInstanceOf(DomainException.class);
         assertThatThrownBy(() -> settings.validate(SettingKeys.BILLING_HOLD_DAYS, "-1")).isInstanceOf(DomainException.class);
     }
 }

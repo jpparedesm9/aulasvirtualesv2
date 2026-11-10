@@ -136,15 +136,15 @@ class PlatformBillingControllerTest extends BillingTestSupport {
     }
 
     @Test
-    void withdrawalCommissionFollowsThePlanAndFallsBackToTheGlobalSetting() {
-        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/withdrawals/summary"), "$.commissionPct")).isEqualTo(10);   // FREE: 10 %
+    void withdrawalsNeverChargeCommissionWhateverThePlan() {
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/withdrawals/summary"), "$.commissionPct")).isZero();   // la comisión del plan se cobra por venta, no al retirar
         String end = Instant.now().plusSeconds(86_400L * 30).toString();
         assertThat(platformPost("/api/platform/billing/tenants/" + t.tenantId() + "/subscription",
                 "{\"planCode\":\"PRO\",\"period\":\"MONTHLY\",\"periodEnd\":\"" + end + "\"}").getResponse().getStatus()).isEqualTo(200);
-        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/withdrawals/summary"), "$.commissionPct")).isEqualTo(5);   // Pro: 5 %
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/withdrawals/summary"), "$.commissionPct")).isZero();   // Pro: también 0
         platformDelete("/api/platform/billing/tenants/" + t.tenantId() + "/subscription");
-        grantCommunity(t.tenantId());   // plan heredado sin comisión propia: la global
-        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/withdrawals/summary"), "$.commissionPct")).isEqualTo(10);
+        grantCommunity(t.tenantId());
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/withdrawals/summary"), "$.commissionPct")).isZero();
     }
 
     @Test
