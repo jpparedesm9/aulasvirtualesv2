@@ -51,6 +51,13 @@ public class SubscriptionService {
     static final int CHECKOUTS_PER_HOUR = 10;
 
     public record Checkout(UUID subscriptionId, String approveUrl) { }
+    /**
+     * Lo que supondrá contratar el plan: si es una subida, el crédito que se descuenta en días (0 si se cobra ahora) y cuándo será el
+     * primer cobro en PayPal (ahora si es subida sin crédito; fin del periodo vigente si no es subida).
+     */
+    public record ChangePreview(boolean upgrade, long creditCents, Instant firstChargeAt) { }
+    /** Inicio del cobro en PayPal (nulo = al aprobar) calculado para un cambio de plan; lo comparten checkout y previsualización. */
+    private record Start(boolean upgrade, long creditCents, Instant startTime) { }
     /** {@code pending}: el checkout de PayPal abierto más reciente (aún sin aprobar), sea cual sea su effective_from (spec §6.2, E11). */
     public record Overview(Entitlement entitlement, Sub current, Sub scheduled, Sub pending, List<PaymentStore.Payment> payments, boolean paypalConfigured) { }
 
@@ -60,6 +67,7 @@ public class SubscriptionService {
     private final SubscriptionStore subs;
     private final BillingPlanStore plans;
     private final PlanCatalogService catalog;
+    private final BillingSettings billingSettings;
     private final PaymentStore payments;
     private final PayPalClient paypal;
     private final PayPalConfigProvider config;
@@ -69,10 +77,10 @@ public class SubscriptionService {
     private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
 
-    SubscriptionService(SubscriptionStore subs, BillingPlanStore plans, PlanCatalogService catalog, PaymentStore payments, PayPalClient paypal,
-                        PayPalConfigProvider config, EntitlementService entitlements, BillingNotifier notifier, TenantLookup tenants,
+    SubscriptionService(SubscriptionStore subs, BillingPlanStore plans, PlanCatalogService catalog, BillingSettings billingSettings, PaymentStore payments,
+                        PayPalClient paypal, PayPalConfigProvider config, EntitlementService entitlements, BillingNotifier notifier, TenantLookup tenants,
                         ApplicationEventPublisher events, PlatformTransactionManager txManager) {
-        this.subs = subs; this.plans = plans; this.catalog = catalog; this.payments = payments; this.paypal = paypal; this.config = config;
+        this.subs = subs; this.plans = plans; this.catalog = catalog; this.billingSettings = billingSettings; this.payments = payments; this.paypal = paypal; this.config = config;
         this.entitlements = entitlements; this.notifier = notifier; this.tenants = tenants; this.events = events;
         this.tx = new TransactionTemplate(txManager);
     }
@@ -92,10 +100,57 @@ public class SubscriptionService {
 
     // ------------------------------------------------------------------ checkout y retorno (spec §6.1, §6.2)
 
-    public Checkout checkout(UUID tenantId, UUID actor, String planCode, SubscriptionPeriod period) {
+    /** Plan contratable por PayPal en el periodo pedido; si no, 422. */
+    private Plan purchasable(String planCode, SubscriptionPeriod period) {
         Plan plan = catalog.activeByCode(planCode).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "planCode"));
         if (plan.kind() == PlanKind.FREE || plan.monthlyPriceCents() == 0) throw new DomainException(ErrorCode.VALIDATION, "planCode: use cancelar para pasar al plan gratuito");
         if (period == SubscriptionPeriod.ANNUAL && !plan.annualAllowed()) throw new DomainException(ErrorCode.VALIDATION, "period: este plan solo es mensual");
+        return plan;
+    }
+
+    /** Previsualiza el cambio con el mismo cálculo que fijará el {@code start_time} del checkout. */
+    public ChangePreview previewChange(UUID tenantId, String planCode, SubscriptionPeriod period) {
+        Plan plan = purchasable(planCode, period);
+        Instant now = Instant.now();
+        Start s = startOf(subs.currentOf(tenantId, now), plan, period, now);
+        return new ChangePreview(s.upgrade(), s.creditCents(), s.startTime() != null ? s.startTime() : now);
+    }
+
+    /**
+     * Cuándo empieza a cobrar PayPal el plan nuevo. Una subida desde una suscripción de PayPal descuenta en días lo que queda de la
+     * vigente ({@link UpgradeCredit}): empieza tras esos días, o ahora si no llegan a uno. Una subida desde un cupón o un plan manual no da
+     * crédito (no se pagó): se cobra ahora. Lo demás (bajada o cambio de periodo) empieza al fin del periodo vigente, como antes.
+     */
+    private Start startOf(Optional<Sub> current, Plan plan, SubscriptionPeriod period, Instant now) {
+        if (current.isEmpty()) return new Start(false, 0, null);
+        Sub cur = current.get();
+        Plan curPlan = plans.byId(cur.planId()).orElseThrow();
+        if (!isUpgrade(curPlan, plan)) {
+            Instant end = cur.currentPeriodEnd();
+            return new Start(false, 0, end != null && end.isAfter(now) ? end : null);
+        }
+        UpgradeCredit credit = creditOf(cur, curPlan, plan, period, now);
+        return credit.freeDays() >= 1 ? new Start(true, credit.creditCents(), now.plus(Duration.ofDays(credit.freeDays()))) : new Start(true, 0, null);
+    }
+
+    /**
+     * Valor no consumido de la vigente en días del plan nuevo. Nada si no es de PayPal, si está en mora (el periodo en curso no se cobró)
+     * o si su último cobro se reembolsó.
+     */
+    private UpgradeCredit creditOf(Sub cur, Plan curPlan, Plan plan, SubscriptionPeriod period, Instant now) {
+        if (cur.source() != SubscriptionSource.PAYPAL || cur.status() != SubscriptionStatus.ACTIVE) return UpgradeCredit.NONE;
+        if (payments.latestOfSubscription(cur.id()).filter(p -> "REFUNDED".equals(p.status())).isPresent()) return UpgradeCredit.NONE;
+        return UpgradeCredit.of(periodPrice(curPlan, cur.period()), periodDays(cur.period()), cur.currentPeriodEnd(), periodPrice(plan, period), periodDays(period), now);
+    }
+
+    private long periodPrice(Plan p, SubscriptionPeriod period) {
+        return period == SubscriptionPeriod.ANNUAL ? billingSettings.annualPriceCents(p.monthlyPriceCents()) : p.monthlyPriceCents();
+    }
+
+    private static int periodDays(SubscriptionPeriod period) { return period == SubscriptionPeriod.ANNUAL ? 365 : 30; }
+
+    public Checkout checkout(UUID tenantId, UUID actor, String planCode, SubscriptionPeriod period) {
+        Plan plan = purchasable(planCode, period);
         PayPalConfig c = config.current();
         if (!c.configured()) throw new DomainException(ErrorCode.PAYPAL_NOT_CONFIGURED);
 
@@ -120,7 +175,7 @@ public class SubscriptionService {
             throw new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", retry);
         }
         Optional<Sub> current = subs.currentOf(tenantId, now);
-        Instant startTime = current.map(Sub::currentPeriodEnd).filter(e -> e != null && e.isAfter(now)).orElse(null);
+        Instant startTime = startOf(current, plan, period, now).startTime();
         String hostname = tenants.byId(tenantId).orElseThrow().primaryHostname();
         String base = "https://" + hostname + "/admin/billing";
         String paypalPlanId = catalog.paypalPlanId(c, plan, period);

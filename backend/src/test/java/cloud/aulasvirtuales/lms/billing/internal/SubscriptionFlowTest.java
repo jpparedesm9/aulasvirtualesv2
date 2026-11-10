@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
+import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
@@ -121,13 +122,13 @@ class SubscriptionFlowTest extends BillingTestSupport {
     }
 
     @Test
-    void upgradeAppliesImmediatelyAndStartsBillingAtPeriodEndOfTheOldOne() {
+    void upgradeAppliesImmediatelyAndStartsBillingAfterTheCreditDays() {
         String basic = checkout("BASIC", "MONTHLY");
         approveAndReturn(basic);
-        Instant basicEnd = subs.byId(UUID.fromString(basic)).orElseThrow().currentPeriodEnd();
         String pro = checkout("PRO", "MONTHLY");
+        // 30 días de Básico (2 500) = 2 500 de crédito; Pro mensual cuesta 5 900 / 30 por día ⇒ 12 días gratis (no el mes entero)
         FakePayPal.FakeSub created = FakePayPal.get().subscription(paypalIdOf(pro)).orElseThrow();
-        assertThat(created.startTime()).isCloseTo(basicEnd, within(2, ChronoUnit.SECONDS));
+        assertThat(created.startTime()).isCloseTo(Instant.now().plus(12, ChronoUnit.DAYS), within(1, ChronoUnit.MINUTES));
         approveAndReturn(pro);
         assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("PRO");
         assertThat(subs.byId(UUID.fromString(basic)).orElseThrow().status()).isEqualTo(SubscriptionStatus.CANCELLED);
@@ -244,6 +245,122 @@ class SubscriptionFlowTest extends BillingTestSupport {
 
 
     private SubscriptionStore.Sub sub(String id) { return subs.byId(UUID.fromString(id)).orElseThrow(); }
+
+    // ------------------------------------------------------------------ subida con crédito en días
+
+    /** Básico anual aprobado al que le quedan {@code days} días hasta el próximo cobro. */
+    private String annualBasicWithDaysLeft(int days) {
+        String basic = checkout("BASIC", "ANNUAL");
+        approveAndReturn(basic);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() + interval '" + days + " days' WHERE id = '" + basic + "'");
+        return basic;
+    }
+
+    private Instant startTimeSentToPayPal(String subscriptionId) {
+        return FakePayPal.get().subscription(paypalIdOf(subscriptionId)).orElseThrow().startTime();
+    }
+
+    private MvcTestResult preview(String plan, String period) {
+        return api.get(admin, "/api/tenant/billing/checkout/preview?planCode=" + plan + "&period=" + period);
+    }
+
+    @Test
+    void upgradeStartsBillingAfterTheCreditDays() {
+        String basic = annualBasicWithDaysLeft(334);
+        String campus = checkout("CAMPUS", "ANNUAL");
+        // 25 000 × 334 / 365 = 22 877 de crédito; Campus anual = 169 000 / 365 por día ⇒ 49 días
+        assertThat(startTimeSentToPayPal(campus)).isCloseTo(Instant.now().plus(49, ChronoUnit.DAYS), within(1, ChronoUnit.MINUTES));
+        approveAndReturn(campus);
+        // la PayPal empieza a cobrar en 49 días, pero el plan rige ya
+        assertThat(sub(campus).effectiveFrom()).isBeforeOrEqualTo(Instant.now());
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("CAMPUS");
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(basic)).orElseThrow().status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void upgradeFromACouponChargesNow() {
+        Instant now = Instant.now();
+        UUID basicPlan = plans.byCode("BASIC").orElseThrow().id();
+        subs.insert(new SubscriptionStore.Sub(UUID.randomUUID(), t.tenantId(), basicPlan, SubscriptionPeriod.MONTHLY, SubscriptionSource.COUPON,
+                SubscriptionStatus.ACTIVE, null, now.minus(1, ChronoUnit.DAYS), now.minus(1, ChronoUnit.DAYS), now.plus(29, ChronoUnit.DAYS), false,
+                coupon(basicPlan), null, null, null, null, now, now));
+        String pro = checkout("PRO", "MONTHLY");
+        // un regalo no se convierte en días pagados: PayPal cobra al aprobar (sin start_time)
+        assertThat(startTimeSentToPayPal(pro)).isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
+        assertThat(sub(pro).effectiveFrom()).isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
+    }
+
+    @Test
+    void upgradeAfterARefundedLastChargeGivesNoCredit() {
+        String basic = annualBasicWithDaysLeft(334);
+        PaymentStore.Payment p = new PaymentStore.Payment(UUID.randomUUID(), t.tenantId(), UUID.fromString(basic), "PLATFORM_PLAN", 25_000,
+                "SALE-" + UUID.randomUUID(), "COMPLETED", Instant.now().minus(31, ChronoUnit.DAYS), null);
+        assertThat(payments.insertIfAbsent(p)).isTrue();
+        assertThat(payments.markRefunded(p.id())).isTrue();
+        String campus = checkout("CAMPUS", "ANNUAL");
+        assertThat(startTimeSentToPayPal(campus)).isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
+    }
+
+    @Test
+    void upgradeFromPastDueChargesNow() {
+        String basic = annualBasicWithDaysLeft(334);
+        FakePayPal.get().suspend(paypalIdOf(basic));
+        assertThat(service.reconcile(sub(basic)).status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        String campus = checkout("CAMPUS", "ANNUAL");
+        assertThat(startTimeSentToPayPal(campus)).isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
+    }
+
+    @Test
+    void secondUpgradeKeepsTheValueOfTheFreeDays() {
+        annualBasicWithDaysLeft(334);
+        String pro = checkout("PRO", "ANNUAL");
+        // 22 877 de crédito / (59 000 / 365) = 141 días de Pro
+        Instant proFirstCharge = startTimeSentToPayPal(pro);
+        assertThat(proFirstCharge).isCloseTo(Instant.now().plus(141, ChronoUnit.DAYS), within(1, ChronoUnit.MINUTES));
+        approveAndReturn(pro);
+        // como PayPal: con start_time futuro, next_billing_time es el propio start_time (el primer cobro)
+        superuser("UPDATE tenant_subscription SET current_period_end = '" + proFirstCharge + "' WHERE id = '" + pro + "'");
+        // 141 días × 59 000 / 365 = 22 792 de crédito; Campus anual ⇒ 22 792 × 365 / 169 000 = 49 días
+        assertThat(TenantApi.<Integer>json(preview("CAMPUS", "ANNUAL"), "$.creditCents")).isBetween(22_791, 22_792);
+        String campus = checkout("CAMPUS", "ANNUAL");
+        assertThat(startTimeSentToPayPal(campus)).isCloseTo(Instant.now().plus(49, ChronoUnit.DAYS), within(1, ChronoUnit.MINUTES));
+    }
+
+    @Test
+    void downgradeStillStartsAtPeriodEnd() {
+        String pro = checkout("PRO", "MONTHLY");
+        approveAndReturn(pro);
+        Instant proEnd = sub(pro).currentPeriodEnd();
+        MvcTestResult p = preview("BASIC", "MONTHLY");
+        assertThat(TenantApi.<Boolean>json(p, "$.upgrade")).isFalse();
+        assertThat(TenantApi.<Integer>json(p, "$.creditCents")).isZero();
+        assertThat(Instant.parse(TenantApi.<String>json(p, "$.firstChargeAt"))).isCloseTo(proEnd, within(2, ChronoUnit.SECONDS));
+        String basic = checkout("BASIC", "MONTHLY");
+        assertThat(startTimeSentToPayPal(basic)).isCloseTo(proEnd, within(2, ChronoUnit.SECONDS));
+    }
+
+    @Test
+    void previewMatchesWhatCheckoutSends() {
+        annualBasicWithDaysLeft(334);
+        MvcTestResult p = preview("CAMPUS", "ANNUAL");
+        assertThat(p.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<Boolean>json(p, "$.upgrade")).isTrue();
+        assertThat(TenantApi.<Integer>json(p, "$.creditCents")).isEqualTo(22_877);
+        Instant firstCharge = Instant.parse(TenantApi.json(p, "$.firstChargeAt"));
+        String campus = checkout("CAMPUS", "ANNUAL");
+        assertThat(startTimeSentToPayPal(campus)).isCloseTo(firstCharge, within(1, ChronoUnit.MINUTES));
+        // sin crédito (subida desde el plan gratuito no aplica: no hay vigente) el primer cobro es ahora
+        TestFixtures.ProvisionedTenant other = provision("bill4");
+        TenantApi otherApi = new TenantApi(mvc, other.host());
+        String otherAdmin = otherApi.login(other.adminEmail(), other.adminPassword());
+        MvcTestResult free = otherApi.get(otherAdmin, "/api/tenant/billing/checkout/preview?planCode=BASIC&period=MONTHLY");
+        assertThat(TenantApi.<Integer>json(free, "$.creditCents")).isZero();
+        assertThat(Instant.parse(TenantApi.<String>json(free, "$.firstChargeAt"))).isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
+        // mismo permiso que el checkout: un alumno no puede consultarla
+        api.createUser(admin, "alumno");
+        assertThat(api.get(api.login("alumno", "ClaveUser123"), "/api/tenant/billing/checkout/preview?planCode=CAMPUS&period=ANNUAL").getResponse().getStatus()).isEqualTo(403);
+    }
 
     private int checkoutStatus(String plan, String period) {
         return api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"" + plan + "\",\"period\":\"" + period + "\"}").getResponse().getStatus();

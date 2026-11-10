@@ -101,6 +101,17 @@ export interface BillingOverview {
   credits: CreditView[];
 }
 
+/**
+ * `GET /api/tenant/billing/checkout/preview`: lo que supondrá el checkout del plan, con el mismo cálculo que fija el inicio del cobro en
+ * PayPal. En una subida, `creditCents` es lo que queda del plan vigente descontado en días (0 si se cobra ahora).
+ */
+export interface ChangePreview {
+  upgrade: boolean;
+  creditCents: number;
+  /** Primer cobro en PayPal: ahora en una subida sin crédito; fin del periodo vigente si no es subida. */
+  firstChargeAt: string;
+}
+
 /** `GET /api/public/plans`. */
 export interface PublicPlans {
   plans: PriceView[];

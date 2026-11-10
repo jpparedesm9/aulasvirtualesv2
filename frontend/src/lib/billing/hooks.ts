@@ -2,13 +2,25 @@
 import { useQuery } from '@tanstack/react-query';
 import { useApiMutation } from '@/lib/api/hooks';
 import { billingApi } from './api';
-import { billingOverviewKey } from './keys';
-import type { BillingOverview, SubscriptionPeriod } from './types';
+import { billingOverviewKey, billingPreviewKey } from './keys';
+import type { BillingOverview, ChangePreview, SubscriptionPeriod } from './types';
 
 export { billingOverviewKey };
 
 export function useBillingOverview(initialData?: BillingOverview) {
   return useQuery<BillingOverview>({ queryKey: billingOverviewKey, queryFn: billingApi.overview, initialData, staleTime: 10_000 });
+}
+
+/**
+ * Previsualización del cambio a `target` (nulo = no se consulta). Siempre fresca: el crédito depende del momento. Sin reintentos: si
+ * falla, el diálogo sigue con un texto neutro en lugar de esperar.
+ */
+export function useChangePreview(target: { planCode: string; period: SubscriptionPeriod } | null) {
+  return useQuery<ChangePreview>({
+    queryKey: billingPreviewKey(target?.planCode ?? '', target?.period ?? ''),
+    queryFn: () => billingApi.preview(target!.planCode, target!.period),
+    enabled: target !== null, staleTime: 0, gcTime: 0, retry: false,
+  });
 }
 
 /** El plan cambia el derecho que expone `/me`: toda mutación refresca también la sesión. */

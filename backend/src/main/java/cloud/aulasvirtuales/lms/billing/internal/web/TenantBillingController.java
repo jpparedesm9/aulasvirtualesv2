@@ -14,7 +14,9 @@ import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionService;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
+import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingOverview;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.ChangePreviewView;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutRequest;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutResponse;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponRedeemRequest;
@@ -35,6 +37,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** «Plan y pagos» de la institución (spec §11). */
@@ -91,6 +94,14 @@ public class TenantBillingController {
         SubscriptionService.Checkout c = service.checkout(TenantContext.require(), AuthenticatedPrincipal.current().userId(),
                 body.planCode().trim().toUpperCase(Locale.ROOT), body.period());
         return new CheckoutResponse(c.subscriptionId(), c.approveUrl());
+    }
+
+    /** Qué supondrá el checkout del plan (mismo cálculo que fija el inicio del cobro en PayPal); mismo permiso que {@code POST /checkout}. */
+    @GetMapping("/checkout/preview")
+    public ChangePreviewView checkoutPreview(@RequestParam String planCode, @RequestParam SubscriptionPeriod period) {
+        if (planCode.isBlank() || planCode.length() > 32) throw new DomainException(ErrorCode.VALIDATION, "planCode");
+        SubscriptionService.ChangePreview p = service.previewChange(TenantContext.require(), planCode.trim().toUpperCase(Locale.ROOT), period);
+        return new ChangePreviewView(p.upgrade(), p.creditCents(), p.firstChargeAt());
     }
 
     @PostMapping("/return")

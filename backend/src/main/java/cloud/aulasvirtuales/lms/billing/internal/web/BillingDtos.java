@@ -103,6 +103,8 @@ public final class BillingDtos {
     public record CreditGrant(@NotNull CreditKind kind, @NotNull @Min(1) @Max(1_000_000) Integer units, @Size(max = 500) String note) { }
     public record CheckoutRequest(@NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period) { }
     public record CheckoutResponse(UUID subscriptionId, String approveUrl) { }
+    /** Previsualización del cambio: si es subida, el crédito que se descuenta en días (0 si se cobra ahora) y la fecha del primer cobro. */
+    public record ChangePreviewView(boolean upgrade, long creditCents, Instant firstChargeAt) { }
     public record ReturnRequest(@NotNull UUID subscriptionId) { }
 
     // ---- cupones (spec §9)

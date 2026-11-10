@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Card, EmptyState, Field, Input, QuotaBar, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { billingApi } from '@/lib/billing/api';
-import { billingOverviewKey, useAfterReturn, useBillingOverview, useCancelPlan, useCheckout, usePackCheckout, usePackReturn, useRedeemCoupon } from '@/lib/billing/hooks';
+import { billingOverviewKey, useAfterReturn, useBillingOverview, useCancelPlan, useChangePreview, useCheckout, usePackCheckout, usePackReturn, useRedeemCoupon } from '@/lib/billing/hooks';
 import { formatUsd } from '@/lib/billing/money';
 import { quotaExhausted, type BillingOverview, type CreditKind, type Entitlement, type PackView, type PriceView, type Quota, type SubscriptionPeriod, type SubscriptionStatus, type SubscriptionView } from '@/lib/billing/types';
 import { PlanGrid } from './plan-grid';
@@ -28,7 +28,10 @@ type ReturnState = 'idle' | 'activating' | 'pending' | 'nothing' | 'cancelled';
 const STATUS_TONE: Record<SubscriptionStatus, 'success' | 'warning' | 'neutral'> = { ACTIVE: 'success', PAST_DUE: 'warning', PENDING: 'warning', CANCELLED: 'neutral', EXPIRED: 'neutral' };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** «Subida» como la define el backend: más usuarios, ilimitado, o pasar a Comunidad. Rige al instante; lo demás, al terminar el periodo. */
+/**
+ * «Subida» como la define el backend: más usuarios, ilimitado, o pasar a Comunidad. Rige al instante y lo que queda del plan pagado se
+ * descuenta en días; lo demás, al terminar el periodo.
+ */
 function isUpgrade(plan: PriceView, ent: Entitlement): boolean {
   if (plan.kind === 'COMMUNITY') return ent.kind !== 'COMMUNITY';
   if (plan.maxUsers === null) return ent.maxUsers !== null;
@@ -76,6 +79,10 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
   const date = (iso: string) => format.dateTime(new Date(iso), { dateStyle: 'medium' });
   const periodLabel = (p: SubscriptionPeriod) => (p === 'ANNUAL' ? t('periodAnnual') : t('periodMonthly'));
   const periodEnd = active?.currentPeriodEnd ?? entitlement.periodEnd;
+  // Una subida (desde cualquier plan vigente que no sea el gratuito) se explica con la previsualización del backend: el diálogo se abre
+  // antes del checkout, así que se consulta al abrirlo para mostrar el mismo crédito y la misma fecha que fijará el checkout.
+  const upgrading = choosing !== null && active !== null && entitlement.planCode !== 'FREE' && isUpgrade(choosing, entitlement);
+  const preview = useChangePreview(upgrading && choosing ? { planCode: choosing.code, period } : null);
 
   // Retorno de PayPal: una sola vez al montar. `mounted` evita actualizar estado tras desmontar (y sobrevive al doble efecto de StrictMode).
   const started = useRef(false);
@@ -193,11 +200,19 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
     }
   };
 
+  const upgradeBody = (): string => {
+    if (preview.isPending) return tc('loading');
+    // Sin previsualización no se promete ni crédito ni fecha: no se bloquea la compra, PayPal muestra el cobro antes de aprobarlo.
+    if (preview.isError || !preview.data) return t('upgradeBodyNeutral');
+    const p = preview.data;
+    return p.creditCents > 0 ? t('upgradeBody', { credit: formatUsd(p.creditCents, locale), date: date(p.firstChargeAt) }) : t('upgradeBodyNow');
+  };
+
   const confirmBody = (plan: PriceView): string => {
     if (entitlement.planCode === 'FREE' || !active) return t('firstBody');
-    // Cupón o asignación manual: no hay periodo pagado; el cobro de PayPal empieza al terminar el regalo (también al continuar el mismo plan).
+    if (upgrading) return upgradeBody();
+    // Cupón o asignación manual sin subida: no hay periodo pagado; el cobro de PayPal empieza al terminar el regalo (también al continuar el mismo plan).
     if (active.source !== 'PAYPAL') return periodEnd ? t(active.source === 'COUPON' ? 'afterCouponBody' : 'afterManualBody', { date: date(periodEnd) }) : t('firstBody');
-    if (isUpgrade(plan, entitlement)) return t('upgradeBody');
     return periodEnd ? t('downgradeBody', { date: date(periodEnd), plan: plan.name }) : t('firstBody');
   };
 

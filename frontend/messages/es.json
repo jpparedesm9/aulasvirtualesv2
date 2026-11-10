@@ -1031,7 +1031,7 @@
       "pastDueBody": "PayPal no pudo cobrar la renovación. Revisa tu método de pago en PayPal; mantendrás el plan unos días de gracia.",
       "plansTitle": "Planes", "periodLabel": "Periodo de cobro", "monthly": "Mensual", "annual": "Anual", "annualDiscount": "−{pct} %", "perMonth": "/mes", "perYear": "/año", "equivalent": "equivale a {price}/mes", "monthlyOnly": "Solo mensual",
       "upTo": "Hasta {n} usuarios", "unlimitedUsers": "Usuarios ilimitados", "includesAi": "Incluye IA", "noAi": "Sin IA",
-      "choose": "Elegir", "current": "Tu plan", "chooseConfirmTitle": "Cambiar a {plan}", "upgradeBody": "El nuevo plan se activa ahora mismo. PayPal empezará a cobrarlo cuando termine el periodo que ya pagaste.",
+      "choose": "Elegir", "current": "Tu plan", "chooseConfirmTitle": "Cambiar a {plan}", "upgradeBody": "El nuevo plan se activa ahora mismo. Lo que queda de tu plan actual ({credit}) se descuenta en días: el primer cobro será el {date}.", "upgradeBodyNow": "El nuevo plan se activa y se cobra ahora mismo.", "upgradeBodyNeutral": "El nuevo plan se activa ahora mismo. PayPal te mostrará el cobro antes de que lo apruebes.",
       "downgradeBody": "Conservas tu plan actual hasta el {date}; ese día pasas a {plan}.", "firstBody": "Te llevamos a PayPal para aprobar el pago. Vuelves aquí al terminar.",
       "currentCoupon": "Tu plan (cupón)", "currentManual": "Tu plan (asignado)", "afterCouponBody": "El nuevo plan empezará a cobrarse cuando termine tu cupón el {date}.", "afterManualBody": "El nuevo plan empezará a cobrarse cuando termine tu plan asignado el {date}.",
       "goToPaypal": "Continuar a PayPal", "paypalNotConfigured": "Los cobros aún no están configurados en la plataforma.",

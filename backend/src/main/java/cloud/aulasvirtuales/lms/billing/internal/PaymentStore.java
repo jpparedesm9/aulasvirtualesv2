@@ -64,6 +64,13 @@ public class PaymentStore {
         return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE paypal_sale_id = :s").param("s", saleId).query(PaymentStore::map).optional();
     }
 
+    /** El último cobro (por fecha de pago) de la suscripción de plan indicada, si lo hay. */
+    @Transactional(readOnly = true)
+    public Optional<Payment> latestOfSubscription(UUID subscriptionId) {
+        return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE subscription_id = :s ORDER BY paid_at DESC, id LIMIT 1")
+                .param("s", subscriptionId).query(PaymentStore::map).optional();
+    }
+
     @Transactional
     public boolean markRefunded(UUID id) {
         return jdbc.sql("UPDATE billing_payment SET status = 'REFUNDED', refunded_at = now() WHERE id = :id AND status = 'COMPLETED'").param("id", id).update() == 1;

@@ -2,6 +2,7 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { useRouter } from 'next/navigation';
 import type { BillingOverview, SubscriptionView } from '@/lib/billing/types';
+import { formatUsd } from '@/lib/billing/money';
 import { ENTITLEMENT_V2, PRICE_V2 } from '@/test/billing-fixtures';
 import { BillingView } from './billing-view';
 
@@ -39,6 +40,7 @@ function mockApi(routes: Record<string, () => Response>, fallback: BillingOvervi
   return calls;
 }
 const ok = (body: BillingOverview) => () => Response.json(body);
+const previewUrl = (plan: string, period = 'MONTHLY') => `tenant/billing/checkout/preview?planCode=${plan}&period=${period}`;
 
 describe('BillingView', () => {
   beforeEach(() => vi.restoreAllMocks());
@@ -158,6 +160,56 @@ describe('BillingView', () => {
     expect(within(await screen.findByRole('alertdialog')).getByText(/Conservas tu plan actual hasta el .*; ese día pasas a Básico\./)).toBeInTheDocument();
   });
 
+  describe('upgrade with credit in days', () => {
+    const openPro = async () => {
+      await userEvent.click(within(screen.getByRole('heading', { name: 'Pro' }).closest('[data-plan]') as HTMLElement).getByRole('button', { name: 'Elegir' }));
+      return within(await screen.findByRole('alertdialog'));
+    };
+
+    it('asks the preview when the dialog opens and shows the credit as money and the first charge date', async () => {
+      const calls = mockApi({ [`GET ${previewUrl('PRO')}`]: () => Response.json({ upgrade: true, creditCents: 22_877, firstChargeAt: '2026-12-29T12:00:00Z' }) }, paid());
+      render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
+      const dialog = await openPro();
+      const credit = formatUsd(22_877, 'es');
+      const day = new Intl.DateTimeFormat('es', { dateStyle: 'medium' }).format(new Date('2026-12-29T12:00:00Z'));
+      expect(await dialog.findByText(`El nuevo plan se activa ahora mismo. Lo que queda de tu plan actual (${credit}) se descuenta en días: el primer cobro será el ${day}.`.replace(/\s+/g, ' '))).toBeInTheDocument();   // el DOM normaliza los espacios duros del importe
+      expect(calls.some((c) => c.method === 'GET' && c.url === previewUrl('PRO'))).toBe(true);
+      expect(calls.some((c) => c.url === 'tenant/billing/checkout')).toBe(false);   // la previsualización no crea nada en PayPal
+    });
+
+    it('shows a loading state, not stale text, while the preview is on its way', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (String(input).includes('checkout/preview') ? new Promise<Response>(() => {}) : Response.json(paid())));
+      render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
+      const dialog = await openPro();
+      expect(dialog.getByText('Cargando…')).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog').textContent).not.toMatch(/se descuenta|se cobra ahora|termine el periodo/);
+    });
+
+    it('a failed preview falls back to a neutral text and still lets the purchase go on', async () => {
+      const assign = vi.fn();
+      vi.stubGlobal('location', { ...window.location, assign });
+      const calls = mockApi({
+        [`GET ${previewUrl('PRO')}`]: () => problem(500, 'INTERNAL'),
+        'POST tenant/billing/checkout': () => Response.json({ subscriptionId: 'sub-9', approveUrl: 'https://paypal.test/approve/abc' }),
+      }, paid());
+      render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
+      const dialog = await openPro();
+      expect(await dialog.findByText('El nuevo plan se activa ahora mismo. PayPal te mostrará el cobro antes de que lo apruebes.')).toBeInTheDocument();
+      await userEvent.click(dialog.getByRole('button', { name: 'Continuar a PayPal' }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://paypal.test/approve/abc'));
+      expect(calls.find((c) => c.url === 'tenant/billing/checkout')?.body).toEqual({ planCode: 'PRO', period: 'MONTHLY' });
+    });
+
+    it('does not ask a preview for a downgrade', async () => {
+      const calls = mockApi({});
+      const pro = paid({ entitlement: { ...paid().entitlement, planCode: 'PRO', maxUsers: 100 }, current: sub({ planCode: 'PRO', planName: 'Pro' }) });
+      render(<BillingView initial={pro} locale="es" paypalReturn={null} />);
+      await userEvent.click(within(screen.getByRole('heading', { name: 'Básico' }).closest('[data-plan]') as HTMLElement).getByRole('button', { name: 'Elegir' }));
+      await screen.findByRole('alertdialog');
+      expect(calls.some((c) => c.url.includes('checkout/preview'))).toBe(false);
+    });
+  });
+
   describe('non-PayPal current plan (coupon / manual)', () => {
     const gift = (source: 'COUPON' | 'MANUAL', over: Partial<SubscriptionView> = {}) => paid({ current: sub({ source, ...over }) });
     const chooseIn = async (name: string) => {
@@ -165,12 +217,12 @@ describe('BillingView', () => {
       return within(await screen.findByRole('alertdialog'));
     };
 
-    it('COUPON + upgrade: says the charge starts when the coupon ends and never claims a paid period', async () => {
-      mockApi({});
+    it('COUPON + upgrade: a gift gives no credit, so the new plan is charged now and never claims a paid period', async () => {
+      mockApi({ [`GET ${previewUrl('PRO')}`]: () => Response.json({ upgrade: true, creditCents: 0, firstChargeAt: '2026-10-15T00:00:00Z' }) });
       render(<BillingView initial={gift('COUPON')} locale="es" paypalReturn={null} />);
       const dialog = await chooseIn('Pro');
-      expect(dialog.getByText(/El nuevo plan empezará a cobrarse cuando termine tu cupón el .*\./)).toBeInTheDocument();
-      expect(screen.getByRole('alertdialog').textContent).not.toMatch(/ya pagaste/);
+      expect(await dialog.findByText('El nuevo plan se activa y se cobra ahora mismo.')).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog').textContent).not.toMatch(/ya pagaste|termine tu cupón|se descuenta/);
     });
 
     it('MANUAL + same plan: continuation copy with the assigned plan end, not the downgrade text', async () => {
@@ -193,11 +245,11 @@ describe('BillingView', () => {
     });
 
     it('PAYPAL keeps the paid-period texts', async () => {
-      mockApi({});
+      mockApi({ [`GET ${previewUrl('PRO')}`]: () => Response.json({ upgrade: true, creditCents: 1_234, firstChargeAt: '2026-10-20T00:00:00Z' }) });
       render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
       expect(within(screen.getByRole('heading', { name: 'Plan actual' }).closest('section') as HTMLElement).getByText('Mensual')).toBeInTheDocument();
       const dialog = await chooseIn('Pro');
-      expect(dialog.getByText(/PayPal empezará a cobrarlo cuando termine el periodo que ya pagaste/)).toBeInTheDocument();
+      expect(await dialog.findByText(/Lo que queda de tu plan actual .* se descuenta en días/)).toBeInTheDocument();
     });
   });
 
