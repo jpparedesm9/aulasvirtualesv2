@@ -1,3 +1,4 @@
+import { cleanup } from '@testing-library/react';
 import { MAX_BLOCKS } from './editor-state';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
@@ -362,7 +363,8 @@ describe('SiteEditor — propiedades', () => {
 
 describe('SiteEditor — imágenes y cursos destacados', () => {
   beforeEach(() => vi.restoreAllMocks());
-  afterEach(() => vi.unstubAllGlobals());
+  // El envío al desmontar (`leave`) va diferido un tick: se deja salir aquí, hacia el `fetch` de esta prueba, y no hacia el de la siguiente.
+  afterEach(async () => { cleanup(); await new Promise((r) => setTimeout(r, 0)); vi.unstubAllGlobals(); });
 
   it('the canvas renders an image block from the assets map of the page', () => {
     renderEditor([{ id: 'i1', type: 'image', props: { image: { assetId: uuid(7), alt: { es: 'Fachada' } } } } as SiteBlock], { assets: { [uuid(7)]: 'https://cdn.test/fachada.png' } });

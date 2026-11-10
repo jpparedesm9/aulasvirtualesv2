@@ -1284,6 +1284,7 @@
         "button": "Plantillas",
         "title": "Plantillas de arranque",
         "description": "Elige un punto de partida para tu portada. Después podrás editar cada bloque.",
+        "listLabel": "Plantillas de arranque disponibles",
             "blocks": "{count, plural, one {# bloque} other {# bloques}}",
         "use": "Usar la plantilla «{name}»",
         "fallbackName": "Nuestra institución",

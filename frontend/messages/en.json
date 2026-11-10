@@ -1284,6 +1284,7 @@
         "button": "Templates",
         "title": "Starter templates",
         "description": "Pick a starting point for your home page. You can edit every block afterwards.",
+        "listLabel": "Available starter templates",
             "blocks": "{count, plural, one {# block} other {# blocks}}",
         "use": "Use the “{name}” template",
         "fallbackName": "Our institution",
