@@ -47,8 +47,11 @@ function NumberField({ id, value, min, max, invalid, onCommit, ...aria }: { id: 
 }
 
 function Group({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
+  // Una vez abierto por un error se queda abierto aunque el error se corrija (la persona puede cerrarlo a mano).
+  const [latched, setLatched] = useState(Boolean(open));
+  if (open && !latched) setLatched(true);
   return (
-    <details open={open} className="group rounded-lg bg-bg-surface ring-1 ring-inset ring-border-subtle">
+    <details open={latched} className="group rounded-lg bg-bg-surface ring-1 ring-inset ring-border-subtle">
       <summary className="flex cursor-pointer list-none items-center gap-4 rounded-lg px-6 py-5 text-sm font-semibold text-fg-primary focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-icon shrink-0 text-fg-subtle transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" strokeWidth={1.75} aria-hidden />
         {title}
@@ -97,9 +100,10 @@ export function TokenFields({ base, current, onChange, errors, contrast, savedKe
     const changed = value !== String(getTokenAt(base, path));
     const failing = contrastErrors.get(path);
     const warning = failing ? undefined : contrastWarnings.get(path);
-    const error = errors[path] ?? (failing ? contrastText(failing) : undefined);
+    // El texto local es el vivo; el del backend solo se muestra mientras el cálculo local no diga nada del campo.
+    const error = failing ? contrastText(failing) : errors[path];
     return (
-      <Field key={path} htmlFor={`token-${path}`} label={label} error={error} help={warning ? <span className="text-status-warning-fg">{contrastText(warning)}</span> : undefined}>
+      <Field key={path} htmlFor={`token-${path}`} label={label} error={error} help={warning ? <span className="text-status-warning-fg">{t('contrastWarningPrefix')}{contrastText(warning)}</span> : undefined}>
         <ColorField id={`token-${path}`} aria-label={label} value={value} invalid={error ? true : undefined}
           onChange={(hex) => { if (HEX.test(hex)) onChange(path, hex.toLowerCase()); }}
           onReset={changed ? () => onChange(path, getTokenAt(base, path)) : undefined} resetLabel={t('resetToken')} />

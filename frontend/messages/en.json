@@ -1123,7 +1123,7 @@
       "logo": "Logo", "favicon": "Favicon", "upload": "Upload image", "uploading": "Uploading… {percent}%", "remove": "Remove", "fileTooLarge": "The image is larger than 1 MB", "fileType": "Unsupported format",
       "customCss": "Additional CSS", "customCssWarning": "The CSS applies to all your users. Avoid external URLs.", "charsLeft": "{count} characters left",
       "saved": "Theme saved", "invalidToken": "Invalid value in {path}", "resetToken": "Reset to the theme value",
-      "previewTitle": "Theme preview", "fontBaseSize": "Base size (px)", "sidebarWidth": "Sidebar width (px)", "contrastRatio": "Contrast {ratio} to 1 against {background}; minimum {min} to 1", "numberRange": "Between {min} and {max}", "uploadFailed": "Could not upload the image"
+      "previewTitle": "Theme preview", "fontBaseSize": "Base size (px)", "sidebarWidth": "Sidebar width (px)", "contrastRatio": "Contrast {ratio} to 1 against {background}; minimum {min} to 1", "contrastWarningPrefix": "Warning: ", "numberRange": "Between {min} and {max}", "uploadFailed": "Could not upload the image"
     },
     "maintenance": {
       "title": "Maintenance",

@@ -42,7 +42,9 @@ it('lo que ya incumplía al cargar es un aviso, no un error', () => {
   const v = checkContrast(mutedGris);
   render(<TokenFields base={base} current={mutedGris} onChange={vi.fn()} errors={{}} contrast={v} savedKeys={new Set(v.map(violationKey))} />);
   expect(screen.getByLabelText('Textos · muted')).not.toHaveAttribute('aria-invalid');
-  expect(screen.getByText(/mínimo 4,5 a 1/)).toHaveClass('text-status-warning-fg');
+  const aviso = screen.getByText(/mínimo 4,5 a 1/);
+  expect(aviso).toHaveClass('text-status-warning-fg');
+  expect(aviso).toHaveTextContent(/^Aviso: Contraste/);
 });
 
 it('abre el grupo del campo con error de contraste', () => {
@@ -54,4 +56,13 @@ it('sin violaciones no hay texto de contraste y axe pasa', async () => {
   const { container } = render(<TokenFields base={base} current={base} onChange={vi.fn()} errors={{}} contrast={[]} savedKeys={new Set()} />);
   expect(screen.queryByText(/Contraste/)).not.toBeInTheDocument();
   await expectNoA11yViolations(container);
+});
+
+it('el grupo abierto por un error no se cierra al corregirlo', () => {
+  const props = { base, onChange: vi.fn(), errors: {}, savedKeys: new Set<string>() };
+  const { rerender } = render(<TokenFields {...props} current={mutedGris} contrast={checkContrast(mutedGris)} />);
+  const group = screen.getByText('Textos').closest('details')!;
+  expect(group).toHaveAttribute('open');
+  rerender(<TokenFields {...props} current={base} contrast={[]} />);
+  expect(screen.getByText('Textos').closest('details')).toHaveAttribute('open');
 });

@@ -79,6 +79,24 @@ describe('ThemeEditor', () => {
     expect(screen.getByRole('tab', { name: 'Tokens' })).toHaveAttribute('data-state', 'active');
   });
 
+  it('corregir el fondo del par quita el error de contraste del primer plano', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(problem(422, { code: 'THEME_INVALID', detail: 'contraste insuficiente', errors: [
+      { field: 'color.fg.muted', message: 'contraste 2,1 a 1 sobre bg.surface (mínimo 4,5 a 1)' },
+    ] }));
+    render(<ThemeEditor catalog={catalog} current={current} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    const muted = await screen.findByLabelText('Textos · muted');
+    expect(muted).toHaveAttribute('aria-invalid', 'true');
+    // Se arregla editando los fondos (el otro lado del par), no el campo que nombra el error.
+    for (const k of ['app', 'surface', 'sunken', 'elevated', 'sidebar']) {
+      const bg = screen.getByLabelText(`Fondos · ${k}`);
+      await userEvent.clear(bg);
+      await userEvent.type(bg, '#ffffff');
+    }
+    expect(screen.getByLabelText('Textos · muted')).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByText(/sobre bg.surface/)).not.toBeInTheDocument();
+  });
+
   it('un tema que ya incumplía al cargar da aviso; empeorarlo da error', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
     render(<ThemeEditor catalog={catalog} current={{ ...current, overrides: { color: { fg: { muted: '#aaaaaa' } } } }} />);

@@ -17,6 +17,8 @@ import { TokenFields } from './token-fields';
 
 type Tab = 'catalog' | 'tokens' | 'brand' | 'advanced';
 
+/** Los errores de contraste del backend empiezan por «contraste N a 1…»; el resto (hex, etc.) no depende de otros colores. */
+const CONTRAST_MESSAGE = /^contraste\b/i;
 const PREVIEW_SRC = '/design?preview=1';
 const PREVIEW_DEBOUNCE_MS = 150;
 
@@ -94,8 +96,11 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
   }, []);
 
   const onToken = (path: string, value: unknown) => {
-    setTokens((cur) => setTokenAt(cur, path, value));
-    setErrors(({ [path]: _drop, ...rest }) => rest);
+    const next = setTokenAt(tokens, path, value);
+    setTokens(next);
+    // Un error de contraste del backend nombra el primer plano, pero también se arregla editando el fondo: se descarta al dejar de incumplirse.
+    const flagged = new Set(checkContrast(next).map((v) => v.path));
+    setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([p, m]) => p !== path && !(CONTRAST_MESSAGE.test(m) && !flagged.has(p)))));
   };
   const onPick = (code: string) => {
     setThemeCode(code);
