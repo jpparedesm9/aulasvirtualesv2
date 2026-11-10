@@ -29,6 +29,14 @@ const row = (name: string) => screen.getByRole('button', { name });
 const pick = (id: string) => document.querySelector(`[data-canvas-block="${id}"]`) as HTMLElement;
 
 describe('SiteEditor — paleta y lienzo', () => {
+  // La columna izquierda se desplaza por su cuenta (`overflow-y-auto` recorta también en horizontal): sin holgura a los cuatro lados el anillo de foco
+  // (contorno de 2 px + separación de 2 px) de los controles de los bordes, como el asa «Reordenar» del primer bloque, queda cortado.
+  it('la columna con la paleta y el esquema deja holgura para el anillo de foco en sus cuatro lados', () => {
+    renderEditor();
+    const column = screen.getByRole('region', { name: 'Añadir bloque' }).parentElement!;
+    expect(column).toHaveClass('lg:-m-2', 'lg:p-2');
+  });
+
   it('adding a hero selects it and shows it in the canvas', async () => {
     renderEditor([]);
     expect(canvas().getByText('La página está vacía. Añade un bloque desde la paleta.')).toBeInTheDocument();
