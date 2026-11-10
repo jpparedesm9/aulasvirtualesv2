@@ -5,6 +5,8 @@ import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.access.RoleView;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
+import cloud.aulasvirtuales.lms.enrollment.GroupRef;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.CourseGroup;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.CourseGroupMember;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.EnrolMethod;
@@ -52,9 +54,10 @@ public class CourseGroupService {
     private final UserAccounts accounts;
     private final Courses courses;
     private final Permissions permissions;
+    private final CourseGroups courseGroups;
 
     public CourseGroupService(CourseGroupRepository groups, CourseGroupMemberRepository members, EnrollmentRepository enrollments,
-                              EnrolMethodRepository methods, UserAccounts accounts, Courses courses, Permissions permissions) {
+                              EnrolMethodRepository methods, UserAccounts accounts, Courses courses, Permissions permissions, CourseGroups courseGroups) {
         this.groups = groups;
         this.members = members;
         this.enrollments = enrollments;
@@ -62,6 +65,7 @@ public class CourseGroupService {
         this.accounts = accounts;
         this.courses = courses;
         this.permissions = permissions;
+        this.courseGroups = courseGroups;
     }
 
     @Transactional(readOnly = true)
@@ -69,6 +73,17 @@ public class CourseGroupService {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_VIEW, c);
         return groups.findByCourseIdOrderBySortOrderAscNameAsc(courseId);
+    }
+
+    /** Paralelos de quien llama. Con matrícula vigente o con {@code enrol:view}; si no, 404 (el curso no existe para esa persona). */
+    @Transactional(readOnly = true)
+    public List<GroupRef> mine(UUID courseId) {
+        CourseView c = courses.require(courseId);
+        UUID me = AuthenticatedPrincipal.current().userId();
+        if (!enrollments.existsByCourseIdAndUserIdAndEffectiveTrue(courseId, me) && !permissions.has(me, Capabilities.ENROL_VIEW, c.nodeId())) {
+            throw new DomainException(ErrorCode.NOT_FOUND);
+        }
+        return courseGroups.groupsOf(me, courseId);
     }
 
     public CourseGroup create(UUID courseId, String name, String idNumber, String description) {

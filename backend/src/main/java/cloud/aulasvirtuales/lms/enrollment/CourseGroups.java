@@ -1,0 +1,33 @@
+package cloud.aulasvirtuales.lms.enrollment;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Paralelos de un curso y la regla de quién ve a qué estudiantes. Es la única fuente de esa regla: ningún otro módulo la
+ * reimplementa, y los listados de estudiantes para docentes la consultan aquí.
+ */
+public interface CourseGroups {
+    /** Paralelos del curso, por orden y nombre. */
+    List<GroupRef> of(UUID courseId);
+    /** Paralelos de la persona en el curso. */
+    List<GroupRef> groupsOf(UUID userId, UUID courseId);
+    /** Paralelos por persona, para pintar una lista sin una consulta por fila. */
+    Map<UUID, List<GroupRef>> groupsByUser(UUID courseId, Collection<UUID> userIds);
+    /** ¿Tiene esta persona su vista limitada a sus paralelos en este curso? */
+    boolean isRestricted(UUID viewerId, UUID courseId);
+    /**
+     * Estudiantes con matrícula vigente que quien mira puede ver. {@code group}: null = todos los visibles,
+     * {@link #NO_GROUP} = los que no tienen paralelo, otro valor = ese paralelo.
+     */
+    List<UUID> visibleStudentIds(UUID viewerId, UUID courseId, UUID group);
+    /** ¿Puede quien mira ver a este estudiante? */
+    boolean canSeeStudent(UUID viewerId, UUID courseId, UUID studentId);
+    /** ¿Ve quien mira este paralelo? Miembro, docente no restringido, o restringido que lo tiene asignado. */
+    boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId);
+
+    /** Valor de {@code group} que pide los estudiantes sin paralelo. */
+    UUID NO_GROUP = new UUID(0L, 0L);
+}

@@ -6,7 +6,9 @@ import cloud.aulasvirtuales.lms.access.RoleView;
 import cloud.aulasvirtuales.lms.catalog.CourseCreated;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.enrollment.GroupRef;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.EnrolMethod;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.Enrollment;
 import cloud.aulasvirtuales.lms.enrollment.internal.repo.CohortMemberRepository;
@@ -26,6 +28,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,7 +57,7 @@ public class EnrollmentService implements Enrollments {
                              Instant availableTo, String key, Integer maxEnrolled, UUID cohortId, EnrolMethod.Action expiryAction,
                              EnrolMethod.Action removedAction, Boolean enabled, boolean clearAvailability, UUID groupId, boolean clearGroup) { }
 
-    public record Participant(Enrollment enrollment, UserAccount user, EnrolMethod method) { }
+    public record Participant(Enrollment enrollment, UserAccount user, EnrolMethod method, List<GroupRef> groups) { }
 
     public record MyCourse(CourseView course, List<String> roles, Instant endsAt) { }
 
@@ -70,11 +73,12 @@ public class EnrollmentService implements Enrollments {
     private final UserAccounts accounts;
     private final PasswordHasher hasher;
     private final CourseGroupService groups;
+    private final CourseGroups courseGroups;
     private final Cache<String, AtomicInteger> keyFailures = Caffeine.newBuilder().expireAfterWrite(Duration.ofMinutes(10)).maximumSize(50_000).build();
 
     public EnrollmentService(EnrolMethodRepository methods, EnrollmentRepository enrollments, CohortRepository cohorts,
                              CohortMemberRepository members, Courses courses, Permissions permissions, UserAccounts accounts,
-                             PasswordHasher hasher, CourseGroupService groups) {
+                             PasswordHasher hasher, CourseGroupService groups, CourseGroups courseGroups) {
         this.methods = methods;
         this.enrollments = enrollments;
         this.cohorts = cohorts;
@@ -84,6 +88,7 @@ public class EnrollmentService implements Enrollments {
         this.accounts = accounts;
         this.hasher = hasher;
         this.groups = groups;
+        this.courseGroups = courseGroups;
     }
 
     // ================================================================== métodos de matrícula
@@ -429,10 +434,17 @@ public class EnrollmentService implements Enrollments {
 
     // ================================================================== consultas
 
+    /**
+     * Participantes del curso, una fila por matrícula. {@code group}: null = todos, {@link CourseGroups#NO_GROUP} = sin paralelo,
+     * otro valor = ese paralelo (vacío si quien mira no lo ve). Un docente restringido no ve las filas de estudiantes de
+     * otros paralelos; las de docentes no se filtran.
+     */
     @Transactional(readOnly = true)
-    public List<Participant> participants(UUID courseId, String role, Enrollment.Status status, String query) {
+    public List<Participant> participants(UUID courseId, String role, Enrollment.Status status, String query, UUID group) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_VIEW, c);
+        UUID me = userId();
+        if (group != null && !CourseGroups.NO_GROUP.equals(group) && !courseGroups.seesGroup(me, courseId, group)) return List.of();
         List<Enrollment> all = enrollments.findByCourseId(courseId).stream()
                 .filter(e -> role == null || role.isBlank() || e.getRoleCode().equals(role))
                 .filter(e -> status == null || e.getStatus() == status).toList();
@@ -440,8 +452,24 @@ public class EnrollmentService implements Enrollments {
                 .collect(Collectors.toMap(UserAccount::id, Function.identity()));
         Map<UUID, EnrolMethod> byMethod = methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId).stream()
                 .collect(Collectors.toMap(EnrolMethod::getId, Function.identity()));
+        Map<UUID, List<GroupRef>> groupsOf = courseGroups.groupsByUser(courseId, users.keySet());
+        Predicate<Enrollment> inGroup = e -> true;
+        if (CourseGroups.NO_GROUP.equals(group)) {
+            inGroup = e -> groupsOf.getOrDefault(e.getUserId(), List.of()).isEmpty();
+        } else if (group != null) {
+            inGroup = e -> groupsOf.getOrDefault(e.getUserId(), List.of()).stream().anyMatch(g -> g.id().equals(group));
+        }
+        Predicate<Enrollment> visible = e -> true;
+        if (courseGroups.isRestricted(me, courseId)) {
+            Set<UUID> mine = courseGroups.groupsOf(me, courseId).stream().map(GroupRef::id).collect(Collectors.toSet());
+            Set<String> studentRoles = permissions.courseRoles().stream().filter(r -> "STUDENT".equals(r.archetype()))
+                    .map(RoleView::code).collect(Collectors.toSet());
+            visible = e -> !studentRoles.contains(e.getRoleCode())
+                    || groupsOf.getOrDefault(e.getUserId(), List.of()).stream().anyMatch(g -> mine.contains(g.id()));
+        }
         String q = query == null ? "" : query.trim().toLowerCase();
-        return all.stream().filter(e -> users.containsKey(e.getUserId())).map(e -> new Participant(e, users.get(e.getUserId()), byMethod.get(e.getMethodId())))
+        return all.stream().filter(e -> users.containsKey(e.getUserId())).filter(inGroup).filter(visible)
+                .map(e -> new Participant(e, users.get(e.getUserId()), byMethod.get(e.getMethodId()), groupsOf.getOrDefault(e.getUserId(), List.of())))
                 .filter(p -> q.isEmpty() || p.user().displayName().toLowerCase().contains(q) || p.user().username().toLowerCase().contains(q)
                         || p.user().email().toLowerCase().contains(q))
                 .sorted(Comparator.comparing((Participant p) -> p.user().displayName().toLowerCase()).thenComparing(p -> p.enrollment().getId()))

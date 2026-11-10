@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.enrollment.internal.web;
 
+import cloud.aulasvirtuales.lms.enrollment.GroupRef;
 import cloud.aulasvirtuales.lms.enrollment.internal.CourseGroupService;
 import cloud.aulasvirtuales.lms.enrollment.internal.CourseGroupService.Counts;
 import cloud.aulasvirtuales.lms.enrollment.internal.CourseGroupService.MemberResult;
@@ -39,6 +40,10 @@ public class CourseGroupController {
         Map<UUID, Counts> counts = groups.counts(courseId);
         return all.stream().map(g -> GroupDto.of(g, CourseGroupService.countsOf(counts, g.getId()))).toList();
     }
+
+    /** Los paralelos de quien llama. */
+    @GetMapping("/mine")
+    public List<GroupRef> mine(@PathVariable UUID courseId) { return groups.mine(courseId); }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
