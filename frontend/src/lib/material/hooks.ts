@@ -1,9 +1,11 @@
 'use client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef } from 'react';
+import { useDataSaver } from '@/components/app/data-saver';
 import { api } from '@/lib/api/client';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { CourseMaterialDto, ItemBlock, MaterialItemDto, MaterialQuotaDto, MaterialSectionDto, PublicationStatus, VideoStatus } from '@/lib/api/types';
+import { pollInterval } from '@/lib/data-saver/poll';
 import { applyItemMove, applySectionMove } from './outline';
 import { uploadMaterialFile, type UploadOptions } from './upload';
 import type { UploadTask } from './upload-task';
@@ -47,12 +49,13 @@ export function hasPendingVideos(m: CourseMaterialDto | undefined, view: Materia
 /** `initialData`: el material ya leído en el servidor (página de la unidad), que siembra la caché con la misma clave. */
 export function useCourseMaterial(courseId: string, view: MaterialView, enabled = true, initialData?: CourseMaterialDto) {
   const ingestSince = useRef<number | null>(null);   // desde cuándo se espera una ingesta (acota el sondeo)
+  const { active } = useDataSaver();   // con el ahorro de datos el sondeo se espacia (×5)
   return useApiQuery<CourseMaterialDto>(materialKey(courseId, view), `tenant/courses/${enc(courseId)}/material${view === 'student' ? '?view=student' : ''}`,
     { enabled, initialData, refetchInterval: (m) => {
       if (!waitingForIngest(m)) ingestSince.current = null;
       else ingestSince.current ??= Date.now();
       const expired = ingestSince.current != null && Date.now() - ingestSince.current >= INGEST_WAIT_MS;
-      return hasPendingVideos(m, view, expired) ? 10_000 : false;
+      return hasPendingVideos(m, view, expired) ? pollInterval(10_000, active) : false;
     } });
 }
 
