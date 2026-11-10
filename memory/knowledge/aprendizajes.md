@@ -8,6 +8,13 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Frente A: cierre de la ejecución por subagentes (2026-11-10)
+- **Tras cada ronda que toque primitivas compartidas hay que correr la e2e COMPLETA, no solo el proyecto tocado:** las rondas de la Tarea 15 y de la revisión final solo corrieron `--project=mobile`; la corrida completa del cierre sacó 2 fallos en `site-home.spec.ts` que nadie había visto.
+- **axe mide el contraste con el color ya compuesto:** a mitad del fundido de entrada de un diálogo ve colores mezclados que cambian en cada corrida (3,51; 4,06). `expectAccessible` (`e2e/a11y.ts`) espera ahora a las animaciones finitas, con tope de 2 s.
+- **`hydrated()` solo prueba que `<main>` tiene React:** un control dentro de un trozo de carga diferida (el editor de la portada) se hidrata después; con la suite entera en paralelo el clic llegaba antes y no disparaba nada (sin `PUT` en la traza, el control enfocado). Usar `hydratedControl(locator)` (`e2e/support/site-helpers.ts`), que espera a `__reactProps$` en el propio nodo.
+- **Un tiempo agotado que cae en líneas distintas no es por fuerza lentitud:** subir el tiempo de la prueba a 150 s no arregló nada; la traza de red (`unzip trace.zip`, ficheros `*.network`) mostró en un minuto que la petición nunca salió. Mirar la traza antes de tocar tiempos.
+- **Un informe de subagente es una afirmación, no una prueba:** la verificación propia del controlador (typecheck, lint, pruebas, build, backend, e2e) en el commit final es la que cuenta; aquí encontró lo que cinco revisiones no podían ver porque no ejecutaban la e2e.
+
 ## Frente A: revisión de teclado (2026-11-10)
 - **Los diálogos controlados con `open` pierden el foco al cerrar:** Radix solo devuelve el foco al `Trigger` propio; un diálogo abierto desde un botón o una fila con `useState` lo dejaba en `<body>`. `useFocusReturn` (`components/ui/focus-return.tsx`) recuerda quién abrió con un hijo invisible que se renderiza antes de que nada mueva el foco (un `autoFocus` en el contenido ya lo habría movido).
 - **Un `iframe` con controles propios mete todos sus controles en el Tab:** la vista previa del tema tenía ≥ 80 paradas; sacarlo del orden con `tabindex=-1` deja la función solo para ratón (WCAG 2.1.1; lo tumbó la revisión). Lo correcto: el `iframe` sigue en el orden y lo precede un enlace «Saltar la vista previa» que lleva el foco al primer control posterior.
