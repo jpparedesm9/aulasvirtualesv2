@@ -13,8 +13,8 @@ export function TopBar({ onOpenMenu, onOpenCommand, leading, trailing }: { onOpe
       {leading}
       {onOpenCommand ? (
         <button type="button" onClick={onOpenCommand} className="flex min-h-control-sm min-w-0 max-w-md flex-1 items-center gap-4 rounded-md border border-border-subtle bg-bg-surface px-5 text-sm text-fg-muted hover:border-border-default focus-visible:focus-ring">
-          <Search className="size-icon" strokeWidth={1.75} aria-hidden /><span className="flex-1 truncate text-left">{t('commandPlaceholder')}</span>
-          <kbd className="rounded-xs bg-fill-subtle px-1.5 py-0.5 font-mono text-2xs">⌘K</kbd>
+          <Search className="size-icon shrink-0" strokeWidth={1.75} aria-hidden /><span className="flex-1 truncate text-left">{t('commandPlaceholder')}</span>
+          <kbd className="hidden rounded-xs bg-fill-subtle px-1.5 py-0.5 font-mono text-2xs sm:inline">⌘K</kbd>
         </button>
       ) : <div className="flex-1" />}
       <div className="ml-auto flex shrink-0 items-center gap-4">{trailing}</div>

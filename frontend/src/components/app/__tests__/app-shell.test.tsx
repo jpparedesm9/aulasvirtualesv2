@@ -17,6 +17,13 @@ describe('AppShell', () => {
     expect(screen.getAllByText('Aurora Academy')[0]).toBeInTheDocument();
     await expectNoA11yViolations(container);
   });
+  // A 320 px el botón de búsqueda es una píldora de ~50 px: el icono se encogía a 0 (quedaba una caja vacía con «⌘K») y la pista de teclado no sirve en un teléfono.
+  it('el botón de búsqueda conserva su icono en pantallas estrechas y oculta la pista de teclado', () => {
+    render(<AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath="/"><p>C</p></AppShell>);
+    const button = screen.getByRole('button', { name: /Buscar páginas y acciones/ });
+    expect(button.querySelector('svg')).toHaveClass('shrink-0');
+    expect(button.querySelector('kbd')).toHaveClass('hidden', 'sm:inline');
+  });
   it('topbar variant renders horizontal navigation and no sidebar', () => {
     render(<AppShell nav={nav} user={user} brand={brand} navStyle="topbar" currentPath="/"><p>C</p></AppShell>);
     expect(screen.getByRole('navigation', { name: 'Espacio' })).toBeInTheDocument();
