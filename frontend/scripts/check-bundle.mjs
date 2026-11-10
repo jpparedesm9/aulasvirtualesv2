@@ -48,7 +48,9 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // (247 + 15) y el aula /tenant/courses/[id]/learn 273 KB (246 + 27). Límite de la ficha 321 sin cambios; las otras dos bajo el límite general de 300.
 // Sala de la reunión (RealtimeKit, spec reuniones §7.5): el kit son componentes web (≈585 KB gzip lazy, `next/dynamic` con `ssr: false` desde `meet-room.tsx`) y
 // no se puede recortar; la ruta es pantalla completa y se abre aparte. Medido 764 KB (179 inicial + 585 lazy), límite +10 %.
-const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 310, '/tenant/courses/[id]': 321, '/tenant/design': 305 };
+// /tenant/admin/site: al integrar la cancelación de suscripciones con `main` (2026-11-10) pasó de 310,48 a 310,51 KB sin que esa ruta cargue código
+// de la cancelación (Turbopack reagrupa los chunks compartidos al haber módulos nuevos en otras rutas); el redondeo la llevó a 311. Límite 311.
+const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/courses/[id]': 321, '/tenant/design': 305 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
