@@ -44,6 +44,8 @@ export type SiteRendererProps = {
   wrapBlock?: (block: SiteBlock, node: ReactNode) => ReactNode;
   /** Solo el editor: incluye también los bloques ocultos (el editor los atenúa). No participan en el h1 ni en la prioridad de la primera imagen. */
   showHidden?: boolean;
+  /** Ahorro de datos activo en esta petición (`getDataSaver().active`, solo en las páginas del servidor que pintan la portada); el editor no lo pasa y conserva las imágenes. */
+  dataSaver?: boolean;
 };
 
 type RenderArgs<T extends SiteBlock = SiteBlock> = { block: T; ctx: BlockContext; headingLevel: HeadingLevel; priority: boolean; env: Pick<SiteRendererProps, 'courses' | 'signedIn' | 'registrationOpen' | 'membership'> };
@@ -80,8 +82,8 @@ const TITLE_BEARING: ReadonlySet<SiteBlockType> = new Set<SiteBlockType>(['hero'
 /** Ancla de la sección de un bloque (la cabecera pública enlaza a ellas). */
 export const blockAnchor = (block: Pick<SiteBlock, 'id'>) => `s-${block.id}`;
 
-export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen, membership, style = 'aulas', pageTitle, demoteHeadings, wrapBlock, showHidden }: SiteRendererProps) {
-  const ctx: BlockContext = { locale, defaultLocale, assets, style };
+export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen, membership, style = 'aulas', pageTitle, demoteHeadings, wrapBlock, showHidden, dataSaver }: SiteRendererProps) {
+  const ctx: BlockContext = { locale, defaultLocale, assets, style, dataSaver };
   const env = { courses, signedIn, registrationOpen, membership };
   const visible = content.blocks.filter((b) => !b.hidden);
   const firstTitleId = demoteHeadings ? undefined : visible.find((b) => TITLE_BEARING.has(b.type))?.id;

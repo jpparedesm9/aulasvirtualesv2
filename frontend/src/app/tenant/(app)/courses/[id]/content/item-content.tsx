@@ -9,6 +9,7 @@ import { useApiQuery } from '@/lib/api/hooks';
 import type { MaterialFileInfo, MaterialItemDto } from '@/lib/api/types';
 import { canShowInline } from '@/lib/material/files';
 import { fetchFileUrl } from '@/lib/material/hooks';
+import { formatBytes } from '@/lib/utils/datetime';
 import { useCompleteOnOpen, useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
 import { youtubeEmbedUrl } from '@/lib/progress/iframe-protocols';
 import { IFRAME_ADAPTERS_ENABLED, useIframeProgress } from '@/lib/progress/use-iframe-progress';
@@ -81,11 +82,53 @@ export function ItemContent({ courseId, item, initialTime, canEdit = false }: { 
 function FileBody({ item, file }: { item: MaterialItemDto; file: MaterialFileInfo }) {
   const t = useTranslations('material');
   const te = useTranslations('errors');
+  const tds = useTranslations('common.dataSaver');
   const { toast } = useToast();
   const inline = canShowInline(file.contentType);
+  // Con el ahorro de datos la vista previa (y su URL firmada) espera al clic; se decide al montar para no desmontar lo ya mostrado. El audio no cambia: usa su `preload` nativo.
+  const { active } = useDataSaver();
+  const [saver] = useState(() => active);
+  const [downloading, setDownloading] = useState(false);
+
+  /** La URL firmada lleva Content-Disposition: attachment; un <a> efímero la abre sin salir de la página. */
+  const download = async () => {
+    setDownloading(true);
+    try {
+      const url = await fetchFileUrl(item.id, 'attachment');
+      const a = document.createElement('a');
+      a.href = url;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch {
+      toast({ title: te('generic'), tone: 'danger' });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const preview = <FilePreview item={item} file={file} inline={inline} />;
+  const gated = saver && inline && !file.contentType.startsWith('audio/');
+  return (
+    <div className="grid gap-5">
+      {gated
+        // La URL firmada se pide al montar `FilePreview`, o sea al pulsar «Ver»: un recuadro abierto mucho rato no guarda una URL caducada.
+        ? <ClickToLoad label={tds('view')} title={file.filename} meta={formatBytes(file.sizeBytes)} className={file.contentType === 'application/pdf' ? 'min-h-[40dvh] w-full' : 'w-full'}>{preview}</ClickToLoad>
+        : preview}
+      <div className="flex flex-wrap items-center gap-4">
+        <Button onClick={download} loading={downloading} leading={<Download {...ICON} />}>{t('download')}</Button>
+        <span className="text-sm text-fg-muted">{itemMeta(item)}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Vista previa del archivo (PDF, imagen, audio o genérica) con su URL firmada; la pide al montarse. */
+function FilePreview({ item, file, inline }: { item: MaterialItemDto; file: MaterialFileInfo; inline: boolean }) {
+  const t = useTranslations('material');
   const { data, isError, refetch } = useApiQuery<{ url: string }>(['material-file', item.id, 'inline'], `tenant/items/${encodeURIComponent(item.id)}/file?disposition=inline`,
     { enabled: inline, staleTime: SIGNED_URL_STALE_MS, gcTime: SIGNED_URL_GC_MS });
-  const [downloading, setDownloading] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const lastRefetch = useRef(0);
@@ -121,24 +164,6 @@ function FileBody({ item, file }: { item: MaterialItemDto; file: MaterialFileInf
     if (r.play) void el.play()?.catch(() => {});
   };
 
-  /** La URL firmada lleva Content-Disposition: attachment; un <a> efímero la abre sin salir de la página. */
-  const download = async () => {
-    setDownloading(true);
-    try {
-      const url = await fetchFileUrl(item.id, 'attachment');
-      const a = document.createElement('a');
-      a.href = url;
-      a.rel = 'noopener';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } catch {
-      toast({ title: te('generic'), tone: 'danger' });
-    } finally {
-      setDownloading(false);
-    }
-  };
-
   let preview = null;
   if (inline && data?.url) {
     if (file.contentType === 'application/pdf') preview = <iframe src={data.url} title={t('pdfTitle', { title: item.title })} ref={frameRef} className="h-[70dvh] w-full rounded-xl border border-border-subtle bg-bg-surface" />;
@@ -147,13 +172,9 @@ function FileBody({ item, file }: { item: MaterialItemDto; file: MaterialFileInf
     else preview = <iframe src={data.url} title={t('pdfTitle', { title: item.title })} sandbox="" className="h-[50dvh] w-full rounded-xl border border-border-subtle bg-bg-surface" />;
   }
   return (
-    <div className="grid gap-5">
+    <>
       {inline && isError ? <Alert tone="danger">{t('previewError')}</Alert> : null}
       {preview ?? (inline && !isError ? <Skeleton className="h-[50dvh]" /> : <p className="text-sm text-fg-muted">{t('noPreview')}</p>)}
-      <div className="flex flex-wrap items-center gap-4">
-        <Button onClick={download} loading={downloading} leading={<Download {...ICON} />}>{t('download')}</Button>
-        <span className="text-sm text-fg-muted">{itemMeta(item)}</span>
-      </div>
-    </div>
+    </>
   );
 }

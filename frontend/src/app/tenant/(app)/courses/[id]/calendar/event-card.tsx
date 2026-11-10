@@ -1,6 +1,7 @@
 'use client';
 import { MapPin, Repeat, Video } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
+import { useDataSaver } from '@/components/app/data-saver';
 import { Badge } from '@/components/ui';
 import { recurrenceSummary } from '@/lib/calendar/recurrence';
 import type { EventView } from '@/lib/calendar/types';
@@ -64,6 +65,8 @@ export function EventOrigin({ event, showCourseName }: { event: EventView; showC
 export function EventCard({ event, now, timezone, showCourseName, meetingsEnabled = false, onOpen }: { event: EventView; now: number; timezone: string; showCourseName: boolean; meetingsEnabled?: boolean; onOpen: (id: string) => void }) {
   const t = useTranslations('calendar');
   const locale = useLocale();
+  // La portada es decorativa: con el ahorro de datos no se pinta (valor en vivo).
+  const { active: saver } = useDataSaver();
   return (
     <article className="flex gap-5 rounded-xl border border-border-subtle bg-bg-surface p-6 transition-colors duration-150 hover:border-border-default">
       <div className="grid w-20 shrink-0 content-start justify-items-center gap-1 rounded-lg bg-fill-subtle px-3 py-4 text-center">
@@ -88,7 +91,7 @@ export function EventCard({ event, now, timezone, showCourseName, meetingsEnable
         </div>
       </div>
       {/* Decorativa: el título ya dice de qué va. */}
-      {event.coverUrl ? <img src={event.coverUrl} alt="" loading="lazy" className="hidden size-24 shrink-0 rounded-lg border border-border-subtle object-cover sm:block" /> : null}
+      {event.coverUrl && !saver ? <img src={event.coverUrl} alt="" loading="lazy" className="hidden size-24 shrink-0 rounded-lg border border-border-subtle object-cover sm:block" /> : null}
     </article>
   );
 }

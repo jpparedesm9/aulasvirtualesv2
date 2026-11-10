@@ -1,6 +1,7 @@
 import type { MaterialItemDto } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { ItemContent } from './item-content';
 
 vi.mock('next/navigation', () => ({
@@ -349,5 +350,38 @@ describe('ItemContent — progreso', () => {
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/progress'))).toBe(true));
     await new Promise((r) => setTimeout(r, 50));
     expect(mutating(calls)).toHaveLength(0);
+  });
+});
+
+describe('ItemContent — vista previa con ahorro de datos', () => {
+  const saver = (item: MaterialItemDto) => render(<DataSaverProvider initial={{ pref: 'on', active: true }}><ItemContent courseId="c1" item={item} /></DataSaverProvider>);
+  const mock = () => vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).includes('disposition=inline')
+    ? Response.json({ url: 'https://s3.test/guia.pdf?inline' }) : Response.json({}));
+  const inlineCalls = (f: ReturnType<typeof mock>) => f.mock.calls.filter(([u]) => String(u).includes('disposition=inline'));
+  beforeEach(() => { vi.restoreAllMocks(); });
+
+  it('con ahorro de datos la vista previa del PDF no pide la URL hasta «Ver»', async () => {
+    const fetchPreview = mock();
+    saver(pdf);
+    expect(screen.getByText('guia.pdf')).toBeInTheDocument();
+    expect(screen.getAllByText('2.0 KB')).toHaveLength(1); // el tamaño del recuadro (el del pie lleva «· PDF»)
+    await new Promise((r) => setTimeout(r, 30));
+    expect(inlineCalls(fetchPreview)).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Ver' }));
+    expect(await screen.findByTitle('Documento: Guía')).toHaveAttribute('src', 'https://s3.test/guia.pdf?inline');
+    expect(inlineCalls(fetchPreview)).toHaveLength(1);
+  });
+  it('con ahorro de datos la imagen también espera a «Ver»', async () => {
+    const fetchPreview = mock();
+    saver({ ...pdf, id: 'f5', title: 'Diagrama', file: { ...pdf.file!, filename: 'd.png', contentType: 'image/png' } });
+    expect(inlineCalls(fetchPreview)).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Ver' }));
+    expect(await screen.findByAltText('Diagrama')).toBeInTheDocument();
+  });
+  it('el audio no cambia: se pide la URL al abrir', async () => {
+    const fetchPreview = mock();
+    saver({ ...pdf, id: 'f4', title: 'Pódcast', file: { ...pdf.file!, filename: 'p.mp3', contentType: 'audio/mpeg' } });
+    await waitFor(() => expect(inlineCalls(fetchPreview)).toHaveLength(1));
+    expect(screen.queryByRole('button', { name: 'Ver' })).toBeNull();
   });
 });

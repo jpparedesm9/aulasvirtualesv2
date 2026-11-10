@@ -3,6 +3,7 @@ import { CheckCircle2, MessageCircle, Pin, ThumbsUp } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { useDataSaver } from '@/components/app/data-saver';
 import { Avatar, AvatarGroup, Badge } from '@/components/ui';
 import { communityBase } from '@/lib/community/constants';
 import type { TopicSummary } from '@/lib/community/types';
@@ -25,6 +26,8 @@ export function TopicCard({ courseId, topic, basePath = communityBase(courseId),
   const author = topic.author?.name ?? t('author.deleted');
   // La miniatura es un GET prefirmado de 10 min: si caduca en una lista guardada en caché, se retira en vez de pintarse rota.
   const [brokenThumb, setBrokenThumb] = useState(false);
+  // Con el ahorro de datos la miniatura decorativa no se pinta (valor en vivo).
+  const { active: saver } = useDataSaver();
   return (
     <li onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('a,button')) onOpen(topic.id); } : undefined}
       className={cn('grid gap-4 rounded-xl border border-border-subtle bg-bg-surface p-6 transition-colors duration-150 hover:border-border-default', onOpen && 'cursor-pointer',
@@ -51,7 +54,7 @@ export function TopicCard({ courseId, topic, basePath = communityBase(courseId),
           {excerpt ? <p className="line-clamp-2 break-words text-sm text-fg-muted">{excerpt}</p> : null}
         </div>
         {/* Decorativa: la primera imagen del mensaje raíz (el título y el extracto ya dicen de qué va). */}
-        {topic.thumbnail && !brokenThumb ? <img src={topic.thumbnail} alt="" loading="lazy" onError={() => setBrokenThumb(true)} className="size-20 shrink-0 rounded-lg border border-border-subtle object-cover" /> : null}
+        {topic.thumbnail && !brokenThumb && !saver ? <img src={topic.thumbnail} alt="" loading="lazy" onError={() => setBrokenThumb(true)} className="size-20 shrink-0 rounded-lg border border-border-subtle object-cover" /> : null}
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-fg-muted">
         <span className="inline-flex items-center gap-2"><ThumbsUp className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.reactionsTotal', { count: reactions })}</span>

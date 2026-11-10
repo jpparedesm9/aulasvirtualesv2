@@ -2,6 +2,7 @@ import type { PostView } from '@/lib/community/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { post } from '../fixtures';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { PostItem, type PostCaps } from './post-item';
 
 const caps = (over: Partial<PostCaps> = {}): PostCaps => ({ canReact: true, canReply: true, canModerate: false, canAccept: false, ...over });
@@ -67,5 +68,21 @@ describe('PostItem — accepted answer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Quitar respuesta aceptada' }));
     expect(await screen.findByText(/Las reglas de este foro no permiten esa acción/)).toBeInTheDocument();
     await expectNoA11yViolations(container);
+  });
+});
+
+describe('PostItem con ahorro de datos', () => {
+  const withImage = () => post({ attachments: [{ assetId: 'as1', filename: 'foto.png', contentType: 'image/png', sizeBytes: 2048, url: 'https://files.test/foto.png' }] });
+  it('con ahorro de datos el adjunto de imagen espera a «Ver imagen»', async () => {
+    const { container } = render(<DataSaverProvider initial={{ pref: 'on', active: true }}><PostItem courseId="c1" topicId="t1" spaceId="s9" post={withImage()} caps={caps()} /></DataSaverProvider>);
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('foto.png')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ver imagen' }));
+    expect(container.querySelector('img')).toHaveAttribute('src', 'https://files.test/foto.png');
+  });
+  it('sin ahorro de datos la imagen se pinta directamente', () => {
+    const { container } = renderPost(withImage(), caps());
+    expect(container.querySelector('img')).toHaveAttribute('src', 'https://files.test/foto.png');
+    expect(screen.queryByRole('button', { name: 'Ver imagen' })).toBeNull();
   });
 });

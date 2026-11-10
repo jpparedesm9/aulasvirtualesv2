@@ -1,5 +1,6 @@
 import type { EventView } from '@/lib/calendar/types';
 import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
+import { DataSaverProvider } from '@/components/app/data-saver';
 import { EventDetailDialog } from './event-detail-dialog';
 import { event, platformMeeting } from './fixtures';
 
@@ -70,5 +71,23 @@ describe('EventDetailDialog unit', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Publicar en el curso…/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Publicar en el curso' });
     expect(await within(dialog).findByRole('combobox', { name: /^Sección/ })).toHaveTextContent('Funciones lineales');
+  });
+});
+
+describe('EventDetailDialog con ahorro de datos', () => {
+  it('con ahorro de datos la portada espera a «Ver imagen»', async () => {
+    one = event({ coverUrl: 'https://cdn.example/c.png' });
+    const { baseElement } = render(<DataSaverProvider initial={{ pref: 'on', active: true }}><EventDetailDialog id="e1" timezone="America/Guayaquil" now={Date.parse('2026-11-03T14:00:00Z')} showCourseName={false} onClose={() => {}} /></DataSaverProvider>);
+    const button = await screen.findByRole('button', { name: 'Ver imagen' });
+    expect(baseElement.querySelector('img')).toBeNull();
+    await userEvent.click(button);
+    expect(baseElement.querySelector('img')).toHaveAttribute('src', 'https://cdn.example/c.png');
+  });
+  it('sin ahorro de datos la portada se pinta directamente', async () => {
+    one = event({ coverUrl: 'https://cdn.example/c.png' });
+    const { baseElement } = open();
+    await screen.findByRole('heading', { name: 'Clase en vivo' });
+    expect(baseElement.querySelector('img')).toHaveAttribute('src', 'https://cdn.example/c.png');
+    expect(screen.queryByRole('button', { name: 'Ver imagen' })).toBeNull();
   });
 });

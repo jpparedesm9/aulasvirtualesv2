@@ -227,3 +227,21 @@ describe('Footer', () => {
     await expectNoA11yViolations(container);
   });
 });
+
+describe('SiteImg con ahorro de datos', () => {
+  const block = (image: Of<'image'>['props']['image']): Of<'image'> => ({ id: 'i', type: 'image', props: { image } });
+  const saver = { ...ctx(), dataSaver: true };
+  it('SiteImg con dataSaver no pinta una imagen decorativa', () => {
+    const { container } = render(<SiteImageBlock block={block({ assetId: ID, decorative: true })} ctx={saver} />);
+    expect(container.querySelector('img')).toBeNull();
+  });
+  it('con dataSaver una imagen con significado deja su texto alternativo', () => {
+    const { container } = render(<SiteImageBlock block={block({ assetId: ID, alt: { es: 'Foto del campus' } })} ctx={saver} />);
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('Foto del campus')).toBeInTheDocument();
+  });
+  it('sin dataSaver nada cambia', () => {
+    const { container } = render(<SiteImageBlock block={block({ assetId: ID, alt: { es: 'Foto' } })} ctx={ctx()} />);
+    expect(container.querySelector('img')).toHaveAttribute('alt', 'Foto');
+  });
+});

@@ -13,6 +13,8 @@ export type BlockContext = {
   locale: string; defaultLocale: string; assets: Record<string, string>;
   /** Estilo de portada del tema (composición, arte y formas); sin él, el del tema de referencia. */
   style?: SiteStyle;
+  /** Ahorro de datos activo (lo rellena la página del servidor con `getDataSaver()`): las imágenes decorativas no se pintan y las demás dejan su texto alternativo. El editor nunca lo fija. */
+  dataSaver?: boolean;
 };
 
 export const styleOf = (ctx: Pick<BlockContext, 'style'>): SiteStyle => ctx.style ?? 'aulas';
@@ -41,6 +43,7 @@ export function SiteImg({ image, ctx, className, eager = false }: { image: SiteI
   const src = assetUrl(ctx, image);
   if (!src) return null;
   const decorative = image.decorative === true;
+  if (ctx.dataSaver) return decorative ? null : <div className={cn('flex items-center justify-center bg-fill-subtle p-4 text-center text-sm text-fg-muted', className)}>{text(ctx, image.alt)}</div>;
   // Limitación conocida: el modelo no guarda las dimensiones del activo, así que no se reservan width/height y la
   // imagen puede provocar un salto de maquetación al cargar. Perezosa salvo `eager` (imagen principal, probable LCP).
   return (
@@ -143,6 +146,7 @@ export function SectionHeader({ ctx, title, intro, className, onColor = false }:
 
 /** Imagen del bloque si existe y es segura; si no, el arte del tema con la semilla dada. Llena el marco que la contiene. */
 export function SiteMedia({ ctx, image, seed, eager = false }: { ctx: BlockContext; image?: SiteImage; seed: string; eager?: boolean }) {
-  if (image && assetUrl(ctx, image) !== null) return <SiteImg image={image} ctx={ctx} className="size-full object-cover" eager={eager} />;
+  // Con el ahorro de datos una imagen decorativa cede su sitio al arte del tema (SVG, sin red).
+  if (image && assetUrl(ctx, image) !== null && !(ctx.dataSaver && image.decorative === true)) return <SiteImg image={image} ctx={ctx} className="size-full object-cover" eager={eager} />;
   return <SiteArt style={styleOf(ctx)} seed={seed} />;
 }

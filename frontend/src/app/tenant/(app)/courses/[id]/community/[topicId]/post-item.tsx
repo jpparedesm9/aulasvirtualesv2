@@ -3,7 +3,8 @@ import { CheckCircle2, Paperclip } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { AlertDialog, AlertDialogContent, Avatar, Badge, Button, Skeleton, useToast } from '@/components/ui';
+import { useDataSaver } from '@/components/app/data-saver';
+import { AlertDialog, AlertDialogContent, Avatar, Badge, Button, ClickToLoad, Skeleton, useToast } from '@/components/ui';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { ForumMarkdown } from '@/lib/community/forum-markdown';
 import { useAcceptAnswer, useDeletePost, useHidePost } from '@/lib/community/hooks';
@@ -28,8 +29,20 @@ export interface PostCaps {
   canAccept: boolean;
 }
 
+function imageLink(url: string, filename: string) {
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="block rounded-md focus-visible:focus-ring">
+      <img src={url} alt={filename} loading="lazy" decoding="async" className="max-h-64 max-w-full rounded-md border border-border-subtle object-contain" />
+    </a>
+  );
+}
+
 function Attachments({ items }: { items: AttachmentView[] }) {
   const t = useTranslations('community.post');
+  const tds = useTranslations('common.dataSaver');
+  // Con el ahorro de datos las imágenes adjuntas esperan al clic; se decide al montar para no desmontar una ya mostrada.
+  const { active } = useDataSaver();
+  const [saver] = useState(() => active);
   if (items.length === 0) return null;
   return (
     <ul aria-label={t('attachments')} className="flex flex-wrap items-start gap-4">
@@ -42,9 +55,7 @@ function Attachments({ items }: { items: AttachmentView[] }) {
               <span className="min-w-0 break-all">{a.filename}</span>
             </span>
           ) : a.contentType.startsWith('image/') ? (
-            <a href={a.url} target="_blank" rel="noopener noreferrer" className="block rounded-md focus-visible:focus-ring">
-              <img src={a.url} alt={a.filename} loading="lazy" decoding="async" className="max-h-64 max-w-full rounded-md border border-border-subtle object-contain" />
-            </a>
+            saver ? <ClickToLoad label={tds('viewImage')} title={a.filename} meta={formatBytes(a.sizeBytes)} className="w-full max-w-sm">{imageLink(a.url, a.filename)}</ClickToLoad> : imageLink(a.url, a.filename)
           ) : (
             <a href={a.url} download={a.filename} rel="noopener noreferrer"
               className="inline-flex max-w-full items-center gap-3 rounded-md px-4 py-3 text-sm text-fg-link ring-1 ring-inset ring-border-subtle hover:bg-fill-subtle focus-visible:focus-ring">

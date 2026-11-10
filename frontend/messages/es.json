@@ -8,7 +8,7 @@
     "previous": "Anterior", "next": "Siguiente", "paginationStatus": "{from}–{to} de {total}",
     "showPassword": "Mostrar contraseña", "hidePassword": "Ocultar contraseña", "openMenu": "Abrir menú", "closeMenu": "Cerrar menú",
     "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido", "pagination": "Paginación", "breadcrumbs": "Ruta de navegación",
-    "dataSaver": { "label": "Ahorro de datos", "auto": "Automático", "on": "Activado", "off": "Desactivado", "help": "No carga vídeos ni imágenes hasta que lo pidas y consulta los avisos con menos frecuencia.", "active": "Ahorro de datos activo", "loadVideo": "Cargar vídeo" }
+    "dataSaver": { "label": "Ahorro de datos", "auto": "Automático", "on": "Activado", "off": "Desactivado", "help": "No carga vídeos ni imágenes hasta que lo pidas y consulta los avisos con menos frecuencia.", "active": "Ahorro de datos activo", "loadVideo": "Cargar vídeo", "viewImage": "Ver imagen", "view": "Ver" }
   },
   "nav": {
     "membership": "Membresía", "income": "Ingresos", "withdrawals": "Retiros",

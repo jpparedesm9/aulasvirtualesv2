@@ -1,7 +1,8 @@
 'use client';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Alert, Button, Dialog, DialogContent, Skeleton } from '@/components/ui';
+import { useDataSaver } from '@/components/app/data-saver';
+import { Alert, Button, ClickToLoad, Dialog, DialogContent, Skeleton } from '@/components/ui';
 import { useEvent } from '@/lib/calendar/hooks';
 import { isoToZonedLocal } from '@/lib/calendar/zoned';
 import { LazyForumMarkdown } from '@/lib/community/lazy-forum-markdown';
@@ -18,6 +19,10 @@ import { LazyAttendeesPanel, LazyRecordingsPanel } from './lazy';
 export function EventDetailDialog({ id, timezone, now, showCourseName, meetingsEnabled = false, onClose }: { id: string; timezone: string; now: number; showCourseName: boolean; meetingsEnabled?: boolean; onClose: () => void }) {
   const t = useTranslations('calendar');
   const tc = useTranslations('common');
+  const tds = useTranslations('common.dataSaver');
+  // Con el ahorro de datos la portada espera al clic; se decide al montar para no desmontar una imagen ya mostrada.
+  const { active } = useDataSaver();
+  const [saver] = useState(() => active);
   const locale = useLocale();
   const { data: event, isPending, isError } = useEvent(id);
   const [showAttendees, setShowAttendees] = useState(false);
@@ -32,7 +37,10 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, meetingsE
           <Alert tone="danger">{t('detailMissing')}</Alert>
         ) : (
           <div className="grid gap-6">
-            {event.coverUrl ? <img src={event.coverUrl} alt="" className="aspect-[3/1] w-full rounded-lg border border-border-subtle object-cover" /> : null}
+            {event.coverUrl ? (() => {
+              const cover = <img src={event.coverUrl} alt="" className="aspect-[3/1] w-full rounded-lg border border-border-subtle object-cover" />;
+              return saver ? <ClickToLoad label={tds('viewImage')} title={event.title} className="aspect-[3/1] w-full">{cover}</ClickToLoad> : cover;
+            })() : null}
             <div className="grid gap-2 text-sm">
               <p className="font-medium text-fg-primary">
                 <time dateTime={event.startsAt}>{new Intl.DateTimeFormat(locale, { timeZone: timezone, dateStyle: 'full', timeStyle: 'short' }).format(new Date(event.startsAt))}</time>
