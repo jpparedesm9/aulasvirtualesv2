@@ -194,7 +194,7 @@ class MemberLifecycleTest extends MembershipTestSupport {
         String refund = "{\"id\":\"REF-" + UUID.randomUUID() + "\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"15.00\"}}";
         assertThat(webhook("PAYMENT.SALE.REFUNDED", refund).getResponse().getStatus()).isEqualTo(200);
         assertThat(webhook("PAYMENT.SALE.REFUNDED", refund).getResponse().getStatus()).isEqualTo(200);   // reenvío con otro id de evento
-        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(-1500, 1239));   // la venta neta sigue retenida
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(-1350, 1239));   // −1500 + 150 de comisión devuelta; la venta neta sigue retenida
         assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);   // la membresía no se cancela sola
         assertThat(notices("membership.refund")).isEqualTo(1);
     }
@@ -362,8 +362,8 @@ class MemberLifecycleTest extends MembershipTestSupport {
                 .getResponse().getStatus()).isEqualTo(200);
         assertThat(eventStore.errorOf(eventId)).contains(MemberSubscriptionService.TENANT_MISMATCH);
         assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE payment_id = '" + pay + "'")).isZero();
-        // comportamiento fijado: billing marca el pago REFUNDED (hecho de PayPal) aunque el manejador rehúse el asiento
-        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE id = '" + pay + "' AND status = 'REFUNDED'")).isEqualTo(1);
+        // sin asiento no hay nada reembolsado en el libro mayor: el pago sigue COMPLETED hasta que alguien lo revise
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE id = '" + pay + "' AND status = 'COMPLETED'")).isEqualTo(1);
         assertThat(notices("membership.refund")).isZero();
     }
 

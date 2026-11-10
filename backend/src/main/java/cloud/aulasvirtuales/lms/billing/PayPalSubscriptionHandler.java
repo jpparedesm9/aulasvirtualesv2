@@ -23,8 +23,12 @@ public interface PayPalSubscriptionHandler {
      */
     record Event(String type, String subscriptionId, Sale sale) { }
 
-    /** Reembolso ({@code REFUND}) o reversión ({@code REVERSAL}) de un pago de membresía; importe positivo en centavos. */
-    record Reversal(UUID paymentId, UUID tenantId, String kind, long amountCents) { }
+    /**
+     * Reembolso ({@code REFUND}) o reversión ({@code REVERSAL}) de un pago de membresía; importe positivo en centavos. {@code externalRef}
+     * identifica el reembolso en PayPal (id del reembolso, o id del evento en una reversión): un reenvío con la misma referencia no se
+     * asienta dos veces.
+     */
+    record Reversal(UUID paymentId, UUID tenantId, String kind, long amountCents, String externalRef) { }
 
     /** {@code handled=false}: la suscripción no es de este manejador. {@code note} se guarda junto al evento (null = sin nota). */
     record Result(boolean handled, String note) {
@@ -35,8 +39,9 @@ public interface PayPalSubscriptionHandler {
     Result onEvent(Event event);
 
     /**
-     * Se llama dentro de la transacción en la que billing marca el pago REFUNDED (con la fila del pago bloqueada); debe ser idempotente
-     * (PayPal reenvía). Devuelve la nota que se guarda junto al evento si el manejador rehúsa registrarlo ({@code null} = sin nota).
+     * Se llama dentro de la transacción de billing, con la fila del pago bloqueada; después billing marca el pago REFUNDED si lo
+     * reembolsado alcanza el bruto. Debe ser idempotente por {@code externalRef} (PayPal reenvía). Devuelve la nota que se guarda junto
+     * al evento si el manejador no lo asienta ({@code null} = sin nota).
      */
     String onPaymentReversed(Reversal reversal);
 

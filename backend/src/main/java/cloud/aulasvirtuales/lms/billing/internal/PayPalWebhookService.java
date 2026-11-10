@@ -36,8 +36,6 @@ public class PayPalWebhookService {
     /** Tope del cuerpo en bytes (spec §7); el controlador lee a lo sumo uno más para saber si se pasó. */
     public static final int MAX_BODY = 64 * 1024;
     static final String UNKNOWN_SUBSCRIPTION = "unknown subscription";
-    /** Nota de un segundo reembolso (o reversión) parcial del mismo pago: el libro mayor admite un asiento por tipo (R10). */
-    static final String EXTRA_PARTIAL_REFUND = "reembolso parcial adicional no registrado: ajustar a mano";
 
     private final PayPalClient paypal;
     private final PayPalConfigProvider config;
@@ -193,13 +191,13 @@ public class PayPalWebhookService {
     }
 
     /**
-     * Reembolso o reversión: el pago pasa a REFUNDED; el derecho no se toca (decisión humana). Un pago de membresía además se ofrece a
-     * los manejadores dentro de la MISMA transacción (asiento negativo del libro mayor, R10): o entran los dos o ninguno, y un
-     * reintento de PayPal vuelve a ofrecerlo (los manejadores son idempotentes). Si el libro ya tiene el asiento de ese tipo, es un
-     * segundo reembolso parcial (no se puede registrar y queda la nota en el evento, P2) o el reenvío de un reembolso ya procesado con
-     * otro id de evento (sin nota). La comprobación va DENTRO de la transacción y tras bloquear la fila del pago (P3): dos reembolsos
-     * parciales simultáneos no pasan los dos y el segundo deja su nota. Un manejador que rehúsa (p. ej. instituciones que no casan)
-     * devuelve la nota que se guarda.
+     * Reembolso o reversión. Un pago que no es de membresía pasa a REFUNDED sin más. Uno de membresía se ofrece a los manejadores dentro
+     * de una transacción y con la fila del pago bloqueada (P3): el manejador calcula bajo ese bloqueo lo que queda por reembolsar, así
+     * que dos reembolsos simultáneos no debitan más que el pago. Después, en la misma transacción, el pago pasa a REFUNDED solo si lo
+     * reembolsado en el libro mayor alcanza el bruto; uno parcial lo deja COMPLETED. La referencia externa es el id del reembolso
+     * ({@code resource.id}) o, en una reversión (cuyo recurso es la propia venta), el id del evento, que PayPal repite al reintentar
+     * (pendiente de comprobar en sandbox). El derecho del miembro no se toca (decisión humana). La nota del primer manejador que la dé
+     * se guarda con el evento.
      */
     private String saleReversed(String eventId, String type, JsonNode resource) {
         String saleId = resource.path("sale_id").asString(resource.path("id").asString(null));
@@ -211,18 +209,19 @@ public class PayPalWebhookService {
             payments.markRefunded(p.id());
             return null;
         }
-        String kind = type.endsWith("REVERSED") ? "REVERSAL" : "REFUND";
+        boolean reversal = type.endsWith("REVERSED");
+        String kind = reversal ? "REVERSAL" : "REFUND";
         long amount = refundedCents(resource, p.amountCents());
-        String resourceId = resource.path("id").asString(null);
+        String refundId = resource.path("id").asString("");
+        String externalRef = reversal || refundId.isBlank() ? eventId : refundId;
         return tx.execute(st -> {
             payments.lockForUpdate(p.id());
-            if (payments.hasLedgerEntry(p.id(), kind)) return events.processedElsewhere(eventId, type, resourceId) ? null : EXTRA_PARTIAL_REFUND;
-            payments.markRefunded(p.id());
             String note = null;
             for (PayPalSubscriptionHandler h : handlers.orderedStream().toList()) {
-                String n = h.onPaymentReversed(new PayPalSubscriptionHandler.Reversal(p.id(), p.tenantId(), kind, amount));
+                String n = h.onPaymentReversed(new PayPalSubscriptionHandler.Reversal(p.id(), p.tenantId(), kind, amount, externalRef));
                 if (note == null) note = n;
             }
+            if (payments.refundedCents(p.id()) >= p.amountCents()) payments.markRefunded(p.id());
             return note;
         });
     }

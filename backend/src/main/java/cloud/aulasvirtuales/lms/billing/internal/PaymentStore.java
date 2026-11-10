@@ -108,8 +108,8 @@ public class PaymentStore {
     }
 
     /**
-     * Bloquea la fila del pago hasta el fin de la transacción: serializa los reembolsos y reversiones del mismo pago para que la
-     * comprobación del asiento ya existente y su inserción no se crucen (P3).
+     * Bloquea la fila del pago hasta el fin de la transacción: serializa los reembolsos y reversiones del mismo pago para que el
+     * cálculo de lo que queda por reembolsar y el asiento no se crucen (P3).
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockForUpdate(UUID id) {
@@ -117,12 +117,12 @@ public class PaymentStore {
     }
 
     /**
-     * {@code true} si el libro mayor ya tiene el asiento de ese tipo (REFUND o REVERSAL) para el pago: un segundo reembolso del mismo
-     * tipo no puede registrarse (UNIQUE(payment_id, kind), R10). Solo lectura de la tabla; billing no depende del módulo que la escribe.
+     * Centavos ya reembolsados del pago (en positivo): suma de sus asientos {@code REFUND} y {@code REVERSAL}, con referencia o sin ella
+     * (los anteriores a la referencia externa también cuentan). Solo lectura de la tabla; billing no depende del módulo que la escribe.
      */
     @Transactional(readOnly = true)
-    public boolean hasLedgerEntry(UUID paymentId, String kind) {
-        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM ledger_entry WHERE payment_id = :p AND kind = :k)")
-                .param("p", paymentId).param("k", kind).query(Boolean.class).single();
+    public long refundedCents(UUID paymentId) {
+        return jdbc.sql("SELECT coalesce(-sum(amount_cents), 0) FROM ledger_entry WHERE payment_id = :p AND kind IN ('REFUND','REVERSAL')")
+                .param("p", paymentId).query(Long.class).single();
     }
 }

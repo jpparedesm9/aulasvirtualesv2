@@ -1,9 +1,12 @@
 package cloud.aulasvirtuales.lms.membership.internal;
 
 import cloud.aulasvirtuales.lms.billing.BillingTerms;
+import cloud.aulasvirtuales.lms.billing.MembershipPayments;
 import cloud.aulasvirtuales.lms.billing.SaleCharges;
 import cloud.aulasvirtuales.lms.membership.Ledger;
 import cloud.aulasvirtuales.lms.membership.LedgerBalance;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
@@ -19,7 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Libro mayor de la institución (spec B §4.5, «dinero correcto» §4.1): de solo añadir. Una venta entra NETA: el bruto ({@code SALE}) menos
  * la tarifa del procesador ({@code PROCESSOR_FEE}) y la comisión de la plataforma ({@code SALE_COMMISSION}), los tres disponibles tras
- * {@code billing.hold_days}; reembolsos y disputas restan al instante.
+ * {@code billing.hold_days}; reembolsos y disputas restan al instante, nunca más que el pago, y devuelven la parte proporcional de la
+ * comisión ({@code COMMISSION_REFUND}).
  */
 @Service
 public class LedgerService implements Ledger {
@@ -31,6 +35,11 @@ public class LedgerService implements Ledger {
     public static final String REFUND = "REFUND";
     public static final String REVERSAL = "REVERSAL";
     public static final String ADJUSTMENT = "ADJUSTMENT";
+    /**
+     * Fecha de disponibilidad de todo asiento que cuenta de inmediato (reembolso, reversión, devolución de comisión, ajuste): una
+     * constante y no el reloj de la JVM, que podría ir por delante del de la base de datos y dejarlo «pendiente».
+     */
+    public static final Instant AVAILABLE_NOW = Instant.EPOCH;
 
     private final LedgerStore store;
     private final BillingTerms terms;
@@ -58,19 +67,46 @@ public class LedgerService implements Ledger {
         return amountCents != 0 && store.insertIfAbsent(new LedgerStore.Entry(UUID.randomUUID(), tenantId, kind, amountCents, available, paymentId, null, null, null, null));
     }
 
-    /** Reembolso o disputa: asiento negativo disponible ya (el saldo puede quedar negativo). Idempotente por (pago, tipo). */
+    /**
+     * Reembolso o reversión de {@code amountCents} (positivo), disponible ya; el saldo puede quedar negativo. El débito se limita a lo
+     * que queda por reembolsar del pago (bruto menos los {@code REFUND} y {@code REVERSAL} ya asentados, con referencia o sin ella), y
+     * por él se devuelve a la institución {@code comisión × débito / bruto} redondeado (mitad hacia arriba), sin pasar de la comisión
+     * aún no devuelta, con la misma referencia. Va dentro de la transacción del webhook, con la fila del pago ya bloqueada: dos
+     * reembolsos simultáneos no ven el mismo resto.
+     *
+     * @return centavos debitados; 0 si la referencia ya estaba asentada o no queda nada por reembolsar
+     */
     @Transactional
-    public boolean recordReversal(UUID tenantId, UUID paymentId, String kind, long amountCents) {
+    public long recordReversal(UUID tenantId, UUID paymentId, String kind, long amountCents, String externalRef, MembershipPayments.PaymentCharges charges) {
         if (!REFUND.equals(kind) && !REVERSAL.equals(kind)) throw new IllegalArgumentException("kind");
         if (amountCents <= 0) throw new IllegalArgumentException("amountCents");
-        return store.insertIfAbsent(new LedgerStore.Entry(UUID.randomUUID(), tenantId, kind, -amountCents, Instant.now(), paymentId, null, null, null, null));
+        if (externalRef == null || externalRef.isBlank()) throw new IllegalArgumentException("externalRef");
+        long remaining = charges.amountCents() + store.sumOfPayment(paymentId, REFUND, REVERSAL);
+        long debit = Math.min(amountCents, remaining);
+        if (debit <= 0) return 0;
+        if (!store.insertIfAbsent(new LedgerStore.Entry(UUID.randomUUID(), tenantId, kind, -debit, AVAILABLE_NOW, paymentId, null, null, externalRef, null))) return 0;
+        long returned = Math.min(commissionShare(charges, debit), charges.commissionCents() - store.sumOfPayment(paymentId, COMMISSION_REFUND));
+        if (returned > 0) {
+            store.insertIfAbsent(new LedgerStore.Entry(UUID.randomUUID(), tenantId, COMMISSION_REFUND, returned, AVAILABLE_NOW, paymentId, null, null, externalRef, null));
+        }
+        return debit;
     }
 
-    /** Corrección auditada (con nota obligatoria): la única forma de enmendar el libro mayor. */
+    /** {@code comisión × débito / bruto}, redondeado mitad hacia arriba (todo positivo). */
+    static long commissionShare(MembershipPayments.PaymentCharges charges, long debit) {
+        if (charges.amountCents() <= 0 || charges.commissionCents() <= 0) return 0;
+        return BigDecimal.valueOf(charges.commissionCents()).multiply(BigDecimal.valueOf(debit))
+                .divide(BigDecimal.valueOf(charges.amountCents()), 0, RoundingMode.HALF_UP).longValueExact();
+    }
+
+    /** ¿Ya hay un asiento de ese tipo con esa referencia externa (un reenvío del mismo reembolso)? */
+    public boolean hasReference(String kind, String externalRef) { return store.hasReference(kind, externalRef); }
+
+    /** Corrección auditada (con nota obligatoria): la única forma de enmendar el libro mayor. Disponible ya. */
     @Transactional
     public UUID recordAdjustment(UUID tenantId, long amountCents, String note) {
         if (note == null || note.isBlank()) throw new IllegalArgumentException("note");
-        LedgerStore.Entry e = new LedgerStore.Entry(UUID.randomUUID(), tenantId, ADJUSTMENT, amountCents, Instant.now(), null, null, note.trim(), null, null);
+        LedgerStore.Entry e = new LedgerStore.Entry(UUID.randomUUID(), tenantId, ADJUSTMENT, amountCents, AVAILABLE_NOW, null, null, note.trim(), null, null);
         store.insertIfAbsent(e);
         return e.id();
     }

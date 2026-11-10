@@ -91,12 +91,97 @@ class LedgerServiceTest extends MembershipTestSupport {
     void refundsAreNegativeAvailableAtOnceAndMayLeaveTheBalanceNegative() {
         UUID sub = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1500);
         UUID pay = payment(sub, 1500);
+        MembershipPayments.PaymentCharges gross = new MembershipPayments.PaymentCharges(1500, 0);
         ledger.recordSale(t.tenantId(), pay, 1500, NONE, Instant.now());
-        assertThat(ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 1500)).isTrue();
-        assertThat(ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 1500)).isFalse();   // webhook repetido
-        assertThat(ledger.recordReversal(t.tenantId(), pay, LedgerService.REVERSAL, 1500)).isTrue();   // disputa además del reembolso
-        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(-3000, 1500));
-        assertThatThrownBy(() -> ledger.recordReversal(t.tenantId(), pay, LedgerService.SALE, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 1500, "R-" + pay, gross)).isEqualTo(1500);
+        assertThat(ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 1500, "R-" + pay, gross)).isZero();   // webhook repetido
+        assertThat(ledger.recordReversal(t.tenantId(), pay, LedgerService.REVERSAL, 1500, "EV-" + pay, gross)).isZero();   // ya no queda nada
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(-1500, 1500));
+        assertThatThrownBy(() -> ledger.recordReversal(t.tenantId(), pay, LedgerService.SALE, 1, "X-" + pay, gross)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // ---------------------------------------------------------------- reembolsos exactos (pago de 1000 con comisión de 100)
+
+    private UUID paid1000() { return payment(memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1000), 1000); }
+
+    private static final MembershipPayments.PaymentCharges CHARGES = new MembershipPayments.PaymentCharges(1000, 100);
+
+    /** Las referencias son únicas por tipo en toda la tabla (la BD de pruebas es compartida): se sufijan con el pago. */
+    private static String ref(String prefix, UUID p) { return prefix + "-" + p; }
+
+    private long sum(UUID p, String kind) { return store.sumOfPayment(p, kind); }
+
+    private List<LedgerStore.Entry> entries(UUID p, String kind) { return store.ofPayment(p).stream().filter(e -> e.kind().equals(kind)).toList(); }
+
+    /** Reembolso anterior a esta versión: sin referencia externa. */
+    private void insertLegacyRefund(UUID p, long amountCents) {
+        superuser("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id) VALUES ('%s', '%s', 'REFUND', %d, now(), '%s')"
+                .formatted(UUID.randomUUID(), t.tenantId(), amountCents, p));
+    }
+
+    @Test
+    void partialRefundsAddUpAndReturnCommissionInProportion() {
+        UUID p = paid1000();
+        assertThat(ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 400, ref("R-1", p), CHARGES)).isEqualTo(400);
+        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(40);
+        assertThat(ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 600, ref("R-2", p), CHARGES)).isEqualTo(600);
+        assertThat(sum(p, LedgerService.REFUND)).isEqualTo(-1000);
+        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(100);
+        assertThat(entries(p, LedgerService.COMMISSION_REFUND)).extracting(LedgerStore.Entry::externalRef).containsExactlyInAnyOrder(ref("R-1", p), ref("R-2", p));
+    }
+
+    @Test
+    void refundPlusReversalNeverExceedThePayment() {
+        UUID p = paid1000();
+        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 400, ref("R-1", p), CHARGES);
+        assertThat(ledger.recordReversal(t.tenantId(), p, LedgerService.REVERSAL, 1000, ref("EV-9", p), CHARGES)).isEqualTo(600);
+        assertThat(ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 50, ref("R-3", p), CHARGES)).isZero();
+        assertThat(sum(p, LedgerService.REFUND) + sum(p, LedgerService.REVERSAL)).isEqualTo(-1000);
+        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(100);
+        assertThat(entries(p, LedgerService.REFUND)).extracting(LedgerStore.Entry::externalRef).containsExactly(ref("R-1", p));
+    }
+
+    @Test
+    void repeatedReferenceWritesNothing() {
+        UUID p = paid1000();
+        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 400, ref("R-1", p), CHARGES);
+        assertThat(ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 400, ref("R-1", p), CHARGES)).isZero();
+        assertThat(sum(p, LedgerService.REFUND)).isEqualTo(-400);
+        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(40);
+        assertThat(ledger.hasReference(LedgerService.REFUND, ref("R-1", p))).isTrue();
+        assertThat(ledger.hasReference(LedgerService.REVERSAL, ref("R-1", p))).isFalse();
+    }
+
+    @Test
+    void legacyRefundWithoutReferenceCountsTowardsTheCap() {   // Review Focus 2
+        UUID p = paid1000();
+        insertLegacyRefund(p, -700);
+        assertThat(ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 500, ref("R-1", p), CHARGES)).isEqualTo(300);
+        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(30);
+    }
+
+    @Test
+    void commissionReturnIsRoundedHalfUpAndNeverExceedsTheCommission() {
+        UUID sub = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1000);
+        UUID p = payment(sub, 1000);
+        MembershipPayments.PaymentCharges odd = new MembershipPayments.PaymentCharges(1000, 99);
+        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 5, ref("R-1", p), odd);     // 99 × 5 / 1000 = 0,495 → 0
+        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 15, ref("R-2", p), odd);    // 1,485 → 1
+        assertThat(sum(p, LedgerService.COMMISSION_REFUND)).isEqualTo(1);
+        UUID q = payment(sub, 1000);
+        ledger.recordReversal(t.tenantId(), q, LedgerService.REFUND, 500, ref("R-1", q), odd);   // 49,5 → 50
+        ledger.recordReversal(t.tenantId(), q, LedgerService.REFUND, 500, ref("R-2", q), odd);   // 49,5 → 50, pero el tope deja 49
+        assertThat(sum(q, LedgerService.COMMISSION_REFUND)).isEqualTo(99);
+    }
+
+    @Test
+    void reversalEntriesAreAvailableWhateverTheJvmClockSays() {
+        UUID p = paid1000();
+        ledger.recordReversal(t.tenantId(), p, LedgerService.REFUND, 400, ref("R-1", p), CHARGES);
+        assertThat(entries(p, LedgerService.REFUND)).allMatch(e -> e.availableAt().equals(Instant.EPOCH));
+        assertThat(entries(p, LedgerService.COMMISSION_REFUND)).allMatch(e -> e.availableAt().equals(Instant.EPOCH));
+        UUID adj = ledger.recordAdjustment(t.tenantId(), 10, "ajuste");
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE id = '" + adj + "' AND available_at = 'epoch'")).isEqualTo(1);
     }
 
     @Test
@@ -120,7 +205,7 @@ class LedgerServiceTest extends MembershipTestSupport {
         UUID sub = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1500);
         UUID pay = payment(sub, 1500);
         ledger.recordSale(t.tenantId(), pay, 1500, NONE, Instant.now());
-        ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 500);
+        ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 500, "R-" + pay, new MembershipPayments.PaymentCharges(1500, 0));
         List<LedgerStore.MonthTotal> months = ledger.lastMonths(t.tenantId(), 12);
         assertThat(months).hasSize(12);
         assertThat(months.get(11)).isEqualTo(new LedgerStore.MonthTotal(YearMonth.now(ZoneOffset.UTC).toString(), 1500, 500));

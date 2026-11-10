@@ -67,6 +67,20 @@ public class LedgerStore {
                 .query((rs, n) -> new MonthTotal(rs.getString("month"), rs.getLong("gross"), rs.getLong("refunds"))).list();
     }
 
+    /** Suma con signo de los asientos del pago de esos tipos (0 si no hay). Se une a la transacción del llamador. */
+    @Transactional(readOnly = true)
+    public long sumOfPayment(UUID paymentId, String... kinds) {
+        return jdbc.sql("SELECT coalesce(sum(amount_cents), 0) FROM ledger_entry WHERE payment_id = :p AND kind IN (:kinds)")
+                .param("p", paymentId).param("kinds", List.of(kinds)).query(Long.class).single();
+    }
+
+    /** ¿Ya hay un asiento de ese tipo con esa referencia externa? */
+    @Transactional(readOnly = true)
+    public boolean hasReference(String kind, String externalRef) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM ledger_entry WHERE kind = :k AND external_ref = :ref)")
+                .param("k", kind).param("ref", externalRef).query(Boolean.class).single();
+    }
+
     @Transactional(readOnly = true)
     public List<Entry> ofPayment(UUID paymentId) {
         return jdbc.sql("SELECT id, tenant_id, kind, amount_cents, available_at, payment_id, withdrawal_id, note, external_ref, created_at FROM ledger_entry WHERE payment_id = :p ORDER BY created_at")

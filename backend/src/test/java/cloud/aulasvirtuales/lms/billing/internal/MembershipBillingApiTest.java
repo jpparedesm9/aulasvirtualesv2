@@ -106,64 +106,63 @@ class MembershipBillingApiTest extends BillingTestSupport {
         assertThat(recording.events().get(1).sale()).isNull();   // importe que no cabe en centavos int: venta inválida, el manejador decide
     }
 
-    @Test
-    void aRefundOfAMembershipPaymentMarksItRefundedOnceInsideTheHandlersTransaction() {
+    /** Suscripción de miembro y su cobro en la institución de la prueba; devuelve el id del pago. */
+    private UUID membershipPayment(String sale, int cents) {
         UUID member = UUID.randomUUID();
         UUID pay = UUID.randomUUID();
-        String sale = "SALE-MR-" + pay;
-        superuser("INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source) VALUES ('%s', '%s', '%s', 1500, 'ACTIVE', 'PAYPAL')"
-                        .formatted(member, t.tenantId(), t.adminUserId()),
-                "INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', 1500, '%s', 'COMPLETED', now())"
-                        .formatted(pay, t.tenantId(), member, sale));
+        superuser("INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source) VALUES ('%s', '%s', '%s', %d, 'ACTIVE', 'PAYPAL')"
+                        .formatted(member, t.tenantId(), t.adminUserId(), cents),
+                "INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', %d, '%s', 'COMPLETED', now())"
+                        .formatted(pay, t.tenantId(), member, cents, sale));
+        return pay;
+    }
+
+    private UUID membershipPayment(String sale) { return membershipPayment(sale, 1500); }
+
+    private long entries(UUID pay, String kind) { return superuserCount("SELECT count(*) FROM ledger_entry WHERE payment_id = '" + pay + "' AND kind = '" + kind + "'"); }
+
+    private long sum(UUID pay, String kind) { return superuserCount("SELECT coalesce(sum(amount_cents), 0) FROM ledger_entry WHERE payment_id = '" + pay + "' AND kind = '" + kind + "'"); }
+
+    private String status(UUID pay) { return payments.byId(pay).orElseThrow().status(); }
+
+    @Test
+    void partialRefundKeepsThePaymentCompletedAndAFullOneMarksItRefunded() {
+        String sale = "SALE-MR-" + UUID.randomUUID();
+        UUID pay = membershipPayment(sale);
+        String ref1 = "REF-1-" + pay;
+        String ref2 = "REF-2-" + pay;
         assertThat(platformPost("/api/platform/billing/payments/" + pay + "/refunded", "{}").getResponse().getStatus()).isEqualTo(409);   // R11
-        assertThat(webhook(eventId(), "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-1\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"5.00\"}}").getResponse().getStatus()).isEqualTo(200);
-        assertThat(payments.byId(pay).orElseThrow().status()).isEqualTo("REFUNDED");
-        assertThat(recording.reversals()).containsExactly(new PayPalSubscriptionHandler.Reversal(pay, t.tenantId(), "REFUND", 500));
+        String first = eventId();
+        assertThat(webhook(first, "PAYMENT.SALE.REFUNDED", "{\"id\":\"" + ref1 + "\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"5.00\"}}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(eventStore.errorOf(first)).isEmpty();
+        assertThat(status(pay)).isEqualTo("COMPLETED");
+        assertThat(webhook(eventId(), "PAYMENT.SALE.REFUNDED", "{\"id\":\"" + ref2 + "\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"10.00\"}}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(status(pay)).isEqualTo("REFUNDED");
+        assertThat(sum(pay, "REFUND")).isEqualTo(-1500);
+        assertThat(recording.reversals()).containsExactly(new PayPalSubscriptionHandler.Reversal(pay, t.tenantId(), "REFUND", 500, ref1),
+                new PayPalSubscriptionHandler.Reversal(pay, t.tenantId(), "REFUND", 1000, ref2));
+        // un tercer reembolso ya no tiene importe por reembolsar: no se asienta y el evento guarda la nota
+        String third = eventId();
+        assertThat(webhook(third, "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-3-" + pay + "\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"1.00\"}}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(eventStore.errorOf(third)).contains("sin importe por reembolsar: no se asienta");
+        assertThat(entries(pay, "REFUND")).isEqualTo(2);
         assertThat(TenantApi.body(api.get(admin, "/api/tenant/billing"))).doesNotContain(pay.toString());
         assertThat(TenantApi.body(platformGet("/api/platform/billing/payments?tenantId=" + t.tenantId()))).doesNotContain(pay.toString());
     }
 
     @Test
-    void aSecondPartialRefundOfTheSameKindIsNotRecordedAndLeavesANoteOnTheEvent() {
-        UUID member = UUID.randomUUID();
-        UUID pay = UUID.randomUUID();
-        String sale = "SALE-MP-" + pay;
-        superuser("INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source) VALUES ('%s', '%s', '%s', 1500, 'ACTIVE', 'PAYPAL')"
-                        .formatted(member, t.tenantId(), t.adminUserId()),
-                "INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', 1500, '%s', 'COMPLETED', now())"
-                        .formatted(pay, t.tenantId(), member, sale));
-        String first = eventId();
-        assertThat(webhook(first, "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-A\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"5.00\"}}").getResponse().getStatus()).isEqualTo(200);
-        assertThat(eventStore.errorOf(first)).isEmpty();
-        assertThat(recording.reversals()).hasSize(1);
-        // el manejador real de membresías ya dejó el asiento REFUND en la misma transacción; este INSERT (idempotente) solo garantiza que
-        // exista aunque la prueba corriera sin él
-        superuser("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id) VALUES ('%s', '%s', 'REFUND', -500, now(), '%s') ON CONFLICT DO NOTHING"
-                .formatted(UUID.randomUUID(), t.tenantId(), pay));
-        String second = eventId();
-        assertThat(webhook(second, "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-B\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"3.00\"}}").getResponse().getStatus()).isEqualTo(200);
-        assertThat(eventStore.errorOf(second)).contains("reembolso parcial adicional no registrado: ajustar a mano");
-        assertThat(eventStore.isProcessed(second)).isTrue();
-        assertThat(recording.reversals()).hasSize(1);   // no se ofrece de nuevo
-        // una reversión es otro tipo de asiento: sigue entrando
-        String reversal = eventId();
-        assertThat(webhook(reversal, "PAYMENT.SALE.REVERSED", "{\"id\":\"REV-1\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"2.00\"}}").getResponse().getStatus()).isEqualTo(200);
-        assertThat(eventStore.errorOf(reversal)).isEmpty();
-        assertThat(recording.reversals()).extracting(PayPalSubscriptionHandler.Reversal::kind).containsExactly("REFUND", "REVERSAL");
+    void reversalIsKeyedByEventId() {
+        String sale = "SALE-MV-" + UUID.randomUUID();
+        UUID pay = membershipPayment(sale);
+        String event = eventId();
+        String body = "{\"id\":\"" + sale + "\",\"amount\":{\"total\":\"15.00\"}}";   // el recurso de una reversión es la propia venta
+        assertThat(webhook(event, "PAYMENT.SALE.REVERSED", body).getResponse().getStatus()).isEqualTo(200);
+        assertThat(webhook(event, "PAYMENT.SALE.REVERSED", body).getResponse().getStatus()).isEqualTo(200);
+        assertThat(entries(pay, "REVERSAL")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE payment_id = '" + pay + "' AND kind = 'REVERSAL' AND external_ref = '" + event + "'")).isEqualTo(1);
+        assertThat(recording.reversals()).extracting(PayPalSubscriptionHandler.Reversal::externalRef).containsExactly(event);
+        assertThat(status(pay)).isEqualTo("REFUNDED");
     }
-
-    /** Suscripción de miembro y su cobro de 15.00 en la institución de la prueba; devuelve el id del pago. */
-    private UUID membershipPayment(String sale) {
-        UUID member = UUID.randomUUID();
-        UUID pay = UUID.randomUUID();
-        superuser("INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source) VALUES ('%s', '%s', '%s', 1500, 'ACTIVE', 'PAYPAL')"
-                        .formatted(member, t.tenantId(), t.adminUserId()),
-                "INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', 1500, '%s', 'COMPLETED', now())"
-                        .formatted(pay, t.tenantId(), member, sale));
-        return pay;
-    }
-
-    private long refundEntries(UUID pay) { return superuserCount("SELECT count(*) FROM ledger_entry WHERE payment_id = '" + pay + "' AND kind = 'REFUND'"); }
 
     @Test
     void theSameRefundRedeliveredWithAnotherEventIdLeavesNoNote() {
@@ -175,25 +174,25 @@ class MembershipBillingApiTest extends BillingTestSupport {
         assertThat(webhook(first, "PAYMENT.SALE.REFUNDED", body).getResponse().getStatus()).isEqualTo(200);
         assertThat(webhook(again, "PAYMENT.SALE.REFUNDED", body).getResponse().getStatus()).isEqualTo(200);
         assertThat(eventStore.errorOf(first)).isEmpty();
-        assertThat(eventStore.errorOf(again)).isEmpty();   // un reenvío no es un segundo reembolso: sin «ajustar a mano»
+        assertThat(eventStore.errorOf(again)).isEmpty();   // un reenvío no es un segundo reembolso: sin nota
         assertThat(eventStore.isProcessed(again)).isTrue();
-        assertThat(refundEntries(pay)).isEqualTo(1);
-        assertThat(recording.reversals()).hasSize(1);
+        assertThat(entries(pay, "REFUND")).isEqualTo(1);
+        assertThat(sum(pay, "REFUND")).isEqualTo(-500);
     }
 
     /**
-     * P3: dos reembolsos parciales DISTINTOS del mismo pago a la vez. Con la fila del pago bloqueada desde fuera, ambos quedan esperando;
-     * al soltarla, el primero asienta y el segundo (que relee bajo el bloqueo) deja la nota. Sin el bloqueo antes de la comprobación,
-     * los dos la pasarían y el segundo se perdería sin nota.
+     * Review Focus 3: dos reembolsos DISTINTOS del mismo pago a la vez (700 y 600 sobre 1000). Con la fila del pago bloqueada desde
+     * fuera, ambos quedan esperando; al soltarla, el primero asienta su importe y el segundo, que calcula el tope bajo el bloqueo, solo
+     * lo que queda. Sin el bloqueo antes del cálculo, los dos verían 1000 por reembolsar y el libro debitaría 1300.
      */
     @Test
-    void concurrentPartialRefundsOfTheSamePaymentRecordOneAndNoteTheOther() throws Exception {
+    void concurrentRefundsOfOnePaymentNeverExceedIt() throws Exception {
         String sale = "SALE-MC-" + UUID.randomUUID();
-        UUID pay = membershipPayment(sale);
+        UUID pay = membershipPayment(sale, 1000);
         List<String> ids = List.of(eventId(), eventId());
         List<String> bodies = List.of(
-                FakePayPal.get().webhookEvent(ids.get(0), "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-C1-" + pay + "\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"5.00\"}}"),
-                FakePayPal.get().webhookEvent(ids.get(1), "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-C2-" + pay + "\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"3.00\"}}"));
+                FakePayPal.get().webhookEvent(ids.get(0), "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-C1-" + pay + "\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"7.00\"}}"),
+                FakePayPal.get().webhookEvent(ids.get(1), "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-C2-" + pay + "\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"6.00\"}}"));
         Map<String, String> headers = Map.of("PAYPAL-AUTH-ALGO", "SHA256withRSA", "PAYPAL-CERT-URL", "https://api.sandbox.paypal.com/cert",
                 "PAYPAL-TRANSMISSION-ID", "tx-" + UUID.randomUUID(), "PAYPAL-TRANSMISSION-SIG", "ok", "PAYPAL-TRANSMISSION-TIME", "2026-10-14T10:00:00Z");
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -216,10 +215,10 @@ class MembershipBillingApiTest extends BillingTestSupport {
         } finally {
             pool.shutdownNow();
         }
-        assertThat(refundEntries(pay)).isEqualTo(1);
-        assertThat(ids.stream().filter(id -> eventStore.errorOf(id).filter(PayPalWebhookService.EXTRA_PARTIAL_REFUND::equals).isPresent()).count()).isEqualTo(1);
+        assertThat(sum(pay, "REFUND")).isEqualTo(-1000);
+        assertThat(entries(pay, "REFUND")).isEqualTo(2);
         assertThat(ids).allMatch(eventStore::isProcessed);
-        assertThat(recording.reversals()).hasSize(1);
+        assertThat(status(pay)).isEqualTo("REFUNDED");
     }
 
     @Test

@@ -54,6 +54,7 @@ public class MemberSubscriptionService implements Memberships {
     /** Notas que se guardan junto al evento de PayPal cuando un cobro no se puede asentar (P5). */
     static final String TENANT_MISMATCH = "institución del pago y de la membresía no coinciden: no se asienta";
     static final String SALE_OF_ANOTHER = "venta ya registrada para otra suscripción: no se asienta";
+    static final String NOTHING_TO_REFUND = "sin importe por reembolsar: no se asienta";
 
     /** Resultado de una escritura: la fila resultante y el aviso (si procede) que se emite después del commit. */
     private record Outcome(MemberSub sub, Runnable notice) { }
@@ -323,22 +324,25 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
-     * Dentro de la transacción de billing que marca el pago REFUNDED: asiento negativo idempotente. El aviso sale tras ese commit y en una
-     * transacción NUEVA bajo la institución: en {@code afterCommit} los recursos de la transacción terminada siguen ligados y una REQUIRED
-     * se uniría a ella (sus escrituras se perderían).
+     * Dentro de la transacción de billing, con la fila del pago bloqueada: asiento negativo limitado a lo que queda por reembolsar e
+     * idempotente por la referencia externa (un reenvío no deja nota; uno nuevo sin nada por reembolsar sí). El aviso sale tras ese
+     * commit y en una transacción NUEVA bajo la institución: en {@code afterCommit} los recursos de la transacción terminada siguen
+     * ligados y una REQUIRED se uniría a ella (sus escrituras se perderían).
      */
     public String recordReversal(PayPalSubscriptionHandler.Reversal r) {
-        // P5: la institución sale de la fila del pago y debe ser la de la membresía a la que apunta; si no, no se asienta (nota en el evento).
-        // Ojo: billing ya marcó el pago REFUNDED en esta misma transacción y eso se mantiene (es un hecho de PayPal): el pago queda
-        // REFUNDED SIN asiento negativo en el libro mayor hasta que alguien lo revise y registre un ADJUSTMENT.
+        // P5: la institución sale de la fila del pago y debe ser la de la membresía a la que apunta; si no, no se asienta (nota en el evento)
+        // y, sin asiento, billing tampoco marca el pago REFUNDED: queda para revisión y un ADJUSTMENT.
         if (!subs.paymentOwner(r.paymentId()).map(o -> o.consistent(r.tenantId())).orElse(false)) {
             log.warn("Reembolso del pago {}: la institución del pago no coincide con la de su membresía; no se asienta", r.paymentId());
             return TENANT_MISMATCH;
         }
-        if (!ledger.recordReversal(r.tenantId(), r.paymentId(), r.kind(), r.amountCents())) return null;
+        if (ledger.hasReference(r.kind(), r.externalRef())) return null;   // reenvío del mismo reembolso
+        MembershipPayments.PaymentCharges charges = payments.charges(r.paymentId()).orElseThrow(() -> new IllegalStateException("pago sin fila"));
+        long debited = ledger.recordReversal(r.tenantId(), r.paymentId(), r.kind(), r.amountCents(), r.externalRef(), charges);
+        if (debited == 0) return NOTHING_TO_REFUND;
         afterCommit(() -> {
             try {
-                TenantContext.runAs(r.tenantId(), () -> newTx.executeWithoutResult(st -> notifier.refund(r.tenantId(), r.amountCents())));
+                TenantContext.runAs(r.tenantId(), () -> newTx.executeWithoutResult(st -> notifier.refund(r.tenantId(), debited)));
             } catch (RuntimeException e) {
                 log.warn("Aviso de reembolso no enviado para la institución {} ({})", r.tenantId(), e.getClass().getSimpleName());
             }
