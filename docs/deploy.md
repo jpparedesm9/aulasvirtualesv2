@@ -2603,16 +2603,30 @@ ADR [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] (`memory/decision
 
 **Qué cambia para el usuario:** cada cobro de membresía se asienta neto (venta, tarifa del procesador y comisión del plan); la comisión se cobra al vender y el retiro ya no cobra comisión; aprobar un retiro con saldo negativo responde 409; los reembolsos pueden ser parciales y múltiples; subir de plan acredita los días ya pagados; el portal puede ajustar el libro mayor a mano.
 
-**Migración `V43__dinero_correcto.sql` (aditiva, sin reversión necesaria):** `ledger_entry.external_ref`; tipos `PROCESSOR_FEE`, `SALE_COMMISSION` y `COMMISSION_REFUND`; la unicidad `(pago, tipo)` se limita a los asientos de venta y se añade la de `(tipo, external_ref)`; `billing_payment.fee_cents`, `fee_estimated`, `commission_pct` y `commission_cents`. Las ventas anteriores a V43 no se rellenan (quedan sin `SALE_COMMISSION`).
+**Migración `V43__dinero_correcto.sql` (`-- compat: breaking`, no compatible con el backend anterior):** `ledger_entry.external_ref`; tipos `PROCESSOR_FEE`, `SALE_COMMISSION` y `COMMISSION_REFUND`; la unicidad `(pago, tipo)` se limita a los asientos de venta y se añade la de `(tipo, external_ref)`; `billing_payment.fee_cents`, `fee_estimated`, `commission_pct` y `commission_cents`. Las ventas anteriores a V43 no se rellenan (quedan sin `SALE_COMMISSION`).
+
+**Por qué es `breaking`:** el backend anterior asienta las ventas y los reembolsos de membresía con `ON CONFLICT (payment_id, kind)`, y tras V43 sobre esas columnas solo queda un índice único **parcial**: PostgreSQL responde `there is no unique or exclusion constraint matching the ON CONFLICT specification` y el webhook de PayPal responde 500. Consecuencias según `CONTRIBUTING.md`: la etiqueta sube la `X`; `deploy.sh` lista V43 y pide confirmación (`--yes` no la omite); `rollback.sh` se niega a volver a una etiqueta anterior una vez aplicada.
+
+**Sin solapamiento de versiones:** el despliegue normal es seguro porque ninguna `app` anterior atiende contra V43: en el canario, `deploy.sh` hace `docker compose up -d --no-deps --scale app=1 app` con la etiqueta nueva, que retira las réplicas anteriores antes de que la JVM nueva aplique Flyway (§6.5, paso 7: durante el canario la API no responde). `platform-app` sigue con la imagen anterior hasta el escalado, pero no recibe webhooks (Caddy envía `/api/*` de `api.` solo a `app`) y lo que el backend anterior asienta desde el portal (reserva y devolución de retiros) no usa `ON CONFLICT`. No despliegues V43 de otra forma que deje una `app` anterior viva contra la base migrada (réplicas a mano, otra máquina, etc.).
+
+**Bases locales de desarrollo:** V43 no está aplicada en producción, pero su cabecera cambió (`additive` → `breaking`) y con ella el checksum de Flyway. Una base local que ya tenga V43 aplicada falla la validación al arrancar: `flyway repair` (o recrear la base) antes de seguir.
 
 **Variables:** ninguna nueva.
 
 **Paso manual en el portal tras desplegar (no lo hace la migración):**
 1. Portal → Cobros → Planes (ajustes de cobros): si `billing.hold_days` está guardado en 7, ponerlo en **14** (el valor por defecto del código es ahora 14, rango 0 a 180, pero un valor guardado lo manda).
 2. Revisar `billing.withdrawal_commission_pct`: ahora es la comisión global **por venta** de los planes sin comisión propia (antes era la del retiro). Comprobar que su valor es el que se quiere cobrar por venta.
-3. Opcional: ajustes nuevos de la tarifa estimada del procesador, `billing.processor_fee_bp` (540) y `billing.processor_fee_fixed_cents` (30), que se usan solo cuando PayPal no trae `transaction_fee`.
+3. La tarifa estimada del procesador (solo se usa cuando PayPal no trae `transaction_fee`) rige con los valores por defecto del código: `billing.processor_fee_bp` = **540** y `billing.processor_fee_fixed_cents` = **30**. Las claves están registradas (rangos 0 a 2000 y 0 a 500) pero **el portal aún no las muestra** (no están en el formulario de ajustes de cobros; pendiente en el backlog). Cambiarlas exige escribir `platform_setting` directamente y subir `platform_setting_version` para que los nodos recarguen la caché (sin auditoría):
 
-**Orden:** respaldo previo → `deploy.sh <etiqueta>` (Flyway 42 → 43 al arrancar) → publicar Workers público y admin → paso manual del portal → humo.
+   ```sql
+   INSERT INTO platform_setting (key, value_plain) VALUES ('billing.processor_fee_bp', '540')
+     ON CONFLICT (key) DO UPDATE SET value_plain = EXCLUDED.value_plain, version = platform_setting.version + 1, updated_at = now();
+   UPDATE platform_setting_version SET version = version + 1 WHERE id = 1;
+   ```
+
+**Ensayo sobre una copia (obligatorio por ser `breaking`):** restaurar el último respaldo en una base desechable y arrancar contra ella el backend nuevo: Flyway 42 → 43 sin error; en `ledger_entry` ya no existe la restricción `UNIQUE (payment_id, kind)` y sí los índices `ledger_entry_sale_once` y `ledger_entry_external_ref`; el saldo de cada institución (`sum(amount_cents)` por `tenant_id`) es el mismo antes y después.
+
+**Orden:** respaldo previo y ensayo → `deploy.sh <etiqueta>` (confirmar V43; Flyway 42 → 43 al arrancar) → publicar Workers público y admin → paso manual del portal → humo.
 
 **Humo (con sesión; pendiente de hacer):**
 1. Portal → Cobros → detalle de una institución: ajuste del libro mayor con importe y nota de una línea; el saldo cambia y queda la auditoría `billing.ledger.adjust`.
@@ -2620,4 +2634,4 @@ ADR [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] (`memory/decision
 3. (Sandbox de PayPal) Cobro de membresía: el pago muestra bruto, tarifa, comisión y neto; un reembolso parcial devuelve la comisión proporcional; en el retiro, la comisión es 0 y aprobar con saldo negativo responde `WITHDRAWAL_BALANCE_NEGATIVE`.
 4. Comprobar en sandbox lo que sigue sin verificar: la forma de `PAYMENT.SALE.REVERSED` y que `next_billing_time` sea igual a `start_time` en una suscripción con inicio futuro.
 
-**Reversión:** desplegar la imagen anterior; V43 puede quedarse (columnas y tipos opcionales). Ojo: los asientos `PROCESSOR_FEE`, `SALE_COMMISSION` y `COMMISSION_REFUND` ya escritos quedan en el libro mayor; revisar el saldo de las instituciones antes de volver atrás de forma prolongada.
+**Reversión: no hay vuelta atrás de imagen; se corrige hacia adelante.** La imagen anterior no puede procesar los webhooks de membresía sobre V43: las ventas, los reembolsos y las reversiones responden 500; PayPal reintenta durante un tiempo, pero lo que deje de reintentar se pierde (cobros sin asiento en el libro mayor). Tampoco se puede deshacer V43: volver a crear `UNIQUE (payment_id, kind)` falla en cuanto un pago tenga dos reembolsos parciales. `rollback.sh` se niega por la cabecera `breaking`, y `restore.sh` con el respaldo `pre-deploy-<etiqueta>` descarta todo lo escrito desde el despliegue (ventas incluidas): solo en un desastre del propio despliegue, antes de que entren cobros. Ante un fallo, se arregla con una etiqueta nueva sobre V43. Los asientos `PROCESSOR_FEE`, `SALE_COMMISSION` y `COMMISSION_REFUND` ya escritos son definitivos (el libro mayor es de solo añadir).

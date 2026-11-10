@@ -1,7 +1,10 @@
--- compat: additive
+-- compat: breaking
 -- Cobros «dinero correcto»: el libro mayor registra la venta neta (cargo de la pasarela y comisión de la plataforma como asientos propios)
 -- y admite varios reembolsos parciales por pago. Spec docs/superpowers/specs/2026-11-09-cobros-dinero-correcto-diseno.md. ledger_entry sigue de solo añadir
 -- (no se toca el disparador ledger_entry_no_update). Sin GRANT: default privileges.
+-- breaking: el UNIQUE (payment_id, kind) pasa a índice parcial y el backend N-1 asienta con ON CONFLICT (payment_id, kind), que ya no
+-- encuentra restricción: sus webhooks de venta, reembolso y reversión de membresía fallan con 500. No hay vuelta atrás de esquema: el
+-- UNIQUE no se puede recrear en cuanto un pago tenga dos reembolsos. Ver docs/deploy.md §37.
 
 -- 1) Cargos por pago, nulos por defecto: los pagos anteriores no los conocen y los asientos nuevos los escribe el código.
 ALTER TABLE billing_payment

@@ -1017,10 +1017,15 @@ Decisión en [[0097-curso-por-unidades-y-apartados]]; spec `docs/superpowers/spe
 
 ## Cobros: dinero correcto (2026-11-10)
 - [ ] Verificar en el sandbox de PayPal la forma real de `PAYMENT.SALE.REVERSED` (hoy la referencia de una reversión es el id del evento; una reentrega con id nuevo debitaría otra vez, acotada por el tope de reembolso) y que `next_billing_time` sea igual a `start_time` en una suscripción aprobada con inicio futuro ([[0104-venta-neta-comision-al-vender-y-credito-de-subida]]).
-- [ ] Si PayPal omite `next_billing_time`, el fin de periodo cae a inicio + periodo y una subida posterior acreditaría de más: decidir si se rechaza el crédito en ese caso.
+- [x] Si PayPal omite `next_billing_time`, el fin de periodo caía a inicio + periodo y una subida posterior acreditaría de más: resuelto, con inicio futuro el periodo termina en el propio inicio sin mirar PayPal ([[0104-venta-neta-comision-al-vender-y-credito-de-subida]]).
 - [ ] El saldo del libro mayor en el detalle de la institución del portal solo se ve tras hacer un ajuste: falta un GET de lectura.
 - [ ] Índice en `billing_payment(subscription_id, paid_at)`.
 - [ ] Las auditorías de aprobar, rechazar y pagar un retiro se escriben después del commit (ya era un pendiente; el ajuste manual sí es atómico).
-- [ ] `withdrawals.formDescription` y `preview` quedan como copia sin uso (la comisión de retiro es siempre 0): quitarlos.
+- [ ] Fontanería dormida de la comisión de retiro (siempre 0): `WithdrawalSettings.commissionPct`, `expectedCommissionPct` y `WITHDRAWAL_TERMS_CHANGED`, `WithdrawalMath.split` y la copia sin uso (`withdrawals.formDescription`, `preview`): quitarlos.
+- [ ] Un reembolso parcial no se ve por pago en «Ingresos» de la institución.
+- [ ] Defensa en profundidad: filtrar también por `tenant_id` las lecturas por id de pago (`sumOfPayment`, `hasReference`, `charges`, `refundedCents`, `latestOfSubscription`).
+- [ ] El ajuste manual del libro mayor desde el portal no lleva clave de idempotencia: un doble envío asienta dos veces.
+- [ ] La tabla «Pagos» del portal muestra «—» en la comisión de cada fila de membresía (los totales sí la cuentan).
+- [ ] La tarifa estimada del procesador (`billing.processor_fee_bp`, `billing.processor_fee_fixed_cents`) no es editable en el portal: añadirla a `BillingSettingsUpdate` y al formulario de ajustes de cobros (hoy rigen 540 y 30, o una escritura directa en `platform_setting`; `docs/deploy.md` §37).
 - [ ] Proyectos siguientes acordados con el dueño, sin diseño aún: (2) cancelación de suscripciones, (3) curso de pago único, (4) alta pública y pulido de flujos.
 - [ ] `MailDispatcherTest.closeWaitsNoLongerThanShutdownWait` es inestable (intermitente) y ya lo era en `main`: no lo causa el trabajo de cobros. En `main` (f2ebe0a3) falló 1 de 4 ejecuciones; en la rama pasó 3 de 3 y el módulo `mail` no tiene cambios. Causa probable: el ayudante `warnings()` recorre `ListAppender.list` de logback mientras otro hilo aún registra (`ConcurrentModificationException`). Arreglo sugerido: copiar la lista bajo sincronización o esperar al hilo del despachador antes de leerla.
