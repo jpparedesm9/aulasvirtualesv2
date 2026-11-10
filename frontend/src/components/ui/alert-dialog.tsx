@@ -36,7 +36,7 @@ export function AlertDialogContent({ title, description, body, confirmLabel, can
       <A.Content className={cn('fixed left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2', panelClassName, className)} onEscapeKeyDown={(e) => { if (pending) e.preventDefault(); else onEscapeKeyDown?.(e); }} {...props} onCloseAutoFocus={focusReturn.onCloseAutoFocus}>
         {focusReturn.capture}
         <A.Title className="text-lg font-semibold tracking-tight text-fg-primary">{title}</A.Title>
-                {description ? <A.Description asChild><div className="mt-4 text-sm text-fg-muted">{description}</div></A.Description> : null}
+        {description ? <A.Description asChild><div className="mt-4 text-sm text-fg-muted">{description}</div></A.Description> : null}
         {body ? <div className="mt-4">{body}</div> : null}
         <div className="mt-9 flex flex-col-reverse gap-4 sm:flex-row sm:justify-end">
           <A.Cancel asChild><Button variant="secondary" disabled={pending}>{cancelLabel}</Button></A.Cancel>
