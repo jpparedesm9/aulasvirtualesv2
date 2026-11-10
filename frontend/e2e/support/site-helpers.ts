@@ -77,6 +77,9 @@ export async function applyTemplate(page: Page, name: string): Promise<void> {
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await page.getByRole('button', { name: `Usar la plantilla «${name}»` }).click();
+  // Con bloques en el editor (la portada de ejemplo inicial lo es) aplicar una plantilla pide confirmar el reemplazo.
+  const replace = page.getByRole('alertdialog').getByRole('button', { name: 'Reemplazar' });
+  await replace.waitFor({ state: 'visible', timeout: 1_500 }).then(() => replace.click(), () => undefined);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 

@@ -16,11 +16,11 @@ ifeq ($(WORKERS),media)
 MEDIA_DEPLOY = && cd ../media-worker && pnpm install --frozen-lockfile && pnpm run deploy
 endif
 
-.PHONY: help up infra down reset logs ps seed test test-docker check deploy-workers
+.PHONY: help up infra down reset logs ps seed test test-docker check e2e-mobile deploy-workers
 
 help: ## Muestra esta ayuda
 	@echo 'Uso: make <objetivo> [YES=1] [WORKERS=media] [BACKEND_ARGS=...] [FRONTEND_ARGS=...]'; echo
-	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@awk 'BEGIN { FS = ":.*## " } /^[a-z0-9-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 up: ## Levanta la plataforma completa (Postgres, backend y frontend) y carga los datos de ejemplo
 	$(COMPOSE) --profile full up -d --build --wait
@@ -58,6 +58,9 @@ check: test ## Todo lo que debe pasar antes de integrar: test + lint + typecheck
 	cd frontend && pnpm lint
 	cd frontend && pnpm typecheck
 	cd frontend && pnpm build
+
+e2e-mobile: ## Suite móvil (Pixel 7): reflow a 320 px, WCAG 2.1 en axe y ahorro de datos; con el backend de desarrollo en marcha
+	cd frontend && pnpm e2e --project=mobile
 
 deploy-workers: ## Despliega los Workers de Cloudflare (WORKERS=media añade el de vídeo); pide confirmación, YES=1 la omite
 	@echo 'backend primero, Workers después'

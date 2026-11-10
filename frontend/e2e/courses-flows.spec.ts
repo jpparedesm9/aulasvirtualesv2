@@ -29,6 +29,12 @@ async function loginAs(page: Page, t: Tenant, username: string): Promise<void> {
   await page.waitForURL(`http://${t.host}/`);
 }
 
+/** «Métodos de matrícula» y «Ajustes» cuelgan del menú «Gestionar» de la ficha, no de las pestañas. */
+async function openManage(page: Page, item: string): Promise<void> {
+  await page.getByRole('button', { name: 'Gestionar' }).click();
+  await page.getByRole('menuitem', { name: item }).click();
+}
+
 test('admin builds the catalogue: category, subcategory and course through the UI', async ({ page, tenant }) => {
   await login(page, tenant);
   await page.goto(`http://${tenant.host}/admin/categories`);
@@ -108,9 +114,10 @@ test('enrols a student and a teacher, who then see the course and what they may 
   await loginAs(teacherPage, tenant, 'profe1');
   await teacherPage.goto(`http://${tenant.host}/courses/${course.id}`);
   await expect(teacherPage.getByRole('tab', { name: 'Participantes' })).toBeVisible();
-  await teacherPage.getByRole('tab', { name: 'Métodos de matrícula' }).click();
+  await openManage(teacherPage, 'Métodos de matrícula');
   await expect(teacherPage.getByRole('button', { name: 'Añadir método' })).toHaveCount(0);
-  await expect(teacherPage.getByRole('tab', { name: 'Ajustes' })).toBeVisible();   // course:update
+  await teacherPage.getByRole('button', { name: 'Gestionar' }).click();
+  await expect(teacherPage.getByRole('menuitem', { name: 'Ajustes' })).toBeVisible();   // course:update
 });
 
 test('self-enrolment with a key, capacity and leaving the course', async ({ page, browser, tenant }) => {
@@ -121,7 +128,7 @@ test('self-enrolment with a key, capacity and leaving the course', async ({ page
 
   // El administrador habilita el autoservicio con clave desde la pestaña de métodos
   await page.goto(`http://${tenant.host}/courses/${course.id}`);
-  await page.getByRole('tab', { name: 'Métodos de matrícula' }).click();
+  await openManage(page, 'Métodos de matrícula');
   await expectAccessible(page);
   await page.getByRole('button', { name: /^Configurar método: Autoservicio/ }).click();
   const dialog = page.getByRole('dialog');
@@ -167,7 +174,7 @@ test('cohorts synchronise enrolments and CSV import previews before applying', a
   const cohortId = page.url().split('/').pop()!;
 
   await page.goto(`http://${tenant.host}/courses/${course.id}`);
-  await page.getByRole('tab', { name: 'Métodos de matrícula' }).click();
+  await openManage(page, 'Métodos de matrícula');
   await page.getByRole('button', { name: 'Añadir método' }).click();
   let dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox', { name: 'Método' }).click();
@@ -217,17 +224,4 @@ test('backups page is reachable and accessible; restore needs the institution sl
   await expect(page.getByText('Política guardada', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Activar respaldos automáticos')).toBeChecked();
-});
-
-test('the catalogue and the course page fit a phone screen', async ({ page, tenant }) => {
-  await login(page, tenant);
-  await page.goto(`http://${tenant.host}/courses`);
-  const course = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: 'MOV1', fullName: 'Curso móvil' });
-  await page.setViewportSize({ width: 375, height: 800 });
-  for (const path of ['/courses', `/courses/${course.id}`, '/admin/categories', '/admin/cohorts', '/admin/backups']) {
-    await page.goto(`http://${tenant.host}${path}`);
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(overflow, `desbordamiento horizontal en ${path}`).toBeLessThanOrEqual(1);
-  }
 });

@@ -5,12 +5,14 @@ test('registers an institution through the wizard and logs in on its subdomain',
   const slug = `ui-${Date.now().toString(36)}`;
   await page.goto('/');
   await expectAccessible(page);
-  await page.getByRole('link', { name: 'Crear institución' }).first().click();
-  await expectAccessible(page);
-  await page.getByLabel(/Nombre de la institución/).fill('Instituto UI');
-  await page.getByRole('button', { name: 'Continuar' }).click();
-  await page.getByLabel(/Subdominio/).fill(slug);
+  // La portada pide el nombre y comprueba la dirección en vivo; al enviar lleva al asistente ya en el paso «Acceso».
+  await page.locator('#landing-name').fill(slug);
+  await expect(page.getByText('Disponible. Será la dirección de tu aula.')).toBeVisible();
+  await page.locator('#landing-name').locator('xpath=ancestor::form').getByRole('button', { name: 'Crear mi aula' }).click();
+  await page.waitForURL(/\/register/);
+  await expect(page.getByLabel(/Subdominio/)).toHaveValue(slug);
   await expect(page.getByText(`Disponible: ${slug}.localhost`)).toBeVisible();
+  await expectAccessible(page);
   await page.getByRole('button', { name: 'Continuar' }).click();
   await page.getByLabel(/Tu nombre/).fill('Ana Admin');
   await page.getByLabel(/Tu correo/).fill(`ana@${slug}.test`);

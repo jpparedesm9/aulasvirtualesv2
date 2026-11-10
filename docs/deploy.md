@@ -61,6 +61,16 @@
    (`/etc/aulasvirtuales/age-check.key`, modo 600) y solo la usa la prueba semanal de restauración; con ella un servidor comprometido puede leer los **dumps** subidos al bucket,
    pero ya tendría acceso a la base y al token de R2; los **secretos** (`.env`) se cifran solo a la clave del usuario.
 
+### Comprobaciones antes de etiquetar una versión
+
+No hay CI que las ejecute por nosotros: quien etiqueta una versión corre estas dos comprobaciones en su máquina y no etiqueta si alguna falla.
+
+1. `make check`: pruebas del backend y del frontend, lint, tipos y `pnpm build` (este último incluye el presupuesto de peso por ruta de `frontend/scripts/check-bundle.mjs`).
+2. `make e2e-mobile`: la suite móvil de Playwright (`frontend/e2e/mobile-reflow.spec.ts` y `data-saver.spec.ts`, proyecto `mobile`, Pixel 7). Comprueba que las rutas principales no desbordan a 320 px de ancho (WCAG 1.4.10), que axe no encuentra violaciones de WCAG 2.0/2.1/2.2 A y AA y que el modo de ahorro de datos no carga vídeos ni imágenes antes de pedirlo.
+   Necesita el backend de desarrollo en marcha (`make infra` y el backend en el 8080); las rutas que dependen de almacenamiento S3 o de credenciales de plataforma (`E2E_STORAGE_ORIGINS`, `E2E_PLATFORM_EMAIL`/`E2E_PLATFORM_PASSWORD`) se omiten solas si no están configuradas.
+
+Ambas sustituyen al CI: son el único control automático de accesibilidad y de uso móvil antes de publicar.
+
 ## 1. Servidor único (retirado)
 
 El compose de servidor único (`docker-compose.prod.yml`, con `frontend`, un S3 propio y un Caddy con TLS bajo demanda) **se retiró el 2026-11-04**: la
