@@ -105,6 +105,33 @@ test('la vista de la estudiante (rejilla, unidad y aula) cabe en 320 px', async 
   await expectAccessible(page);
 });
 
+test.describe('con la sesión del profesor', () => {
+  // Lo que cambia en su vista respecto de la del administrador y la estudiante: gestión de la ficha, aula con el material completo y panel de calificación.
+  const rutasProfesor: [string, () => string][] = [
+    ['ficha: Unidades', () => `/courses/${fixture.courseId}`],
+    ['ficha: Participantes', () => `/courses/${fixture.courseId}?tab=participants`],
+    ['ficha: Métodos de matrícula', () => `/courses/${fixture.courseId}?tab=methods`],
+    ['aula: tarea', () => `/courses/${fixture.courseId}/learn?item=${fixture.assignmentId}`],
+    ['panel de entregas', () => `/courses/${fixture.courseId}/assignments/${fixture.assignmentId}`],
+  ];
+  test.beforeEach(async ({ page, tenant }) => {
+    await loginAs(page, tenant, fixture.teacherUsername);
+    await page.waitForURL(`http://${tenant.host}/`);
+  });
+  for (const [nombre, ruta] of rutasProfesor) {
+    test(`${nombre} a 320 px: sin desbordamiento y accesible`, async ({ page, tenant }) => {
+      await comprobar(page, tenant.host, ruta());
+    });
+  }
+  test('el editor de contenido de la unidad a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+    await page.goto(`http://${tenant.host}/courses/${fixture.courseId}`);
+    await page.getByRole('button', { name: 'Editar contenido' }).click();
+    await expect(page.getByRole('button', { name: 'Nueva unidad' })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectAccessible(page);
+  });
+});
+
 test.describe('con la sesión del administrador', () => {
   test.beforeEach(async ({ page, tenant }) => {
     await login(page, tenant);

@@ -11,6 +11,8 @@ export interface CourseFixture {
   assignmentId: string;
   /** Alumna matriculada que entregó la tarea (contraseña `USER_PASSWORD` de site-helpers). */
   studentUsername: string;
+  /** Profesor del curso (rol `teacher`), para recorrer lo que cambia en su vista. */
+  teacherUsername: string;
 }
 
 export const YOUTUBE_ID = 'dQw4w9WgXcQ';
@@ -34,6 +36,9 @@ export async function buildCourseFixture(page: Page, browser: Browser, t: Tenant
   const username = `alu-${shortName.toLowerCase()}`;
   const studentId = await createUser(page, t, username);
   await call(page, 'POST', `tenant/courses/${course.id}/enrollments`, { userIds: [studentId], roleCode: 'student' });
+  const teacherUsername = `prof-${shortName.toLowerCase()}`;
+  const teacherId = await createUser(page, t, teacherUsername);
+  await call(page, 'POST', `tenant/courses/${course.id}/enrollments`, { userIds: [teacherId], roleCode: 'teacher' });
   const ctx = await browser.newContext();
   try {
     const student = await ctx.newPage();
@@ -43,6 +48,6 @@ export async function buildCourseFixture(page: Page, browser: Browser, t: Tenant
   } finally {
     await ctx.close();
   }
-  return { courseId: course.id, sectionId: section.id, linkId: link.id, videoId: video.id, assignmentId: assignment.itemId, studentUsername: username };
+  return { courseId: course.id, sectionId: section.id, linkId: link.id, videoId: video.id, assignmentId: assignment.itemId, studentUsername: username, teacherUsername };
 }
 
