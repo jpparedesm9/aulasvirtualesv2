@@ -69,11 +69,12 @@ public class EnrollmentService implements Enrollments {
     private final Permissions permissions;
     private final UserAccounts accounts;
     private final PasswordHasher hasher;
+    private final CourseGroupService groups;
     private final Cache<String, AtomicInteger> keyFailures = Caffeine.newBuilder().expireAfterWrite(Duration.ofMinutes(10)).maximumSize(50_000).build();
 
     public EnrollmentService(EnrolMethodRepository methods, EnrollmentRepository enrollments, CohortRepository cohorts,
                              CohortMemberRepository members, Courses courses, Permissions permissions, UserAccounts accounts,
-                             PasswordHasher hasher) {
+                             PasswordHasher hasher, CourseGroupService groups) {
         this.methods = methods;
         this.enrollments = enrollments;
         this.cohorts = cohorts;
@@ -82,6 +83,7 @@ public class EnrollmentService implements Enrollments {
         this.permissions = permissions;
         this.accounts = accounts;
         this.hasher = hasher;
+        this.groups = groups;
     }
 
     // ================================================================== métodos de matrícula
@@ -168,10 +170,13 @@ public class EnrollmentService implements Enrollments {
         for (Enrollment e : enrollments.findByMethodId(m.getId())) {
             if (e.isEffective()) permissions.unassignRole(e.getUserId(), courseNodeId, SOURCE, e.getId().toString());
         }
-        enrollments.deleteAll(enrollments.findByMethodId(m.getId()));
+        List<Enrollment> rows = enrollments.findByMethodId(m.getId());
+        List<UUID> userIds = rows.stream().map(Enrollment::getUserId).toList();
+        enrollments.deleteAll(rows);
         enrollments.flush();
         methods.delete(m);
         methods.flush();
+        groups.onEnrollmentsRemoved(m.getCourseId(), userIds);
     }
 
     void removeMethodsOfCohort(UUID cohortId) {
@@ -300,6 +305,7 @@ public class EnrollmentService implements Enrollments {
         if (e.isEffective()) permissions.unassignRole(e.getUserId(), courseNodeId, SOURCE, e.getId().toString());
         enrollments.delete(e);
         enrollments.flush();
+        groups.onEnrollmentsRemoved(e.getCourseId(), List.of(e.getUserId()));
     }
 
     // ================================================================== autoservicio

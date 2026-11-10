@@ -22,6 +22,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
     boolean existsByCourseIdAndUserIdAndEffectiveTrue(UUID courseId, UUID userId);
     long countByMethodId(UUID methodId);
     List<Enrollment> findByCourseIdAndUserId(UUID courseId, UUID userId);
+    List<Enrollment> findByCourseIdAndUserIdIn(UUID courseId, Collection<UUID> userIds);
     List<Enrollment> findByMethodIdAndUserIdIn(UUID methodId, Collection<UUID> userIds);
 
     /** Matrículas cuyo estado efectivo (activa, dentro de ventana, método habilitado) difiere del reflejado en los roles. */

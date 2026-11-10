@@ -100,6 +100,7 @@ public enum ErrorCode {
     EVENT_WITHOUT_COURSE(HttpStatus.CONFLICT, "error.event.without-course"),
     GROUP_NAME_TAKEN(HttpStatus.CONFLICT, "error.group.name-taken"),
     GROUP_ID_NUMBER_TAKEN(HttpStatus.CONFLICT, "error.group.id-number-taken"),
+    GROUP_MEMBERSHIP_PROTECTED(HttpStatus.CONFLICT, "error.group.membership-protected"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;
