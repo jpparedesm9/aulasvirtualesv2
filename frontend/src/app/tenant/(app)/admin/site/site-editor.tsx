@@ -180,7 +180,7 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName, themeCode
     <div ref={rootRef} onKeyDown={onKeyDown} onPointerOver={preloadBlockPanel} onFocus={preloadBlockPanel}
       data-bottom-sheet={!isDesktop && selected !== null ? 'open' : undefined}
       className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 data-[bottom-sheet=open]:pb-[75dvh] lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
-      <div className="grid grid-cols-1 gap-7 lg:sticky lg:top-[calc(var(--topbar-height)+var(--spacing-6))] lg:max-h-[calc(100dvh-var(--topbar-height)-3rem)] lg:-m-2 lg:overflow-y-auto lg:p-2">
+      <div className="grid grid-cols-1 gap-7 lg:sticky lg:top-[calc(var(--topbar-height)+var(--spacing-6))] lg:max-h-[calc(100dvh-var(--topbar-height)-3rem)] lg:-m-2 lg:scroll-p-2 lg:overflow-y-auto lg:p-2">
         {validity.documentError ? <FormMessage tone="error" role="status">{t(`documentError.${validity.documentError}`)}</FormMessage> : null}
         <Palette count={blocks.length} onAdd={add} />
         <Outline blocks={blocks} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} invalidIds={invalidIds}
