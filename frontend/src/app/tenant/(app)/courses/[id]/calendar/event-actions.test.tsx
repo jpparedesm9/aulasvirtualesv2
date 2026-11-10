@@ -1,3 +1,4 @@
+import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { AddMenu, OwnerActions } from './event-actions';
 import { event, weeklyOccurrence } from './fixtures';
@@ -15,6 +16,11 @@ describe('OwnerActions delete', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByRole('radio', { name: 'Solo este evento' })).toBeChecked();
     expect(within(dialog).getByText('Las ocurrencias pasadas se conservan.')).toBeInTheDocument();
+    // Las opciones no entran en la descripción del diálogo: el lector solo lee la frase corta.
+    const described = document.getElementById(dialog.getAttribute('aria-describedby')!)!;
+    expect(within(described).queryByRole('radio')).toBeNull();
+    expect(described).toHaveTextContent('Las ocurrencias pasadas se conservan.');
+    await expectNoA11yViolations(dialog);
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Todos los eventos futuros de la serie' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Borrar' }));
     await waitFor(() => expect(spy).toHaveBeenCalled());

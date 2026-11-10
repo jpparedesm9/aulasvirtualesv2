@@ -19,6 +19,15 @@ describe('Dialog', () => {
 });
 
 describe('AlertDialog', () => {
+  it('body se pinta entre la descripción y los botones y queda fuera de aria-describedby', async () => {
+    render(<AlertDialog defaultOpen><AlertDialogContent title="¿Eliminar?" description="Elige el alcance" body={<input type="radio" aria-label="Solo este" />} confirmLabel="Sí" cancelLabel="No" onConfirm={vi.fn()} /></AlertDialog>);
+    const dialog = await screen.findByRole('alertdialog');
+    const described = document.getElementById(dialog.getAttribute('aria-describedby')!)!;
+    expect(described).toHaveTextContent('Elige el alcance');
+    expect(described.contains(screen.getByRole('radio'))).toBe(false);
+    expect(dialog).toContainElement(screen.getByRole('radio'));
+  });
+
   it('confirms with a danger button and awaits onConfirm', async () => {
     const onConfirm = vi.fn().mockResolvedValue(undefined);
     render(<AlertDialog><AlertDialogTrigger asChild><Button>Eliminar</Button></AlertDialogTrigger><AlertDialogContent title="¿Eliminar dominio?" description="No se puede deshacer" confirmLabel="Sí, eliminar" cancelLabel="Cancelar" tone="danger" onConfirm={onConfirm} /></AlertDialog>);

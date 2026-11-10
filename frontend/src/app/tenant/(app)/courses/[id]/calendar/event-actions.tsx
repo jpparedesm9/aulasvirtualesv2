@@ -93,12 +93,10 @@ export function OwnerActions({ event, timezone, meetingsEnabled = false, onDelet
       {editing ? <LazyEventDialog courseId={event.courseId} event={event} defaultTimezone={timezone} meetingsEnabled={meetingsEnabled} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} /> : null}
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         {deleting ? <AlertDialogContent title={t('deleteConfirm', { title: event.title })} confirmLabel={t('delete')} cancelLabel={tc('cancel')} tone="danger"
-          description={event.series ? (
-            <div className="grid gap-4">
-              <RadioGroup aria-label={t('recurrence.scope')} value={scope} onValueChange={(v) => setScope(v as EditScope)}
-                options={[{ value: 'THIS', label: t('recurrence.scopeThis') }, { value: 'ALL', label: t('recurrence.deleteScopeAll') }]} />
-              <p>{t('recurrence.pastKept')}</p>
-            </div>
+          description={event.series ? t('recurrence.pastKept') : undefined}
+          body={event.series ? (
+            <RadioGroup aria-label={t('recurrence.scope')} value={scope} onValueChange={(v) => setScope(v as EditScope)}
+              options={[{ value: 'THIS', label: t('recurrence.scopeThis') }, { value: 'ALL', label: t('recurrence.deleteScopeAll') }]} />
           ) : undefined}
           onConfirm={confirmDelete} onError={() => toast({ title: te('generic'), tone: 'danger' })} /> : null}
       </AlertDialog>
