@@ -134,6 +134,13 @@ test.describe('con el ahorro de datos activo', () => {
       expect(caja!.x + caja!.width, `borde derecho del menú de usuario en ${path}`).toBeLessThanOrEqual(320);
     }
   });
+
+  test('la cabecera del aula lleva la marca y cabe en 320 px', async ({ page, tenant }) => {
+    await login(page, tenant);
+    await page.context().addCookies([{ name: 'av_ds', value: 'on', url: `http://${tenant.host}` }]);
+    await comprobar(page, tenant.host, `/courses/${fixture.courseId}/learn?item=${fixture.linkId}`);
+    await expect(page.locator('header').first().getByText('Ahorro de datos activo')).toHaveCount(1);
+  });
 });
 
 async function comprobar(page: Page, host: string, path: string): Promise<void> {

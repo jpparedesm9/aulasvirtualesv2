@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Brand } from '@/components/app/brand';
+import { DataSaverBadge } from '@/components/app/data-saver';
 import { Alert, Button, EmptyState, Link, ProgressBar, Sheet, SheetContent, SheetTrigger, Skeleton } from '@/components/ui';
 import { BLOCK_META, unitNumber, unitTitle } from '@/lib/material/blocks';
 import { continueTarget, learnHref, unitHref } from '@/lib/material/classroom';
@@ -89,6 +90,7 @@ export function ClassroomView({ courseId, courseTitle, brand }: { courseId: stri
         <h1 className="min-w-0 flex-1 text-base font-semibold tracking-tight text-fg-primary">
           <Link href={courseHref} title={t('classroomCourseTitle', { course: courseTitle })} className="block truncate py-1 font-semibold text-fg-primary hover:text-fg-primary hover:underline">{courseTitle}</Link>
         </h1>
+        <DataSaverBadge />
         {progress?.tracked ? <ProgressBar className="hidden w-48 sm:flex" value={progress.course.percent} label={t('classroomProgress')} showValue /> : null}
         {progress?.tracked && target && entry?.item.id !== target.item.id ? <Button size="sm" onClick={() => select(target.item.id)}>{t('classroomContinue')}</Button> : null}
       </header>
