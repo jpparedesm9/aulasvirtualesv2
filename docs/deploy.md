@@ -2599,7 +2599,7 @@ ADR [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] y [[0103-exenci
 
 ## 37. Cobros: dinero correcto (V43)
 
-ADR [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] (`memory/decisions/0104-venta-neta-comision-al-vender-y-credito-de-subida.md`) · spec `docs/superpowers/specs/2026-11-09-cobros-dinero-correcto-diseno.md`. Backend + los dos Workers. Rama `feat/cobros-dinero-correcto`: **sin fusionar en `main` y sin desplegar** al escribir esto.
+ADR [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] (`memory/decisions/0104-venta-neta-comision-al-vender-y-credito-de-subida.md`) · spec `docs/superpowers/specs/2026-11-09-cobros-dinero-correcto-diseno.md`. Backend + los dos Workers. En `main` desde el 2026-11-10; etiqueta `v2.0.0`.
 
 **Qué cambia para el usuario:** cada cobro de membresía se asienta neto (venta, tarifa del procesador y comisión del plan); la comisión se cobra al vender y el retiro ya no cobra comisión; aprobar un retiro con saldo negativo responde 409; los reembolsos pueden ser parciales y múltiples; subir de plan acredita los días ya pagados; el portal puede ajustar el libro mayor a mano.
 

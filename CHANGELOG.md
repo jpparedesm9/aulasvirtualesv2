@@ -5,6 +5,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- (nada)
+
+## v2.0.0 (2026-11-10)
+
 - backend: cobros con dinero correcto (ADR-0104, **V43 `breaking`**: el backend anterior no puede asentar ventas ni reembolsos de membresía sobre V43, así que no hay rollback de imagen y la etiqueta sube la `X`; se despliega sin solapamiento de versiones y un fallo se corrige hacia adelante, `docs/deploy.md` §37). Cada cobro de membresía asienta la venta neta (`SALE`, `PROCESSOR_FEE`, `SALE_COMMISSION`) con la tarifa real de PayPal o una estimada (`billing.processor_fee_bp`, `billing.processor_fee_fixed_cents`) y la comisión del plan se cobra al vender; los retiros pasan a comisión 0 y aprobar revalida el saldo (409 `WITHDRAWAL_BALANCE_NEGATIVE`); reembolsos parciales y múltiples con `external_ref` y devolución proporcional de comisión (`COMMISSION_REFUND`); subir de plan acredita los días ya pagados (`GET /api/tenant/billing/checkout/preview`) y la suscripción nueva termina su primer periodo en el primer cobro; ajuste manual del libro mayor (`POST /api/platform/billing/tenants/{id}/ledger-adjustments`) con auditoría atómica; `billing.hold_days` por defecto 14. Tras desplegar, revisar en el portal `billing.hold_days` y `billing.withdrawal_commission_pct` (ahora comisión global por venta).
 - frontend: ingresos de la institución por mes y por pago con bruto, tarifa, comisión y neto; «Recibes ≈ X por cobro» en la oferta de membresía; el diálogo de cambio de plan muestra el crédito y la fecha del primer cobro y decide si es subida con la vista previa del backend; pagos del portal con categoría de paquetes y comisión de la plataforma por venta; ajuste manual del libro mayor y aviso «no transfieras» en el detalle del retiro; textos «comisión por venta, más la tarifa del procesador».
 

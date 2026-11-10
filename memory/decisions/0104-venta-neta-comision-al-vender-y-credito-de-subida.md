@@ -26,7 +26,7 @@ El libro mayor de la institución ([[0067-membresia-de-institucion-matricula-por
 5. Las ventas anteriores a V43 quedan sin `SALE_COMMISSION` (no se rellenan): no hay instituciones reales con ventas.
 
 ### Comprobación en sandbox de PayPal
-**No verificada.** Quedan dos puntos por comprobar contra el sandbox real: la forma de `PAYMENT.SALE.REVERSED` (hoy la referencia de una reversión es el id del evento, así que una reentrega con id nuevo debitaría otra vez, acotada por el tope) y que `next_billing_time` sea igual a `start_time` en una suscripción aprobada con inicio futuro (el doble de pruebas `FakePayPal` usa inicio + 30 días). Ver [[backlog]] y [[aprendizajes]].
+**No verificada.** Quedan dos puntos por comprobar contra el sandbox real: la forma de `PAYMENT.SALE.REVERSED` (hoy la referencia de una reversión es el id del evento, así que una reentrega con id nuevo debitaría otra vez, acotada por el tope) y que `next_billing_time` sea igual a `start_time` en una suscripción aprobada con inicio futuro (el código ya no depende de ello: con inicio futuro el primer periodo termina en `start_time`, y el doble de pruebas `FakePayPal` devuelve `next_billing_time` = `start_time`). Ver [[backlog]] y [[aprendizajes]].
 
 ## Alternativas descartadas
 - **Acreditar el bruto y subir las comisiones al retirar:** deja el saldo disponible inflado por la tarifa del procesador y no resuelve los reembolsos.
