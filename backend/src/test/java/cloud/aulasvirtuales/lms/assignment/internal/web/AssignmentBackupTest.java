@@ -13,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** El respaldo conserva la configuración de la tarea, las entregas con su nota y sus archivos. */
@@ -144,5 +145,82 @@ class AssignmentBackupTest extends AssignmentFlowSupport {
 
         assertThat(count("assignment_submission WHERE points = 6 AND feedback = 'Bien' AND graded_by IS NULL AND graded_at IS NOT NULL"))
                 .isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------ paquetes anteriores y restauración sin archivos
+
+    /** El mismo paquete sin esas tablas, ni en {@code data/} ni en el manifest: así era un respaldo anterior a este cambio. */
+    private static byte[] withoutTables(byte[] zipBytes, Set<String> tables) throws java.io.IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var in = new java.util.zip.ZipInputStream(new ByteArrayInputStream(zipBytes)); var zip = new java.util.zip.ZipOutputStream(out)) {
+            java.util.zip.ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                byte[] content = in.readAllBytes();
+                String name = e.getName();
+                if (name.startsWith("data/") && tables.contains(name.substring(5, name.length() - ".ndjson".length()))) continue;
+                if (name.equals("manifest.json")) {
+                    var doc = com.jayway.jsonpath.JsonPath.parse(new String(content, StandardCharsets.UTF_8));
+                    for (String table : tables) doc.delete("$.tables[?(@.name=='" + table + "')]");
+                    content = doc.jsonString().getBytes(StandardCharsets.UTF_8);
+                }
+                zip.putNextEntry(new java.util.zip.ZipEntry(name));
+                zip.write(content);
+                zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private String importPackage(byte[] bytes) {
+        var ticket = api.post(admin, "/api/tenant/backups/uploads", "{\"filename\":\"antiguo.zip\",\"sizeBytes\":%d}".formatted(bytes.length));
+        String importId = TenantApi.json(ticket, "$.jobId");
+        storage.put("t/" + t.tenantId() + "/prv/backups/" + importId + ".zip", "application/zip", bytes);
+        assertThat(api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}")).hasStatus(202)
+                .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        return importId;
+    }
+
+    @Test
+    void aPackageFromBeforeThisChangeStillRestoresAndWarnsAboutTheMissingTables() throws Exception {
+        String item = published(cfg());
+        assertThat(submitText(student, item, "mi entrega")).hasStatusOk();
+        assertThat(count("item_progress")).isEqualTo(1);                                 // entregar ya deja avance en el ítem
+        Set<String> newTables = Set.of("item_progress", "assignment_submission", "assignment_submission_file");
+        String backupId = backup(false);
+        assertThat(zipEntries(backupId)).containsKeys("data/item_progress.ndjson", "data/assignment_submission.ndjson");
+        byte[] old = withoutTables(storage.bytes("t/" + t.tenantId() + "/prv/backups/" + backupId + ".zip"), newTables);
+
+        String restoreJob = restore(importPackage(old));
+
+        var job = api.get(admin, "/api/tenant/backups/" + restoreJob);
+        List<String> warnings = TenantApi.json(job, "$.stats.warnings");
+        for (String table : newTables) assertThat(warnings).anyMatch(w -> w.contains("table " + table + " not present in the backup"));
+        assertThat(count("assignment_activity")).isEqualTo(1);
+        for (String table : newTables) assertThat(count(table)).as(table).isZero();
+    }
+
+    @Test
+    void restoringWithoutFilesInTheSameInstitutionKeepsTheSubmissionFileReachable() {
+        String item = published(cfg());
+        String file = uploadFile(student, item, "informe.pdf");
+        assertThat(submit(student, item, null, null, List.of(file))).hasStatusOk();
+        String keyBefore = storageKeyOf(file);
+        String backupId = backup(false);
+
+        restore(backupId);
+
+        assertThat(storageKeyOf(file)).isEqualTo(keyBefore);
+        assertThat(storage.bytes(keyBefore)).isNotEmpty();                               // el objeto sigue en el almacenamiento
+        String teacherAfter = api.login("profe", "ClaveUser123");
+        var detail = api.get(teacherAfter, assignment(item) + "/submissions/" + studentId);
+        assertThat(detail).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(detail, "$.files[*].assetId")).containsExactly(file);
+        assertThat(TenantApi.body(detail)).contains("informe.pdf");
+    }
+
+    private String storageKeyOf(String assetId) {
+        String[] key = new String[1];
+        tenantSql(j -> key[0] = j.queryForObject("SELECT storage_key FROM asset WHERE id = ?::uuid", String.class, assetId));
+        return key[0];
     }
 }
