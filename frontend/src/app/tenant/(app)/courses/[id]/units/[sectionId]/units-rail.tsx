@@ -74,7 +74,7 @@ export function UnitsRail({ courseId, sections, progress, currentId, view, previ
               ) : (
                 <NextLink href={unitHref(courseId, s.id, { preview })} aria-current={current ? 'page' : undefined} prefetch={onSelect ? false : undefined}
                   onClick={onSelect ? (e) => { if (isPlainClick(e)) { e.preventDefault(); onSelect(s.id); } } : undefined}
-                  className={cn(skin, 'focus-visible:focus-ring', current
+                  className={cn(skin, 'focus-visible:focus-ring focus-visible:-outline-offset-2', current
                     ? 'border-fill-strong bg-fill-strong text-fg-on-strong lg:bg-fill-subtle lg:text-fg-primary'
                     : 'border-border-default bg-bg-surface text-fg-muted hover:bg-fill-subtle hover:text-fg-primary lg:bg-transparent')}>
                   {body}

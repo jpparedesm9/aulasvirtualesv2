@@ -58,7 +58,7 @@ function PaletteBody({ items, placeholder, emptyLabel, onClose }: Pick<CommandPa
 
   return (
     <>
-      <div className="flex items-center gap-5 border-b border-border-subtle px-6 focus-within:focus-ring">
+      <div className="flex items-center gap-5 border-b border-border-subtle px-6 focus-within:focus-ring focus-within:-outline-offset-2">
         <Search className="size-icon text-fg-subtle" strokeWidth={1.75} aria-hidden />
         <input role="combobox" aria-expanded={hasOptions} aria-controls={hasOptions ? listId : undefined} aria-activedescendant={filtered[current] ? `${listId}-${filtered[current].id}` : undefined} aria-label={placeholder} aria-autocomplete="list"
           autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} placeholder={placeholder}

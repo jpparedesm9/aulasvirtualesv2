@@ -48,7 +48,7 @@ function CategoryChips({ value, onChange }: { value: Filter; onChange: (next: Fi
     <div role="group" aria-label={t('wall.filterLabel')} className="-mx-1 flex gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {FILTERS.map((c) => (
         <button key={c} type="button" aria-pressed={value === c} onClick={() => onChange(c)}
-          className={cn('inline-flex h-control-sm shrink-0 items-center whitespace-nowrap rounded-full border px-5 text-sm font-medium transition-colors duration-150 focus-visible:focus-ring',
+          className={cn('inline-flex h-control-sm shrink-0 items-center whitespace-nowrap rounded-full border px-5 text-sm font-medium transition-colors duration-150 focus-visible:focus-ring focus-visible:-outline-offset-2',
             value === c ? 'border-fill-strong bg-fill-strong text-fg-on-strong' : 'border-border-default bg-bg-surface text-fg-muted hover:bg-fill-subtle hover:text-fg-primary')}>
           {t(c === 'ALL' ? 'categories.all' : `categories.${c}`)}
         </button>

@@ -28,7 +28,7 @@ export function TableRow({ className, interactive, selected, onKeyDown, ...p }: 
         if (!interactive || e.defaultPrevented || e.target !== e.currentTarget) return;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); }
       }}
-      className={cn(interactive && 'cursor-pointer transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring', selected && 'bg-accent-soft hover:bg-accent-soft-hover', className)}
+      className={cn(interactive && 'cursor-pointer transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring focus-visible:-outline-offset-2', selected && 'bg-accent-soft hover:bg-accent-soft-hover', className)}
     />
   );
 }

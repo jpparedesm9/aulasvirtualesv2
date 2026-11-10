@@ -24,7 +24,7 @@ function Dropdown({ label, entries, currentPath }: { label: string; entries: Nav
   const active = containsActive(entries, currentPath);
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={cn('flex shrink-0 items-center gap-2 rounded-sm px-2.5 py-4 text-sm text-fg-default transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring',
+      <DropdownMenuTrigger className={cn('flex shrink-0 items-center gap-2 rounded-sm px-2.5 py-4 text-sm text-fg-default transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring focus-visible:-outline-offset-2',
         active && 'bg-bg-surface font-medium text-fg-primary shadow-xs ring-1 ring-inset ring-border-subtle')}>
         {label}<ChevronDown className="size-icon-sm text-fg-muted" strokeWidth={1.75} aria-hidden />
       </DropdownMenuTrigger>

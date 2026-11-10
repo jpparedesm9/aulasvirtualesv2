@@ -108,7 +108,7 @@ function AssignmentBody({ courseId, dto, fetchedAt }: { courseId: string; dto: A
       </dl>
 
       <div ref={statusRef} role="status" tabIndex={-1} data-testid="assignment-status"
-        className="grid gap-2 rounded-lg border border-border-subtle bg-bg-surface p-5 outline-none focus-visible:focus-ring">
+        className="grid gap-2 rounded-lg border border-border-subtle bg-bg-surface p-5 focus-visible:focus-ring">
         <div className="flex flex-wrap items-center gap-3">
           <Icon {...ICON} className={`size-icon ${status.tone}`} />
           <span className="font-semibold text-fg-primary">{status.title}</span>
@@ -305,7 +305,7 @@ function SubmissionForm({ courseId, dto, initial, lateWarning, onCancel, onSubmi
   const filesId = `${uid}-files`;
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-6 rounded-lg border border-border-subtle p-5" aria-labelledby={`${uid}-title`}>
-      <h3 id={`${uid}-title`} ref={titleRef} tabIndex={-1} className="text-base font-semibold text-fg-primary outline-none focus-visible:focus-ring">{initial ? t('replaceTitle') : t('formTitle')}</h3>
+      <h3 id={`${uid}-title`} ref={titleRef} tabIndex={-1} className="text-base font-semibold text-fg-primary focus-visible:focus-ring">{initial ? t('replaceTitle') : t('formTitle')}</h3>
       {lateWarning ? <Alert tone="warning">{t('replaceLate')}</Alert> : null}
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
 

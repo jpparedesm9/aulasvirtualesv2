@@ -143,7 +143,7 @@ body { background: var(--bg-app); color: var(--fg-default); font-family: var(--f
 
 @utility ds-overline { font-size: 11px; line-height: 1.2; letter-spacing: var(--tracking-caps); font-weight: 600; text-transform: uppercase; color: var(--fg-muted); }
 @utility ds-numeral { font-family: var(--font-serif); font-feature-settings: 'ss01', 'tnum'; font-weight: 500; letter-spacing: var(--tracking-tight); }
-@utility focus-ring { outline: none; box-shadow: var(--shadow-focus); border-color: var(--border-focus); }
+@utility focus-ring { outline: 2px solid var(--border-focus); outline-offset: 2px; box-shadow: var(--shadow-focus); border-color: var(--border-focus); }
 
 /* Radix pinta junto a Checkbox/Switch/Select un <input>/<select> oculto (para formularios nativos) y lo oculta con `style=""` en línea.
    La CSP (`style-src` sin 'unsafe-inline') bloquea ese atributo en el HTML renderizado en el servidor, y el control nativo quedaba visible

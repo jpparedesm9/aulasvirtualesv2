@@ -52,7 +52,7 @@ export function Outline({ blocks, selectedId, locale, defaultLocale, invalidIds,
             <div className={cn('flex items-center gap-1 rounded-lg border bg-bg-surface pr-1', selected ? 'border-accent bg-accent-soft' : 'border-border-subtle')}>
               {handle}
               <button type="button" data-outline-select={block.id} aria-label={title(block)} aria-current={selected ? 'true' : undefined} onClick={() => onSelect(block.id)}
-                className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-3 text-left text-sm text-fg-primary focus-visible:focus-ring">
+                className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-3 text-left text-sm text-fg-primary focus-visible:focus-ring focus-visible:-outline-offset-2">
                 <Icon aria-hidden strokeWidth={1.75} className="size-icon shrink-0 text-fg-muted" />
                 <span className={cn('truncate', block.hidden && 'text-fg-muted')}>{snippet(block) || typeName(block.type)}</span>
               </button>

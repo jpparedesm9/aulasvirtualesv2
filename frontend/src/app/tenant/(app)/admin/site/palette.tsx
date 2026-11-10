@@ -36,7 +36,7 @@ export function Palette({ count, onAdd }: PaletteProps) {
             <li key={type}>
               <button type="button" disabled={full} aria-describedby={full ? noteId : undefined}
                 onClick={() => { if (type in SEED_DIALOGS) setSeeding(type); else onAdd(type); }}
-                className={cn('flex w-full items-start gap-4 rounded-lg border border-border-subtle bg-bg-surface p-4 text-left transition-colors duration-150 hover:border-border-default hover:bg-fill-subtle focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-50')}>
+                className={cn('flex w-full items-start gap-4 rounded-lg border border-border-subtle bg-bg-surface p-4 text-left transition-colors duration-150 hover:border-border-default hover:bg-fill-subtle focus-visible:focus-ring focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-50')}>
                 <Icon aria-hidden strokeWidth={1.75} className="mt-0.5 size-icon shrink-0 text-fg-muted" />
                 <span className="grid gap-0.5">
                   <span className="text-sm font-medium text-fg-primary">{t(`blocks.${type}.name`)}</span>{' '}

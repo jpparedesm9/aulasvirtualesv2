@@ -44,7 +44,7 @@ export function VideoKnowledgePanel({ itemId, title, control, canEdit = false, c
 const SeekButton = memo(function SeekButton({ sec, control, children, current = false, className }: { sec: number; control: NativeVideoControl; children: ReactNode; current?: boolean; className?: string }) {
   return (
     <button type="button" onClick={() => control.seek(sec, true)} aria-current={current ? 'true' : undefined}
-      className={cn('grid w-full grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring',
+      className={cn('grid w-full grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring focus-visible:-outline-offset-2',
         current && 'bg-accent-soft', className)}>
       <span className="tabular-nums text-fg-link">{formatSecond(sec)}</span>
       <span className="min-w-0 break-words text-fg-default">{children}</span>
