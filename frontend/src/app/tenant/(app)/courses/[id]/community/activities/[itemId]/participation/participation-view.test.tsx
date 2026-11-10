@@ -36,7 +36,11 @@ describe('ParticipationView', () => {
     renderView();
     const ana = (await screen.findByRole('rowheader', { name: /Ana Pérez/ })).closest('tr') as HTMLElement;
     // Participación cero: el estudiante aparece igual, con ceros y sin fechas (no se oculta).
-    expect(within(ana).getAllByRole('cell').slice(0, -1).map((c) => c.textContent)).toEqual(['0', '0', '—', '—', '0', '0', '—']);
+    expect(within(ana).getAllByRole('cell').slice(0, -1).map((c) => c.textContent)).toEqual(['0', '0', '—Sin fecha', '—Sin fecha', '0', '0', '—Sin insignias']);
+    // El «—» es decorativo y el texto oculto lo dice al lector de pantalla; ningún span usa aria-label.
+    expect(within(ana).getAllByText('Sin fecha')).toHaveLength(2);
+    expect(within(ana).getByText('Sin insignias')).toHaveClass('sr-only');
+    expect(ana.querySelector('span[aria-label]')).toBeNull();
     const luis = screen.getByRole('rowheader', { name: /Luis Gómez/ }).closest('tr') as HTMLElement;
     expect(within(luis).getAllByRole('cell').slice(0, 2).map((c) => c.textContent)).toEqual(['1', '3']);
     expect(urls[0]).toBe('/bff/tenant/courses/c1/forum/activities/s9/participation');

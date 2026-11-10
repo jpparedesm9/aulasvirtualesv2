@@ -3061,7 +3061,7 @@
       "csvHelp": "Includes every student, not just the loaded ones. With more than 20,000 students the download is unavailable.",
       "empty": "There are no enrolled students yet.",
       "loading": "Loading participation",
-      "noDate": "—"
+      "noDate": "No date"
     },
     "errors": {
       "generic": "The action could not be completed. Try again.",

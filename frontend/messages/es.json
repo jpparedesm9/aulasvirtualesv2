@@ -3061,7 +3061,7 @@
       "csvHelp": "Incluye a todos los estudiantes, no solo a los cargados. Con más de 20 000 estudiantes la descarga no está disponible.",
       "empty": "Todavía no hay estudiantes matriculados.",
       "loading": "Cargando participación",
-      "noDate": "—"
+      "noDate": "Sin fecha"
     },
     "errors": {
       "generic": "No se pudo completar la acción. Inténtalo de nuevo.",

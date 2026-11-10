@@ -50,7 +50,7 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
   const rows = report.data.pages.flatMap((p) => p.items).filter((r) => !seen.has(r.userId) && !!seen.add(r.userId));
   const sorted = sortRows(rows, sort);
   const labels = { topics: t('topics'), replies: t('replies'), firstAt: t('firstAt'), lastAt: t('lastAt'), late: t('late'), accepted: t('accepted'), badges: t('badges') };
-  const dateCell = (iso: string | null) => (iso ? <time dateTime={iso}>{format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' })}</time> : <span aria-label={t('noDate')}>—</span>);
+  const dateCell = (iso: string | null) => (iso ? <time dateTime={iso}>{format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' })}</time> : <><span aria-hidden>—</span><span className="sr-only">{t('noDate')}</span></>);
 
   return (
     <div className="grid gap-7">
@@ -118,7 +118,7 @@ function Row({ row, labels, moreLabel, lessLabel, badges, noBadges, dateCell, la
       <TableCell detail label={labels.late}>{row.late > 0 ? <Badge tone="warning" size="sm">{lateLabel}</Badge> : 0}</TableCell>
       <TableCell detail label={labels.accepted}>{row.acceptedAnswers}</TableCell>
       {/* Insignias como texto (nombre localizado), nunca solo iconos. */}
-      <TableCell detail label={labels.badges}>{badges.length === 0 ? <span aria-label={noBadges}>—</span> : <ul className="flex flex-wrap gap-2">{badges.map((b) => <li key={b}><Badge tone="info" size="sm">{b}</Badge></li>)}</ul>}</TableCell>
+      <TableCell detail label={labels.badges}>{badges.length === 0 ? <><span aria-hidden>—</span><span className="sr-only">{noBadges}</span></> : <ul className="flex flex-wrap gap-2">{badges.map((b) => <li key={b}><Badge tone="info" size="sm">{b}</Badge></li>)}</ul>}</TableCell>
       <TableRowToggle moreLabel={moreLabel} lessLabel={lessLabel} />
     </TableRow>
   );
