@@ -164,6 +164,9 @@ button[role='combobox'] ~ select[aria-hidden='true'] { @apply sr-only; }
 [data-brand='leaf'] { --accent: #027a48; --accent-soft: #ecfdf3; }
 [data-brand='coral'] { --accent: #d63b1f; --accent-soft: #fff2ef; }
 
+/* Barra de acciones fija abajo (editor del tema): al tabular, el control enfocado no debe quedar bajo ella (barra ≈ 75 px). */
+html:has([data-sticky-actions]) { scroll-padding-bottom: 6rem; }
+
 /* Portada pública: los enlaces del menú a las secciones se desplazan suavemente (salvo con movimiento reducido). */
 @media (prefers-reduced-motion: no-preference) { html:has(main [data-site-style]) { scroll-behavior: smooth; } }
 

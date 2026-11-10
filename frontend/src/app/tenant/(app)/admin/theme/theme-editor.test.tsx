@@ -18,6 +18,11 @@ const problem = (status: number, body: object) => Response.json({ status, ...bod
 describe('ThemeEditor', () => {
   beforeEach(() => { vi.restoreAllMocks(); });
 
+  it('la barra de guardar fija se marca para que el foco no quede tapado por ella', () => {
+    const { container } = render(<ThemeEditor catalog={catalog} current={current} />);
+    expect(container.querySelector('[data-sticky-actions]')).toContainElement(screen.getByRole('button', { name: 'Guardar' }));
+  });
+
   it('saves only the changed leaves, toasts, revalidates and refreshes the router', async () => {
     const calls: { url: string; method: string; body?: unknown }[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {

@@ -159,7 +159,7 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
           <PreviewFrame ref={frameRef} src={PREVIEW_SRC} title={t('previewTitle')} />
         </div>
       </div>
-      <div className="sticky bottom-0 z-10 flex justify-end border-t border-border-subtle bg-bg-app py-6">
+      <div data-sticky-actions className="sticky bottom-0 z-10 flex justify-end border-t border-border-subtle bg-bg-app py-6">
         <Button loading={saving} onClick={save}>{tc('save')}</Button>
       </div>
     </div>

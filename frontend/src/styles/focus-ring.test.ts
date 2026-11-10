@@ -11,4 +11,10 @@ describe('focus-ring', () => {
     expect(rule).toMatch(/outline-offset:\s*2px/);
     expect(rule).not.toMatch(/outline:\s*none/);
   });
+
+  // Una barra de acciones fija abajo (`data-sticky-actions`) tapa al control que recibe el foco al tabular (WCAG 2.2 · 2.4.11): el navegador desplaza hasta el borde.
+  it('con una barra de acciones fija abajo, el desplazamiento por foco deja sitio bajo ella', () => {
+    const css = readFileSync(new URL('./tailwind.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/html:has\(\[data-sticky-actions\]\)\s*\{\s*scroll-padding-bottom:\s*[\d.]+rem/);
+  });
 });
