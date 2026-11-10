@@ -3,13 +3,15 @@ import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { DataSaverControl } from './data-saver-control';
 import { DataSaverBadge, DataSaverProvider, useDataSaver } from './data-saver';
+import type { DataSaverInitial } from '@/lib/data-saver/mode';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent } from '@/test/render';
 
-const wrap = (initial: { pref: 'auto' | 'on' | 'off'; active: boolean }) =>
+const wrap = (initial: DataSaverInitial) =>
   function Wrapper({ children }: { children: ReactNode }) { return <DataSaverProvider initial={initial}>{children}</DataSaverProvider>; };
 const clearCookie = () => { document.cookie = 'av_ds=; Path=/; Max-Age=0'; };
-beforeEach(clearCookie);
+const initialRef: { current: DataSaverInitial } = { current: { pref: 'auto', active: false } };
+beforeEach(() => { clearCookie(); initialRef.current = { pref: 'auto', active: false }; });
 afterEach(() => { clearCookie(); vi.unstubAllGlobals(); Object.defineProperty(navigator, 'connection', { value: undefined, configurable: true }); });
 
 describe('DataSaverProvider', () => {
@@ -36,6 +38,23 @@ describe('DataSaverProvider', () => {
     Object.defineProperty(navigator, 'connection', { value: Object.assign(new EventTarget(), { saveData: true }), configurable: true });
     const { result } = renderHook(() => useDataSaver(), { wrapper: wrap({ pref: 'off', active: false }) });
     expect(result.current.active).toBe(false);
+  });
+  it('al elegir automático con la cabecera Save-Data activa el modo al instante, sin esperar al refresco', () => {
+    const { result } = renderHook(() => useDataSaver(), { wrapper: wrap({ pref: 'off', active: false, headerSaves: true }) });
+    act(() => result.current.setPref('auto'));
+    expect(result.current).toMatchObject({ pref: 'auto', active: true });
+  });
+  it('al elegir automático sin cabecera el modo queda inactivo', () => {
+    const { result } = renderHook(() => useDataSaver(), { wrapper: wrap({ pref: 'on', active: true, headerSaves: false }) });
+    act(() => result.current.setPref('auto'));
+    expect(result.current).toMatchObject({ pref: 'auto', active: false });
+  });
+  it('la preferencia sigue al servidor cuando entrega otra', () => {
+    const { result, rerender } = renderHook(() => useDataSaver(), { wrapper: ({ children }: { children: ReactNode }) => <DataSaverProvider initial={initialRef.current}>{children}</DataSaverProvider> });
+    expect(result.current.pref).toBe('auto');
+    initialRef.current = { pref: 'on', active: true };
+    rerender();
+    expect(result.current).toMatchObject({ pref: 'on', active: true });
   });
   it('fuera del proveedor el modo está inactivo', () => {
     const { result } = renderHook(() => useDataSaver());

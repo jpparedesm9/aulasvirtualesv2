@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider, useTranslations, type AbstractIntlMessages } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import { ToastProvider } from '@/components/ui';
-import type { DataSaverState } from '@/lib/data-saver/mode';
+import type { DataSaverInitial } from '@/lib/data-saver/mode';
 import { DataSaverProvider } from './data-saver';
 
 /** Toast con la etiqueta de cierre localizada (debe ir dentro de NextIntlClientProvider). */
@@ -19,7 +19,7 @@ export function Providers({ children, locale, messages, timeZone = 'UTC', dataSa
   /** La zona que resolvió i18n/request.ts en el servidor (app/layout.tsx): misma zona en servidor y cliente, sin desajuste de hidratación. */
   timeZone?: string;
   /** Modo de ahorro de datos que resolvió `getDataSaver()` en el servidor (cookie `av_ds` + `Save-Data`). */
-  dataSaver?: DataSaverState;
+  dataSaver?: DataSaverInitial;
 }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false } } }));
   return (

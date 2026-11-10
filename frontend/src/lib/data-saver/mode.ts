@@ -2,6 +2,9 @@
 export type DataSaverPref = 'auto' | 'on' | 'off';
 export interface DataSaverState { pref: DataSaverPref; active: boolean }
 
+/** Lo que el servidor entrega al cliente: además del estado, si la petición traía `Save-Data: on` (señal que el cliente no puede cambiar). */
+export interface DataSaverInitial extends DataSaverState { headerSaves?: boolean }
+
 export const DATA_SAVER_COOKIE = 'av_ds';
 export const DATA_SAVER_PREFS: readonly DataSaverPref[] = ['auto', 'on', 'off'];
 

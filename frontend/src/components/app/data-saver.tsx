@@ -3,7 +3,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { DATA_SAVER_COOKIE, type DataSaverPref, type DataSaverState } from '@/lib/data-saver/mode';
+import { DATA_SAVER_COOKIE, type DataSaverInitial, type DataSaverPref, type DataSaverState } from '@/lib/data-saver/mode';
 
 export interface DataSaverValue extends DataSaverState { setPref: (pref: DataSaverPref) => void }
 
@@ -28,17 +28,20 @@ function subscribeConnection(onChange: () => void) {
   return () => c?.removeEventListener('change', onChange);
 }
 
-export function DataSaverProvider({ initial, children }: { initial: DataSaverState; children: ReactNode }) {
+export function DataSaverProvider({ initial, children }: { initial: DataSaverInitial; children: ReactNode }) {
   const router = useRouter();
+  // La preferencia sigue al servidor; el valor local solo la adelanta (optimista) hasta que el servidor entregue otra.
   const [pref, setLocal] = useState(initial.pref);
+  const [seen, setSeen] = useState(initial.pref);
+  if (seen !== initial.pref) { setSeen(initial.pref); setLocal(initial.pref); }
   // `navigator.connection` solo existe en el cliente: el snapshot del servidor es `false` y el real se lee tras hidratar, sin desajuste.
   const browserSaves = useSyncExternalStore(subscribeConnection, browserSaveData, () => false);
+  const headerSaves = initial.headerSaves ?? (initial.pref === 'auto' && initial.active);
   const setPref = useCallback((next: DataSaverPref) => { writeCookie(next); setLocal(next); router.refresh(); }, [router]);
-  const value = useMemo<DataSaverValue>(() => {
-    // Con la preferencia del servidor, `initial.active` ya incluye la cabecera; si el usuario la cambió, manda lo que eligió hasta que `refresh` traiga lo nuevo.
-    const fromServer = pref === initial.pref ? initial.active : pref === 'on';
-    return { pref, active: pref === 'on' || (pref === 'auto' && (fromServer || browserSaves)), setPref };
-  }, [pref, initial.pref, initial.active, browserSaves, setPref]);
+  const value = useMemo<DataSaverValue>(
+    () => ({ pref, active: pref === 'on' || (pref === 'auto' && (headerSaves || browserSaves)), setPref }),
+    [pref, headerSaves, browserSaves, setPref],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
