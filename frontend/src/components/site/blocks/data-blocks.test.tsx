@@ -122,6 +122,18 @@ describe('Video', () => {
     const { container } = renderWithProviders(<Video block={video(id)} ctx={ctx()} />);
     expect(container).toBeEmptyDOMElement();
   });
+  it('con el ahorro de datos no monta el iframe hasta pulsar «Cargar vídeo»', async () => {
+    const { container } = renderWithProviders(<Video block={video('dQw4w9WgXcQ')} ctx={{ ...ctx(), dataSaver: true }} />);
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(screen.getByText('Presentación')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cargar vídeo' }));
+    expect(container.querySelector('iframe')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  });
+  it('sin el ahorro de datos el iframe se monta directamente', () => {
+    const { container } = renderWithProviders(<Video block={video('dQw4w9WgXcQ')} ctx={{ ...ctx(), dataSaver: false }} />);
+    expect(container.querySelector('iframe')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cargar vídeo' })).toBeNull();
+  });
   it('has no axe violations', async () => {
     const { container } = renderWithProviders(<main><Video block={video('dQw4w9WgXcQ')} ctx={ctx()} /></main>);
     await expectNoA11yViolations(container, { iframes: false });

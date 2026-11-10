@@ -16,7 +16,7 @@ describe('getAccessibilityContact', () => {
   it('pide sin caché y con un plazo de 2 s para que un backend lento no deje colgado el acceso', async () => {
     mocks.fetchBackend.mockResolvedValue(answer(200, { contactEmail: null }));
     await getAccessibilityContact('inst.localhost');
-    const init = mocks.fetchBackend.mock.calls[0][1] as { cache: string; signal: AbortSignal };
+    const init = mocks.fetchBackend.mock.calls[0]![1] as { cache: string; signal: AbortSignal };
     expect(init.cache).toBe('no-store');
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(init.signal.aborted).toBe(false);
