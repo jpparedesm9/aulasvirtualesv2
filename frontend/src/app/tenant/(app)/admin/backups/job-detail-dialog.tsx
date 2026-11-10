@@ -28,9 +28,9 @@ export function JobDetailDialog({ job, onOpenChange }: { job: BackupJob; onOpenC
             ...(typeof stats.sourceTenant === 'string' ? [{ label: t('sourceTenant'), value: stats.sourceTenant }] : []),
           ]} />
           {tables.length > 0 ? (
-            <Table aria-label={t('contents')}>
+            <Table stack aria-label={t('contents')}>
               <TableHeader><TableRow><TableHead>{t('table')}</TableHead><TableHead>{t('rows')}</TableHead></TableRow></TableHeader>
-              <TableBody>{tables.map(([name, rows]) => <TableRow key={name}><TableCell className="font-mono text-xs">{name}</TableCell><TableCell>{rows}</TableCell></TableRow>)}</TableBody>
+              <TableBody>{tables.map(([name, rows]) => <TableRow key={name}><TableCell primary className="font-mono text-xs">{name}</TableCell><TableCell label={t('rows')}>{rows}</TableCell></TableRow>)}</TableBody>
             </Table>
           ) : null}
         </div>

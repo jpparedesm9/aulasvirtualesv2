@@ -2,7 +2,7 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { MonthlyBars } from '@/components/app/monthly-bars';
-import { Alert, Badge, Button, Card, CardDescription, CardHeader, CardTitle, Field, Pagination, Select, Skeleton, Stat, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui';
+import { Alert, Badge, Button, Card, CardDescription, CardHeader, CardTitle, Field, Pagination, Select, Skeleton, Stat, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow, TableRowToggle } from '@/components/ui';
 import { formatUsd } from '@/lib/billing/money';
 import { useIncome, useMembers, useMembershipPayments } from '@/lib/membership/hooks';
 import type { IncomeView as Income, MemberStatus } from '@/lib/membership/types';
@@ -58,7 +58,7 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
             <MonthlyBars label={t('monthsTitle')} format={money} columns={{ month: t('colMonth'), value: t('colNet') }} caption={t('monthsCaption')}
               data={data.months.map((m) => ({ key: m.month, label: monthLabel(m.month), value: m.netCents }))} />
             {data.months.some((m) => m.grossCents !== 0 || m.refundsCents !== 0 || m.feesCents !== 0 || m.commissionCents !== 0) ? (
-              <div className="mt-6"><Table>
+              <div className="mt-6"><Table stack>
                 <caption className="sr-only">{t('monthsDetail')}</caption>
                 <TableHeader><TableRow>
                   <TableHead>{t('colMonth')}</TableHead><TableHead>{t('colGross')}</TableHead><TableHead>{t('colRefunds')}</TableHead>
@@ -67,12 +67,12 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
                 <TableBody>
                   {data.months.filter((m) => m.grossCents !== 0 || m.refundsCents !== 0 || m.feesCents !== 0 || m.commissionCents !== 0).map((m) => (
                     <TableRow key={m.month}>
-                      <TableCell>{monthLabel(m.month)}</TableCell>
-                      <TableCell className="tabular-nums">{money(m.grossCents)}</TableCell>
-                      <TableCell className="tabular-nums">{money(m.refundsCents)}</TableCell>
-                      <TableCell className="tabular-nums">{money(m.feesCents)}</TableCell>
-                      <TableCell className="tabular-nums">{money(m.commissionCents)}</TableCell>
-                      <TableCell className="tabular-nums">{money(m.netCents)}</TableCell>
+                      <TableCell primary>{monthLabel(m.month)}</TableCell>
+                      <TableCell label={t('colGross')} className="tabular-nums">{money(m.grossCents)}</TableCell>
+                      <TableCell label={t('colRefunds')} className="tabular-nums">{money(m.refundsCents)}</TableCell>
+                      <TableCell label={t('colProcessorFee')} className="tabular-nums">{money(m.feesCents)}</TableCell>
+                      <TableCell label={t('colCommission')} className="tabular-nums">{money(m.commissionCents)}</TableCell>
+                      <TableCell label={t('colNet')} className="tabular-nums">{money(m.netCents)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -89,21 +89,22 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
         </Field>
         {members.isError ? failedBlock(members.refetch) : members.isPending ? loadingBlock(4) : (
           <>
-            <Table aria-labelledby="income-members">
+            <Table stack aria-labelledby="income-members">
               <TableHeader><TableRow>
                 <TableHead>{t('colMember')}</TableHead><TableHead>{t('colEmail')}</TableHead><TableHead>{t('colStatus')}</TableHead>
-                <TableHead>{t('colSource')}</TableHead><TableHead>{t('colPrice')}</TableHead><TableHead>{t('colUntil')}</TableHead><TableHead>{t('colSince')}</TableHead>
+                <TableHead>{t('colSource')}</TableHead><TableHead>{t('colPrice')}</TableHead><TableHead>{t('colUntil')}</TableHead><TableHead>{t('colSince')}</TableHead><TableHead><span className="sr-only">{tc('showMore')}</span></TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {members.data.content.length === 0 ? <TableEmpty colSpan={7}>{t('noMembers')}</TableEmpty> : members.data.content.map((m) => (
+                {members.data.content.length === 0 ? <TableEmpty colSpan={8}>{t('noMembers')}</TableEmpty> : members.data.content.map((m) => (
                   <TableRow key={m.subscriptionId}>
-                    <TableCell>{m.displayName ?? t('unknownMember')}</TableCell>
-                    <TableCell>{m.email ?? '—'}</TableCell>
-                    <TableCell><Badge tone={TONE[m.status]}>{tm(`status.${m.status}`)}</Badge></TableCell>
-                    <TableCell>{tm(`source.${m.source}`)}</TableCell>
-                    <TableCell>{m.priceCents === 0 ? tm('join.free') : money(m.priceCents)}</TableCell>
-                    <TableCell>{date(m.currentPeriodEnd)}{m.cancelAtPeriodEnd ? <span className="block text-xs text-fg-muted">{t('cancelling')}</span> : null}</TableCell>
-                    <TableCell>{date(m.createdAt)}</TableCell>
+                    <TableCell primary>{m.displayName ?? t('unknownMember')}</TableCell>
+                    <TableCell label={t('colEmail')}>{m.email ?? '—'}</TableCell>
+                    <TableCell label={t('colStatus')}><Badge tone={TONE[m.status]}>{tm(`status.${m.status}`)}</Badge></TableCell>
+                    <TableCell detail label={t('colSource')}>{tm(`source.${m.source}`)}</TableCell>
+                    <TableCell detail label={t('colPrice')}>{m.priceCents === 0 ? tm('join.free') : money(m.priceCents)}</TableCell>
+                    <TableCell detail label={t('colUntil')}>{date(m.currentPeriodEnd)}{m.cancelAtPeriodEnd ? <span className="block text-xs text-fg-muted">{t('cancelling')}</span> : null}</TableCell>
+                    <TableCell detail label={t('colSince')}>{date(m.createdAt)}</TableCell>
+                    <TableRowToggle moreLabel={tc('showMore')} lessLabel={tc('showLess')} />
                   </TableRow>
                 ))}
               </TableBody>
@@ -116,21 +117,22 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
         <CardHeader><CardTitle id="income-payments">{t('paymentsTitle')}</CardTitle></CardHeader>
         {payments.isError ? failedBlock(payments.refetch) : payments.isPending ? loadingBlock(4) : (
           <>
-            <Table aria-labelledby="income-payments">
+            <Table stack aria-labelledby="income-payments">
               <TableHeader><TableRow>
                 <TableHead>{t('colDate')}</TableHead><TableHead>{t('colMember')}</TableHead><TableHead>{t('colAmount')}</TableHead><TableHead>{t('colFee')}</TableHead><TableHead>{t('colCommission')}</TableHead>
-                <TableHead>{t('colNet')}</TableHead><TableHead>{t('colStatus')}</TableHead>
+                <TableHead>{t('colNet')}</TableHead><TableHead>{t('colStatus')}</TableHead><TableHead><span className="sr-only">{tc('showMore')}</span></TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {payments.data.content.length === 0 ? <TableEmpty colSpan={7}>{t('noPayments')}</TableEmpty> : payments.data.content.map((p) => (
+                {payments.data.content.length === 0 ? <TableEmpty colSpan={8}>{t('noPayments')}</TableEmpty> : payments.data.content.map((p) => (
                   <TableRow key={p.id}>
-                    <TableCell>{date(p.paidAt)}</TableCell>
-                    <TableCell>{p.memberName ?? t('unknownMember')}</TableCell>
-                    <TableCell>{money(p.amountCents)}</TableCell>
-                    <TableCell className="tabular-nums">{money(p.feeCents)}</TableCell>
-                    <TableCell className="tabular-nums">{money(p.commissionCents)}</TableCell>
-                    <TableCell className="tabular-nums">{p.status === 'REFUNDED' ? '—' : money(p.netCents)}</TableCell>
-                    <TableCell><Badge tone={p.status === 'COMPLETED' ? 'success' : 'neutral'}>{t(`payment${p.status}`)}</Badge></TableCell>
+                    <TableCell primary>{date(p.paidAt)}</TableCell>
+                    <TableCell label={t('colMember')}>{p.memberName ?? t('unknownMember')}</TableCell>
+                    <TableCell label={t('colAmount')}>{money(p.amountCents)}</TableCell>
+                    <TableCell detail label={t('colFee')} className="tabular-nums">{money(p.feeCents)}</TableCell>
+                    <TableCell detail label={t('colCommission')} className="tabular-nums">{money(p.commissionCents)}</TableCell>
+                    <TableCell detail label={t('colNet')} className="tabular-nums">{p.status === 'REFUNDED' ? '—' : money(p.netCents)}</TableCell>
+                    <TableCell detail label={t('colStatus')}><Badge tone={p.status === 'COMPLETED' ? 'success' : 'neutral'}>{t(`payment${p.status}`)}</Badge></TableCell>
+                    <TableRowToggle moreLabel={tc('showMore')} lessLabel={tc('showLess')} />
                   </TableRow>
                 ))}
               </TableBody>

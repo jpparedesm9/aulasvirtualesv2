@@ -1,5 +1,6 @@
 import type { CategoryDto } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { CategoriesView } from './categories-view';
 
@@ -44,5 +45,10 @@ describe('CategoriesView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Eliminar: Ciencias' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar' }));
     expect(await screen.findByText(/tiene categorías o cursos/)).toBeInTheDocument();
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', () => {
+    render(<CategoriesView initial={data} />);
+    expectStackedLabels();
   });
 });

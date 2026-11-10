@@ -98,7 +98,7 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
         <div className="grid gap-3" role="status" aria-label={t('loading')}><Skeleton className="h-10" /><Skeleton className="h-10" /><Skeleton className="h-10" /></div>
       ) : (
         <div ref={table} className="grid gap-5">
-          <Table aria-label={t('tableLabel')}>
+          <Table stack aria-label={t('tableLabel')}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t('colStudent')}</TableHead><TableHead>{t('colStatus')}</TableHead><TableHead>{t('colSubmitted')}</TableHead><TableHead>{t('colPoints')}</TableHead>
@@ -107,20 +107,20 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
             <TableBody>
               {rows.length === 0 ? <TableEmpty colSpan={4}>{emptyText}</TableEmpty> : rows.map((r) => (
                 <TableRow key={r.userId} selected={selected?.userId === r.userId}>
-                  <TableCell className="font-medium">
+                  <TableCell primary className="font-medium">
                     {submitted(r) ? (
                       <button type="button" data-user-id={r.userId} aria-haspopup="dialog" onClick={() => setSelected(r)}
                         className="rounded-sm text-left text-fg-link underline-offset-2 hover:underline focus-visible:focus-ring">{r.displayName}</button>
                     ) : r.displayName}
                   </TableCell>
-                  <TableCell>
+                  <TableCell label={t('colStatus')}>
                     <div className="grid gap-1">
                       <span><Badge tone={TONE[r.status]}>{t(r.status)}</Badge></span>
                       {!submitted(r) ? <span className="text-xs text-fg-muted">{t('notSubmittedNote')}</span> : null}
                     </div>
                   </TableCell>
-                  <TableCell>{dateTime(r.submittedAt)}</TableCell>
-                  <TableCell>
+                  <TableCell label={t('colSubmitted')}>{dateTime(r.submittedAt)}</TableCell>
+                  <TableCell label={t('colPoints')}>
                     {r.points !== null
                       ? t('pointsOf', { points: format.number(r.points), max: format.number(assignment.maxPoints) })
                       : <><span aria-hidden="true">—</span><span className="sr-only">{t('noPoints')}</span></>}

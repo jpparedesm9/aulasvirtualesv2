@@ -57,16 +57,16 @@ export function CohortDetail({ initial, initialMembers, canManage }: { initial: 
             <Button onClick={() => open('add')}>{t('addMembers')}</Button>
           </>
         ) : null} />
-      <Table>
+      <Table stack>
         <TableHeader>
           <TableRow><TableHead>{t('name')}</TableHead><TableHead>{tn('users')}</TableHead><TableHead>{t('addedAt')}</TableHead>{canManage ? <TableHead><span className="sr-only">{tc('actions')}</span></TableHead> : null}</TableRow>
         </TableHeader>
         <TableBody>
           {members.length === 0 ? <TableEmpty colSpan={canManage ? 4 : 3}>{t('membersEmpty')}</TableEmpty> : members.map((m) => (
             <TableRow key={m.userId}>
-              <TableCell className="font-medium"><span className="inline-flex items-center gap-5"><Avatar name={m.displayName} size="sm" seed={m.userId} />{m.displayName}</span></TableCell>
-              <TableCell><span className="font-mono text-xs">{m.username}</span> <span className="text-xs text-fg-muted">{m.email}</span></TableCell>
-              <TableCell className="text-xs text-fg-muted">{f.dateTime(new Date(m.addedAt), { dateStyle: 'medium' })}</TableCell>
+              <TableCell primary className="font-medium"><span className="inline-flex items-center gap-5"><Avatar name={m.displayName} size="sm" seed={m.userId} />{m.displayName}</span></TableCell>
+              <TableCell label={tn('users')}><span className="font-mono text-xs">{m.username}</span> <span className="text-xs text-fg-muted">{m.email}</span></TableCell>
+              <TableCell label={t('addedAt')} className="text-xs text-fg-muted">{f.dateTime(new Date(m.addedAt), { dateStyle: 'medium' })}</TableCell>
               {canManage ? <TableCell><div className="flex justify-end"><IconButton label={`${t('removeMember')}: ${m.displayName}`} variant="ghost" size="sm" onClick={() => setRemoving(m)}><Trash2 className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton></div></TableCell> : null}
             </TableRow>
           ))}

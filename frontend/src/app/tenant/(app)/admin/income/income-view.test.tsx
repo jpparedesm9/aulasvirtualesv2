@@ -1,4 +1,5 @@
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
 import type { IncomeView as Income, MemberRow, MembershipPaymentRow } from '@/lib/membership/types';
 import { IncomeView } from './income-view';
@@ -180,5 +181,13 @@ describe('IncomeView', () => {
       expect(await screen.findByText('Disponible')).toBeInTheDocument();
       expect(screen.getByText('Miembros activos')).toBeInTheDocument();
     });
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', async () => {
+    mockApi();
+    render(<IncomeView initial={income} locale="es" />);
+    await screen.findByRole('table', { name: 'Miembros' });
+    await within(await screen.findByRole('table', { name: 'Pagos' })).findByText('Reembolsado');
+    expectStackedLabels();
   });
 });

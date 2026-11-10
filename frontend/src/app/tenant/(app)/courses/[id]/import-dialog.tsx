@@ -57,13 +57,13 @@ export function ImportDialog({ courseId, open, onOpenChange, onDone }: ImportDia
             <div className="grid gap-5">
               <p className="text-sm text-fg-muted" aria-live="polite">{t('importCreated')}: {count('CREATED')} · {t('importUpdated')}: {count('UPDATED')} · {t('importErrors')}: {count('ERROR')}</p>
               <div className="max-h-56 overflow-y-auto">
-                <Table>
+                <Table stack>
                   <TableHeader><TableRow><TableHead>{t('line')}</TableHead><TableHead>{t('user')}</TableHead><TableHead>{t('outcome')}</TableHead></TableRow></TableHeader>
                   <TableBody>
                     {results.map((r) => (
                       <TableRow key={`${r.line}-${r.login}`}>
-                        <TableCell>{r.line}</TableCell><TableCell>{r.login}</TableCell>
-                        <TableCell><Badge tone={TONE[r.outcome]}>{t(`outcome${r.outcome}`)}</Badge>{r.message ? <span className="ml-4 text-xs text-fg-muted">{r.message}</span> : null}</TableCell>
+                        <TableCell label={t('line')}>{r.line}</TableCell><TableCell primary>{r.login}</TableCell>
+                        <TableCell label={t('outcome')}><Badge tone={TONE[r.outcome]}>{t(`outcome${r.outcome}`)}</Badge>{r.message ? <span className="ml-4 text-xs text-fg-muted">{r.message}</span> : null}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

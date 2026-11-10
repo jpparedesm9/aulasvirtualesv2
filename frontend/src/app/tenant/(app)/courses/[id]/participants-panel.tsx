@@ -71,7 +71,7 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
       {isError ? null : isPending ? null : data && data.content.length === 0 ? (
         <EmptyState title={t('participantsEmpty')} description={t('participantsEmptyBody')} />
       ) : (
-        <Table>
+        <Table stack>
           <TableHeader>
             <TableRow>
               <TableHead>{t('user')}</TableHead><TableHead>{t('role')}</TableHead><TableHead>{t('method')}</TableHead><TableHead>{t('status')}</TableHead><TableHead>{t('period')}</TableHead><TableHead>{t('progress')}</TableHead>
@@ -81,23 +81,23 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
           <TableBody>
             {(data?.content ?? []).map((p) => (
               <TableRow key={p.enrollmentId}>
-                <TableCell>
+                <TableCell primary>
                   <div className="flex items-center gap-5">
                     <Avatar name={p.user.displayName} size="sm" seed={p.user.id} />
                     <div className="grid"><span className="font-medium">{p.user.displayName}</span><span className="text-xs text-fg-muted">{p.user.email}</span></div>
                   </div>
                 </TableCell>
-                <TableCell>{roleName(p.roleCode)}</TableCell>
-                <TableCell>
+                <TableCell label={t('role')}>{roleName(p.roleCode)}</TableCell>
+                <TableCell label={t('method')}>
                   {p.methodType ? t(`method${p.methodType}`) : '—'}
                   {p.methodType === 'MEMBERSHIP' ? <span className="mt-1 block text-xs text-fg-muted">{t('protectedMembershipHint')}</span> : null}
                 </TableCell>
-                <TableCell>
+                <TableCell label={t('status')}>
                   {p.status === 'SUSPENDED' ? <Badge tone="warning" dot>{t('statusSUSPENDED')}</Badge>
                     : p.effective ? <Badge tone="success" dot>{t('statusACTIVE')}</Badge> : <Badge tone="neutral" dot>{t('notCurrent')}</Badge>}
                 </TableCell>
-                <TableCell className="text-xs text-fg-muted">{p.startsAt || p.endsAt ? `${date(p.startsAt) ?? '…'} → ${date(p.endsAt) ?? '…'}` : t('noLimit')}</TableCell>
-                <TableCell className="text-xs text-fg-muted">{percentOf(p.user.id) !== undefined ? `${percentOf(p.user.id)} %` : '—'}</TableCell>
+                <TableCell label={t('period')} className="text-xs text-fg-muted">{p.startsAt || p.endsAt ? `${date(p.startsAt) ?? '…'} → ${date(p.endsAt) ?? '…'}` : t('noLimit')}</TableCell>
+                <TableCell label={t('progress')} className="text-xs text-fg-muted">{percentOf(p.user.id) !== undefined ? `${percentOf(p.user.id)} %` : '—'}</TableCell>
                 {canManage ? (
                   <TableCell>
                     <div className="flex justify-end gap-2">

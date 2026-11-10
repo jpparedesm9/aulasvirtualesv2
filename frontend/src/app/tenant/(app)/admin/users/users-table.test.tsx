@@ -1,6 +1,7 @@
 import type { Entitlement } from '@/lib/billing/types';
 import type { PageResponse, UserAccount } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { expectStackedLabels } from '@/test/stacked-table';
 import { renderWithProviders as render, screen } from '@/test/render';
 import { UsersTable } from './users-table';
 import { ENTITLEMENT_V2 } from '@/test/billing-fixtures';
@@ -74,5 +75,10 @@ describe('UsersTable', () => {
       render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles entitlement={null} canManageBilling={false} />);
       expect(screen.queryByRole('meter')).toBeNull();
     });
+  });
+
+  it('cada celda de datos lleva la etiqueta de su columna', () => {
+    render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles />);
+    expectStackedLabels();
   });
 });

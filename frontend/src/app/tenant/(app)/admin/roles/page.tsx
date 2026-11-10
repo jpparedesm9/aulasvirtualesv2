@@ -11,16 +11,16 @@ export default async function RolesPage() {
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} />
-      <Table>
+      <Table stack>
         <TableHeader>
           <TableRow><TableHead>{t('code')}</TableHead><TableHead>{t('name')}</TableHead><TableHead>{t('archetype')}</TableHead></TableRow>
         </TableHeader>
         <TableBody>
           {roles.length === 0 ? <TableEmpty colSpan={3}>{t('empty')}</TableEmpty> : roles.map((r) => (
             <TableRow key={r.id}>
-              <TableCell className="font-mono text-xs">{r.code}</TableCell>
-              <TableCell className="font-medium">{r.name}</TableCell>
-              <TableCell>{r.archetype ? <Badge tone={r.archetype === 'MANAGER' ? 'accent' : 'neutral'}>{r.archetype}</Badge> : null}</TableCell>
+              <TableCell primary className="font-mono text-xs">{r.code}</TableCell>
+              <TableCell label={t('name')} className="font-medium">{r.name}</TableCell>
+              <TableCell label={t('archetype')}>{r.archetype ? <Badge tone={r.archetype === 'MANAGER' ? 'accent' : 'neutral'}>{r.archetype}</Badge> : null}</TableCell>
             </TableRow>
           ))}
         </TableBody>
