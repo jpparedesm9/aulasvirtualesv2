@@ -46,11 +46,11 @@ export function DataSaverProvider({ initial, children }: { initial: DataSaverIni
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** Marca de la cabecera mientras el modo está activo (no pinta nada si no). */
+/** Marca de la cabecera mientras el modo está activo (no pinta nada si no). Bajo `sm` solo el punto (el texto queda para lectores de pantalla) para que quepa en 320 px. */
 export function DataSaverBadge() {
   const t = useTranslations('common.dataSaver');
   const { active } = useDataSaver();
-  return active ? <Badge tone="info" dot>{t('active')}</Badge> : null;
+  return active ? <Badge tone="info" dot className="max-sm:w-8 max-sm:justify-center max-sm:px-0"><span className="sr-only sm:not-sr-only">{t('active')}</span></Badge> : null;
 }
 
 /**

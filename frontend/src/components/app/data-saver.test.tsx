@@ -70,6 +70,12 @@ describe('DataSaverBadge', () => {
     rerender(<DataSaverProvider initial={{ pref: 'on', active: true }}><DataSaverBadge /></DataSaverProvider>);
     expect(screen.getByText('Ahorro de datos activo')).toBeInTheDocument();
   });
+  it('en pantallas estrechas deja solo el punto: el texto sigue en el DOM como sr-only y reaparece desde sm', () => {
+    render(<DataSaverProvider initial={{ pref: 'on', active: true }}><DataSaverBadge /></DataSaverProvider>);
+    const texto = screen.getByText('Ahorro de datos activo');
+    expect(texto).toHaveClass('sr-only', 'sm:not-sr-only');
+    expect(texto.parentElement).toHaveClass('max-sm:px-0');
+  });
 });
 
 describe('DataSaverControl', () => {

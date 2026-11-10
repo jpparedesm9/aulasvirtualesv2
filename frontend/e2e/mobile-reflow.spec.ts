@@ -8,6 +8,7 @@ import { call, hydrated, loginAs } from './support/site-helpers';
  * Reflow (WCAG 1.4.10): a 320 px de ancho ninguna pantalla se desplaza en horizontal y axe (WCAG 2.0/2.1/2.2 A y AA) no encuentra violaciones.
  * Las rutas que necesitan almacenamiento S3 o credenciales de plataforma no se cubren aquí (no hay archivos subidos ni consola de plataforma).
  */
+/** Gancho de la exclusión escrita (spec §4.1): una ruta que no pueda medirse se lista aquí con su motivo. Hoy ninguna lo necesita. */
 const REFLOW_EXCLUIDAS: string[] = [];
 
 const platformEmail = process.env.E2E_PLATFORM_EMAIL;
@@ -118,6 +119,21 @@ test.describe('con la sesión del administrador', () => {
       await comprobar(page, tenant.host, path);
     });
   }
+});
+
+test.describe('con el ahorro de datos activo', () => {
+  test('la marca de la cabecera no desborda a 320 px y el menú de usuario queda dentro de la pantalla', async ({ page, tenant }) => {
+    await login(page, tenant);
+    await page.context().addCookies([{ name: 'av_ds', value: 'on', url: `http://${tenant.host}` }]);
+    for (const path of ['/courses', '/']) {
+      await comprobar(page, tenant.host, path);
+      // La marca existe para lectores de pantalla (texto sr-only) y el disparador del menú de usuario no queda fuera del viewport.
+      await expect(page.getByText('Ahorro de datos activo')).toHaveCount(1);
+      const caja = await page.locator('[data-app-topbar] [aria-haspopup="menu"]').last().boundingBox();
+      expect(caja, `disparador del menú de usuario en ${path}`).not.toBeNull();
+      expect(caja!.x + caja!.width, `borde derecho del menú de usuario en ${path}`).toBeLessThanOrEqual(320);
+    }
+  });
 });
 
 async function comprobar(page: Page, host: string, path: string): Promise<void> {

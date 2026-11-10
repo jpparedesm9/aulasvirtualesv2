@@ -14,7 +14,7 @@ export async function expectAccessible(page: Page): Promise<void> {
   expect(summary, JSON.stringify(summary, null, 2)).toEqual([]);
 }
 
-/** WCAG 1.4.10 (reflow): a 320 px de ancho la página no se desplaza en horizontal. Tolera 1 px de redondeo. */
+/** WCAG 1.4.10 (reflow): a 320 px de ancho la página no se desplaza en horizontal. No admite ninguna tolerancia: un píxel de más ya es desplazamiento. */
 export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const { scrollWidth, clientWidth } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
   expect(scrollWidth, `desbordamiento horizontal en ${page.url()} (scrollWidth ${scrollWidth} > clientWidth ${clientWidth})`).toBeLessThanOrEqual(clientWidth);
