@@ -119,7 +119,8 @@ final class SettingRegistry {
             def(SettingKeys.BILLING_HOLD_DAYS, false, range(0, 180)),
             def(SettingKeys.BILLING_ANNUAL_FREE_MONTHS, false, range(0, 6)),
             def(SettingKeys.BILLING_PROCESSOR_FEE_BP, false, range(0, 2000)),
-            def(SettingKeys.BILLING_PROCESSOR_FEE_FIXED_CENTS, false, range(0, 500)));
+            def(SettingKeys.BILLING_PROCESSOR_FEE_FIXED_CENTS, false, range(0, 500)),
+            def(SettingKeys.ACCESSIBILITY_CONTACT_EMAIL, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"));
 
     private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {
         return Map.entry(key, new Definition(key, secret, validator));

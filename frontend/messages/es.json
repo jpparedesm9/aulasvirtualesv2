@@ -11,6 +11,7 @@
     "dataSaver": { "label": "Ahorro de datos", "auto": "Automático", "on": "Activado", "off": "Desactivado", "help": "No carga vídeos ni imágenes hasta que lo pidas y consulta los avisos con menos frecuencia.", "active": "Ahorro de datos activo", "loadVideo": "Cargar vídeo", "viewImage": "Ver imagen", "view": "Ver" }
   },
   "nav": {
+    "accessibility": "Accesibilidad",
     "membership": "Membresía", "income": "Ingresos", "withdrawals": "Retiros",
     "groupInstitution": "Institución", "groupPeople": "Personas", "groupAppearance": "Apariencia", "groupServices": "Servicios",
     "materialQuotas": "Cuotas de material",
@@ -53,6 +54,7 @@
     "couponApplied": "Tu plan {plan} está activo hasta el {date}.", "couponNotApplied": "No pudimos aplicar el código de invitación. Puedes probarlo de nuevo en Administración › Plan."
   },
   "platform": {
+    "accessibilityTitle": "Accesibilidad", "accessibilityDescription": "Correo de contacto de la declaración de accesibilidad que publica cada institución en /accesibilidad. Si lo dejas vacío, la declaración no se muestra.", "accessibilityEmail": "Correo de contacto", "accessibilityEmailHelp": "Dirección que verán las personas usuarias para comunicar barreras de accesibilidad.", "accessibilitySaved": "Contacto guardado",
     "landingTitle": "Aulas virtuales para tu institución", "landingSubtitle": "Crea tu espacio, invita a tu equipo y elige tu tema.", "cta": "Crear institución", "platformAccess": "Acceso de plataforma",
     "tenants": "Instituciones", "name": "Nombre", "slug": "Subdominio", "host": "Dominio principal", "status": "Estado", "created": "Creada",
     "suspend": "Suspender", "activate": "Activar", "suspendConfirm": "¿Suspender esta institución?", "suspendBody": "Sus usuarios no podrán entrar hasta que la actives.",
@@ -144,6 +146,28 @@
     "unsafe": "El mensaje contiene HTML, enlaces de referencia o un enlace no seguro.",
     "saveError": "No se pudo guardar el cambio. Inténtalo de nuevo.",
     "loadError": "No se pudo cargar el estado de mantenimiento de esta institución."
+  },
+  "accessibility": {
+    "title": "Accesibilidad",
+    "subtitle": "Declaración de accesibilidad de {tenant}",
+    "standardTitle": "Norma y estado",
+    "standardBody": "Esta plataforma se diseña para cumplir las Pautas de Accesibilidad para el Contenido Web {standard}.",
+    "status": "Estado de conformidad: parcialmente conforme.",
+    "methodTitle": "Cómo se evaluó",
+    "methodAxe": "Con axe, de forma automática, en las pruebas de componente y en las pruebas de extremo a extremo.",
+    "methodManual": "Con revisión manual usando {readers}.",
+    "methodNoReaders": "lectores de pantalla",
+    "methodDate": "Última evaluación: {date}.",
+    "exceptionsTitle": "Excepciones conocidas",
+    "exceptionMeetings": "La sala de reuniones en línea la proporciona un tercero y no controlamos su accesibilidad.",
+    "exceptionUploads": "El contenido que suben docentes y estudiantes (documentos, imágenes y vídeos) puede no ser accesible.",
+    "exceptionCss": "El CSS propio que una institución añade a su sitio puede alterar la accesibilidad de las páginas.",
+    "exceptionVideos": "Los vídeos alojados fuera del servicio de vídeo de la plataforma pueden carecer de subtítulos.",
+    "exceptionReflow": "En la ruta {route} el contenido no se adapta por completo a una pantalla de 320 píxeles de ancho.",
+    "contactTitle": "Contacto",
+    "contactBody": "Si encuentras una barrera de accesibilidad o necesitas el contenido en otro formato, escríbenos:",
+    "maintainerTitle": "Quién mantiene la plataforma",
+    "maintainerBody": "La plataforma Aulas Virtuales la mantiene su equipo operador, que atiende las solicitudes de accesibilidad recibidas en el correo de contacto."
   },
   "platformMail": {
     "title": "Correo",

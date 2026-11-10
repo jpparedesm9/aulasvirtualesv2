@@ -1,13 +1,39 @@
+import type { Browser, Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalOverflow } from './a11y';
 import { expect, login, test } from './fixtures';
 import { buildCourseFixture, type CourseFixture } from './support/course-fixtures';
-import { hydrated, loginAs } from './support/site-helpers';
+import { call, hydrated, loginAs } from './support/site-helpers';
 
 /**
  * Reflow (WCAG 1.4.10): a 320 px de ancho ninguna pantalla se desplaza en horizontal y axe (WCAG 2.0/2.1/2.2 A y AA) no encuentra violaciones.
  * Las rutas que necesitan almacenamiento S3 o credenciales de plataforma no se cubren aquí (no hay archivos subidos ni consola de plataforma).
  */
 const REFLOW_EXCLUIDAS: string[] = [];
+
+const platformEmail = process.env.E2E_PLATFORM_EMAIL;
+const platformPassword = process.env.E2E_PLATFORM_PASSWORD;
+const ACCESIBILIDAD = '/accesibilidad';
+
+/**
+ * La declaración de accesibilidad solo existe con un contacto configurado, y ese contacto es un ajuste de plataforma: se fija (y se borra al
+ * terminar) por la API de la consola con las credenciales E2E_PLATFORM_*. Sin ellas esa ruta se omite.
+ */
+async function conContactoDePlataforma(browser: Browser, accion: () => Promise<void>): Promise<void> {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const platform = await ctx.newPage();
+  try {
+    await platform.goto('/login');
+    await platform.getByLabel(/Correo o usuario/).fill(platformEmail ?? '');
+    await platform.getByLabel(/^Contraseña/).fill(platformPassword ?? '');
+    await platform.getByRole('button', { name: 'Entrar' }).click();
+    await platform.waitForURL(/\/console\/tenants/);
+    await call(platform, 'PUT', 'platform/settings/accessibility', { contactEmail: 'accesibilidad@ejemplo.test' });
+    await accion();
+  } finally {
+    await call(platform, 'PUT', 'platform/settings/accessibility', { contactEmail: '' }).catch(() => undefined);
+    await ctx.close();
+  }
+}
 
 test.use({ viewport: { width: 320, height: 640 } });
 
@@ -49,6 +75,7 @@ const rutas = (c: () => CourseFixture): [string, () => string][] => [
   ['admin: ingresos', () => '/admin/income'],
   ['admin: tema', () => '/admin/theme'],
   ['admin: página principal', () => '/admin/site'],
+  ['declaración de accesibilidad', () => ACCESIBILIDAD],
 ];
 
 test('/login a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
@@ -83,20 +110,26 @@ test.describe('con la sesión del administrador', () => {
   });
 
   for (const [nombre, ruta] of rutas(() => fixture)) {
-    test(`${nombre} a 320 px: sin desbordamiento y accesible`, async ({ page, tenant }) => {
+    test(`${nombre} a 320 px: sin desbordamiento y accesible`, async ({ page, tenant, browser }) => {
       const path = ruta();
       test.skip(REFLOW_EXCLUIDAS.includes(path), 'Excluida del reflow: ver el comentario de REFLOW_EXCLUIDAS');
-      await page.goto(`http://${tenant.host}${path}`);
-      await page.getByRole('main').first().waitFor();
-      await hydrated(page);
-      // axe mide el contraste con el color ya compuesto: espera a que terminen los fundidos de entrada.
-      await page.evaluate(() => Promise.race([
-        Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
-        new Promise((resolve) => setTimeout(resolve, 2000)),
-      ]));
-      // El reflow se mide con la página asentada: la vista previa del editor de la portada se escala en cuanto el navegador mide su caja (un cuadro después de pintar).
-      await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
-      await expectAccessible(page);
+      test.skip(path === ACCESIBILIDAD && (!platformEmail || !platformPassword), 'E2E_PLATFORM_EMAIL / E2E_PLATFORM_PASSWORD no definidas: sin ellas no se puede configurar el contacto y la declaración responde 404');
+      if (path === ACCESIBILIDAD) return conContactoDePlataforma(browser, () => comprobar(page, tenant.host, path));
+      await comprobar(page, tenant.host, path);
     });
   }
 });
+
+async function comprobar(page: Page, host: string, path: string): Promise<void> {
+  await page.goto(`http://${host}${path}`);
+  await page.getByRole('main').first().waitFor();
+  await hydrated(page);
+  // axe mide el contraste con el color ya compuesto: espera a que terminen los fundidos de entrada.
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+  ]));
+  // El reflow se mide con la página asentada: la vista previa del editor de la portada se escala en cuanto el navegador mide su caja (un cuadro después de pintar).
+  await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
+  await expectAccessible(page);
+}

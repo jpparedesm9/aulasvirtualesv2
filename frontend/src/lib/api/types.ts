@@ -188,6 +188,10 @@ export type MailProvider = 'cloudflare' | 'brevo' | 'log';
 export interface MailSettings { fields: SettingView[]; provider: MailProvider; configured: boolean; missing: string[] }
 export type MailTestResult = StorageTestResult
 
+// ---- accesibilidad (backend: site)
+/** Contacto de la declaración de accesibilidad; null = no configurado (la declaración pública no existe). */
+export interface AccessibilitySettings { contactEmail: string | null }
+
 // ---- inteligencia artificial (backend: ai)
 export type AiProvider = 'BEDROCK' | 'DEEPINFRA' | 'ANTHROPIC';
 export type AiSlot = 'TEACHER' | 'STUDENT' | 'EMBEDDING';

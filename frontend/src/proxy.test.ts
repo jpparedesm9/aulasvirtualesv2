@@ -240,6 +240,9 @@ describe('proxy', () => {
   it('keeps the tenant /maintenance screen public (visitors reach it)', async () => {
     expect(rewrittenTo(await proxy(tenantReq('/maintenance')))).toContain('/tenant/maintenance');
   });
+  it('keeps the tenant /accesibilidad statement public (no login redirect)', async () => {
+    expect(rewrittenTo(await proxy(tenantReq('/accesibilidad')))).toContain('/tenant/accesibilidad');
+  });
   it('keeps tenant /login public', async () => {
     expect(rewrittenTo(await proxy(tenantReq('/login')))).toContain('/tenant/login');
   });
