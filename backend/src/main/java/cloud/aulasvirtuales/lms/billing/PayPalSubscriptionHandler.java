@@ -10,8 +10,11 @@ import java.util.UUID;
  */
 public interface PayPalSubscriptionHandler {
 
-    /** Venta ya validada: id, importe en centavos (cabe en int) e instante del cobro. */
-    record Sale(String saleId, int amountCents, Instant paidAt) { }
+    /**
+     * Venta ya validada: id, importe en centavos (cabe en int) e instante del cobro. {@code feeCents} es la tarifa de PayPal
+     * ({@code transaction_fee.value}); nula si el evento no la trae válida.
+     */
+    record Sale(String saleId, int amountCents, Instant paidAt, Integer feeCents) { }
 
     /**
      * Evento de una suscripción que billing no conoce. {@code subscriptionId} es el id de PayPal verificado ({@code resource.id} o

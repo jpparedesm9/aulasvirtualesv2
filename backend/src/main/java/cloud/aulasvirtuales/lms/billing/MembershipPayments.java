@@ -10,11 +10,18 @@ public interface MembershipPayments {
 
     record MembershipPayment(UUID id, UUID memberSubscriptionId, int amountCents, String status, Instant paidAt, Instant refundedAt) { }
 
+    /** Bruto y comisión fijada al vender de un pago (comisión 0 en los pagos anteriores a la venta neta). */
+    record PaymentCharges(int amountCents, int commissionCents) { }
+
     /**
-     * Inserta el cobro si su venta de PayPal es nueva y devuelve su id; vacío si la venta ya estaba registrada. Se une a la
-     * transacción del llamador: así el asiento del libro mayor entra en la misma transacción (spec B §4.5).
+     * Inserta el cobro con sus cargos (tarifa y comisión fijadas al vender) si su venta de PayPal es nueva y devuelve su id; vacío si la
+     * venta ya estaba registrada. Se une a la transacción del llamador: así los asientos del libro mayor entran en la misma transacción
+     * (spec B §4.5).
      */
-    Optional<UUID> recordSale(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt);
+    Optional<UUID> recordSale(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt, SaleCharges charges);
+
+    /** Bruto y comisión del pago; vacío si no existe. */
+    Optional<PaymentCharges> charges(UUID paymentId);
 
     /** Cobros de membresía de la institución, el más reciente primero. */
     List<MembershipPayment> page(UUID tenantId, int page, int size);

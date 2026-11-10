@@ -105,9 +105,12 @@ public abstract class BillingTestSupport extends AbstractIntegrationTest {
     protected void trackTenant(UUID id) { tenants.add(id); }
 
     /** Plan Comunidad vigente (MANUAL, 30 días) para la institución: habilita la venta de membresías (cobros B). */
-    protected void grantCommunity(UUID tenantId) {
+    protected void grantCommunity(UUID tenantId) { grantPlan(tenantId, "COMMUNITY"); }
+
+    /** Plan vigente (MANUAL, 30 días) del código indicado; las suscripciones abiertas anteriores conviene vencerlas antes ({@link #revokePlans}). */
+    protected void grantPlan(UUID tenantId, String code) {
         Instant now = Instant.now();
-        subs.insert(new SubscriptionStore.Sub(UUID.randomUUID(), tenantId, plans.byCode("COMMUNITY").orElseThrow().id(), SubscriptionPeriod.MONTHLY,
+        subs.insert(new SubscriptionStore.Sub(UUID.randomUUID(), tenantId, plans.byCode(code).orElseThrow().id(), SubscriptionPeriod.MONTHLY,
                 SubscriptionSource.MANUAL, SubscriptionStatus.ACTIVE, null, now.minus(Duration.ofDays(1)), now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)),
                 false, null, null, null, "prueba cobros B", null, now, now));
         entitlementService.invalidate(tenantId);

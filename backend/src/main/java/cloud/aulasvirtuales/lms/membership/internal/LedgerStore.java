@@ -15,8 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class LedgerStore {
 
+    /** {@code externalRef}: referencia en la pasarela (id del reembolso), o nula. */
     public record Entry(UUID id, UUID tenantId, String kind, long amountCents, Instant availableAt, UUID paymentId, UUID withdrawalId, String note,
-                        Instant createdAt) { }
+                        String externalRef, Instant createdAt) { }
     public record MonthTotal(String month, long grossCents, long refundsCents) { }
 
     private final JdbcClient jdbc;
@@ -26,18 +27,18 @@ public class LedgerStore {
     static Entry map(ResultSet rs, int n) throws SQLException {
         return new Entry(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), rs.getString("kind"), rs.getLong("amount_cents"),
                 MembershipJdbc.ts(rs, "available_at"), rs.getObject("payment_id", UUID.class), rs.getObject("withdrawal_id", UUID.class),
-                rs.getString("note"), MembershipJdbc.ts(rs, "created_at"));
+                rs.getString("note"), rs.getString("external_ref"), MembershipJdbc.ts(rs, "created_at"));
     }
 
     /** {@code true} si se insertó; sin destino de conflicto, para que valga cualquier índice único parcial (venta, cargo y comisión únicos por pago). Se une a la transacción del llamador. */
     @Transactional
     public boolean insertIfAbsent(Entry e) {
         return jdbc.sql("""
-                INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id, withdrawal_id, note)
-                VALUES (:id, :t, :kind, :amount, :available, :payment, :withdrawal, :note) ON CONFLICT DO NOTHING""")
+                INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id, withdrawal_id, note, external_ref)
+                VALUES (:id, :t, :kind, :amount, :available, :payment, :withdrawal, :note, :ref) ON CONFLICT DO NOTHING""")
                 .param("id", e.id()).param("t", e.tenantId()).param("kind", e.kind()).param("amount", e.amountCents())
                 .param("available", MembershipJdbc.odt(e.availableAt())).param("payment", e.paymentId()).param("withdrawal", e.withdrawalId())
-                .param("note", e.note()).update() == 1;
+                .param("note", e.note()).param("ref", e.externalRef()).update() == 1;
     }
 
     @Transactional(readOnly = true)
@@ -68,7 +69,7 @@ public class LedgerStore {
 
     @Transactional(readOnly = true)
     public List<Entry> ofPayment(UUID paymentId) {
-        return jdbc.sql("SELECT id, tenant_id, kind, amount_cents, available_at, payment_id, withdrawal_id, note, created_at FROM ledger_entry WHERE payment_id = :p ORDER BY created_at")
+        return jdbc.sql("SELECT id, tenant_id, kind, amount_cents, available_at, payment_id, withdrawal_id, note, external_ref, created_at FROM ledger_entry WHERE payment_id = :p ORDER BY created_at")
                 .param("p", paymentId).query(LedgerStore::map).list();
     }
 }

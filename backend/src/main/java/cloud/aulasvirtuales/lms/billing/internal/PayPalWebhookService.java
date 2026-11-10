@@ -141,25 +141,31 @@ public class PayPalWebhookService {
         return UNKNOWN_SUBSCRIPTION;
     }
 
-    /** Venta con id e importe válidos (centavos que caben en int), o {@code null}. Sin fecha válida, ahora. */
+    /**
+     * Venta con id e importe válidos (centavos que caben en int), o {@code null}. Sin fecha válida, ahora. La tarifa
+     * ({@code transaction_fee.value}) se analiza igual que el importe y queda nula ante cualquier fallo.
+     */
     static PayPalSubscriptionHandler.Sale parseSale(JsonNode resource) {
         String saleId = resource.path("id").asString("");
-        int cents;
-        try {
-            BigDecimal total = new BigDecimal(resource.path("amount").path("total").asString(""));
-            if (total.signum() < 0) return null;
-            cents = total.movePointRight(2).setScale(0, RoundingMode.HALF_UP).intValueExact();
-        } catch (NumberFormatException | ArithmeticException e) {
-            return null;
-        }
-        if (saleId.isBlank()) return null;
+        Integer amount = cents(resource.path("amount").path("total").asString(""));
+        if (amount == null || saleId.isBlank()) return null;
         Instant paidAt;
         try {
             paidAt = Instant.parse(resource.path("create_time").asString(""));
         } catch (DateTimeParseException e) {
             paidAt = Instant.now();
         }
-        return new PayPalSubscriptionHandler.Sale(saleId, cents, paidAt);
+        return new PayPalSubscriptionHandler.Sale(saleId, amount, paidAt, cents(resource.path("transaction_fee").path("value").asString("")));
+    }
+
+    /** Centavos (int) de un importe decimal no negativo, o {@code null} si falta o no es válido. */
+    private static Integer cents(String value) {
+        try {
+            BigDecimal v = new BigDecimal(value);
+            return v.signum() < 0 ? null : v.movePointRight(2).setScale(0, RoundingMode.HALF_UP).intValueExact();
+        } catch (NumberFormatException | ArithmeticException e) {
+            return null;
+        }
     }
 
     /**

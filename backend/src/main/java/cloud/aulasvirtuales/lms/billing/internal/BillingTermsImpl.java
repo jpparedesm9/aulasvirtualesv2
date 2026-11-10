@@ -22,7 +22,14 @@ class BillingTermsImpl implements BillingTerms {
     @Override public int graceDays() { return settings.graceDays(); }
     @Override public int holdDays() { return settings.holdDays(); }
 
-    /** El plan en fresco; si no fija comisión, el ajuste global leído en fresco (el porcentaje que se congela es el vigente al solicitar). */
+    @Override
+    public int estimateProcessorFeeCents(int grossCents) {
+        if (grossCents < 0) throw new IllegalArgumentException("grossCents");
+        long variable = (grossCents * (long) settings.processorFeeBp() + 5_000) / 10_000;   // mitad hacia arriba (importes no negativos)
+        return (int) Math.min(Integer.MAX_VALUE, variable + settings.processorFeeFixedCents());
+    }
+
+    /** El plan en fresco; si no fija comisión, el ajuste global leído en fresco (el porcentaje que se congela es el vigente al vender). */
     @Override
     public int commissionPct(UUID tenantId) {
         Integer fromPlan = entitlements.planCommissionPct(tenantId);

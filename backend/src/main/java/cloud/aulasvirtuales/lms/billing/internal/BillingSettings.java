@@ -26,6 +26,10 @@ public class BillingSettings {
     public int graceDays() { return intOr(SettingKeys.BILLING_GRACE_DAYS, 7); }
     public int holdDays() { return intOr(SettingKeys.BILLING_HOLD_DAYS, 7); }
     public int withdrawalCommissionPct() { return intOr(SettingKeys.BILLING_WITHDRAWAL_COMMISSION_PCT, 10); }
+    /** Parte variable de la tarifa estimada del procesador, en puntos básicos (540 = 5,40 %). */
+    public int processorFeeBp() { return intOr(SettingKeys.BILLING_PROCESSOR_FEE_BP, 540); }
+    /** Parte fija de la tarifa estimada del procesador por cobro, en centavos. */
+    public int processorFeeFixedCents() { return intOr(SettingKeys.BILLING_PROCESSOR_FEE_FIXED_CENTS, 30); }
     public long withdrawalMinCents() {
         String s = v().get(SettingKeys.BILLING_WITHDRAWAL_MIN_CENTS);
         return s == null ? 2_000L : Long.parseLong(s);

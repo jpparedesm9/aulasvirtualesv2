@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
 import cloud.aulasvirtuales.lms.billing.MembershipPayments;
+import cloud.aulasvirtuales.lms.billing.SaleCharges;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -68,14 +69,27 @@ public class PaymentStore {
         return jdbc.sql("UPDATE billing_payment SET status = 'REFUNDED', refunded_at = now() WHERE id = :id AND status = 'COMPLETED'").param("id", id).update() == 1;
     }
 
-    /** Cobro de membresía (cobros B). {@code true} si se insertó ahora; un mismo paypal_sale_id nunca entra dos veces. Se une a la transacción del llamador. */
+    /**
+     * Cobro de membresía (cobros B) con sus cargos fijados al vender. {@code true} si se insertó ahora; un mismo paypal_sale_id nunca
+     * entra dos veces. Se une a la transacción del llamador.
+     */
     @Transactional
-    public boolean insertMembershipIfAbsent(UUID id, UUID tenantId, UUID memberSubscriptionId, int amountCents, String saleId, Instant paidAt) {
+    public boolean insertMembershipIfAbsent(UUID id, UUID tenantId, UUID memberSubscriptionId, int amountCents, String saleId, Instant paidAt, SaleCharges charges) {
         return jdbc.sql("""
-                INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at)
-                VALUES (:id, :tenant, :msub, 'MEMBERSHIP', :amount, :sale, 'COMPLETED', :paid) ON CONFLICT (paypal_sale_id) DO NOTHING""")
+                INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at,
+                                             fee_cents, fee_estimated, commission_pct, commission_cents)
+                VALUES (:id, :tenant, :msub, 'MEMBERSHIP', :amount, :sale, 'COMPLETED', :paid, :fee, :estimated, :pct, :commission)
+                ON CONFLICT (paypal_sale_id) DO NOTHING""")
                 .param("id", id).param("tenant", tenantId).param("msub", memberSubscriptionId).param("amount", amountCents).param("sale", saleId)
-                .param("paid", SubscriptionStore.odt(paidAt)).update() == 1;
+                .param("paid", SubscriptionStore.odt(paidAt)).param("fee", charges.feeCents()).param("estimated", charges.feeEstimated())
+                .param("pct", charges.commissionPct()).param("commission", charges.commissionCents()).update() == 1;
+    }
+
+    /** Bruto y comisión del pago (0 si la columna es nula: pagos anteriores a la venta neta). */
+    @Transactional(readOnly = true)
+    public Optional<MembershipPayments.PaymentCharges> charges(UUID paymentId) {
+        return jdbc.sql("SELECT amount_cents, coalesce(commission_cents, 0) AS commission_cents FROM billing_payment WHERE id = :id").param("id", paymentId)
+                .query((rs, n) -> new MembershipPayments.PaymentCharges(rs.getInt("amount_cents"), rs.getInt("commission_cents"))).optional();
     }
 
     @Transactional(readOnly = true)

@@ -100,7 +100,7 @@ class MembershipBillingApiTest extends BillingTestSupport {
                 "{\"id\":\"SALE-M-1\",\"billing_agreement_id\":\"I-member-2\",\"amount\":{\"total\":\"12.34\",\"currency\":\"USD\"},\"create_time\":\"2026-10-14T10:00:00Z\"}");
         PayPalSubscriptionHandler.Event e = recording.events().get(0);
         assertThat(e.subscriptionId()).isEqualTo("I-member-2");
-        assertThat(e.sale()).isEqualTo(new PayPalSubscriptionHandler.Sale("SALE-M-1", 1234, Instant.parse("2026-10-14T10:00:00Z")));
+        assertThat(e.sale()).isEqualTo(new PayPalSubscriptionHandler.Sale("SALE-M-1", 1234, Instant.parse("2026-10-14T10:00:00Z"), null));
         assertThat(payments.bySaleId("SALE-M-1")).isEmpty();
         webhook(eventId(), "PAYMENT.SALE.COMPLETED", "{\"id\":\"SALE-M-2\",\"billing_agreement_id\":\"I-member-2\",\"amount\":{\"total\":\"99999999999.00\"}}");
         assertThat(recording.events().get(1).sale()).isNull();   // importe que no cabe en centavos int: venta inválida, el manejador decide

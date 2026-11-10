@@ -8,6 +8,11 @@ public interface BillingTerms {
     int graceDays();
     /** Días que un cobro tarda en contar como disponible para retirar ({@code billing.hold_days}, 7 por defecto). */
     int holdDays();
-    /** Comisión al retirar de la institución: la de su plan vigente, o {@code billing.withdrawal_commission_pct} si el plan no fija una. */
+    /** Comisión por venta de la institución: la de su plan vigente, o {@code billing.withdrawal_commission_pct} si el plan no fija una; 0 si está exenta. */
     int commissionPct(UUID tenantId);
+    /**
+     * Tarifa del procesador estimada para un cobro cuyo evento no la trae: {@code billing.processor_fee_bp} puntos básicos del bruto
+     * (al centavo, mitad hacia arriba) más {@code billing.processor_fee_fixed_cents}.
+     */
+    int estimateProcessorFeeCents(int grossCents);
 }

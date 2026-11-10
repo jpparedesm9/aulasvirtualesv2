@@ -3,8 +3,10 @@ package cloud.aulasvirtuales.lms.membership.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cloud.aulasvirtuales.lms.billing.MembershipPayments;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.billing.internal.BillingReconciler;
+import cloud.aulasvirtuales.lms.billing.internal.ExemptionStore;
 import cloud.aulasvirtuales.lms.billing.internal.PayPalEventStore;
 import cloud.aulasvirtuales.lms.identity.NewUser;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
@@ -12,6 +14,7 @@ import cloud.aulasvirtuales.lms.membership.LedgerBalance;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
 import cloud.aulasvirtuales.lms.membership.Memberships;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
@@ -38,6 +41,8 @@ class MemberLifecycleTest extends MembershipTestSupport {
     @Autowired LedgerService ledger;
     @Autowired Memberships memberships;
     @Autowired PayPalEventStore eventStore;
+    @Autowired ExemptionStore exemptions;
+    @Autowired MembershipPayments membershipPayments;
 
     @BeforeEach
     void openPaidOffer() {
@@ -55,6 +60,24 @@ class MemberLifecycleTest extends MembershipTestSupport {
     private String sale(MemberSub s, String saleId, String total) {
         return "{\"id\":\"%s\",\"billing_agreement_id\":\"%s\",\"amount\":{\"total\":\"%s\",\"currency\":\"USD\"},\"create_time\":\"%s\"}"
                 .formatted(saleId, s.paypalSubscriptionId(), total, Instant.now());
+    }
+
+    /** Venta con la tarifa de PayPal en el evento ({@code transaction_fee.value}). */
+    private String saleWithFee(MemberSub s, String saleId, String total, String fee) {
+        return ("{\"id\":\"%s\",\"billing_agreement_id\":\"%s\",\"amount\":{\"total\":\"%s\",\"currency\":\"USD\"},"
+                + "\"transaction_fee\":{\"value\":\"%s\",\"currency\":\"USD\"},\"create_time\":\"%s\"}")
+                .formatted(saleId, s.paypalSubscriptionId(), total, fee, Instant.now());
+    }
+
+    /** Asientos de la membresía de un tipo e importe dados. */
+    private long entries(MemberSub s, String kind, long amountCents) {
+        return superuserCount("SELECT count(*) FROM ledger_entry e JOIN billing_payment p ON p.id = e.payment_id WHERE p.member_subscription_id = '"
+                + s.id() + "' AND e.kind = '" + kind + "' AND e.amount_cents = " + amountCents);
+    }
+
+    /** Pagos de la membresía que cumplen la condición sobre sus cargos. */
+    private long paymentsWhere(MemberSub s, String condition) {
+        return superuserCount("SELECT count(*) FROM billing_payment WHERE member_subscription_id = '" + s.id() + "' AND " + condition);
     }
 
     @Test
@@ -104,7 +127,63 @@ class MemberLifecycleTest extends MembershipTestSupport {
         assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE member_subscription_id = '" + s.id() + "' AND kind = 'MEMBERSHIP' AND amount_cents = 1500")).isEqualTo(1);
         assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE tenant_id = '" + t.tenantId()
                 + "' AND kind = 'SALE' AND amount_cents = 1500 AND available_at > now() + interval '6 days'")).isEqualTo(1);
-        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 1500));
+        // neto: 1500 − tarifa estimada (81 + 30) − comisión global del 10 % (150)
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 1239));
+    }
+
+    @Test
+    void saleFreezesTheCommissionOfThePlanInForce() {
+        MemberSub s = activeMember("socio15");
+        revokePlans(t.tenantId());
+        grantPlan(t.tenantId(), "BASIC");   // comisión del 8 %
+        String body = saleWithFee(s, "SALE-M-" + UUID.randomUUID(), "10.00", "0.84");
+        assertThat(webhook("PAYMENT.SALE.COMPLETED", body).getResponse().getStatus()).isEqualTo(200);
+        revokePlans(t.tenantId());
+        grantPlan(t.tenantId(), "PRO");     // después la institución cambia a un plan del 5 %
+        assertThat(webhook("PAYMENT.SALE.COMPLETED", body).getResponse().getStatus()).isEqualTo(200);   // reenvío de la misma venta
+        assertThat(paymentsWhere(s, "commission_pct = 8 AND commission_cents = 80 AND fee_cents = 84 AND NOT fee_estimated")).isEqualTo(1);
+        assertThat(entries(s, LedgerService.SALE, 1000)).isEqualTo(1);
+        assertThat(entries(s, LedgerService.PROCESSOR_FEE, -84)).isEqualTo(1);
+        assertThat(entries(s, LedgerService.SALE_COMMISSION, -80)).isEqualTo(1);
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 836));
+    }
+
+    @Test
+    void exemptTenantPaysTheProcessorFeeButNoCommission() {
+        MemberSub s = activeMember("socio16");
+        exemptions.set(t.tenantId(), "prueba", rootId);
+        assertThat(webhook("PAYMENT.SALE.COMPLETED", saleWithFee(s, "SALE-M-" + UUID.randomUUID(), "10.00", "0.84")).getResponse().getStatus()).isEqualTo(200);
+        assertThat(paymentsWhere(s, "commission_pct = 0 AND commission_cents = 0 AND fee_cents = 84 AND NOT fee_estimated")).isEqualTo(1);
+        assertThat(entries(s, LedgerService.PROCESSOR_FEE, -84)).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE tenant_id = '" + t.tenantId() + "' AND kind = 'SALE_COMMISSION'")).isZero();
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 916));
+    }
+
+    @Test
+    void saleWithoutFeeInTheEventIsEstimated() {
+        MemberSub s = activeMember("socio17");
+        assertThat(webhook("PAYMENT.SALE.COMPLETED", sale(s, "SALE-M-" + UUID.randomUUID(), "10.00")).getResponse().getStatus()).isEqualTo(200);
+        assertThat(paymentsWhere(s, "fee_estimated AND fee_cents = 84 AND commission_pct = 10 AND commission_cents = 100")).isEqualTo(1);
+        UUID paymentId = membershipPayments.page(t.tenantId(), 0, 1).get(0).id();
+        assertThat(membershipPayments.charges(paymentId)).contains(new MembershipPayments.PaymentCharges(1000, 100));
+        assertThat(entries(s, LedgerService.PROCESSOR_FEE, -84)).isEqualTo(1);
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 816));
+    }
+
+    /** La comisión se resuelve antes de abrir la transacción: si falla, el webhook responde 500 (PayPal reintenta) sin dejar pago ni asiento. */
+    @Test
+    void aFailingCommissionLookupLeavesNoPaymentAndNoEntries() {
+        MemberSub s = activeMember("socio18");
+        // el plan Comunidad no fija comisión: se lee el ajuste global en fresco, aquí ilegible (sin validar, directo en la tabla)
+        superuser("INSERT INTO platform_setting (key, value_plain) VALUES ('" + SettingKeys.BILLING_WITHDRAWAL_COMMISSION_PCT + "', 'roto')"
+                + " ON CONFLICT (key) DO UPDATE SET value_plain = 'roto', value_cipher = NULL");
+        try {
+            assertThat(webhook("PAYMENT.SALE.COMPLETED", sale(s, "SALE-M-" + UUID.randomUUID(), "10.00")).getResponse().getStatus()).isEqualTo(500);
+        } finally {
+            settings.clear(rootId, SettingKeys.BILLING_WITHDRAWAL_COMMISSION_PCT);
+        }
+        assertThat(membershipPayments(s)).isZero();
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE tenant_id = '" + t.tenantId() + "'")).isZero();
     }
 
     @Test
@@ -115,7 +194,7 @@ class MemberLifecycleTest extends MembershipTestSupport {
         String refund = "{\"id\":\"REF-" + UUID.randomUUID() + "\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"15.00\"}}";
         assertThat(webhook("PAYMENT.SALE.REFUNDED", refund).getResponse().getStatus()).isEqualTo(200);
         assertThat(webhook("PAYMENT.SALE.REFUNDED", refund).getResponse().getStatus()).isEqualTo(200);   // reenvío con otro id de evento
-        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(-1500, 1500));
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(-1500, 1239));   // la venta neta sigue retenida
         assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);   // la membresía no se cancela sola
         assertThat(notices("membership.refund")).isEqualTo(1);
     }

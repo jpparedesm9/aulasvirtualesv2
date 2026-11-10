@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.billing.MembershipPayments;
 import cloud.aulasvirtuales.lms.billing.PayPalGateway;
 import cloud.aulasvirtuales.lms.billing.PayPalStatus;
 import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
+import cloud.aulasvirtuales.lms.billing.SaleCharges;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
@@ -278,8 +279,10 @@ public class MemberSubscriptionService implements Memberships {
     // ------------------------------------------------------------------ cobros y reembolsos (spec B §4.5)
 
     /**
-     * Pago de membresía y su asiento SALE en UNA transacción (la venta y el asiento son únicos: un reintento no duplica nada); después
-     * concilia (extiende el periodo; un PAST_DUE vuelve a ACTIVE). Si PayPal no responde al conciliar, se relanza: PayPal reintenta.
+     * Pago de membresía y sus asientos (bruto, tarifa y comisión) en UNA transacción (la venta y los asientos son únicos: un reintento no
+     * duplica nada); después concilia (extiende el periodo; un PAST_DUE vuelve a ACTIVE). La comisión del plan vigente y la tarifa estimada
+     * se resuelven antes de abrir la transacción y quedan fijadas en el pago; si esa consulta falla, se relanza sin escribir nada. Si
+     * PayPal no responde al conciliar, se relanza: PayPal reintenta.
      */
     public String recordSale(MemberSub s, PayPalSubscriptionHandler.Sale sale) {
         if (sale == null) {
@@ -287,10 +290,12 @@ public class MemberSubscriptionService implements Memberships {
             reconcile(s);
             return "invalid sale";
         }
+        SaleCharges charges = SaleCharges.of(sale.amountCents(), sale.feeCents(), terms.estimateProcessorFeeCents(sale.amountCents()),
+                terms.commissionPct(s.tenantId()));
         String note;
         try {
             note = write(s.tenantId(), () -> {
-                Optional<UUID> inserted = payments.recordSale(s.tenantId(), s.id(), sale.amountCents(), sale.saleId(), sale.paidAt());
+                Optional<UUID> inserted = payments.recordSale(s.tenantId(), s.id(), sale.amountCents(), sale.saleId(), sale.paidAt(), charges);
                 if (inserted.isEmpty()) {
                     // venta ya registrada: si es la de esta suscripción, su asiento entró con ella; si es de otra (o de un plan), no se toca nada
                     return subs.saleOwner(sale.saleId()).filter(o -> !s.id().equals(o.memberSubscriptionId())).map(o -> {
@@ -301,7 +306,7 @@ public class MemberSubscriptionService implements Memberships {
                 UUID paymentId = inserted.get();
                 // P5: el libro mayor no comprueba que pago e institución casen; se verifica con la fila del pago antes de asentar
                 if (!subs.paymentOwner(paymentId).map(o -> o.consistent(s.tenantId())).orElse(false)) throw new TenantMismatch();
-                ledger.recordSale(s.tenantId(), paymentId, sale.amountCents(), sale.paidAt());
+                ledger.recordSale(s.tenantId(), paymentId, sale.amountCents(), charges, sale.paidAt());
                 return null;
             });
         } catch (TenantMismatch e) {   // se deshizo el pago entero: ni cobro ni asiento

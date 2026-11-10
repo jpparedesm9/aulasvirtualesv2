@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
 import cloud.aulasvirtuales.lms.billing.MembershipPayments;
+import cloud.aulasvirtuales.lms.billing.SaleCharges;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -15,10 +16,13 @@ class MembershipPaymentsImpl implements MembershipPayments {
     MembershipPaymentsImpl(PaymentStore payments) { this.payments = payments; }
 
     @Override
-    public Optional<UUID> recordSale(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt) {
+    public Optional<UUID> recordSale(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt, SaleCharges charges) {
         UUID id = UUID.randomUUID();
-        return payments.insertMembershipIfAbsent(id, tenantId, memberSubscriptionId, amountCents, paypalSaleId, paidAt) ? Optional.of(id) : Optional.empty();
+        return payments.insertMembershipIfAbsent(id, tenantId, memberSubscriptionId, amountCents, paypalSaleId, paidAt, charges) ? Optional.of(id) : Optional.empty();
     }
+
+    @Override
+    public Optional<PaymentCharges> charges(UUID paymentId) { return payments.charges(paymentId); }
 
     @Override
     public List<MembershipPayment> page(UUID tenantId, int page, int size) { return payments.membershipPage(tenantId, page, size); }

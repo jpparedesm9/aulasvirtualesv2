@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.membership.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cloud.aulasvirtuales.lms.billing.SaleCharges;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
@@ -16,6 +17,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 class MembershipIncomeTest extends MembershipTestSupport {
+
+    /** Sin cargos: los ingresos se comparan con el bruto. */
+    private static final SaleCharges NONE = new SaleCharges(0, false, 0, 0);
 
     @Autowired LedgerService ledger;
 
@@ -32,7 +36,7 @@ class MembershipIncomeTest extends MembershipTestSupport {
         MvcTestResult income = api.get(admin, "/api/tenant/membership/income");
         assertThat(income.getResponse().getStatus()).isEqualTo(200);
         assertThat(TenantApi.<Integer>json(income, "$.availableCents")).isEqualTo(-500);
-        assertThat(TenantApi.<Integer>json(income, "$.pendingCents")).isEqualTo(1500);
+        assertThat(TenantApi.<Integer>json(income, "$.pendingCents")).isEqualTo(1239);   // neto: 1500 − tarifa estimada 111 − comisión 150
         assertThat(TenantApi.<Integer>json(income, "$.activeMembers")).isEqualTo(1);
         assertThat(TenantApi.<Integer>json(income, "$.mrrCents")).isEqualTo(1500);
         assertThat(TenantApi.<Integer>json(income, "$.holdDays")).isEqualTo(7);
@@ -74,7 +78,7 @@ class MembershipIncomeTest extends MembershipTestSupport {
         UUID pay = UUID.randomUUID();
         superuser("INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', 1500, 'SALE-LATE-%s', 'COMPLETED', '%s')"
                 .formatted(pay, t.tenantId(), sub, pay, paidLastMonth));
-        ledger.recordSale(t.tenantId(), pay, 1500, paidLastMonth);   // se registra ahora (created_at = ahora)
+        ledger.recordSale(t.tenantId(), pay, 1500, NONE, paidLastMonth);   // se registra ahora (created_at = ahora)
         ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 400);
         ledger.recordAdjustment(t.tenantId(), 700, "ajuste manual");   // sin pago: usa created_at (este mes)
 
@@ -92,7 +96,7 @@ class MembershipIncomeTest extends MembershipTestSupport {
         var other = provision("otra");
         UUID mine = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1500);
         UUID myPay = payment(mine, 1500);
-        ledger.recordSale(t.tenantId(), myPay, 1500, Instant.now());
+        ledger.recordSale(t.tenantId(), myPay, 1500, NONE, Instant.now());
 
         UUID theirs = UUID.randomUUID();
         UUID theirsPastDue = UUID.randomUUID();
@@ -105,8 +109,8 @@ class MembershipIncomeTest extends MembershipTestSupport {
                 + " VALUES ('%s', '" + other.tenantId() + "', '%s', 'MEMBERSHIP', %d, 'SALE-O-%s', 'COMPLETED', '%s')";
         superuser(sub.formatted(theirs, other.adminUserId(), 9900, "ACTIVE"), sub.formatted(theirsPastDue, UUID.randomUUID(), 4400, "PAST_DUE"),
                 pay.formatted(theirPay, theirs, 9900, theirPay, Instant.now()), pay.formatted(theirOldPay, theirs, 4400, theirOldPay, lastMonth));
-        ledger.recordSale(other.tenantId(), theirPay, 9900, Instant.now());
-        ledger.recordSale(other.tenantId(), theirOldPay, 4400, lastMonth);
+        ledger.recordSale(other.tenantId(), theirPay, 9900, NONE, Instant.now());
+        ledger.recordSale(other.tenantId(), theirOldPay, 4400, NONE, lastMonth);
         ledger.recordReversal(other.tenantId(), theirPay, LedgerService.REFUND, 900);
         ledger.recordAdjustment(other.tenantId(), 700, "ajuste de la otra");
         assertThat(ledger.balance(other.tenantId())).isNotEqualTo(new cloud.aulasvirtuales.lms.membership.LedgerBalance(0, 0));   // la otra sí tiene datos

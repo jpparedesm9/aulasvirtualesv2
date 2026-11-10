@@ -96,8 +96,12 @@ public final class SettingKeys {
     public static final String BILLING_HOLD_DAYS = "billing.hold_days";
     /** Meses gratis del pago anual (precio anual = mensual × (12 − meses)); 2 por defecto. Sustituye al descuento porcentual (ADR-0101). */
     public static final String BILLING_ANNUAL_FREE_MONTHS = "billing.annual_free_months";
+    /** Tarifa estimada del procesador cuando el evento de PayPal no la trae: puntos básicos del bruto (540 = 5,40 %) más un fijo en centavos. */
+    public static final String BILLING_PROCESSOR_FEE_BP = "billing.processor_fee_bp";
+    public static final String BILLING_PROCESSOR_FEE_FIXED_CENTS = "billing.processor_fee_fixed_cents";
     public static final List<String> BILLING = List.of(BILLING_ANNUAL_DISCOUNT_PCT, BILLING_GRACE_DAYS, BILLING_SALES_CONTACT_URL,
-            BILLING_WITHDRAWAL_COMMISSION_PCT, BILLING_WITHDRAWAL_MIN_CENTS, BILLING_CONTACT_EMAIL, BILLING_HOLD_DAYS, BILLING_ANNUAL_FREE_MONTHS);
+            BILLING_WITHDRAWAL_COMMISSION_PCT, BILLING_WITHDRAWAL_MIN_CENTS, BILLING_CONTACT_EMAIL, BILLING_HOLD_DAYS, BILLING_ANNUAL_FREE_MONTHS,
+            BILLING_PROCESSOR_FEE_BP, BILLING_PROCESSOR_FEE_FIXED_CENTS);
 
     // Reuniones en línea con Cloudflare RealtimeKit (spec 2026-11-03 §6): una cuenta/app para toda la plataforma.
     public static final String REALTIMEKIT_ACCOUNT_ID = "meetings.realtimekit.account_id";               // cuenta de Cloudflare (32 hex)
