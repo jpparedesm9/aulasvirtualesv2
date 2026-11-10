@@ -8,6 +8,14 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Despliegue de `v2.1.0` (2026-11-10)
+- **`main` no está en ningún árbol de trabajo:** el checkout principal suele estar en otra rama con cambios sin confirmar. Para fusionar por avance directo sin tocar ningún árbol: `git merge-base --is-ancestor main HEAD && git push . HEAD:refs/heads/main` desde el worktree de la rama; después etiqueta y `git push origin main vX.Y.Z`.
+- **Antes de etiquetar, mirar las migraciones de las otras ramas locales** (`git ls-tree -r --name-only <rama> -- backend/src/main/resources/db/migration`): dos ramas pueden haber tomado el mismo número (`feat/cobros-cancelacion` y el frente A tomaron V44). La que llega segunda renumera.
+- **Comandos de varias líneas en el CT por SSH: con heredoc**, `ssh root@host 'pct exec 103 -- bash -s' <<'EOF' … EOF`. Las comillas anidadas dentro de `bash -c "…"` las rompe zsh («no matches found») y se comen las comillas simples del SQL.
+- **`deploy.sh` desatendido:** `pct exec 103 -- tmux new-session -d -s deploy "…/deploy.sh vX.Y.Z --yes > /root/deploy-vX.Y.Z.log 2>&1; echo DEPLOY_EXIT=\$? >> /root/deploy-vX.Y.Z.log"` y esperar a la línea `DEPLOY_EXIT=`; `--dry-run` antes y `git diff --stat <anterior> <nueva> -- infra/` para saber si recreará Postgres o Caddy.
+- **Los logs del backend en producción son JSON:** buscar `"level":"ERROR"`, no ` ERROR `.
+- **`pnpm cf:build` puede hacerse mientras despliega el backend** (no publica nada) siempre que el árbol esté limpio y `HEAD` sea el commit de la etiqueta; los `cf:deploy:*` van después de `DEPLOY_EXIT=0`.
+
 ## Frente A: cierre de la ejecución por subagentes (2026-11-10)
 - **Tras cada ronda que toque primitivas compartidas hay que correr la e2e COMPLETA, no solo el proyecto tocado:** las rondas de la Tarea 15 y de la revisión final solo corrieron `--project=mobile`; la corrida completa del cierre sacó 2 fallos en `site-home.spec.ts` que nadie había visto.
 - **axe mide el contraste con el color ya compuesto:** a mitad del fundido de entrada de un diálogo ve colores mezclados que cambian en cada corrida (3,51; 4,06). `expectAccessible` (`e2e/a11y.ts`) espera ahora a las animaciones finitas, con tope de 2 s.
