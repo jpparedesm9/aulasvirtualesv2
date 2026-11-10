@@ -86,7 +86,8 @@ describe('IncomeView', () => {
     const row = await within(payments).findByRole('row', { name: /Miembro eliminado/ });
     expect(row).toHaveTextContent(/1,11/);
     expect(row).toHaveTextContent(/1,50/);
-    expect(row).toHaveTextContent(/12,39/);
+    expect(row).toHaveTextContent(/1,50/);
+    expect(row).not.toHaveTextContent(/12,39/);   // reembolsado: sin neto
   });
 
   it('explains a negative balance without alarm', async () => {

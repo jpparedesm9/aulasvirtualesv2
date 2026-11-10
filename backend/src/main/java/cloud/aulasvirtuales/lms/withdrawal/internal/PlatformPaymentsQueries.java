@@ -28,6 +28,7 @@ public class PlatformPaymentsQueries {
     public record LedgerRow(UUID id, String kind, long amountCents, Instant availableAt, Instant createdAt, UUID paymentId, UUID withdrawalId,
                             String note) { }
 
+    /** Nota: {@code COMMISSION_REFUND} no genera fila REFUND (solo resta del total de comisión), así que el filtro REFUND no la incluye, a propósito. */
     private static final String MOVEMENTS = """
             SELECT b.id, b.tenant_id, b.kind AS type, b.paid_at AS moved_at, b.amount_cents::bigint AS amount_cents, NULL::bigint AS commission_cents,
                    b.paypal_sale_id AS reference, b.status

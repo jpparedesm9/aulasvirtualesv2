@@ -81,6 +81,16 @@ class PlatformBillingControllerTest extends BillingTestSupport {
     }
 
     @Test
+    void manualRefundOfAPackProducesItsRefundRowInThePortalListing() {
+        UUID pack = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(pack, t.tenantId(), null, "ADDON_PACK", 1900, "SALE-PK-" + pack, "COMPLETED", Instant.now(), null));
+        assertThat(platformPost("/api/platform/billing/payments/" + pack + "/refunded", "{}").getResponse().getStatus()).isEqualTo(200);
+        MvcTestResult listing = platformGet("/api/platform/payments?tenantId=" + t.tenantId());
+        assertThat(TenantApi.<java.util.List<String>>json(listing, "$.rows[*].type")).containsExactlyInAnyOrder("ADDON_PACK", "REFUND");
+        assertThat(TenantApi.<Integer>json(listing, "$.totals.refundCents")).isEqualTo(-1900);
+    }
+
+    @Test
     void tenantAdminCannotReachThePortalBillingEndpoints() {
         String id = t.tenantId().toString();
         for (String uri : new String[] {"/api/platform/billing/subscriptions", "/api/platform/billing/tenants/" + id, "/api/platform/billing/payments"}) {

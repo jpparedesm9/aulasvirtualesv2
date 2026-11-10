@@ -32,7 +32,7 @@ describe('PricingSection', () => {
     expect(within(card('BASIC')).getByText('Hasta 20 usuarios')).toBeInTheDocument();
     expect(within(card('BASIC')).getByText('1000 consultas de IA al mes')).toBeInTheDocument();
     expect(within(card('BASIC')).getByText('2000 min de reunión al mes')).toBeInTheDocument();
-    expect(within(card('BASIC')).getByText('Vende membresías: 8 % de comisión por venta')).toBeInTheDocument();
+    expect(within(card('BASIC')).getByText('Vende membresías: 8 % de comisión por venta, más la tarifa del procesador de pagos')).toBeInTheDocument();
     expect(within(card('BASIC')).getByText('De 6 a 20 usuarios.')).toBeInTheDocument();
     expect(within(card('FREE')).getByText('100 consultas de IA al mes')).toBeInTheDocument();
     expect(within(card('FREE')).getByText('Hasta 5 usuarios')).toBeInTheDocument();

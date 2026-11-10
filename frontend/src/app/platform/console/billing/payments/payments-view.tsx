@@ -124,7 +124,7 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
       ) : (
         <>
           <section aria-label={t('totalsTitle')} className="grid gap-4">
-            <div className="grid gap-6 sm:grid-cols-3">
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
               <Stat label={t('totalPlans')} value={usd(totals.platformPlanCents)} />
               <Stat label={t('totalPacks')} value={usd(totals.addonPackCents)} />
               <Stat label={t('totalMemberships')} value={usd(totals.membershipCents)} />

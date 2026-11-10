@@ -102,6 +102,15 @@ class PlatformPaymentsControllerTest extends WithdrawalTestSupport {
 
         MvcTestResult r = platformGet("/api/platform/payments?tenantId=" + t.tenantId());
         assertThat(TenantApi.<Integer>json(r, "$.totals.commissionCents")).isEqualTo(60);
+        // retiro antiguo pagado con comisión: se suma una sola vez, sin tocar la comisión de ventas
+        jdbc().sql("""
+                INSERT INTO withdrawal (id, tenant_id, requested_by, status, gross_cents, commission_pct, commission_cents, net_cents, method,
+                                        destination_enc, destination_hint, paid_reference, paid_at, decided_by, decided_at, paid_by)
+                VALUES (:id, :t, :by, 'PAID', 5000, 10, 500, 4500, 'PAYPAL', :enc, 'pa***@x.test', 'PP-LEG', now(), :root, now(), :root)""")
+                .param("id", UUID.randomUUID()).param("t", t.tenantId()).param("by", t.adminUserId()).param("enc", new byte[] {1}).param("root", rootId).update();
+        assertThat(TenantApi.<Integer>json(platformGet("/api/platform/payments?tenantId=" + t.tenantId()), "$.totals.commissionCents")).isEqualTo(560);
+        assertThat(TenantApi.<Integer>json(platformGet("/api/platform/payments?type=MEMBERSHIP&tenantId=" + t.tenantId()), "$.totals.commissionCents")).isEqualTo(60);
+        assertThat(TenantApi.<Integer>json(platformGet("/api/platform/payments?type=WITHDRAWAL&tenantId=" + t.tenantId()), "$.totals.commissionCents")).isEqualTo(500);
         assertThat(TenantApi.<Integer>json(platformGet("/api/platform/payments?type=PLATFORM_PLAN&tenantId=" + t.tenantId()), "$.totals.commissionCents")).isZero();
         assertThat(TenantApi.<Integer>json(platformGet("/api/platform/payments?from=2099-01-01T00:00:00Z&tenantId=" + t.tenantId()), "$.totals.commissionCents")).isZero();
     }

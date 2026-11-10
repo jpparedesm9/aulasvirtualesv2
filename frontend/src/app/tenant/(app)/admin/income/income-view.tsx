@@ -127,9 +127,9 @@ export function IncomeView({ initial, locale }: { initial?: Income; locale: stri
                     <TableCell>{date(p.paidAt)}</TableCell>
                     <TableCell>{p.memberName ?? t('unknownMember')}</TableCell>
                     <TableCell>{money(p.amountCents)}</TableCell>
-                    <TableCell>{money(p.feeCents)}</TableCell>
-                    <TableCell>{money(p.commissionCents)}</TableCell>
-                    <TableCell>{money(p.netCents)}</TableCell>
+                    <TableCell className="tabular-nums">{money(p.feeCents)}</TableCell>
+                    <TableCell className="tabular-nums">{money(p.commissionCents)}</TableCell>
+                    <TableCell className="tabular-nums">{p.status === 'REFUNDED' ? '—' : money(p.netCents)}</TableCell>
                     <TableCell><Badge tone={p.status === 'COMPLETED' ? 'success' : 'neutral'}>{t(`payment${p.status}`)}</Badge></TableCell>
                   </TableRow>
                 ))}
