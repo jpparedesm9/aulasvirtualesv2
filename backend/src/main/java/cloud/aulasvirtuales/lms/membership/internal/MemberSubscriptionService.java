@@ -123,12 +123,15 @@ public class MemberSubscriptionService implements Memberships {
     /**
      * Vigencia con tope duro aunque el repaso se retrase (aprendizaje de A): FREE/MANUAL ACTIVE sin fin o hasta su fin; PAYPAL ACTIVE
      * hasta el fin más la gracia (sin baja) o hasta el fin (con baja pedida, confirmada o no); PAST_DUE hasta el fin más la gracia, o
-     * hasta el fin si tiene la baja pedida (tras la baja no hay gracia).
+     * hasta el fin si tiene la baja pedida (tras la baja no hay gracia). Una sucesora de «mantener» que aún no empezó
+     * ({@link #notStarted}) no está en vigor: hasta su inicio la cubre la cancelada, y así una baja pendiente en PayPal de la sucesora
+     * nunca da acceso cuando la cancelada ya terminó (p. ej. por un reembolso). Desde su inicio, la regla de siempre.
      */
     static boolean inForce(MemberSub s, Instant now, Duration grace) {
         Instant end = s.currentPeriodEnd();
         return switch (s.status()) {
             case ACTIVE -> {
+                if (notStarted(s, now)) yield false;   // sucesora sin empezar: hasta su inicio la cubre la cancelada
                 if (end == null) yield true;
                 boolean renewable = s.source() == MemberSource.PAYPAL && !cancelRequested(s);
                 yield !now.isAfter(renewable ? end.plus(grace) : end);
@@ -284,7 +287,9 @@ public class MemberSubscriptionService implements Memberships {
                 end = fresh.currentPeriodEnd();
             } else {
                 start = remote.startTime() != null ? remote.startTime() : fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now;
-                end = remote.nextBillingTime() != null ? remote.nextBillingTime() : plusMonth(start);
+                // sucesora con inicio futuro: su primer periodo termina en su primer cobro (nunca un mes sin cobrar en vigor)
+                boolean successorAhead = fresh.succeedsId() != null && fresh.status() == SubscriptionStatus.PENDING && start.isAfter(now);
+                end = remote.nextBillingTime() != null ? remote.nextBillingTime() : successorAhead ? start : plusMonth(start);
             }
             boolean first = fresh.status() == SubscriptionStatus.PENDING;
             boolean recovered = fresh.status() == SubscriptionStatus.PAST_DUE;
@@ -552,7 +557,13 @@ public class MemberSubscriptionService implements Memberships {
         if (open.isEmpty()) throw new DomainException(ErrorCode.NOT_FOUND);
         MemberSub s = open.get(open.size() - 1);
         if (s.succeedsId() != null && s.status() == SubscriptionStatus.PENDING) {
-            s = abandonPending(s);
+            try {
+                s = abandonPending(s);
+            } catch (RuntimeException e) {   // PayPal no deja leerla: nunca 502; se sigue con la cancelada y el repaso la retira después
+                log.warn("Baja del miembro: no se pudo retirar la sucesora {} ({}); se sigue con la cancelada", s.id(), e.getClass().getSimpleName());
+                if (open.size() < 2) return s;
+                s = open.get(open.size() - 2);
+            }
             if (!s.status().open()) return s;
         }
         return requestCancel(s, CancelOrigin.SELF, reason, userId, null);
@@ -675,11 +686,13 @@ public class MemberSubscriptionService implements Memberships {
     /**
      * La cancelada que se puede mantener entre las abiertas de un miembro: la más reciente ACTIVE o PAST_DUE con la baja pedida y al
      * menos {@link #KEEP_MIN_LEFT} de periodo por delante. Vacío si alguna abierta ACTIVE o PAST_DUE se renueva (sin baja pedida: ya hay
-     * una sucesora aprobada o nunca canceló). Una sucesora PENDING no lo impide: «mantener» la retira antes de crear otra.
+     * una sucesora aprobada o nunca canceló) o hay una sucesora aprobada sin empezar, aunque su baja esté pendiente en PayPal (nunca una
+     * sucesora de la sucesora). Una sucesora PENDING no lo impide: «mantener» la retira antes de crear otra.
      */
     static Optional<MemberSub> keepable(List<MemberSub> open, Instant now) {
         MemberSub found = null;
         for (MemberSub s : open) {
+            if (notStarted(s, now)) return Optional.empty();   // ya hay una sucesora aprobada (o su baja sigue pendiente en PayPal)
             if (s.status() != SubscriptionStatus.ACTIVE && s.status() != SubscriptionStatus.PAST_DUE) continue;
             if (!cancelRequested(s)) return Optional.empty();
             if (s.currentPeriodEnd() != null && s.currentPeriodEnd().isAfter(now.plus(KEEP_MIN_LEFT))) found = s;

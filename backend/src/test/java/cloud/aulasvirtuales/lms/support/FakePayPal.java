@@ -140,6 +140,10 @@ public final class FakePayPal {
         subs.computeIfPresent(id, (k, s) -> s.with("ACTIVE", omitNextBillingTime ? null
                 : s.startTime().isAfter(Instant.now()) ? s.startTime() : Instant.now().plus(30, ChronoUnit.DAYS)));
     }
+    /** Llegó el inicio (futuro al crearla) de una suscripción aprobada: {@code start_time} pasa a {@code start} y PayPal cobra el siguiente un mes después. */
+    public void started(String id, Instant start) {
+        subs.computeIfPresent(id, (k, s) -> new FakeSub(s.id(), s.planId(), s.customId(), s.status(), start, start.plus(30, ChronoUnit.DAYS)));
+    }
     public void suspend(String id) { subs.computeIfPresent(id, (k, s) -> s.with("SUSPENDED", s.nextBillingTime())); }
     /** La persona aprobó el pedido en PayPal (pendiente de captura). */
     public void approveOrder(String id) { orders.computeIfPresent(id, (k, o) -> o.with("APPROVED")); }

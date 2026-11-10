@@ -77,6 +77,14 @@ class MembershipKeepTest extends MembershipTestSupport {
         superuser("UPDATE member_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + s.id() + "'");
     }
 
+    /** El relevo llega: la cancelada termina y su sucesora empieza en ese mismo instante (su primer cobro aún sin aviso). */
+    private void handOverNow(MemberSub pred, MemberSub succ) {
+        Instant at = Instant.now().minusSeconds(60);
+        superuser("UPDATE member_subscription SET current_period_end = '" + at + "' WHERE id = '" + pred.id() + "'");
+        superuser("UPDATE member_subscription SET current_period_start = '" + at + "', current_period_end = '" + at + "' WHERE id = '" + succ.id() + "'");
+        FakePayPal.get().started(succ.paypalSubscriptionId(), at);   // en PayPal el inicio también pasó
+    }
+
     private long membershipEnrollments(UUID userId, String status) {
         return superuserCount("""
                 SELECT count(*) FROM enrollment e JOIN enrol_method m ON m.id = e.method_id
@@ -126,7 +134,7 @@ class MembershipKeepTest extends MembershipTestSupport {
         assertThat(api.post(m.token(), KEEP, "{}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");
 
         // relevo: la cancelada vence y la sucesora cobra su primer periodo con una venta normal
-        periodEndsNow(pred);
+        handOverNow(pred, succ);
         assertThat(lifecycle.expireIfDue(reload(pred), GRACE).status()).isEqualTo(SubscriptionStatus.EXPIRED);
         assertThat(active(pred.userId())).isTrue();   // después
         String saleId = "SALE-K-" + UUID.randomUUID();
@@ -242,7 +250,7 @@ class MembershipKeepTest extends MembershipTestSupport {
         lifecycle.markExpiring(reload(pred));
         assertThat(notices("membership.expiring")).isZero();   // no termina: la sucesora toma el relevo
 
-        periodEndsNow(pred);
+        handOverNow(pred, succ);
         lifecycle.sweep();
 
         assertThat(reload(pred).status()).isEqualTo(SubscriptionStatus.EXPIRED);
@@ -427,5 +435,106 @@ class MembershipKeepTest extends MembershipTestSupport {
         lifecycle.recordSale(old, new PayPalSubscriptionHandler.Sale("SALE-K-" + UUID.randomUUID(), 1500,
                 reload(old).cancellation().requestedAt().minusSeconds(60), null));
         assertThat(reload(old).status()).isEqualTo(SubscriptionStatus.EXPIRED);   // el periodo que pagaría ya terminó
+    }
+
+    // ------------------------------------------------------------------ ronda de correcciones 1
+
+    /** Important: con un reembolso de la institución y PayPal sin cancelar la sucesora, la sucesora (sin empezar) no da acceso gratis. */
+    @Test
+    void anAdminRefundEndsAccessEvenIfPayPalFailsToCancelTheSuccessor() {
+        Member m = member("keep17");
+        String saleId = "SALE-K-" + UUID.randomUUID();
+        FakePayPal.get().registerSale(saleId, "15.00");
+        lifecycle.recordSale(m.sub(), new PayPalSubscriptionHandler.Sale(saleId, 1500, Instant.now(), null));
+        MemberSub succ = keptAndApproved(m);
+        MemberSub pred = reload(m.sub());
+        ledger.recordAdjustment(t.tenantId(), 10_000, "saldo de prueba");
+        FakePayPal.get().failCancellation(true);
+
+        MvcTestResult r = api.post(admin, "/api/tenant/membership/members/" + pred.userId() + "/cancel", "{\"refundLastPayment\":true}");
+
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<String>json(r, "$.refund")).isEqualTo("DONE");
+        assertThat(reload(pred).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.ACTIVE);   // baja pendiente en PayPal
+        assertThat(reload(succ).cancellation().pending()).isTrue();
+        assertThat(active(pred.userId())).isFalse();
+        FakePayPal.get().failCancellation(false);
+        lifecycle.retryPendingCancels();
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(active(pred.userId())).isFalse();
+    }
+
+    /** Sin hueco: en el instante del relevo la cancelada (hasta su fin) y la sucesora (desde su inicio) están en vigor. */
+    @Test
+    void atTheExactHandOverInstantBothAreInForceAndAfterItTheSuccessorAloneCovers() {
+        Member m = member("keep18");
+        MemberSub succ = keptAndApproved(m);
+        MemberSub pred = reload(m.sub());
+        Instant e = pred.currentPeriodEnd();
+        assertThat(succ.currentPeriodStart()).isEqualTo(e);
+        assertThat(MemberSubscriptionService.inForce(pred, e, GRACE)).isTrue();
+        assertThat(MemberSubscriptionService.inForce(succ, e, GRACE)).isTrue();
+        assertThat(MemberSubscriptionService.inForce(succ, e.minusSeconds(1), GRACE)).isFalse();   // antes, la cubre la cancelada
+        assertThat(MemberSubscriptionService.inForce(succ, e.plus(GRACE), GRACE)).isTrue();
+
+        // la cancelada acaba de vencer y la venta de la sucesora aún no llegó
+        superuser("UPDATE member_subscription SET current_period_start = now() - interval '1 second', current_period_end = now() - interval '1 second'"
+                + " WHERE id IN ('" + pred.id() + "','" + succ.id() + "')");
+        assertThat(lifecycle.expireIfDue(reload(pred), GRACE).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(active(pred.userId())).isTrue();
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    /** Minor 3: con la baja de la sucesora pendiente en PayPal no se ofrece mantener ni se crea una sucesora de la sucesora. */
+    @Test
+    void thereIsNoKeepWhileTheSuccessorsOwnCancelIsPending() {
+        Member m = member("keep19");
+        MemberSub succ = keptAndApproved(m);
+        FakePayPal.get().failCancellation(true);
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        assertThat(reload(succ).cancellation().pending()).isTrue();
+
+        assertThat(TenantApi.<Boolean>json(me(m), "$.subscription.keepAvailable")).isFalse();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");
+        assertThat(memberSubs.successorOf(succ.id())).isEmpty();
+        assertThat(successorOf(m.sub()).id()).isEqualTo(succ.id());
+    }
+
+    /** Minor 4: si PayPal no deja leer la sucesora PENDING, cancelar nunca responde 502 (la retira el repaso después). */
+    @Test
+    void cancellingNeverAnswers502WhenThePendingSuccessorCannotBeRead() {
+        Member m = member("keep20");
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatusOk();
+        MemberSub succ = successorOf(m.sub());
+        FakePayPal.get().failSubscriptionReads(true);
+        try {
+            assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+            assertThat(api.post(admin, "/api/tenant/membership/members/" + succ.userId() + "/cancel", "{\"refundLastPayment\":false}")).hasStatusOk();
+        } finally {
+            FakePayPal.get().failSubscriptionReads(false);
+        }
+        assertThat(reload(succ).status()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(reload(m.sub()).cancelAtPeriodEnd()).isTrue();
+    }
+
+    /** Minor 5: sin próximo cobro en la aprobación, la sucesora termina su primer periodo en su inicio (sin un mes sin cobrar en vigor). */
+    @Test
+    void anApprovedSuccessorWithoutNextBillingTimeEndsAtItsStart() {
+        Member m = member("keep21");
+        assertThat(api.post(m.token(), CANCEL, "{}")).hasStatusOk();
+        assertThat(api.post(m.token(), KEEP, "{}")).hasStatusOk();
+        MemberSub succ = successorOf(m.sub());
+        FakePayPal.get().omitNextBillingTime(true);
+        try {
+            FakePayPal.get().activate(succ.paypalSubscriptionId());
+            assertThat(join.afterReturn(t.tenantId(), succ.id())).isEqualTo(SubscriptionStatus.ACTIVE);
+        } finally {
+            FakePayPal.get().omitNextBillingTime(false);
+        }
+        MemberSub a = reload(succ);
+        assertThat(a.currentPeriodStart()).isEqualTo(reload(m.sub()).currentPeriodEnd());
+        assertThat(a.currentPeriodEnd()).isEqualTo(a.currentPeriodStart());
     }
 }

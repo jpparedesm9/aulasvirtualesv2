@@ -272,7 +272,12 @@ public class MemberCancellationService {
     private MemberSub stop(MemberSub o, UUID actor, String note) {
         MemberSub cur = o;
         if (cur.succeedsId() != null && cur.status() == SubscriptionStatus.PENDING) {
-            cur = lifecycle.abandonPending(cur);
+            try {
+                cur = lifecycle.abandonPending(cur);
+            } catch (RuntimeException e) {   // PayPal no deja leerla: nunca 502; la retira el repaso (no cobra sin aprobar)
+                log.warn("Baja por la institución: no se pudo retirar la sucesora {} ({})", cur.id(), e.getClass().getSimpleName());
+                return cur;
+            }
             if (!cur.status().open() || cur.status() == SubscriptionStatus.PENDING) return cur;
         }
         return lifecycle.requestCancel(cur, CancelOrigin.ADMIN, CancelReason.NONE, actor, note);
