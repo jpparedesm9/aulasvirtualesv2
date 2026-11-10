@@ -1045,7 +1045,7 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
 
 ## Frente B: administración académica (spec aprobada el 2026-11-10)
 - [x] **Entrega 1, respaldo ampliado (implementada en la rama el 2026-11-10, sin desplegar):** `item_progress`, `assignment_submission` y `assignment_submission_file` en el respaldo de la institución; quitar el filtro que excluye los archivos de entregas. Plan: `docs/superpowers/plans/2026-11-10-frente-b-entrega-1-respaldo-ampliado.md` (4 tareas, sin migración), ejecutado.
-- [ ] **Entrega 2, paralelos:** `course_group`, modo por curso, visibilidad por asignación, `assignment:grade`, paralelo de destino en métodos de matrícula, audiencia de eventos por paralelo.
+- [ ] **Entrega 2, paralelos (plan `docs/superpowers/plans/2026-11-10-frente-b-entrega-2-paralelos.md`, 15 tareas, pendiente de ejecutar):** `course_group`, modo por curso, visibilidad por asignación, `assignment:grade`, paralelo de destino en métodos de matrícula, audiencia de eventos por paralelo.
 - [ ] **Entrega 3, periodo académico:** `academic_period`, solo lectura al cerrar (una puerta por módulo), tareas automáticas que saltan cursos cerrados.
 - [ ] **Entrega 4, carga masiva de usuarios:** alta sin contraseña, trabajo en segundo plano, cola persistida de bienvenidas, informe por fila; corregir `PRODUCT.md`.
 - [ ] **Respaldo programado con archivos que supera el tope de 2 GB:** hoy termina `FAILED` entero y sin aviso (los archivos de entregas cuentan desde la entrega 1 y no los limita la cuota). Hacer que caiga a «solo datos» con aviso al administrador; mientras tanto, la consulta previa al despliegue de `docs/deploy.md` §7.
