@@ -71,6 +71,11 @@ No hay CI que las ejecute por nosotros: quien etiqueta una versión corre estas 
 
 Ambas sustituyen al CI: son el único control automático de accesibilidad y de uso móvil antes de publicar.
 
+### Después de desplegar la versión de accesibilidad y modo adaptable
+
+- **Fijar el contacto de accesibilidad** en la consola de plataforma, `/console/settings/accessibility`. Hasta entonces `/accesibilidad` responde 404 y el pie del acceso (`/login`) no muestra el enlace.
+- La migración **V44** corre sola al arrancar el backend (Flyway) y oscurece dos tonos (`fg.muted` y `fg.subtle`) del tema `aurora` del catálogo para que cumplan el contraste mínimo; no toca nada más y sube la versión del tema (la caché de `/theme.css` se renueva sola).
+
 ## 1. Servidor único (retirado)
 
 El compose de servidor único (`docker-compose.prod.yml`, con `frontend`, un S3 propio y un Caddy con TLS bajo demanda) **se retiró el 2026-11-04**: la
