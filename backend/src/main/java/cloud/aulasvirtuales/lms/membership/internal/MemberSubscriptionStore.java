@@ -219,10 +219,13 @@ public class MemberSubscriptionStore {
                 .param("at", MembershipJdbc.odt(at)).param("id", id).update();
     }
 
-    /** Abiertas de PayPal con baja pedida y aún sin confirmar en PayPal, las pedidas hace más tiempo primero. */
+    /**
+     * De PayPal con baja pedida y aún sin confirmar en PayPal, las pedidas hace más tiempo primero: las abiertas y las vencidas por un
+     * reembolso de la institución (el acceso terminó, pero PayPal aún puede cobrar).
+     */
     @Transactional(readOnly = true)
     public List<MemberSub> pendingCancels(int limit) {
-        return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE status IN ('PENDING','ACTIVE','PAST_DUE') AND source = 'PAYPAL'"
+        return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE status IN ('PENDING','ACTIVE','PAST_DUE','EXPIRED') AND source = 'PAYPAL'"
                         + " AND paypal_subscription_id IS NOT NULL AND cancel_requested_at IS NOT NULL AND cancel_confirmed_at IS NULL"
                         + " ORDER BY cancel_requested_at, id LIMIT :l")
                 .param("l", limit).query(MemberSubscriptionStore::map).list();

@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.billing.CancelOrigin;
 import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
+import cloud.aulasvirtuales.lms.membership.internal.MemberCancellationService;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
 import cloud.aulasvirtuales.lms.membership.internal.MembershipJoinService;
 import jakarta.validation.constraints.Email;
@@ -61,6 +62,19 @@ public final class MembershipDtos {
                     c == null ? null : c.reasonText(), c != null && c.pending());
         }
     }
+    /**
+     * Cancelar el cobro de un miembro (administración): reembolsar o no el último pago y una nota opcional (se recorta; más de 500
+     * caracteres, 422).
+     */
+    public record MemberCancelRequest(boolean refundLastPayment, String note) { }
+    /** Vista previa: ver {@code MemberCancellationService.Preview}. {@code refundBlocked}: NO_PAYMENT, PERIOD_ENDED, ALREADY_REFUNDED o INSUFFICIENT_BALANCE. */
+    public record MemberCancelPreview(boolean cancellable, Instant periodEnd, boolean refundable, Integer refundDebitCents, String refundBlocked) {
+        public static MemberCancelPreview of(MemberCancellationService.Preview p) {
+            return new MemberCancelPreview(p.cancellable(), p.periodEnd(), p.refundable(), p.refundDebitCents(), p.refundBlocked() == null ? null : p.refundBlocked().name());
+        }
+    }
+    /** {@code refund}: NONE (no se pidió), DONE o FAILED (PayPal lo rechazó; la baja sigue hecha). */
+    public record MemberCancelResponse(MemberRow member, String refund) { }
     /** {@code netCents}: lo que el cobro acredita a la institución (importe − tarifa − comisión), sin descontar reembolsos. */
     public record PaymentRow(UUID id, String memberName, int amountCents, String status, Instant paidAt, Instant refundedAt, int feeCents, int commissionCents,
                              int netCents) { }

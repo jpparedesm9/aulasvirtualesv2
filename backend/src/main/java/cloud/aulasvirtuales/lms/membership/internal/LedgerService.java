@@ -99,6 +99,9 @@ public class LedgerService implements Ledger {
         return (2 * charges.commissionCents() * refundedCents + gross) / (2 * gross);
     }
 
+    /** Centavos ya reembolsados del pago (en positivo): sus {@code REFUND} y {@code REVERSAL}, con referencia o sin ella. */
+    public long refundedCents(UUID paymentId) { return -store.sumOfPayment(paymentId, REFUND, REVERSAL); }
+
     /** ¿Ya hay un asiento de ese tipo con esa referencia externa (un reenvío del mismo reembolso)? */
     public boolean hasReference(String kind, String externalRef) { return store.hasReference(kind, externalRef); }
 

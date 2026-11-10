@@ -510,6 +510,23 @@ public class MemberSubscriptionService implements Memberships {
         return cur;
     }
 
+    /**
+     * La institución reembolsó el último pago (spec §4.4): el acceso termina en el acto. Bajo el bloqueo de la fila y dentro de la
+     * transacción del llamador (la del asiento del reembolso), la fila abierta vence y {@link MembershipChanged} sale tras el commit,
+     * sin los avisos de vencimiento ni de baja (el miembro recibe el de la cancelación por la institución). La baja pedida sigue su
+     * curso: si PayPal aún no la confirmó, {@link #retryPendingCancels} la reintenta aunque la fila ya esté vencida.
+     */
+    public MemberSub endNowAfterRefund(MemberSub s) {
+        return write(s.tenantId(), () -> {
+            MemberSub fresh = locked(s);
+            if (fresh.status() != SubscriptionStatus.ACTIVE && fresh.status() != SubscriptionStatus.PAST_DUE) return fresh;
+            MemberSub u = fresh.with(SubscriptionStatus.EXPIRED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
+            subs.update(u);
+            changed(u);
+            return u;
+        });
+    }
+
     /** Avisos de una baja recién registrada, ya fuera de la transacción. «Cancelada» solo si conserva el acceso: si venció, avisó {@link #expireNow}. */
     private void notifyCancelRequested(MemberSub s, CancelOrigin origin, CancelReason reason) {
         boolean keepsAccess = s.status().open() && periodAhead(s, Instant.now());
@@ -569,7 +586,8 @@ public class MemberSubscriptionService implements Memberships {
      */
     private void retryCancel(MemberSub s) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
-        if (!cur.status().open() || cur.cancellation() == null || !cur.cancellation().pending() || !chargedByPayPal(cur)) return;
+        boolean retriable = cur.status().open() || cur.status() == SubscriptionStatus.EXPIRED;   // vencida por un reembolso: PayPal aún cobra
+        if (!retriable || cur.cancellation() == null || !cur.cancellation().pending() || !chargedByPayPal(cur)) return;
         PayPalStatus remote = null;
         try {
             remote = PayPalStatus.of(paypal.getSubscription(cur.paypalSubscriptionId()).status());

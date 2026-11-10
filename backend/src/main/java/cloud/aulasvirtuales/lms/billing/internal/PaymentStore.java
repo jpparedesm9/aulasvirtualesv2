@@ -124,6 +124,18 @@ public class PaymentStore {
                 .param("l", limit).query((rs, n) -> new LateCharge(rs.getObject("id", UUID.class), rs.getString("paypal_sale_id"))).list();
     }
 
+    /** El cobro de membresía más reciente de la suscripción de miembro (sin los tardíos), si lo hay. */
+    @Transactional(readOnly = true)
+    public Optional<MembershipPayments.LastSale> lastMembershipSale(UUID memberSubscriptionId) {
+        return jdbc.sql("""
+                SELECT id, paypal_sale_id, amount_cents, coalesce(commission_cents, 0) AS commission_cents, status, paid_at, late_charge FROM billing_payment
+                 WHERE member_subscription_id = :s AND kind = 'MEMBERSHIP' AND NOT late_charge ORDER BY paid_at DESC, id DESC LIMIT 1""")
+                .param("s", memberSubscriptionId)
+                .query((rs, n) -> new MembershipPayments.LastSale(rs.getObject("id", UUID.class), rs.getString("paypal_sale_id"), rs.getInt("amount_cents"),
+                        rs.getInt("commission_cents"), rs.getString("status"), SubscriptionStore.ts(rs, "paid_at"), rs.getBoolean("late_charge")))
+                .optional();
+    }
+
     /** Bruto y comisión del pago (0 si la columna es nula: pagos anteriores a la venta neta). */
     @Transactional(readOnly = true)
     public Optional<MembershipPayments.PaymentCharges> charges(UUID paymentId) {

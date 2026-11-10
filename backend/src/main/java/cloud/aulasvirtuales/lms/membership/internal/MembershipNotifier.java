@@ -61,6 +61,15 @@ public class MembershipNotifier {
     public void expiring(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRING, () -> day(s.currentPeriodEnd())); }
     public void expired(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRED, () -> day(Instant.now())); }
     public void cancelled(MemberSub s) { toMember(s, MembershipNotificationTypes.CANCELLED, () -> day(s.currentPeriodEnd())); }
+    /**
+     * Al miembro: la institución canceló su membresía (spec §4.4). Fecha: hasta cuándo conserva el acceso (hoy si se le reembolsó o
+     * ya no está vigente); importe: lo reembolsado ({@code USD 0.00} sin reembolso).
+     */
+    public void cancelledByAdmin(MemberSub s, long refundedCents) {
+        send(s == null ? null : s.tenantId(), MembershipNotificationTypes.CANCELLED_BY_ADMIN, () -> List.of(s.userId()),
+                () -> day(refundedCents == 0 && s.status().open() && s.currentPeriodEnd() != null ? s.currentPeriodEnd() : Instant.now()),
+                money(refundedCents), () -> "", null, MEMBER_LINK);
+    }
     public void memberJoined(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_JOINED, "", () -> memberName(s)); }
     public void memberLeft(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_LEFT, "", () -> memberName(s)); }
     /** A los administradores: un miembro pidió la baja. Fecha: fin del acceso (hoy si venció en el acto); motivo: código y texto tal cual (o «—»). */

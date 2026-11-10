@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.membership.LedgerBalance;
 import cloud.aulasvirtuales.lms.membership.Memberships;
 import cloud.aulasvirtuales.lms.membership.internal.LedgerService;
+import cloud.aulasvirtuales.lms.membership.internal.MemberCancellationService;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionService;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
@@ -18,6 +19,9 @@ import cloud.aulasvirtuales.lms.membership.internal.MembershipOfferService.Offer
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.CancelRequest;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.IncomeView;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.JoinResponse;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberCancelPreview;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberCancelRequest;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberCancelResponse;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberRow;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberView;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MonthView;
@@ -39,6 +43,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -60,10 +65,11 @@ public class TenantMembershipController {
     private final UserAccounts accounts;
     private final BillingTerms terms;
     private final Memberships memberships;
+    private final MemberCancellationService cancellations;
 
     public TenantMembershipController(MembershipOfferService offers, MembershipJoinService join, MemberSubscriptionService lifecycle, LedgerService ledger,
                                       MemberSubscriptionStore subs, MembershipPayments payments, UserAccounts accounts, BillingTerms terms,
-                                      Memberships memberships) {
+                                      Memberships memberships, MemberCancellationService cancellations) {
         this.offers = offers;
         this.join = join;
         this.lifecycle = lifecycle;
@@ -73,6 +79,7 @@ public class TenantMembershipController {
         this.accounts = accounts;
         this.terms = terms;
         this.memberships = memberships;
+        this.cancellations = cancellations;
     }
 
     @GetMapping("/offer")
@@ -111,6 +118,23 @@ public class TenantMembershipController {
             return MemberRow.of(r, u == null ? null : u.displayName(), u == null ? null : u.email());
         }).toList();
         return new PageResponse<>(content, subs.count(tenantId, status), p, s);
+    }
+
+    /** Lo que verá el administrador antes de cancelar el cobro de un miembro: fin del periodo y si puede reembolsar (y cuánto se descuenta). */
+    @GetMapping("/members/{userId}/cancel-preview")
+    @PreAuthorize("@perm.has('membership:manage')")
+    public MemberCancelPreview cancelPreview(@PathVariable UUID userId) {
+        return MemberCancelPreview.of(cancellations.preview(TenantContext.require(), userId));
+    }
+
+    /** Cancela el cobro de un miembro (origen ADMIN, nota opcional) y, si se pide, reembolsa su último pago (spec cancelación §4.4). */
+    @PostMapping("/members/{userId}/cancel")
+    @PreAuthorize("@perm.has('membership:manage')")
+    public MemberCancelResponse cancelMember(@PathVariable UUID userId, @RequestBody(required = false) MemberCancelRequest body) {
+        UUID tenantId = TenantContext.require();
+        MemberCancellationService.Result r = cancellations.cancel(tenantId, userId, body != null && body.refundLastPayment(), body == null ? null : body.note(), userId());
+        UserAccount u = accounts.findById(r.member().userId()).orElse(null);
+        return new MemberCancelResponse(MemberRow.of(r.member(), u == null ? null : u.displayName(), u == null ? null : u.email()), r.refund().name());
     }
 
     @GetMapping("/payments")

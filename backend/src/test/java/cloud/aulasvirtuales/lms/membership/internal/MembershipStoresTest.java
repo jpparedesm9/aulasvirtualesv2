@@ -104,20 +104,22 @@ class MembershipStoresTest extends MembershipTestSupport {
     }
 
     @Test
-    void pendingCancelsReturnsOnlyOpenPayPalRowsWithAnIdAndAnUnconfirmedRequest() {
+    void pendingCancelsReturnsOpenOrExpiredPayPalRowsWithAnIdAndAnUnconfirmedRequest() {
         UUID pending = paypalRow(t.adminUserId(), SubscriptionStatus.ACTIVE, "I-mp-" + UUID.randomUUID());
         UUID confirmed = paypalRow(UUID.fromString(api.createUser(admin, "pc1")), SubscriptionStatus.ACTIVE, "I-mpc-" + UUID.randomUUID());
         UUID terminal = paypalRow(UUID.fromString(api.createUser(admin, "pc2")), SubscriptionStatus.CANCELLED, "I-mpt-" + UUID.randomUUID());
         UUID noId = paypalRow(UUID.fromString(api.createUser(admin, "pc3")), SubscriptionStatus.PENDING, null);
         UUID notAsked = paypalRow(UUID.fromString(api.createUser(admin, "pc4")), SubscriptionStatus.ACTIVE, "I-mpn-" + UUID.randomUUID());
+        UUID refunded = paypalRow(UUID.fromString(api.createUser(admin, "pc5")), SubscriptionStatus.EXPIRED, "I-mpe-" + UUID.randomUUID());   // vencida por un reembolso
         Instant now = Instant.now();
         memberSubs.requestCancel(pending, request(now));
         memberSubs.requestCancel(confirmed, request(now));
         memberSubs.confirmCancel(confirmed, now);
         memberSubs.requestCancel(terminal, request(now));
         memberSubs.requestCancel(noId, request(now));
+        memberSubs.requestCancel(refunded, request(now));
         List<UUID> ids = memberSubs.pendingCancels(1000).stream().map(MemberSub::id).toList();
-        assertThat(ids).contains(pending).doesNotContain(confirmed, terminal, noId, notAsked);
+        assertThat(ids).contains(pending, refunded).doesNotContain(confirmed, terminal, noId, notAsked);
     }
 
     @Test

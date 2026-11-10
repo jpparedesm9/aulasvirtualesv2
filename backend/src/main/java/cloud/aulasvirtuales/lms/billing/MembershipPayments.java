@@ -15,6 +15,12 @@ public interface MembershipPayments {
     record PaymentCharges(int amountCents, int commissionCents) { }
 
     /**
+     * Último cobro de una suscripción de miembro (spec §4.4, reembolso del último pago). {@code commissionCents} es 0 en los cobros
+     * anteriores a la venta neta. {@code status}: COMPLETED o REFUNDED.
+     */
+    record LastSale(UUID paymentId, String paypalSaleId, int amountCents, int commissionCents, String status, Instant paidAt, boolean lateCharge) { }
+
+    /**
      * Inserta el cobro con sus cargos (tarifa y comisión fijadas al vender) si su venta de PayPal es nueva y devuelve su id; vacío si la
      * venta ya estaba registrada. Se une a la transacción del llamador: así los asientos del libro mayor entran en la misma transacción
      * (spec B §4.5).
@@ -34,6 +40,24 @@ public interface MembershipPayments {
      * o PayPal falló); el tic rápido de billing reintenta los pendientes con la misma clave.
      */
     boolean refundLateCharge(UUID paymentId);
+
+    /**
+     * El cobro más reciente (por fecha de pago) de la suscripción de miembro; vacío si no tiene. Un cobro tardío no cuenta: no paga
+     * ningún periodo y se reembolsa solo ({@link #refundLateCharge}), así que nunca es «el último pago» que la institución reembolsa.
+     */
+    Optional<LastSale> lastSale(UUID memberSubscriptionId);
+
+    /**
+     * Bloquea la fila del pago hasta el fin de la transacción del llamador (obligatoria), como el webhook de reembolso de billing:
+     * serializa el asiento de un reembolso con el del webhook del mismo pago.
+     */
+    void lockPayment(UUID paymentId);
+
+    /**
+     * Dentro de la transacción del llamador y con el pago bloqueado: lo pasa a REFUNDED si lo reembolsado en el libro mayor alcanza su
+     * bruto (la misma regla que el webhook de reembolso). {@code true} si cambió ahora.
+     */
+    boolean markRefundedIfSettled(UUID paymentId);
 
     /** Bruto y comisión del pago; vacío si no existe. */
     Optional<PaymentCharges> charges(UUID paymentId);
