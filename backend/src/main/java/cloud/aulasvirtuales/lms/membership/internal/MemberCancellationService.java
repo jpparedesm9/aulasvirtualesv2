@@ -57,8 +57,14 @@ public class MemberCancellationService {
 
     public record Result(MemberSub member, RefundOutcome refund) { }
 
-    /** Evaluación del reembolso: el último cobro (si lo hay), su débito y el bloqueo (nulo si se permite). */
-    private record Assessment(LastSale sale, Integer debitCents, RefundBlock block) { }
+    /**
+     * Evaluación del reembolso: el último cobro (si lo hay), su débito y el bloqueo (nulo si se permite). {@code resumable}: el cobro ya
+     * está reembolsado entero y la suscripción sigue vigente; puede ser el reembolso de una petición anterior de este endpoint que no
+     * llegó a cerrar el acceso (lo decide PayPal con la clave de este endpoint, ver {@link #cancel}).
+     */
+    private record Assessment(LastSale sale, Integer debitCents, RefundBlock block, boolean resumable) {
+        Assessment(LastSale sale, Integer debitCents, RefundBlock block) { this(sale, debitCents, block, false); }
+    }
 
     private final MemberSubscriptionStore subs;
     private final MemberSubscriptionService lifecycle;
@@ -89,39 +95,84 @@ public class MemberCancellationService {
      * baja. 404 sin suscripción abierta; 409 BILLING_STATE si la abierta aún espera la aprobación en PayPal (no se cobra nada todavía);
      * 409 MEMBERSHIP_REFUND_NOT_ALLOWED (propiedad {@code reason}) si el reembolso pedido no se permite, sin cancelar nada; 422 si la
      * nota pasa de {@value #MAX_NOTE} caracteres. Si PayPal rechaza el reembolso, la baja queda hecha y el resultado es FAILED.
+     *
+     * <p>Reanudar: si el último cobro ya está reembolsado entero y la suscripción sigue vigente, una petición anterior pudo reembolsarlo
+     * sin llegar a cerrar el acceso. Se pide otra vez a PayPal con la clave de este endpoint ANTES de cancelar nada: si el reembolso es
+     * el nuestro, PayPal devuelve el mismo (no se mueve dinero) y se termina el trabajo; si lo hizo otro, PayPal rechaza el segundo
+     * (la venta ya está reembolsada entera) y la respuesta es 409 ALREADY_REFUNDED. Un cobro reembolsado en parte nunca se consulta:
+     * PayPal reembolsaría el resto.
      */
     public Result cancel(UUID tenantId, UUID userId, boolean refundLastPayment, String note, UUID actor) {
         String n = note(note);
         MemberSub s = open(tenantId, userId);
         if (s.status() == SubscriptionStatus.PENDING) throw new DomainException(ErrorCode.BILLING_STATE);
         Assessment a = refundLastPayment ? assess(s) : null;
+        PayPalGateway.RefundResult resumed = null;
         if (a != null && a.block() != null) {
-            throw new DomainException(ErrorCode.MEMBERSHIP_REFUND_NOT_ALLOWED).withProperty("reason", a.block().name());
+            if (a.resumable()) resumed = resumeOwnRefund(a.sale());
+            if (resumed == null) throw refundNotAllowed(a.block());
         }
         boolean requestedBefore = MemberSubscriptionService.cancelRequested(s);
         MemberSub cur = lifecycle.requestCancel(s, CancelOrigin.ADMIN, CancelReason.NONE, actor, n);
         boolean wrote = !requestedBefore && cur.cancellation() != null && cur.cancellation().origin() == CancelOrigin.ADMIN;
+        String detail = "tenant=" + tenantId + " member=" + userId + " subscription=" + s.id();
 
-        RefundOutcome outcome = RefundOutcome.NONE;
-        long refunded = 0;
-        String refundId = null;
-        if (a != null) {
-            PayPalGateway.RefundResult r = refundAtPayPal(a.sale());
-            if (r == null) {
-                outcome = RefundOutcome.FAILED;
-            } else {
-                refundId = r.refundId();
-                refunded = refundedCents(r, a.sale());
-                cur = settleRefund(cur, a.sale(), r);
-                outcome = RefundOutcome.DONE;
-            }
-        }
-        audit.recordAudit(actor, AUDIT_ACTION, null, "tenant=" + tenantId + " member=" + userId + " subscription=" + s.id() + " refund=" + outcome
-                + (a == null ? "" : " payment=" + a.sale().paymentId() + " debitCents=" + a.debitCents()) + (refundId == null ? "" : " paypalRefund=" + refundId)
-                + " note=" + n);
-        // sin reembolso y vencida en el acto (no la cobraba PayPal), el miembro ya recibió el aviso de vencimiento
-        if (outcome == RefundOutcome.DONE || (wrote && cur.status().open())) notifier.cancelledByAdmin(cur, refunded);
+        if (a == null) return done(cur, wrote, RefundOutcome.NONE, 0, actor, detail + " refund=NONE note=" + n);
+        PayPalGateway.RefundResult r = resumed != null ? resumed : refundAtPayPal(a.sale());
+        String sale = " payment=" + a.sale().paymentId() + " debitCents=" + a.debitCents();
+        if (r == null) return done(cur, wrote, RefundOutcome.FAILED, 0, actor, detail + " refund=FAILED" + sale + " note=" + n);
+        String auditDetail = detail + " refund=DONE" + sale + " paypalRefund=" + r.refundId() + (resumed != null ? " resumed=true" : "") + " note=" + n;
+        cur = finishRefund(cur, a.sale(), r, actor, auditDetail);
+        notifier.cancelledByAdmin(cur, refundedCents(r, a.sale()));
+        return new Result(cur, RefundOutcome.DONE);
+    }
+
+    /** Sin reembolso hecho: auditoría (sin transacción que compartir) y aviso. */
+    private Result done(MemberSub cur, boolean wrote, RefundOutcome outcome, long refunded, UUID actor, String detail) {
+        audit.recordAudit(actor, AUDIT_ACTION, null, detail);
+        // vencida en el acto (no la cobraba PayPal): el miembro ya recibió el aviso de vencimiento
+        if (wrote && cur.status().open()) notifier.cancelledByAdmin(cur, refunded);
         return new Result(cur, outcome);
+    }
+
+    private static DomainException refundNotAllowed(RefundBlock block) {
+        return new DomainException(ErrorCode.MEMBERSHIP_REFUND_NOT_ALLOWED).withProperty("reason", block.name());
+    }
+
+    /**
+     * Reembolso entero ya en el libro mayor: se pregunta a PayPal con la clave de este endpoint (fuera de toda transacción). Solo
+     * devuelve el reembolso si es el que hizo este endpoint; un rechazo (lo hizo otro) da {@code null}. Una caída de PayPal se relanza
+     * (502, sin cancelar nada): no se puede saber de quién es.
+     */
+    private PayPalGateway.RefundResult resumeOwnRefund(LastSale sale) {
+        try {
+            return paypal.refundSale(sale.paypalSaleId(), REFUND_KEY_PREFIX + sale.paymentId());
+        } catch (RuntimeException e) {
+            if (PayPalGateway.outage(e)) throw e;
+            return null;
+        }
+    }
+
+    /**
+     * PayPal ya reembolsó: asiento, cierre del acceso y auditoría en una transacción ({@link #settleRefund}). Si esa transacción falla,
+     * el acceso se cierra igual en otra y la auditoría se intenta aparte (un fallo suyo se registra como error, nunca da 500): el
+     * webhook del reembolso asentará el libro mayor. Solo si tampoco se puede cerrar el acceso se relanza (500): repetir el POST lo
+     * termina ({@link #cancel}, reanudar).
+     */
+    private MemberSub finishRefund(MemberSub cur, LastSale sale, PayPalGateway.RefundResult r, UUID actor, String auditDetail) {
+        try {
+            return settleRefund(cur, sale, r, () -> audit.recordAudit(actor, AUDIT_ACTION, null, auditDetail));
+        } catch (RuntimeException e) {
+            log.error("Reembolso {} del pago {} hecho en PayPal pero sin asentar ({}); se cierra el acceso, el webhook lo asentará",
+                    r.refundId(), sale.paymentId(), e.getClass().getSimpleName(), e);
+        }
+        MemberSub ended = TenantContext.runAs(cur.tenantId(), () -> tx.execute(st -> lifecycle.endNowAfterRefund(cur)));
+        try {
+            audit.recordAudit(actor, AUDIT_ACTION, null, auditDetail + " ledger=pending");
+        } catch (RuntimeException e) {
+            log.error("Auditoría no escrita: {} {} ledger=pending ({})", AUDIT_ACTION, auditDetail, e.getClass().getSimpleName());
+        }
+        return ended;
     }
 
     /** Reembolso del último pago en PayPal (fuera de toda transacción); {@code null} si PayPal no lo hizo. */
@@ -137,9 +188,10 @@ public class MemberCancellationService {
     /**
      * Asiento del reembolso que PayPal ya hizo, en una transacción con la fila del pago bloqueada (como el webhook de billing): el
      * débito y la comisión devuelta, idempotentes por el id del reembolso ({@link MemberSubscriptionService#recordReversal}: si su
-     * webhook llegó antes, no se asienta nada más); el pago pasa a REFUNDED si quedó reembolsado entero y la suscripción vence en el acto.
+     * webhook llegó antes, no se asienta nada más); el pago pasa a REFUNDED si quedó reembolsado entero, la suscripción vence en el acto y
+     * {@code inSameTx} (la auditoría) entra en la misma transacción.
      */
-    MemberSub settleRefund(MemberSub s, LastSale sale, PayPalGateway.RefundResult refund) {
+    MemberSub settleRefund(MemberSub s, LastSale sale, PayPalGateway.RefundResult refund, Runnable inSameTx) {
         String ref = refund.refundId() == null || refund.refundId().isBlank() ? REFUND_KEY_PREFIX + sale.paymentId() : refund.refundId();
         long amount = refundedCents(refund, sale);
         return TenantContext.runAs(s.tenantId(), () -> tx.execute(st -> {
@@ -147,7 +199,9 @@ public class MemberCancellationService {
             String note = lifecycle.recordReversal(new PayPalSubscriptionHandler.Reversal(sale.paymentId(), s.tenantId(), LedgerService.REFUND, amount, ref));
             if (note != null) log.warn("Reembolso {} del pago {}: {}", ref, sale.paymentId(), note);
             payments.markRefundedIfSettled(sale.paymentId());
-            return lifecycle.endNowAfterRefund(s);
+            MemberSub ended = lifecycle.endNowAfterRefund(s);
+            inSameTx.run();
+            return ended;
         }));
     }
 
@@ -167,9 +221,13 @@ public class MemberCancellationService {
         if (last.isEmpty()) return new Assessment(null, null, RefundBlock.NO_PAYMENT);
         LastSale sale = last.get();
         int debit = sale.amountCents() - sale.commissionCents();
-        if (!"COMPLETED".equals(sale.status()) || ledger.refundedCents(sale.paymentId()) != 0) return new Assessment(sale, debit, RefundBlock.ALREADY_REFUNDED);
-        boolean inForce = s.status() == SubscriptionStatus.ACTIVE || s.status() == SubscriptionStatus.PAST_DUE;
-        if (!inForce || s.currentPeriodEnd() == null || !s.currentPeriodEnd().isAfter(Instant.now())) return new Assessment(sale, debit, RefundBlock.PERIOD_ENDED);
+        boolean inForce = (s.status() == SubscriptionStatus.ACTIVE || s.status() == SubscriptionStatus.PAST_DUE)
+                && s.currentPeriodEnd() != null && s.currentPeriodEnd().isAfter(Instant.now());
+        long refunded = ledger.refundedCents(sale.paymentId());
+        if (!"COMPLETED".equals(sale.status()) || refunded != 0) {
+            return new Assessment(sale, debit, RefundBlock.ALREADY_REFUNDED, inForce && refunded >= sale.amountCents());
+        }
+        if (!inForce) return new Assessment(sale, debit, RefundBlock.PERIOD_ENDED);
         LedgerBalance b = ledger.balance(s.tenantId());
         if (b.availableCents() + b.pendingCents() < debit) return new Assessment(sale, debit, RefundBlock.INSUFFICIENT_BALANCE);
         return new Assessment(sale, debit, null);

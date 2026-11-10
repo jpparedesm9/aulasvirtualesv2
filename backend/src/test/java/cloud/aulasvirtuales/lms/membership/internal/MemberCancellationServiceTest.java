@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.membership.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.billing.CancelOrigin;
 import cloud.aulasvirtuales.lms.billing.CancelReason;
@@ -13,6 +14,8 @@ import cloud.aulasvirtuales.lms.membership.LedgerBalance;
 import cloud.aulasvirtuales.lms.membership.Memberships;
 import cloud.aulasvirtuales.lms.membership.internal.MemberCancellationService.RefundOutcome;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -166,7 +169,7 @@ class MemberCancellationServiceTest extends MembershipTestSupport {
         PayPalGateway.RefundResult refund = paypal.refundSale(sale.paypalSaleId(), "admin-" + sale.paymentId());
 
         assertThat(refundWebhook(sale.paypalSaleId(), refund.refundId())).isEqualTo(200);
-        cancellation.settleRefund(reload(s), sale, refund);
+        cancellation.settleRefund(reload(s), sale, refund, () -> { });
 
         assertThat(entries(sale.paymentId(), LedgerService.REFUND)).isEqualTo(1);
         assertThat(entries(sale.paymentId(), LedgerService.COMMISSION_REFUND)).isEqualTo(1);
@@ -234,5 +237,85 @@ class MemberCancellationServiceTest extends MembershipTestSupport {
         assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
         assertThat(reload(s).cancellation().pending()).isFalse();
         assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+    }
+
+    /**
+     * Fix 1 (a): el asiento falla después de que PayPal reembolsara (un disparador hace fallar el REFUND de ese pago). El acceso termina
+     * igual, la respuesta es DONE, la auditoría queda, y el webhook posterior asienta el reembolso una sola vez.
+     */
+    @Test
+    void aPostingFailureAfterPayPalRefundedStillEndsAccessAndTheWebhookPostsTheLedger() {
+        MemberSub s = activeMember("socioac8");
+        MembershipPayments.LastSale sale = sold(s);
+        funds();
+        long before = total();
+        String fn = "fail_refund_" + sale.paymentId().toString().replace("-", "");
+        superuser("CREATE FUNCTION " + fn + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'asiento caído'; END $$",
+                "CREATE TRIGGER " + fn + " BEFORE INSERT ON ledger_entry FOR EACH ROW WHEN (NEW.payment_id = '" + sale.paymentId() + "' AND NEW.kind = 'REFUND') EXECUTE FUNCTION " + fn + "()");
+        MemberCancellationService.Result r;
+        try {
+            r = cancellation.cancel(t.tenantId(), s.userId(), true, null, t.adminUserId());
+        } finally {
+            superuser("DROP TRIGGER " + fn + " ON ledger_entry", "DROP FUNCTION " + fn + "()");
+        }
+
+        assertThat(r.refund()).isEqualTo(RefundOutcome.DONE);
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isFalse();
+        assertThat(entries(sale.paymentId(), LedgerService.REFUND)).isZero();
+        assertThat(audits(s, "DONE")).isEqualTo(1);
+        assertThat(notices("membership.cancelled-by-admin")).isEqualTo(1);
+
+        assertThat(refundWebhook(sale.paypalSaleId(), FakePayPal.get().refundIds(sale.paypalSaleId()).getFirst())).isEqualTo(200);
+
+        assertThat(entries(sale.paymentId(), LedgerService.REFUND)).isEqualTo(1);
+        assertThat(entries(sale.paymentId(), LedgerService.COMMISSION_REFUND)).isEqualTo(1);
+        assertThat(paymentStatus(sale.paymentId())).isEqualTo("REFUNDED");
+        assertThat(total()).isEqualTo(before - DEBIT);
+    }
+
+    /**
+     * Fix 1 (b): una petición anterior reembolsó en PayPal con la clave de este endpoint pero no llegó a cerrar el acceso, y el webhook
+     * ya asentó el reembolso. Repetir el POST termina el trabajo (mismo reembolso de PayPal, sin otro asiento) en vez de dar 409.
+     */
+    @Test
+    void retryingAfterTheWebhookPostedOurRefundEndsAccessInsteadOfRefusing() {
+        MemberSub s = activeMember("socioac9");
+        MembershipPayments.LastSale sale = sold(s);
+        funds();
+        long before = total();
+        PayPalGateway.RefundResult ours = paypal.refundSale(sale.paypalSaleId(), "admin-" + sale.paymentId());
+        assertThat(refundWebhook(sale.paypalSaleId(), ours.refundId())).isEqualTo(200);
+        assertThat(cancellation.preview(t.tenantId(), s.userId()).refundBlocked()).isEqualTo(MemberCancellationService.RefundBlock.ALREADY_REFUNDED);
+
+        MemberCancellationService.Result r = cancellation.cancel(t.tenantId(), s.userId(), true, null, t.adminUserId());
+
+        assertThat(r.refund()).isEqualTo(RefundOutcome.DONE);
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(reload(s).cancellation().origin()).isEqualTo(CancelOrigin.ADMIN);
+        assertThat(FakePayPal.get().refundIds(sale.paypalSaleId())).containsExactly(ours.refundId());
+        assertThat(entries(sale.paymentId(), LedgerService.REFUND)).isEqualTo(1);
+        assertThat(entries(sale.paymentId(), LedgerService.COMMISSION_REFUND)).isEqualTo(1);
+        assertThat(paymentStatus(sale.paymentId())).isEqualTo("REFUNDED");
+        assertThat(total()).isEqualTo(before - DEBIT);
+    }
+
+    /** Fix 1 (c): un reembolso hecho a mano en PayPal (otro id, otra clave) sigue bloqueando con ALREADY_REFUNDED y no cancela nada. */
+    @Test
+    void aRefundMadeByHandInPayPalStillBlocks() {
+        MemberSub s = activeMember("socioac10");
+        MembershipPayments.LastSale sale = sold(s);
+        funds();
+        PayPalGateway.RefundResult manual = paypal.refundSale(sale.paypalSaleId(), "manual-" + UUID.randomUUID());
+        assertThat(refundWebhook(sale.paypalSaleId(), manual.refundId())).isEqualTo(200);
+
+        assertThatThrownBy(() -> cancellation.cancel(t.tenantId(), s.userId(), true, null, t.adminUserId()))
+                .isInstanceOfSatisfying(DomainException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.MEMBERSHIP_REFUND_NOT_ALLOWED);
+                    assertThat(e.properties().get("reason")).isEqualTo("ALREADY_REFUNDED");
+                });
+        assertThat(reload(s).cancellation()).isNull();
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(FakePayPal.get().refundIds(sale.paypalSaleId())).containsExactly(manual.refundId());
     }
 }

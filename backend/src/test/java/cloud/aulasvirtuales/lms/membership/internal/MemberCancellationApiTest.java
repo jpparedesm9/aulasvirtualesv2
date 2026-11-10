@@ -128,6 +128,7 @@ class MemberCancellationApiTest extends MembershipTestSupport {
         ledger.recordReversal(t.tenantId(), sale.paymentId(), LedgerService.REFUND, 100, "REF-PARCIAL-" + sale.paymentId(),
                 new MembershipPayments.PaymentCharges(1500, 150));
         refusedWith(s, "ALREADY_REFUNDED");
+        assertThat(FakePayPal.get().refundRequestIds(sale.paypalSaleId())).isEmpty();   // un reembolso parcial ajeno: ni se consulta a PayPal
     }
 
     @Test
