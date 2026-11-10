@@ -1,14 +1,18 @@
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, userEvent } from '@/test/render';
+import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import type { MemberView, MyMembership } from '@/lib/membership/types';
+import { goToPayPal } from '@/lib/membership/approval';
 import { MyMembershipView } from './my-membership';
 
+vi.mock('@/lib/membership/approval', () => ({ goToPayPal: vi.fn() }));
+
 const offer = { enabled: true, priceCents: 1500, title: 'Comunidad', benefits: null, courses: [] };
-const sub = (over: Partial<MemberView> = {}): MemberView => ({ id: 's1', status: 'ACTIVE', source: 'PAYPAL', priceCents: 1500, currentPeriodEnd: '2099-11-14T00:00:00Z', cancelAtPeriodEnd: false, ...over });
+const sub = (over: Partial<MemberView> = {}): MemberView => ({ id: 's1', status: 'ACTIVE', source: 'PAYPAL', priceCents: 1500, currentPeriodEnd: '2099-11-14T00:00:00Z', cancelAtPeriodEnd: false,
+  cancelRequestedAt: null, cancelOrigin: null, cancelReasonCode: null, cancelReasonText: null, keepAvailable: false, keepPriceCents: null, successor: null, ...over });
 const mine = (subscription: MemberView | null, enabled = true): MyMembership => ({ offer: { ...offer, enabled }, subscription });
 
 describe('MyMembershipView', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); vi.mocked(goToPayPal).mockClear(); window.history.replaceState(null, '', '/'); });
 
   it('shows an active paid membership and cancels its renewal', async () => {
     let cancelled = false;   // el backend recuerda la baja: la relectura tras invalidar ya la trae
@@ -21,20 +25,20 @@ describe('MyMembershipView', () => {
     expect(screen.getByText(/15,00/)).toBeInTheDocument();
     expect(screen.getByText('Próximo cobro')).toBeInTheDocument();
     await expectNoA11yViolations(container);
-    await userEvent.click(screen.getByRole('button', { name: 'Cancelar la renovación' }));
-    const dialog = await screen.findByRole('alertdialog', { name: '¿Cancelar la renovación?' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar suscripción' }));
+    const dialog = await screen.findByRole('alertdialog', { name: '¿Cancelar tu suscripción?' });
     expect(dialog).toHaveTextContent(/Conservas el acceso hasta el 14 de noviembre de 2099/);
     await userEvent.click(await screen.findByRole('button', { name: 'Sí, cancelar' }));
     expect(await screen.findByText('No se renovará: conservas el acceso hasta la fecha de fin.')).toBeInTheDocument();
     expect(screen.getByText('Termina el')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancelar la renovación' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancelar suscripción' })).toBeNull();
     expect(spy.mock.calls.some(([u, init]) => String(u) === '/bff/tenant/membership/me/cancel' && init?.method === 'POST')).toBe(true);
   });
 
   it('closes the confirmation with Escape without cancelling', async () => {
     const spy = vi.spyOn(globalThis, 'fetch');
     render(<MyMembershipView initial={mine(sub())} locale="es" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Cancelar la renovación' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar suscripción' }));
     await screen.findByRole('alertdialog');
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -88,7 +92,7 @@ describe('MyMembershipView', () => {
       return reads === 1 ? Response.json({ status: 500, code: 'INTERNAL', detail: 'boom' }, { status: 500 }) : Response.json(mine(sub({ cancelAtPeriodEnd: true })));
     });
     render(<MyMembershipView initial={mine(sub())} locale="es" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Cancelar la renovación' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar suscripción' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Sí, cancelar' }));
     expect(await screen.findByText('No pudimos actualizar el estado de tu membresía.')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -100,9 +104,117 @@ describe('MyMembershipView', () => {
   it('any other cancel failure keeps the dialog open to retry', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 500, code: 'INTERNAL', detail: 'boom' }, { status: 500 }));
     render(<MyMembershipView initial={mine(sub())} locale="es" />);
-    await userEvent.click(screen.getByRole('button', { name: 'Cancelar la renovación' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar suscripción' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Sí, cancelar' }));
     expect(await screen.findByText('Algo ha fallado. Inténtalo de nuevo.')).toBeInTheDocument();
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  });
+
+  it('cancelling without picking a reason takes two clicks and sends an empty body', async () => {
+    const bodies: unknown[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/me/cancel')) bodies.push(JSON.parse(String(init?.body)));
+      return Response.json(mine(sub({ cancelAtPeriodEnd: true })));
+    });
+    render(<MyMembershipView initial={mine(sub())} locale="es" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar suscripción' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('No se te volverá a cobrar. Conservas el acceso hasta el 14 de noviembre de 2099.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sí, cancelar' }));
+    await waitFor(() => expect(bodies).toEqual([{}]));
+  });
+
+  it('sends the reason and the free text when the member gives them', async () => {
+    const bodies: unknown[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/me/cancel')) bodies.push(JSON.parse(String(init?.body)));
+      return Response.json(mine(sub({ cancelAtPeriodEnd: true })));
+    });
+    render(<MyMembershipView initial={mine(sub())} locale="es" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar suscripción' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Motivo (opcional)' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'El precio' }));
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Cuéntanos más (opcional)' }), 'Es caro');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sí, cancelar' }));
+    await waitFor(() => expect(bodies).toEqual([{ reasonCode: 'PRICE', reasonText: 'Es caro' }]));
+  });
+
+  it('limits the free text to 500 characters', async () => {
+    vi.spyOn(globalThis, 'fetch');
+    render(<MyMembershipView initial={mine(sub())} locale="es" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar suscripción' }));
+    expect(await screen.findByRole('textbox', { name: 'Cuéntanos más (opcional)' })).toHaveAttribute('maxlength', '500');
+  });
+
+  it('a cancelled subscription shows its end date and offers to keep it, not to cancel again', () => {
+    const cancelled = sub({ cancelAtPeriodEnd: true, cancelRequestedAt: '2099-10-01T00:00:00Z', cancelOrigin: 'SELF', keepAvailable: true, keepPriceCents: 1500 });
+    render(<MyMembershipView initial={mine(cancelled)} locale="es" />);
+    expect(screen.getByText('Termina el')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mantener mi suscripción' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancelar suscripción' })).toBeNull();
+  });
+
+  it('does not offer to keep when the backend says it is not available', () => {
+    render(<MyMembershipView initial={mine(sub({ cancelAtPeriodEnd: true, keepAvailable: false }))} locale="es" />);
+    expect(screen.queryByRole('button', { name: 'Mantener mi suscripción' })).toBeNull();
+  });
+
+  it('warns before PayPal that the approval is needed again, with the first charge date, and then goes to PayPal', async () => {
+    const calls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => { calls.push(String(url)); return Response.json({ approveUrl: 'https://www.paypal.com/approve' }); });
+    render(<MyMembershipView initial={mine(sub({ cancelAtPeriodEnd: true, keepAvailable: true, keepPriceCents: 1500 }))} locale="es" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Mantener mi suscripción' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Tendrás que aprobarla de nuevo en PayPal.');
+    expect(dialog).toHaveTextContent('Tu primer cobro será el 14 de noviembre de 2099.');
+    expect(dialog).not.toHaveTextContent('El precio ahora es');
+    expect(goToPayPal).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continuar a PayPal' }));
+    await waitFor(() => expect(goToPayPal).toHaveBeenCalledWith('https://www.paypal.com/approve'));
+    expect(calls).toContain('/bff/tenant/membership/me/keep');
+  });
+
+  it('tells the new price when it changed since the member subscribed', async () => {
+    render(<MyMembershipView initial={mine(sub({ priceCents: 1500, cancelAtPeriodEnd: true, keepAvailable: true, keepPriceCents: 2000 }))} locale="es" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Mantener mi suscripción' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/El precio ahora es 20,00.*al mes/);
+  });
+
+  it('a failed keep leaves the member in the page with an error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 409, code: 'BILLING_STATE', detail: 'x' }, { status: 409 }));
+    render(<MyMembershipView initial={mine(sub({ cancelAtPeriodEnd: true, keepAvailable: true, keepPriceCents: 1500 }))} locale="es" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Mantener mi suscripción' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Continuar a PayPal' }));
+    expect(await screen.findByText('Algo ha fallado. Inténtalo de nuevo.')).toBeInTheDocument();
+    expect(goToPayPal).not.toHaveBeenCalled();
+  });
+
+  it('with an approved successor says it continues and still allows cancelling', () => {
+    const withSuccessor = sub({ cancelAtPeriodEnd: true, successor: { status: 'ACTIVE', priceCents: 1500, firstChargeAt: '2099-11-14T00:00:00Z' } });
+    render(<MyMembershipView initial={mine(withSuccessor)} locale="es" />);
+    expect(screen.getByText('Tu suscripción continúa. Primer cobro el 14 de noviembre de 2099.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mantener mi suscripción' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancelar suscripción' })).toBeInTheDocument();
+  });
+
+  it('on return from PayPal confirms the successor and refreshes the view', async () => {
+    const calls: { url: string; body: string }[] = [];
+    let confirmed = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      calls.push({ url: String(url), body: String(init?.body ?? '') });
+      if (String(url) === '/bff/public/membership/return') { confirmed = true; return Response.json({ status: 'ACTIVE', accountReady: true }); }
+      return Response.json(mine(sub({ cancelAtPeriodEnd: true, successor: confirmed ? { status: 'ACTIVE', priceCents: 1500, firstChargeAt: '2099-11-14T00:00:00Z' } : null })));
+    });
+    render(<MyMembershipView initial={mine(sub({ cancelAtPeriodEnd: true, keepAvailable: true, keepPriceCents: 1500 }))} locale="es" returnSubscriptionId="s2" />);
+    expect(await screen.findByText('Tu suscripción continúa. Primer cobro el 14 de noviembre de 2099.')).toBeInTheDocument();
+    expect(calls.find((c) => c.url === '/bff/public/membership/return')?.body).toBe(JSON.stringify({ subscriptionId: 's2' }));
+    expect(calls.filter((c) => c.url === '/bff/public/membership/return')).toHaveLength(1);
+  });
+
+  it('without a return parameter does not call the public return endpoint', () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    render(<MyMembershipView initial={mine(sub())} locale="es" />);
+    expect(spy).not.toHaveBeenCalled();
   });
 });

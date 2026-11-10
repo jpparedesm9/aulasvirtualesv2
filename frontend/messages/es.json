@@ -957,7 +957,6 @@
       "colPrice": "Precio",
       "colUntil": "Hasta",
       "colSince": "Desde",
-      "cancelling": "No se renovará",
       "noMembers": "Aún no hay miembros.",
       "paymentsTitle": "Pagos",
       "colDate": "Fecha",
@@ -965,7 +964,25 @@
       "paymentCOMPLETED": "Cobrado",
       "paymentREFUNDED": "Reembolsado",
       "noPayments": "Aún no hay pagos.",
-      "unknownMember": "Miembro eliminado"
+      "unknownMember": "Miembro eliminado",
+      "colCancellation": "Baja",
+      "successorNote": "Continuación de la suscripción cancelada",
+      "cancelAction": "Cancelar suscripción",
+      "cancelFor": "Cancelar suscripción de {name}",
+      "reasonsTitle": "Motivos de baja de los últimos 30 días",
+      "state": {"cancelPending": "Baja pendiente de confirmar", "pastDue": "Pago fallido", "endsOn": "Cancelada, termina el {date}"},
+      "origin": {"SELF": "El miembro", "ADMIN": "Administración", "USER_SUSPENDED": "Usuario suspendido", "TENANT_SUSPENDED": "Institución suspendida", "PAYPAL": "PayPal", "PLATFORM": "Plataforma"},
+      "cancelDialog": {
+        "title": "Cancelar la suscripción de {name}",
+        "body": "Se dejará de cobrar a este miembro. Conserva el acceso hasta el fin del periodo pagado.",
+        "confirm": "Cancelar suscripción",
+        "note": "Nota (opcional)",
+        "previewError": "No pudimos consultar el reembolso.",
+        "done": "Suscripción cancelada",
+        "doneRefunded": "Suscripción cancelada y último pago reembolsado",
+        "doneRefundFailed": "Suscripción cancelada, pero PayPal no pudo hacer el reembolso",
+        "nothingToCancel": "Este miembro ya no tiene nada que cancelar."
+      }
     },
     "withdrawals": {
       "title": "Retiros",
@@ -1111,7 +1128,7 @@
       "quotaLabel": "Usuarios", "quotaOf": "{used} de {max}", "quotaUnlimited": "{used, plural, one {# usuario} other {# usuarios}} (sin límite)", "quotaNear": "Cerca del tope", "quotaNearBody": "Estás cerca del tope de usuarios de tu plan ({max}). Al llegar al tope no podrás crear más usuarios.", "quotaFull": "Has llegado al tope de usuarios de tu plan.", "planLimit": "Tu plan admite {max} usuarios y ya hay {used}.", "planLimitGeneric": "Tu plan ya llegó al tope de usuarios.", "seePlans": "Ver planes", "askAdmin": "Pídele al administrador de tu institución que cambie el plan.",
       "duplicate": "Ya existe un usuario con ese nombre de usuario o ese correo.", "createBody": "Se crea con una contraseña temporal. Con el correo de bienvenida la persona recibe un enlace para elegir su propia contraseña; si no lo envías, compártele la temporal por un canal seguro.", "sendWelcome": "Enviar correo de bienvenida", "sendWelcomeHelp": "Incluye su usuario y un enlace, válido 7 días, para que elija su contraseña.",
       "rolesFailed": "Usuario creado, pero no se pudieron asignar los roles.", "authMethod": "Método de acceso", "noRoles": "Sin roles", "rolesHelp": "Los permisos del usuario son la suma de sus roles.",
-      "statusConflict": "No puedes suspenderte a ti mismo ni al último administrador.", "account": "Cuenta", "profile": "Datos", "pendingNote": "La cuenta está pendiente de activación." 
+      "statusConflict": "No puedes suspenderte a ti mismo ni al último administrador.", "account": "Cuenta", "profile": "Datos", "pendingNote": "La cuenta está pendiente de activación.", "suspend": {"title": "¿Suspender a {name}?", "confirm": "Suspender", "general": "Si tiene una suscripción activa, se cancelará su cobro.", "paying": "Este miembro tiene una suscripción activa. Se cancelará su cobro.", "refundFailed": "Se canceló el cobro, pero PayPal no pudo hacer el reembolso"}
     },
     "roles": { "title": "Roles", "description": "Roles disponibles en la institución.", "code": "Código", "name": "Nombre", "archetype": "Arquetipo", "empty": "Aún no hay roles" },
     "theme": {
@@ -1854,14 +1871,32 @@
       "resume": "Retomar mi alta",
       "pastDue": "PayPal no pudo cobrar la renovación. Revisa tu método de pago en PayPal: conservas el acceso unos días.",
       "cancelling": "No se renovará: conservas el acceso hasta la fecha de fin.",
-      "cancel": "Cancelar la renovación",
+      "cancel": "Cancelar suscripción",
       "cancelFree": "Darme de baja",
-      "cancelTitle": "¿Cancelar la renovación?",
-      "cancelBody": "No se te volverá a cobrar. Conservas el acceso hasta el {date}; después tus cursos quedarán suspendidos y tu progreso se conservará.",
+      "cancelTitle": "¿Cancelar tu suscripción?",
+      "cancelBody": "No se te volverá a cobrar. Conservas el acceso hasta el {date}.",
       "cancelFreeBody": "Perderás el acceso a los cursos ahora mismo. Tu progreso se conserva y puedes volver a unirte cuando quieras.",
       "cancelConfirm": "Sí, cancelar",
-      "cancelled": "Renovación cancelada",
-      "loadError": "No pudimos actualizar el estado de tu membresía."
+      "cancelled": "Suscripción cancelada",
+      "loadError": "No pudimos actualizar el estado de tu membresía.",
+      "reasonLabel": "Motivo (opcional)",
+      "reasonNone": "Prefiero no decirlo",
+      "reasonTextLabel": "Cuéntanos más (opcional)",
+      "keep": "Mantener mi suscripción",
+      "keepTitle": "¿Mantener tu suscripción?",
+      "keepBody": "Tendrás que aprobarla de nuevo en PayPal. Tu primer cobro será el {date}.",
+      "keepPrice": "El precio ahora es {price} al mes.",
+      "keepConfirm": "Continuar a PayPal",
+      "successor": "Tu suscripción continúa. Primer cobro el {date}.",
+      "returnChecking": "Comprobando tu aprobación en PayPal…",
+      "returnError": "No pudimos comprobar tu aprobación en PayPal. Actualiza la página en unos segundos.",
+      "reasons": {
+        "PRICE": "El precio",
+        "NOT_USING": "No la estoy usando",
+        "CONTENT": "El contenido no es lo que esperaba",
+        "TECHNICAL": "Problemas técnicos",
+        "OTHER": "Otro motivo"
+      }
     },
     "join": {
       "title": "Únete a {name}",
@@ -1912,6 +1947,7 @@
       "again": "Volver a inscribirme",
       "error": "No pudimos confirmar tu correo. Inténtalo de nuevo."
     },
+    "refund": {"label": "Reembolsar el último pago", "debit": "Se descontarán {amount} de tu saldo.", "notAllowed": "El reembolso ya no es posible. No se canceló nada.", "blocked": {"NO_PAYMENT": "Este miembro no tiene un pago que reembolsar.", "PERIOD_ENDED": "El periodo que cubre el último pago ya terminó.", "ALREADY_REFUNDED": "El último pago ya se reembolsó.", "INSUFFICIENT_BALANCE": "Tu saldo disponible no alcanza para cubrir el reembolso."}},
     "status": { "PENDING": "Pendiente", "ACTIVE": "Activa", "PAST_DUE": "Pago pendiente", "CANCELLED": "Cancelada", "EXPIRED": "Vencida" },
     "source": { "PAYPAL": "PayPal", "FREE": "Gratuita", "MANUAL": "Asignada" }
   },

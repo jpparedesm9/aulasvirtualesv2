@@ -21,7 +21,7 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
     <>
       <PageHeader title={detail.user.displayName} description={t('detail')}
         breadcrumbs={<Breadcrumbs ariaLabel={tc('breadcrumbs')} items={[{ label: t('title'), href: '/admin/users' }, { label: detail.user.displayName }]} />} />
-      <LazyUserDetail initial={detail} roles={roles} canManage={hasCapability(me, 'users:manage')} canManageRoles={hasCapability(me, 'roles:manage')} />
+      <LazyUserDetail initial={detail} roles={roles} canManage={hasCapability(me, 'users:manage')} canManageRoles={hasCapability(me, 'roles:manage')} canManageMembership={hasCapability(me, 'membership:manage')} />
     </>
   );
 }
