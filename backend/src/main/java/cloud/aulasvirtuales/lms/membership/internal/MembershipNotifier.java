@@ -37,6 +37,8 @@ public class MembershipNotifier {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
     static final String MEMBER_LINK = "/profile/membership";
     static final String ADMIN_LINK = "/admin/income";
+    /** Destinatarios por publicación del aviso de institución suspendida (el tope de correos por publicación es 1500). */
+    static final int TENANT_SUSPENSION_BATCH = 500;
 
     private final Notifications notifications;
     private final Permissions permissions;
@@ -72,6 +74,17 @@ public class MembershipNotifier {
     }
     /** Al miembro: su cuenta se suspendió y su suscripción se canceló, sin más cobros. Fecha: hasta cuándo conserva el pago hecho (el fin del periodo). */
     public void cancelledBySuspension(MemberSub s) { toMember(s, MembershipNotificationTypes.CANCELLED_BY_SUSPENSION, () -> day(s.currentPeriodEnd())); }
+    /**
+     * A cada miembro indicado: la institución está suspendida y su suscripción se canceló, sin más cobros (spec §4.5). Un solo aviso
+     * por tanda de {@link #TENANT_SUSPENSION_BATCH} destinatarios (una publicación, una transacción): con mil miembros no son mil
+     * transacciones, y cada tanda queda por debajo del tope de correos por publicación. Los correos se encolan tras cada commit.
+     */
+    public void cancelledByTenantSuspension(UUID tenantId, List<UUID> userIds) {
+        for (int from = 0; from < userIds.size(); from += TENANT_SUSPENSION_BATCH) {
+            List<UUID> batch = List.copyOf(userIds.subList(from, Math.min(userIds.size(), from + TENANT_SUSPENSION_BATCH)));
+            send(tenantId, MembershipNotificationTypes.CANCELLED_BY_TENANT_SUSPENSION, () -> batch, () -> day(Instant.now()), "", () -> "", null, MEMBER_LINK);
+        }
+    }
     public void memberJoined(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_JOINED, "", () -> memberName(s)); }
     public void memberLeft(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_LEFT, "", () -> memberName(s)); }
     /** A los administradores: un miembro pidió la baja. Fecha: fin del acceso (hoy si venció en el acto); motivo: código y texto tal cual (o «—»). */

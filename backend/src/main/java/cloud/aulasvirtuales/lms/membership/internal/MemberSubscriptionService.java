@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -534,6 +535,7 @@ public class MemberSubscriptionService implements Memberships {
             if (keepsAccess && (origin == CancelOrigin.SELF || origin == CancelOrigin.PAYPAL)) notifier.cancelled(s);
             if (origin == CancelOrigin.SELF) notifier.memberCancelled(s, reason);
             if (origin == CancelOrigin.USER_SUSPENDED) notifier.cancelledBySuspension(s);
+            if (origin == CancelOrigin.TENANT_SUSPENDED) notifier.cancelledByTenantSuspension(s.tenantId(), List.of(s.userId()));
         }));
     }
 
@@ -563,6 +565,23 @@ public class MemberSubscriptionService implements Memberships {
             MemberSub fresh = locked(s);
             return fresh.status() == SubscriptionStatus.PENDING ? closeNow(fresh) : new Outcome(fresh, null);
         }));
+    }
+
+    /**
+     * Institución suspendida (spec §4.5): registra en una sola sentencia la baja (origen TENANT_SUSPENDED, pendiente de confirmar) de
+     * todas sus membresías que cobra PayPal y aún no la tenían, y avisa a cada miembro marcado. No llama a PayPal: el tic de reintento
+     * de bajas las pide (500 por pasada). Las filas conservan su periodo: si la institución se reactiva antes del fin, sus miembros
+     * vuelven a ser vigentes sin tocar nada. Las PENDING no se marcan: las cierra el repaso ({@link #cancelForSuspendedTenant(MemberSub)}).
+     * Devuelve cuántas marcó.
+     */
+    public int cancelForSuspendedTenant(UUID tenantId) {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);   // la precisión de timestamptz: se vuelve a leer por igualdad
+        int marked = subs.requestCancelForTenant(tenantId, new Cancellation(now, CancelOrigin.TENANT_SUSPENDED, null, null, null, null, null));
+        if (marked > 0) {
+            log.info("Institución {} suspendida: {} membresías con la baja pedida", tenantId, marked);
+            notifier.cancelledByTenantSuspension(tenantId, subs.usersWithCancelRequestedAt(tenantId, CancelOrigin.TENANT_SUSPENDED, now));
+        }
+        return marked;
     }
 
     /** Estado de la cuenta por la API pública de identity, bajo la institución de la fila (app_user tiene RLS). */
@@ -668,8 +687,10 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     private void sweepStep(MemberSub s, Instant now, Duration grace) {
-        if (s.source() == MemberSource.PAYPAL && s.paypalSubscriptionId() != null && suspended(s.tenantId())) {
-            closeForSuspendedTenant(s);
+        // red de seguridad del oyente de TenantStatusChanged; las ya marcadas siguen el curso normal (vencen al fin del periodo)
+        boolean unmarkedOrPending = s.status() == SubscriptionStatus.PENDING || !cancelRequested(s);
+        if (s.source() == MemberSource.PAYPAL && s.paypalSubscriptionId() != null && unmarkedOrPending && suspended(s.tenantId())) {
+            cancelForSuspendedTenant(s);
             return;
         }
         // red de seguridad del oyente de UserStatusChanged: un evento perdido no deja cobrando a quien ya está suspendido
@@ -769,25 +790,19 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
-     * Institución suspendida (F2): sus miembros no llegan al sitio, así que PayPal no debe seguir cobrándoles. Baja en PayPal primero
-     * (fuera de toda transacción); solo con la baja confirmada (o PayPal ya sin cobrar) la fila se cierra (CANCELLED; una PENDING, como
-     * en el repaso) y sus matrículas se suspenden tras el commit. Sin confirmación sigue abierta y marcada para terminar, y el repaso
-     * reintenta en cada pasada. Reactivar la institución no resucita la membresía: el miembro vuelve a unirse. Sin avisos (la
-     * institución está suspendida).
+     * Institución suspendida (F2, spec §4.5), fila a fila desde el repaso: sus miembros no llegan al sitio, así que PayPal no debe
+     * seguir cobrándoles. Una ACTIVE o PAST_DUE sin baja registra la misma baja que el oyente ({@link #requestCancel} con origen
+     * TENANT_SUSPENDED, aviso incluido) y conserva su periodo. Una PENDING se cierra como en el repaso, tras pedir la baja en PayPal
+     * fuera de toda transacción (si PayPal no la confirma sigue PENDING y el repaso reintenta).
      */
-    public MemberSub closeForSuspendedTenant(MemberSub s) {
+    public MemberSub cancelForSuspendedTenant(MemberSub s) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
-        if (!cur.status().open() || cur.source() != MemberSource.PAYPAL || cur.paypalSubscriptionId() == null) return cur;
-        if (!tryCancel(cur, "Institución suspendida")) return cur.status() == SubscriptionStatus.PENDING ? cur : keepOpenFlagged(cur);
+        if (!cur.status().open() || !chargedByPayPal(cur)) return cur;
+        if (cur.status() != SubscriptionStatus.PENDING) return requestCancel(cur, CancelOrigin.TENANT_SUSPENDED, CancelReason.NONE, null, null);
+        if (!tryCancel(cur, "Institución suspendida")) return cur;
         return emit(write(cur.tenantId(), () -> {
             MemberSub fresh = locked(cur);
-            if (!fresh.status().open()) return new Outcome(fresh, null);
-            if (fresh.status() == SubscriptionStatus.PENDING) return closeNow(fresh);
-            subs.confirmCancel(fresh.id(), Instant.now());   // solo si tenía la baja pedida y pendiente
-            MemberSub u = fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
-            subs.update(u);
-            changed(u);
-            return new Outcome(u, null);
+            return fresh.status() == SubscriptionStatus.PENDING ? closeNow(fresh) : new Outcome(fresh, null);
         }));
     }
 

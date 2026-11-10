@@ -212,6 +212,29 @@ public class MemberSubscriptionStore {
                 .params(cancelParams(c)).param("id", id).update() == 1;
     }
 
+    /**
+     * {@link #requestCancel} de todas las de la institución que cobra PayPal (ACTIVE o PAST_DUE con su suscripción creada allí) y aún
+     * sin baja pedida, en una sola sentencia: las mismas columnas y la misma guarda por fila ({@code cancel_requested_at IS NULL}), así
+     * que nunca pisa una baja ya pedida. Las PENDING no se marcan (no cobran: el repaso las cierra). Devuelve cuántas marcó.
+     */
+    @Transactional
+    public int requestCancelForTenant(UUID tenantId, Cancellation c) {
+        return jdbc.sql("""
+                UPDATE member_subscription SET cancel_at_period_end = true, cancel_requested_at = :cRequested, cancel_origin = :cOrigin,
+                       cancel_reason_code = :cCode, cancel_reason_text = :cText, cancel_actor = :cActor, cancel_note = :cNote,
+                       cancel_confirmed_at = :cConfirmed, updated_at = now()
+                 WHERE tenant_id = :t AND status IN ('ACTIVE','PAST_DUE') AND source = 'PAYPAL' AND paypal_subscription_id IS NOT NULL
+                   AND cancel_requested_at IS NULL""")
+                .params(cancelParams(c)).param("t", tenantId).update();
+    }
+
+    /** Usuarios de las filas de la institución cuya baja se pidió exactamente en {@code requestedAt} con ese origen (sin duplicados). */
+    @Transactional(readOnly = true)
+    public List<UUID> usersWithCancelRequestedAt(UUID tenantId, CancelOrigin origin, Instant requestedAt) {
+        return jdbc.sql("SELECT DISTINCT user_id FROM member_subscription WHERE tenant_id = :t AND cancel_origin = :o AND cancel_requested_at = :at")
+                .param("t", tenantId).param("o", origin.name()).param("at", MembershipJdbc.odt(requestedAt)).query(UUID.class).list();
+    }
+
     /** Anota que la baja ya consta en PayPal. Solo si hay baja pedida y sin confirmar. */
     @Transactional
     public void confirmCancel(UUID id, Instant at) {

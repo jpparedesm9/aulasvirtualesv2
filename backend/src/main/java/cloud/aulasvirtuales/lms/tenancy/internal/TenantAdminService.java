@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
+import cloud.aulasvirtuales.lms.tenancy.TenantStatusChanged;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
 import cloud.aulasvirtuales.lms.tenancy.internal.resolve.TenantResolver;
@@ -13,10 +14,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @Transactional
@@ -27,10 +31,12 @@ public class TenantAdminService {
 
     private final TenantRepository tenants;
     private final TenantResolver resolver;
+    private final ApplicationEventPublisher events;
 
-    public TenantAdminService(TenantRepository tenants, TenantResolver resolver) {
+    public TenantAdminService(TenantRepository tenants, TenantResolver resolver, ApplicationEventPublisher events) {
         this.tenants = tenants;
         this.resolver = resolver;
+        this.events = events;
     }
 
     public TenantInfo updateSettings(String name, String defaultLocale, List<String> supportedLocales, Map<String, Object> settings) {
@@ -78,11 +84,28 @@ public class TenantAdminService {
         return tenants.findAll(pageable).map(t -> resolver.byId(t.getId()).orElseThrow());
     }
 
+    /**
+     * Cambia el estado de la institución. Si cambia de verdad, publica {@link TenantStatusChanged} tras el commit (suspender corta sus
+     * cobros: los oyentes son de cobros y membresías, que tenancy no conoce).
+     */
     public TenantInfo setStatus(UUID tenantId, TenantStatus status) {
         Tenant t = tenants.findById(tenantId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        TenantStatus from = t.getStatus();
         t.setStatus(status);
         tenants.flush();
         resolver.evictAfterCommit(tenantId);
+        if (status != from) publishAfterCommit(new TenantStatusChanged(tenantId, from, status));
         return resolver.toInfo(t);
+    }
+
+    /** Tras el commit de quien llama (los oyentes leen lo confirmado); sin transacción activa, al instante. */
+    private void publishAfterCommit(TenantStatusChanged event) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            events.publishEvent(event);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { events.publishEvent(event); }
+        });
     }
 }

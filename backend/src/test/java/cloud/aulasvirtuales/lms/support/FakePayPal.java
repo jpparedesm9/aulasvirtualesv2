@@ -99,6 +99,13 @@ public final class FakePayPal {
     public void refuseRefund(String saleId) { refusedRefunds.add(saleId); }
     /** Hasta el siguiente {@link #reset()}, cancelar esta suscripción responde 422 aunque esté ACTIVE (rechazo propio de la fila). */
     public void refuseCancellation(String subscriptionId) { refusedCancellations.add(subscriptionId); }
+    /** Deshace {@link #refuseCancellation}: cancelar esta suscripción vuelve a funcionar. */
+    public void acceptCancellation(String subscriptionId) { refusedCancellations.remove(subscriptionId); }
+    /** Suscripción ya aprobada (ACTIVE, próximo cobro en 30 días) sin pasar por su creación: para sembrar muchas de una vez. */
+    public void seedActive(String id) {
+        Instant now = Instant.now();
+        subs.put(id, new FakeSub(id, "P-SEEDED", null, "ACTIVE", now, now.plus(30, ChronoUnit.DAYS)));
+    }
     /** Declara una venta v1 con su total en dólares («20.00»); una venta no declarada se reembolsa por 20.00. */
     public void registerSale(String saleId, String total) { sales.put(saleId, total); }
     /** Ids de los reembolsos creados para la venta (uno por clave de idempotencia distinta). */
