@@ -1,6 +1,10 @@
 package cloud.aulasvirtuales.lms.site.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
@@ -9,6 +13,7 @@ import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +80,14 @@ class AccessibilityControllerTest extends AbstractIntegrationTest {
     void rejectsSomethingThatIsNotAnEmail() {
         assertThat(put("{\"contactEmail\":\"no-es-correo\"}")).hasStatus(422);
         assertThat(publicGet()).bodyJson().extractingPath("$.contactEmail").isNull();
+    }
+
+    @Test
+    void publicReadUsesTheCachedSnapshotAndNeverReloadsEverySetting() {
+        PlatformSettings mocked = mock(PlatformSettings.class);
+        when(mocked.snapshot()).thenReturn(new PlatformSettings.Snapshot(1, Map.of(SettingKeys.ACCESSIBILITY_CONTACT_EMAIL, "a@b.test")));
+        assertThat(new AccessibilityController(mocked).publicContact().getBody().contactEmail()).isEqualTo("a@b.test");
+        verify(mocked, never()).fresh();
     }
 
     @Test

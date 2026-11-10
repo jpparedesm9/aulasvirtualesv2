@@ -12,7 +12,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Contacto de la declaración de accesibilidad (spec Frente A §7.2). El mismo correo sirve a todas las instituciones: lo fija el
- * operador de la plataforma y la página pública lo lee sin caché, así que al vaciarlo la declaración desaparece al instante.
+ * operador de la plataforma. La lectura pública es anónima y sin límite de tasa, así que usa la instantánea en caché de los ajustes:
+ * guardar o borrar la invalida, de modo que en la instancia que guarda el cambio se ve al instante (con varias instancias, tras el TTL de la caché).
+ * La consola de plataforma sí relee la base de datos ({@link #fresh()}).
  */
 @RestController
 public class AccessibilityController {
@@ -33,7 +35,16 @@ public class AccessibilityController {
     }
 
     ContactView current() {
-        String v = settings.fresh().values().get(SettingKeys.ACCESSIBILITY_CONTACT_EMAIL);
+        return view(settings.snapshot());
+    }
+
+    /** Lectura que va a la base de datos: para la consola de plataforma, que debe mostrar lo guardado. */
+    ContactView fresh() {
+        return view(settings.fresh());
+    }
+
+    private static ContactView view(PlatformSettings.Snapshot snapshot) {
+        String v = snapshot.values().get(SettingKeys.ACCESSIBILITY_CONTACT_EMAIL);
         return new ContactView(v == null || v.isBlank() ? null : v);
     }
 }

@@ -30,7 +30,7 @@ public class PlatformAccessibilityController {
 
     @GetMapping
     public AccessibilityController.ContactView get() {
-        return contact.current();
+        return contact.fresh();
     }
 
     @PutMapping
@@ -38,6 +38,6 @@ public class PlatformAccessibilityController {
         Map<String, String> values = Map.of(SettingKeys.ACCESSIBILITY_CONTACT_EMAIL, body.contactEmail());
         values.forEach(settings::validate);
         settings.update(AuthenticatedPrincipal.current().userId(), values);   // en blanco borra la clave; la auditoría la escribe el servicio
-        return contact.current();
+        return contact.fresh();
     }
 }
