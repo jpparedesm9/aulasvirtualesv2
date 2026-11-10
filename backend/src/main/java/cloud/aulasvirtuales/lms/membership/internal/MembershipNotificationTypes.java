@@ -31,7 +31,7 @@ class MembershipNotificationTypes implements NotificationTypes {
                 new NotificationType(EXPIRED, NotificationMode.ALL, true),
                 new NotificationType(CANCELLED, NotificationMode.ALL, true),
                 new NotificationType(CANCELLED_BY_ADMIN, NotificationMode.ALL, true),
-                new NotificationType(CANCELLED_BY_SUSPENSION, NotificationMode.ALL, true),
+                new NotificationType(CANCELLED_BY_SUSPENSION, NotificationMode.ALL, true, true),
                 new NotificationType(MEMBER_JOINED, NotificationMode.ALL, false),
                 new NotificationType(MEMBER_LEFT, NotificationMode.ALL, false),
                 new NotificationType(MEMBER_CANCELLED, NotificationMode.ALL, false),

@@ -69,7 +69,7 @@ class NotificationService implements Notifications {
     @Transactional
     public void publish(NotificationRequest request) {
         NotificationType type = registry.require(request.type());
-        List<UserAccount> recipients = activeRecipients(request);
+        List<UserAccount> recipients = recipients(type, request);
         if (recipients.isEmpty()) return;
         Map<UUID, NotificationMode> modes = resolveModes(type, recipients, request.courseId());
 
@@ -95,8 +95,11 @@ class NotificationService implements Notifications {
         if (!emailTo.isEmpty()) sendAfterCommit(type, request, emailTo, tenants.require());
     }
 
-    /** Destinatarios activos en el orden de su primera aparición, sin el actor, nulos ni duplicados. */
-    private List<UserAccount> activeRecipients(NotificationRequest request) {
+    /**
+     * Destinatarios en el orden de su primera aparición, sin el actor, nulos ni duplicados. Solo cuentas ACTIVE, y también SUSPENDED si
+     * el tipo lo declara ({@link NotificationType#deliverToSuspended()}); nunca PENDING.
+     */
+    private List<UserAccount> recipients(NotificationType type, NotificationRequest request) {
         LinkedHashSet<UUID> ids = new LinkedHashSet<>();
         for (UUID id : request.recipients()) {
             if (id != null && !id.equals(request.actorId())) ids.add(id);
@@ -104,7 +107,9 @@ class NotificationService implements Notifications {
         Map<UUID, UserAccount> active = new HashMap<>();
         for (List<UUID> chunk : chunks(ids)) {
             for (UserAccount user : accounts.findAllById(chunk)) {
-                if (user.status() == UserAccount.UserStatusView.ACTIVE) active.put(user.id(), user);
+                boolean reachable = user.status() == UserAccount.UserStatusView.ACTIVE
+                        || (type.deliverToSuspended() && user.status() == UserAccount.UserStatusView.SUSPENDED);
+                if (reachable) active.put(user.id(), user);
             }
         }
         return ids.stream().map(active::get).filter(Objects::nonNull).toList();

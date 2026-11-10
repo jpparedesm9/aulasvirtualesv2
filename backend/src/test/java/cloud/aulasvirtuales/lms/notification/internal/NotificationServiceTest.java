@@ -122,6 +122,30 @@ class NotificationServiceTest extends AbstractIntegrationTest {
     List<String> recipientsOfSentMail() { return mail.sent().stream().map(EmailMessage::to).toList(); }
 
     @Test
+    void aTypeWithoutTheOptInNeverReachesASuspendedAccount() {
+        inTenant(() -> accounts.update(dani, null, null, null, UserAccount.UserStatusView.SUSPENDED));
+
+        publish(MUST, List.of(ana, dani));
+
+        assertThat(rows(ana)).isEqualTo(1);
+        assertThat(rows(dani)).isZero();
+        assertThat(recipientsOfSentMail()).containsExactly(emailOf(ana));
+    }
+
+    @Test
+    void aTypeThatOptsInReachesSuspendedAccountsButNeverPendingOnes() {
+        inTenant(() -> accounts.update(dani, null, null, null, UserAccount.UserStatusView.SUSPENDED));
+        UUID pending = inTenant(() -> accounts.createPending(new NewUser("pendiente1", "pendiente1@x.test", "Pendiente", "ClaveSocio123", "es")).id());
+
+        publish(TestNotificationTypes.SUSPENDED_TOO, List.of(ana, dani, pending));
+
+        assertThat(rows(ana)).isEqualTo(1);
+        assertThat(rows(dani)).isEqualTo(1);
+        assertThat(rows(pending)).isZero();
+        assertThat(recipientsOfSentMail()).containsExactlyInAnyOrder(emailOf(ana), emailOf(dani));
+    }
+
+    @Test
     void oneRowPerValidRecipientWithoutActorDuplicatesInactiveOrNulls() {
         inTenant(() -> accounts.update(dani, null, null, null, UserAccount.UserStatusView.SUSPENDED));
 

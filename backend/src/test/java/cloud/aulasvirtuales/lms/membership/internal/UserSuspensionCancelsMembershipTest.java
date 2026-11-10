@@ -15,8 +15,8 @@ import org.springframework.beans.factory.annotation.Autowired;
  * Suspender a un usuario corta su cobro (spec §4.4): el evento lo publica {@code UserAccounts.update} tras el commit, sea quien sea el
  * llamador, y membresías pide la baja con origen USER_SUSPENDED. Levantar la suspensión no la deshace.
  *
- * <p>Nota: el módulo de avisos solo entrega a cuentas ACTIVE, así que el aviso {@code membership.cancelled-by-suspension} no llega a una
- * cuenta ya suspendida; su entrega se prueba a una cuenta activa en {@link MembershipNotifierTest}.
+ * <p>El aviso {@code membership.cancelled-by-suspension} declara que también llega a cuentas suspendidas (la cuenta ya lo está cuando
+ * sale el aviso).
  */
 class UserSuspensionCancelsMembershipTest extends MembershipTestSupport {
 
@@ -41,6 +41,7 @@ class UserSuspensionCancelsMembershipTest extends MembershipTestSupport {
     @Test
     void suspendingByTheApiCancelsTheChargeAndNotifiesTheMember() {
         MemberSub s = activeMember("suspa1");
+        mails.clear();   // sin el correo de bienvenida del alta
 
         setStatus(s, "SUSPENDED");
 
@@ -50,7 +51,10 @@ class UserSuspensionCancelsMembershipTest extends MembershipTestSupport {
         assertThat(cur.cancellation().pending()).isFalse();
         assertThat(cur.cancelAtPeriodEnd()).isTrue();
         assertThat(cur.status()).isEqualTo(SubscriptionStatus.ACTIVE);   // lo pagado sigue hasta su fin
-        assertThat(notices("membership.cancelled")).isZero();   // el aviso al miembro va por «cancelled-by-suspension» (ver nota de la clase)
+        assertThat(notices("membership.cancelled-by-suspension")).isEqualTo(1);   // el tipo llega también a cuentas suspendidas
+        assertThat(notices("membership.cancelled")).isZero();
+        assertThat(mails.sent()).extracting(m -> m.to()).containsExactly("suspa1@x.test");
+        assertThat(mails.sent().get(0).subject()).contains("cancel");
     }
 
     @Test
@@ -69,6 +73,7 @@ class UserSuspensionCancelsMembershipTest extends MembershipTestSupport {
 
         assertThat(paypalStatus(s)).isEqualTo("CANCELLED");
         assertThat(reload(s).cancellation().pending()).isFalse();
+        assertThat(notices("membership.cancelled-by-suspension")).isEqualTo(1);   // se avisó al registrar la baja; el reintento no repite
     }
 
     @Test
@@ -84,6 +89,7 @@ class UserSuspensionCancelsMembershipTest extends MembershipTestSupport {
         assertThat(reload(s).cancelAtPeriodEnd()).isTrue();
         assertThat(reload(s).cancellation().origin()).isEqualTo(CancelOrigin.USER_SUSPENDED);
         assertThat(paypalStatus(s)).isEqualTo("CANCELLED");
+        assertThat(notices("membership.cancelled-by-suspension")).isEqualTo(1);   // levantar la suspensión no avisa de nuevo
     }
 
     @Test
@@ -110,6 +116,7 @@ class UserSuspensionCancelsMembershipTest extends MembershipTestSupport {
 
         lifecycle.sweep();   // una segunda pasada no repite nada
         assertThat(cancelCalls(s)).isEqualTo(1);
+        assertThat(notices("membership.cancelled-by-suspension")).isEqualTo(1);   // el barrido también avisa, una sola vez
     }
 
     @Test
