@@ -13,6 +13,7 @@ import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -40,6 +41,8 @@ public class MemberCancellationService {
     static final String AUDIT_ACTION = "membership.subscription.cancel";
     /** Prefijo de la clave de idempotencia del reembolso en PayPal (con el id del pago cabe en sus 78 caracteres). */
     static final String REFUND_KEY_PREFIX = "admin-";
+    /** Margen entre la hora del cobro y el inicio del periodo que pagó (spec §4.4: solo el pago del periodo en curso se reembolsa). */
+    static final Duration PERIOD_START_TOLERANCE = Duration.ofDays(1);
 
     /** Resultado del reembolso pedido: no se pidió, hecho, o PayPal lo rechazó (la baja sigue hecha). */
     public enum RefundOutcome { NONE, DONE, FAILED }
@@ -216,7 +219,9 @@ public class MemberCancellationService {
 
     /**
      * ¿Se puede reembolsar el último pago? Hace falta un cobro (no tardío) de esta institución sin ningún reembolso ni reversión,
-     * con el periodo que pagó aún en curso y un saldo total que cubra el débito.
+     * con el periodo que pagó aún en curso y un saldo total que cubra el débito. «El periodo que pagó» se comprueba en la venta, no solo en
+     * la fila: si la venta del periodo en curso aún no llegó (webhook retrasado) y un repaso ya movió el periodo, el último pago es el del
+     * periodo anterior y se bloquea con PERIOD_ENDED.
      */
     private Assessment assess(MemberSub s) {
         Optional<LastSale> last = payments.lastSale(s.id())
@@ -231,10 +236,18 @@ public class MemberCancellationService {
         // este endpoint ya lo pidió y el miembro sigue con acceso: se ofrece terminar, con lo que aún falta debitar (0 si ya se asentó)
         if (sale.adminRefundRequestedAt() != null && inForce) return new Assessment(sale, remainingDebit(sale, refunded), null, true);
         if (!"COMPLETED".equals(sale.status()) || refunded != 0) return new Assessment(sale, debit, RefundBlock.ALREADY_REFUNDED);
-        if (!inForce) return new Assessment(sale, debit, RefundBlock.PERIOD_ENDED);
+        if (!inForce || !paidCurrentPeriod(s, sale)) return new Assessment(sale, debit, RefundBlock.PERIOD_ENDED);
         LedgerBalance b = ledger.balance(s.tenantId());
         if (b.availableCents() + b.pendingCents() < debit) return new Assessment(sale, debit, RefundBlock.INSUFFICIENT_BALANCE);
         return new Assessment(sale, debit, null);
+    }
+
+    /**
+     * ¿La venta pagó el periodo en curso? Cobrada a partir de su inicio, con {@link #PERIOD_START_TOLERANCE} de margen (PayPal cobra un
+     * poco antes o después del inicio que guardamos). Sin inicio conocido no se puede afirmar: no.
+     */
+    private static boolean paidCurrentPeriod(MemberSub s, LastSale sale) {
+        return s.currentPeriodStart() != null && sale.paidAt() != null && !sale.paidAt().isBefore(s.currentPeriodStart().minus(PERIOD_START_TOLERANCE));
     }
 
     /** Lo que aún saldría del saldo: el bruto que falta reembolsar menos la comisión que falta devolver (como {@link LedgerService#recordReversal}). */

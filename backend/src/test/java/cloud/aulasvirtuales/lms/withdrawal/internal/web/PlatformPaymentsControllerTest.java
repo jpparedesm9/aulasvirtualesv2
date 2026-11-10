@@ -65,6 +65,28 @@ class PlatformPaymentsControllerTest extends WithdrawalTestSupport {
         assertThat(platformGet("/api/platform/payments?type=NOPE").getResponse().getStatus()).isEqualTo(422);
     }
 
+    /**
+     * Un cobro tardío de membresía no entra en el libro mayor: reembolsado, su fila REFUND sale de {@code refunded_at} y neta a cero en los
+     * totales del portal. Tampoco aparece en la lista de pagos de la institución ni en su recuento (su saldo nunca lo vio).
+     */
+    @Test
+    void aRefundedLateMembershipChargeNetsToZeroAndIsNotAnInstitutionPayment() {
+        UUID late = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(late, t.tenantId(), null, "MEMBERSHIP", 3_000, "SALE-LATE-" + late, "COMPLETED",
+                Instant.now().minusSeconds(1_800), null, true));
+        payments.markRefunded(late);
+
+        MvcTestResult r = platformGet("/api/platform/payments?tenantId=" + t.tenantId());
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<List<String>>json(r, "$.rows[*].type")).containsExactlyInAnyOrder("MEMBERSHIP", "REFUND");
+        assertThat(TenantApi.<Integer>json(r, "$.totals.membershipCents")).isEqualTo(3_000);
+        assertThat(TenantApi.<Integer>json(r, "$.totals.refundCents")).isEqualTo(-3_000);
+        assertThat(TenantApi.<Integer>json(r, "$.totals.cashFlowCents")).isZero();
+
+        assertThat(payments.membershipPage(t.tenantId(), 0, 50)).isEmpty();
+        assertThat(payments.membershipCount(t.tenantId())).isZero();
+    }
+
     /** Los paquetes de créditos tienen su propia categoría, su filtro y, al reembolsarse a mano, su fila REFUND como los planes. */
     @Test
     void packPaymentsHaveTheirOwnBucketAndTheirRefundRow() {

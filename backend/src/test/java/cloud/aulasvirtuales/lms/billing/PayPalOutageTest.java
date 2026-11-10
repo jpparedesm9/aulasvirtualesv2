@@ -20,4 +20,12 @@ class PayPalOutageTest {
         assertThat(PayPalGateway.outage(new DomainException(ErrorCode.PAYPAL_NOT_CONFIGURED))).isTrue();
         assertThat(PayPalGateway.outage(new IllegalStateException("bd"))).isTrue();
     }
+
+    /** Límite de peticiones (429) y tiempo agotado del lado de PayPal (408) son caídas: cuentan para el tope de fallos seguidos. */
+    @Test
+    void throttlingAndRequestTimeoutAreAnOutage() {
+        assertThat(PayPalGateway.outage(new DomainException(ErrorCode.PAYPAL_ERROR).withProperty("status", 429))).isTrue();
+        assertThat(PayPalGateway.outage(new DomainException(ErrorCode.PAYPAL_ERROR).withProperty("status", 408))).isTrue();
+        assertThat(PayPalGateway.outage(new DomainException(ErrorCode.PAYPAL_ERROR).withProperty("status", 404))).isFalse();
+    }
 }

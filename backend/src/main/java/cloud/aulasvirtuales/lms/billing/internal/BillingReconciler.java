@@ -4,6 +4,8 @@ import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
 import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -39,15 +41,16 @@ public class BillingReconciler {
     private final DataSource dataSource;
     private final ObjectProvider<PayPalSubscriptionHandler> handlers;
     private final LateChargeRefunds lateCharges;
+    private final TenantLookup tenants;
 
     BillingReconciler(SubscriptionStore subs, SubscriptionService service, BillingSettings settings, DataSource dataSource,
-                      ObjectProvider<PayPalSubscriptionHandler> handlers, LateChargeRefunds lateCharges) {
+                      ObjectProvider<PayPalSubscriptionHandler> handlers, LateChargeRefunds lateCharges, TenantLookup tenants) {
         this.subs = subs; this.service = service; this.settings = settings; this.dataSource = dataSource; this.handlers = handlers;
-        this.lateCharges = lateCharges;
+        this.lateCharges = lateCharges; this.tenants = tenants;
     }
 
     @Scheduled(fixedDelayString = "${app.billing.reconcile-delay:PT6H}", initialDelayString = "${app.billing.reconcile-initial-delay:PT5M}")
-    public void tick() { underLock("Repaso de cobros", this::run); }
+    public void tick() { underLock("Repaso de cobros", this::sweep); }
 
     /**
      * Tic rápido (spec §4.1: primer reintento de una baja pendiente en 15 minutos como máximo): reintenta en PayPal las bajas pedidas y
@@ -129,7 +132,8 @@ public class BillingReconciler {
         }
     }
 
-    private void run() {
+    /** El repaso sin el candado (las pruebas lo llaman directamente: {@link #tick} se omite si otro nodo o el tic programado lo tiene). */
+    void sweep() {
         Instant now = Instant.now();
         Duration grace = Duration.ofDays(settings.graceDays());
         for (Sub s : subs.openNonPayPal()) {
@@ -167,6 +171,12 @@ public class BillingReconciler {
 
     private void sweepPayPal(Sub s, Instant now, Duration grace) {
         if (s.source() != SubscriptionSource.PAYPAL) return;
+        // red de seguridad del oyente de TenantStatusChanged (un evento perdido) y relleno de las ya suspendidas al desplegar: la misma
+        // baja con origen TENANT_SUSPENDED; las que ya la tienen pedida siguen el curso normal
+        if (s.status().open() && !SubscriptionService.cancelRequested(s) && suspended(s)) {
+            service.cancelForSuspension(s.tenantId());
+            return;
+        }
         if (s.status() == SubscriptionStatus.PENDING && s.createdAt().isBefore(now.minus(PENDING_MAX_AGE))) {
             service.abandonPending(s);
         } else if (SubscriptionService.isDue(s, now, grace)) {
@@ -174,5 +184,10 @@ public class BillingReconciler {
         } else {
             service.reconcile(s);   // incluye las marcadas para terminar: reintenta su baja en PayPal o cierra la fila
         }
+    }
+
+    /** Estado de la institución por la API pública de tenancy (billing → tenancy; nunca al revés). */
+    private boolean suspended(Sub s) {
+        return tenants.byId(s.tenantId()).map(t -> t.status() == TenantStatus.SUSPENDED).orElse(false);
     }
 }

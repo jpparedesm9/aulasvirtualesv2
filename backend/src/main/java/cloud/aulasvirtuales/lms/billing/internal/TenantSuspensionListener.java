@@ -15,7 +15,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * quien suspendió, con los recursos de esa transacción terminada todavía ligados al hilo: el trabajo corre con la transacción
  * suspendida (NOT_SUPPORTED) para que las escrituras cortas de {@link SubscriptionService} abran las suyas y PayPal se llame fuera de
  * toda transacción. Reactivar la institución no hace nada: el cobro no se reanuda solo. Un fallo se registra y no deshace la
- * suspensión: el tic de reintento de bajas confirma lo que quede pendiente.
+ * suspensión: el tic de reintento de bajas confirma lo que quede pendiente y, si la baja ni siquiera se registró (evento perdido o
+ * institución ya suspendida al desplegar), la registra el repaso ({@code BillingReconciler}).
  */
 @Component("billingTenantSuspensionListener")
 class TenantSuspensionListener {

@@ -10,7 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Lecturas del portal entre instituciones sobre tablas globales sin RLS (spec C §5 «Pagos»): un movimiento por cobro de plan o de
- * membresía, por reembolso (manual de A o REFUND/REVERSAL del libro mayor de B) y por retiro pagado. El importe lleva el signo de la
+ * membresía, por reembolso (manual de A, de un cobro tardío de cualquier tipo, que nunca entra en el libro mayor, o REFUND/REVERSAL del
+ * libro mayor de B) y por retiro pagado. El importe lleva el signo de la
  * caja de la plataforma: cobros +, reembolsos −, retiros −neto (la comisión, aparte). Solo lectura; no toca datos de destino.
  *
  * <p>Límite conocido (C7): los reembolsos parciales adicionales de B que se registran a mano como ADJUSTMENT no aparecen como REFUND
@@ -44,7 +45,7 @@ public class PlatformPaymentsQueries {
               FROM billing_payment b
             UNION ALL
             SELECT b.id, b.tenant_id, 'REFUND', b.refunded_at, -b.amount_cents::bigint, NULL::bigint, b.paypal_sale_id, 'REFUNDED'
-              FROM billing_payment b WHERE b.kind IN ('PLATFORM_PLAN','ADDON_PACK') AND b.refunded_at IS NOT NULL
+              FROM billing_payment b WHERE (b.kind IN ('PLATFORM_PLAN','ADDON_PACK') OR b.late_charge) AND b.refunded_at IS NOT NULL
             UNION ALL
             SELECT l.id, l.tenant_id, 'REFUND', l.created_at, l.amount_cents, NULL::bigint, p.paypal_sale_id, l.kind
               FROM ledger_entry l LEFT JOIN billing_payment p ON p.id = l.payment_id WHERE l.kind IN ('REFUND','REVERSAL')

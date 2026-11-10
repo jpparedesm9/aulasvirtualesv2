@@ -363,6 +363,83 @@ class SubscriptionServiceTest extends BillingTestSupport {
         assertThat(service.overview(t.tenantId()).keepAvailable()).isFalse();   // ya hay un cambio programado
     }
 
+    /** Cancela, mantiene (sucesora B aprobada, programada al fin E) y vuelve a cancelar con PayPal fallando: devuelve B, aún abierta. */
+    private Sub keptThenCancelledWhilePayPalFails() {
+        activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        Sub successor = sub(service.keep(t.tenantId(), t.adminUserId()).subscriptionId());
+        FakePayPal.get().activate(successor.paypalSubscriptionId());
+        service.reconcile(successor);
+        assertThat(sub(successor.id()).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(sub(successor.id()).effectiveFrom()).isAfter(Instant.now());
+        FakePayPal.get().failCancellation(true);
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.plan("PRICE", null));
+        FakePayPal.get().failCancellation(false);
+        return sub(successor.id());
+    }
+
+    /** La sucesora que PayPal no dejó cancelar lleva su baja registrada: entra en el reintento rápido, que la confirma y la cierra. */
+    @Test
+    void aKeptSuccessorWhoseCancelPayPalRefusedIsRetriedByTheFastTickAndClosed() {
+        Sub b = keptThenCancelledWhilePayPalFails();
+        assertThat(b.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(b.cancelAtPeriodEnd()).isTrue();
+        assertThat(b.cancellation()).isNotNull();
+        assertThat(b.cancellation().origin()).isEqualTo(CancelOrigin.SELF);
+        assertThat(b.cancellation().pending()).isTrue();
+        assertThat(subs.pendingCancels(10_000)).extracting(Sub::id).contains(b.id());
+        assertThat(FakePayPal.get().subscription(b.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("ACTIVE");
+
+        service.retryPendingCancels();
+
+        Sub after = sub(b.id());
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.CANCELLED);   // nunca rigió y PayPal ya no la cobra
+        assertThat(after.cancellation().pending()).isFalse();
+        assertThat(FakePayPal.get().subscription(b.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(subs.pendingCancels(10_000)).extracting(Sub::id).doesNotContain(b.id());
+    }
+
+    /** Si PayPal cobra la sucesora antes de que el tic la dé de baja, el cobro es tardío: se reembolsa y no se avisa «pago recibido». */
+    @Test
+    void aChargeOnAKeptSuccessorAfterItsCancelRequestIsALateChargeAndIsRefunded() {
+        Sub b = keptThenCancelledWhilePayPalFails();
+        long received = notices("billing.payment-received");
+        String saleId = "SALE-B-" + UUID.randomUUID();
+        FakePayPal.get().registerSale(saleId, "25.00");
+
+        sale(b.id(), saleId, Instant.now());
+
+        PaymentStore.Payment p = payments.bySaleId(saleId).orElseThrow();
+        assertThat(p.lateCharge()).isTrue();
+        assertThat(p.status()).isEqualTo("REFUNDED");
+        assertThat(FakePayPal.get().refundIds(saleId)).hasSize(1);
+        assertThat(notices("billing.payment-received")).isEqualTo(received);
+    }
+
+    /** Un plan sustituido por un cambio de plan cuya baja PayPal rechazó lleva su baja registrada (origen PLATFORM) y la reintenta el tic. */
+    @Test
+    void aReplacedPlanWhoseCancelFailedOnAPlanChangeIsRecordedAndRetriedByTheFastTick() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        UUID pro = service.checkout(t.tenantId(), t.adminUserId(), "PRO", SubscriptionPeriod.MONTHLY).subscriptionId();
+        FakePayPal.get().activate(paypalIdOf(pro));
+        FakePayPal.get().failCancellation(true);
+        service.reconcile(sub(pro));
+        FakePayPal.get().failCancellation(false);
+
+        Sub old = sub(basic);
+        assertThat(old.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(old.cancellation()).isNotNull();
+        assertThat(old.cancellation().origin()).isEqualTo(CancelOrigin.PLATFORM);
+        assertThat(old.cancellation().pending()).isTrue();
+        assertThat(subs.pendingCancels(10_000)).extracting(Sub::id).contains(basic);
+
+        service.retryPendingCancels();
+
+        assertThat(sub(basic).cancellation().pending()).isFalse();
+        assertThat(FakePayPal.get().subscription(paypalIdOf(basic)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(planCode()).isEqualTo("PRO");
+    }
+
     @Test
     void keepIsRejectedWithoutACancelledPayPalPlan() {
         assertThatThrownBy(() -> service.keep(t.tenantId(), t.adminUserId()))   // plan gratuito: nada que mantener

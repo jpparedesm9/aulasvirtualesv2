@@ -120,6 +120,20 @@ class MemberCancellationApiTest extends MembershipTestSupport {
         refusedWith(s, "PERIOD_ENDED");
     }
 
+    /**
+     * La venta del periodo en curso aún no llegó (webhook retrasado) pero un repaso ya movió el periodo: el último pago registrado es el
+     * del mes anterior y no se puede reembolsar como si fuera el del periodo en curso.
+     */
+    @Test
+    void theLastSaleOfAPreviousPeriodCannotBeRefundedWhenThePeriodAlreadyMoved() {
+        MemberSub s = activeMember("socioaa9");
+        lifecycle.recordSale(s, new PayPalSubscriptionHandler.Sale("SALE-AA-" + UUID.randomUUID(), 1500, Instant.now().minus(java.time.Duration.ofDays(31)), null));
+        ledger.recordAdjustment(t.tenantId(), 10_000, "saldo de prueba");
+        superuser("UPDATE member_subscription SET current_period_start = now() - interval '1 hour', current_period_end = now() + interval '29 days'"
+                + " WHERE id = '" + s.id() + "'");
+        refusedWith(s, "PERIOD_ENDED");
+    }
+
     @Test
     void aPartlyRefundedPaymentBlocksTheRefund() {
         MemberSub s = activeMember("socioaa6");

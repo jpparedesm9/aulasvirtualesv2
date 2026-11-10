@@ -26,6 +26,7 @@ class BillingReconcilerTest extends BillingTestSupport {
     @Autowired BillingReconciler reconciler;
     @Autowired SubscriptionService service;
     @Autowired RecordingPayPalHandler recording;
+    @Autowired cloud.aulasvirtuales.lms.tenancy.TenantLookup tenantLookup;
 
     /** El catálogo es global: el checkout crea planes de PayPal perezosos; cada prueba lo deja como lo sembró la migración. */
     @AfterEach
@@ -411,6 +412,37 @@ class BillingReconcilerTest extends BillingTestSupport {
         reconciler.retryCancels();   // ya reembolsados: no se vuelve a llamar a PayPal
         assertThat(FakePayPal.get().count("POST", "/v1/payments/sale/")).isEqualTo(calls);
     }
+    /**
+     * Red de seguridad del oyente de la suspensión (y relleno de las ya suspendidas al desplegar): una institución SUSPENDED cuyo plan
+     * no tiene la baja pedida (el evento se perdió) la recibe en el siguiente repaso, con origen TENANT_SUSPENDED; un segundo repaso no
+     * repite nada. Se llama al barrido directamente: {@code tick()} se omite en silencio si el tic programado tiene el candado.
+     */
+    @Test
+    void aSuspendedTenantWhosePlanHasNoCancelGetsItOnTheNextSweepAndOnlyOnce() {
+        String id = checkout("BASIC");
+        activateAtPayPal(id);
+        superuser("UPDATE tenant SET status = 'SUSPENDED' WHERE id = '" + t.tenantId() + "'");   // sin pasar por setStatus: no hay evento
+        tenantLookup.evict(t.tenantId());
+        assertThat(sub(id).cancellation()).isNull();
+
+        reconciler.sweep();
+
+        SubscriptionStore.Sub after = sub(id);
+        assertThat(after.cancellation()).isNotNull();
+        assertThat(after.cancellation().origin()).isEqualTo(cloud.aulasvirtuales.lms.billing.CancelOrigin.TENANT_SUSPENDED);
+        assertThat(after.cancellation().pending()).isFalse();
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.ACTIVE);   // conserva su periodo pagado
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        String cancelPath = "/v1/billing/subscriptions/" + paypalIdOf(id) + "/cancel";
+        assertThat(FakePayPal.get().count("POST", cancelPath)).isEqualTo(1);
+
+        reconciler.sweep();   // ya pedida y confirmada: nada que repetir
+
+        assertThat(FakePayPal.get().count("POST", cancelPath)).isEqualTo(1);
+        assertThat(sub(id).cancellation().requestedAt()).isEqualTo(after.cancellation().requestedAt());
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
     /** Cinco ventas que PayPal rechaza siempre (4xx) a la cabeza de la cola no detienen la pasada: la sexta se reembolsa en el mismo tic. */
     @Test
     void lateChargesThatPayPalRefusesNeverBlockTheNewerOnes() {

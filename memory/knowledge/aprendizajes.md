@@ -791,3 +791,8 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Humo de la landing por `grep` engaña con los nombres de plan:** `COMMUNITY`/`Community` aparecen en el HTML como claves i18n embebidas (`kindCOMMUNITY`, `needsCommunityTitle`) aunque el plan no se muestre; mirar el contexto (`grep -o '.\{80\}COMMUNITY.\{80\}'`) antes de dar por fallido el humo.
 - **`psql` desde `ssh … pct exec … bash -c "…"`:** las comillas simples de SQL no sobreviven a las tres capas de comillas; preferir consultas sin literales (`\dt`, columnas numéricas) o `-f` con un archivo en el servidor. Los nombres de columna hay que comprobarlos antes (`billing_plan` usa `monthly_price_cents`, no `price_cents`).
 - **Tareas largas en paralelo:** construir los Workers (`pnpm cf:build`) en local mientras el CT construye la imagen ahorra ~3 min; publicar (`cf:deploy:*`) solo después de que `deploy.sh` termine.
+
+## 2026-11-10 — Revisión final de la cancelación de suscripciones ([[0105-baja-con-intencion-primero-y-sucesora]])
+- **Un oyente tras el commit no basta para dinero:** toda reacción a un evento entre módulos que corte un cobro necesita su red de seguridad en el repaso (la condición se relee del estado, no del evento). Así también se rellenan los datos que ya existían al desplegar.
+- **«Marcada» no es «pedida»:** una fila con `cancel_at_period_end` sin `cancel_requested_at` queda fuera del reintento rápido, de la lista del portal y del reembolso de cobros tardíos. Toda retirada que PayPal no confirma debe registrar la baja.
+- **En pruebas, llamar al barrido directamente:** `BillingReconciler.tick()` y `retryCancels()` vuelven sin hacer nada si otra sesión tiene el candado asesor; las pruebas usan `sweep()` (paquete) o los servicios.

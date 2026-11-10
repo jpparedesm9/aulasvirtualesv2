@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cloud.aulasvirtuales.lms.billing.CancelOrigin;
 import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
-import cloud.aulasvirtuales.lms.billing.internal.BillingReconciler;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionService;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
@@ -36,19 +35,21 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
     private static final String NOTICE = "membership.cancelled-by-tenant-suspension";
 
     @Autowired SubscriptionService plansService;
-    @Autowired BillingReconciler reconciler;
     @Autowired Memberships memberships;
     @Autowired MemberSubscriptionService memberService;
     @Autowired TenantLookup tenantLookup;
 
     /**
-     * Los dos reintentos de bajas llamados directamente: {@code BillingReconciler.retryCancels()} omite la pasada en silencio si el tic
-     * programado tiene el candado compartido, y eso volvía intermitentes estas pruebas.
+     * Los dos reintentos de bajas llamados directamente, como el repaso ({@link #sweep}): {@code BillingReconciler.retryCancels()} y
+     * {@code tick()} omiten la pasada en silencio si el tic programado tiene el candado compartido, y eso volvía intermitentes estas pruebas.
      */
     private void retryCancels() {
         plansService.retryPendingCancels();
         memberService.retryPendingCancels();
     }
+
+    /** El barrido de membresías del repaso, llamado directamente (ver {@link #retryCancels}). */
+    private void sweep() { memberService.sweep(); }
 
     /** El catálogo es global: el checkout crea planes de PayPal perezosos; se deja como lo sembró V42. */
     @AfterEach
@@ -121,7 +122,7 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
         }
         assertThat(notices(NOTICE)).isEqualTo(3);   // el reintento no repite el aviso
 
-        reconciler.tick();   // el barrido cierra el checkout sin aprobar y no toca las marcadas
+        sweep();   // el barrido cierra el checkout sin aprobar y no toca las marcadas
         assertThat(reload(checkout).status()).isEqualTo(SubscriptionStatus.CANCELLED);
         for (MemberSub m : members) {
             assertThat(reload(m).status()).isEqualTo(SubscriptionStatus.ACTIVE);
@@ -214,7 +215,7 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
         superuser("UPDATE tenant SET status = 'SUSPENDED' WHERE id = '" + t.tenantId() + "'");   // sin pasar por setStatus: no hay evento
         tenantLookup.evict(t.tenantId());
 
-        reconciler.tick();
+        sweep();
 
         MemberSub cur = reload(s);
         assertThat(cur.cancellation().origin()).isEqualTo(CancelOrigin.TENANT_SUSPENDED);
@@ -222,7 +223,7 @@ class TenantSuspensionCancelsBillingTest extends MembershipTestSupport {
         assertThat(paypalStatus(s.paypalSubscriptionId())).isEqualTo("CANCELLED");
         assertThat(notices(NOTICE)).isEqualTo(1);
 
-        reconciler.tick();   // una segunda pasada no repite nada
+        sweep();   // una segunda pasada no repite nada
         assertThat(cancelCalls(s)).isEqualTo(1);
         assertThat(notices(NOTICE)).isEqualTo(1);
     }

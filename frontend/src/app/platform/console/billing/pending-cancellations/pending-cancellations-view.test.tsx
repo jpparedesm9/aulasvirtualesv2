@@ -34,6 +34,20 @@ describe('PendingCancellationsView', () => {
     expect(within(screen.getByRole('row', { name: /Reciente/ })).queryByText('Más de 24 h')).toBeNull();
   });
 
+  it('renders two late charges of the same subscription without a duplicate key', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(<PendingCancellationsView rows={[
+        row({ kind: 'LATE_CHARGE', origin: null, requestedAt: '2026-11-08T10:00:00Z', tenantName: 'Liceo C' }),
+        row({ kind: 'LATE_CHARGE', origin: null, requestedAt: '2026-11-09T10:00:00Z', tenantName: 'Liceo C' }),
+      ]} />);
+      expect(screen.getAllByRole('row', { name: /Liceo C/ })).toHaveLength(2);
+      expect(error.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('says there is none when the list is empty', () => {
     render(<PendingCancellationsView rows={[]} />);
     expect(screen.getByText('No hay bajas pendientes.')).toBeInTheDocument();

@@ -27,7 +27,8 @@ export function PendingCancellationsView({ rows }: { rows: PendingCancellation[]
         {rows.map((r) => {
           const overdue = r.ageHours >= PENDING_CANCELLATION_OVERDUE_HOURS;
           return (
-            <TableRow key={`${r.kind}-${r.subscriptionId ?? r.requestedAt}-${r.tenantId}`}>
+            // requestedAt distingue dos cobros tardíos de la misma suscripción (su hora de cobro)
+            <TableRow key={`${r.kind}-${r.subscriptionId ?? ''}-${r.tenantId}-${r.requestedAt}`}>
               <TableCell><Link href={`/console/billing/subscriptions/${r.tenantId}`} prefetch={false}>{r.tenantName}</Link></TableCell>
               <TableCell>{t(`kinds.${r.kind}`)}</TableCell>
               <TableCell>{f.dateTime(new Date(r.requestedAt), { dateStyle: 'medium', timeStyle: 'short' })}</TableCell>

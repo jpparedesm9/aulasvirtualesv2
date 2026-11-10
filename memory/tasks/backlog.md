@@ -1033,10 +1033,13 @@ Decisión en [[0097-curso-por-unidades-y-apartados]]; spec `docs/superpowers/spe
 ## Cobros: cancelación de suscripciones (2026-11-10, [[0105-baja-con-intencion-primero-y-sucesora]])
 Rama `feat/cobros-cancelacion`, sin fusionar, empujar ni desplegar. Salen del registro de la ejecución (`.superpowers/sdd/2026-11-10-cobros-cancelacion-de-suscripciones/progress.md`, ignorado por git): los menores que las revisiones por tarea dejaron aplazados, agrupados por tarea, y lo que falta verificar.
 
+### Lo primero
+- [ ] **Una sucesora ya empezada y una renovación legítima previa a la baja dependen solo del webhook de venta (no hay relleno).** Si ese webhook se pierde tras los reintentos de PayPal, la sucesora no recibe su periodo y la fila cancelada vencida no se reabre: un miembro o una institución que pagó se queda sin acceso (con gracia 0, desde el primer minuto). Hace falta un relleno que lea las ventas en PayPal (o el estado y `last_payment`) desde el repaso. Une los puntos de las tareas 4 y 9.
+
 ### Pendiente antes de desplegar
 - [ ] **Sandbox de PayPal** (todo se probó con `FakePayPal`): reembolso de una venta de suscripción v1 con `PayPal-Request-Id` (`/v1/payments` está marcado obsoleto, pero los ids de venta vienen de v1); cancelación de suscripción; suscripción creada con `start_time` futuro y qué `start_time` y `next_billing_time` devuelve; forma y momento de `PAYMENT.SALE.REFUNDED`; que el webhook registrado incluya `PAYMENT.SALE.REFUNDED` (`docs/deploy.md` §38).
 - [ ] Humo con sesión en un navegador (cancelar, mantener, cancelar con reembolso, suspender con aviso, «Bajas pendientes»): no se hizo ninguno.
-- [ ] Decidir la etiqueta (sube la `Y`) y su entrada en `CHANGELOG.md`; hoy está en «Sin publicar».
+- [ ] Poner la etiqueta `v2.1.0` (sube la `Y`) y fechar su entrada en `CHANGELOG.md`; hoy está en «Sin publicar».
 - [ ] Límite conocido: la cola de correo masivo guarda 2000 mensajes; suspender una institución con más de unos 2000 miembros de pago podría perder correos (los avisos en la aplicación se conservan).
 
 ### Tarea 1 (V44 y datos de la baja)
@@ -1055,9 +1058,8 @@ Rama `feat/cobros-cancelacion`, sin fusionar, empujar ni desplegar. Salen del re
 - [ ] El aviso «el miembro canceló» muestra una fecha pasada en una baja con periodo de gracia.
 
 ### Tarea 4 (cobro tardío)
-- [ ] Una renovación legítima cuyo webhook llega después de que el barrido venció la fila asienta la venta pero no da acceso (el caso del plan y el de la reapertura de la membresía se cerraron en las tareas 7 y 9; revisar el resto).
+- [ ] Una renovación legítima cuyo webhook llega después de que el barrido venció la fila asienta la venta pero no da acceso (el caso del plan y el de la reapertura de la membresía se cerraron en las tareas 7 y 9; revisar el resto). Si el webhook no llega nunca, ver «Lo primero».
 - [ ] Guarda `charges` nula con carrera (TOCTOU).
-- [ ] Un 408 o 429 de PayPal se trata como rechazo de la fila, no como caída: una limitación de tasa no detendría la pasada.
 - [ ] `cancelStrict`: un 422 seguido de un 5xx relanza el 422 y no cuenta como caída.
 - [ ] Comentarios confusos en `FakePayPal` (`refundState`, `refusedCancellations`).
 - [ ] `RateLimitFilter` fijo en 60 webhooks por minuto hace frágil la suite: hacerlo configurable en pruebas.
@@ -1102,7 +1104,7 @@ Rama `feat/cobros-cancelacion`, sin fusionar, empujar ni desplegar. Salen del re
 - [ ] **Doble cobro posible:** si PayPal cobró la renovación de la cancelada antes de `next_billing_time` y el miembro mantiene antes de que llegue ese webhook, paga dos veces. Requiere comprobar si PayPal cobra antes de la fecha.
 - [ ] Doble clic en «mantener» puede retirar la primera sucesora antes de que PayPal la creara.
 - [ ] `ended()` duplica la lógica de `inForce`.
-- [ ] Una sucesora ya empezada depende solo del webhook de venta para extenderse (sin recuperación): un webhook perdido tras los reintentos y la gracia vence a un miembro que paga; con gracia 0 quedan minutos sin acceso. Documentado.
+- [ ] Una sucesora ya empezada depende solo del webhook de venta: ver «Lo primero».
 - [ ] Prueba trivial y mal nombrada `anUnchargedSuccessorReconciledByTheSweep…`.
 - [ ] `lastMembershipSale` ignora el estado del pago: una primera venta reembolsada cuenta como cobrada.
 - [ ] Misma observación de reapertura sin guarda de «fila más nueva» (ver Tarea 7).
@@ -1114,7 +1116,10 @@ Rama `feat/cobros-cancelacion`, sin fusionar, empujar ni desplegar. Salen del re
 - [ ] Un error de red tras un éxito en el servidor deja abierto el diálogo de suspender.
 
 ### Tarea 11 (portal y plan)
-- [ ] Clave de React duplicada con dos cobros tardíos de la misma suscripción en «Bajas pendientes».
 - [ ] El resaltado de retraso usa `>= 24` horas redondeadas hacia abajo.
 - [ ] La consulta de bajas pendientes usa `JOIN tenant` interno.
-- [ ] `reconciler.tick()` en `TenantSuspensionCancelsBillingTest` (líneas ~124, 217, 225) puede saltarse bajo el bloqueo compartido; los reintentos ya se llaman directos.
+
+### Revisión final de la rama
+- [ ] Las bajas con origen de suspensión (`USER_SUSPENDED`, `TENANT_SUSPENDED`) no guardan quién suspendió (`cancel_actor` nulo) ni escriben fila de auditoría.
+- [ ] El diálogo de suspender a un miembro ofrece el reembolso solo si la vista previa es cancelable: no a un miembro que ya canceló y conserva el acceso.
+- [ ] Un checkout `PENDING` aprobado después de suspender su institución cobra una vez antes de que el repaso lo marque (ese cobro no es tardío: no había baja pedida).

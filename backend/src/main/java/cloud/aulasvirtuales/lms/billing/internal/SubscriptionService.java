@@ -308,7 +308,8 @@ public class SubscriptionService {
     /**
      * Primera activación: fija effective_from (subida = ahora; bajada o cambio de periodo = fin del periodo de la sustituida), retira la
      * sustituida y toda otra suscripción abierta de la institución (programadas y PENDING sobrantes: de lo contrario cobrarían a la vez).
-     * Una sustituida o sobrante se marca CANCELLED solo si PayPal confirmó su baja; si no, sigue abierta con cancel_at_period_end.
+     * Una sustituida o sobrante se marca CANCELLED solo si PayPal confirmó su baja; si no, sigue abierta con cancel_at_period_end y la
+     * baja registrada (origen PLATFORM, pendiente: la reintenta el tic rápido).
      */
     private Sub activateFirstTime(Sub s, Instant now, Map<UUID, Boolean> cancelled) {
         Optional<Sub> replaced = Optional.ofNullable(s.replacesId()).flatMap(this::lockedById).filter(r -> r.status().open());
@@ -317,6 +318,7 @@ public class SubscriptionService {
             lockedById(other.id()).filter(f -> f.status().open()).ifPresent(f -> {
                 boolean ok = f.source() != SubscriptionSource.PAYPAL || Boolean.TRUE.equals(cancelled.get(f.id()));
                 subs.update(f.with(ok ? SubscriptionStatus.CANCELLED : f.status(), f.currentPeriodStart(), f.currentPeriodEnd(), true));
+                if (!ok) requestPlatformCancel(f, now);
             });
         }
         if (replaced.isEmpty()) return s.withEffectiveFrom(now);
@@ -326,7 +328,16 @@ public class SubscriptionService {
         boolean confirmed = old.source() != SubscriptionSource.PAYPAL || Boolean.TRUE.equals(cancelled.get(old.id()));
         boolean immediately = (from.equals(now) || old.status() == SubscriptionStatus.PENDING) && confirmed;
         subs.update(old.with(immediately ? SubscriptionStatus.CANCELLED : old.status(), old.currentPeriodStart(), old.currentPeriodEnd(), true));
+        if (!confirmed) requestPlatformCancel(old, now);
         return s.withEffectiveFrom(from);
+    }
+
+    /**
+     * Retirada que PayPal no confirmó al activar otra: además de la marca, la baja queda registrada (origen PLATFORM, pendiente) si no la
+     * tenía, para que la reintente el tic rápido y un cobro posterior sea tardío (se reembolsa). Una ya pedida no se pisa.
+     */
+    private void requestPlatformCancel(Sub s, Instant now) {
+        subs.requestCancel(s.id(), new Cancellation(now, CancelOrigin.PLATFORM, null, null, null, null, null));
     }
 
     /** Mantener el mismo plan nunca es subida (ni da crédito), tenga o no tope de usuarios (spec §4.3). */
@@ -564,7 +575,7 @@ public class SubscriptionService {
         // bajo el bloqueo de la institución: primero las que aún no rigen (por id) y después la vigente
         Optional<Outcome> ended = tx.execute(st -> {
             subs.lockTenant(tenantId);
-            closeNotYet(notYet, settled);
+            closeNotYet(notYet, settled, new Cancellation(Instant.now(), origin, reason.code(), reason.text(), actor, null, null));
             Optional<Outcome> o = requested.map(r -> {
                 Sub fresh = locked(r);
                 if (stopped) subs.confirmCancel(fresh.id(), Instant.now());
@@ -585,17 +596,19 @@ public class SubscriptionService {
         return !cancelRequested(s) || (flagged && s.cancellation() == null);
     }
 
-    /** Cierra lo que aún no rige y PayPal confirmó que no cobra; lo demás queda abierto y marcado. Bajo el bloqueo de la institución. */
-    private void closeNotYet(List<Sub> notYet, Set<UUID> settled) {
+    /**
+     * Cierra lo que aún no rige y PayPal confirmó que no cobra; lo demás queda abierto, marcado y con la baja registrada ({@code pending},
+     * del mismo origen que la acción) si aún no la tenía: así entra en el tic rápido, que la confirma y la cierra, y un cobro posterior
+     * es tardío. Bajo el bloqueo de la institución.
+     */
+    private void closeNotYet(List<Sub> notYet, Set<UUID> settled, Cancellation pending) {
         for (Sub s : notYet) {
             Sub fresh = locked(s);
             if (!fresh.status().open()) continue;
             // Una que era PENDING y entretanto se activó (la aprobaron y el webhook llegó) ya puede cobrar: no se cierra sin baja en PayPal.
             boolean closable = settled.contains(s.id()) && (s.status() != SubscriptionStatus.PENDING || fresh.status() == SubscriptionStatus.PENDING);
-            SubscriptionStatus next = closable ? SubscriptionStatus.CANCELLED : fresh.status();
-            if (closable || !fresh.cancelAtPeriodEnd()) {
-                subs.update(fresh.with(next, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
-            }
+            if (closable) subs.update(fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
+            else subs.requestCancel(fresh.id(), pending);   // marca y registra; una ya pedida no se pisa
         }
     }
 
@@ -612,14 +625,23 @@ public class SubscriptionService {
     }
 
     /**
-     * La baja ya consta en PayPal: se anota bajo el bloqueo y, si no le queda periodo pagado por delante, la fila vence. Solo tras una
-     * confirmación de PayPal (cancelación aceptada, o PayPal ya sin cobrar).
+     * La baja ya consta en PayPal: se anota bajo el bloqueo. Lo que aún no rige (un checkout PENDING o un cambio programado, ACTIVE con
+     * effective_from futuro) se cierra CANCELLED, como en {@link #activate}: nunca rigió y PayPal ya no lo cobra. Lo demás vence si no le
+     * queda periodo pagado por delante. Solo tras una confirmación de PayPal (cancelación aceptada, o PayPal ya sin cobrar).
      */
     private Outcome confirmed(Sub s) {
         return tx.execute(st -> {
             Sub fresh = locked(s);
-            subs.confirmCancel(fresh.id(), Instant.now());
-            return endIfNothingPaidAhead(reread(fresh));
+            Instant now = Instant.now();
+            subs.confirmCancel(fresh.id(), now);
+            Sub r = reread(fresh);
+            if (r.status().open() && (r.status() == SubscriptionStatus.PENDING || r.effectiveFrom().isAfter(now))) {
+                Sub u = r.with(SubscriptionStatus.CANCELLED, r.currentPeriodStart(), r.currentPeriodEnd(), true);
+                subs.update(u);
+                changed(u.tenantId());
+                return new Outcome(u, null);
+            }
+            return endIfNothingPaidAhead(r);
         });
     }
 

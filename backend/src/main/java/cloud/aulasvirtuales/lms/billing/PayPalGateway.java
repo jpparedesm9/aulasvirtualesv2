@@ -39,13 +39,15 @@ public interface PayPalGateway {
 
     /**
      * ¿El fallo parece una caída de PayPal (cuenta para el tope de fallos seguidos de los reintentos) o un rechazo propio de esa fila?
-     * Rechazo de la fila: {@code PAYPAL_ERROR} con un {@code status} 4xx, o un reembolso que PayPal devolvió fallido o cancelado
-     * (propiedad {@code refundState}). Todo lo demás (tiempo agotado, sin respuesta, sin {@code status}, 5xx, sin configurar) es caída.
+     * Rechazo de la fila: {@code PAYPAL_ERROR} con un {@code status} 4xx (salvo 408 y 429), o un reembolso que PayPal devolvió fallido
+     * o cancelado (propiedad {@code refundState}). Todo lo demás (tiempo agotado, sin respuesta, sin {@code status}, 5xx, 408, límite de
+     * peticiones 429, sin configurar) es caída: con PayPal limitando, la pasada debe detenerse, no recorrer todas las filas.
      */
     static boolean outage(RuntimeException e) {
         if (!(e instanceof DomainException d) || d.code() != ErrorCode.PAYPAL_ERROR) return true;
         if (d.properties().containsKey("refundState")) return false;
-        return !(d.properties().get("status") instanceof Integer status && status >= 400 && status < 500);
+        if (!(d.properties().get("status") instanceof Integer status)) return true;
+        return status == 408 || status == 429 || status < 400 || status >= 500;
     }
 
     /** PayPal solo admite cancelar ACTIVE o SUSPENDED: con cualquier otro estado responde 422 y aquí se lanza PAYPAL_ERROR. */
