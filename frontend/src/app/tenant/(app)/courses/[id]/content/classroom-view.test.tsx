@@ -45,6 +45,16 @@ describe('ClassroomView', () => {
     expect(screen.getByRole('progressbar', { name: /Progreso del curso/ })).toHaveAttribute('aria-valuenow', '33');
   });
 
+  it('el primer Tab enfoca el enlace de salto al contenido', async () => {
+    mockApi();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'Saltar al contenido' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Saltar al contenido' })).toHaveAttribute('href', '#main');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+  });
+
   it('la cabecera lleva la marca hacia la página principal, «Volver a la unidad» del ítem y el título del curso hacia la ficha', async () => {
     mockApi();
     render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" brand={{ name: 'Instituto Aurora' }} />);

@@ -79,6 +79,7 @@ export function ClassroomView({ courseId, courseTitle, brand }: { courseId: stri
   return (
     <VideoPostersProvider courseId={courseId} material={material.data}>
     <div className="flex min-h-dvh flex-col bg-bg-app">
+      {entry ? <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{tc('skipToContent')}</a> : null}
       <header className="flex flex-wrap items-center gap-4 border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6">
         {brand ? <><Brand name={brand.name} logoUrl={brand.logoUrl} size={24} href="/" title={tc('goHome')} compact /><span aria-hidden className="h-5 w-px bg-border-subtle" /></> : null}
         <Link href={back.href} className="inline-flex min-w-0 items-center gap-2 text-sm text-fg-link hover:underline focus-visible:focus-ring">
