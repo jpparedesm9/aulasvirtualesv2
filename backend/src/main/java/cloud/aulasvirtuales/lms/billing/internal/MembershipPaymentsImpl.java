@@ -50,6 +50,9 @@ class MembershipPaymentsImpl implements MembershipPayments {
     public Optional<LastSale> lastSale(UUID memberSubscriptionId) { return payments.lastMembershipSale(memberSubscriptionId); }
 
     @Override
+    public boolean markAdminRefundRequested(UUID paymentId) { return payments.markAdminRefundRequested(paymentId); }
+
+    @Override
     public void lockPayment(UUID paymentId) { payments.lockForUpdate(paymentId); }
 
     @Override

@@ -87,7 +87,7 @@ class MembershipSchemaTest extends BillingTestSupport {
         assertThatThrownBy(() -> insertEntry(p, "REFUND", -1, "R-1")).hasStackTraceContaining("ledger_entry_external_ref");
     }
 
-    /** V44: datos de la baja en ambas tablas, sucesora en la membresía, cobro tardío y el índice único pasa a las que siguen renovando. */
+    /** V44: datos de la baja en ambas tablas, sucesora en la membresía, cobro tardío, reembolso pedido por la institución y el índice único pasa a las que siguen renovando. */
     @Test
     void v44AddsTheCancellationColumnsAndRelaxesTheOpenIndex() {
         for (String table : new String[] {"member_subscription", "tenant_subscription"}) {
@@ -100,6 +100,9 @@ class MembershipSchemaTest extends BillingTestSupport {
         assertThat(superuserCount("""
                 SELECT count(*) FROM information_schema.columns WHERE table_name = 'billing_payment' AND column_name = 'late_charge'
                    AND data_type = 'boolean' AND is_nullable = 'NO' AND column_default = 'false'""")).isEqualTo(1);
+        assertThat(superuserCount("""
+                SELECT count(*) FROM information_schema.columns WHERE table_name = 'billing_payment' AND column_name = 'admin_refund_requested_at'
+                   AND data_type = 'timestamp with time zone' AND is_nullable = 'YES' AND column_default IS NULL""")).isEqualTo(1);
         assertThat(superuserCount("SELECT count(*) FROM pg_indexes WHERE indexname = 'member_sub_one_open'")).isZero();
         assertThat(superuserCount("""
                 SELECT count(*) FROM pg_indexes WHERE indexname = 'member_sub_one_renewing' AND indexdef LIKE 'CREATE UNIQUE INDEX%'

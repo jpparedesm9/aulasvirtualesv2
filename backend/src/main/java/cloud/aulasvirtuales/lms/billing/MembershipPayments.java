@@ -16,9 +16,11 @@ public interface MembershipPayments {
 
     /**
      * Último cobro de una suscripción de miembro (spec §4.4, reembolso del último pago). {@code commissionCents} es 0 en los cobros
-     * anteriores a la venta neta. {@code status}: COMPLETED o REFUNDED.
+     * anteriores a la venta neta. {@code status}: COMPLETED o REFUNDED. {@code adminRefundRequestedAt}: cuándo la institución pidió
+     * reembolsarlo ({@link #markAdminRefundRequested}); nulo si nunca.
      */
-    record LastSale(UUID paymentId, String paypalSaleId, int amountCents, int commissionCents, String status, Instant paidAt, boolean lateCharge) { }
+    record LastSale(UUID paymentId, String paypalSaleId, int amountCents, int commissionCents, String status, Instant paidAt, boolean lateCharge,
+                    Instant adminRefundRequestedAt) { }
 
     /**
      * Inserta el cobro con sus cargos (tarifa y comisión fijadas al vender) si su venta de PayPal es nueva y devuelve su id; vacío si la
@@ -46,6 +48,12 @@ public interface MembershipPayments {
      * ningún periodo y se reembolsa solo ({@link #refundLateCharge}), así que nunca es «el último pago» que la institución reembolsa.
      */
     Optional<LastSale> lastSale(UUID memberSubscriptionId);
+
+    /**
+     * Marca que la institución pide reembolsar este pago, antes de pedirlo a PayPal: en su propia transacción corta, con la fila del
+     * pago bloqueada por la propia actualización. Solo la primera vez: {@code true} si la marcó ahora.
+     */
+    boolean markAdminRefundRequested(UUID paymentId);
 
     /**
      * Bloquea la fila del pago hasta el fin de la transacción del llamador (obligatoria), como el webhook de reembolso de billing:

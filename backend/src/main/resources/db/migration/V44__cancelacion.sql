@@ -32,6 +32,10 @@ CREATE INDEX member_sub_succeeds_idx ON member_subscription (succeeds_id) WHERE 
 -- 3) Cobro tardío: el que llega después de pedida la baja (la baja en PayPal aún no se había confirmado).
 ALTER TABLE billing_payment ADD COLUMN late_charge boolean NOT NULL DEFAULT false;
 
+-- 3b) Reembolso del último pago pedido por la institución: se marca antes de pedirlo a PayPal (con la clave de idempotencia
+-- «admin-» + id del pago). Solo un pago marcado puede reanudar un reembolso a medias; nunca se deduce del libro mayor.
+ALTER TABLE billing_payment ADD COLUMN admin_refund_requested_at timestamptz;
+
 -- 4) Una marcada para terminar y su sucesora conviven abiertas: la unicidad pasa a las que siguen renovando.
 DROP INDEX member_sub_one_open;
 CREATE UNIQUE INDEX member_sub_one_renewing ON member_subscription (tenant_id, user_id)

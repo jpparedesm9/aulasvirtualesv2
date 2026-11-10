@@ -128,6 +128,7 @@ class MemberCancellationServiceTest extends MembershipTestSupport {
         assertThat(r.refund()).isEqualTo(RefundOutcome.DONE);
         assertThat(FakePayPal.get().refundIds(sale.paypalSaleId())).hasSize(1);
         assertThat(FakePayPal.get().refundRequestIds(sale.paypalSaleId())).containsExactly("admin-" + sale.paymentId());
+        assertThat(payments.lastSale(s.id()).orElseThrow().adminRefundRequestedAt()).isNotNull();
         assertThat(total()).isEqualTo(before - DEBIT);
         assertThat(sum(sale.paymentId(), LedgerService.REFUND)).isEqualTo(-1500);
         assertThat(sum(sale.paymentId(), LedgerService.COMMISSION_REFUND)).isEqualTo(150);
@@ -275,29 +276,110 @@ class MemberCancellationServiceTest extends MembershipTestSupport {
     }
 
     /**
-     * Fix 1 (b): una petición anterior reembolsó en PayPal con la clave de este endpoint pero no llegó a cerrar el acceso, y el webhook
-     * ya asentó el reembolso. Repetir el POST termina el trabajo (mismo reembolso de PayPal, sin otro asiento) en vez de dar 409.
+     * Fix 1 (b) y fix 2: una petición anterior marcó el pago, reembolsó en PayPal con la clave de este endpoint y no llegó a cerrar el
+     * acceso; el webhook ya asentó el reembolso. La vista previa lo ofrece para terminar (débito 0) y el POST termina el trabajo sin
+     * volver a llamar a PayPal.
      */
     @Test
-    void retryingAfterTheWebhookPostedOurRefundEndsAccessInsteadOfRefusing() {
+    void withTheMarkerAndTheLedgerFullARetryEndsAccessWithoutCallingPayPal() {
         MemberSub s = activeMember("socioac9");
         MembershipPayments.LastSale sale = sold(s);
         funds();
         long before = total();
+        assertThat(payments.markAdminRefundRequested(sale.paymentId())).isTrue();
         PayPalGateway.RefundResult ours = paypal.refundSale(sale.paypalSaleId(), "admin-" + sale.paymentId());
         assertThat(refundWebhook(sale.paypalSaleId(), ours.refundId())).isEqualTo(200);
-        assertThat(cancellation.preview(t.tenantId(), s.userId()).refundBlocked()).isEqualTo(MemberCancellationService.RefundBlock.ALREADY_REFUNDED);
+        MemberCancellationService.Preview p = cancellation.preview(t.tenantId(), s.userId());
+        assertThat(p.refundable()).isTrue();
+        assertThat(p.refundBlocked()).isNull();
+        assertThat(p.refundDebitCents()).isZero();
 
         MemberCancellationService.Result r = cancellation.cancel(t.tenantId(), s.userId(), true, null, t.adminUserId());
 
         assertThat(r.refund()).isEqualTo(RefundOutcome.DONE);
+        assertThat(FakePayPal.get().refundRequestIds(sale.paypalSaleId())).hasSize(1);   // solo la de la petición anterior
         assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
         assertThat(reload(s).cancellation().origin()).isEqualTo(CancelOrigin.ADMIN);
+        assertThat(entries(sale.paymentId(), LedgerService.REFUND)).isEqualTo(1);
+        assertThat(entries(sale.paymentId(), LedgerService.COMMISSION_REFUND)).isEqualTo(1);
+        assertThat(paymentStatus(sale.paymentId())).isEqualTo("REFUNDED");
+        assertThat(total()).isEqualTo(before - DEBIT);
+        assertThat(superuserCount("SELECT count(*) FROM platform_audit WHERE action = 'membership.subscription.cancel' AND detail LIKE '%subscription="
+                + s.id() + "%resumed=true%'")).isEqualTo(1);
+    }
+
+    /** Fix 2: con la marca y sin asiento (falló y el webhook aún no llegó) se reenvía la misma clave una vez, se asienta y se cierra el acceso. */
+    @Test
+    void withTheMarkerAndAnEmptyLedgerTheSameKeyIsResentOnceAndSettled() {
+        MemberSub s = activeMember("socioac11");
+        MembershipPayments.LastSale sale = sold(s);
+        funds();
+        long before = total();
+        payments.markAdminRefundRequested(sale.paymentId());
+        PayPalGateway.RefundResult ours = paypal.refundSale(sale.paypalSaleId(), "admin-" + sale.paymentId());
+        MemberCancellationService.Preview p = cancellation.preview(t.tenantId(), s.userId());
+        assertThat(p.refundable()).isTrue();
+        assertThat(p.refundDebitCents()).isEqualTo(DEBIT);
+
+        MemberCancellationService.Result r = cancellation.cancel(t.tenantId(), s.userId(), true, null, t.adminUserId());
+
+        assertThat(r.refund()).isEqualTo(RefundOutcome.DONE);
+        assertThat(FakePayPal.get().refundRequestIds(sale.paypalSaleId())).containsExactly("admin-" + sale.paymentId(), "admin-" + sale.paymentId());
         assertThat(FakePayPal.get().refundIds(sale.paypalSaleId())).containsExactly(ours.refundId());
         assertThat(entries(sale.paymentId(), LedgerService.REFUND)).isEqualTo(1);
         assertThat(entries(sale.paymentId(), LedgerService.COMMISSION_REFUND)).isEqualTo(1);
         assertThat(paymentStatus(sale.paymentId())).isEqualTo("REFUNDED");
         assertThat(total()).isEqualTo(before - DEBIT);
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+    }
+
+    /** Fix 2: con la marca, si PayPal rechaza y el libro mayor no tiene el reembolso entero, no se cierra el acceso: FAILED. */
+    @Test
+    void withTheMarkerARefusalWithoutTheFullRefundInTheLedgerFails() {
+        MemberSub s = activeMember("socioac12");
+        MembershipPayments.LastSale sale = sold(s);
+        funds();
+        payments.markAdminRefundRequested(sale.paymentId());
+        FakePayPal.get().refuseRefund(sale.paypalSaleId());
+
+        assertThat(cancellation.cancel(t.tenantId(), s.userId(), true, null, t.adminUserId()).refund()).isEqualTo(RefundOutcome.FAILED);
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(entries(sale.paymentId(), LedgerService.REFUND)).isZero();
+    }
+
+    /** Fix 2: un contracargo (REVERSAL entera) sin la marca bloquea con ALREADY_REFUNDED y nunca llama a PayPal. */
+    @Test
+    void aChargebackWithoutTheMarkerBlocksWithoutCallingPayPal() {
+        MemberSub s = activeMember("socioac13");
+        MembershipPayments.LastSale sale = sold(s);
+        funds();
+        ledger.recordReversal(t.tenantId(), sale.paymentId(), LedgerService.REVERSAL, 1500, "EV-REV-" + sale.paymentId(), new MembershipPayments.PaymentCharges(1500, 150));
+
+        assertThat(cancellation.preview(t.tenantId(), s.userId()).refundBlocked()).isEqualTo(MemberCancellationService.RefundBlock.ALREADY_REFUNDED);
+        assertRefusedAlreadyRefunded(s);
+        assertThat(FakePayPal.get().refundRequestIds(sale.paypalSaleId())).isEmpty();
+    }
+
+    /** Fix 2: un REFUND entero asentado por un webhook con un id ajeno y sin la marca bloquea y nunca llama a PayPal. */
+    @Test
+    void aForeignFullRefundWithoutTheMarkerBlocksWithoutCallingPayPal() {
+        MemberSub s = activeMember("socioac14");
+        MembershipPayments.LastSale sale = sold(s);
+        funds();
+        assertThat(refundWebhook(sale.paypalSaleId(), "REF-AJENO-" + UUID.randomUUID())).isEqualTo(200);
+
+        assertRefusedAlreadyRefunded(s);
+        assertThat(FakePayPal.get().refundRequestIds(sale.paypalSaleId())).isEmpty();
+    }
+
+    private void assertRefusedAlreadyRefunded(MemberSub s) {
+        assertThatThrownBy(() -> cancellation.cancel(t.tenantId(), s.userId(), true, null, t.adminUserId()))
+                .isInstanceOfSatisfying(DomainException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.MEMBERSHIP_REFUND_NOT_ALLOWED);
+                    assertThat(e.properties().get("reason")).isEqualTo("ALREADY_REFUNDED");
+                });
+        assertThat(reload(s).cancellation()).isNull();
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);
     }
 
     /** Fix 1 (c): un reembolso hecho a mano en PayPal (otro id, otra clave) sigue bloqueando con ALREADY_REFUNDED y no cancela nada. */
@@ -317,5 +399,6 @@ class MemberCancellationServiceTest extends MembershipTestSupport {
         assertThat(reload(s).cancellation()).isNull();
         assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(FakePayPal.get().refundIds(sale.paypalSaleId())).containsExactly(manual.refundId());
+        assertThat(FakePayPal.get().refundRequestIds(sale.paypalSaleId())).hasSize(1);   // solo la manual: el POST no llamó a PayPal
     }
 }
