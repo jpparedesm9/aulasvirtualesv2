@@ -8,6 +8,20 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Cobros: cancelación de suscripciones (2026-11-10)
+- **Intención primero, PayPal después:** escribir la baja en una transacción corta y llamar a PayPal fuera de ella convierte un fallo de PayPal en «pendiente de confirmar» (reintento) en vez de un 502 que pierde la baja. Cada escritura posterior relee la fila bajo su bloqueo.
+- **Un cobro no se juzga por cuándo llega su webhook:** se compara la hora de cobro de PayPal (`create_time`) con la hora registrada de la petición. Sin fecha legible, se trata como legítimo: reembolsar un cobro legítimo es peor que conservar uno tardío.
+- **Una cola de reintentos ordenada por antigüedad se bloquea con filas rechazadas para siempre:** el corte por fallos consecutivos debe contar solo caídas (tiempo agotado, sin estado HTTP, 5xx) y saltar los 4xx de una fila. Un 408 o 429 hoy cuenta como rechazo (en [[backlog]]).
+- **Un reembolso que mueve dinero no se reanuda deduciéndolo del libro mayor:** se escribe una marca local antes de llamar a PayPal (`admin_refund_requested_at`) y solo un pago marcado puede reanudarse. Nunca se pregunta a PayPal con un POST que reembolsa. La clave de idempotencia de PayPal (`PayPal-Request-Id`, hasta 78 caracteres, guardada 30 días) protege el reintento.
+- **Estado del reembolso:** `completed` o `pending` son aceptables; cualquier otro (`failed`, `cancelled`) nunca se asienta. `pending` se da por bueno y es un riesgo conocido.
+- **Una suscripción cancelada de PayPal no se revive:** «mantener» es una suscripción nueva cuyo primer cobro cae en el fin del periodo. La sucesora no tiene periodo hasta su primer cobro registrado y su inicio local es el fin de la anterior, sin depender de lo que PayPal devuelva en `start_time` o `next_billing_time`.
+- **Cambiar un índice único por uno parcial exige repasar el código que asume «una fila abierta por miembro»:** `openOf` devuelve la más antigua y `isActiveMember` debe mirar «alguna vigente». Una renovación legítima cobrada justo antes de una baja confirmada no debe quedar varada: la venta reabre la fila vencida por su propia baja.
+- **Notificar a cuentas suspendidas es una opción por tipo** (`NotificationType.deliverToSuspended`); por defecto el módulo solo entrega a cuentas activas, y un aviso de «te cancelamos el cobro» se perdía para el suspendido.
+- **Pruebas que llaman a `reconciler.tick()` pueden saltarse bajo el bloqueo compartido** si el tic programado lo tiene; llamar directamente a `retryPendingCancels()` es determinista. Los `tick()` que quedan en `TenantSuspensionCancelsBillingTest` siguen expuestos.
+- **Editar una migración aún no aplicada en producción cambia su checksum:** las bases locales necesitan `flyway repair` o recrearse (V44 cambió en la Tarea 5).
+- **Mantener el mismo plan no es subida:** `isUpgrade` devolvía verdadero para cualquier destino sin tope de usuarios, aunque fuera el mismo plan.
+- **El doble de PayPal no es PayPal:** ver el pendiente de sandbox de §38; el contrato de reembolso v1 se escribió desde la documentación, no desde una respuesta real.
+
 ## Cobros: dinero correcto (2026-11-10)
 - **Índices parciales e `ON CONFLICT`:** al cambiar la unicidad completa `(pago, tipo)` por índices parciales (V43), `ON CONFLICT (cols)` deja de inferir el índice y falla. Usar `ON CONFLICT DO NOTHING` sin objetivo y comprobar el resultado (filas afectadas) para saber si el asiento ya existía.
 - **Reembolsos proporcionales sobre el acumulado:** devolver la comisión por parcial pierde centavos por redondeo; calcularla sobre el total acumulado reembolsado y restar lo ya devuelto hace que un reembolso total devuelva la comisión exacta.

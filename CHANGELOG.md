@@ -5,7 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
-- (nada)
+- backend: cancelación de suscripciones (ADR-0105, **V44 `additive`**; nada de esto está en `main` ni desplegado): la baja se registra antes de llamar a PayPal y, si PayPal falla, queda pendiente y se reintenta cada 10 minutos (`app.billing.cancel-retry-delay`); un cobro posterior a la baja se reembolsa solo y lo absorbe la plataforma; «mantener» crea una sucesora que cobra al fin del periodo; suspender un usuario o una institución corta los cobros; la institución cancela y reembolsa el último pago de un miembro; motivo y origen de cada baja. Un backend anterior se comporta mal con miembros que mantuvieron su suscripción o con cobros tardíos (`docs/deploy.md` §38).
+- frontend: cancelar con motivo opcional y «Mantener mi suscripción» / «Mantener mi plan»; cancelar el cobro de un miembro con reembolso y suspender con aviso; estado de cobro por miembro y resumen de motivos; portal con «Bajas pendientes» y motivo de baja en el detalle de la institución.
 
 ## v2.0.0 (2026-11-10)
 

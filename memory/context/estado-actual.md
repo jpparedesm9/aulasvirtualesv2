@@ -3,10 +3,24 @@ tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
 actualizado: 2026-11-10
-tags: [contexto, estado, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
+tags: [contexto, estado, cancelacion, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Cobros: cancelación de suscripciones (2026-11-10) — EN LA RAMA `feat/cobros-cancelacion`, SIN FUSIONAR, EMPUJAR NI DESPLEGAR
+
+**Estado:** nada de este proyecto está en `main`, empujado ni desplegado. Producción sigue en `v2.0.0` (Flyway V43). La rama sale de `main` en `43d6ac97` y tiene las 12 tareas del plan hechas y revisadas. Spec `docs/superpowers/specs/2026-11-10-cobros-cancelacion-de-suscripciones-diseno.md`, plan `docs/superpowers/plans/2026-11-10-cobros-cancelacion-de-suscripciones.md`, decisión [[0105-baja-con-intencion-primero-y-sucesora]], despliegue `docs/deploy.md` §38.
+
+**Qué cambió:** (1) la baja se registra antes de llamar a PayPal (columnas `cancel_*` en `member_subscription` y `tenant_subscription`) y, si PayPal falla, queda pendiente y un tic de `BillingReconciler` la reintenta cada 10 minutos (`app.billing.cancel-retry-delay`); ya no hay 502; (2) un cobro posterior a la baja se reembolsa entero y solo (`late_charge`, `LateChargeRefunds`) y lo absorbe la plataforma; (3) «Mantener mi suscripción» y «Mantener mi plan» crean una suscripción nueva en PayPal (sucesora, `succeeds_id`) que cobra al fin del periodo pagado; (4) suspender un usuario o una institución corta los cobros por los eventos `identity.UserStatusChanged` y `tenancy.TenantStatusChanged`; (5) la institución cancela el cobro de un miembro y reembolsa el último pago con la marca `billing_payment.admin_refund_requested_at`, auditado en `platform_audit`; (6) motivo y origen de cada baja, portal con «Bajas pendientes» (`GET /api/platform/billing/pending-cancellations`) y la interfaz de miembro, institución y plan.
+
+**Migración V44** (`-- compat: additive`). Se editó después de su primer commit en esta rama (la Tarea 5 añadió `admin_refund_requested_at`): una base local que ya aplicó una V44 anterior necesita `flyway repair` o recrearse. V44 nunca se ha aplicado en producción. Reversión: un backend anterior arranca, pero se comporta mal con miembros que mantuvieron su suscripción (dos filas abiertas) o con cobros tardíos; `rollback.sh` no se negará por ser `additive`. La etiqueta siguiente sube la `Y`.
+
+**Pruebas (2026-11-10, sobre el último commit de la rama):** backend `./mvnw -B verify`: 3205 pruebas, 0 fallos, 0 errores, 0 omitidas, BUILD SUCCESS. Frontend: `pnpm vitest run` 329 archivos y 4006 pruebas en verde; `pnpm tsc --noEmit` y `pnpm eslint src` limpios. Las pruebas intermitentes conocidas (`MailDispatcherTest.closeWaitsNoLongerThanShutdownWait`, preexistente en `main`; `TenantSuspensionCancelsBillingTest`, cuyos `reconciler.tick()` pueden saltarse bajo el bloqueo compartido) no fallaron en esta ejecución.
+
+**No verificado:** todo se probó contra el doble `FakePayPal`; nada contra el sandbox de PayPal. Falta: reembolso de una venta de suscripción v1 con `PayPal-Request-Id`, cancelación de suscripción, suscripción con `start_time` futuro (qué `start_time` y `next_billing_time` devuelve), forma y momento de `PAYMENT.SALE.REFUNDED` y que el webhook registrado lo incluya. Tampoco se hizo humo en un navegador. Límite conocido: la cola de correo masivo guarda 2000 mensajes, así que suspender una institución con más de unos 2000 miembros de pago podría perder correos (los avisos en la aplicación se conservan). Los menores aplazados están en [[backlog]], sección «Cobros: cancelación de suscripciones».
+
+**Siguiente:** comprobar en el sandbox, fusionar en `main`, etiquetar (sube la `Y`) y desplegar según §38. Proyectos siguientes con el dueño: (3) curso de pago único, (4) alta pública y pulido de flujos.
 
 ## Cobros: dinero correcto (2026-11-10) — EN `main` Y DESPLEGADO EN PRODUCCIÓN COMO `v2.0.0`
 
