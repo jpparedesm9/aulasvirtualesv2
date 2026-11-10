@@ -84,7 +84,7 @@ public class GradingService {
      */
     @Transactional(readOnly = true)
     public SubmissionPage list(UUID courseId, UUID itemId, String status, String cursor, Integer limit) {
-        access.requireEdit(courseId, itemId);
+        access.requireGrade(courseId, itemId);
         Filter filter = Filter.parse(status);
         Cursor after = cursor == null || cursor.isBlank() ? null : Cursor.decode(cursor);
         int size = limit == null ? DEFAULT_LIMIT : Math.clamp(limit, 1, MAX_LIMIT);
@@ -111,7 +111,7 @@ public class GradingService {
     /** Entrega de un estudiante con enlaces de descarga de SUS archivos; sin entrega ⇒ 404. */
     @Transactional(readOnly = true)
     public SubmissionDetail detail(UUID courseId, UUID itemId, UUID userId) {
-        access.requireEdit(courseId, itemId);
+        access.requireGrade(courseId, itemId);
         configs.findByItem(itemId).filter(c -> c.courseId().equals(courseId)).orElseThrow(GradingService::notFound);
         SubmissionStore.Row row = submissions.find(itemId, userId).orElseThrow(GradingService::notFound);
         List<UUID> ids = submissions.fileIds(row.id());          // solo los archivos de ESTA entrega
@@ -128,7 +128,7 @@ public class GradingService {
      */
     @Transactional
     public SubmissionView grade(UUID courseId, UUID itemId, UUID userId, BigDecimal points, String feedback) {
-        AssignmentAccess.Ctx ctx = access.requireEdit(courseId, itemId);
+        AssignmentAccess.Ctx ctx = access.requireGrade(courseId, itemId);
         if (userId == null) throw notFound();
         if (!configs.lockItemKeyShare(itemId)) throw notFound();
         Config c = configs.findByItemForShare(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(GradingService::notFound);
@@ -147,7 +147,7 @@ public class GradingService {
     /** Devuelve la entrega: quita nota, comentario y calificador para que el estudiante pueda reemplazarla. Idempotente; no avisa. */
     @Transactional
     public SubmissionView returnSubmission(UUID courseId, UUID itemId, UUID userId) {
-        access.requireEdit(courseId, itemId);
+        access.requireGrade(courseId, itemId);
         if (userId == null) throw notFound();
         if (!configs.lockItemKeyShare(itemId)) throw notFound();
         configs.findByItemForShare(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(GradingService::notFound);
