@@ -17,7 +17,20 @@ public interface PayPalGateway {
     /** Plan mensual en el producto común de la plataforma (lo crea si falta). Precio en centavos USD (> 0); nombre ≤ 127 caracteres. */
     String createMonthlyPlan(String name, int priceCents);
 
+    /** Reembolso de una venta: id del reembolso en PayPal e importe devuelto en centavos USD. */
+    record RefundResult(String refundId, int amountCents) { }
+
     RemoteSubscription createSubscription(String planId, String customId, String returnUrl, String cancelUrl);
+
+    /** Como {@link #createSubscription(String, String, String, String)} pero el primer cobro es en {@code startTime} (futuro; {@code null} = ya). */
+    RemoteSubscription createSubscription(String planId, String customId, Instant startTime, String returnUrl, String cancelUrl);
+
+    /**
+     * Reembolso total de una venta de suscripción (id v1 de {@code PAYMENT.SALE.COMPLETED}). La misma {@code idempotencyKey} devuelve el
+     * mismo reembolso. Un fallo lanza {@code DomainException(PAYPAL_ERROR)} con la propiedad {@code status}. Ver
+     * <a href="https://developer.paypal.com/api/deprecated/payments/v1/sale-refund">Refund sale</a>.
+     */
+    RefundResult refundSale(String saleId, String idempotencyKey);
 
     RemoteSubscription getSubscription(String id);
 

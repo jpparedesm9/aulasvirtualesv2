@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalConfig;
 import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalConfigProvider;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.time.Instant;
 import org.springframework.stereotype.Component;
 
 /** {@link PayPalGateway} sobre el cliente de A. El producto de PayPal es el común de la plataforma ({@link PlanCatalogService#productId}). */
@@ -36,7 +37,18 @@ class PayPalGatewayImpl implements PayPalGateway {
 
     @Override
     public RemoteSubscription createSubscription(String planId, String customId, String returnUrl, String cancelUrl) {
-        return view(paypal.createSubscription(requireConfigured(), planId, customId, null, returnUrl, cancelUrl));
+        return createSubscription(planId, customId, null, returnUrl, cancelUrl);
+    }
+
+    @Override
+    public RemoteSubscription createSubscription(String planId, String customId, Instant startTime, String returnUrl, String cancelUrl) {
+        return view(paypal.createSubscription(requireConfigured(), planId, customId, startTime, returnUrl, cancelUrl));
+    }
+
+    @Override
+    public RefundResult refundSale(String saleId, String idempotencyKey) {
+        PayPalClient.Refund r = paypal.refundSale(requireConfigured(), saleId, idempotencyKey);
+        return new RefundResult(r.id(), r.amountCents());
     }
 
     @Override

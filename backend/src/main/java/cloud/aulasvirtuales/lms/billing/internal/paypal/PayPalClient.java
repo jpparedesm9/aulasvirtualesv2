@@ -42,6 +42,8 @@ public class PayPalClient {
     public record Subscription(String id, String status, String approveUrl, Instant startTime, Instant nextBillingTime, String planId) { }
     /** Pedido de pago único (Orders v2): {@code captureId} solo tras capturar; {@code customId} es lo que se envió al crearlo. */
     public record Order(String id, String status, String approveUrl, String captureId, String customId, Integer amountCents) { }
+    /** Reembolso de una venta: id del reembolso, estado de PayPal ({@code completed}, {@code pending}...) e importe en centavos USD. */
+    public record Refund(String id, String state, int amountCents) { }
     public record Webhook(String id, String url) { }
     private record Token(String value, Instant expiresAt, int credentialsHash) { }
 
@@ -145,6 +147,29 @@ public class PayPalClient {
     }
 
     /**
+     * Reembolso TOTAL de una venta de suscripción (el id que llega en {@code PAYMENT.SALE.COMPLETED} es una venta v1, no una captura
+     * v2). {@code POST /v1/payments/sale/{sale_id}/refund} sin objeto {@code amount} (cuerpo {@code {}}) reembolsa todo; la cabecera
+     * {@code PayPal-Request-Id} (hasta 78 caracteres, PayPal guarda la clave 30 días) hace idempotente el reintento: la misma clave
+     * devuelve el mismo reembolso. Respuesta: {@code id}, {@code state} y {@code amount.total} en dólares. Un 4xx/5xx lanza
+     * {@code PAYPAL_ERROR} con {@code status}. Verificado contra la referencia vigente (la ruta {@code /v1/payments} figura como
+     * obsoleta, pero es la que corresponde a las ventas de Subscriptions v1):
+     * <a href="https://developer.paypal.com/api/deprecated/payments/v1/sale-refund">Refund sale</a>.
+     */
+    public Refund refundSale(PayPalConfig c, String saleId, String requestId) {
+        JsonNode n = call(c, "POST", "/v1/payments/sale/" + saleId + "/refund", mapper.createObjectNode(), "refundSale",
+                Map.of("PayPal-Request-Id", requestId));
+        String total = n.path("amount").path("total").asString(null);
+        int cents;
+        try {
+            cents = new java.math.BigDecimal(total).movePointRight(2).intValueExact();
+        } catch (NumberFormatException | ArithmeticException | NullPointerException e) {
+            log.warn("PayPal refundSale: respuesta sin importe legible");
+            throw new DomainException(ErrorCode.PAYPAL_ERROR);
+        }
+        return new Refund(n.path("id").asString(), n.path("state").asString(), cents);
+    }
+
+    /**
      * Verificación por la API de PayPal. El cuerpo se valida de forma estricta (un único objeto JSON, sin tokens sobrantes ni claves
      * duplicadas) y, una vez validado, se inserta en el sobre con su texto ORIGINAL: PayPal calcula un CRC sobre el cuerpo tal cual lo
      * envió, y reserializar el árbol cambia números ({@code 1.10} → {@code 1.1}, {@code 1E2} → {@code 100.0}). Insertar ese texto es
@@ -217,8 +242,13 @@ public class PayPalClient {
     }
 
     private JsonNode call(PayPalConfig c, String method, String path, JsonNode body, String op) {
+        return call(c, method, path, body, op, Map.of());
+    }
+
+    private JsonNode call(PayPalConfig c, String method, String path, JsonNode body, String op, Map<String, String> headers) {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(config.apiBaseUrl(c) + path)).timeout(props.paypal().timeout())
                 .header("Authorization", "Bearer " + token(c)).header("Accept", "application/json");
+        headers.forEach(b::header);
         if (body == null) b.method(method, HttpRequest.BodyPublishers.noBody());
         else b.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body), StandardCharsets.UTF_8));
         return send(b.build(), op);
