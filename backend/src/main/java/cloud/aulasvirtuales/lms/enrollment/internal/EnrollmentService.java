@@ -219,13 +219,12 @@ public class EnrollmentService implements Enrollments {
 
     /** El paralelo de destino solo vale en SELF y COHORT y ha de ser de este curso; {@code clearGroup} lo quita. */
     private void applyTarget(EnrolMethod m, MethodSpec s) {
-        if (s.groupId() != null) {
-            if (s.clearGroup()) throw new DomainException(ErrorCode.VALIDATION);
+        if (s.clearGroup()) {
+            m.setGroupId(null);      // quitar gana si llegan las dos cosas
+        } else if (s.groupId() != null) {
             if (m.getType() != EnrolMethod.Type.SELF && m.getType() != EnrolMethod.Type.COHORT) throw new DomainException(ErrorCode.VALIDATION);
             groups.requireTarget(m.getCourseId(), s.groupId());
             m.setGroupId(s.groupId());
-        } else if (s.clearGroup()) {
-            m.setGroupId(null);
         }
     }
 

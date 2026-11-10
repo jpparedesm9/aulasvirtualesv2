@@ -99,12 +99,13 @@ public class CourseGroupService {
         return groups.saveAndFlush(g);
     }
 
-    /** Borra el paralelo; sus pertenencias caen en cascada y los métodos de matrícula que lo apuntaban quedan sin paralelo. */
+    /** Borra el paralelo; sus pertenencias caen en cascada, los métodos de matrícula que lo apuntaban quedan sin paralelo y el curso se reconcilia. */
     public void delete(UUID courseId, UUID groupId) {
         CourseView c = courses.require(courseId);
         require(Capabilities.GROUP_MANAGE, c);
         groups.delete(find(courseId, groupId));
         groups.flush();
+        reconcileTargets(courseId);      // quien tenía este destino pasa al del siguiente método con destino, si lo hay
     }
 
     // ================================================================== pertenencia

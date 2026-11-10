@@ -356,4 +356,59 @@ class GroupTargetFlowTest extends AbstractIntegrationTest {
         assertThat(api.patch(admin, course() + "/enrollments/" + enrolment, "{\"roleCode\":\"student\"}")).hasStatusOk();
         members(a, u1);
     }
+
+    @Test
+    void deletingTheWinningTargetGroupHandsTheStudentToTheOtherMethodAtOnce() {
+        String u1 = api.createUser(admin, "uno");
+        String g1 = createGroup("G1");
+        String g2 = createGroup("G2");
+        cohortMethod(cohortWith("C1", u1), target(g1));
+        String second = cohortMethod(cohortWith("C2", u1), target(g2));
+        members(g1, u1);
+
+        assertThat(api.delete(admin, groups() + "/" + g1)).hasStatus(204);
+
+        members(g2, u1);
+        sql(jdbc -> assertThat(jdbc.queryForObject("SELECT source_id::text FROM course_group_member WHERE user_id = ?::uuid", String.class, u1)).isEqualTo(second));
+    }
+
+    @Test
+    void groupIdTogetherWithClearGroupClearsTheTarget() {
+        String u1 = api.createUser(admin, "uno");
+        String a = createGroup("A");
+        String b = createGroup("B");
+        String method = cohortMethod(cohortWith("C1", u1), target(a));
+
+        assertThat(api.patch(admin, methods() + "/" + method, "{%s,\"clearGroup\":true}".formatted(target(b)))).hasStatusOk()
+                .bodyJson().extractingPath("$.groupId").isNull();
+        assertThat(rows("course_id = ?::uuid", courseId)).isZero();
+    }
+
+    @Test
+    void deletingTheMethodThatReplacedAManualMembershipLeavesTheStudentWithoutGroup() {
+        String u1 = api.createUser(admin, "uno");
+        enrolManual(u1, "student");
+        String a = createGroup("A");
+        String b = createGroup("B");
+        assertThat(api.post(admin, groups() + "/" + b + "/members", "{\"userIds\":[\"%s\"]}".formatted(u1))).hasStatusOk();
+        String method = cohortMethod(cohortWith("C1", u1), target(a));
+        members(a, u1);
+
+        assertThat(api.delete(admin, methods() + "/" + method)).hasStatus(204);
+        assertThat(inAnyGroup(u1)).isZero();
+        assertThat(enrolments(u1)).isEqualTo(1);
+    }
+
+    @Test
+    void leavingACohortWhoseMethodSuspendsKeepsThePersonInTheGroup() {
+        String u1 = api.createUser(admin, "uno");
+        String a = createGroup("A");
+        String cohort = cohortWith("C1", u1);
+        cohortMethod(cohort, target(a) + ",\"removedAction\":\"SUSPEND\"");
+        members(a, u1);
+
+        assertThat(api.delete(admin, "/api/tenant/cohorts/" + cohort + "/members/" + u1)).hasStatus(204);
+        assertThat(enrolments(u1)).isEqualTo(1);
+        members(a, u1);
+    }
 }
