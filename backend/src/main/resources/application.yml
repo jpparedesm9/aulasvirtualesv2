@@ -158,6 +158,9 @@ app:
     public-api-base-url: ${PUBLIC_API_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
     reconcile-delay: PT6H
     reconcile-initial-delay: PT5M
+    # Reintento de las bajas pendientes de confirmar en PayPal (spec: primer reintento en 15 minutos como máximo)
+    cancel-retry-delay: PT10M
+    cancel-retry-initial-delay: PT2M
     paypal:
       # Vacío = según paypal.mode (sandbox: api-m.sandbox.paypal.com; live: api-m.paypal.com). Las credenciales son ajustes del portal.
       api-base-url: ${BILLING_PAYPAL_API_BASE_URL:}

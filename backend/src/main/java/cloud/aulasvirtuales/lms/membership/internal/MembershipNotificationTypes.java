@@ -6,7 +6,7 @@ import cloud.aulasvirtuales.lms.notification.NotificationTypes;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/** Avisos de membresías (spec B §6, R16): al miembro, obligatorios; a los administradores, altas y bajas silenciables y reembolsos obligatorios. */
+/** Avisos de membresías (spec B §6, R16): al miembro, obligatorios; a los administradores, altas, bajas pedidas y bajas silenciables y reembolsos obligatorios. */
 @Component
 class MembershipNotificationTypes implements NotificationTypes {
 
@@ -17,6 +17,7 @@ class MembershipNotificationTypes implements NotificationTypes {
     static final String CANCELLED = "membership.cancelled";
     static final String MEMBER_JOINED = "membership.member-joined";
     static final String MEMBER_LEFT = "membership.member-left";
+    static final String MEMBER_CANCELLED = "membership.member-cancelled";
     static final String REFUND = "membership.refund";
 
     @Override
@@ -29,6 +30,7 @@ class MembershipNotificationTypes implements NotificationTypes {
                 new NotificationType(CANCELLED, NotificationMode.ALL, true),
                 new NotificationType(MEMBER_JOINED, NotificationMode.ALL, false),
                 new NotificationType(MEMBER_LEFT, NotificationMode.ALL, false),
+                new NotificationType(MEMBER_CANCELLED, NotificationMode.ALL, false),
                 new NotificationType(REFUND, NotificationMode.ALL, true));
     }
 }

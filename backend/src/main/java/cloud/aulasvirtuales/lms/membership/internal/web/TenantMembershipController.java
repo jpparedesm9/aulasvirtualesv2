@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.membership.internal.web;
 
 import cloud.aulasvirtuales.lms.billing.BillingTerms;
+import cloud.aulasvirtuales.lms.billing.CancelReason;
 import cloud.aulasvirtuales.lms.billing.MembershipPayments;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
@@ -14,6 +15,7 @@ import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.Memb
 import cloud.aulasvirtuales.lms.membership.internal.MembershipJoinService;
 import cloud.aulasvirtuales.lms.membership.internal.MembershipOfferService;
 import cloud.aulasvirtuales.lms.membership.internal.MembershipOfferService.OfferView;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.CancelRequest;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.IncomeView;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.JoinResponse;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberRow;
@@ -106,8 +108,7 @@ public class TenantMembershipController {
                 .collect(Collectors.toMap(UserAccount::id, Function.identity(), (a, b) -> a));
         List<MemberRow> content = rows.stream().map(r -> {
             UserAccount u = users.get(r.userId());
-            return new MemberRow(r.id(), r.userId(), u == null ? null : u.displayName(), u == null ? null : u.email(), r.status(), r.source(), r.priceCents(),
-                    r.currentPeriodEnd(), r.cancelAtPeriodEnd(), r.createdAt());
+            return MemberRow.of(r, u == null ? null : u.displayName(), u == null ? null : u.email());
         }).toList();
         return new PageResponse<>(content, subs.count(tenantId, status), p, s);
     }
@@ -145,9 +146,11 @@ public class TenantMembershipController {
     @PostMapping("/join")
     public JoinResponse joinSignedIn() { return JoinResponse.of(join.joinSignedIn(TenantContext.require(), userId())); }
 
+    /** Cancela la renovación de la propia membresía; motivo opcional. Nunca 502: si PayPal falla, la baja queda registrada y se reintenta. */
     @PostMapping("/me/cancel")
-    public MyMembership cancel() {
-        lifecycle.cancelByMember(TenantContext.require(), userId());
+    public MyMembership cancel(@RequestBody(required = false) CancelRequest body) {
+        CancelReason reason = body == null ? CancelReason.NONE : CancelReason.member(body.reasonCode(), body.reasonText());
+        lifecycle.cancelByMember(TenantContext.require(), userId(), reason);
         return me();
     }
 

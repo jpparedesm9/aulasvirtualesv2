@@ -1,5 +1,7 @@
 package cloud.aulasvirtuales.lms.membership.internal.web;
 
+import cloud.aulasvirtuales.lms.billing.CancelOrigin;
+import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
@@ -33,17 +35,32 @@ public final class MembershipDtos {
     public record ReturnResponse(SubscriptionStatus status, boolean accountReady) {
         public static ReturnResponse of(SubscriptionStatus s) { return new ReturnResponse(s, s == SubscriptionStatus.ACTIVE || s == SubscriptionStatus.PAST_DUE); }
     }
-    public record MemberView(UUID id, SubscriptionStatus status, MemberSource source, int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd) {
+    /** Vista del miembro: datos de la baja (nulos si no la pidió), sin decir si PayPal ya la confirmó (para él ya está hecha). */
+    public record MemberView(UUID id, SubscriptionStatus status, MemberSource source, int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd,
+                             Instant cancelRequestedAt, CancelOrigin cancelOrigin, String cancelReasonCode, String cancelReasonText) {
         public static MemberView of(MemberSub s) {
-            return new MemberView(s.id(), s.status(), s.source(), s.priceCents(), s.currentPeriodEnd(), s.cancelAtPeriodEnd());
+            Cancellation c = s.cancellation();
+            return new MemberView(s.id(), s.status(), s.source(), s.priceCents(), s.currentPeriodEnd(), s.cancelAtPeriodEnd(),
+                    c == null ? null : c.requestedAt(), c == null ? null : c.origin(), c == null ? null : c.reasonCode(), c == null ? null : c.reasonText());
         }
     }
+    /** Cuerpo opcional de «Cancelar suscripción»: motivo de la lista y texto libre, ambos opcionales (se validan en {@code CancelReason}). */
+    public record CancelRequest(String reasonCode, String reasonText) { }
     public record MyMembership(MembershipJoinService.PublicView offer, MemberView subscription) { }
 
     public record MonthView(String month, long grossCents, long refundsCents, long feesCents, long commissionCents, long netCents) { }
     public record IncomeView(long availableCents, long pendingCents, List<MonthView> months, int activeMembers, long mrrCents, int holdDays) { }
+    /** Fila de la lista de miembros (administración): con los datos de la baja y {@code cancelPending} (pedida y aún sin confirmar en PayPal). */
     public record MemberRow(UUID subscriptionId, UUID userId, String displayName, String email, SubscriptionStatus status, MemberSource source,
-                            int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, Instant createdAt) { }
+                            int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, Instant createdAt, Instant cancelRequestedAt,
+                            CancelOrigin cancelOrigin, String cancelReasonCode, String cancelReasonText, boolean cancelPending) {
+        public static MemberRow of(MemberSub r, String displayName, String email) {
+            Cancellation c = r.cancellation();
+            return new MemberRow(r.id(), r.userId(), displayName, email, r.status(), r.source(), r.priceCents(), r.currentPeriodEnd(), r.cancelAtPeriodEnd(),
+                    r.createdAt(), c == null ? null : c.requestedAt(), c == null ? null : c.origin(), c == null ? null : c.reasonCode(),
+                    c == null ? null : c.reasonText(), c != null && c.pending());
+        }
+    }
     /** {@code netCents}: lo que el cobro acredita a la institución (importe − tarifa − comisión), sin descontar reembolsos. */
     public record PaymentRow(UUID id, String memberName, int amountCents, String status, Instant paidAt, Instant refundedAt, int feeCents, int commissionCents,
                              int netCents) { }

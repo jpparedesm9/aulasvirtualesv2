@@ -47,4 +47,10 @@ public interface PayPalSubscriptionHandler {
 
     /** Barrido del repaso programado de billing, bajo su candado de sesión y sin transacción exterior. */
     void sweep();
+
+    /**
+     * Tic rápido de billing (cada 10 minutos por defecto), bajo el mismo candado de sesión que el repaso y sin transacción exterior:
+     * reintenta en PayPal las bajas pedidas que aún no están confirmadas. El fallo de una suscripción no debe abortar el resto.
+     */
+    void retryPendingCancels();
 }

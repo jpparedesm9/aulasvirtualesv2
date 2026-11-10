@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Manejador de suscripciones ajenas para las pruebas de billing: solo reclama los ids de PayPal «armados» (el resto, NOT_MINE, así
- * no interfiere con el manejador real de membresías) y registra eventos, reversiones y barridos. Llamar a {@link #reset()} en cada prueba.
+ * no interfiere con el manejador real de membresías) y registra eventos, reversiones, barridos y reintentos de bajas. Llamar a {@link #reset()} en cada prueba.
  */
 @Component
 public class RecordingPayPalHandler implements PayPalSubscriptionHandler {
@@ -18,12 +18,14 @@ public class RecordingPayPalHandler implements PayPalSubscriptionHandler {
     private final List<Event> events = new CopyOnWriteArrayList<>();
     private final List<Reversal> reversals = new CopyOnWriteArrayList<>();
     private final AtomicInteger sweeps = new AtomicInteger();
+    private final AtomicInteger cancelRetries = new AtomicInteger();
 
-    public void reset() { armed.clear(); events.clear(); reversals.clear(); sweeps.set(0); }
+    public void reset() { armed.clear(); events.clear(); reversals.clear(); sweeps.set(0); cancelRetries.set(0); }
     public void arm(String paypalSubscriptionId) { armed.add(paypalSubscriptionId); }
     public List<Event> events() { return List.copyOf(events); }
     public List<Reversal> reversals() { return List.copyOf(reversals); }
     public int sweeps() { return sweeps.get(); }
+    public int cancelRetries() { return cancelRetries.get(); }
 
     @Override
     public Result onEvent(Event event) {
@@ -40,4 +42,7 @@ public class RecordingPayPalHandler implements PayPalSubscriptionHandler {
 
     @Override
     public void sweep() { sweeps.incrementAndGet(); }
+
+    @Override
+    public void retryPendingCancels() { cancelRetries.incrementAndGet(); }
 }

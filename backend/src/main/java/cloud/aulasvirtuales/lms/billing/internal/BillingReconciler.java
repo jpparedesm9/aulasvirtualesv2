@@ -45,26 +45,47 @@ public class BillingReconciler {
     }
 
     @Scheduled(fixedDelayString = "${app.billing.reconcile-delay:PT6H}", initialDelayString = "${app.billing.reconcile-initial-delay:PT5M}")
-    public void tick() {
+    public void tick() { underLock("Repaso de cobros", this::run); }
+
+    /**
+     * Tic rápido (spec §4.1: primer reintento de una baja pendiente en 15 minutos como máximo): solo reintenta en PayPal las bajas
+     * pedidas y aún sin confirmar. Bajo el mismo candado de sesión que el repaso: nunca se solapa con él ni con otro nodo.
+     */
+    @Scheduled(fixedDelayString = "${app.billing.cancel-retry-delay:PT10M}", initialDelayString = "${app.billing.cancel-retry-initial-delay:PT2M}")
+    public void retryCancels() { underLock("Reintento de bajas", this::retryPendingCancels); }
+
+    /** Ejecuta {@code work} con el candado de sesión global; si otro nodo lo tiene, no hace nada. */
+    private void underLock(String what, Runnable work) {
         Connection lockConnection;
         try {
             lockConnection = dataSource.getConnection();
         } catch (SQLException e) {
-            log.warn("Repaso de cobros: sin conexión para el bloqueo ({})", e.getClass().getSimpleName());
+            log.warn("{}: sin conexión para el bloqueo ({})", what, e.getClass().getSimpleName());
             return;
         }
         boolean locked = false;
         try {
             locked = tryLock(lockConnection);
             if (!locked) {
-                log.debug("Repaso de cobros: otro nodo lo está ejecutando");
+                log.debug("{}: otro nodo tiene el candado", what);
                 return;
             }
-            run();
+            work.run();
         } catch (SQLException e) {
-            log.warn("Repaso de cobros: bloqueo no disponible ({})", e.getClass().getSimpleName());
+            log.warn("{}: bloqueo no disponible ({})", what, e.getClass().getSimpleName());
         } finally {
             release(lockConnection, locked);
+        }
+    }
+
+    /** Membresías (y demás suscripciones ajenas) por el SPI. Las bajas pendientes de los planes de institución llegan en otra tarea. */
+    private void retryPendingCancels() {
+        for (PayPalSubscriptionHandler h : handlers.orderedStream().toList()) {
+            try {
+                h.retryPendingCancels();
+            } catch (RuntimeException e) {
+                log.warn("Reintento de bajas de {} fallido ({})", h.getClass().getSimpleName(), e.getClass().getSimpleName());
+            }
         }
     }
 

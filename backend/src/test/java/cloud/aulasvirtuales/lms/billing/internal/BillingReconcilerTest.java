@@ -7,6 +7,7 @@ import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
 import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.RecordingPayPalHandler;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -24,6 +25,7 @@ class BillingReconcilerTest extends BillingTestSupport {
 
     @Autowired BillingReconciler reconciler;
     @Autowired SubscriptionService service;
+    @Autowired RecordingPayPalHandler recording;
 
     /** El catálogo es global: el checkout crea planes de PayPal perezosos; cada prueba lo deja como lo sembró la migración. */
     @AfterEach
@@ -352,6 +354,28 @@ class BillingReconcilerTest extends BillingTestSupport {
         reconciler.tick();
         assertThat(subs.byId(s.id()).orElseThrow().status()).isEqualTo(SubscriptionStatus.EXPIRED);
         reconciler.tick();   // y el bloqueo de sesión quedó libre: cualquier otra sesión puede tomarlo
+        try (Connection other = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password")); var st = other.createStatement();
+             var rs = st.executeQuery("SELECT pg_try_advisory_lock(hashtextextended('billing:reconcile', 0))")) {
+            rs.next();
+            assertThat(rs.getBoolean(1)).isTrue();
+        }
+    }
+
+    /** El tic rápido de bajas pendientes llama a los manejadores bajo el mismo candado de sesión que el repaso y lo suelta al terminar. */
+    @Test
+    void theCancelRetryTickRunsTheHandlersUnderTheReconcileLock() throws SQLException {
+        recording.reset();
+        try (Connection other = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password"))) {
+            try (var st = other.createStatement()) { st.execute("SELECT pg_advisory_lock(hashtextextended('billing:reconcile', 0))"); }
+            reconciler.retryCancels();
+            assertThat(recording.cancelRetries()).isZero();   // otro nodo tiene el candado: este se salta
+            try (var st = other.createStatement()) { st.execute("SELECT pg_advisory_unlock(hashtextextended('billing:reconcile', 0))"); }
+        }
+        reconciler.retryCancels();
+        assertThat(recording.cancelRetries()).isEqualTo(1);
+        assertThat(recording.sweeps()).isZero();   // solo reintenta bajas: el repaso completo sigue cada 6 h
         try (Connection other = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
                 env.getRequiredProperty("spring.flyway.password")); var st = other.createStatement();
              var rs = st.executeQuery("SELECT pg_try_advisory_lock(hashtextextended('billing:reconcile', 0))")) {

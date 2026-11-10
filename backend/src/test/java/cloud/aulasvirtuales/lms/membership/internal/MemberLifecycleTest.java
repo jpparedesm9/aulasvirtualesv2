@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.membership.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cloud.aulasvirtuales.lms.billing.CancelOrigin;
+import cloud.aulasvirtuales.lms.billing.CancelReason;
 import cloud.aulasvirtuales.lms.billing.MembershipPayments;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.billing.internal.BillingReconciler;
@@ -216,36 +218,208 @@ class MemberLifecycleTest extends MembershipTestSupport {
         assertThat(notices("membership.member-left")).isEqualTo(1);
     }
 
+    /** Spec §8.1: PayPal confirma; no se renueva, acceso hasta el fin, motivo guardado, aviso al miembro y a la institución una vez. */
     @Test
-    void memberCancellationKeepsAccessUntilThePeriodEndAndIsOnlyMarkedAfterPayPalConfirms() {
+    void memberCancellationIsRecordedConfirmedAndKeepsAccessUntilThePeriodEnd() {
         MemberSub s = activeMember("socio6");
-        FakePayPal.get().failCancellation(true);
-        assertThatThrownBy(() -> lifecycle.cancelByMember(t.tenantId(), s.userId())).isInstanceOf(DomainException.class);
-        assertThat(reload(s).cancelAtPeriodEnd()).isFalse();
-        FakePayPal.get().failCancellation(false);
-        lifecycle.cancelByMember(t.tenantId(), s.userId());
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), new CancelReason("PRICE", "Muy caro"));
         MemberSub c = reload(s);
         assertThat(c.status()).isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(c.cancelAtPeriodEnd()).isTrue();
+        assertThat(c.cancellation().origin()).isEqualTo(CancelOrigin.SELF);
+        assertThat(c.cancellation().reasonCode()).isEqualTo("PRICE");
+        assertThat(c.cancellation().reasonText()).isEqualTo("Muy caro");
+        assertThat(c.cancellation().actor()).isEqualTo(s.userId());
+        assertThat(c.cancellation().confirmedAt()).isNotNull();
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
         assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isTrue();
         assertThat(notices("membership.cancelled")).isEqualTo(1);
+        assertThat(notices("membership.member-cancelled")).isEqualTo(1);
         superuser("UPDATE member_subscription SET current_period_end = now() + interval '2 days' WHERE id = '" + s.id() + "'");
         reconciler.tick();
         assertThat(notices("membership.expiring")).isEqualTo(1);
         superuser("UPDATE member_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + s.id() + "'");
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isFalse();   // sin gracia tras la baja
         reconciler.tick();
         assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
         assertThat(notices("membership.expiring")).isEqualTo(1);   // una sola vez
+        assertThat(notices("membership.cancelled")).isEqualTo(1);
+        assertThat(notices("membership.member-cancelled")).isEqualTo(1);
     }
 
+    /** Spec §8.2: PayPal falla; la baja queda registrada y pendiente (sin error para el miembro) y el tic de reintento la confirma. */
     @Test
-    void cancellingAtPayPalFlagsTheEndOfThePeriod() {
+    void aPayPalFailureNeverFailsTheMemberAndTheRetryTickConfirmsTheCancellation() {
+        MemberSub s = activeMember("socio19");
+        FakePayPal.get().failCancellation(true);
+        MemberSub c = lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        assertThat(c.cancelAtPeriodEnd()).isTrue();
+        assertThat(reload(s).cancelAtPeriodEnd()).isTrue();
+        assertThat(reload(s).cancellation().origin()).isEqualTo(CancelOrigin.SELF);
+        assertThat(reload(s).cancellation().pending()).isTrue();
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isTrue();
+        assertThat(notices("membership.cancelled")).isEqualTo(1);   // el miembro la ve como hecha
+        assertThat(notices("membership.member-cancelled")).isEqualTo(1);
+        reconciler.retryCancels();   // PayPal sigue fallando: sigue pendiente, sin romper nada
+        assertThat(reload(s).cancellation().pending()).isTrue();
+        FakePayPal.get().failCancellation(false);
+        reconciler.retryCancels();
+        assertThat(reload(s).cancellation().pending()).isFalse();
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+        long cancels = FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + s.paypalSubscriptionId() + "/cancel");
+        reconciler.retryCancels();   // ya confirmada: no vuelve a llamar a PayPal
+        assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + s.paypalSubscriptionId() + "/cancel")).isEqualTo(cancels);
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(notices("membership.cancelled")).isEqualTo(1);
+        assertThat(notices("membership.member-cancelled")).isEqualTo(1);
+    }
+
+    /** Review Focus 1: dos bajas a la vez y la baja cruzada desde PayPal dejan una sola petición y un aviso de cada tipo. */
+    @Test
+    void concurrentCancellationsAndACrossedPayPalCancellationRecordOneRequestAndNotifyOnce() throws Exception {
+        MemberSub s = activeMember("socio20");
+        FakePayPal.get().failCancellation(true);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch go = new CountDownLatch(1);
+        try {
+            List<Future<MemberSub>> results = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                results.add(pool.submit(() -> { go.await(); return lifecycle.cancelByMember(t.tenantId(), s.userId(), new CancelReason("OTHER", null)); }));
+            }
+            go.countDown();
+            for (Future<MemberSub> f : results) assertThat(f.get(30, TimeUnit.SECONDS).cancelAtPeriodEnd()).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+        Instant requestedAt = reload(s).cancellation().requestedAt();
+        FakePayPal.get().failCancellation(false);
+        FakePayPal.get().cancel(s.paypalSubscriptionId());   // el miembro la cancela también en PayPal
+        assertThat(webhook("BILLING.SUBSCRIPTION.CANCELLED", "{\"id\":\"" + s.paypalSubscriptionId() + "\"}").getResponse().getStatus()).isEqualTo(200);
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);   // tercer clic: nada nuevo
+        MemberSub c = reload(s);
+        assertThat(c.cancellation().origin()).isEqualTo(CancelOrigin.SELF);
+        assertThat(c.cancellation().reasonCode()).isEqualTo("OTHER");
+        assertThat(c.cancellation().requestedAt()).isEqualTo(requestedAt);
+        assertThat(c.cancellation().pending()).isFalse();   // el webhook la confirmó
+        assertThat(c.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(notices("membership.cancelled")).isEqualTo(1);
+        assertThat(notices("membership.member-cancelled")).isEqualTo(1);
+    }
+
+    /** Review Focus 2: con la baja pendiente, una conciliación con PayPal ACTIVE (próximo cobro un mes después) no alarga el periodo. */
+    @Test
+    void aPendingCancellationNeverExtendsThePeriodOnReconciliation() {
+        MemberSub s = activeMember("socio21");
+        superuser("UPDATE member_subscription SET current_period_end = now() + interval '5 days' WHERE id = '" + s.id() + "'");
+        FakePayPal.get().failCancellation(true);
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        Instant start = reload(s).currentPeriodStart();
+        Instant end = reload(s).currentPeriodEnd();
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().nextBillingTime()).isAfter(end.plus(Duration.ofDays(20)));
+        lifecycle.reconcile(s);   // PayPal ACTIVE y sigue fallando la baja
+        assertThat(reload(s).currentPeriodEnd()).isEqualTo(end);
+        assertThat(reload(s).currentPeriodStart()).isEqualTo(start);
+        assertThat(reload(s).cancellation().pending()).isTrue();
+        FakePayPal.get().failCancellation(false);
+        lifecycle.reconcile(s);   // la conciliación reintenta la baja y la confirma, sin mover el periodo
+        assertThat(reload(s).currentPeriodEnd()).isEqualTo(end);
+        assertThat(reload(s).cancellation().pending()).isFalse();
+    }
+
+    /** Baja durante la gracia de un pago fallido (periodo vencido) con PayPal fallando: sin acceso al instante; vence al confirmarse. */
+    @Test
+    void aCancellationDuringTheGraceEndsAccessAtOnceAndExpiresOnceConfirmed() {
+        MemberSub s = activeMember("socio22");
+        FakePayPal.get().suspend(s.paypalSubscriptionId());
+        webhook("BILLING.SUBSCRIPTION.PAYMENT.FAILED", "{\"id\":\"" + s.paypalSubscriptionId() + "\"}");
+        superuser("UPDATE member_subscription SET current_period_end = now() - interval '1 day' WHERE id = '" + s.id() + "'");
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isTrue();   // dentro de la gracia
+        FakePayPal.get().failCancellation(true);
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isFalse();
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(reload(s).cancellation().pending()).isTrue();
+        assertThat(notices("membership.cancelled")).isZero();   // no conserva acceso: no se le dice «hasta el …»
+        FakePayPal.get().failCancellation(false);
+        reconciler.retryCancels();
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(reload(s).cancellation().pending()).isFalse();
+        assertThat(notices("membership.expired")).isEqualTo(1);
+    }
+
+    /** Spec §8.9: la baja desde la cuenta de PayPal se registra con origen PAYPAL, sin motivo y ya confirmada. */
+    @Test
+    void cancellingAtPayPalFlagsTheEndOfThePeriodWithOriginPayPal() {
         MemberSub s = activeMember("socio7");
         FakePayPal.get().cancel(s.paypalSubscriptionId());
         webhook("BILLING.SUBSCRIPTION.CANCELLED", "{\"id\":\"" + s.paypalSubscriptionId() + "\"}");
-        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);
-        assertThat(reload(s).cancelAtPeriodEnd()).isTrue();
+        MemberSub c = reload(s);
+        assertThat(c.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(c.cancelAtPeriodEnd()).isTrue();
+        assertThat(c.cancellation().origin()).isEqualTo(CancelOrigin.PAYPAL);
+        assertThat(c.cancellation().reasonCode()).isNull();
+        assertThat(c.cancellation().reasonText()).isNull();
+        assertThat(c.cancellation().actor()).isNull();
+        assertThat(c.cancellation().pending()).isFalse();
         assertThat(notices("membership.cancelled")).isEqualTo(1);
+        assertThat(notices("membership.member-cancelled")).isZero();
+    }
+
+    /** Spec §8.10: una gratuita o manual vence en el acto, con la baja registrada y confirmada. */
+    @Test
+    void freeAndManualMembershipsAreCancelledAtOnce() {
+        UUID free = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.FREE, 0);
+        UUID manualUser = UUID.fromString(api.createUser(admin, "manual1"));
+        UUID manual = memberRow(manualUser, SubscriptionStatus.ACTIVE, MemberSource.MANUAL, 1500);
+        assertThat(lifecycle.cancelByMember(t.tenantId(), t.adminUserId(), null).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(lifecycle.cancelByMember(t.tenantId(), manualUser, new CancelReason("NOT_USING", null)).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        for (UUID id : List.of(free, manual)) {
+            MemberSub c = memberSubs.byId(id).orElseThrow();
+            assertThat(c.status()).isEqualTo(SubscriptionStatus.EXPIRED);
+            assertThat(c.cancellation().origin()).isEqualTo(CancelOrigin.SELF);
+            assertThat(c.cancellation().pending()).isFalse();
+        }
+        assertThat(memberSubs.byId(manual).orElseThrow().cancellation().reasonCode()).isEqualTo("NOT_USING");
+        assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions")).isZero();
+        assertThat(notices("membership.expired")).isEqualTo(2);
+        assertThat(notices("membership.member-cancelled")).isEqualTo(2);
+    }
+
+    /** El motivo es opcional; un código desconocido o un texto de más de 500 caracteres se rechazan sin registrar nada. */
+    @Test
+    void theCancelEndpointValidatesTheReasonAndExposesTheCancellation() {
+        MemberSub s = activeMember("socio23");
+        String token = api.login("socio23", "ClaveSocio123");
+        String cancel = "/api/tenant/membership/me/cancel";
+        assertThat(api.post(token, cancel, "{\"reasonCode\":\"BOGUS\"}").getResponse().getStatus()).isEqualTo(422);
+        assertThat(api.post(token, cancel, "{\"reasonText\":\"" + "x".repeat(501) + "\"}").getResponse().getStatus()).isEqualTo(422);
+        assertThat(reload(s).cancelAtPeriodEnd()).isFalse();
+        assertThat(reload(s).cancellation()).isNull();
+        FakePayPal.get().failCancellation(true);
+        var r = api.post(token, cancel, "{\"reasonCode\":\"CONTENT\",\"reasonText\":\"  No era lo que esperaba  \"}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);   // nunca 502 aunque PayPal falle
+        assertThat(TenantApi.<Boolean>json(r, "$.subscription.cancelAtPeriodEnd")).isTrue();
+        assertThat(TenantApi.<String>json(r, "$.subscription.cancelOrigin")).isEqualTo("SELF");
+        assertThat(TenantApi.<String>json(r, "$.subscription.cancelReasonCode")).isEqualTo("CONTENT");
+        assertThat(TenantApi.<String>json(r, "$.subscription.cancelReasonText")).isEqualTo("No era lo que esperaba");
+        assertThat(TenantApi.<String>json(r, "$.subscription.cancelRequestedAt")).isNotNull();
+        assertThat(TenantApi.body(r)).doesNotContain("cancelPending");   // el miembro no ve si PayPal la confirmó
+        var members = api.get(admin, "/api/tenant/membership/members");
+        assertThat(TenantApi.<List<Boolean>>json(members, "$.content[?(@.subscriptionId == '" + s.id() + "')].cancelPending")).containsExactly(true);
+        assertThat(TenantApi.<List<String>>json(members, "$.content[?(@.subscriptionId == '" + s.id() + "')].cancelReasonCode")).containsExactly("CONTENT");
+    }
+
+    /** Filas marcadas antes de este proyecto (sin datos de la baja): se tratan como baja pedida de origen desconocido. */
+    @Test
+    void aLegacyFlaggedRowIsTreatedAsAlreadyRequested() {
+        MemberSub s = activeMember("socio24");
+        superuser("UPDATE member_subscription SET cancel_at_period_end = true WHERE id = '" + s.id() + "'");
+        assertThat(lifecycle.cancelByMember(t.tenantId(), s.userId(), null).cancellation()).isNull();
+        assertThat(notices("membership.member-cancelled")).isZero();
+        lifecycle.reconcile(s);   // PayPal sigue ACTIVE: reintenta la baja sin alargar el periodo ni fallar
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(reload(s).cancellation()).isNull();
     }
 
     @Test

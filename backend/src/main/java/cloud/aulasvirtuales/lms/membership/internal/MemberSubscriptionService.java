@@ -1,6 +1,9 @@
 package cloud.aulasvirtuales.lms.membership.internal;
 
 import cloud.aulasvirtuales.lms.billing.BillingTerms;
+import cloud.aulasvirtuales.lms.billing.CancelOrigin;
+import cloud.aulasvirtuales.lms.billing.CancelReason;
+import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.MembershipPayments;
 import cloud.aulasvirtuales.lms.billing.PayPalGateway;
 import cloud.aulasvirtuales.lms.billing.PayPalStatus;
@@ -39,8 +42,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Ciclo de vida de la suscripción del miembro (spec B §4.3), con las reglas de A: PayPal se lee o se llama SIEMPRE fuera de la
  * transacción; cada escritura relee la fila bajo su bloqueo ({@code membership:sub:<id>}) dentro de una transacción corta abierta
  * bajo la institución de la fila (toca {@code app_user} con RLS); los avisos y {@link MembershipChanged} salen tras el commit. Una
- * PENDING sin aprobar se cierra en local sin pedir la baja (PayPal solo cancela ACTIVE/SUSPENDED) y una baja solo cambia el estado
- * local si PayPal la confirma o ya no cobra.
+ * PENDING sin aprobar se cierra en local sin pedir la baja (PayPal solo cancela ACTIVE/SUSPENDED). Una baja se registra primero
+ * (marcada y con su origen y motivo) y después se pide a PayPal; si PayPal no la confirma queda pendiente y el tic rápido de billing
+ * la reintenta ({@link #retryPendingCancels}).
  */
 @Service
 public class MemberSubscriptionService implements Memberships {
@@ -49,6 +53,8 @@ public class MemberSubscriptionService implements Memberships {
     static final Duration PENDING_MAX_AGE = Duration.ofHours(24);
     static final Duration EXPIRING_LEAD = Duration.ofDays(3);
     static final int MAX_PER_TICK = 200;
+    /** Bajas pendientes de confirmar en PayPal que se reintentan por pasada del tic rápido. */
+    static final int MAX_CANCEL_RETRIES_PER_TICK = 500;
     /** Filas por pasada del barrido; solo las pruebas lo cambian (sin otro contexto de Spring). */
     private volatile int sweepLimit = MAX_PER_TICK;
     /** Notas que se guardan junto al evento de PayPal cuando un cobro no se puede asentar (P5). */
@@ -58,6 +64,9 @@ public class MemberSubscriptionService implements Memberships {
 
     /** Resultado de una escritura: la fila resultante y el aviso (si procede) que se emite después del commit. */
     private record Outcome(MemberSub sub, Runnable notice) { }
+
+    /** Primer paso de una baja: la escritura y si registró la petición ({@code false}: ya estaba pedida, cerrada o no procede). */
+    private record Requested(Outcome outcome, boolean written) { }
 
     private final MemberSubscriptionStore subs;
     private final PayPalGateway paypal;
@@ -97,20 +106,24 @@ public class MemberSubscriptionService implements Memberships {
 
     /**
      * Vigencia con tope duro aunque el repaso se retrase (aprendizaje de A): FREE/MANUAL ACTIVE sin fin o hasta su fin; PAYPAL ACTIVE
-     * hasta el fin más la gracia (sin marca) o hasta el fin (marcada para terminar); PAST_DUE hasta el fin más la gracia.
+     * hasta el fin más la gracia (sin baja) o hasta el fin (con baja pedida, confirmada o no); PAST_DUE hasta el fin más la gracia, o
+     * hasta el fin si tiene la baja pedida (tras la baja no hay gracia).
      */
     static boolean inForce(MemberSub s, Instant now, Duration grace) {
         Instant end = s.currentPeriodEnd();
         return switch (s.status()) {
             case ACTIVE -> {
                 if (end == null) yield true;
-                boolean renewable = s.source() == MemberSource.PAYPAL && !s.cancelAtPeriodEnd();
+                boolean renewable = s.source() == MemberSource.PAYPAL && !cancelRequested(s);
                 yield !now.isAfter(renewable ? end.plus(grace) : end);
             }
-            case PAST_DUE -> end != null && !now.isAfter(end.plus(grace));
+            case PAST_DUE -> end != null && !now.isAfter(cancelRequested(s) ? end : end.plus(grace));
             case PENDING, CANCELLED, EXPIRED -> false;
         };
     }
+
+    /** ¿Tiene la baja pedida? También las marcadas antes de registrar la baja (sin datos de la baja: origen desconocido). */
+    static boolean cancelRequested(MemberSub s) { return s.cancelAtPeriodEnd() || s.cancellation() != null; }
 
     // ------------------------------------------------------------------ alta
 
@@ -214,14 +227,35 @@ public class MemberSubscriptionService implements Memberships {
         tryCancel(cur, "Membresía no vigente");
     }
 
+    /**
+     * Regla de la baja al conciliar: con la baja pedida, el periodo de la fila no se mueve aunque PayPal informe otro (lo pagado
+     * termina donde estaba). Una fila sin periodo (PENDING) sí lo toma de PayPal. Aquí va la única excepción prevista: un cobro
+     * legítimo registrado justo antes de la petición.
+     */
+    private static boolean periodFrozenByCancel(MemberSub fresh) {
+        return cancelRequested(fresh) && fresh.currentPeriodEnd() != null;
+    }
+
     private Outcome activate(MemberSub s, PayPalGateway.RemoteSubscription remote) {
-        if (s.cancelAtPeriodEnd()) tryCancel(s, "Baja pedida por el miembro");   // marcada para terminar pero PayPal sigue cobrando: reintenta la baja
+        // baja pedida pero PayPal sigue cobrando: se reintenta la baja (fuera de la transacción) y, si la confirma, se anota
+        boolean stopped = cancelRequested(s) && tryCancel(s, "Baja pedida");
         return write(s.tenantId(), () -> {
             MemberSub fresh = locked(s);
             if (!fresh.status().open()) return new Outcome(fresh, null);
             Instant now = Instant.now();
-            Instant start = remote.startTime() != null ? remote.startTime() : fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now;
-            Instant end = remote.nextBillingTime() != null ? remote.nextBillingTime() : plusMonth(start);
+            if (stopped) {
+                subs.confirmCancel(fresh.id(), now);
+                fresh = reread(fresh);
+            }
+            Instant start;
+            Instant end;
+            if (periodFrozenByCancel(fresh)) {   // PayPal informa el próximo cobro, que no debe ocurrir: el periodo no se mueve
+                start = fresh.currentPeriodStart();
+                end = fresh.currentPeriodEnd();
+            } else {
+                start = remote.startTime() != null ? remote.startTime() : fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now;
+                end = remote.nextBillingTime() != null ? remote.nextBillingTime() : plusMonth(start);
+            }
             boolean first = fresh.status() == SubscriptionStatus.PENDING;
             boolean recovered = fresh.status() == SubscriptionStatus.PAST_DUE;
             MemberSub u = fresh.with(SubscriptionStatus.ACTIVE, start, end, fresh.cancelAtPeriodEnd());
@@ -242,18 +276,21 @@ public class MemberSubscriptionService implements Memberships {
         return new Outcome(u, () -> notifier.paymentFailed(u));
     }
 
-    /** PayPal canceló o venció: con periodo pagado por delante conserva el acceso hasta su fin (marcada); si no, vence. Dentro de una transacción. */
+    /**
+     * PayPal canceló o venció: la baja consta en PayPal. Sin baja pedida se registra con origen PAYPAL ya confirmada (y se avisa al
+     * miembro); con la baja pendiente, se confirma. Con periodo pagado por delante conserva el acceso hasta su fin; si no, vence.
+     * Dentro de una transacción.
+     */
     private Outcome remoteEnded(MemberSub s) {
         MemberSub fresh = locked(s);
         if (!fresh.status().open()) return new Outcome(fresh, null);
         if (fresh.status() == SubscriptionStatus.PENDING) return closeNow(fresh);
-        if (fresh.currentPeriodEnd() != null && fresh.currentPeriodEnd().isAfter(Instant.now())) {
-            if (fresh.cancelAtPeriodEnd()) return new Outcome(fresh, null);
-            MemberSub u = fresh.with(fresh.status(), fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
-            subs.update(u);
-            return new Outcome(u, () -> notifier.cancelled(u));
-        }
-        return expireNow(fresh);
+        Instant now = Instant.now();
+        boolean first = !cancelRequested(fresh) && subs.requestCancel(fresh.id(), new Cancellation(now, CancelOrigin.PAYPAL, null, null, null, null, now));
+        if (!first) subs.confirmCancel(fresh.id(), now);
+        MemberSub u = reread(fresh);
+        if (periodAhead(u, now)) return new Outcome(u, first ? () -> notifier.cancelled(u) : null);
+        return expireNow(u);
     }
 
     /** Vence la fila (ya bajo su bloqueo): pierde el acceso y las matrículas se suspenden tras el commit. */
@@ -353,21 +390,104 @@ public class MemberSubscriptionService implements Memberships {
     // ------------------------------------------------------------------ baja del miembro
 
     /**
-     * «Cancelar al fin del periodo»: PayPal primero; solo con la baja confirmada (o PayPal ya sin cobrar) se marca en local. Una
-     * gratuita (o sin periodo por delante) vence al instante.
+     * «Cancelar suscripción» del propio miembro (origen SELF, motivo opcional): ver {@link #requestCancel}. Nunca falla porque PayPal
+     * falle; repetirla no hace nada. 404 sin suscripción abierta; 409 BILLING_STATE si la abierta aún espera la aprobación en PayPal.
      */
-    public MemberSub cancelByMember(UUID tenantId, UUID userId) {
+    public MemberSub cancelByMember(UUID tenantId, UUID userId, CancelReason reason) {
         MemberSub s = subs.openOf(tenantId, userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (s.status() == SubscriptionStatus.PENDING || s.cancelAtPeriodEnd()) throw new DomainException(ErrorCode.BILLING_STATE);
-        cancelStrict(s, "Baja pedida por el miembro");
-        return emit(write(tenantId, () -> {
+        return requestCancel(s, CancelOrigin.SELF, reason, userId, null);
+    }
+
+    /**
+     * Baja con la intención primero (spec §4.1). En una transacción corta bajo el bloqueo de la fila: si no está abierta o ya tiene la
+     * baja pedida, se devuelve tal cual y sin aviso; una PENDING del propio miembro (SELF) da 409 BILLING_STATE y la de otro origen se
+     * deja como está; una que no cobra PayPal registra la baja confirmada y vence al instante; una de PayPal la registra pendiente.
+     * Después, fuera de la transacción, se pide a PayPal y, si lo confirma, se anota (y vence si no le queda periodo pagado). Si
+     * PayPal falla, la fila queda abierta, marcada y pendiente: {@link #inForce} ya la da por terminada al fin del periodo y
+     * {@link #retryPendingCancels} la reintenta. Los avisos salen tras el commit y una sola vez (solo quien registró la petición):
+     * al miembro, «cancelada» si conserva el acceso (orígenes SELF y PAYPAL); a los administradores, «un miembro canceló» con el
+     * motivo (origen SELF).
+     */
+    public MemberSub requestCancel(MemberSub s, CancelOrigin origin, CancelReason reason, UUID actor, String note) {
+        CancelReason r = reason == null ? CancelReason.NONE : reason;
+        Requested req = write(s.tenantId(), () -> {
             MemberSub fresh = locked(s);
-            if (!fresh.status().open() || fresh.cancelAtPeriodEnd()) return new Outcome(fresh, null);
-            if (fresh.source() != MemberSource.PAYPAL || fresh.currentPeriodEnd() == null || !fresh.currentPeriodEnd().isAfter(Instant.now())) return expireNow(fresh);
-            MemberSub u = fresh.with(fresh.status(), fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
-            subs.update(u);
-            return new Outcome(u, () -> notifier.cancelled(u));
+            if (!fresh.status().open() || cancelRequested(fresh)) return new Requested(new Outcome(fresh, null), false);
+            if (fresh.status() == SubscriptionStatus.PENDING) {
+                if (origin == CancelOrigin.SELF) throw new DomainException(ErrorCode.BILLING_STATE);
+                return new Requested(new Outcome(fresh, null), false);
+            }
+            Instant now = Instant.now();
+            boolean atPayPal = chargedByPayPal(fresh);
+            subs.requestCancel(fresh.id(), new Cancellation(now, origin, r.code(), r.text(), actor, note, atPayPal ? null : now));
+            MemberSub marked = reread(fresh);
+            return new Requested(atPayPal ? new Outcome(marked, null) : expireNow(marked), true);
+        });
+        MemberSub cur = emit(req.outcome());
+        if (!req.written()) return cur;
+        if (cur.status().open() && chargedByPayPal(cur)) {
+            try {
+                if (tryCancel(cur, "Baja pedida")) cur = emit(confirmed(cur));
+            } catch (RuntimeException e) {   // la baja ya está registrada: el tic rápido la reintenta
+                log.warn("Baja de la membresía {} registrada y pendiente de confirmar en PayPal ({})", cur.id(), e.getClass().getSimpleName());
+            }
+        }
+        notifyCancelRequested(cur, origin, r);
+        return cur;
+    }
+
+    /** Avisos de una baja recién registrada, ya fuera de la transacción. «Cancelada» solo si conserva el acceso: si venció, avisó {@link #expireNow}. */
+    private void notifyCancelRequested(MemberSub s, CancelOrigin origin, CancelReason reason) {
+        boolean keepsAccess = s.status().open() && periodAhead(s, Instant.now());
+        emit(new Outcome(s, () -> {
+            if (keepsAccess && (origin == CancelOrigin.SELF || origin == CancelOrigin.PAYPAL)) notifier.cancelled(s);
+            if (origin == CancelOrigin.SELF) notifier.memberCancelled(s, reason);
         }));
+    }
+
+    /**
+     * La baja ya consta en PayPal: se anota bajo el bloqueo y, si no le queda periodo pagado por delante, la fila vence. Solo tras una
+     * confirmación de PayPal (cancelación aceptada, o PayPal ya sin cobrar).
+     */
+    private Outcome confirmed(MemberSub s) {
+        return write(s.tenantId(), () -> {
+            MemberSub fresh = locked(s);
+            Instant now = Instant.now();
+            subs.confirmCancel(fresh.id(), now);
+            MemberSub u = reread(fresh);
+            boolean active = u.status() == SubscriptionStatus.ACTIVE || u.status() == SubscriptionStatus.PAST_DUE;   // una PENDING no vence aquí
+            return active && !periodAhead(u, now) ? expireNow(u) : new Outcome(u, null);
+        });
+    }
+
+    // ------------------------------------------------------------------ reintento rápido de bajas (tic de billing, bajo su candado de sesión)
+
+    /**
+     * Reintenta las bajas pendientes de confirmar en PayPal, las más antiguas primero. Por cada una se lee PayPal: si ya no cobra (o
+     * no la conoce) se confirma; si sigue cobrando, se pide la baja y se confirma si PayPal la acepta. El fallo de una fila se registra
+     * y la pasada sigue con la siguiente.
+     */
+    public void retryPendingCancels() {
+        for (MemberSub s : subs.pendingCancels(MAX_CANCEL_RETRIES_PER_TICK)) {
+            try {
+                retryCancel(s);
+            } catch (RuntimeException e) {
+                log.warn("Reintento de bajas: membresía {} no procesada ({})", s.id(), e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private MemberSub retryCancel(MemberSub s) {
+        MemberSub cur = subs.byId(s.id()).orElse(s);
+        if (!cur.status().open() || cur.cancellation() == null || !cur.cancellation().pending() || !chargedByPayPal(cur)) return cur;
+        PayPalStatus remote = null;
+        try {
+            remote = PayPalStatus.of(paypal.getSubscription(cur.paypalSubscriptionId()).status());
+        } catch (DomainException e) {
+            if (!notFound(e)) throw e;
+        }
+        boolean stopped = remote == null || remote.notCharging() || tryCancel(cur, "Baja pedida");
+        return stopped ? emit(confirmed(cur)) : cur;
     }
 
     // ------------------------------------------------------------------ repaso (bajo el candado de sesión de billing, sin transacción exterior)
@@ -426,11 +546,11 @@ public class MemberSubscriptionService implements Memberships {
         reconcile(s);   // incluye las marcadas: reintenta su baja si PayPal sigue cobrando
     }
 
-    /** ¿Le toca vencer? FREE/MANUAL solo si están marcadas y pasó el fin; PAYPAL marcada al pasar el fin, sin marca o PAST_DUE al pasar fin + gracia. */
+    /** ¿Le toca vencer? FREE/MANUAL solo si están marcadas y pasó el fin; PAYPAL con la baja pedida al pasar el fin, sin ella al pasar fin + gracia. */
     static boolean isDue(MemberSub s, Instant now, Duration grace) {
         if (s.currentPeriodEnd() == null || (s.status() != SubscriptionStatus.ACTIVE && s.status() != SubscriptionStatus.PAST_DUE)) return false;
         if (s.source() != MemberSource.PAYPAL) return s.cancelAtPeriodEnd() && s.currentPeriodEnd().isBefore(now);
-        if (s.status() == SubscriptionStatus.ACTIVE && s.cancelAtPeriodEnd()) return s.currentPeriodEnd().isBefore(now);
+        if (cancelRequested(s)) return s.currentPeriodEnd().isBefore(now);   // tras la baja no hay gracia (ACTIVE o PAST_DUE)
         return s.currentPeriodEnd().plus(grace).isBefore(now);
     }
 
@@ -456,21 +576,24 @@ public class MemberSubscriptionService implements Memberships {
                     if (st != PayPalStatus.SUSPENDED && st != PayPalStatus.CANCELLED && st != PayPalStatus.EXPIRED) return cur;
                 }
             }
-            if (!tryCancel(cur, "Membresía vencida")) return keepOpenFlagged(cur);
+            boolean alreadyConfirmed = cur.cancellation() != null && !cur.cancellation().pending();
+            if (!alreadyConfirmed && !tryCancel(cur, "Membresía vencida")) return keepOpenFlagged(cur);
         }
         return emit(write(cur.tenantId(), () -> {
             MemberSub fresh = locked(cur);
-            return isDue(fresh, Instant.now(), grace) ? expireNow(fresh) : new Outcome(fresh, null);
+            if (!isDue(fresh, Instant.now(), grace)) return new Outcome(fresh, null);
+            subs.confirmCancel(fresh.id(), Instant.now());   // solo si tenía la baja pedida y pendiente
+            return expireNow(reread(fresh));
         }));
     }
 
+    /** PayPal no confirmó una baja que pidió el sistema: queda abierta, marcada y pendiente (origen PLATFORM si no había petición). */
     private MemberSub keepOpenFlagged(MemberSub cur) {
         return write(cur.tenantId(), () -> {
             MemberSub fresh = locked(cur);
-            if (!fresh.status().open() || fresh.cancelAtPeriodEnd()) return fresh;
-            MemberSub u = fresh.with(fresh.status(), fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
-            subs.update(u);
-            return u;
+            if (!fresh.status().open() || cancelRequested(fresh)) return fresh;
+            subs.requestCancel(fresh.id(), new Cancellation(Instant.now(), CancelOrigin.PLATFORM, null, null, null, null, null));
+            return reread(fresh);
         });
     }
 
@@ -513,6 +636,7 @@ public class MemberSubscriptionService implements Memberships {
             MemberSub fresh = locked(cur);
             if (!fresh.status().open()) return new Outcome(fresh, null);
             if (fresh.status() == SubscriptionStatus.PENDING) return closeNow(fresh);
+            subs.confirmCancel(fresh.id(), Instant.now());   // solo si tenía la baja pedida y pendiente
             MemberSub u = fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
             subs.update(u);
             changed(u);
@@ -542,6 +666,15 @@ public class MemberSubscriptionService implements Memberships {
         subs.lock(s.id());
         return subs.byId(s.id()).orElse(s);
     }
+
+    /** Relee la fila tras {@code requestCancel}/{@code confirmCancel} (que no pasan por el record); dentro de la transacción y bajo el bloqueo. */
+    private MemberSub reread(MemberSub s) { return subs.byId(s.id()).orElse(s); }
+
+    /** ¿La cobra PayPal? (de PayPal y con su suscripción creada allí). */
+    private static boolean chargedByPayPal(MemberSub s) { return s.source() == MemberSource.PAYPAL && s.paypalSubscriptionId() != null; }
+
+    /** ¿Le queda periodo pagado por delante? */
+    private static boolean periodAhead(MemberSub s, Instant now) { return s.currentPeriodEnd() != null && s.currentPeriodEnd().isAfter(now); }
 
     /** PENDING → ACTIVE de la cuenta del alta pública (sin plaza: PENDING ya cuenta). Una cuenta suspendida por el admin no se toca. */
     private void activateAccount(UUID userId) {

@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.membership.internal;
 
 import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.billing.BillingTerms;
+import cloud.aulasvirtuales.lms.billing.CancelReason;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
@@ -14,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -25,7 +27,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Avisos de membresías (aviso persistido + correo derivado, ADR-0037). Se llama siempre fuera de la transacción de escritura (tras el
- * commit). Parámetros: {0} institución, {1} fecha, {2} importe, {3} miembro. Un aviso nunca rompe un cobro: los fallos se registran.
+ * commit). Parámetros: {0} institución, {1} fecha, {2} importe, {3} miembro, {4} motivo de la baja. Un aviso nunca rompe un cobro: los
+ * fallos se registran.
  */
 @Component
 public class MembershipNotifier {
@@ -60,27 +63,38 @@ public class MembershipNotifier {
     public void cancelled(MemberSub s) { toMember(s, MembershipNotificationTypes.CANCELLED, () -> day(s.currentPeriodEnd())); }
     public void memberJoined(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_JOINED, "", () -> memberName(s)); }
     public void memberLeft(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_LEFT, "", () -> memberName(s)); }
+    /** A los administradores: un miembro pidió la baja. Fecha: fin del acceso (hoy si venció en el acto); motivo: código y texto tal cual (o «—»). */
+    public void memberCancelled(MemberSub s, CancelReason reason) {
+        send(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_CANCELLED, () -> permissions.usersWithRole("admin"),
+                () -> day(s.status().open() && s.currentPeriodEnd() != null ? s.currentPeriodEnd() : Instant.now()), "", () -> memberName(s),
+                () -> reason(reason), ADMIN_LINK);
+    }
     public void refund(UUID tenantId, long amountCents) { toAdmins(tenantId, MembershipNotificationTypes.REFUND, money(amountCents), () -> ""); }
 
     private void toMember(MemberSub s, String type, Supplier<String> date) {
-        send(s == null ? null : s.tenantId(), type, () -> List.of(s.userId()), date, "", () -> "", MEMBER_LINK);
+        send(s == null ? null : s.tenantId(), type, () -> List.of(s.userId()), date, "", () -> "", null, MEMBER_LINK);
     }
 
     private void toAdmins(UUID tenantId, String type, String amount, Supplier<String> member) {
-        send(tenantId, type, () -> permissions.usersWithRole("admin"), () -> day(Instant.now()), amount, member, ADMIN_LINK);
+        send(tenantId, type, () -> permissions.usersWithRole("admin"), () -> day(Instant.now()), amount, member, null, ADMIN_LINK);
     }
 
-    /** Todo lo que puede fallar (destinatarios, fecha, nombre, institución, publicación) se evalúa dentro del try: un aviso nunca lanza. */
+    /**
+     * Todo lo que puede fallar (destinatarios, fecha, nombre, institución, publicación) se evalúa dentro del try: un aviso nunca lanza.
+     * Con {@code reason} nulo el aviso no lleva el parámetro {4}.
+     */
     private void send(UUID tenantId, String type, Supplier<Collection<UUID>> recipients, Supplier<String> date, String amount, Supplier<String> member,
-                      String link) {
+                      Supplier<String> reason, String link) {
         try {
             if (tenantId == null) throw new IllegalArgumentException("tenantId");
             TenantContext.runAs(tenantId, () -> {
                 Collection<UUID> to = recipients.get();
                 if (to.isEmpty()) return;
                 String institution = tenants.byId(tenantId).map(TenantInfo::name).orElse("—");
-                notifications.publish(new NotificationRequest(type, to, null, null,
-                        List.of(NotificationRequest.clampParam(institution), date.get(), amount, NotificationRequest.clampParam(member.get())), link));
+                List<String> params = new ArrayList<>(List.of(NotificationRequest.clampParam(institution), date.get(), amount,
+                        NotificationRequest.clampParam(member.get())));
+                if (reason != null) params.add(NotificationRequest.clampParam(reason.get()));
+                notifications.publish(new NotificationRequest(type, to, null, null, params, link));
             });
         } catch (RuntimeException e) {
             log.warn("Aviso de membresía {} no enviado para la institución {} ({})", type, tenantId, e.getClass().getSimpleName());
@@ -93,6 +107,12 @@ public class MembershipNotifier {
         } catch (RuntimeException e) {
             return "—";
         }
+    }
+
+    private static String reason(CancelReason r) {
+        if (r == null || (r.code() == null && r.text() == null)) return "—";
+        if (r.text() == null) return r.code();
+        return r.code() == null ? r.text() : r.code() + ": " + r.text();
     }
 
     private static String day(Instant i) { return i == null ? "—" : DAY.format(i); }
