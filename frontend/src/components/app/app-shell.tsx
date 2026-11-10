@@ -3,6 +3,7 @@ import { useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import { CommandPalette, Sheet, SheetContent, useCommandPalette, type CommandItem } from '@/components/ui';
 import { Brand } from './brand';
+import { DataSaverBadge } from './data-saver';
 import { LocaleSwitcher } from './locale-switcher';
 import { NavigationFeedback } from './navigation-feedback';
 import { isGroup, type NavSection } from './nav-config';
@@ -41,7 +42,7 @@ export function AppShell({ nav, user, brand, navStyle, currentPath, rail, banner
   const items: CommandItem[] = commands ?? nav.flatMap((s) => s.items.flatMap((e) => (isGroup(e)
     ? e.items.map((i) => ({ id: i.href, label: i.label, href: i.href, group: s.label ? `${s.label} › ${e.label}` : e.label }))
     : [{ id: e.href, label: e.label, href: e.href, group: s.label }])));
-  const trailing = <>{notifications}<LocaleSwitcher supported={supportedLocales} onChange={onLocaleChange} /><UserMenu user={user} onLogout={onLogout} profileHref={profileHref} /></>;
+  const trailing = <><DataSaverBadge />{notifications}<LocaleSwitcher supported={supportedLocales} onChange={onLocaleChange} /><UserMenu user={user} onLogout={onLogout} profileHref={profileHref} /></>;
 
   const skipLink = (
     <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{t('skipToContent')}</a>

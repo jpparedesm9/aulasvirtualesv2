@@ -2,6 +2,7 @@ import { Home, Settings } from 'lucide-react';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { AppShell } from '@/components/app/app-shell';
+import { DataSaverProvider } from '@/components/app/data-saver';
 
 const nav = [{ label: 'Espacio', items: [{ href: '/', label: 'Inicio', icon: Home, exact: true }, { href: '/admin/settings', label: 'Ajustes', icon: Settings, pill: '2' }] }];
 const user = { name: 'Sofía Martín', email: 's@x.test' };
@@ -20,6 +21,17 @@ describe('AppShell', () => {
     render(<AppShell nav={nav} user={user} brand={brand} navStyle="topbar" currentPath="/"><p>C</p></AppShell>);
     expect(screen.getByRole('navigation', { name: 'Espacio' })).toBeInTheDocument();
     expect(screen.queryByTestId('sidebar')).toBeNull();
+  });
+  it('el menú de usuario cambia el ahorro de datos y la cabecera lo avisa solo si está activo', async () => {
+    const { rerender } = render(<AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath="/"><p>C</p></AppShell>);
+    expect(screen.queryByText('Ahorro de datos activo')).toBeNull();
+    rerender(<DataSaverProvider initial={{ pref: 'on', active: true }}><AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath="/"><p>C</p></AppShell></DataSaverProvider>);
+    expect(screen.getByText('Ahorro de datos activo')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Sofía Martín/ }));
+    expect(await screen.findByRole('menuitemradio', { name: 'Activado' })).toBeChecked();
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Desactivado' }));
+    expect(document.cookie).toContain('av_ds=off');
+    document.cookie = 'av_ds=; Path=/; Max-Age=0';
   });
   it('user menu exposes profile and logout', async () => {
     const onLogout = vi.fn();

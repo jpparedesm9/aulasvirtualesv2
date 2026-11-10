@@ -7,7 +7,8 @@
     "optional": "optional", "required": "required", "copy": "Copy", "copied": "Copied", "reset": "Reset", "none": "None",
     "previous": "Previous", "next": "Next", "paginationStatus": "{from}–{to} of {total}",
     "showPassword": "Show password", "hidePassword": "Hide password", "openMenu": "Open menu", "closeMenu": "Close menu",
-    "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "rail": "Side panel", "skipToContent": "Skip to content", "pagination": "Pagination", "breadcrumbs": "Breadcrumbs"
+    "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "rail": "Side panel", "skipToContent": "Skip to content", "pagination": "Pagination", "breadcrumbs": "Breadcrumbs",
+    "dataSaver": { "label": "Data saver", "auto": "Automatic", "on": "On", "off": "Off", "help": "Videos and images load only when you ask, and notifications are checked less often.", "active": "Data saver on" }
   },
   "nav": {
     "membership": "Membership", "income": "Income", "withdrawals": "Withdrawals",

@@ -1,0 +1,50 @@
+'use client';
+import { useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
+import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { DATA_SAVER_COOKIE, type DataSaverPref, type DataSaverState } from '@/lib/data-saver/mode';
+
+export interface DataSaverValue extends DataSaverState { setPref: (pref: DataSaverPref) => void }
+
+const OUTSIDE: DataSaverValue = { pref: 'auto', active: false, setPref: () => {} };
+const Ctx = createContext<DataSaverValue>(OUTSIDE);
+
+/** Lo que consumen vídeo, imágenes, precarga y sondeos: `active` ya junta la cookie, la cabecera `Save-Data` y la señal del navegador. */
+export const useDataSaver = (): DataSaverValue => useContext(Ctx);
+
+function writeCookie(pref: DataSaverPref) {
+  if (pref === 'auto') { document.cookie = `${DATA_SAVER_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`; return; }
+  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${DATA_SAVER_COOKIE}=${pref}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+}
+
+type Connection = EventTarget & { saveData?: boolean };
+const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
+const browserSaveData = () => connection()?.saveData === true;
+function subscribeConnection(onChange: () => void) {
+  const c = connection();
+  c?.addEventListener('change', onChange);
+  return () => c?.removeEventListener('change', onChange);
+}
+
+export function DataSaverProvider({ initial, children }: { initial: DataSaverState; children: ReactNode }) {
+  const router = useRouter();
+  const [pref, setLocal] = useState(initial.pref);
+  // `navigator.connection` solo existe en el cliente: el snapshot del servidor es `false` y el real se lee tras hidratar, sin desajuste.
+  const browserSaves = useSyncExternalStore(subscribeConnection, browserSaveData, () => false);
+  const setPref = useCallback((next: DataSaverPref) => { writeCookie(next); setLocal(next); router.refresh(); }, [router]);
+  const value = useMemo<DataSaverValue>(() => {
+    // Con la preferencia del servidor, `initial.active` ya incluye la cabecera; si el usuario la cambió, manda lo que eligió hasta que `refresh` traiga lo nuevo.
+    const fromServer = pref === initial.pref ? initial.active : pref === 'on';
+    return { pref, active: pref === 'on' || (pref === 'auto' && (fromServer || browserSaves)), setPref };
+  }, [pref, initial.pref, initial.active, browserSaves, setPref]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** Marca de la cabecera mientras el modo está activo (no pinta nada si no). */
+export function DataSaverBadge() {
+  const t = useTranslations('common.dataSaver');
+  const { active } = useDataSaver();
+  return active ? <Badge tone="info" dot>{t('active')}</Badge> : null;
+}

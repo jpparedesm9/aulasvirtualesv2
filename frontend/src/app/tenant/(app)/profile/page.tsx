@@ -1,5 +1,6 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
+import { DataSaverControl } from '@/components/app/data-saver-control';
 import { PageHeader } from '@/components/app/page-header';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
@@ -55,6 +56,12 @@ export default async function ProfilePage() {
             </div>
           </Widget>
         )}
+        <Widget title={tc('dataSaver.label')}>
+          <div className="grid gap-5">
+            <DataSaverControl />
+            <p className="text-sm text-fg-muted">{tc('dataSaver.help')}</p>
+          </div>
+        </Widget>
         <div id="badges" className="scroll-mt-24"><BadgesSection /></div>
         <Link href="/profile/notifications">{tn('preferencesLink')}</Link>
         <Link href="/profile/membership">{t('membershipLink')}</Link>

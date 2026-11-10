@@ -35,6 +35,11 @@ const session = (capabilities: string[]) => mocks.requireSession.mockResolvedVal
 describe('tenant /profile', () => {
   beforeEach(() => mocks.serverApi.mockReset());
 
+  it('ofrece el interruptor de ahorro de datos a todos', async () => {
+    session([]);
+    expect(collect((await ProfilePage()) as Node, (p) => p.title === 'dataSaver.label')).toHaveLength(1);
+  });
+
   it('shows the zone of /me to a user without users:manage (no admin-only call)', async () => {
     session([]);
     expect(await zoneShown()).toBe('America/Guayaquil');
