@@ -26,6 +26,7 @@ class PayPalWebhookTest extends BillingTestSupport {
     @Autowired PaymentStore payments;
     @Autowired PayPalEventStore eventStore;
     @Autowired JdbcTemplate jdbc;
+    @Autowired cloud.aulasvirtuales.lms.billing.internal.SubscriptionService subscriptions;
 
     /** El catálogo es global: el checkout crea los planes de PayPal perezosamente y no deben sobrevivir a la prueba. */
     @AfterEach
@@ -168,6 +169,34 @@ class PayPalWebhookTest extends BillingTestSupport {
         assertThat(p.status()).isEqualTo("COMPLETED");
         assertThat(FakePayPal.get().refundRequestIds(saleId)).isEmpty();
         assertThat(notices("type = 'billing.payment-received'")).isEqualTo(1);
+    }
+
+    /**
+     * La renovación del plan cobrada antes de pedir la baja, cuyo aviso llega con la baja ya confirmada (PayPal responde CANCELLED y no
+     * da el próximo cobro): el dinero se conserva, así que el periodo pagado existe. Se alarga un periodo desde su fin, una sola vez.
+     */
+    @Test
+    void aRenewalChargedBeforeTheCancellationExtendsThePeriodEvenWhenTheCancelIsAlreadyConfirmed() {
+        String pp = pendingCheckout();
+        FakePayPal.get().activate(pp);
+        subscriptions.reconcile(subs.byPayPalId(pp).orElseThrow());   // sin webhook: el límite de 60 por minuto es compartido por la suite
+        subscriptions.cancel(t.tenantId(), t.adminUserId(), cloud.aulasvirtuales.lms.billing.CancelReason.NONE);
+        SubscriptionStore.Sub cancelled = subs.byPayPalId(pp).orElseThrow();
+        assertThat(cancelled.cancellation().pending()).isFalse();
+        assertThat(FakePayPal.get().subscription(pp).orElseThrow().status()).isEqualTo("CANCELLED");
+        // la renovación se cobró al terminar el periodo, un minuto antes de pedir la baja (el repaso aún no la venció)
+        superuser("UPDATE tenant_subscription SET current_period_end = cancel_requested_at - interval '1 minute' WHERE id = '" + cancelled.id() + "'");
+        Instant end = subs.byPayPalId(pp).orElseThrow().currentPeriodEnd();
+        String saleId = "SALE-K-" + UUID.randomUUID();
+        String sale = FakePayPal.get().webhookEvent("WH-K-" + UUID.randomUUID(), "PAYMENT.SALE.COMPLETED", "{\"id\":\"" + saleId + "\",\"billing_agreement_id\":\"" + pp
+                + "\",\"amount\":{\"total\":\"25.00\",\"currency\":\"USD\"},\"create_time\":\"" + end + "\"}");
+        assertThat(post(sale, "ok").getResponse().getStatus()).isEqualTo(200);
+        SubscriptionStore.Sub after = subs.byPayPalId(pp).orElseThrow();
+        assertThat(payments.bySaleId(saleId).orElseThrow().lateCharge()).isFalse();
+        assertThat(after.currentPeriodEnd()).isEqualTo(end.atOffset(java.time.ZoneOffset.UTC).plusMonths(1).toInstant());
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(after.cancelAtPeriodEnd()).isTrue();   // la baja sigue pedida: vale para el fin del periodo nuevo
+        assertThat(FakePayPal.get().refundRequestIds(saleId)).isEmpty();
     }
 
     /** Un cobro del plan sin fecha legible con la baja pedida se trata como legítimo (nunca se compara la llegada): pago normal y aviso. */

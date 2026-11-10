@@ -1,6 +1,11 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
+import cloud.aulasvirtuales.lms.billing.CancelOrigin;
+import cloud.aulasvirtuales.lms.billing.CancelReason;
+import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.Entitlement;
+import cloud.aulasvirtuales.lms.billing.PayPalGateway;
+import cloud.aulasvirtuales.lms.billing.PayPalStatus;
 import cloud.aulasvirtuales.lms.billing.PlanKind;
 import cloud.aulasvirtuales.lms.billing.SubscriptionChanged;
 import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
@@ -49,6 +54,12 @@ public class SubscriptionService {
     static final Duration PENDING_REUSE = Duration.ofHours(1);
     /** Suscripciones de PayPal que una institución puede crear por hora (spec §6.1, §13). */
     static final int CHECKOUTS_PER_HOUR = 10;
+    /** Bajas pendientes de confirmar en PayPal que se reintentan por pasada del tic rápido. */
+    static final int MAX_CANCEL_RETRIES_PER_TICK = 500;
+    /** Caídas seguidas de PayPal tras las que se detiene una pasada del tic rápido (no sostiene el candado compartido con PayPal caído). */
+    static final int MAX_CONSECUTIVE_PAYPAL_FAILURES = 5;
+    /** Un cobro legítimo con la baja pedida es la renovación si se cobró a partir de esta antelación respecto del fin del periodo. */
+    static final Duration RENEWAL_WINDOW = Duration.ofDays(15);
 
     public record Checkout(UUID subscriptionId, String approveUrl) { }
     /**
@@ -58,8 +69,11 @@ public class SubscriptionService {
     public record ChangePreview(boolean upgrade, long creditCents, Instant firstChargeAt) { }
     /** Inicio del cobro en PayPal (nulo = al aprobar) calculado para un cambio de plan; lo comparten checkout y previsualización. */
     private record Start(boolean upgrade, long creditCents, Instant startTime) { }
-    /** {@code pending}: el checkout de PayPal abierto más reciente (aún sin aprobar), sea cual sea su effective_from (spec §6.2, E11). */
-    public record Overview(Entitlement entitlement, Sub current, Sub scheduled, Sub pending, List<PaymentStore.Payment> payments, boolean paypalConfigured) { }
+    /**
+     * {@code pending}: el checkout de PayPal abierto más reciente (aún sin aprobar), sea cual sea su effective_from (spec §6.2, E11).
+     * {@code keepAvailable}: se ofrece «Mantener mi plan» ({@link #keep}).
+     */
+    public record Overview(Entitlement entitlement, Sub current, Sub scheduled, Sub pending, List<PaymentStore.Payment> payments, boolean paypalConfigured, boolean keepAvailable) { }
 
     /** Resultado de una escritura: la fila resultante y el aviso (si procede) que se emite después del commit. */
     private record Outcome(Sub sub, Runnable notice) { }
@@ -87,8 +101,10 @@ public class SubscriptionService {
 
     public Overview overview(UUID tenantId) {
         Instant now = Instant.now();
-        return new Overview(entitlements.current(tenantId), subs.currentOf(tenantId, now).orElse(null), subs.scheduledOf(tenantId, now).orElse(null),
-                pendingOf(tenantId).orElse(null), payments.ofTenant(tenantId, 50), config.current().configured());
+        Sub current = subs.currentOf(tenantId, now).orElse(null);
+        Sub scheduled = subs.scheduledOf(tenantId, now).orElse(null);
+        return new Overview(entitlements.current(tenantId), current, scheduled, pendingOf(tenantId).orElse(null), payments.ofTenant(tenantId, 50),
+                config.current().configured(), keepAvailable(current, scheduled, now));
     }
 
     /** El checkout abierto (PENDING de PayPal, no marcado para retirarse) más reciente de la institución. */
@@ -253,22 +269,31 @@ public class SubscriptionService {
         return tx.execute(st -> {
             // orden de bloqueo: institución, la nueva, la sustituida y las demás por id (igual que cancel y grantManual)
             if (first) subs.lockTenant(pre.tenantId());
-            Sub fresh = locked(s);
-            if (!fresh.status().open()) return new Outcome(fresh, null);
+            Sub locked = locked(s);
+            if (!locked.status().open()) return new Outcome(locked, null);
             Instant now = Instant.now();
+            if (cancelledNow) subs.confirmCancel(locked.id(), now);   // solo si tenía la baja pedida y pendiente
+            Sub fresh = cancelledNow ? reread(locked) : locked;
             if (!first && cancelledNow && fresh.effectiveFrom().isAfter(now)) {   // programada que nunca rigió y PayPal ya no cobra
                 Sub u = fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
                 subs.update(u);
                 changed(u.tenantId());
                 return new Outcome(u, null);
             }
-            Instant start = remote.startTime() != null ? remote.startTime() : (fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now);
-            // Inicio futuro (subida con crédito o cambio programado): aún no se ha cobrado nada, así que el periodo termina en el primer
-            // cobro, diga lo que diga PayPal. Si el periodo se alargara (p. ej. a inicio + periodo, cuando falta next_billing_time), cancelar
-            // justo después conservaría el plan un periodo sin pagar y una segunda subida acreditaría esos días.
-            Instant end = start.isAfter(now) ? start
-                    : remote.nextBillingTime() != null ? remote.nextBillingTime() : plus(start, fresh.period());
             boolean isFirst = fresh.status() == SubscriptionStatus.PENDING;
+            Instant start;
+            Instant end;
+            if (!isFirst && periodFrozenByCancel(fresh)) {   // PayPal informa el próximo cobro, que no debe ocurrir: el periodo no se mueve
+                start = fresh.currentPeriodStart();
+                end = fresh.currentPeriodEnd();
+            } else {
+                start = remote.startTime() != null ? remote.startTime() : (fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now);
+                // Inicio futuro (subida con crédito o cambio programado): aún no se ha cobrado nada, así que el periodo termina en el primer
+                // cobro, diga lo que diga PayPal. Si el periodo se alargara (p. ej. a inicio + periodo, cuando falta next_billing_time), cancelar
+                // justo después conservaría el plan un periodo sin pagar y una segunda subida acreditaría esos días.
+                end = start.isAfter(now) ? start
+                        : remote.nextBillingTime() != null ? remote.nextBillingTime() : plus(start, fresh.period());
+            }
             Sub updated = fresh.with(SubscriptionStatus.ACTIVE, start, end, !isFirst && fresh.cancelAtPeriodEnd());
             if (isFirst) updated = activateFirstTime(updated, now, cancelled);
             subs.update(updated);
@@ -304,7 +329,9 @@ public class SubscriptionService {
         return s.withEffectiveFrom(from);
     }
 
+    /** Mantener el mismo plan nunca es subida (ni da crédito), tenga o no tope de usuarios (spec §4.3). */
     static boolean isUpgrade(Plan from, Plan to) {
+        if (from.id().equals(to.id())) return false;
         if (to.kind() == PlanKind.COMMUNITY) return from.kind() != PlanKind.COMMUNITY;
         if (from.kind() == PlanKind.COMMUNITY) return false;
         return to.maxUsers() == null || (from.maxUsers() != null && to.maxUsers() > from.maxUsers());
@@ -325,14 +352,41 @@ public class SubscriptionService {
             changed(u.tenantId());
             return new Outcome(u, null);
         }
-        if (fresh.currentPeriodEnd() != null && fresh.currentPeriodEnd().isAfter(now)) {
-            if (fresh.cancelAtPeriodEnd()) return new Outcome(fresh, null);
-            Sub u = fresh.with(fresh.status(), fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
-            subs.update(u);
+        // la baja consta en PayPal: sin baja pedida se registra con origen PAYPAL ya confirmada; con la baja pendiente, se confirma
+        boolean first = !cancelRequested(fresh) && subs.requestCancel(fresh.id(), new Cancellation(now, CancelOrigin.PAYPAL, null, null, null, null, now));
+        if (!first) subs.confirmCancel(fresh.id(), now);
+        Sub u = reread(fresh);
+        if (periodAhead(u, now)) {
+            if (!first) return new Outcome(u, null);
             changed(u.tenantId());
-            return new Outcome(u, null);
+            // «plan cancelado» solo si rige y está al día: si PayPal se rindió tras cobros fallidos, avisa el vencimiento (spec §4.8)
+            boolean inForce = u.status() == SubscriptionStatus.ACTIVE && !u.effectiveFrom().isAfter(now);
+            return new Outcome(u, inForce ? () -> notifier.cancelled(u) : null);
         }
-        return expireNow(fresh);
+        return expireNow(u);
+    }
+
+    /**
+     * Regla de la baja al conciliar: con la baja pedida, el periodo de la fila no se mueve aunque PayPal informe otro (lo pagado
+     * termina donde estaba). La única excepción, un cobro legítimo ejecutado antes de la petición, no pasa por aquí: lo extiende
+     * {@link #extendForLegitimateSale} con la venta, en la misma transacción que la registra.
+     */
+    private static boolean periodFrozenByCancel(Sub fresh) {
+        return cancelRequested(fresh) && fresh.currentPeriodEnd() != null;
+    }
+
+    /**
+     * Cobro legítimo con la baja pedida (dentro de la transacción del cobro, bajo el bloqueo de la fila y solo si la venta se registró
+     * ahora): si es la renovación (cobrada en los últimos {@link #RENEWAL_WINDOW} del periodo o después de su fin), el periodo se alarga
+     * uno desde su fin, como lo haría PayPal desde su fecha de cobro (con la baja ya confirmada PayPal responde CANCELLED y no da el
+     * próximo cobro). Uno anterior ya está reflejado en el periodo y no lo mueve. La baja sigue pedida y vale para el fin del periodo nuevo.
+     */
+    void extendForLegitimateSale(Sub fresh, Instant paidAt) {
+        Instant end = fresh.currentPeriodEnd();
+        if (!cancelRequested(fresh) || end == null || paidAt.isBefore(end.minus(RENEWAL_WINDOW))) return;
+        if (fresh.status() != SubscriptionStatus.ACTIVE && fresh.status() != SubscriptionStatus.PAST_DUE) return;
+        subs.update(fresh.with(fresh.status(), end, plus(end, fresh.period()), fresh.cancelAtPeriodEnd()));
+        changed(fresh.tenantId());
     }
 
     /**
@@ -349,6 +403,48 @@ public class SubscriptionService {
             subs.confirmCancel(fresh.id(), Instant.now());
             return subs.byId(fresh.id()).orElse(fresh);
         });
+    }
+
+    // ------------------------------------------------------------------ reintento rápido de bajas (tic de billing, bajo su candado de sesión)
+
+    /**
+     * Reintenta las bajas de plan pendientes de confirmar en PayPal, las más antiguas primero (como las de las membresías). Por cada una
+     * se lee PayPal: si ya no cobra (o no la conoce) se confirma; si sigue cobrando, se pide la baja y se confirma si PayPal la acepta.
+     * Solo cuentan las caídas de PayPal ({@link PayPalGateway#outage}): tras {@link #MAX_CONSECUTIVE_PAYPAL_FAILURES} seguidas la
+     * pasada se detiene y el resto espera al siguiente tic. Un rechazo propio de una fila (4xx) se registra y se salta sin contar.
+     */
+    public void retryPendingCancels() {
+        int outages = 0;
+        for (Sub s : subs.pendingCancels(MAX_CANCEL_RETRIES_PER_TICK)) {
+            try {
+                retryCancel(s);
+                outages = 0;
+            } catch (RuntimeException e) {
+                if (!PayPalGateway.outage(e)) {
+                    log.warn("Reintento de bajas: PayPal rechazó la del plan {} ({}); se salta", s.id(), e.getClass().getSimpleName());
+                    continue;
+                }
+                log.warn("Reintento de bajas: plan {} no procesado ({})", s.id(), e.getClass().getSimpleName());
+                if (++outages >= MAX_CONSECUTIVE_PAYPAL_FAILURES) {
+                    log.warn("Reintento de bajas de planes: {} fallos seguidos de PayPal; el resto espera al siguiente tic", outages);
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Reintenta una baja pendiente; si PayPal falla, lanza (el llamador distingue caída de rechazo). No hace nada si ya no está pendiente. */
+    private void retryCancel(Sub s) {
+        Sub cur = subs.byId(s.id()).orElse(s);
+        if (!cur.status().open() || cur.cancellation() == null || !cur.cancellation().pending() || !chargedByPayPal(cur)) return;
+        PayPalStatus remote = null;
+        try {
+            remote = PayPalStatus.of(paypal.getSubscription(config.current(), cur.paypalSubscriptionId()).status());
+        } catch (DomainException e) {
+            if (!notFound(e)) throw e;
+        }
+        if (remote != null && !remote.notCharging()) cancelStrict(cur, "Baja pedida");
+        emit(confirmed(cur));
     }
 
     public Sub markPastDue(Sub s) { return emit(tx.execute(st -> pastDue(s))); }
@@ -386,41 +482,153 @@ public class SubscriptionService {
         return new Outcome(u, tookOver ? () -> notifier.activated(next) : null);
     }
 
-    // ------------------------------------------------------------------ cancelar (spec §6.4) y manual (spec §6.6)
+    // ------------------------------------------------------------------ cancelar (spec §6.4, §4.1, §4.6) y manual (spec §6.6)
 
-    public void cancel(UUID tenantId) {
+    /**
+     * ¿Tiene la baja pedida? También las marcadas sin datos de la baja: las sustituidas por un cambio de plan y las marcadas antes de que
+     * se registrara la baja (origen desconocido).
+     */
+    static boolean cancelRequested(Sub s) { return s.cancelAtPeriodEnd() || s.cancellation() != null; }
+
+    /**
+     * «Cancelar plan» de la institución (origen SELF, motivo opcional): ver {@link #requestCancel}. Nunca falla porque PayPal falle.
+     * 409 BILLING_STATE si no queda nada que cancelar (plan gratuito o ya cancelado).
+     */
+    public void cancel(UUID tenantId, UUID actor, CancelReason reason) {
+        if (!requestCancel(tenantId, CancelOrigin.SELF, reason == null ? CancelReason.NONE : reason, actor)) {
+            throw new DomainException(ErrorCode.BILLING_STATE);
+        }
+    }
+
+    /**
+     * Institución suspendida (spec §4.5): la misma baja con origen TENANT_SUSPENDED, sin motivo ni el aviso «plan cancelado». El plan
+     * pagado se conserva hasta su fin y el cobro no se reanuda solo. Nunca lanza: lo que PayPal no confirme lo reintenta el tic rápido.
+     */
+    public void cancelForSuspension(UUID tenantId) {
+        try {
+            requestCancel(tenantId, CancelOrigin.TENANT_SUSPENDED, CancelReason.NONE, null);
+        } catch (RuntimeException e) {
+            log.warn("Institución suspendida: no se pudo cortar el cobro del plan de {} ({})", tenantId, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Baja con la intención primero (spec §4.1). La vigente sin baja pedida la registra (origen, motivo, quién; pendiente si la cobra
+     * PayPal, confirmada si no) en una transacción corta bajo el bloqueo de la institución y de la fila; después, fuera de toda
+     * transacción, se pide a PayPal la baja de esa y de lo que aún no rige (cambio programado y checkouts PENDING), sin lanzar si
+     * falla. Por último, bajo los mismos bloqueos, se cierra lo que aún no rige y PayPal confirmó, se deja abierto y marcado lo demás
+     * (lo reintenta el repaso), se anota confirmada la baja de la vigente si PayPal la aceptó y, sin periodo pagado por delante, vence.
+     * Si PayPal no la confirma, queda pendiente y la reintenta {@link #retryPendingCancels}. El aviso «plan cancelado» sale tras el
+     * commit, una sola vez y solo con origen SELF. {@code false} si no había nada que cancelar.
+     */
+    private boolean requestCancel(UUID tenantId, CancelOrigin origin, CancelReason reason, UUID actor) {
         Instant now = Instant.now();
-        Optional<Sub> ending = subs.currentOf(tenantId, now).filter(s -> !s.cancelAtPeriodEnd());
+        Optional<Sub> ending = subs.currentOf(tenantId, now).filter(s -> !cancelRequested(s));
         // Lo que aún no rige se cierra: el cambio programado (ACTIVE futura) y todo checkout PENDING, tenga o no effective_from futuro.
         List<Sub> notYet = subs.openOf(tenantId).stream()
                 .filter(s -> s.status() == SubscriptionStatus.PENDING || (s.status() == SubscriptionStatus.ACTIVE && s.effectiveFrom().isAfter(now)))
                 .sorted(Comparator.comparing(Sub::id)).toList();
-        if (notYet.isEmpty() && ending.isEmpty()) throw new DomainException(ErrorCode.BILLING_STATE);
+        if (notYet.isEmpty() && ending.isEmpty()) return false;
+        Optional<Sub> requested = ending.isEmpty() ? Optional.empty() : tx.execute(st -> {
+            subs.lockTenant(tenantId);
+            Sub fresh = locked(ending.get());
+            if (!fresh.status().open() || cancelRequested(fresh)) return Optional.<Sub>empty();   // otra petición se adelantó
+            boolean atPayPal = chargedByPayPal(fresh);
+            subs.requestCancel(fresh.id(), new Cancellation(now, origin, reason.code(), reason.text(), actor, null, atPayPal ? null : now));
+            changed(tenantId);
+            return Optional.of(reread(fresh));
+        });
+        if (notYet.isEmpty() && requested.isEmpty()) return false;
         // Qué pendientes quedaron confirmadas como «no cobran» en PayPal; las que no, se dejan abiertas y marcadas para que el repaso las dé
         // de baja (una aprobada que PayPal no dejó cancelar seguiría cobrando si se cerrara a ciegas).
         Set<UUID> settled = new HashSet<>();
-        for (Sub s : notYet) if (cancelRemote(s, "Cancelación del administrador")) settled.add(s.id());
-        ending.ifPresent(s -> cancelRemote(s, "Cancelación del administrador"));
+        for (Sub s : notYet) if (tryCancel(s, "Cancelación del plan")) settled.add(s.id());
+        boolean stopped = requested.filter(SubscriptionService::chargedByPayPal).map(s -> tryCancel(s, "Cancelación del plan")).orElse(false);
         // bajo el bloqueo de la institución: primero las que aún no rigen (por id) y después la vigente
-        Optional<Sub> flagged = tx.execute(st -> {
+        Optional<Outcome> ended = tx.execute(st -> {
             subs.lockTenant(tenantId);
-            for (Sub s : notYet) {
-                Sub fresh = locked(s);
-                if (!fresh.status().open()) continue;
-                // Una que era PENDING y entretanto se activó (la aprobaron y el webhook llegó) ya puede cobrar: no se cierra sin baja en PayPal.
-                boolean closable = settled.contains(s.id()) && (s.status() != SubscriptionStatus.PENDING || fresh.status() == SubscriptionStatus.PENDING);
-                SubscriptionStatus next = closable ? SubscriptionStatus.CANCELLED : fresh.status();
-                if (closable || !fresh.cancelAtPeriodEnd()) {
-                    subs.update(fresh.with(next, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
-                }
-            }
-            Optional<Sub> done = ending.map(this::locked).filter(f -> f.status().open() && !f.cancelAtPeriodEnd())
-                    .map(f -> f.with(f.status(), f.currentPeriodStart(), f.currentPeriodEnd(), true));
-            done.ifPresent(subs::update);
+            closeNotYet(notYet, settled);
+            Optional<Outcome> o = requested.map(r -> {
+                Sub fresh = locked(r);
+                if (stopped) subs.confirmCancel(fresh.id(), Instant.now());
+                return endIfNothingPaidAhead(reread(fresh));
+            });
             changed(tenantId);
-            return done;
+            return o;
         });
-        flagged.ifPresent(s -> emit(new Outcome(s, () -> notifier.cancelled(s))));
+        ended.ifPresent(o -> {
+            Sub s = emit(o);
+            if (origin == CancelOrigin.SELF && s.status().open() && periodAhead(s, Instant.now())) emit(new Outcome(s, () -> notifier.cancelled(s)));
+        });
+        return true;
+    }
+
+    /** Cierra lo que aún no rige y PayPal confirmó que no cobra; lo demás queda abierto y marcado. Bajo el bloqueo de la institución. */
+    private void closeNotYet(List<Sub> notYet, Set<UUID> settled) {
+        for (Sub s : notYet) {
+            Sub fresh = locked(s);
+            if (!fresh.status().open()) continue;
+            // Una que era PENDING y entretanto se activó (la aprobaron y el webhook llegó) ya puede cobrar: no se cierra sin baja en PayPal.
+            boolean closable = settled.contains(s.id()) && (s.status() != SubscriptionStatus.PENDING || fresh.status() == SubscriptionStatus.PENDING);
+            SubscriptionStatus next = closable ? SubscriptionStatus.CANCELLED : fresh.status();
+            if (closable || !fresh.cancelAtPeriodEnd()) {
+                subs.update(fresh.with(next, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
+            }
+        }
+    }
+
+    /**
+     * Con la baja ya confirmada (PayPal la aceptó o no la cobra PayPal) y sin periodo pagado por delante, la fila vence en el acto (spec
+     * §4.1.4, sin gracia); si no, sigue como está. Bajo el bloqueo de la fila.
+     */
+    private Outcome endIfNothingPaidAhead(Sub fresh) {
+        boolean active = fresh.status() == SubscriptionStatus.ACTIVE || fresh.status() == SubscriptionStatus.PAST_DUE;
+        boolean confirmed = fresh.cancellation() != null && !fresh.cancellation().pending();
+        return active && confirmed && !periodAhead(fresh, Instant.now()) ? expireNow(fresh) : new Outcome(fresh, null);
+    }
+
+    /**
+     * La baja ya consta en PayPal: se anota bajo el bloqueo y, si no le queda periodo pagado por delante, la fila vence. Solo tras una
+     * confirmación de PayPal (cancelación aceptada, o PayPal ya sin cobrar).
+     */
+    private Outcome confirmed(Sub s) {
+        return tx.execute(st -> {
+            Sub fresh = locked(s);
+            subs.confirmCancel(fresh.id(), Instant.now());
+            return endIfNothingPaidAhead(reread(fresh));
+        });
+    }
+
+    // ------------------------------------------------------------------ «Mantener mi plan» (spec §4.3, último párrafo)
+
+    /**
+     * Contrata de nuevo el plan cancelado (mismo plan y periodicidad) con el primer cobro al fin del periodo ya pagado: es un checkout
+     * normal que no es subida ({@link #isUpgrade} con el mismo plan es falso), así que no da crédito y empieza en {@code current_period_end}.
+     * 409 BILLING_STATE si la vigente no tiene la baja pedida, no es de PayPal, no le quedan días pagados, ya hay un cambio programado
+     * o el plan ya no se puede contratar.
+     */
+    public Checkout keep(UUID tenantId, UUID actor) {
+        Instant now = Instant.now();
+        Sub cur = subs.currentOf(tenantId, now).filter(s -> keepable(s, now)).orElseThrow(() -> new DomainException(ErrorCode.BILLING_STATE));
+        if (subs.scheduledOf(tenantId, now).isPresent()) throw new DomainException(ErrorCode.BILLING_STATE);
+        Plan plan = repurchasable(cur).orElseThrow(() -> new DomainException(ErrorCode.BILLING_STATE));
+        return checkout(tenantId, actor, plan.code(), cur.period());
+    }
+
+    /** ¿Se ofrece «Mantener mi plan»? Las mismas condiciones que {@link #keep}. */
+    private boolean keepAvailable(Sub current, Sub scheduled, Instant now) {
+        return current != null && scheduled == null && keepable(current, now) && repurchasable(current).isPresent();
+    }
+
+    /** De PayPal, con la baja pedida y con días pagados por delante. */
+    private static boolean keepable(Sub s, Instant now) {
+        return s.source() == SubscriptionSource.PAYPAL && cancelRequested(s) && periodAhead(s, now);
+    }
+
+    /** El plan de la suscripción si aún se puede contratar por PayPal en su periodicidad. */
+    private Optional<Plan> repurchasable(Sub s) {
+        return plans.byId(s.planId()).flatMap(p -> catalog.activeByCode(p.code()))
+                .filter(p -> p.kind() != PlanKind.FREE && p.monthlyPriceCents() > 0 && (s.period() != SubscriptionPeriod.ANNUAL || p.annualAllowed()));
     }
 
     public Sub grantManual(UUID tenantId, UUID actor, String planCode, SubscriptionPeriod period, Instant periodEnd, String note) {
@@ -517,7 +725,9 @@ public class SubscriptionService {
         }
         return emit(tx.execute(st -> {
             Sub fresh = locked(cur);
-            return isDue(fresh, Instant.now(), grace) ? expireNow(fresh) : new Outcome(fresh, null);
+            if (!isDue(fresh, Instant.now(), grace)) return new Outcome(fresh, null);
+            subs.confirmCancel(fresh.id(), Instant.now());   // PayPal ya no la cobra: si tenía la baja pendiente, queda confirmada
+            return expireNow(reread(fresh));
         }));
     }
 
@@ -588,6 +798,15 @@ public class SubscriptionService {
         subs.lock(s.id());
         return subs.byId(s.id()).orElse(s);
     }
+
+    /** Relee la fila tras {@code requestCancel}/{@code confirmCancel} (que no pasan por el record); dentro de la transacción y bajo el bloqueo. */
+    private Sub reread(Sub s) { return subs.byId(s.id()).orElse(s); }
+
+    /** ¿La cobra PayPal? (de PayPal y con su suscripción creada allí). */
+    private static boolean chargedByPayPal(Sub s) { return s.source() == SubscriptionSource.PAYPAL && s.paypalSubscriptionId() != null; }
+
+    /** ¿Le queda periodo pagado por delante? */
+    private static boolean periodAhead(Sub s, Instant now) { return s.currentPeriodEnd() != null && s.currentPeriodEnd().isAfter(now); }
 
     private Optional<Sub> lockedById(UUID id) {
         subs.lock(id);

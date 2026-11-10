@@ -82,11 +82,13 @@ public class BillingReconciler {
         }
     }
 
-    /**
-     * Membresías (y demás suscripciones ajenas) por el SPI; después, los cobros tardíos sin reembolsar. Las bajas pendientes de los
-     * planes de institución llegan en otra tarea.
-     */
+    /** Planes de institución, membresías (y demás suscripciones ajenas) por el SPI y, después, los cobros tardíos sin reembolsar. */
     private void retryPendingCancels() {
+        try {
+            service.retryPendingCancels();
+        } catch (RuntimeException e) {
+            log.warn("Reintento de bajas de planes fallido ({})", e.getClass().getSimpleName());
+        }
         for (PayPalSubscriptionHandler h : handlers.orderedStream().toList()) {
             try {
                 h.retryPendingCancels();

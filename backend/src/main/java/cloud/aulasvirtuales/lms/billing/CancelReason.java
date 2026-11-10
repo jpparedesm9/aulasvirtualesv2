@@ -19,8 +19,14 @@ public record CancelReason(String code, String text) {
     /** Códigos que puede elegir el miembro (spec §4.2): precio, no la uso, el contenido, problemas técnicos, otro. */
     public static final Set<String> MEMBER_CODES = Set.of("PRICE", "NOT_USING", "CONTENT", "TECHNICAL", "OTHER");
 
+    /** Códigos que puede elegir la institución al cancelar su plan (spec §4.6): precio, no lo usamos, nos falta una función, cambiamos de plataforma, otro. */
+    public static final Set<String> PLAN_CODES = Set.of("PRICE", "NOT_USING", "MISSING_FEATURE", "SWITCHING", "OTHER");
+
     /** Motivo de un miembro: valida contra {@link #MEMBER_CODES}. */
     public static CancelReason member(String code, String text) { return of(code, text, MEMBER_CODES); }
+
+    /** Motivo de la baja del plan de la institución: valida contra {@link #PLAN_CODES}. */
+    public static CancelReason plan(String code, String text) { return of(code, text, PLAN_CODES); }
 
     /**
      * Normaliza y valida: el código vacío y el texto en blanco cuentan como ausentes y el texto se recorta. Un código fuera de

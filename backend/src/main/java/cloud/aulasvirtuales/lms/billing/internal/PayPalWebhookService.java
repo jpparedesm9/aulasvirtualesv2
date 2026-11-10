@@ -189,8 +189,16 @@ public class PayPalWebhookService {
         }
         Optional<String> late = lateCharge(s, sale);
         if (late.isPresent()) return late.get();
-        boolean inserted = payments.insertIfAbsent(new PaymentStore.Payment(UUID.randomUUID(), s.tenantId(), s.id(), "PLATFORM_PLAN", sale.amountCents(),
-                sale.saleId(), "COMPLETED", sale.paidAt(), null));
+        // bajo el bloqueo de la suscripción (la baja se registra bajo el mismo): un cobro legítimo con la baja pedida alarga aquí el periodo,
+        // porque la conciliación de una fila con la baja pedida no lo mueve (y PayPal, ya cancelada, no da el próximo cobro)
+        boolean inserted = Boolean.TRUE.equals(tx.execute(st -> {
+            subs.lock(s.id());
+            Sub fresh = subs.byId(s.id()).orElse(s);
+            boolean ins = payments.insertIfAbsent(new PaymentStore.Payment(UUID.randomUUID(), s.tenantId(), s.id(), "PLATFORM_PLAN", sale.amountCents(),
+                    sale.saleId(), "COMPLETED", sale.paidAt(), null));
+            if (ins) subscriptions.extendForLegitimateSale(fresh, sale.paidAt());
+            return ins;
+        }));
         RuntimeException failure = null;
         try {
             subscriptions.reconcile(s);

@@ -28,4 +28,14 @@ class CancelReasonTest {
         assertThatThrownBy(() -> CancelReason.member(null, "x".repeat(501))).isInstanceOfSatisfying(DomainException.class,
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION));
     }
+
+    @Test
+    void thePlanReasonHasItsOwnList() {
+        for (String code : new String[] {"PRICE", "NOT_USING", "MISSING_FEATURE", "SWITCHING", "OTHER"}) {
+            assertThat(CancelReason.plan(code, null).code()).isEqualTo(code);
+        }
+        assertThat(CancelReason.plan("", "  ")).isEqualTo(CancelReason.NONE);
+        assertThatThrownBy(() -> CancelReason.plan("CONTENT", null)).isInstanceOfSatisfying(DomainException.class,   // código solo de membresías
+                e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION));
+    }
 }
