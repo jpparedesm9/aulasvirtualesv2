@@ -23,6 +23,7 @@ import cloud.aulasvirtuales.lms.storage.ImportRequest;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
 import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
+import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.net.URI;
 import java.time.Duration;
@@ -56,6 +57,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
@@ -85,6 +87,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
     @Autowired PlatformSettings settings;
     @Autowired DataSource dataSource;
     @Autowired Environment env;
+    @Autowired MockMvcTester mvc;
     @Autowired ApplicationEventPublisher publisher;
     @MockitoBean Notifications notifications;
     @MockitoBean RecordingSourceFallback fallback;
@@ -222,6 +225,40 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         assertThat(notices.getFirst().link()).isEqualTo("/calendar?evento=" + eventId);
         assertThat(notices.getFirst().params().getFirst()).isEqualTo("Clase de Algebra");
         assertThat(rtk.requests()).as("con el objeto en la bandeja no se toca la API").isEmpty();
+    }
+
+    @Test
+    void inAReadOnlyCourseTheRecordingIsNotPublishedAloneAndReopeningLetsPublishItByHand() {
+        var api = new TenantApi(mvc, t.host());
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        String courseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"RI1\",\"fullName\":\"Importar 1\"}"), "$.id");
+        UUID unit = UUID.fromString(TenantApi.json(api.post(admin, "/api/tenant/courses/" + courseId + "/sections", "{\"title\":\"Unidad 1\"}"), "$.id"));
+        UUID courseEvent = as(() -> events.insert(new EventStore.Row(null, UUID.fromString(courseId), "Clase final", "", Instant.parse("2026-11-03T03:00:00Z"),
+                60, "America/Guayaquil", "ONLINE", "https://zoom.us/j/1", null, null, t.adminUserId(), null, null, 0, null, null, null, false,
+                null, null, unit, "REALTIMEKIT", null, null)));
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"Cierre\"}"), "$.id");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"CLOSED\"}")).hasStatusOk();
+        String key = t.tenantId() + "/" + courseEvent + "/clase_abc.mp4";
+        storage.putIn(INBOX, key, "application/octet-stream", new byte[] {1, 2, 3, 4});
+        UUID id = as(() -> recordings.insert(new Row(null, courseEvent, UUID.randomUUID(), UUID.randomUUID(), null, "IMPORTING", null, null, key, 4L, 60,
+                null, null, null, null, null)));
+
+        job.run(t.tenantId(), id);
+
+        // la importación termina, pero la publicación sola la rechaza el curso cerrado: queda READY, con asset y sin ítem
+        Row ready = row(id);
+        assertThat(ready.status()).isEqualTo("READY");
+        assertThat(ready.assetId()).isNotNull();
+        assertThat(ready.publishedItemId()).isNull();
+        assertThat(api.post(admin, "/api/tenant/events/" + courseEvent + "/recordings/" + id + "/publish", "{\"title\":\"Clase final\"}"))
+                .hasStatus(409);
+
+        // reabierto el periodo, la publicación a mano crea el ítem
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"ACTIVE\"}")).hasStatusOk();
+        var published = api.post(admin, "/api/tenant/events/" + courseEvent + "/recordings/" + id + "/publish", "{\"title\":\"Clase final\"}");
+        assertThat(published).hasStatus(201);
+        assertThat(row(id).publishedItemId()).isEqualTo(UUID.fromString(TenantApi.json(published, "$.itemId")));
     }
 
     @Test

@@ -78,6 +78,7 @@ public class EventService {
     @Transactional
     public EventView create(Spec s) {
         if (s.courseId() == null) access.requireCreateInInstitution(); else access.requireCreateInCourse(s.courseId());
+        access.requireCourseWritable(s.courseId());
         requireWeekdays(s.recurrence());
         Instant now = clock.now();
         EventRules.requireWindow(s.startsAt(), now);
@@ -148,6 +149,7 @@ public class EventService {
     public EventView update(UUID id, Spec p, Scope scope) {
         EventStore.Row e = require(id);
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
+        access.requireCourseWritable(e.courseId());
         if (scope == Scope.THIS && p.recurrence() != null) throw new DomainException(ErrorCode.EVENT_SCOPE_INVALID);
         requireWeekdays(p.recurrence());
         Instant now = clock.now();
@@ -425,6 +427,7 @@ public class EventService {
     public void delete(UUID id, Scope scope) {
         EventStore.Row e = require(id);
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
+        access.requireCourseWritable(e.courseId());
         Instant now = clock.now();
         if (e.seriesId() == null) {
             List<UUID> orphans = recordings.unpublishedAssetIds(List.of(e.id()));
@@ -540,6 +543,7 @@ public class EventService {
                 .forEach(c -> courseGroups.of(c).forEach(g -> groupNames.put(g.id(), g.name())));
         Map<EventAccess.AudienceKey, Boolean> audience = new HashMap<>();
         Map<UUID, Optional<SectionRef>> sections = new HashMap<>();
+        Set<UUID> readOnly = courses.readOnlyAmong(rows.stream().map(EventStore.Row::courseId).filter(Objects::nonNull).collect(Collectors.toSet()));
         Instant now = clock.now();
         return rows.stream().map(r -> {
             AttendanceStore.Summary s = summaries.getOrDefault(r.id(), AttendanceStore.Summary.NONE);
@@ -553,7 +557,7 @@ public class EventService {
                     : sections.computeIfAbsent(r.sectionId(), id -> materials.section(id, now)).filter(ref -> ref.live() || canEdit)
                             .map(ref -> new EventViews.SectionView(ref.id(), ref.title(), ref.position())).orElse(null);
             return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())), cohort,
-                    group, section, canEdit, now);
+                    group, section, canEdit && (r.courseId() == null || !readOnly.contains(r.courseId())), now);
         }).toList();
     }
 

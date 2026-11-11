@@ -68,6 +68,10 @@ class EventAccess {
         if (courses.find(courseId).isEmpty() || !materials.canView(courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
         if (!materials.canEdit(courseId)) throw new DomainException(ErrorCode.FORBIDDEN);
     }
+    /** Tras el permiso: un curso de un periodo cerrado no admite crear, editar ni borrar sus eventos (409). Sin curso, no hace nada. */
+    void requireCourseWritable(UUID courseId) {
+        if (courseId != null && courses.isReadOnly(courseId)) throw new DomainException(ErrorCode.COURSE_READ_ONLY);
+    }
     void requireCreateInInstitution() { if (!canManageInstitution()) throw new DomainException(ErrorCode.FORBIDDEN); }
     UUID currentUser() { return AuthenticatedPrincipal.current().userId(); }
 

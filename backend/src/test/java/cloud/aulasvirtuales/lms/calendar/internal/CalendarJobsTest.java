@@ -124,6 +124,33 @@ class CalendarJobsTest extends AbstractIntegrationTest {
         verify(notifications, org.mockito.Mockito.never()).publish(org.mockito.ArgumentMatchers.argThat(r -> "event.reminder".equals(r.type())));
     }
 
+    @Test
+    void noReminderForAnEventOfAReadOnlyCourseAndItStaysPending() {
+        var t = fixtures.provision("cj4");
+        var api = new TenantApi(mvc, t.host());
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        String courseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"CJ4\",\"fullName\":\"Recordatorios 4\"}"), "$.id");
+        UUID course = UUID.fromString(courseId);
+        UUID teacherId = UUID.fromString(api.createUser(admin, "profe"));
+        enrol(api, admin, courseId, teacherId, "teacher");
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"Cierre\"}"), "$.id");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+        Instant now = Instant.parse("2026-11-02T15:00:00Z");
+        UUID id = TenantContext.runAs(t.tenantId(), () -> store.insert(courseEvent(course, "Clase final", now.plus(Duration.ofHours(2)), teacherId)));
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"CLOSED\"}")).hasStatusOk();
+        clearInvocations(notifications);
+
+        TenantContext.runAs(t.tenantId(), () -> jobs.tick(now));
+        verify(notifications, org.mockito.Mockito.never()).publish(org.mockito.ArgumentMatchers.argThat(r -> "event.reminder".equals(r.type())));
+        TenantContext.runAs(t.tenantId(), () -> assertThat(store.find(id).orElseThrow().reminderSentAt()).isNull());
+
+        // reabierto dentro de la ventana, el aviso sale en la pasada siguiente
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"ACTIVE\"}")).hasStatusOk();
+        TenantContext.runAs(t.tenantId(), () -> jobs.tick(now));
+        assertThat(lastReminder().recipients()).contains(teacherId);
+        TenantContext.runAs(t.tenantId(), () -> assertThat(store.find(id).orElseThrow().reminderSentAt()).isEqualTo(now));
+    }
+
     private static EventStore.Row courseEvent(UUID courseId, String title, Instant startsAt, UUID by) {
         return new EventStore.Row(null, courseId, title, "", startsAt, 60, "America/Guayaquil", "ONLINE", "https://zoom.us/j/1",
                 null, null, by, null, null, 0, null, null, null, false, null, null, null, null, null);

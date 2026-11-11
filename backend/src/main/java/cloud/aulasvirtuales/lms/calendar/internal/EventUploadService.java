@@ -33,6 +33,7 @@ public class EventUploadService {
 
     public UploadTicket requestUpload(UUID courseId, String filename, String contentType, long sizeBytes) {
         if (courseId == null) access.requireCreateInInstitution(); else access.requireCreateInCourse(courseId);
+        access.requireCourseWritable(courseId);
         materials.checkFileUpload(sizeBytes);
         return assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PUBLIC,
                 AssetPurpose.EVENT_COVER), access.currentUser());
