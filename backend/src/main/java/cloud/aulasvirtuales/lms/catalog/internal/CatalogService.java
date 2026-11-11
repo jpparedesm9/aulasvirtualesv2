@@ -314,6 +314,14 @@ public class CatalogService implements Courses {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<CourseView> findByRef(String ref) {
+        if (ref == null || ref.isBlank()) return Optional.empty();
+        String value = ref.trim();
+        return courses.findByIdNumber(value).or(() -> courses.findByShortNameIgnoringCase(value)).map(this::view);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public boolean isHiddenFor(UUID courseId, UUID userId) {
         return isHiddenFor(course(courseId), userId);
     }

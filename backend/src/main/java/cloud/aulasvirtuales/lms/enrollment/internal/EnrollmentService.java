@@ -281,6 +281,23 @@ public class EnrollmentService implements Enrollments {
         return out;
     }
 
+    /**
+     * Matrícula manual de una persona desde la carga masiva ({@code Roster.enrol}), con las puertas de {@link #enrolAll}: permiso
+     * primero ({@code enrol:manage} sin restricción y, con paralelo, {@code group:manage}) y después el 409 de solo lectura. Si ya
+     * tiene la matrícula manual no se crea otra ni se cambia (rol, fechas y estado se quedan: volver a cargar el mismo archivo no
+     * reactiva una suspensión); el paralelo se aplica igual, con las reglas de añadir a mano.
+     */
+    public void enrolIfAbsent(UUID courseId, UUID userId, String roleCode, UUID groupId) {
+        CourseView c = courses.require(courseId);
+        requireEnrolWrite(c);
+        if (groupId != null) requirePlacement(c);
+        c.requireWritable();
+        if (roleCode != null && !roleCode.isBlank()) requireCourseRole(roleCode);
+        EnrolMethod m = ensureManualMethod(courseId);
+        if (enrollments.findByMethodIdAndUserId(m.getId(), userId).isEmpty()) enrolInternal(c, userId, roleCode, null, null, false);
+        if (groupId != null) placeOrFail(courseId, groupId, userId);
+    }
+
     /** Pone a la persona en el paralelo con la misma operación que añadir a mano; 409 si una pertenencia de método la retiene. */
     private void placeOrFail(UUID courseId, UUID groupId, UUID userId) {
         if (CourseGroupService.PROTECTED.equals(groups.place(courseId, groupId, List.of(userId)).get(0).outcome())) {

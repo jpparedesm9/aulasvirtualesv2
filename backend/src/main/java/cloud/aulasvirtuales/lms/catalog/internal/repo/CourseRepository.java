@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.catalog.internal.repo;
 import cloud.aulasvirtuales.lms.catalog.internal.domain.Course;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,6 +17,11 @@ public interface CourseRepository extends JpaRepository<Course, UUID> {
     boolean existsByShortNameIgnoreCase(String shortName);
     boolean existsByIdNumber(String idNumber);
     List<Course> findByVisibleTrueOrderByFullNameAsc();
+    Optional<Course> findByIdNumber(String idNumber);
+
+    /** Con {@code lower} a los dos lados, como el índice único {@code course_short_name_idx}. */
+    @Query("select c from Course c where lower(c.shortName) = lower(:shortName)")
+    Optional<Course> findByShortNameIgnoringCase(@Param("shortName") String shortName);
 
     @Query("""
             select c from Course c

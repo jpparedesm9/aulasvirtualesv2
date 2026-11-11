@@ -10,6 +10,11 @@ public interface Courses {
     Optional<CourseView> find(UUID courseId);
     /** 404 si no existe en la institución actual. */
     CourseView require(UUID courseId);
+    /**
+     * El curso por su referencia en un archivo: {@code id_number} exacto y, si ninguno lo tiene, nombre corto sin distinguir
+     * mayúsculas (único por institución). Vacío si la referencia está en blanco o no hay curso. No comprueba permisos.
+     */
+    Optional<CourseView> findByRef(String ref);
     /** ¿Está el curso oculto para el usuario (curso o categoría ocultos y sin {@code course:viewhidden})? */
     boolean isHiddenFor(UUID courseId, UUID userId);
     /** ¿Está el curso oculto estructuralmente (no visible o bajo una categoría oculta)? No mira permisos; {@code false} si no existe. */
