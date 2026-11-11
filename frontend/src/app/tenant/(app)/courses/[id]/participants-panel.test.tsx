@@ -12,7 +12,8 @@ const p = (over: Partial<ParticipantDto>): ParticipantDto => ({
   enrollmentId: 'e1', user: { id: 'u1', displayName: 'Ana Pérez', username: 'ana', email: 'ana@demo.edu' }, roleCode: 'student', status: 'ACTIVE', effective: true,
   startsAt: null, endsAt: null, methodId: 'm1', methodType: 'MANUAL', methodName: null, createdAt: '2026-01-01T00:00:00Z', groups: [], ...over,
 });
-const page = (content: ParticipantDto[]): PageResponse<ParticipantDto> => ({ content, totalElements: content.length, page: 0, size: 50 });
+let totalOverride: number | undefined;
+const page = (content: ParticipantDto[], pageNo = 0): PageResponse<ParticipantDto> => ({ content, totalElements: totalOverride ?? content.length, page: pageNo, size: 50 });
 
 const groupList: GroupDto[] = [
   { id: 'g1', name: 'Paralelo A', idNumber: null, description: '', students: 1, teachers: 0 },
@@ -30,13 +31,13 @@ function mockApi(participants: ParticipantDto[], calls: { url: string; method?: 
     if (url.includes('/enrollable-users')) return Response.json([{ user: { id: 'u9', displayName: 'Zoe Nueva', username: 'zoe', email: 'z@demo.edu' }, enrolled: false }]);
     if (url.includes('/course-roles')) return Response.json(roles);
     if (url.includes('/progress/participants')) return Response.json(progress);
-    if (url.includes('/participants')) return Response.json(page(participants));
+    if (url.includes('/participants')) return Response.json(page(participants, Number(new URL(url, 'http://x').searchParams.get('page') ?? 0)));
     return new Response(null, { status: 204 });
   });
 }
 
 describe('ParticipantsPanel', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => { vi.restoreAllMocks(); totalOverride = undefined; });
 
   it('lists participants with role, method and status', async () => {
     mockApi([p({}), p({ enrollmentId: 'e2', user: { id: 'u2', displayName: 'Luis Gómez', username: 'luis', email: 'l@demo.edu' }, roleCode: 'teacher', status: 'SUSPENDED', effective: false, methodType: 'COHORT' })]);
@@ -146,11 +147,19 @@ describe('ParticipantsPanel', () => {
 
     it('filtra por un paralelo o por «Sin paralelo» y vuelve a la primera página', async () => {
       const calls: { url: string; method?: string }[] = [];
+      totalOverride = 120;
       mockApi([p({})], calls, [], groupList);
       render(<ParticipantsPanel courseId="c1" canManage />);
       await screen.findByText('Ana Pérez');
       await pick('Paralelo', 'Paralelo B');
       await waitFor(() => expect(calls.some((c) => c.url.includes('/participants?') && c.url.includes('page=0') && c.url.includes('group=g2'))).toBe(true));
+      await pick('Paralelo', 'Todos los paralelos');
+      await userEvent.click(await screen.findByRole('button', { name: 'Siguiente' }));
+      await waitFor(() => expect(calls.some((c) => c.url.includes('/participants?') && c.url.includes('page=1'))).toBe(true));
+      calls.length = 0;
+      await pick('Paralelo', 'Paralelo A');
+      await waitFor(() => expect(calls.some((c) => c.url.includes('/participants?') && c.url.includes('group=g1'))).toBe(true));
+      expect(calls.filter((c) => c.url.includes('/participants?')).every((c) => c.url.includes('page=0'))).toBe(true);
       await pick('Paralelo', 'Sin paralelo');
       await waitFor(() => expect(calls.some((c) => c.url.includes('/participants?') && c.url.includes('group=none'))).toBe(true));
       await pick('Paralelo', 'Todos los paralelos');
@@ -169,6 +178,75 @@ describe('ParticipantsPanel', () => {
       await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/enrollments'))).toBe(true));
       const body = JSON.parse(calls.find((c) => c.method === 'POST' && c.url.endsWith('/enrollments'))!.body!);
       expect(body.groupId).toBe('g1');
+    });
+
+    it('el diálogo de matricular con paralelos no tiene fallos de accesibilidad', async () => {
+      mockApi([p({})], [], [], groupList);
+      render(<ParticipantsPanel courseId="c1" canManage />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Matricular usuarios' }));
+      expect(await within(await screen.findByRole('dialog')).findByRole('combobox', { name: 'Paralelo' })).toBeInTheDocument();
+      await expectNoA11yViolations(document.body);
+    });
+
+    const enrolZoe = async (calls: { url: string; method?: string; body?: string }[]) => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Matricular usuarios' }));
+      await userEvent.type(await within(await screen.findByRole('dialog')).findByRole('textbox', { name: 'Buscar por nombre, usuario o correo' }), 'zoe');
+      await userEvent.click(await screen.findByRole('checkbox', { name: /Zoe Nueva/ }));
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Matricular usuarios' }));
+      await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/enrollments'))).toBe(true));
+      return JSON.parse(calls.find((c) => c.method === 'POST' && c.url.endsWith('/enrollments'))!.body!) as Record<string, unknown>;
+    };
+
+    it('sin paralelos, matricular no ofrece selector ni envía groupId', async () => {
+      const calls: { url: string; method?: string; body?: string }[] = [];
+      mockApi([p({})], calls);
+      render(<ParticipantsPanel courseId="c1" canManage />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Matricular usuarios' }));
+      expect(within(await screen.findByRole('dialog')).queryByRole('combobox', { name: 'Paralelo' })).toBeNull();
+      await userEvent.keyboard('{Escape}');
+      const body = await enrolZoe(calls);
+      expect('groupId' in body).toBe(false);
+      expect('clearGroup' in body).toBe(false);
+    });
+
+    it('con paralelos, matricular sin elegir paralelo no envía la clave groupId', async () => {
+      const calls: { url: string; method?: string; body?: string }[] = [];
+      mockApi([p({})], calls, [], groupList);
+      render(<ParticipantsPanel courseId="c1" canManage />);
+      const body = await enrolZoe(calls);
+      expect('groupId' in body).toBe(false);
+    });
+
+    it('sin paralelos, editar una matrícula no ofrece selector ni envía groupId ni clearGroup', async () => {
+      const calls: { url: string; method?: string; body?: string }[] = [];
+      mockApi([p({})], calls);
+      render(<ParticipantsPanel courseId="c1" canManage />);
+      await userEvent.click(await screen.findByRole('button', { name: /Editar matrícula: Ana Pérez/ }));
+      expect(within(await screen.findByRole('dialog')).queryByRole('combobox', { name: 'Paralelo' })).toBeNull();
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Guardar' }));
+      await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+      const body = JSON.parse(calls.find((c) => c.method === 'PATCH')!.body!);
+      expect('groupId' in body).toBe(false);
+      expect('clearGroup' in body).toBe(false);
+    });
+
+    it('quien está en varios paralelos no tiene selector y se le enlaza a la pantalla de paralelos', async () => {
+      mockApi([p({ groups: [{ id: 'g1', name: 'Paralelo A' }, { id: 'g2', name: 'Paralelo B' }] })], [], [], groupList);
+      render(<ParticipantsPanel courseId="c1" canManage />);
+      await userEvent.click(await screen.findByRole('button', { name: /Editar matrícula: Ana Pérez/ }));
+      const dlg = await screen.findByRole('dialog');
+      expect(await within(dlg).findByText(/Esta persona está en varios paralelos/)).toBeInTheDocument();
+      expect(within(dlg).getByRole('link', { name: 'Paralelos' })).toHaveAttribute('href', '/courses/c1/groups');
+      expect(within(dlg).queryByRole('combobox', { name: 'Paralelo' })).toBeNull();
+      await expectNoA11yViolations(document.body);
+    });
+
+    it('el diálogo de editar con paralelos no tiene fallos de accesibilidad', async () => {
+      mockApi([p({ groups: [{ id: 'g1', name: 'Paralelo A' }] })], [], [], groupList);
+      render(<ParticipantsPanel courseId="c1" canManage />);
+      await userEvent.click(await screen.findByRole('button', { name: /Editar matrícula: Ana Pérez/ }));
+      expect(await within(await screen.findByRole('dialog')).findByRole('combobox', { name: 'Paralelo' })).toBeInTheDocument();
+      await expectNoA11yViolations(document.body);
     });
 
     it('sin permiso de gestionar paralelos, matricular y editar no ofrecen el selector ni envían paralelo', async () => {

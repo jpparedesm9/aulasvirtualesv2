@@ -27,7 +27,6 @@ export function ImportDialog({ courseId, hasGroups, open, onOpenChange, onDone }
   const [pending, setPending] = useState<'preview' | 'apply' | null>(null);
 
   const rows = useMemo<CsvRow[]>(() => parseEnrolmentCsv(text).map(({ group, ...row }) => (hasGroups && group ? { ...row, group } : row)), [text, hasGroups]);
-  const groupOf = useMemo(() => new Map(rows.map((r) => [r.login, r.group])), [rows]);
   const assignsGroups = hasGroups && rows.some((r) => r.group);
   const { data: access } = useGroupAccess(courseId, { enabled: assignsGroups });
   // El servidor rechaza todo el archivo si asigna paralelos y quien importa no los gestiona.
@@ -76,7 +75,7 @@ export function ImportDialog({ courseId, hasGroups, open, onOpenChange, onDone }
                       <TableRow key={`${r.line}-${r.login}`}>
                         <TableCell label={t('line')}>{r.line}</TableCell><TableCell primary>{r.login}</TableCell>
                         <TableCell label={t('outcome')}><Badge tone={TONE[r.outcome]}>{t(`outcome${r.outcome}`)}</Badge>{r.message ? <span className="ml-4 text-xs text-fg-muted">{GROUP_MESSAGES[r.message] ? t(GROUP_MESSAGES[r.message]!) : r.message}</span> : null}</TableCell>
-                        {assignsGroups ? <TableCell label={tg('group')}>{groupOf.get(r.login) ?? '—'}</TableCell> : null}
+                        {assignsGroups ? <TableCell label={tg('group')}>{rows[r.line - 1]?.group ?? '—'}</TableCell> : null}
                       </TableRow>
                     ))}
                   </TableBody>
@@ -86,7 +85,7 @@ export function ImportDialog({ courseId, hasGroups, open, onOpenChange, onDone }
           ) : null}
           <DialogFooter className="mt-0">
             <Button variant="secondary" onClick={() => onOpenChange(false)}>{tc('cancel')}</Button>
-            <Button variant="secondary" loading={pending === 'preview'} disabled={!text.trim()} onClick={() => run(true)}>{t('preview')}</Button>
+            <Button variant="secondary" loading={pending === 'preview'} disabled={!text.trim() || refused} onClick={() => run(true)}>{t('preview')}</Button>
             <Button loading={pending === 'apply'} disabled={!applicable} onClick={() => run(false)}>{t('apply')}</Button>
           </DialogFooter>
         </div>

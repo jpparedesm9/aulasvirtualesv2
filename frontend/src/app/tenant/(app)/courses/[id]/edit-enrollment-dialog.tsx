@@ -10,6 +10,7 @@ import { groupErrorMessage } from '@/lib/groups/errors';
 import { useGroupAccess } from '@/lib/groups/hooks';
 import type { GroupDto } from '@/lib/groups/types';
 import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
+import { AppLink } from '@/components/ui/app-link';
 import { GroupSelect, NO_GROUP } from './group-select';
 
 export interface EditEnrollmentDialogProps { courseId: string; participant: ParticipantDto; roles: CourseRole[]; groups: GroupDto[]; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void | Promise<unknown> }
@@ -36,6 +37,8 @@ export function EditEnrollmentDialog({ courseId, participant: p, roles, groups, 
   const { data: access } = useGroupAccess(courseId, { enabled: groups.length > 0 });
   // Quien está en varios paralelos (un docente) se gestiona en la pantalla de paralelos, no aquí.
   const pickGroup = groups.length > 0 && access?.canManage === true && p.groups.length <= 1;
+
+  const manyGroups = groups.length > 0 && access?.canManage === true && p.groups.length > 1;
 
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
@@ -68,6 +71,7 @@ export function EditEnrollmentDialog({ courseId, participant: p, roles, groups, 
             <Select id="ee-role" value={role} onValueChange={setRole} disabled={protectedByMethod} options={roles.map((r) => ({ value: r.code, label: r.name }))} />
           </Field>
           {pickGroup ? <GroupSelect id="ee-group" label={tg('group')} noneLabel={tg('noGroup')} groups={groups} value={group} onChange={(v) => { setGroup(v); setGroupError(null); }} error={groupError} /> : null}
+          {manyGroups ? <p className="text-sm text-fg-muted">{t('manyGroupsHint')} <AppLink href={`/courses/${encodeURIComponent(courseId)}/groups`} className="underline">{tg('title')}</AppLink>.</p> : null}
           <Checkbox id="ee-suspended" checked={suspended} onCheckedChange={setSuspended} disabled={isMembership} label={t('suspended')} />
           <div className="grid gap-7 sm:grid-cols-2">
             <Field htmlFor="ee-start" label={t('startsAt')}><Input id="ee-start" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} disabled={isMembership} /></Field>

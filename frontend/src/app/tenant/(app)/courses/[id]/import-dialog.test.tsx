@@ -51,8 +51,8 @@ describe('ImportDialog', () => {
 
     it('con paralelos, la vista previa muestra el paralelo de cada fila y las filas lo envían', async () => {
       mockApi({ canManage: true, restricted: false }, [
-        { line: 2, login: 'ana', outcome: 'CREATED', message: null },
-        { line: 3, login: 'luis', outcome: 'ERROR', message: 'group-not-found' },
+        { line: 1, login: 'ana', outcome: 'CREATED', message: null },
+        { line: 2, login: 'luis', outcome: 'ERROR', message: 'group-not-found' },
       ]);
       render(<ImportDialog courseId="c1" hasGroups open onOpenChange={() => undefined} onDone={() => undefined} />);
       await typeCsv(csv);
@@ -67,11 +67,34 @@ describe('ImportDialog', () => {
     });
 
     it('traduce el mensaje de paralelo protegido', async () => {
-      mockApi({ canManage: true, restricted: false }, [{ line: 2, login: 'ana', outcome: 'ERROR', message: 'group-membership-protected' }]);
+      mockApi({ canManage: true, restricted: false }, [{ line: 1, login: 'ana', outcome: 'ERROR', message: 'group-membership-protected' }]);
       render(<ImportDialog courseId="c1" hasGroups open onOpenChange={() => undefined} onDone={() => undefined} />);
       await typeCsv(csv);
       await preview();
       expect(await screen.findByText('Su paralelo lo fija un método de matrícula.')).toBeInTheDocument();
+    });
+
+    it('con el mismo login en dos filas, cada fila muestra su propio paralelo', async () => {
+      mockApi({ canManage: true, restricted: false }, [
+        { line: 1, login: 'ana', outcome: 'CREATED', message: null },
+        { line: 2, login: 'ana', outcome: 'UPDATED', message: null },
+      ]);
+      render(<ImportDialog courseId="c1" hasGroups open onOpenChange={() => undefined} onDone={() => undefined} />);
+      await typeCsv('login,rol,paralelo{enter}ana,student,Paralelo A{enter}ana,student,Paralelo B');
+      await preview();
+      await screen.findAllByRole('cell');
+      const filas = screen.getAllByRole('row').slice(1);
+      expect(filas[0]).toHaveTextContent('Paralelo A');
+      expect(filas[1]).toHaveTextContent('Paralelo B');
+      await expectNoA11yViolations(document.body);
+    });
+
+    it('si el archivo asigna paralelos y no puede gestionarlos, también desactiva la vista previa', async () => {
+      mockApi({ canManage: false, restricted: true });
+      render(<ImportDialog courseId="c1" hasGroups open onOpenChange={() => undefined} onDone={() => undefined} />);
+      await typeCsv(csv);
+      expect(await screen.findByText(/asigna paralelos y no tienes permiso/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /vista previa|previsualizar/i })).toBeDisabled();
     });
 
     it('si el archivo asigna paralelos y no puede gestionarlos, avisa y no deja importar', async () => {
@@ -79,9 +102,7 @@ describe('ImportDialog', () => {
       render(<ImportDialog courseId="c1" hasGroups open onOpenChange={() => undefined} onDone={() => undefined} />);
       await typeCsv(csv);
       expect(await screen.findByText(/asigna paralelos y no tienes permiso/)).toBeInTheDocument();
-      await preview();
-      await screen.findAllByRole('cell');
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Aplicar importación' })).toBeDisabled());
+      expect(screen.getByRole('button', { name: 'Aplicar importación' })).toBeDisabled();
       await expectNoA11yViolations(document.body);
     });
   });

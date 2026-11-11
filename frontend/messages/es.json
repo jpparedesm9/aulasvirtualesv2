@@ -2171,7 +2171,8 @@
     "enrolGroupHelp": "Opcional. Quien ya esté en otro paralelo pasa a este.",
     "importGroupWarning": "Este archivo asigna paralelos y no tienes permiso para gestionarlos: la importación será rechazada. Quita la columna de paralelo o pide a quien los gestione que la haga.",
     "importGroupNotFound": "El paralelo no existe en este curso.",
-    "importGroupProtected": "Su paralelo lo fija un método de matrícula."
+    "importGroupProtected": "Su paralelo lo fija un método de matrícula.",
+    "manyGroupsHint": "Esta persona está en varios paralelos; gestiónalos en"
   },
   "cohorts": {
     "addedAt": "Añadido",

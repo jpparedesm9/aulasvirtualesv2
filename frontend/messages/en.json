@@ -2171,7 +2171,8 @@
     "enrolGroupHelp": "Optional. Anyone already in another section moves to this one.",
     "importGroupWarning": "This file assigns sections and you cannot manage them: the import will be refused. Remove the section column or ask someone who manages sections to do it.",
     "importGroupNotFound": "The section does not exist in this course.",
-    "importGroupProtected": "Their section is set by an enrolment method."
+    "importGroupProtected": "Their section is set by an enrolment method.",
+    "manyGroupsHint": "This person is in several sections; manage them in"
   },
   "cohorts": {
     "addedAt": "Added",
