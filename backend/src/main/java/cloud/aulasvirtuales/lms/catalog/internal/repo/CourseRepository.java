@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface CourseRepository extends JpaRepository<Course, UUID> {
     boolean existsByCategoryId(UUID categoryId);
+    long countByPeriodId(UUID periodId);
     boolean existsByShortNameIgnoreCase(String shortName);
     boolean existsByIdNumber(String idNumber);
     List<Course> findByVisibleTrueOrderByFullNameAsc();

@@ -12,6 +12,7 @@ class CatalogBackupContributor implements BackupContributor {
     @Override
     public List<BackupTable> tables() {
         return List.of(BackupTable.of("course_category", "t.created_at, t.id").withNodeColumns("node_id"),
+                BackupTable.of("academic_period", "t.created_at, t.id"),
                 BackupTable.of("course", "t.created_at, t.id").withNodeColumns("node_id"));
     }
 }

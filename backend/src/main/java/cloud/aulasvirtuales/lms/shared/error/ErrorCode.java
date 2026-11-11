@@ -104,6 +104,10 @@ public enum ErrorCode {
     GROUP_NAME_TAKEN(HttpStatus.CONFLICT, "error.group.name-taken"),
     GROUP_ID_NUMBER_TAKEN(HttpStatus.CONFLICT, "error.group.id-number-taken"),
     GROUP_MEMBERSHIP_PROTECTED(HttpStatus.CONFLICT, "error.group.membership-protected"),
+    COURSE_READ_ONLY(HttpStatus.CONFLICT, "error.course.read-only"),
+    PERIOD_NAME_TAKEN(HttpStatus.CONFLICT, "error.period.name-taken"),
+    PERIOD_CLOSED(HttpStatus.CONFLICT, "error.period.closed"),
+    PERIOD_IN_USE(HttpStatus.CONFLICT, "error.period.in-use"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

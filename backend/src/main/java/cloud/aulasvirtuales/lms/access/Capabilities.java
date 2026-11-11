@@ -39,6 +39,8 @@ public final class Capabilities {
     public static final String GROUP_MANAGE = "group:manage";
     /** Ver a todos los paralelos aunque el curso los separe y el docente tenga uno asignado. */
     public static final String GROUP_ACCESS_ALL = "group:access_all";
+    /** Crear, editar, cerrar, reabrir y borrar los periodos académicos de la institución. */
+    public static final String PERIOD_MANAGE = "period:manage";
     // portada y mantenimiento
     public static final String TENANT_SITE_MANAGE = "tenant:site:manage";
     public static final String TENANT_MAINTENANCE_MANAGE = "tenant:maintenance:manage";
@@ -57,5 +59,6 @@ public final class Capabilities {
             ENROL_VIEW, ENROL_MANAGE, ENROL_CONFIG, ENROL_SELF, COHORT_VIEW, COHORT_MANAGE, BACKUP_MANAGE,
             TENANT_SITE_MANAGE, TENANT_MAINTENANCE_MANAGE, TENANT_MAINTENANCE_BYPASS,
             FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, FORUM_REOPEN, BILLING_MANAGE, MEMBERSHIP_MANAGE,
-            WITHDRAWAL_MANAGE, EVENT_MANAGE, ASSIGNMENT_GRADE, GROUP_MANAGE, GROUP_ACCESS_ALL);
+            WITHDRAWAL_MANAGE, EVENT_MANAGE, ASSIGNMENT_GRADE, GROUP_MANAGE, GROUP_ACCESS_ALL,
+            PERIOD_MANAGE);
 }
