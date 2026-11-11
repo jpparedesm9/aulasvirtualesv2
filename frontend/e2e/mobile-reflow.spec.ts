@@ -2,7 +2,7 @@ import type { Browser, Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalOverflow } from './a11y';
 import { expect, login, test } from './fixtures';
 import { addSections, assignPeriod, buildCourseFixture, createPeriod, setPeriodStatus, type SectionsFixture } from './support/course-fixtures';
-import { call, hydrated, loginAs, unique } from './support/site-helpers';
+import { call, hydrated, hydratedControl, loginAs, unique } from './support/site-helpers';
 
 /**
  * Reflow (WCAG 1.4.10): a 320 px de ancho ninguna pantalla se desplaza en horizontal y axe (WCAG 2.0/2.1/2.2 A y AA) no encuentra violaciones.
@@ -90,6 +90,12 @@ const cursoCerradoListo: Listo = async (page) => {
   await expect(page.getByText('Periodo cerrado: este curso es de solo lectura').first()).toBeVisible();
 };
 
+/** Lista de usuarios con el filtro «Nunca han entrado»: la casilla marcada y la docente sin edición del fixture (nunca entra en esta suite). */
+const nuncaHanEntradoListos = (c: () => SectionsFixture): Listo => async (page) => {
+  await expect(page.getByRole('checkbox', { name: 'Nunca han entrado' })).toBeChecked();
+  await expect(page.getByRole('link', { name: new RegExp(`Persona ${c().assistantUsername}`) })).toBeVisible();
+};
+
 const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['inicio', () => '/'],
   ['catálogo de cursos', () => '/courses'],
@@ -110,6 +116,7 @@ const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['calendario (mes)', () => '/calendar?vista=mes'],
   ['perfil', () => '/profile'],
   ['admin: usuarios', () => '/admin/users'],
+  ['admin: usuarios que nunca han entrado', () => '/admin/users?neverLoggedIn=true', nuncaHanEntradoListos(c)],
   ['admin: cohortes', () => '/admin/cohorts'],
   ['admin: categorías', () => '/admin/categories'],
   ['admin: periodos', () => '/admin/periods', periodosListos],
@@ -210,6 +217,29 @@ test.describe('con la sesión del administrador', () => {
       await comprobar(page, tenant.host, path, listo);
     });
   }
+
+  test('el diálogo «Importar usuarios» con una vista previa cargada a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+    await page.goto(`http://${tenant.host}/admin/users`);
+    await hydrated(page);
+    const abrir = page.getByRole('button', { name: 'Importar usuarios' });
+    await hydratedControl(abrir);
+    await abrir.click();
+    const dialog = page.getByRole('dialog', { name: 'Importar usuarios' });
+    // Una fila de cada resultado (nueva con paralelo, existente y con error) y correos largos: la tabla apilada debe partirlos. La vista previa no escribe nada.
+    const csv = [
+      'correo;nombre;usuario;rol;cohorte;curso;rol_curso;paralelo;idioma',
+      `una.persona.con.un.correo.muy.largo.para.probar.el.ajuste@institucion-de-ejemplo.test;Persona nueva con un nombre largo;;;;MOV320;student;${fixture.groupAName};`,
+      `${fixture.studentUsername}@${tenant.slug}.test;;;;;MOV320;;;`,
+      'otra.persona@institucion-de-ejemplo.test;Otra persona;;;;CURSO-QUE-NO-EXISTE;;;',
+    ].join('\r\n');
+    await dialog.getByLabel('Archivo CSV').setInputFiles({ name: 'alumnos.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+    await dialog.getByRole('button', { name: 'Vista previa' }).click();
+    const filas = dialog.getByRole('region', { name: 'Filas del archivo' });
+    await expect(filas.getByText('No existe ese curso.')).toBeVisible();
+    await expect(filas.getByText('Existente')).toBeVisible();
+    await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
+    await expectAccessible(page);
+  });
 });
 
 test.describe('con el ahorro de datos activo', () => {

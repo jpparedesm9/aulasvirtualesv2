@@ -46,6 +46,8 @@ test('creates a user, assigns a role, and Escape closes the dialog', async ({ pa
   await dialog.getByRole('button', { name: 'Crear' }).click();
   await expect(page.getByText('Usuario creado', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Profe Uno' }).click();
+  // La lista también tiene casillas («Nunca han entrado», selección de filas): se espera a la ficha antes de buscar la del rol.
+  await page.waitForURL(/\/admin\/users\/[0-9a-f-]{36}$/);
   await expectAccessible(page);
   await page.getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'Guardar roles' }).click();
