@@ -7,7 +7,7 @@ import { periodErrorMessage } from '@/lib/periods/errors';
 import { useCreatePeriod, useUpdatePeriod } from '@/lib/periods/hooks';
 import type { PeriodDto, UpdatePeriodInput } from '@/lib/periods/types';
 
-/** Crea (`period` null) o edita un periodo. Las fechas son opcionales; si se vacían las dos de un periodo que las tenía, se mandan `clearDates`. */
+/** Crea (`period` null) o edita un periodo. Las fechas son opcionales; vaciarlas se hace con `clearDates` (una sola, en dos llamadas). */
 export function PeriodDialog({ open, onOpenChange, period }: { open: boolean; onOpenChange: (o: boolean) => void; period: PeriodDto | null }) {
   const t = useTranslations('periods');
   const te = useTranslations('periods.errors');
@@ -33,9 +33,16 @@ export function PeriodDialog({ open, onOpenChange, period }: { open: boolean; on
     const trimmedCode = code.trim();
     try {
       if (period) {
-        const clearDates = !startsOn && !endsOn && !!(period.startsOn || period.endsOn);
-        const input: UpdatePeriodInput = { name: name.trim(), ...(trimmedCode ? { code: trimmedCode } : {}), ...(clearDates ? { clearDates } : { ...(startsOn ? { startsOn } : {}), ...(endsOn ? { endsOn } : {}) }) };
-        await update.mutateAsync({ id: period.id, input });
+        const emptied = !startsOn && !endsOn && !!(period.startsOn || period.endsOn);
+        // El servidor trata null como «sin cambio» y `clearDates` borra las dos fechas (ignorando las que lleguen con él):
+        // vaciar solo una exige borrar las dos y volver a poner la que queda.
+        const clearedOne = !emptied && ((!!period.startsOn && !startsOn) || (!!period.endsOn && !endsOn));
+        const base = { name: name.trim(), code: trimmedCode };   // «» vacía el código
+        if (emptied || clearedOne) await update.mutateAsync({ id: period.id, input: { ...base, clearDates: true } });
+        if (!emptied) {
+          const dates: UpdatePeriodInput = { ...(startsOn ? { startsOn } : {}), ...(endsOn ? { endsOn } : {}) };
+          await update.mutateAsync({ id: period.id, input: clearedOne ? dates : { ...base, ...dates } });
+        }
       } else {
         await create.mutateAsync({ name: name.trim(), ...(trimmedCode ? { code: trimmedCode } : {}), ...(startsOn ? { startsOn } : {}), ...(endsOn ? { endsOn } : {}) });
       }

@@ -117,6 +117,46 @@ describe('PeriodsView', () => {
     }));
   });
 
+  it('vaciar el código lo manda vacío para que el servidor lo borre', async () => {
+    render(<PeriodsView initial={list} />);
+    await userEvent.click(within(row('Semestre 2027-1')).getByRole('button', { name: /^Editar/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.clear(within(dialog).getByLabelText('Código'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ name: 'Semestre 2027-1', code: '', startsOn: '2027-03-01', endsOn: '2027-07-31' }));
+  });
+
+  it('vaciar solo una fecha borra las dos y vuelve a poner la que queda, en ese orden', async () => {
+    render(<PeriodsView initial={list} />);
+    await userEvent.click(within(row('Semestre 2027-1')).getByRole('button', { name: /^Editar/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.clear(within(dialog).getByLabelText('Fin'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2));
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
+      { name: 'Semestre 2027-1', code: 'S271', clearDates: true },
+      { startsOn: '2027-03-01' },
+    ]);
+    expect(await screen.findByText('Periodo guardado')).toBeInTheDocument();
+  });
+
+  it('si falla la segunda llamada se muestra el error y no se dice guardado', async () => {
+    let patches = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => {
+      const method = String(init?.method ?? 'GET');
+      if (method === 'GET') return Response.json(list);
+      if (method === 'PATCH' && ++patches === 2) return Response.json({ status: 403, code: 'FORBIDDEN', title: 'x' }, { status: 403, headers: { 'content-type': 'application/problem+json' } });
+      return Response.json({});
+    });
+    render(<PeriodsView initial={list} />);
+    await userEvent.click(within(row('Semestre 2027-1')).getByRole('button', { name: /^Editar/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.clear(within(dialog).getByLabelText('Inicio'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
+    expect(await within(dialog).findByText('No tienes permiso para gestionar los periodos.')).toBeInTheDocument();
+    expect(screen.queryByText('Periodo guardado')).toBeNull();
+  });
+
   it('activa un periodo planificado', async () => {
     render(<PeriodsView initial={list} />);
     await userEvent.click(within(row('Semestre 2027-1')).getByRole('button', { name: /^Activar/ }));

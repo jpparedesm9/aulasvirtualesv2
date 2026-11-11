@@ -2,11 +2,11 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
-import { AlertDialog, AlertDialogContent, Badge, Button, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
+import { Badge, Button, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
 import { periodErrorMessage } from '@/lib/periods/errors';
-import { useDeletePeriod, usePeriods, useSetPeriodStatus } from '@/lib/periods/hooks';
+import { usePeriods, useSetPeriodStatus } from '@/lib/periods/hooks';
 import type { PeriodDto, PeriodStatus } from '@/lib/periods/types';
-import { LazyClosePeriodDialog, LazyPeriodDialog } from './lazy';
+import { LazyClosePeriodDialog, LazyDeletePeriodDialog, LazyPeriodDialog } from './lazy';
 
 const TONE: Record<PeriodStatus, 'info' | 'success' | 'neutral'> = { PLANNED: 'info', ACTIVE: 'success', CLOSED: 'neutral' };
 
@@ -18,7 +18,6 @@ export function PeriodsView({ initial }: { initial: PeriodDto[] }) {
   const { toast } = useToast();
   const { data = initial } = usePeriods({ initialData: initial });
   const setStatus = useSetPeriodStatus();
-  const remove = useDeletePeriod();
   // Los diálogos se montan tras el primer uso (están en `lazy.tsx`); `editing === null` con `dialogOpen` es «Nuevo periodo».
   const [dialogMounted, setDialogMounted] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -65,13 +64,7 @@ export function PeriodsView({ initial }: { initial: PeriodDto[] }) {
       </Table>
       {dialogMounted ? <LazyPeriodDialog key={editing?.id ?? 'new'} open={dialogOpen} onOpenChange={setDialogOpen} period={editing} /> : null}
       {closing ? <LazyClosePeriodDialog period={closing} onClose={() => setClosing(null)} /> : null}
-      {deleting ? (
-        <AlertDialog open onOpenChange={(o) => { if (!o) setDeleting(null); }}>
-          <AlertDialogContent title={t('deleteTitle', { name: deleting.name })} description={t('deleteBody')} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} tone="danger"
-            onConfirm={async () => { await remove.mutateAsync(deleting.id); toast({ title: t('deleted'), tone: 'success' }); setDeleting(null); }}
-            onError={(e) => toast({ title: periodErrorMessage(e, te, te('generic')), tone: 'danger' })} />
-        </AlertDialog>
-      ) : null}
+      {deleting ? <LazyDeletePeriodDialog period={deleting} onClose={() => setDeleting(null)} /> : null}
     </>
   );
 }
