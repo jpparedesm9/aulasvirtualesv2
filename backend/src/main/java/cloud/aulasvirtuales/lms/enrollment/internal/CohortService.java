@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.enrollment.internal;
 
 import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
+import cloud.aulasvirtuales.lms.catalog.Periods;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.Cohort;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.CohortMember;
 import cloud.aulasvirtuales.lms.enrollment.internal.repo.CohortMemberRepository;
@@ -29,14 +30,16 @@ public class CohortService {
     private final EnrollmentService enrollment;
     private final UserAccounts accounts;
     private final Permissions permissions;
+    private final Periods periods;
 
     public CohortService(CohortRepository cohorts, CohortMemberRepository members, EnrollmentService enrollment,
-                         UserAccounts accounts, Permissions permissions) {
+                         UserAccounts accounts, Permissions permissions, Periods periods) {
         this.cohorts = cohorts;
         this.members = members;
         this.enrollment = enrollment;
         this.accounts = accounts;
         this.permissions = permissions;
+        this.periods = periods;
     }
 
     @Transactional(readOnly = true)
@@ -54,14 +57,18 @@ public class CohortService {
         return find(id);
     }
 
-    public Cohort create(String name, String idNumber, String description) {
+    public Cohort create(String name, String idNumber, String description, UUID periodId) {
         require(Capabilities.COHORT_MANAGE);
         String number = blankToNull(idNumber);
         if (number != null && cohorts.existsByIdNumber(number)) throw new DomainException(ErrorCode.CONFLICT);
-        return cohorts.saveAndFlush(new Cohort(name.trim(), number, description));
+        if (periodId != null) periods.require(periodId);
+        Cohort c = new Cohort(name.trim(), number, description);
+        c.setPeriodId(periodId);
+        return cohorts.saveAndFlush(c);
     }
 
-    public Cohort update(UUID id, String name, String idNumber, String description) {
+    /** Campos nulos = sin cambio. {@code clearPeriod} quita el periodo (y gana sobre {@code periodId}). El periodo es informativo: vale en cualquier estado. */
+    public Cohort update(UUID id, String name, String idNumber, String description, UUID periodId, boolean clearPeriod) {
         require(Capabilities.COHORT_MANAGE);
         Cohort c = find(id);
         if (name != null) c.setName(name.trim());
@@ -71,6 +78,12 @@ public class CohortService {
             c.setIdNumber(number);
         }
         if (description != null) c.setDescription(description);
+        if (clearPeriod) {
+            c.setPeriodId(null);
+        } else if (periodId != null && !periodId.equals(c.getPeriodId())) {
+            periods.require(periodId);
+            c.setPeriodId(periodId);
+        }
         return cohorts.saveAndFlush(c);
     }
 

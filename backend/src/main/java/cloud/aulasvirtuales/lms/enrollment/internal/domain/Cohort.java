@@ -14,6 +14,7 @@ public class Cohort {
     @Column(nullable = false) private String name;
     @Column(name = "id_number") private String idNumber;
     @Column(nullable = false) private String description = "";
+    @Column(name = "period_id") private UUID periodId;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
 
     protected Cohort() { }
@@ -29,6 +30,8 @@ public class Cohort {
     public String getName() { return name; }
     public String getIdNumber() { return idNumber; }
     public String getDescription() { return description; }
+    public UUID getPeriodId() { return periodId; }
+    public void setPeriodId(UUID periodId) { this.periodId = periodId; }
     public void setName(String name) { this.name = name; }
     public void setIdNumber(String idNumber) { this.idNumber = idNumber; }
     public void setDescription(String description) { this.description = description; }
