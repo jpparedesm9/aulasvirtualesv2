@@ -41,6 +41,8 @@ export interface UserAccount {
   timezone: string | null;
   authMethod: string;
   locked: boolean;
+  /** Último inicio de sesión; nulo = nunca ha entrado. */
+  lastLoginAt: string | null;
 }
 
 export interface UserWithRoles { user: UserAccount; roles: string[] }

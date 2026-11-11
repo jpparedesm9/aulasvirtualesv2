@@ -6,15 +6,16 @@ import { renderWithProviders as render, screen, userEvent } from '@/test/render'
 import { UsersTable } from './users-table';
 import { ENTITLEMENT_V2 } from '@/test/billing-fixtures';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push, replace: vi.fn() }) }));
 
-const user = (over: Partial<UserAccount>): UserAccount => ({ id: 'u1', tenantId: 't1', username: 'ana', email: 'ana@demo.edu', displayName: 'Ana Pérez', status: 'ACTIVE', locale: 'es', timezone: null, authMethod: 'PASSWORD', locked: false, ...over });
+const user = (over: Partial<UserAccount>): UserAccount => ({ id: 'u1', tenantId: 't1', username: 'ana', email: 'ana@demo.edu', displayName: 'Ana Pérez', status: 'ACTIVE', locale: 'es', timezone: null, authMethod: 'PASSWORD', locked: false, lastLoginAt: null, ...over });
 const page = (content: UserAccount[]): PageResponse<UserAccount> => ({ content, totalElements: content.length, page: 0, size: 50 });
 
 const plan = (over: Partial<Entitlement> = {}): Entitlement => ({ planCode: 'TIER_5', kind: 'TIERED', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: 'ACTIVE', periodEnd: null, cancelAtPeriodEnd: false, ...ENTITLEMENT_V2, ...over });
 
 describe('UsersTable', () => {
-  beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(page([]))); });
+  beforeEach(() => { vi.restoreAllMocks(); push.mockClear(); vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(page([]))); });
 
   it('lists users with status and locked badges and a link to the detail', () => {
     render(<UsersTable initial={page([user({}), user({ id: 'u2', username: 'luis', displayName: 'Luis', status: 'SUSPENDED', locked: true })])} page={0} canManage canManageRoles />);
@@ -91,6 +92,74 @@ describe('UsersTable', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Importar usuarios' }));
       expect(await screen.findByRole('dialog', { name: 'Importar usuarios' })).toBeInTheDocument();
       expect(await screen.findByLabelText('Archivo CSV')).toBeInTheDocument();
+    });
+  });
+
+  describe('nunca han entrado y enviar bienvenida', () => {
+    const many = [user({ id: 'u1', displayName: 'Ana Pérez' }), user({ id: 'u2', username: 'luis', email: 'luis@demo.edu', displayName: 'Luis Gómez' })];
+    // La lista inicial se relee al montar: el mock devuelve las mismas filas para que no se vacíe.
+    beforeEach(() => { vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ...page(many), totalElements: 200 })); });
+
+    it('el filtro «Nunca han entrado» va a la URL y reinicia la página', async () => {
+      render(<UsersTable initial={{ ...page(many), page: 2, totalElements: 200 }} page={2} canManage canManageRoles />);
+      const filtro = screen.getByRole('checkbox', { name: 'Nunca han entrado' });
+      expect(filtro).not.toBeChecked();
+      await userEvent.click(filtro);
+      expect(push).toHaveBeenCalledWith('?neverLoggedIn=true');
+    });
+
+    it('con el filtro activo pide la lista filtrada, lo muestra marcado y la paginación lo conserva', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ...page(many), totalElements: 200 }));
+      render(<UsersTable initial={{ ...page(many), totalElements: 200 }} page={0} neverLoggedIn canManage canManageRoles />);
+      expect(screen.getByRole('checkbox', { name: 'Nunca han entrado' })).toBeChecked();
+      await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+      expect(push).toHaveBeenCalledWith('?page=1&neverLoggedIn=true');
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Nunca han entrado' }));
+      expect(push).toHaveBeenCalledWith('?');
+      // la consulta del cliente comparte parámetros con la del servidor: con initialData no se repite, pero la clave los incluye
+      expect(fetch.mock.calls.every((c) => !String(c[0]).includes('users?') || String(c[0]).includes('neverLoggedIn=true'))).toBe(true);
+    });
+
+    it('cada fila tiene una casilla con el nombre de la persona y hay «Seleccionar todos»', () => {
+      render(<UsersTable initial={page(many)} page={0} canManage canManageRoles />);
+      expect(screen.getByRole('checkbox', { name: 'Seleccionar a Ana Pérez' })).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Seleccionar a Luis Gómez' })).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Seleccionar todos' })).toBeInTheDocument();
+    });
+
+    it('sin users:manage no hay casillas de selección ni acción', () => {
+      render(<UsersTable initial={page(many)} page={0} canManage={false} canManageRoles={false} />);
+      expect(screen.queryByRole('checkbox', { name: /Seleccionar/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Enviar bienvenida/ })).toBeNull();
+    });
+
+    it('la acción solo aparece con selección, manda los ids y muestra el resultado', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (String(input) === '/bff/tenant/users/welcome' ? Response.json({ queued: 1, skipped: 1 }) : Response.json(page(many))));
+      render(<UsersTable initial={page(many)} page={0} canManage canManageRoles />);
+      expect(screen.queryByRole('button', { name: /Enviar bienvenida/ })).toBeNull();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar todos' }));
+      expect(screen.getByRole('checkbox', { name: 'Seleccionar a Ana Pérez' })).toBeChecked();
+      await userEvent.click(screen.getByRole('button', { name: /Enviar bienvenida/ }));
+      const post = fetch.mock.calls.find((c) => String(c[0]) === '/bff/tenant/users/welcome')!;
+      expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ userIds: ['u1', 'u2'] });
+      expect(await screen.findByText('1 en cola; 1 ya habían entrado o no están activas')).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Seleccionar a Ana Pérez' })).not.toBeChecked();
+    });
+
+    it('si el envío falla avisa y conserva la selección', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (String(input) === '/bff/tenant/users/welcome' ? Response.json({ status: 500, code: 'INTERNAL' }, { status: 500 }) : Response.json(page(many))));
+      render(<UsersTable initial={page(many)} page={0} canManage canManageRoles />);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar a Ana Pérez' }));
+      await userEvent.click(screen.getByRole('button', { name: /Enviar bienvenida/ }));
+      expect(await screen.findByText('Algo ha fallado. Inténtalo de nuevo.')).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Seleccionar a Ana Pérez' })).toBeChecked();
+    });
+
+    it('la tabla apilada y la accesibilidad siguen en orden con casillas', async () => {
+      const { container } = render(<UsersTable initial={page(many)} page={0} canManage canManageRoles />);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar a Ana Pérez' }));
+      expectStackedLabels();
+      await expectNoA11yViolations(container);
     });
   });
 

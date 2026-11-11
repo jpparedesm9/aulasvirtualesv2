@@ -7,7 +7,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, push: vi.fn(), 
 
 const roles: RoleView[] = [{ id: 'r1', code: 'teacher', name: 'Docente', archetype: null }, { id: 'r2', code: 'admin', name: 'Administrador', archetype: 'MANAGER' }];
 const detail = (over: Partial<UserWithRoles['user']> = {}, userRoles: string[] = ['admin']): UserWithRoles => ({
-  user: { id: 'u1', tenantId: 't1', username: 'ana', email: 'ana@demo.edu', displayName: 'Ana Pérez', status: 'ACTIVE', locale: 'es', timezone: 'America/Guayaquil', authMethod: 'PASSWORD', locked: false, ...over },
+  user: { id: 'u1', tenantId: 't1', username: 'ana', email: 'ana@demo.edu', displayName: 'Ana Pérez', status: 'ACTIVE', locale: 'es', timezone: 'America/Guayaquil', authMethod: 'PASSWORD', locked: false, lastLoginAt: null, ...over },
   roles: userRoles,
 });
 const problem = (status: number, code: string) => new Response(JSON.stringify({ status, code, detail: 'x' }), { status, headers: { 'content-type': 'application/problem+json' } });
