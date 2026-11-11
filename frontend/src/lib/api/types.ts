@@ -66,8 +66,8 @@ export interface CategoryDto { id: string; parentId: string | null; name: string
 export type GroupMode = 'NONE' | 'VISIBLE' | 'SEPARATE';
 /** Paralelo mínimo, como lo referencian participantes, métodos y eventos. */
 export interface GroupRef { id: string; name: string }
-export interface CourseDto { id: string; categoryId: string | null; shortName: string; fullName: string; idNumber: string | null; summary: string; visible: boolean; startAt: string | null; endAt: string | null; groupMode: GroupMode }
-export interface CourseAccess { canUpdate: boolean; canDelete: boolean; canViewEnrolments: boolean; canManageEnrolments: boolean; canConfigureEnrolments: boolean; canManageGroups: boolean }
+export interface CourseDto { id: string; categoryId: string | null; shortName: string; fullName: string; idNumber: string | null; summary: string; visible: boolean; startAt: string | null; endAt: string | null; groupMode: GroupMode; periodId: string | null; readOnly: boolean }
+export interface CourseAccess { readOnly: boolean; canUpdate: boolean; canDelete: boolean; canViewEnrolments: boolean; canManageEnrolments: boolean; canConfigureEnrolments: boolean; canManageGroups: boolean }
 export type MethodType = 'MANUAL' | 'SELF' | 'COHORT' | 'MEMBERSHIP';
 export type ExpiryAction = 'SUSPEND' | 'UNENROL';
 export interface EnrolMethodDto {
@@ -83,10 +83,10 @@ export interface ParticipantDto {
 export interface EnrollmentDto { id: string; userId: string; roleCode: string; status: 'ACTIVE' | 'SUSPENDED'; effective: boolean; startsAt: string | null; endsAt: string | null }
 export interface EnrollableUser { user: UserRef; enrolled: boolean }
 export interface CourseRole { code: string; name: string; archetype: string }
-export interface MyCourse { course: { id: string; categoryId: string | null; shortName: string; fullName: string; summary: string; visible: boolean; startAt: string | null; endAt: string | null }; roles: string[]; endsAt: string | null }
+export interface MyCourse { course: { id: string; categoryId: string | null; shortName: string; fullName: string; summary: string; visible: boolean; startAt: string | null; endAt: string | null; periodId: string | null; readOnly: boolean }; roles: string[]; endsAt: string | null }
 export interface SelfOption { methodId: string; name: string; requiresKey: boolean; open: boolean; full: boolean; enrolled: boolean; availableFrom: string | null; availableTo: string | null }
 export interface ImportResult { line: number; login: string; outcome: 'CREATED' | 'UPDATED' | 'ERROR'; message: string | null }
-export interface CohortDto { id: string; name: string; idNumber: string | null; description: string; memberCount: number }
+export interface CohortDto { id: string; name: string; idNumber: string | null; description: string; memberCount: number; periodId: string | null }
 export interface CohortMember { userId: string; displayName: string; username: string; email: string; addedAt: string }
 export interface CohortAddResult { added: string[]; alreadyMembers: string[]; unknownLogins: string[] }
 

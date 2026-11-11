@@ -3924,6 +3924,8 @@
     }
   },
   "periods": {
+    "period": "Periodo",
+    "none": "Sin periodo",
     "title": "Periodos",
     "description": "Años lectivos, semestres o convocatorias. Al cerrar un periodo, sus cursos quedan en solo lectura hasta que se reabra.",
     "create": "Nuevo periodo",

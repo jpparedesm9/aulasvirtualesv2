@@ -5,17 +5,23 @@ import { useRouter } from 'next/navigation';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState, type FormEvent } from 'react';
 import { Alert, AlertDialog, AlertDialogContent, Button, Card, CardContent, CardHeader, Checkbox, Field, Input, Select, Textarea, useToast } from '@/components/ui';
+import { PeriodSelect } from '@/components/app/period-select';
 import { api } from '@/lib/api/hooks';
 import { isApiError } from '@/lib/api/problem';
 import type { CategoryDto, CourseDto } from '@/lib/api/types';
+import { periodErrorMessage } from '@/lib/periods/errors';
 import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
 
 const ROOT = '__root';
+
+/** Solo viaja si cambió: reenviar un periodo cerrado que el curso ya tenía daría `PERIOD_CLOSED`. */
+const periodChange = (current: string | null, next: string) => (next === (current ?? '') ? {} : next ? { periodId: next } : { clearPeriod: true });
 
 export function SettingsPanel({ course, categories, canDelete }: { course: CourseDto; categories: CategoryDto[]; canDelete: boolean }) {
   const t = useTranslations('courses');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
+  const tp = useTranslations('periods.errors');
   const ta = useTranslations('auth');
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -28,6 +34,7 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
   const [startAt, setStartAt] = useState(toLocalInput(course.startAt));
   const [endAt, setEndAt] = useState(toLocalInput(course.endAt));
   const [category, setCategory] = useState(course.categoryId ?? ROOT);
+  const [period, setPeriod] = useState(course.periodId ?? '');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -43,12 +50,15 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
       await api.patch(`tenant/courses/${course.id}`, {
         fullName: fullName.trim(), shortName: shortName.trim(), summary, visible,
         startAt: start ?? undefined, endAt: end ?? undefined, clearDates: !start && !end && (course.startAt !== null || course.endAt !== null),
+        ...periodChange(course.periodId, period),
       });
       if (category !== (course.categoryId ?? ROOT)) await api.post(`tenant/courses/${course.id}/move`, { categoryId: category === ROOT ? null : category });
       await Promise.all([qc.invalidateQueries({ queryKey: ['course', course.id] }), qc.invalidateQueries({ queryKey: ['courses'] })]);
       toast({ title: t('saved'), tone: 'success' });
       router.refresh();
-    } catch (e) { setError(isApiError(e) && e.code === 'CONFLICT' ? t('duplicate') : te('generic')); } finally { setPending(false); }
+    } catch (e) {
+      setError(isApiError(e) && e.code === 'CONFLICT' ? t('duplicate') : isApiError(e) && e.code === 'PERIOD_CLOSED' ? periodErrorMessage(e, tp, te('generic')) : te('generic'));
+    } finally { setPending(false); }
   };
   const remove = async () => {
     await api.delete(`tenant/courses/${course.id}`);
@@ -68,6 +78,7 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
         <Field htmlFor="cs-category" label={t('category')}>
           <Select id="cs-category" value={category} onValueChange={setCategory} options={[{ value: ROOT, label: t('noCategory') }, ...categories.map((c) => ({ value: c.id, label: c.name }))]} />
         </Field>
+        <PeriodSelect id="cs-period" value={period} onChange={setPeriod} />
         <div className="grid gap-7 sm:grid-cols-2">
           <Field htmlFor="cs-start" label={t('startAt')}><Input id="cs-start" type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} /></Field>
           <Field htmlFor="cs-end" label={t('endAt')}><Input id="cs-end" type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} /></Field>

@@ -5,7 +5,7 @@ import { renderWithProviders as render, screen } from '@/test/render';
 import { CohortsView } from './cohorts-view';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
-const cohort: CohortDto = { id: 'h1', name: 'Primero A 2026', idNumber: 'PA26', description: '', memberCount: 28 };
+const cohort: CohortDto = { id: 'h1', name: 'Primero A 2026', idNumber: 'PA26', description: '', memberCount: 28, periodId: null };
 
 describe('CohortsView', () => {
   it('lists cohorts linking to their detail', async () => {
@@ -28,5 +28,17 @@ describe('CohortsView', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([cohort]));
     render(<CohortsView initial={[cohort]} canManage />);
     expectStackedLabels();
+  });
+
+  it('muestra la columna de periodo solo cuando alguna cohorte tiene uno', async () => {
+    const withPeriod: CohortDto = { ...cohort, id: 'h2', name: 'Segundo B', periodId: 'p1' };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => Response.json(String(url).endsWith('/tenant/periods')
+      ? [{ id: 'p1', name: '2026-1', code: null, startsOn: null, endsOn: null, status: 'ACTIVE', courseCount: null }] : [cohort, withPeriod]));
+    const { unmount } = render(<CohortsView initial={[cohort]} canManage />);
+    expect(screen.queryByRole('columnheader', { name: 'Periodo' })).toBeNull();
+    unmount();
+    render(<CohortsView initial={[cohort, withPeriod]} canManage />);
+    expect(screen.getByRole('columnheader', { name: 'Periodo' })).toBeInTheDocument();
+    expect(await screen.findByText('2026-1')).toBeInTheDocument();
   });
 });

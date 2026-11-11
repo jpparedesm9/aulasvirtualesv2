@@ -5,7 +5,7 @@ import { renderWithProviders as render, screen, waitFor, within } from '@/test/r
 import { deadline, event } from './calendar/fixtures';
 import { CourseRail } from './course-rail';
 
-const course: CourseDto = { id: 'c1', categoryId: 'cat1', shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: 'Álgebra y funciones.', visible: true, startAt: '2026-10-01T00:00:00Z', endAt: null, groupMode: 'NONE' };
+const course: CourseDto = { id: 'c1', categoryId: 'cat1', shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: 'Álgebra y funciones.', visible: true, startAt: '2026-10-01T00:00:00Z', endAt: null, groupMode: 'NONE', periodId: null, readOnly: false };
 const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, block: 'RESOURCES', file: null, video: null } as const;
 const link = (id: string, title: string): MaterialItemDto => ({ ...base, id, kind: 'LINK', title, link: { url: 'https://example.org/' + id } });
 const material: CourseMaterialDto = { courseId: 'c1', canEdit: false, sections: [

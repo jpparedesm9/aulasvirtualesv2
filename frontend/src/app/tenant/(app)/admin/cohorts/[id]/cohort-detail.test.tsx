@@ -6,7 +6,7 @@ import { CohortDetail } from './cohort-detail';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 vi.mock('../lazy', () => ({ LazyAddMembersDialog: () => null, LazyCohortDialog: () => null }));
 
-const cohort: CohortDto = { id: 'h1', name: 'Primero A 2026', idNumber: 'PA26', description: '', memberCount: 1 };
+const cohort: CohortDto = { id: 'h1', name: 'Primero A 2026', idNumber: 'PA26', description: '', memberCount: 1, periodId: null };
 const member: CohortMember = { userId: 'u1', displayName: 'Ana Pérez', username: 'ana', email: 'ana@demo.edu', addedAt: '2026-10-07T10:00:00Z' };
 
 describe('CohortDetail', () => {

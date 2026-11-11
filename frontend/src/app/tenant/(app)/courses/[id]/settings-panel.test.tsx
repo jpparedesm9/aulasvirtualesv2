@@ -1,0 +1,74 @@
+import type { CourseDto } from '@/lib/api/types';
+import type { PeriodDto } from '@/lib/periods/types';
+import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { SettingsPanel } from './settings-panel';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+
+const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false };
+const period = (id: string, name: string, status: PeriodDto['status']): PeriodDto => ({ id, name, code: null, startsOn: null, endsOn: null, status, courseCount: null });
+const periods = [period('p1', '2026-1', 'ACTIVE'), period('p2', '2025-2', 'CLOSED')];
+
+/** Sirve los periodos y registra los PATCH del curso; `patchReply` decide la respuesta al guardar. */
+function serve(list: PeriodDto[], patchReply: () => Response = () => Response.json(course)) {
+  const patches: unknown[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (init?.method === 'PATCH') { patches.push(JSON.parse(String(init.body))); return patchReply(); }
+    if (String(url).endsWith('/tenant/periods')) return Response.json(list);
+    return Response.json({});
+  });
+  return patches;
+}
+const show = (c: CourseDto = course) => render(<SettingsPanel course={c} categories={[]} canDelete={false} />);
+
+describe('SettingsPanel: periodo', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('no pinta el selector si la institución no tiene periodos y no envía periodo', async () => {
+    const patches = serve([]);
+    show();
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(screen.queryByRole('combobox', { name: 'Periodo' })).toBeNull();
+    expect(patches[0]).not.toHaveProperty('periodId');
+    expect(patches[0]).not.toHaveProperty('clearPeriod');
+  });
+
+  it('asigna el periodo en el mismo PATCH', async () => {
+    const patches = serve(periods);
+    show();
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Periodo' }));
+    await userEvent.click(screen.getByRole('option', { name: '2026-1 · Activo' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ fullName: 'Matemática', periodId: 'p1' });
+    expect(patches[0]).not.toHaveProperty('clearPeriod');
+  });
+
+  it('quita el periodo con clearPeriod', async () => {
+    const patches = serve(periods);
+    show({ ...course, periodId: 'p1' });
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Periodo' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Sin periodo' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ clearPeriod: true });
+    expect(patches[0]).not.toHaveProperty('periodId');
+  });
+
+  it('un periodo cerrado no se puede elegir para un curso', async () => {
+    serve(periods);
+    show();
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Periodo' }));
+    expect(screen.getByRole('option', { name: '2025-2 · Cerrado' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('si el servidor responde PERIOD_CLOSED muestra su texto', async () => {
+    serve(periods, () => Response.json({ code: 'PERIOD_CLOSED', message: 'raw' }, { status: 409 }));
+    show();
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Periodo' }));
+    await userEvent.click(screen.getByRole('option', { name: '2026-1 · Activo' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('El periodo está cerrado. Reábrelo para asignarle cursos.')).toBeInTheDocument();
+  });
+});

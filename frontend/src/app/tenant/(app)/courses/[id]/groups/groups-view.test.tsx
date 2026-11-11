@@ -5,7 +5,7 @@ import { expectStackedLabels } from '@/test/stacked-table';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { GroupsView } from './groups-view';
 
-const course = (over: Partial<CourseDto> = {}): CourseDto => ({ id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', ...over });
+const course = (over: Partial<CourseDto> = {}): CourseDto => ({ id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false, ...over });
 const user = (id: string, displayName: string) => ({ id, displayName, username: id, email: `${id}@x.test` });
 const groups: GroupDto[] = [
   { id: 'g1', name: 'Paralelo A', idNumber: 'A-01', description: '', students: 2, teachers: 1 },

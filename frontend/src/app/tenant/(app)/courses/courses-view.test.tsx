@@ -5,10 +5,10 @@ import { CoursesView } from './courses-view';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 
-const course = (over: Partial<CourseDto>): CourseDto => ({ id: 'c1', categoryId: null, shortName: 'MAT101', fullName: 'Matemática 101', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', ...over });
+const course = (over: Partial<CourseDto>): CourseDto => ({ id: 'c1', categoryId: null, shortName: 'MAT101', fullName: 'Matemática 101', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false, ...over });
 const page = (content: CourseDto[]): PageResponse<CourseDto> => ({ content, totalElements: content.length, page: 0, size: 24 });
 const cats: CategoryDto[] = [{ id: 'k1', parentId: null, name: 'Ciencias', idNumber: null, description: '', visible: true, sortOrder: 0 }];
-const mine: MyCourse[] = [{ course: { id: 'c1', categoryId: null, shortName: 'MAT101', fullName: 'Matemática 101', summary: '', visible: true, startAt: null, endAt: null }, roles: ['student'], endsAt: null }];
+const mine: MyCourse[] = [{ course: { id: 'c1', categoryId: null, shortName: 'MAT101', fullName: 'Matemática 101', summary: '', visible: true, startAt: null, endAt: null, periodId: null, readOnly: false }, roles: ['student'], endsAt: null }];
 
 describe('CoursesView', () => {
   beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(page([]))); });
@@ -34,7 +34,7 @@ describe('CoursesView', () => {
   });
 
   it('searches my courses in place, ignoring case and accents', async () => {
-    const two: MyCourse[] = [...mine, { course: { id: 'c9', categoryId: 'k1', shortName: 'FIS', fullName: 'Física', summary: '', visible: true, startAt: null, endAt: null }, roles: ['teacher'], endsAt: null }];
+    const two: MyCourse[] = [...mine, { course: { id: 'c9', categoryId: 'k1', shortName: 'FIS', fullName: 'Física', summary: '', visible: true, startAt: null, endAt: null, periodId: null, readOnly: false }, roles: ['teacher'], endsAt: null }];
     render(<CoursesView initial={page([])} categories={cats} mine={two} canCreate={false} />);
     await userEvent.type(screen.getByRole('textbox', { name: 'Buscar cursos' }), 'matematica');
     expect(screen.getAllByRole('link')).toHaveLength(1);

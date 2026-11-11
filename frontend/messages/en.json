@@ -3924,6 +3924,8 @@
     }
   },
   "periods": {
+    "period": "Term",
+    "none": "No term",
     "title": "Terms",
     "description": "School years, semesters or intakes. Closing a term puts its courses in read-only mode until it is reopened.",
     "create": "New term",
