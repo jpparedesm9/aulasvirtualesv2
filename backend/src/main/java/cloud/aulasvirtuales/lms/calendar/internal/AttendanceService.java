@@ -65,12 +65,17 @@ public class AttendanceService {
     public Attendees attendees(UUID eventId) {
         EventStore.Row e = events.require(eventId);
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
-        List<AttendanceStore.Response> responses = attendance.responses(e.id());
+        List<UUID> inAudience = audience.recipients(e, null);
+        Set<UUID> current = Set.copyOf(inAudience);
+        // Con paralelo, solo la audiencia actual: quien respondió antes de que el evento fuera de un paralelo ya no figura (y no se revelan sus
+        // nombres a quien no los ve). Sin paralelo no se filtra: quien respondió y dejó el curso sigue en los totales (R5).
+        List<AttendanceStore.Response> responses = attendance.responses(e.id()).stream()
+                .filter(r -> e.groupId() == null || current.contains(r.userId())).toList();
         Map<UUID, String> names = users.findAllById(responses.stream().map(AttendanceStore.Response::userId).toList()).stream()
                 .collect(Collectors.toMap(UserAccount::id, UserAccount::displayName));
         List<Attendee> going = attendeesWith(responses, names, Status.GOING), notGoing = attendeesWith(responses, names, Status.NOT_GOING);
         Set<UUID> answered = responses.stream().map(AttendanceStore.Response::userId).collect(Collectors.toSet());
-        int noResponse = (int) audience.recipients(e, null).stream().filter(u -> !answered.contains(u)).count();
+        int noResponse = (int) inAudience.stream().filter(u -> !answered.contains(u)).count();
         return new Attendees(going, notGoing, noResponse);
     }
 

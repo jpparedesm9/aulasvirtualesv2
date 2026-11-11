@@ -254,7 +254,7 @@ class EventGroupFlowTest extends AbstractIntegrationTest {
         String id = create(admin, EVENT.formatted(audience(cohort, null)));
         assertInvalidGroup(api.patch(admin, event(id), "{" + audience(cohort, groupA).substring(1) + "}"));
         assertThat(TenantApi.<String>json(api.get(admin, event(id)), "$.cohort.id")).isEqualTo(cohort);
-        // Pasar de la cohorte al paralelo exige quitar la cohorte (cohortId nulo): nada se borra por sí solo.
+        // La audiencia pedida reemplaza a la anterior entera: pasar de la cohorte al paralelo quita la cohorte (cohortId nulo).
         assertThat(api.patch(admin, event(id), "{" + audience(null, groupA).substring(1) + "}")).hasStatusOk();
         var view = api.get(admin, event(id));
         assertThat(TenantApi.<Object>json(view, "$.cohort")).isNull();
@@ -331,5 +331,53 @@ class EventGroupFlowTest extends AbstractIntegrationTest {
         assertThat(recipients(CalendarNotificationTypes.CREATED).get(0))
                 .containsExactlyInAnyOrder(a1Id, b1Id, s0Id, profeAId, profeBId, profeLibreId);
         assertThat(api.patch(profeB, event(id), "{\"title\":\"Otro\"}")).hasStatusOk();
+    }
+
+    /** I-1: una ocurrencia pasada conserva su paralelo viejo; con ella en la mano no se reescribe ni se borra la serie que hoy es de otro paralelo. */
+    @Test
+    void aRestrictedEditorCannotTouchASeriesNowAddressedToASectionSheDoesNotSee() {
+        create(admin, WEEKLY.formatted(forGroup(groupA)));
+        String scoped = RANGE + "&courseId=" + courseId;
+        List<String> ids = TenantApi.json(api.get(admin, scoped), "$.events[?(@.title == 'Clase semanal')].id");
+        when(clock.now()).thenReturn(Instant.parse("2026-11-03T15:30:00Z"));   // la primera ya empezó: conserva A
+        assertThat(api.patch(admin, event(ids.get(1)) + "?scope=ALL", "{" + forGroup(groupB).substring(1) + "}")).hasStatusOk();
+        assertThat(api.get(profeA, event(ids.get(0)))).hasStatusOk();
+        clearInvocations(notifications);
+
+        assertThat(api.patch(profeA, event(ids.get(0)) + "?scope=ALL", "{\"title\":\"Secuestrada\"}")).hasStatus(404);
+        assertThat(api.patch(profeA, event(ids.get(0)) + "?scope=ALL", "{" + forGroup(null).substring(1) + "}")).hasStatus(404);
+        assertThat(api.delete(profeA, event(ids.get(0)) + "?scope=ALL")).hasStatus(404);
+
+        for (int i = 1; i < 4; i++) {
+            var view = api.get(admin, event(ids.get(i)));
+            assertThat(TenantApi.<String>json(view, "$.group.id")).isEqualTo(groupB);
+            assertThat(TenantApi.<String>json(view, "$.title")).isEqualTo("Clase semanal");
+        }
+        verify(notifications, never()).publish(any());
+
+        assertThat(api.patch(profeLibre, event(ids.get(0)) + "?scope=ALL", "{\"title\":\"Nueva\"}")).hasStatusOk();
+        assertThat(api.delete(profeLibre, event(ids.get(0)) + "?scope=ALL")).hasStatus(204);
+        assertThat(TenantApi.<List<String>>json(api.get(admin, scoped), "$.events[*].id")).hasSize(1);
+    }
+
+    /** M-3: la lista de asistencia solo muestra a la audiencia actual, no a quien respondió antes de que el evento fuera de un paralelo. */
+    @Test
+    void theAttendeeListFollowsTheCurrentAudience() {
+        String id = create(admin, EVENT.formatted(""));
+        assertThat(api.put(a1, event(id) + "/attendance?scope=THIS", "{\"status\":\"GOING\"}")).hasStatusOk();
+        assertThat(api.put(b1, event(id) + "/attendance?scope=THIS", "{\"status\":\"GOING\"}")).hasStatusOk();
+        assertThat(api.patch(admin, event(id), "{" + forGroup(groupA).substring(1) + "}")).hasStatusOk();
+
+        var list = api.get(admin, event(id) + "/attendees");
+        assertThat(TenantApi.<List<String>>json(list, "$.going[*].id")).containsExactly(a1Id.toString());
+    }
+
+    /** M-4: un estudiante de otro paralelo no responde, no entra a la reunión; un docente que no lo ve tampoco ve las grabaciones. */
+    @Test
+    void otherSectionsCannotAnswerJoinOrSeeRecordings() {
+        String id = create(admin, EVENT.formatted(forGroup(groupA)));
+        assertThat(api.put(b1, event(id) + "/attendance?scope=THIS", "{\"status\":\"GOING\"}")).hasStatus(404);
+        assertThat(api.post(b1, event(id) + "/meeting/join", "")).hasStatus(404);
+        assertThat(api.get(profeB, event(id) + "/recordings")).hasStatus(404);
     }
 }

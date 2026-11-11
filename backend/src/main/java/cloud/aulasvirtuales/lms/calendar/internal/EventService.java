@@ -156,6 +156,7 @@ public class EventService {
         // se relee bajo el bloqueo, porque otra edición pudo moverla o borrarla mientras se esperaba.
         SeriesStore.SeriesRow series = seriesStore.lockForUpdate(e.seriesId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         e = require(id);
+        if (scope == Scope.ALL) requireEditsSeries(e, series);
         if (scope == Scope.THIS) {
             // La audiencia de una serie es una sola: la cohorte o el paralelo de una ocurrencia solo cambia con «Todos» (R1).
             if (p.audience() != null) throw new DomainException(ErrorCode.EVENT_SCOPE_INVALID);
@@ -163,6 +164,14 @@ public class EventService {
             return save(e, next.withSeries(next.seriesId(), next.seriesDate(), true), now);
         }
         return updateSeries(e, p, series, now);
+    }
+
+    /**
+     * «Todos» actúa sobre las ocurrencias futuras de la serie, que tienen la audiencia ACTUAL de la serie y no la de la fila abierta (una
+     * pasada conserva su paralelo viejo). Quien edita debe poder editar con esa audiencia; si no, 404 como si no existiera.
+     */
+    private void requireEditsSeries(EventStore.Row opened, SeriesStore.SeriesRow series) {
+        if (!access.canEdit(opened.withAudience(series.cohortId(), series.groupId()))) throw new DomainException(ErrorCode.NOT_FOUND);
     }
 
     /** Evento suelto ⇒ primera ocurrencia de una serie nueva anclada en su día local; se añaden los días siguientes que aún no pasaron. */
@@ -304,7 +313,7 @@ public class EventService {
     /**
      * La fila {@code e} con los cambios de {@code p} validados, sin escribir; {@code sequence + 1} si el cambio es visible. La cohorte solo
      * se valida si cambia (R3): una que dejó de ser elegible se conserva mientras no se toque. La audiencia pedida reemplaza a la anterior
-     * entera: pedir un paralelo en un evento con cohorte exige pedir también {@code cohortId} nulo (si no, 422 {@code EVENT_GROUP_INVALID}).
+     * entera: pedir un paralelo en un evento con cohorte la quita (equivale a {@code cohortId} nulo); pedir cohorte y paralelo a la vez es 422 {@code EVENT_GROUP_INVALID}.
      */
     private EventStore.Row applyChanges(EventStore.Row e, Spec p, Instant now) {
         Instant startsAt = p.startsAt() != null ? p.startsAt() : e.startsAt();
@@ -426,8 +435,9 @@ public class EventService {
         }
         UUID seriesId = e.seriesId();
         // Se relee la fila bajo el bloqueo: otro borrado o edición pudo adelantarse mientras se esperaba.
-        seriesStore.lockForUpdate(seriesId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        SeriesStore.SeriesRow series = seriesStore.lockForUpdate(seriesId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         e = require(id);
+        if (scope == Scope.ALL) requireEditsSeries(e, series);
         if (scope == Scope.THIS) {
             List<UUID> orphans = recordings.unpublishedAssetIds(List.of(e.id()));
             deleteRow(e);
