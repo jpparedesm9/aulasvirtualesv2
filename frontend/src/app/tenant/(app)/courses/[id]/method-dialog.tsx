@@ -5,18 +5,21 @@ import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, In
 import { api } from '@/lib/api/hooks';
 import { enrolErrorMessage } from '@/lib/api/enrol-errors';
 import type { CohortDto, CourseRole, EnrolMethodDto, ExpiryAction, MethodType } from '@/lib/api/types';
+import type { GroupDto } from '@/lib/groups/types';
 import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
+import { GroupSelect, NO_GROUP } from './group-select';
 
 export interface MethodDialogProps {
-  courseId: string; method: EnrolMethodDto | null; roles: CourseRole[]; cohorts: CohortDto[]; hasManual: boolean;
+  courseId: string; method: EnrolMethodDto | null; roles: CourseRole[]; cohorts: CohortDto[]; groups: GroupDto[]; hasManual: boolean;
   open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void | Promise<unknown>;
 }
 
 const DAY = 86400;
 
-export function MethodDialog({ courseId, method, roles, cohorts, hasManual, open, onOpenChange, onDone }: MethodDialogProps) {
+export function MethodDialog({ courseId, method, roles, cohorts, groups, hasManual, open, onOpenChange, onDone }: MethodDialogProps) {
   const t = useTranslations('enrol');
   const tc = useTranslations('common');
+  const tg = useTranslations('groups');
   const te = useTranslations('errors');
   const { toast } = useToast();
   const editing = method !== null;
@@ -32,8 +35,10 @@ export function MethodDialog({ courseId, method, roles, cohorts, hasManual, open
   const [cohortId, setCohortId] = useState(method?.cohortId ?? '');
   const [expiry, setExpiry] = useState<ExpiryAction>(method?.expiryAction ?? 'SUSPEND');
   const [removed, setRemoved] = useState<ExpiryAction>(method?.removedAction ?? 'UNENROL');
+  const [groupId, setGroupId] = useState(method?.groupId ?? NO_GROUP);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const targetsGroup = groups.length > 0 && (type === 'SELF' || type === 'COHORT');
   const typeOptions: { value: MethodType; label: string }[] = [{ value: 'SELF', label: t('methodSELF') }, { value: 'COHORT', label: t('methodCOHORT') }, ...(hasManual ? [] : [{ value: 'MANUAL' as const, label: t('methodMANUAL') }])];
   const actions = [{ value: 'SUSPEND', label: t('expirySUSPEND') }, { value: 'UNENROL', label: t('expiryUNENROL') }];
 
@@ -50,6 +55,7 @@ export function MethodDialog({ courseId, method, roles, cohorts, hasManual, open
     const body = {
       type: editing ? undefined : type, name, roleCode: role, periodSeconds, expiryAction: expiry,
       availableFrom: fromIso ?? undefined, availableTo: toIso ?? undefined, clearAvailability: !fromIso && !toIso && (method?.availableFrom != null || method?.availableTo != null),
+      ...(targetsGroup ? (groupId !== NO_GROUP ? { groupId } : method?.groupId ? { clearGroup: true } : {}) : {}),
       ...(type === 'SELF' ? { maxEnrolled, key: removeKey ? '' : key || undefined } : {}),
       ...(type === 'COHORT' ? { removedAction: removed, cohortId: editing ? undefined : cohortId } : {}),
     };
@@ -78,6 +84,7 @@ export function MethodDialog({ courseId, method, roles, cohorts, hasManual, open
             </Field>
           ) : null}
           <Field htmlFor="md-role" label={t('defaultRole')}><Select id="md-role" value={role} onValueChange={setRole} options={roles.map((r) => ({ value: r.code, label: r.name }))} /></Field>
+          {targetsGroup ? <GroupSelect id="md-group" label={t('groupTarget')} noneLabel={t('noGroupTarget')} groups={groups} value={groupId} onChange={setGroupId} help={t('groupTargetHint')} /> : null}
           <div className="grid gap-7 sm:grid-cols-2">
             <Field htmlFor="md-days" label={t('duration')} help={t('durationHelp')}><Input id="md-days" type="number" min={0} step={1} value={days} onChange={(e) => setDays(e.target.value)} /></Field>
             <Field htmlFor="md-expiry" label={t('expiryAction')}><Select id="md-expiry" value={expiry} onValueChange={(v) => setExpiry(v as ExpiryAction)} options={actions} /></Field>

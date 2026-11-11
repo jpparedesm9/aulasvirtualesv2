@@ -2164,7 +2164,14 @@
     "selfNone": "This course does not allow self-enrolment.",
     "forbidden": "You do not have permission for this action.",
     "protectedError": "That enrolment is managed by its method and cannot be changed directly.",
-    "searching": "Searching…"
+    "searching": "Searching…",
+    "groupTarget": "Target section",
+    "noGroupTarget": "No target section",
+    "groupTargetHint": "People enrolled through this method land in that section. If a student already had another section assigned by hand, the method's section replaces it.",
+    "enrolGroupHelp": "Optional. Anyone already in another section moves to this one.",
+    "importGroupWarning": "This file assigns sections and you cannot manage them: the import will be refused. Remove the section column or ask someone who manages sections to do it.",
+    "importGroupNotFound": "The section does not exist in this course.",
+    "importGroupProtected": "Their section is set by an enrolment method."
   },
   "cohorts": {
     "addedAt": "Added",

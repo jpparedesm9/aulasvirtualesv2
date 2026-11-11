@@ -5,14 +5,18 @@ import { Alert, Avatar, Button, Checkbox, Dialog, DialogContent, DialogFooter, F
 import { api, useApiQuery } from '@/lib/api/hooks';
 import { enrolErrorMessage } from '@/lib/api/enrol-errors';
 import type { CourseRole, EnrollableUser, EnrollmentDto } from '@/lib/api/types';
+import { useGroupAccess } from '@/lib/groups/hooks';
+import type { GroupDto } from '@/lib/groups/types';
 import { toIsoOrNull } from '@/lib/utils/datetime';
+import { GroupSelect, NO_GROUP } from './group-select';
 import { useDebounced } from './use-debounced';
 
-export interface EnrolDialogProps { courseId: string; roles: CourseRole[]; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void | Promise<unknown> }
+export interface EnrolDialogProps { courseId: string; roles: CourseRole[]; groups: GroupDto[]; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void | Promise<unknown> }
 
-export function EnrolDialog({ courseId, roles, open, onOpenChange, onDone }: EnrolDialogProps) {
+export function EnrolDialog({ courseId, roles, groups, open, onOpenChange, onDone }: EnrolDialogProps) {
   const t = useTranslations('enrol');
   const tc = useTranslations('common');
+  const tg = useTranslations('groups');
   const te = useTranslations('errors');
   const { toast } = useToast();
   const [query, setQuery] = useState('');
@@ -20,19 +24,22 @@ export function EnrolDialog({ courseId, roles, open, onOpenChange, onDone }: Enr
   const [role, setRole] = useState('student');
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
+  const [group, setGroup] = useState(NO_GROUP);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const q = useDebounced(query.trim());
   const searching = q.length >= 2;
   const { data: found = [], isFetching } = useApiQuery<EnrollableUser[]>(['enrollable', courseId, q], `tenant/courses/${courseId}/enrollable-users?query=${encodeURIComponent(q)}`, { enabled: searching });
   const ids = Object.keys(picked);
+  const { data: access } = useGroupAccess(courseId, { enabled: groups.length > 0 });
+  const pickGroup = groups.length > 0 && access?.canManage === true;
 
   const toggle = (u: EnrollableUser, on: boolean) => setPicked((p) => {
     const next = { ...p };
     if (on) next[u.user.id] = u.user.displayName; else delete next[u.user.id];
     return next;
   });
-  const reset = () => { setQuery(''); setPicked({}); setStartsAt(''); setEndsAt(''); setError(null); };
+  const reset = () => { setQuery(''); setPicked({}); setStartsAt(''); setEndsAt(''); setGroup(NO_GROUP); setError(null); };
 
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
@@ -42,7 +49,7 @@ export function EnrolDialog({ courseId, roles, open, onOpenChange, onDone }: Enr
     if (start && end && end <= start) { setError(t('datesInvalid')); return; }
     setPending(true); setError(null);
     try {
-      const res = await api.post<EnrollmentDto[]>(`tenant/courses/${courseId}/enrollments`, { userIds: ids, roleCode: role, startsAt: start, endsAt: end });
+      const res = await api.post<EnrollmentDto[]>(`tenant/courses/${courseId}/enrollments`, { userIds: ids, roleCode: role, startsAt: start, endsAt: end, ...(pickGroup && group !== NO_GROUP ? { groupId: group } : {}) });
       toast({ title: t('enrolledCount', { count: res.length }), tone: 'success' });
       await onDone();
       reset();
@@ -73,6 +80,7 @@ export function EnrolDialog({ courseId, roles, open, onOpenChange, onDone }: Enr
           <Field htmlFor="en-role" label={t('role')}>
             <Select id="en-role" value={role} onValueChange={setRole} options={roles.map((r) => ({ value: r.code, label: r.name }))} />
           </Field>
+          {pickGroup ? <GroupSelect id="en-group" label={tg('group')} noneLabel={tg('noGroup')} groups={groups} value={group} onChange={setGroup} help={t('enrolGroupHelp')} /> : null}
           <div className="grid gap-7 sm:grid-cols-2">
             <Field htmlFor="en-start" label={t('startsAt')}><Input id="en-start" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
             <Field htmlFor="en-end" label={t('endsAt')}><Input id="en-end" type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>

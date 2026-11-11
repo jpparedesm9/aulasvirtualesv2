@@ -7,11 +7,13 @@ import { AlertDialog, AlertDialogContent, Badge, Button, Card, IconButton, Switc
 import { api, useApiQuery } from '@/lib/api/hooks';
 import { enrolErrorMessage } from '@/lib/api/enrol-errors';
 import type { CohortDto, CourseRole, EnrolMethodDto } from '@/lib/api/types';
+import { useGroups } from '@/lib/groups/hooks';
 import { LazyMethodDialog } from './lazy';
 
 export function MethodsPanel({ courseId, canConfigure }: { courseId: string; canConfigure: boolean }) {
   const t = useTranslations('enrol');
   const tc = useTranslations('common');
+  const tg = useTranslations('groups');
   const te = useTranslations('errors');
   const f = useFormatter();
   const { toast } = useToast();
@@ -19,6 +21,7 @@ export function MethodsPanel({ courseId, canConfigure }: { courseId: string; can
   const { data: methods = [] } = useApiQuery<EnrolMethodDto[]>(['methods', courseId], `tenant/courses/${courseId}/enrol-methods`);
   const { data: roles = [] } = useApiQuery<CourseRole[]>(['course-roles'], 'tenant/course-roles');
   const { data: cohorts = [] } = useApiQuery<CohortDto[]>(['cohorts'], 'tenant/cohorts', { enabled: canConfigure });
+  const { data: groups = [] } = useGroups(courseId);
   const [dialog, setDialog] = useState<{ method: EnrolMethodDto | null } | null>(null);
   const [mounted, setMounted] = useState(false);
   const [removing, setRemoving] = useState<EnrolMethodDto | null>(null);
@@ -46,6 +49,8 @@ export function MethodsPanel({ courseId, canConfigure }: { courseId: string; can
     if (m.periodSeconds) d.push(`${t('duration')}: ${Math.round(m.periodSeconds / 86400)}`);
     if (m.availableFrom || m.availableTo) d.push(`${t('availability')}: ${m.availableFrom ? date(m.availableFrom) : '…'} → ${m.availableTo ? date(m.availableTo) : '…'}`);
     if (m.type === 'COHORT') d.push(`${t('cohort')}: ${cohorts.find((c) => c.id === m.cohortId)?.name ?? '…'}`);
+    const target = m.groupId ? groups.find((g) => g.id === m.groupId) : undefined;
+    if (target) d.push(`${tg('group')}: ${target.name}`);
     return d;
   };
 
@@ -79,7 +84,7 @@ export function MethodsPanel({ courseId, canConfigure }: { courseId: string; can
         ))}
       </ul>
       {canConfigure && mounted && dialog ? (
-        <LazyMethodDialog courseId={courseId} method={dialog.method} roles={roles} cohorts={cohorts} hasManual={hasManual} open onOpenChange={(o) => { if (!o) setDialog(null); }} onDone={invalidate} />
+        <LazyMethodDialog courseId={courseId} method={dialog.method} roles={roles} cohorts={cohorts} groups={groups} hasManual={hasManual} open onOpenChange={(o) => { if (!o) setDialog(null); }} onDone={invalidate} />
       ) : null}
       <AlertDialog open={removing !== null} onOpenChange={(o) => { if (!o) setRemoving(null); }}>
         {removing ? (

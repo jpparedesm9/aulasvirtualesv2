@@ -7,6 +7,7 @@ import { Avatar, AlertDialog, AlertDialogContent, Badge, Button, EmptyState, Ico
 import { api, useApiQuery } from '@/lib/api/hooks';
 import { enrolErrorMessage } from '@/lib/api/enrol-errors';
 import type { CourseRole, PageResponse, ParticipantDto } from '@/lib/api/types';
+import { useGroups } from '@/lib/groups/hooks';
 import { LazyEditEnrollmentDialog, LazyEnrolDialog, LazyImportDialog } from './lazy';
 
 const SIZE = 50;
@@ -15,6 +16,7 @@ const ALL = '__all';
 export function ParticipantsPanel({ courseId, canManage }: { courseId: string; canManage: boolean }) {
   const t = useTranslations('enrol');
   const tc = useTranslations('common');
+  const tg = useTranslations('groups');
   const te = useTranslations('errors');
   const f = useFormatter();
   const { toast } = useToast();
@@ -22,20 +24,23 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
   const [query, setQuery] = useState('');
   const [role, setRole] = useState(ALL);
   const [status, setStatus] = useState(ALL);
+  const [group, setGroup] = useState(ALL);
   const [page, setPage] = useState(0);
   const [dialog, setDialog] = useState<null | 'enrol' | 'import'>(null);
   const [mounted, setMounted] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<ParticipantDto | null>(null);
   const [removing, setRemoving] = useState<ParticipantDto | null>(null);
   const q = query.trim();
-  const path = `tenant/courses/${courseId}/participants?page=${page}&size=${SIZE}${q ? `&query=${encodeURIComponent(q)}` : ''}${role !== ALL ? `&role=${role}` : ''}${status !== ALL ? `&status=${status}` : ''}`;
-  const { data, isPending, isError } = useApiQuery<PageResponse<ParticipantDto>>(['participants', courseId, page, q, role, status], path);
+  const path = `tenant/courses/${courseId}/participants?page=${page}&size=${SIZE}${q ? `&query=${encodeURIComponent(q)}` : ''}${role !== ALL ? `&role=${role}` : ''}${status !== ALL ? `&status=${status}` : ''}${group !== ALL ? `&group=${group}` : ''}`;
+  const { data, isPending, isError } = useApiQuery<PageResponse<ParticipantDto>>(['participants', courseId, page, q, role, status, group], path);
   const ids = (data?.content ?? []).map((p) => p.user.id);
   const { data: progress } = useApiQuery<Array<{ userId: string; percent: number }>>(
     ['progress-participants', courseId, ids.join(',')],
     `tenant/courses/${courseId}/progress/participants?userIds=${ids.join(',')}`,
     { enabled: ids.length > 0 && ids.length <= 100, staleTime: 30_000 });
   const percentOf = (userId: string) => progress?.find((r) => r.userId === userId)?.percent;
+  const { data: groups = [] } = useGroups(courseId);
+  const hasGroups = groups.length > 0;
   const { data: roles = [] } = useApiQuery<CourseRole[]>(['course-roles'], 'tenant/course-roles');
   const roleName = (code: string) => roles.find((r) => r.code === code)?.name ?? code;
   const date = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' }) : null);
@@ -59,6 +64,10 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
             options={[{ value: ALL, label: t('allRoles') }, ...roles.map((r) => ({ value: r.code, label: r.name }))]} />
           <Select aria-label={t('status')} value={status} onValueChange={(v) => { setStatus(v); setPage(0); }} className="sm:max-w-[12rem]"
             options={[{ value: ALL, label: t('allStatuses') }, { value: 'ACTIVE', label: t('statusACTIVE') }, { value: 'SUSPENDED', label: t('statusSUSPENDED') }]} />
+          {hasGroups ? (
+            <Select aria-label={tg('group')} value={group} onValueChange={(v) => { setGroup(v); setPage(0); }} className="sm:max-w-[12rem]"
+              options={[{ value: ALL, label: tg('allGroups') }, ...groups.map((g) => ({ value: g.id, label: g.name })), { value: 'none', label: tg('noGroup') }]} />
+          ) : null}
         </div>
         {canManage ? (
           <div className="flex gap-4">
@@ -74,7 +83,7 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
         <Table stack>
           <TableHeader>
             <TableRow>
-              <TableHead>{t('user')}</TableHead><TableHead>{t('role')}</TableHead><TableHead>{t('method')}</TableHead><TableHead>{t('status')}</TableHead><TableHead>{t('period')}</TableHead><TableHead>{t('progress')}</TableHead>
+              <TableHead>{t('user')}</TableHead><TableHead>{t('role')}</TableHead><TableHead>{t('method')}</TableHead><TableHead>{t('status')}</TableHead><TableHead>{t('period')}</TableHead><TableHead>{t('progress')}</TableHead>{hasGroups ? <TableHead>{tg('group')}</TableHead> : null}
               {canManage ? <TableHead><span className="sr-only">{tc('actions')}</span></TableHead> : null}
             </TableRow>
           </TableHeader>
@@ -98,6 +107,11 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
                 </TableCell>
                 <TableCell label={t('period')} className="text-xs text-fg-muted">{p.startsAt || p.endsAt ? `${date(p.startsAt) ?? '…'} → ${date(p.endsAt) ?? '…'}` : t('noLimit')}</TableCell>
                 <TableCell label={t('progress')} className="text-xs text-fg-muted">{percentOf(p.user.id) !== undefined ? `${percentOf(p.user.id)} %` : '—'}</TableCell>
+                {hasGroups ? (
+                  <TableCell label={tg('group')}>
+                    {p.groups.length > 0 ? p.groups.map((g) => g.name).join(', ') : <><span aria-hidden>—</span><span className="sr-only">{tg('noGroup')}</span></>}
+                  </TableCell>
+                ) : null}
                 {canManage ? (
                   <TableCell>
                     <div className="flex justify-end gap-2">
@@ -120,9 +134,9 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
           labels={{ previous: tc('previous'), next: tc('next'), navigation: tc('pagination'), status: (from, to, total) => tc('paginationStatus', { from, to, total }) }} />
       ) : null}
 
-      {canManage && mounted.enrol ? <LazyEnrolDialog courseId={courseId} roles={roles} open={dialog === 'enrol'} onOpenChange={(o) => setDialog(o ? 'enrol' : null)} onDone={invalidate} /> : null}
-      {canManage && mounted.import ? <LazyImportDialog courseId={courseId} open={dialog === 'import'} onOpenChange={(o) => setDialog(o ? 'import' : null)} onDone={invalidate} /> : null}
-      {canManage && editing ? <LazyEditEnrollmentDialog courseId={courseId} participant={editing} roles={roles} open onOpenChange={(o) => { if (!o) setEditing(null); }} onDone={invalidate} /> : null}
+      {canManage && mounted.enrol ? <LazyEnrolDialog courseId={courseId} roles={roles} groups={groups} open={dialog === 'enrol'} onOpenChange={(o) => setDialog(o ? 'enrol' : null)} onDone={invalidate} /> : null}
+      {canManage && mounted.import ? <LazyImportDialog courseId={courseId} hasGroups={hasGroups} open={dialog === 'import'} onOpenChange={(o) => setDialog(o ? 'import' : null)} onDone={invalidate} /> : null}
+      {canManage && editing ? <LazyEditEnrollmentDialog courseId={courseId} participant={editing} roles={roles} groups={groups} open onOpenChange={(o) => { if (!o) setEditing(null); }} onDone={invalidate} /> : null}
       <AlertDialog open={removing !== null} onOpenChange={(o) => { if (!o) setRemoving(null); }}>
         {removing ? (
           <AlertDialogContent title={t('unenrolConfirm', { name: removing.user.displayName })} description={t('unenrolBody')} confirmLabel={t('unenrol')} cancelLabel={tc('cancel')} tone="danger"

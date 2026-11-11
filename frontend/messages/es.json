@@ -2164,7 +2164,14 @@
     "selfNone": "Este curso no admite matriculación propia.",
     "forbidden": "No tienes permiso para esta acción.",
     "protectedError": "Esa matrícula la gestiona su método y no puede modificarse directamente.",
-    "searching": "Buscando…"
+    "searching": "Buscando…",
+    "groupTarget": "Paralelo de destino",
+    "noGroupTarget": "Sin paralelo de destino",
+    "groupTargetHint": "Las personas que se matriculen por este método quedarán en ese paralelo. Si un estudiante ya tenía otro asignado a mano, el del método lo sustituye.",
+    "enrolGroupHelp": "Opcional. Quien ya esté en otro paralelo pasa a este.",
+    "importGroupWarning": "Este archivo asigna paralelos y no tienes permiso para gestionarlos: la importación será rechazada. Quita la columna de paralelo o pide a quien los gestione que la haga.",
+    "importGroupNotFound": "El paralelo no existe en este curso.",
+    "importGroupProtected": "Su paralelo lo fija un método de matrícula."
   },
   "cohorts": {
     "addedAt": "Añadido",

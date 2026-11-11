@@ -27,8 +27,8 @@ export function useMyGroups(courseId: string) {
   return useQuery<GroupRef[]>({ queryKey: myGroupsKey(courseId), queryFn: () => groupsApi.mine(courseId) });
 }
 
-export function useGroupAccess(courseId: string) {
-  return useQuery<GroupAccess>({ queryKey: groupAccessKey(courseId), queryFn: () => groupsApi.access(courseId) });
+export function useGroupAccess(courseId: string, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery<GroupAccess>({ queryKey: groupAccessKey(courseId), queryFn: () => groupsApi.access(courseId), enabled });
 }
 
 export function useCreateGroup(courseId: string) {

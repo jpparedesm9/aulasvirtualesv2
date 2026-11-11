@@ -5,13 +5,20 @@ import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, In
 import { api } from '@/lib/api/hooks';
 import { enrolErrorMessage } from '@/lib/api/enrol-errors';
 import type { CourseRole, ParticipantDto } from '@/lib/api/types';
+import { isApiError } from '@/lib/api/problem';
+import { groupErrorMessage } from '@/lib/groups/errors';
+import { useGroupAccess } from '@/lib/groups/hooks';
+import type { GroupDto } from '@/lib/groups/types';
 import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
+import { GroupSelect, NO_GROUP } from './group-select';
 
-export interface EditEnrollmentDialogProps { courseId: string; participant: ParticipantDto; roles: CourseRole[]; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void | Promise<unknown> }
+export interface EditEnrollmentDialogProps { courseId: string; participant: ParticipantDto; roles: CourseRole[]; groups: GroupDto[]; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void | Promise<unknown> }
 
-export function EditEnrollmentDialog({ courseId, participant: p, roles, open, onOpenChange, onDone }: EditEnrollmentDialogProps) {
+export function EditEnrollmentDialog({ courseId, participant: p, roles, groups, open, onOpenChange, onDone }: EditEnrollmentDialogProps) {
   const t = useTranslations('enrol');
   const tc = useTranslations('common');
+  const tg = useTranslations('groups');
+  const tge = useTranslations('groups.errors');
   const te = useTranslations('errors');
   const { toast } = useToast();
   const isMembership = p.methodType === 'MEMBERSHIP';
@@ -20,24 +27,35 @@ export function EditEnrollmentDialog({ courseId, participant: p, roles, open, on
   const [suspended, setSuspended] = useState(p.status === 'SUSPENDED');
   const [startsAt, setStartsAt] = useState(toLocalInput(p.startsAt));
   const [endsAt, setEndsAt] = useState(toLocalInput(p.endsAt));
+  const currentGroup = p.groups[0]?.id ?? NO_GROUP;
+  const [group, setGroup] = useState(currentGroup);
+  const [groupError, setGroupError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  const { data: access } = useGroupAccess(courseId, { enabled: groups.length > 0 });
+  // Quien está en varios paralelos (un docente) se gestiona en la pantalla de paralelos, no aquí.
+  const pickGroup = groups.length > 0 && access?.canManage === true && p.groups.length <= 1;
 
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
     const start = toIsoOrNull(startsAt);
     const end = toIsoOrNull(endsAt);
     if (start && end && end <= start) { setError(t('datesInvalid')); return; }
-    setPending(true); setError(null);
+    setPending(true); setError(null); setGroupError(null);
     try {
       await api.patch(`tenant/courses/${courseId}/enrollments/${p.enrollmentId}`, {
         suspended, roleCode: role !== p.roleCode ? role : undefined,
         startsAt: start ?? undefined, endsAt: end ?? undefined, clearStart: !start && p.startsAt !== null, clearEnd: !end && p.endsAt !== null,
+        ...(pickGroup && group !== currentGroup ? (group === NO_GROUP ? { clearGroup: true } : { groupId: group }) : {}),
       });
       toast({ title: t('saved'), tone: 'success' });
       await onDone();
       onOpenChange(false);
-    } catch (e) { setError(enrolErrorMessage(e, t, te('generic'))); } finally { setPending(false); }
+    } catch (e) {
+      if (isApiError(e) && e.code === 'GROUP_MEMBERSHIP_PROTECTED') setGroupError(groupErrorMessage(e, tge, te('generic')));
+      else setError(enrolErrorMessage(e, t, te('generic')));
+    } finally { setPending(false); }
   };
 
   return (
@@ -49,6 +67,7 @@ export function EditEnrollmentDialog({ courseId, participant: p, roles, open, on
           <Field htmlFor="ee-role" label={t('role')}>
             <Select id="ee-role" value={role} onValueChange={setRole} disabled={protectedByMethod} options={roles.map((r) => ({ value: r.code, label: r.name }))} />
           </Field>
+          {pickGroup ? <GroupSelect id="ee-group" label={tg('group')} noneLabel={tg('noGroup')} groups={groups} value={group} onChange={(v) => { setGroup(v); setGroupError(null); }} error={groupError} /> : null}
           <Checkbox id="ee-suspended" checked={suspended} onCheckedChange={setSuspended} disabled={isMembership} label={t('suspended')} />
           <div className="grid gap-7 sm:grid-cols-2">
             <Field htmlFor="ee-start" label={t('startsAt')}><Input id="ee-start" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} disabled={isMembership} /></Field>
