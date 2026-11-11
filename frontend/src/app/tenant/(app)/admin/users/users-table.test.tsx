@@ -2,7 +2,7 @@ import type { Entitlement } from '@/lib/billing/types';
 import type { PageResponse, UserAccount } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { expectStackedLabels } from '@/test/stacked-table';
-import { renderWithProviders as render, screen } from '@/test/render';
+import { renderWithProviders as render, screen, userEvent } from '@/test/render';
 import { UsersTable } from './users-table';
 import { ENTITLEMENT_V2 } from '@/test/billing-fixtures';
 
@@ -74,6 +74,23 @@ describe('UsersTable', () => {
     it('shows nothing without an entitlement', () => {
       render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles entitlement={null} canManageBilling={false} />);
       expect(screen.queryByRole('meter')).toBeNull();
+    });
+  });
+
+  describe('importar usuarios', () => {
+    it('sin users:manage no ofrece importar', () => {
+      render(<UsersTable initial={page([user({})])} page={0} canManage={false} canManageRoles={false} />);
+      expect(screen.queryByRole('button', { name: 'Importar usuarios' })).toBeNull();
+    });
+
+    it('el diálogo no se descarga hasta pulsar el botón, y entonces se abre', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (String(input) === '/bff/tenant/user-imports' ? Response.json([]) : Response.json(page([]))));
+      render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles />);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(fetch.mock.calls.some((c) => String(c[0]).includes('user-imports'))).toBe(false);
+      await userEvent.click(screen.getByRole('button', { name: 'Importar usuarios' }));
+      expect(await screen.findByRole('dialog', { name: 'Importar usuarios' })).toBeInTheDocument();
+      expect(await screen.findByLabelText('Archivo CSV')).toBeInTheDocument();
     });
   });
 

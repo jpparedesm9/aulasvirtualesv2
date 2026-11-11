@@ -11,6 +11,7 @@ import { useApiQuery, useMe } from '@/lib/api/hooks';
 import type { Entitlement } from '@/lib/billing/types';
 import type { PageResponse, UserAccount } from '@/lib/api/types';
 import { LazyCreateUserDialog } from './lazy-create-user-dialog';
+import { LazyImportUsersDialog } from './lazy-import-users-dialog';
 import { USER_STATUS_TONE } from './user-status';
 
 const SIZE = 50;
@@ -29,17 +30,22 @@ export interface UsersTableProps {
 export function UsersTable({ initial, page, canManage, canManageRoles, entitlement = null, canManageBilling = false }: UsersTableProps) {
   const t = useTranslations('admin.users');
   const tc = useTranslations('common');
+  const tu = useTranslations('userImport');
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importMounted, setImportMounted] = useState(false);
   const { data = initial } = useApiQuery<PageResponse<UserAccount>>(['users', page], `tenant/users?page=${page}&size=${SIZE}`, { initialData: initial });
-  // Tras abrir el diálogo de alta, el uso se vuelve a leer (el diálogo invalida `me` al crear o al topar con el límite).
-  const live = useMe({ enabled: mounted }).data?.entitlement ?? entitlement;
+  // Tras abrir el diálogo de alta o el de importar, el uso se vuelve a leer (ambos invalidan `me` al crear cuentas).
+  const live = useMe({ enabled: mounted || importMounted }).data?.entitlement ?? entitlement;
   const openCreate = () => { setMounted(true); setCreating(true); };
+  const openImport = () => { setImportMounted(true); setImporting(true); };
 
   return (
     <>
-      <PageHeader title={t('title')} description={t('description')} actions={canManage ? <Button onClick={openCreate}>{t('create')}</Button> : null} />
+      <PageHeader title={t('title')} description={t('description')}
+        actions={canManage ? <><Button variant="secondary" onClick={openImport}>{tu('open')}</Button><Button onClick={openCreate}>{t('create')}</Button></> : null} />
       {live ? <div className="mb-7"><UsersQuotaBanner entitlement={live} canManageBilling={canManageBilling} /></div> : null}
       <Table stack>
         <TableHeader>
@@ -76,6 +82,7 @@ export function UsersTable({ initial, page, canManage, canManageRoles, entitleme
           labels={{ previous: tc('previous'), next: tc('next'), navigation: tc('pagination'), status: (from, to, total) => tc('paginationStatus', { from, to, total }) }} />
       ) : null}
       {canManage && mounted ? <LazyCreateUserDialog open={creating} onOpenChange={setCreating} canManageRoles={canManageRoles} canManageBilling={canManageBilling} /> : null}
+      {canManage && importMounted ? <LazyImportUsersDialog open={importing} onOpenChange={setImporting} /> : null}
     </>
   );
 }
