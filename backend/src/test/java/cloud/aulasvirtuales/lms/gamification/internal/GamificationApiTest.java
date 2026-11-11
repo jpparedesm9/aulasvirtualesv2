@@ -183,4 +183,36 @@ class GamificationApiTest extends GamificationTestSupport {
         assertThat(mvc.get().uri(ME).header("Host", t.host()).exchange()).hasStatus(401);
         assertThat(mvc.get().uri(students()).header("Host", t.host()).exchange()).hasStatus(401);
     }
+
+    // ---------------------------------------------------------------- por paralelo
+
+    private List<String> listedBadges(String token) {
+        var r = api.get(token, students());
+        assertThat(r).hasStatusOk();
+        return TenantApi.<List<String>>json(r, "$.items[*].userId").stream().sorted().toList();
+    }
+
+    @Test
+    void badgesListOnlyVisibleStudents() {
+        String course = "/api/tenant/courses/" + courseId;
+        UUID b1 = UUID.fromString(api.createUser(admin, "alumnob1"));
+        enrol(api, admin, courseId, b1, "student");
+        UUID profeAId = UUID.fromString(api.createUser(admin, "profea"));
+        enrol(api, admin, courseId, profeAId, "assistant");
+        String profeA = api.login("profea", "ClaveUser123");
+        String a = TenantApi.json(api.post(admin, course + "/groups", "{\"name\":\"A\"}"), "$.id");
+        String b = TenantApi.json(api.post(admin, course + "/groups", "{\"name\":\"B\"}"), "$.id");
+        assertThat(api.post(admin, course + "/groups/" + a + "/members",
+                "{\"userIds\":[\"%s\",\"%s\"]}".formatted(studentId, profeAId))).hasStatusOk();
+        assertThat(api.post(admin, course + "/groups/" + b + "/members", "{\"userIds\":[\"%s\"]}".formatted(b1))).hasStatusOk();
+
+        // sin SEPARATE nadie está restringido: igual que antes
+        List<String> everyone = List.of(studentId.toString(), student2Id.toString(), b1.toString()).stream().sorted().toList();
+        assertThat(listedBadges(profeA)).isEqualTo(everyone);
+
+        assertThat(api.put(admin, course + "/groups/mode", "{\"mode\":\"SEPARATE\"}")).hasStatusOk();
+        assertThat(listedBadges(profeA)).containsExactly(studentId.toString());
+        assertThat(listedBadges(teacher)).isEqualTo(everyone);
+        assertThat(listedBadges(admin)).isEqualTo(everyone);
+    }
 }

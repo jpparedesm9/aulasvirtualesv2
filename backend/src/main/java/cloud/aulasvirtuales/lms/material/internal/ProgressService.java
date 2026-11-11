@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.ProgressRecorder;
@@ -41,16 +42,18 @@ public class ProgressService implements ProgressRecorder {
     private final CourseSectionRepository sections;
     private final MaterialAccess access;
     private final Enrollments enrollments;
+    private final CourseGroups groups;
     private final Permissions permissions;
     private final Videos videos;
     private final ItemProgressStore store;
 
     public ProgressService(CourseItemRepository items, CourseSectionRepository sections, MaterialAccess access, Enrollments enrollments,
-                           Permissions permissions, Videos videos, ItemProgressStore store) {
+                           CourseGroups groups, Permissions permissions, Videos videos, ItemProgressStore store) {
         this.items = items;
         this.sections = sections;
         this.access = access;
         this.enrollments = enrollments;
+        this.groups = groups;
         this.permissions = permissions;
         this.videos = videos;
         this.store = store;
@@ -126,15 +129,15 @@ public class ProgressService implements ProgressRecorder {
         return new CourseProgress(true, counts(done, live.size()), bySection, states);
     }
 
-    /** % por estudiante para los {@code userIds} pedidos (máx. 100) que estén matriculados; el resto se omite sin revelar nada. */
+    /** % por estudiante para los {@code userIds} pedidos (máx. 100) que sean estudiantes que quien mira puede ver; el resto se omite sin revelar nada. */
     @Transactional(readOnly = true)
     public List<ParticipantProgress> participants(UUID courseId, Collection<UUID> userIds) {
         CourseView c = access.requireView(courseId);
         UUID me = AuthenticatedPrincipal.current().userId();
         if (!permissions.has(me, Capabilities.ENROL_VIEW, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         if (userIds.size() > MAX_PARTICIPANTS) throw new DomainException(ErrorCode.VALIDATION);
-        Set<UUID> enrolled = new HashSet<>(enrollments.enrolledStudentIds(courseId));
-        List<UUID> wanted = userIds.stream().filter(enrolled::contains).distinct().toList();
+        Set<UUID> visible = new HashSet<>(groups.visibleStudentIds(me, courseId, null));
+        List<UUID> wanted = userIds.stream().filter(visible::contains).distinct().toList();
         Set<UUID> liveIds = new HashSet<>();
         liveItems(courseId).forEach(l -> liveIds.add(l.item().getId()));
         Map<UUID, Set<UUID>> done = store.completedByUser(courseId, wanted);

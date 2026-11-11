@@ -1,6 +1,6 @@
 package cloud.aulasvirtuales.lms.forum.internal;
 
-import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.material.ActivityItemView;
@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.i18n.Messages;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import java.text.Normalizer;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -56,31 +57,34 @@ public class ParticipationService {
     private final ForumAccess access;
     private final ActivityStore activities;
     private final ParticipationStore store;
-    private final Enrollments enrollments;
+    private final CourseGroups groups;
     private final UserAccounts accounts;
     private final Materials materials;
     private final ForumProperties props;
     private final Messages messages;
 
-    ParticipationService(ForumAccess access, ActivityStore activities, ParticipationStore store, Enrollments enrollments, UserAccounts accounts,
+    ParticipationService(ForumAccess access, ActivityStore activities, ParticipationStore store, CourseGroups groups, UserAccounts accounts,
                          Materials materials, ForumProperties props, Messages messages) {
         this.access = access;
         this.activities = activities;
         this.store = store;
-        this.enrollments = enrollments;
+        this.groups = groups;
         this.accounts = accounts;
         this.materials = materials;
         this.props = props;
         this.messages = messages;
     }
 
-    /** Una página del informe; cursor manipulado ⇒ 422, espacio de otro curso o que no es una actividad ⇒ 404, sin permiso ⇒ 403. */
+    /**
+     * Una página del informe; {@code group} (vacío = todos, {@code none} = sin paralelo, o el id de un paralelo) acota la lista a los
+     * estudiantes que quien mira puede ver. Cursor manipulado ⇒ 422, espacio de otro curso o que no es una actividad ⇒ 404, sin permiso ⇒ 403. */
     @Transactional(readOnly = true)
-    public Page page(UUID courseId, UUID spaceId, String cursor, Integer limit) {
+    public Page page(UUID courseId, UUID spaceId, String group, String cursor, Integer limit) {
         ActivityStore.Row activity = requireReport(courseId, spaceId);
+        UUID wanted = CourseGroups.parseGroup(group);
         ForumCursor.Participation after = cursor == null ? null : ForumCursor.Participation.decode(cursor);
         int size = limit == null ? props.defaultPageSize() : Math.clamp(limit, 1, props.maxPageSize());
-        List<Student> roster = roster(courseId);
+        List<Student> roster = roster(visible(courseId, wanted));
         int from = after == null ? 0 : firstAfter(roster, after);
         List<Student> window = roster.subList(from, Math.min(roster.size(), from + size));
         Map<UUID, ParticipationStore.Stats> stats = store.byAuthor(activity.spaceId(), window.stream().map(Student::id).toList());
@@ -89,11 +93,11 @@ public class ParticipationService {
         return new Page(items, next);
     }
 
-    /** El informe completo en CSV; más de {@value #MAX_CSV_ROWS} estudiantes ⇒ 422 {@code FORUM_REPORT_TOO_LARGE}. */
+    /** El informe completo en CSV, con las mismas filas que {@link #page} para el mismo {@code group}; más de {@value #MAX_CSV_ROWS} estudiantes ⇒ 422 {@code FORUM_REPORT_TOO_LARGE}. */
     @Transactional(readOnly = true)
-    public CsvExport csv(UUID courseId, UUID spaceId) {
+    public CsvExport csv(UUID courseId, UUID spaceId, String group) {
         ActivityStore.Row activity = requireReport(courseId, spaceId);
-        List<UUID> ids = enrollments.enrolledStudentIds(courseId);
+        List<UUID> ids = visible(courseId, CourseGroups.parseGroup(group));
         if (ids.size() > MAX_CSV_ROWS) throw new DomainException(ErrorCode.FORUM_REPORT_TOO_LARGE, MAX_CSV_ROWS);
         List<Student> roster = roster(ids);
         Map<UUID, ParticipationStore.Stats> stats = store.byAuthor(activity.spaceId(), null);
@@ -124,7 +128,10 @@ public class ParticipationService {
         return activity;
     }
 
-    private List<Student> roster(UUID courseId) { return roster(enrollments.enrolledStudentIds(courseId)); }
+    /** Estudiantes que quien mira puede ver (la regla vive en {@link CourseGroups}); se resuelve una vez por petición. */
+    private List<UUID> visible(UUID courseId, UUID group) {
+        return groups.visibleStudentIds(AuthenticatedPrincipal.current().userId(), courseId, group);
+    }
 
     /** Estudiantes ordenados por (nombre normalizado, id). Una cuenta que ya no existe se muestra como «Usuario eliminado». */
     private List<Student> roster(List<UUID> ids) {

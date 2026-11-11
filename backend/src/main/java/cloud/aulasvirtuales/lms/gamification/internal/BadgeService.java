@@ -4,7 +4,7 @@ import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
-import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.gamification.BadgeCode;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -53,14 +53,14 @@ public class BadgeService {
     private final Courses courses;
     private final Permissions permissions;
     private final Materials materials;
-    private final Enrollments enrollments;
+    private final CourseGroups groups;
 
-    BadgeService(BadgeStore store, Courses courses, Permissions permissions, Materials materials, Enrollments enrollments) {
+    BadgeService(BadgeStore store, Courses courses, Permissions permissions, Materials materials, CourseGroups groups) {
         this.store = store;
         this.courses = courses;
         this.permissions = permissions;
         this.materials = materials;
-        this.enrollments = enrollments;
+        this.groups = groups;
     }
 
     /** Orden estable por el texto del id y tope {@link #MAX_STUDENTS}. */
@@ -81,7 +81,7 @@ public class BadgeService {
     }
 
     /**
-     * Insignias de los estudiantes del curso, ordenados por el texto del id (como el informe de participación). El tope de
+     * Insignias de los estudiantes del curso que quien mira puede ver ({@link CourseGroups}), ordenados por el texto del id (como el informe de participación). El tope de
      * {@value #MAX_STUDENTS} trunca EN SILENCIO: los ids que sobran por orden no se devuelven ni se avisa.
      */
     @Transactional(readOnly = true)
@@ -92,7 +92,7 @@ public class BadgeService {
         if (!permissions.has(me, Capabilities.FORUM_MODERATE, course.nodeId()) && !materials.canEdit(course.id())) {
             throw new DomainException(ErrorCode.FORBIDDEN);
         }
-        List<UUID> ids = window(enrollments.enrolledStudentIds(course.id()));
+        List<UUID> ids = window(groups.visibleStudentIds(me, course.id(), null));
         Map<UUID, List<BadgeCode>> byUser = store.codesOf(ids);
         return new Students(ids.stream().map(id -> new StudentBadges(id,
                 byUser.getOrDefault(id, List.of()).stream().sorted(Comparator.naturalOrder()).toList())).toList());

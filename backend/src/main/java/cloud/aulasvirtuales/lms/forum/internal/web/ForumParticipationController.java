@@ -24,14 +24,16 @@ public class ForumParticipationController {
 
     @GetMapping("/participation")
     public ResponseEntity<ParticipationService.Page> report(@PathVariable UUID courseId, @PathVariable UUID spaceId,
+                                                            @RequestParam(required = false) String group,
                                                             @RequestParam(required = false) String cursor,
                                                             @RequestParam(required = false) Integer limit) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(participation.page(courseId, spaceId, cursor, limit));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(participation.page(courseId, spaceId, group, cursor, limit));
     }
 
     @GetMapping("/participation.csv")
-    public ResponseEntity<byte[]> csv(@PathVariable UUID courseId, @PathVariable UUID spaceId) {
-        ParticipationService.CsvExport export = participation.csv(courseId, spaceId);
+    public ResponseEntity<byte[]> csv(@PathVariable UUID courseId, @PathVariable UUID spaceId,
+                                      @RequestParam(required = false) String group) {
+        ParticipationService.CsvExport export = participation.csv(courseId, spaceId, group);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(CSV)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(export.filename()).build().toString())
                 .body(export.content());
