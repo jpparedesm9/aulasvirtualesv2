@@ -35,6 +35,7 @@ class ReadOnlyCourseEventFlowTest extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired cloud.aulasvirtuales.lms.calendar.internal.RecordingStore recordings;
     @MockitoBean CalendarClock clock;
     TestFixtures.ProvisionedTenant t; TenantApi api; String admin, teacher, student, courseId, period;
 
@@ -135,6 +136,20 @@ class ReadOnlyCourseEventFlowTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<java.util.List<Boolean>>json(range, "$.events[?(@.id=='" + id + "')].canEdit")).containsExactly(false);
         assertThat(TenantApi.<java.util.List<String>>json(api.get(student, "/api/tenant/courses/" + courseId + "/calendar/upcoming"), "$.events[*].id"))
                 .contains(id);
+    }
+
+    @Test
+    void aRecordingCannotBeDeletedInAReadOnlyCourseButCanAfterReopening() {
+        String id = TenantApi.json(api.post(teacher, events(), EVENT), "$.id");
+        UUID recording = cloud.aulasvirtuales.lms.shared.tenant.TenantContext.runAs(t.tenantId(), () -> recordings.insert(
+                new cloud.aulasvirtuales.lms.calendar.internal.RecordingStore.Row(null, UUID.fromString(id), UUID.randomUUID(), UUID.randomUUID(), null,
+                        "FAILED", "import-failed", null, null, null, null, null, null, null, null, null)));
+        close();
+
+        assertThat(api.delete(student, event(id) + "/recordings/" + recording)).hasStatus(403);
+        readOnly(api.delete(teacher, event(id) + "/recordings/" + recording));
+        status("ACTIVE");
+        assertThat(api.delete(teacher, event(id) + "/recordings/" + recording)).hasStatus(204);
     }
 
     @Test

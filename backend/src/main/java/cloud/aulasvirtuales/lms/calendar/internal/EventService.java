@@ -149,7 +149,7 @@ public class EventService {
     public EventView update(UUID id, Spec p, Scope scope) {
         EventStore.Row e = require(id);
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
-        access.requireCourseWritable(e.courseId());
+        if (!(e.seriesId() != null && scope == Scope.ALL)) access.requireCourseWritable(e.courseId());   // «Todos» de una serie: tras requireEditsSeries
         if (scope == Scope.THIS && p.recurrence() != null) throw new DomainException(ErrorCode.EVENT_SCOPE_INVALID);
         requireWeekdays(p.recurrence());
         Instant now = clock.now();
@@ -174,6 +174,7 @@ public class EventService {
      */
     private void requireEditsSeries(EventStore.Row opened, SeriesStore.SeriesRow series) {
         if (!access.canEdit(opened.withAudience(series.cohortId(), series.groupId()))) throw new DomainException(ErrorCode.NOT_FOUND);
+        access.requireCourseWritable(opened.courseId());
     }
 
     /** Evento suelto ⇒ primera ocurrencia de una serie nueva anclada en su día local; se añaden los días siguientes que aún no pasaron. */
@@ -427,7 +428,7 @@ public class EventService {
     public void delete(UUID id, Scope scope) {
         EventStore.Row e = require(id);
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
-        access.requireCourseWritable(e.courseId());
+        if (!(e.seriesId() != null && scope == Scope.ALL)) access.requireCourseWritable(e.courseId());   // «Todos» de una serie: tras requireEditsSeries
         Instant now = clock.now();
         if (e.seriesId() == null) {
             List<UUID> orphans = recordings.unpublishedAssetIds(List.of(e.id()));

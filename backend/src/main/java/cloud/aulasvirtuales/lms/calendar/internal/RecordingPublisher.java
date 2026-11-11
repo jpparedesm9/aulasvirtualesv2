@@ -79,7 +79,7 @@ public class RecordingPublisher {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void delete(UUID eventId, UUID recordingId) {
-        editableEvent(eventId);
+        access.requireCourseWritable(editableEvent(eventId).courseId());
         RecordingStore.Row r = recording(eventId, recordingId);
         if (r.publishedItemId() != null) throw new DomainException(ErrorCode.RECORDING_PUBLISHED);
         // solo una terminada (READY) o fallida: borrar una fila viva competiría con quien la está importando
