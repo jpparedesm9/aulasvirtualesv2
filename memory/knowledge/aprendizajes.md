@@ -857,4 +857,4 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **No fiarse de un «RED» que no se vio:** una prueba que nunca falló puede no vigilar nada (cláusulas de la regla sin prueba, «matricular sin paralelo» que no espera al selector). Ver fallar la prueba antes de implementar.
 - **Los cortes de sesión se sobreviven con el registro:** dos reinicios (Docker apagado, `/tmp` vacío) a mitad de tarea; el `progress.md` con BASE por tarea, `Ruling:` y `minor (deferred)` fue el mapa de recuperación. Una verificación que no deja registro en disco no cuenta.
 - **Una corrida de suite que falla por una causa única no es un resultado:** leer el primer error antes de sacar conclusiones, y repetir aisladas las intermitentes (aquí, dos pruebas ajenas, verdes 3/3).
-
+- **Citar la revisión, no parafrasearla:** un resumen escrito por el controlador arrastró un error de una revisión (qué pasa con los roles personalizados) a cinco documentos. Al pasar un hallazgo a runbook, changelog, ADR y memoria, copiar la frase verificada contra el código.

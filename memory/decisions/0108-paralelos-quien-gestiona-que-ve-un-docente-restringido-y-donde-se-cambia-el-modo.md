@@ -37,7 +37,7 @@ La entrega 2 del frente B ([[0106-paralelo-como-grupo-del-curso-periodo-y-permis
 - Un editor que no ve el paralelo de un evento recibe 404 al ver, editar o borrar; la lista de asistencia de un evento con paralelo se filtra a su audiencia.
 
 ### Permiso de calificar
-- Se concede por arquetipo a las instituciones existentes (V46): `assignment:grade` a MANAGER, EDITING_TEACHER y TEACHER; `group:manage` a MANAGER y EDITING_TEACHER; `group:access_all` a MANAGER (V47). Un rol personalizado con `course:update` y otro arquetipo pierde calificar y entregar; uno TEACHER gana calificar. «Profesor sin edición» pasa a calificar y deja de poder entregar.
+- Se concede por arquetipo a las instituciones existentes (V46): `assignment:grade` a MANAGER, EDITING_TEACHER y TEACHER; `group:manage` a MANAGER y EDITING_TEACHER; `group:access_all` a MANAGER (V47). «Profesor sin edición» y todo rol personalizado de arquetipo TEACHER ganan calificar y pierden entregar; un rol personalizado con `course:update` y un arquetipo distinto de MANAGER, EDITING_TEACHER o TEACHER solo pierde calificar (entregar nunca pudo); «Profesor» y el administrador no cambian.
 
 ## Alternativas descartadas
 - **Selector de modo en los ajustes del curso y `PATCH /courses/{id}`** (spec y plan): rompía el límite de peso de la página y dejaba a un docente restringido cambiar el modo (era la tercera fuga). Alternativa de reserva: volver a `PatchCourse.groupMode` exigiendo `group:access_all` (solo administradores).
