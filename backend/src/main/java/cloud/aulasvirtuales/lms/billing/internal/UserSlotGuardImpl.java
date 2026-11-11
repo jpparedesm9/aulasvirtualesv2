@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.identity.UserSlotGuard;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.util.OptionalInt;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -38,5 +39,15 @@ class UserSlotGuardImpl implements UserSlotGuard {
             throw new DomainException(ErrorCode.PLAN_LIMIT_REACHED, e.maxUsers(), used)
                     .withProperty("maxUsers", e.maxUsers()).withProperty("used", used).withProperty("planCode", e.planCode());
         }
+    }
+
+    /** Sin candado y sin exigir transacción previa: una lectura propia basta (el conteo es el mismo que el de {@link #requireSlot()}). */
+    @Override
+    @Transactional(readOnly = true)
+    public OptionalInt freeSeats() {
+        UUID tenantId = TenantContext.require();
+        Entitlement e = entitlements.compute(tenantId);
+        if (e.unlimited()) return OptionalInt.empty();
+        return OptionalInt.of(Math.max(0, e.maxUsers() - subs.countActiveUsers(tenantId)));
     }
 }
