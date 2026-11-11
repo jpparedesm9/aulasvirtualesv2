@@ -11,6 +11,9 @@ export async function Dashboard() {
   const tn = await getTranslations('nav');
   // «Mis cursos» se pide a la vez que /me; los dominios (solo administradores) los pide el navegador en FirstSteps: un viaje menos en serie.
   const { me, data: mine } = await requireSession('/', (token) => serverApi<MyCourse[]>('/api/tenant/me/courses', token).catch(() => [] as MyCourse[]));
+  // Los cursos de un periodo cerrado (solo lectura) van en «Anteriores», debajo de los demás.
+  const current = mine.filter((m) => !m.course.readOnly);
+  const previous = mine.filter((m) => m.course.readOnly);
   const isAdmin = hasCapability(me, 'tenant:domains:manage');
   const quick: { href: string; label: string; icon: LucideIcon }[] = [];
   if (hasCapability(me, 'users:view')) quick.push({ href: '/admin/users', label: tn('users'), icon: Users });
@@ -19,14 +22,27 @@ export async function Dashboard() {
   return (
     <div className="flex flex-col gap-7">
       <Hero title={t('greeting', { name: me.displayName.split(' ')[0] ?? me.displayName })} subtitle={t('subtitle')} />
-      {mine.length > 0 ? (
+      {current.length > 0 ? (
         <section aria-labelledby="my-courses">
           <div className="mb-5 flex items-center justify-between gap-4">
             <h2 id="my-courses" className="ds-overline">{t('myCourses')}</h2>
             <Link href="/courses">{t('myCoursesAll')}</Link>
           </div>
           <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {mine.slice(0, 6).map((m) => (
+            {current.slice(0, 6).map((m) => (
+              <li key={m.course.id}><CourseCard href={`/courses/${m.course.id}`} title={m.course.fullName} meta={m.course.shortName} tag={m.roles.join(' · ')} cover={coverFor(m.course.id)} /></li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {previous.length > 0 ? (
+        <section aria-labelledby="previous-courses">
+          <div className="mb-5 flex items-center justify-between gap-4">
+            <h2 id="previous-courses" className="ds-overline">{t('previous')}</h2>
+            {current.length === 0 ? <Link href="/courses">{t('myCoursesAll')}</Link> : null}
+          </div>
+          <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {previous.slice(0, 6).map((m) => (
               <li key={m.course.id}><CourseCard href={`/courses/${m.course.id}`} title={m.course.fullName} meta={m.course.shortName} tag={m.roles.join(' · ')} cover={coverFor(m.course.id)} /></li>
             ))}
           </ul>

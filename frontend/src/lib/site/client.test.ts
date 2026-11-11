@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
-import { MAX_SITE_IMAGE_BYTES, SiteImageError, uploadSiteImage, useSiteCoursesById } from './client';
+import { MAX_SITE_IMAGE_BYTES, SiteImageError, uploadSiteImage, useSiteCourses, useSiteCoursesById } from './client';
 
 class FakeXhr {
   static last: FakeXhr | null = null;
@@ -131,5 +131,18 @@ describe('useSiteCoursesById', () => {
     renderHook(() => useSiteCoursesById([], true), { wrapper: wrapper() });
     await new Promise((r) => setTimeout(r, 10));
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('useSiteCourses', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('pide los cursos de todos los periodos, también los ocultos', async () => {
+    const urls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => { urls.push(String(input)); return Response.json({ content: [], totalElements: 0, page: 0, size: 100 }); });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSiteCourses({ enabled: true, query: ' mat ' }), { wrapper: ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(urls).toEqual(['/bff/tenant/courses?page=0&size=100&includeHidden=true&period=all&query=mat']);
   });
 });

@@ -22,7 +22,7 @@
     "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "videoService": "Video service", "realtimekit": "Meetings (RealtimeKit)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals", "billingPendingCancellations": "Pending cancellations"
   },
   "home": {
-    "myCourses": "My courses", "myCoursesAll": "Browse all courses",
+    "myCourses": "My courses", "myCoursesAll": "Browse all courses", "previous": "Previous",
     "greeting": "Hello, {name}", "subtitle": "Here is what you can do today.", "quickActions": "Quick actions",
     "firstSteps": "First steps", "firstStepsDescription": "Set up your institution so your team can sign in.",
     "stepDomain": "Verify your own domain", "stepUsers": "Invite your first user", "stepTheme": "Choose and customize the theme",
@@ -2018,6 +2018,9 @@
     "createBody": "Every course starts with manual enrolment and a disabled self-enrolment.",
     "search": "Search courses",
     "allCategories": "All categories",
+    "activePeriods": "Active terms",
+    "allPeriods": "All terms",
+    "previous": "Previous",
     "noCategory": "No category",
     "empty": "No courses to show",
     "emptyBody": "Try another search or category.",

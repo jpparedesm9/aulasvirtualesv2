@@ -22,7 +22,7 @@
     "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "bunny": "Vídeo (Bunny)", "videoService": "Servicio de vídeo", "realtimekit": "Reuniones (RealtimeKit)", "mail": "Correo", "paypal": "PayPal", "audit": "Auditoría", "ai": "Inteligencia artificial", "groupBilling": "Cobros", "billingPlans": "Planes", "billingSubscriptions": "Suscripciones", "billingPayments": "Pagos", "billingCoupons": "Cupones", "billingWithdrawals": "Retiros", "billingPendingCancellations": "Bajas pendientes"
   },
   "home": {
-    "myCourses": "Mis cursos", "myCoursesAll": "Ver todos los cursos",
+    "myCourses": "Mis cursos", "myCoursesAll": "Ver todos los cursos", "previous": "Anteriores",
     "greeting": "Hola, {name}", "subtitle": "Esto es lo que puedes hacer hoy.", "quickActions": "Accesos rápidos",
     "firstSteps": "Primeros pasos", "firstStepsDescription": "Configura tu institución para que tu equipo pueda entrar.",
     "stepDomain": "Verifica tu dominio propio", "stepUsers": "Invita a tu primer usuario", "stepTheme": "Elige y personaliza el tema",
@@ -2018,6 +2018,9 @@
     "createBody": "Cada curso nace con matrícula manual y un autoservicio deshabilitado.",
     "search": "Buscar cursos",
     "allCategories": "Todas las categorías",
+    "activePeriods": "Periodos activos",
+    "allPeriods": "Todos los periodos",
+    "previous": "Anteriores",
     "noCategory": "Sin categoría",
     "empty": "No hay cursos que mostrar",
     "emptyBody": "Prueba con otra búsqueda o categoría.",

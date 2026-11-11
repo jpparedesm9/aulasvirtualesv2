@@ -58,10 +58,10 @@ export interface PickerCourse { id: string; fullName: string; shortName: string;
 
 export const toPickerCourse = (c: CourseDto): PickerCourse => ({ id: c.id, fullName: c.fullName, shortName: c.shortName, summary: c.summary || null, visible: c.visible });
 
-/** Cursos de la institución (también los ocultos) por nombre; solo se consulta cuando `enabled` (selector abierto o bloque en la página). */
+/** Cursos de la institución (también los ocultos y los de cualquier periodo) por nombre; solo se consulta cuando `enabled` (selector abierto o bloque en la página). */
 export function useSiteCourses({ enabled, query = '' }: { enabled: boolean; query?: string }) {
   const q = query.trim();
-  const path = `tenant/courses?page=0&size=100&includeHidden=true${q ? `&query=${encodeURIComponent(q)}` : ''}`;
+  const path = `tenant/courses?page=0&size=100&includeHidden=true&period=all${q ? `&query=${encodeURIComponent(q)}` : ''}`;
   return useApiQuery<PageResponse<CourseDto>>(['site-courses', q], path, { enabled, staleTime: 60_000 });
 }
 
