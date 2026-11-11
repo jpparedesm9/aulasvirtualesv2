@@ -50,6 +50,13 @@ public class UserImportRow {
     public UUID getUserId() { return userId; }
     public String getUsername() { return username; }
 
+    /** Anota la cuenta de la persona (creada o existente) en una fila que sigue pendiente de sus asignaciones. */
+    public void assignAccount(Outcome outcome, UUID userId, String username) {
+        this.outcome = outcome;
+        this.userId = userId;
+        this.username = username;
+    }
+
     /** Cierra la fila con su resultado; el motivo solo tiene sentido en un error, la nota es un aviso opcional. */
     public void resolve(Outcome outcome, String reason, String note, UUID userId, String username) {
         this.outcome = outcome;

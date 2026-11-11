@@ -22,6 +22,10 @@ public interface WelcomeQueueRepository extends JpaRepository<WelcomeQueueEntry,
     @Query(value = "SELECT * FROM welcome_queue WHERE id = :id AND status = 'PENDING' FOR UPDATE SKIP LOCKED", nativeQuery = true)
     Optional<WelcomeQueueEntry> lockPending(@Param("id") UUID id);
 
+    /** Cuántas entradas tiene el trabajo por estado: filas {@code [status, count]}. */
+    @Query(value = "SELECT status, count(*) FROM welcome_queue WHERE job_id = :jobId GROUP BY status", nativeQuery = true)
+    List<Object[]> countByStatusOfJob(@Param("jobId") UUID jobId);
+
     /** Borra las entradas ya terminadas (entregadas, saltadas o fallidas) creadas antes de {@code cutoff}; las pendientes nunca. */
     @Modifying
     @Query("delete from WelcomeQueueEntry e where e.status <> cloud.aulasvirtuales.lms.userimport.internal.domain.WelcomeQueueEntry.Status.PENDING and e.createdAt < :cutoff")

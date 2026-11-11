@@ -62,6 +62,12 @@ public class UserImportJob {
         this.existingCount = existingCount;
         this.errorRows = errorRows;
     }
+    /** Suma a los contadores (el llamador tiene bloqueado el trabajo: los pasos de dos réplicas no se pisan). */
+    public void addCounts(int processedPeople, int createdCount, int existingCount, int errorRows) {
+        setCounters(this.processedPeople + processedPeople, this.createdCount + createdCount, this.existingCount + existingCount,
+                this.errorRows + errorRows);
+    }
+    public boolean isActive() { return status == Status.PENDING || status == Status.RUNNING; }
     public void markCompleted() { this.status = Status.COMPLETED; this.finishedAt = Instant.now(); }
     public void markFailed(String error) {
         this.status = Status.FAILED;

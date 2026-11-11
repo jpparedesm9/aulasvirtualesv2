@@ -92,8 +92,12 @@ app:
     welcome-per-tick: 50
     welcome-delay: PT1M
     welcome-max-attempts: 5
-    # La limpieza diaria borra lo terminado de más de esta antigüedad (las bienvenidas pendientes nunca).
+    # La limpieza diaria borra lo terminado de más de esta antigüedad (las bienvenidas pendientes y los trabajos activos nunca).
     retention: P30D
+    # El trabajo de carga procesa como mucho people-per-tick personas por institución cada process-delay, cada una en
+    # transacciones cortas propias.
+    people-per-tick: 25
+    process-delay: PT10S
   assignment:
     # Tareas: recordatorio de plazo a quien aún no entregó (cadencia, primera pasada y antelación) y barrido diario de
     # subidas abandonadas (assets READY de entregas que nunca llegaron a una entrega, tras 24 h).
