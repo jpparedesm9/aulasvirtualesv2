@@ -1,0 +1,174 @@
+package cloud.aulasvirtuales.lms.userimport.internal;
+
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.springframework.context.support.DefaultMessageSourceResolvable;
+
+/**
+ * Lector del CSV de la carga masiva de usuarios. UTF-8 (con o sin BOM), como mucho {@link #MAX_BYTES} bytes y {@link #MAX_ROWS} filas
+ * de datos, cabecera obligatoria con al menos la columna de correo. Las cabeceras se reconocen en español o en inglés, sin distinguir
+ * mayúsculas ni tildes, en cualquier orden; una columna desconocida se ignora. El separador lo decide la línea de cabecera: «;» si
+ * tiene más «;» que «,» (así un nombre «Pérez, Ana» en un archivo con «;» no parte la celda). Celdas entre comillas con el escape
+ * {@code ""}; cada línea física es una fila, y una comilla sin cerrar al final de la línea es un error de esa fila ({@code parse-error}),
+ * nunca del archivo entero. Las líneas en blanco (o sin ningún dato) no son filas pero cuentan para el número de línea.
+ * <p>
+ * Un archivo que no se puede leer es {@code IMPORT_FILE_INVALID} con su motivo en la propiedad {@code reason} ({@code too-large},
+ * {@code too-many-rows}, {@code not-utf8}, {@code no-header}, {@code no-email-column}; texto en {@code import.file.<motivo>}).
+ */
+public final class UserCsv {
+    private UserCsv() { }
+
+    /** 2 MB = 2 × 1024 × 1024 bytes. */
+    public static final int MAX_BYTES = 2 * 1024 * 1024;
+    /** Filas de datos (sin contar la cabecera ni las líneas en blanco). */
+    public static final int MAX_ROWS = 5000;
+    public static final String PARSE_ERROR = "parse-error";
+
+    /**
+     * Una fila de datos. {@code line} es su línea en el archivo (la cabecera es la 1). Las celdas vacías o ausentes son {@code null};
+     * las demás van sin espacios a los lados. {@code parseProblem} es {@link #PARSE_ERROR} si la fila no se pudo leer.
+     */
+    public record ParsedRow(int line, String email, String name, String username, String role, String cohort, String course,
+                            String courseRole, String group, String locale, String parseProblem) { }
+
+    public record ParsedFile(List<ParsedRow> rows) { }
+
+    private enum Column { EMAIL, NAME, USERNAME, ROLE, COHORT, COURSE, COURSE_ROLE, GROUP, LOCALE }
+
+    private static final Map<String, Column> HEADERS = Map.ofEntries(
+            Map.entry("correo", Column.EMAIL), Map.entry("email", Column.EMAIL),
+            Map.entry("nombre", Column.NAME), Map.entry("name", Column.NAME),
+            Map.entry("usuario", Column.USERNAME), Map.entry("username", Column.USERNAME),
+            Map.entry("rol", Column.ROLE), Map.entry("role", Column.ROLE),
+            Map.entry("cohorte", Column.COHORT), Map.entry("cohort", Column.COHORT),
+            Map.entry("curso", Column.COURSE), Map.entry("course", Column.COURSE),
+            Map.entry("rol_curso", Column.COURSE_ROLE), Map.entry("course_role", Column.COURSE_ROLE),
+            Map.entry("paralelo", Column.GROUP), Map.entry("group", Column.GROUP),
+            Map.entry("idioma", Column.LOCALE), Map.entry("locale", Column.LOCALE));
+
+    public static ParsedFile parse(byte[] content) {
+        if (content != null && content.length > MAX_BYTES) throw fileInvalid("too-large");
+        String text = decode(content == null ? new byte[0] : content);
+        String[] lines = text.split("\r\n|\r|\n", -1);
+
+        int headerIndex = 0;
+        while (headerIndex < lines.length && lines[headerIndex].isBlank()) headerIndex++;
+        if (headerIndex == lines.length) throw fileInvalid("no-header");
+        String header = lines[headerIndex];
+        char separator = count(header, ';') > count(header, ',') ? ';' : ',';
+        int[] columns = columns(split(header, separator));
+
+        List<ParsedRow> rows = new ArrayList<>();
+        for (int i = headerIndex + 1; i < lines.length; i++) {
+            if (lines[i].isBlank()) continue;
+            int line = i + 1;
+            List<String> cells = split(lines[i], separator);
+            if (cells == null) {
+                rows.add(new ParsedRow(line, null, null, null, null, null, null, null, null, null, PARSE_ERROR));
+            } else if (cells.stream().allMatch(String::isBlank)) {
+                continue;
+            } else {
+                rows.add(new ParsedRow(line, cell(cells, columns, Column.EMAIL), cell(cells, columns, Column.NAME),
+                        cell(cells, columns, Column.USERNAME), cell(cells, columns, Column.ROLE), cell(cells, columns, Column.COHORT),
+                        cell(cells, columns, Column.COURSE), cell(cells, columns, Column.COURSE_ROLE), cell(cells, columns, Column.GROUP),
+                        cell(cells, columns, Column.LOCALE), null));
+            }
+            if (rows.size() > MAX_ROWS) throw fileInvalid("too-many-rows");
+        }
+        return new ParsedFile(List.copyOf(rows));
+    }
+
+    /** UTF-8 estricto (una secuencia inválida es error, no un «�»), sin el BOM inicial. */
+    private static String decode(byte[] content) {
+        int offset = content.length >= 3 && content[0] == (byte) 0xEF && content[1] == (byte) 0xBB && content[2] == (byte) 0xBF ? 3 : 0;
+        try {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(content, offset, content.length - offset)).toString();
+        } catch (CharacterCodingException e) {
+            throw fileInvalid("not-utf8");
+        }
+    }
+
+    /** Posición de cada columna conocida (la primera si se repite), o -1; sin ninguna conocida no hay cabecera. */
+    private static int[] columns(List<String> headerCells) {
+        if (headerCells == null) throw fileInvalid("no-header");
+        int[] columns = new int[Column.values().length];
+        Arrays.fill(columns, -1);
+        boolean any = false;
+        for (int c = 0; c < headerCells.size(); c++) {
+            Column column = HEADERS.get(normalizeHeader(headerCells.get(c)));
+            if (column == null) continue;
+            any = true;
+            if (columns[column.ordinal()] < 0) columns[column.ordinal()] = c;
+        }
+        if (!any) throw fileInvalid("no-header");
+        if (columns[Column.EMAIL.ordinal()] < 0) throw fileInvalid("no-email-column");
+        return columns;
+    }
+
+    /** Sin tildes, en minúsculas, y los espacios o guiones como «_» («Rol curso», «course-role»). */
+    private static String normalizeHeader(String h) {
+        String plain = Normalizer.normalize(h.trim(), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        return plain.toLowerCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
+    }
+
+    private static String cell(List<String> cells, int[] columns, Column column) {
+        int idx = columns[column.ordinal()];
+        if (idx < 0 || idx >= cells.size()) return null;
+        String v = cells.get(idx).trim();
+        return v.isEmpty() ? null : v;
+    }
+
+    /** Celdas de una línea; {@code null} si una comilla queda sin cerrar. Una comilla en mitad de una celda sin comillas es texto. */
+    private static List<String> split(String line, char separator) {
+        List<String> cells = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        boolean quoted = false;
+        boolean cellWasQuoted = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (quoted) {
+                if (ch != '"') {
+                    cur.append(ch);
+                } else if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    cur.append('"');
+                    i++;
+                } else {
+                    quoted = false;
+                }
+            } else if (ch == separator) {
+                cells.add(cur.toString());
+                cur.setLength(0);
+                cellWasQuoted = false;
+            } else if (ch == '"' && !cellWasQuoted && cur.toString().isBlank()) {
+                cur.setLength(0);       // los espacios antes de la comilla de apertura no cuentan
+                quoted = true;
+                cellWasQuoted = true;
+            } else {
+                cur.append(ch);
+            }
+        }
+        if (quoted) return null;
+        cells.add(cur.toString());
+        return cells;
+    }
+
+    private static long count(String s, char c) {
+        return s.chars().filter(ch -> ch == c).count();
+    }
+
+    private static DomainException fileInvalid(String reason) {
+        return new DomainException(ErrorCode.IMPORT_FILE_INVALID, new DefaultMessageSourceResolvable(new String[]{"import.file." + reason}, reason))
+                .withProperty("reason", reason);
+    }
+}

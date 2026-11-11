@@ -1,0 +1,118 @@
+package cloud.aulasvirtuales.lms.userimport.internal;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.userimport.internal.UserCsv.ParsedFile;
+import cloud.aulasvirtuales.lms.userimport.internal.UserCsv.ParsedRow;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.Charset;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.Test;
+
+/** Lector del CSV de la carga masiva: cabeceras en dos idiomas, separador decidido por la cabecera, comillas, BOM y límites. */
+class UserCsvTest {
+
+    private static ParsedFile parse(String text) {
+        return UserCsv.parse(text.getBytes(UTF_8));
+    }
+
+    /** El motivo ({@code reason}) de un {@code IMPORT_FILE_INVALID}. */
+    private static void fileError(String reason, ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(DomainException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.IMPORT_FILE_INVALID);
+            assertThat(e.properties()).containsEntry("reason", reason);
+        });
+    }
+
+    @Test
+    void headersInSpanishOrEnglishAnyCaseAndOrder() {
+        ParsedFile es = parse("Idioma,CORREO,Nombre,usuario,ROL,Cohorte,curso,Rol_Curso,paralelo,otra\n"
+                + "en,ana@x.org,Ana Pérez,ana.p,admin,8A,MAT101,teacher,A,se ignora\n");
+        assertThat(es.rows()).containsExactly(
+                new ParsedRow(2, "ana@x.org", "Ana Pérez", "ana.p", "admin", "8A", "MAT101", "teacher", "A", "en", null));
+
+        // en inglés, en otro orden, con tildes en la cabecera y columnas opcionales vacías o ausentes
+        ParsedFile en = parse("Course_Role,NAME,Group,Email,Course,Locale,Usuarió,Cohórt\n"
+                + "student,Beto,,beto@x.org,LEN101,,,\n");
+        assertThat(en.rows()).containsExactly(
+                new ParsedRow(2, "beto@x.org", "Beto", null, null, null, "LEN101", "student", null, null, null));
+
+        // solo la columna de correo es obligatoria
+        assertThat(parse("email\ncarla@x.org\n").rows()).containsExactly(
+                new ParsedRow(2, "carla@x.org", null, null, null, null, null, null, null, null, null));
+    }
+
+    @Test
+    void theSeparatorIsDecidedByTheHeaderLine() {
+        // cabecera con «;»: la coma de un nombre no parte la celda (la importación de matrículas lo leería con «,»)
+        ParsedFile semicolon = parse("correo;nombre;curso\nana@x.org;Pérez, Ana;MAT101\n");
+        assertThat(semicolon.rows()).singleElement().satisfies(r -> {
+            assertThat(r.name()).isEqualTo("Pérez, Ana");
+            assertThat(r.course()).isEqualTo("MAT101");
+        });
+
+        // cabecera con «,»: un «;» dentro de una celda es texto
+        ParsedFile comma = parse("correo,nombre,curso\nana@x.org,Ana; la de 8.º,MAT101\n");
+        assertThat(comma.rows()).singleElement().satisfies(r -> {
+            assertThat(r.name()).isEqualTo("Ana; la de 8.º");
+            assertThat(r.course()).isEqualTo("MAT101");
+        });
+    }
+
+    @Test
+    void bomQuotesAndEscapedQuotes() {
+        byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+        String body = "correo,nombre,curso\r\n"
+                + "\"ana@x.org\",\"Ana \"\"la Grande\"\" Pérez\",\"MAT, 101\"\r\n"
+                + "\r\n"                                     // las líneas en blanco no son filas, pero cuentan para el número de línea
+                + ",,\r\n"                                   // una fila sin ningún dato (Excel las deja al final) tampoco
+                + "beto@x.org,\"Beto\r\n"                    // un salto de línea dentro de comillas es un error de esa fila
+                + "carla@x.org,Carla,LEN101\n";
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes(bom);
+        out.writeBytes(body.getBytes(UTF_8));
+
+        ParsedFile f = UserCsv.parse(out.toByteArray());
+
+        assertThat(f.rows()).hasSize(3);
+        assertThat(f.rows().get(0)).isEqualTo(
+                new ParsedRow(2, "ana@x.org", "Ana \"la Grande\" Pérez", null, null, null, "MAT, 101", null, null, null, null));
+        assertThat(f.rows().get(1)).satisfies(r -> {
+            assertThat(r.line()).isEqualTo(5);
+            assertThat(r.parseProblem()).isEqualTo("parse-error");
+        });
+        assertThat(f.rows().get(2)).isEqualTo(
+                new ParsedRow(6, "carla@x.org", "Carla", null, null, null, "LEN101", null, null, null, null));
+    }
+
+    @Test
+    void limitsAndMissingHeaderAreFileErrors() {
+        // 5000 filas de datos caben; 5001 no
+        StringBuilder rows = new StringBuilder("correo,nombre\n");
+        for (int i = 0; i < 5000; i++) rows.append("p").append(i).append("@x.org,Persona ").append(i).append('\n');
+        assertThat(parse(rows.toString()).rows()).hasSize(5000);
+        fileError("too-many-rows", () -> parse(rows + "otra@x.org,Otra\n"));
+
+        // 2 MB exactos (2 × 1024 × 1024 bytes) se leen; un byte más, no
+        assertThat(UserCsv.MAX_BYTES).isEqualTo(2 * 1024 * 1024);
+        String head = "correo,nombre\nana@x.org,";
+        byte[] exact = (head + "a".repeat(UserCsv.MAX_BYTES - head.length())).getBytes(UTF_8);
+        assertThat(exact).hasSize(UserCsv.MAX_BYTES);
+        assertThat(UserCsv.parse(exact).rows()).singleElement().satisfies(r -> assertThat(r.name()).hasSize(UserCsv.MAX_BYTES - head.length()));
+        byte[] tooBig = (head + "a".repeat(UserCsv.MAX_BYTES - head.length() + 1)).getBytes(UTF_8);
+        fileError("too-large", () -> UserCsv.parse(tooBig));
+
+        // sin columna de correo, sin cabecera o vacío
+        fileError("no-email-column", () -> parse("nombre,curso\nAna,MAT101\n"));
+        fileError("no-header", () -> parse("ana@x.org,Ana\nbeto@x.org,Beto\n"));
+        fileError("no-header", () -> parse("\n\n  \n"));
+        fileError("no-header", () -> UserCsv.parse(new byte[0]));
+
+        // no es UTF-8 (un «é» en Windows-1252)
+        fileError("not-utf8", () -> UserCsv.parse("correo,nombre\nana@x.org,Pérez\n".getBytes(Charset.forName("windows-1252"))));
+    }
+}
