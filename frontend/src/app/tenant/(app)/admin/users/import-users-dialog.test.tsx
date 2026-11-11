@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act } from 'react';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { expectStackedLabels } from '@/test/stacked-table';
@@ -154,7 +155,7 @@ describe('ImportUsersDialog', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let gets = 0;
     server((url) => {
-      if (url.endsWith('/j1')) { gets++; return Response.json(gets < 2 ? job() : job({ status: 'COMPLETED', processedPeople: 4, createdCount: 3, errorRows: 1, welcomesQueued: 3 })); }
+      if (url.endsWith('/j1')) { gets++; return Response.json(gets < 2 ? job() : job({ status: 'COMPLETED', processedPeople: 4, createdCount: 3, errorRows: 1, welcomesQueued: 3, welcomesDelivered: 3 })); }
       return Response.json(preview());
     }, [job()]);
     render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
@@ -193,6 +194,85 @@ describe('ImportUsersDialog', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
     expect(await screen.findByText('La carga se detuvo: la cuenta de quien la lanzó ya no existe.')).toBeInTheDocument();
     expect(screen.getByText('Detenida')).toBeInTheDocument();
+  });
+
+  it('un trabajo retomado sigue a la vista aunque la lista se vuelva a leer sin activos (reconexión)', async () => {
+    const list = [job()];
+    let gets = 0;
+    server((url) => (url.endsWith('/j1') ? Response.json(gets++ < 1 ? job() : job({ status: 'COMPLETED', processedPeople: 4 })) : Response.json(preview())), list);
+    render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    await screen.findByRole('progressbar');
+    list.length = 0;
+    await act(async () => { onlineManager.setOnline(false); });
+    await act(async () => { onlineManager.setOnline(true); });
+    expect(await screen.findByRole('button', { name: 'Descargar informe' })).toBeInTheDocument();
+    expect(screen.getByText('Terminada')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Archivo CSV')).toBeNull();
+  });
+
+  it('el avance y las bienvenidas están en una región que se anuncia', async () => {
+    server((url) => (url.endsWith('/j1') ? Response.json(job({ processedPeople: 2, welcomesQueued: 2, welcomesDelivered: 1 })) : Response.json(preview())), [job()]);
+    render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    const progress = await screen.findByText('2 de 4 personas procesadas');
+    const live = progress.closest('[aria-live="polite"]');
+    expect(live).not.toBeNull();
+    expect(live).toHaveTextContent('Bienvenidas entregadas al servicio de correo: 1 de 2');
+  });
+
+  it('el foco pasa al encabezado de cada paso: vista previa y luego avance', async () => {
+    server((url) => (url.includes('?sendWelcome') ? Response.json(job({ status: 'PENDING', processedPeople: 0 }), { status: 202 }) : url.endsWith('/j1') ? Response.json(job()) : Response.json(preview())));
+    render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    await previewFile();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Resultado de la vista previa' })).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Importar' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Avance de la carga' })).toHaveFocus());
+  });
+
+  it('al retomar un trabajo en curso el foco va al avance', async () => {
+    server((url) => (url.endsWith('/j1') ? Response.json(job()) : Response.json(preview())), [job()]);
+    const { container } = render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Avance de la carga' })).toHaveFocus());
+    await expectNoA11yViolations(container.ownerDocument.body);
+  });
+
+  it('si falla una lectura del avance lo avisa sin perder el último estado', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let gets = 0;
+    server((url) => {
+      if (!url.endsWith('/j1')) return Response.json(preview());
+      gets++;
+      return gets === 2 ? problem(503, 'UNAVAILABLE') : Response.json(job({ processedPeople: gets === 1 ? 1 : 3 }));
+    }, [job()]);
+    render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    await screen.findByText('1 de 4 personas procesadas');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(await screen.findByText('No se pudo actualizar el progreso; reintentando…')).toBeInTheDocument();
+    expect(screen.getByText('1 de 4 personas procesadas')).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(await screen.findByText('3 de 4 personas procesadas')).toBeInTheDocument();
+    expect(screen.queryByText('No se pudo actualizar el progreso; reintentando…')).toBeNull();
+  });
+
+  it('en una vista previa grande muestra todos los errores y las demás filas de 200 en 200', async () => {
+    const rows = Array.from({ length: 1000 }, (_, i) => ({
+      line: i + 2, email: `p${i}@demo.edu`, username: `p${i}`, outcome: (i % 100 === 99 ? 'ERROR' : 'CREATE') as 'ERROR' | 'CREATE',
+      problems: i % 100 === 99 ? ['email-invalid'] : [], notes: [],
+    }));
+    server(() => Response.json({ rows, summary: { newAccounts: 990, existingAccounts: 0, assignments: 0, errorRows: 10, freeSeats: null, fits: true } }));
+    render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    await previewFile();
+    const table = screen.getByRole('table');
+    const dataRows = () => within(table).getAllByRole('row').length - 1;
+    // los 10 errores (aunque estén al final) y las 200 primeras de las demás
+    expect(dataRows()).toBe(210);
+    expect(within(table).getByText('p999@demo.edu')).toBeInTheDocument();
+    expect(within(table).queryByText('p500@demo.edu')).toBeNull();
+    expect(screen.getByText('Se muestran 210 de 1000 filas')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Mostrar más' }));
+    expect(dataRows()).toBe(410);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Solo errores' }));
+    expect(dataRows()).toBe(10);
+    expect(screen.queryByRole('button', { name: 'Mostrar más' })).toBeNull();
   });
 
   describe('descargas', () => {

@@ -2,7 +2,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, Spinner } from '@/components/ui';
 import { userImportApi } from '@/lib/user-import/api';
 import { userImportErrorMessage } from '@/lib/user-import/errors';
@@ -42,8 +42,20 @@ function ImportUsersBody({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<'preview' | 'start' | 'report' | null>(null);
   const [started, setStarted] = useState<UserImportJob | null>(null);
-  const { job, checking } = useActiveImport(started);
+  const { job, checking, pollFailed } = useActiveImport(started);
   const finished = job !== null && !isActiveImport(job.status);
+
+  // Al cambiar de paso (vista previa, avance) el foco va a su encabezado, para que el lector de pantalla lo anuncie y el teclado siga ahí.
+  const step = checking ? 'checking' : job ? 'progress' : preview ? 'preview' : 'picker';
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  const progressHeading = useRef<HTMLHeadingElement>(null);
+  const lastStep = useRef(step);
+  useEffect(() => {
+    if (lastStep.current === step) return;
+    lastStep.current = step;
+    if (step === 'preview') previewHeading.current?.focus();
+    else if (step === 'progress') progressHeading.current?.focus();
+  }, [step]);
 
   // Al terminar cambian la lista de usuarios y el uso del plan.
   useEffect(() => {
@@ -65,7 +77,7 @@ function ImportUsersBody({ onClose }: { onClose: () => void }) {
     return (
       <div className="grid gap-7">
         {error ? <Alert tone="danger">{error}</Alert> : null}
-        <ImportProgress job={job} />
+        <ImportProgress job={job} pollFailed={pollFailed} headingRef={progressHeading} />
         <DialogFooter className="mt-0">
           <Button variant="secondary" onClick={onClose}>{tc('close')}</Button>
           {finished ? (
@@ -89,7 +101,7 @@ function ImportUsersBody({ onClose }: { onClose: () => void }) {
           <Download className="size-icon" strokeWidth={1.75} aria-hidden />{t('template')}
         </Button>
       </div>
-      {preview ? <ImportPreview preview={preview} /> : null}
+      {preview ? <ImportPreview preview={preview} headingRef={previewHeading} /> : null}
       <Checkbox id="iu-welcome" label={t('sendWelcome')} description={t('sendWelcomeHelp')} checked={sendWelcome} onCheckedChange={setSendWelcome} />
       <DialogFooter className="mt-0">
         <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>

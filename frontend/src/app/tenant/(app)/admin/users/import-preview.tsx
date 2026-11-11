@@ -1,17 +1,34 @@
 'use client';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
-import { Alert, Badge, Checkbox, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui';
+import { useMemo, useState, type Ref } from 'react';
+import { Alert, Badge, Button, Checkbox, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui';
 import type { ImportPreview as Preview, PreviewOutcome } from '@/lib/user-import/types';
 
 const TONE: Record<PreviewOutcome, 'success' | 'info' | 'danger'> = { CREATE: 'success', EXISTING: 'info', ERROR: 'danger' };
+/** Filas sin error que se pintan de cada vez: un archivo de 5000 filas no llena el diálogo de nodos. Los errores se pintan siempre. */
+export const PREVIEW_PAGE = 200;
 
-/** Contadores de la vista previa, aviso si las cuentas nuevas no caben y la tabla de filas (filtrable por errores). */
-export function ImportPreview({ preview }: { preview: Preview }) {
+export interface ImportPreviewProps {
+  preview: Preview;
+  /** Encabezado del paso, al que el diálogo lleva el foco al llegar aquí. */
+  headingRef?: Ref<HTMLHeadingElement>;
+}
+
+/**
+ * Contadores de la vista previa, aviso si las cuentas nuevas no caben y la tabla de filas (filtrable por errores). Se ven siempre todas
+ * las filas con error y, de las demás, las primeras {@link PREVIEW_PAGE}; «Mostrar más» añade otras tantas. El orden es el del archivo.
+ */
+export function ImportPreview({ preview, headingRef }: ImportPreviewProps) {
   const t = useTranslations('userImport');
   const [onlyErrors, setOnlyErrors] = useState(false);
+  const [limit, setLimit] = useState(PREVIEW_PAGE);
   const { summary } = preview;
-  const rows = onlyErrors ? preview.rows.filter((r) => r.outcome === 'ERROR') : preview.rows;
+  const others = useMemo(() => preview.rows.filter((r) => r.outcome !== 'ERROR').length, [preview.rows]);
+  const rows = useMemo(() => {
+    let shown = 0;
+    return preview.rows.filter((r) => r.outcome === 'ERROR' || (!onlyErrors && shown++ < limit));
+  }, [preview.rows, onlyErrors, limit]);
+  const hidden = onlyErrors ? 0 : Math.max(0, others - limit);
   // Una clave que esta versión de la interfaz no conoce se muestra tal cual antes que nada.
   const text = (group: 'problems' | 'notes', key: string) => (t.has(`${group}.${key}`) ? t(`${group}.${key}`) : key);
   const counters = [
@@ -20,7 +37,8 @@ export function ImportPreview({ preview }: { preview: Preview }) {
   ] as const;
 
   return (
-    <div className="grid gap-6">
+    <section aria-labelledby="iu-preview-heading" className="grid gap-6">
+      <h3 id="iu-preview-heading" ref={headingRef} tabIndex={-1} className="rounded-sm text-sm font-semibold text-fg-default focus-visible:focus-ring">{t('previewHeading')}</h3>
       <ul aria-label={t('summaryLabel')} className="grid grid-cols-2 gap-4 sm:grid-cols-5">
         {counters.map(([label, value]) => (
           <li key={label} className="grid gap-1 rounded-md bg-fill-subtle px-5 py-4">
@@ -60,6 +78,12 @@ export function ImportPreview({ preview }: { preview: Preview }) {
           </TableBody>
         </Table>
       </div>
-    </div>
+      {hidden > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="text-xs tabular-nums text-fg-muted">{t('shownRows', { shown: rows.length, total: preview.rows.length })}</p>
+          <Button variant="secondary" size="sm" onClick={() => setLimit((l) => l + PREVIEW_PAGE)}>{t('showMore')}</Button>
+        </div>
+      ) : null}
+    </section>
   );
 }
