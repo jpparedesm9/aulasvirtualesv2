@@ -162,6 +162,25 @@ class WelcomeQueueTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aWelcomeTheMailLaneDoesNotAdmitStaysPendingAndIsRetried() {
+        UUID u = passwordless(t, "carril.lleno");
+        enqueue(t, List.of(u));
+        mails.rejectingBulk(true);   // carril de avisos lleno, cupo de la institución agotado o apagándose
+
+        assertThat(deliver(t)).isEqualTo(1);
+        WelcomeQueueEntry e = entryOf(u);
+        assertThat(e.getStatus()).isEqualTo(Status.PENDING);
+        assertThat(e.getAttempts()).isEqualTo(1);
+        assertThat(e.getLastError()).contains("MailRejectedException");
+        assertThat(mails.bulk()).isEmpty();
+
+        mails.rejectingBulk(false);
+        deliver(t);
+        assertThat(entryOf(u).getStatus()).isEqualTo(Status.DELIVERED);
+        assertThat(mails.bulk()).singleElement().satisfies(b -> assertThat(b.message().to()).isEqualTo("carril.lleno@" + t.slug() + ".test"));
+    }
+
+    @Test
     void anAccountHasAtMostOnePendingWelcome() {
         UUID u = passwordless(t, "unica");
         UUID other = passwordless(t, "otra");

@@ -9,7 +9,8 @@ public interface EmailSender {
 
     /**
      * Correo masivo de un tenant (avisos): se reparte por turnos entre tenants y, si falta sitio, se descarta sin tocar el
-     * carril transaccional. Por defecto equivale a {@link #send}.
+     * carril transaccional y lanza {@link MailRejectedException} para que el llamador sepa que no saldrá. Por defecto equivale a
+     * {@link #send}.
      */
     default void sendBulk(UUID tenantId, EmailMessage message) { send(message); }
 }

@@ -273,6 +273,20 @@ class NotificationServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aBulkMailTheLaneDoesNotAdmitKeepsTheRowsAndIsOnlyLogged() {
+        mail.rejectingBulk(true);   // carril de avisos lleno: el correo del aviso se pierde, como hasta ahora, solo con un aviso en el log
+
+        assertThatCode(() -> publish(ALL, List.of(ana, beto), null, List.of("dato-secreto"), "/x")).doesNotThrowAnyException();
+
+        assertThat(rows(ana)).isEqualTo(1);
+        assertThat(rows(beto)).isEqualTo(1);
+        assertThat(mail.sent()).isEmpty();
+        List<ILoggingEvent> failures = logs.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+        assertThat(failures).hasSize(2).allSatisfy(e -> assertThat(e.getFormattedMessage())
+                .contains(ALL).contains("MailRejectedException").doesNotContain("@").doesNotContain("dato-secreto"));
+    }
+
+    @Test
     void invalidRequestsThrowIllegalArgument() {
         assertThatThrownBy(() -> publish("test.unknown", List.of(ana))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> publish(ALL, List.of(ana), null, List.of(), "https://evil.test")).isInstanceOf(IllegalArgumentException.class);

@@ -14,8 +14,9 @@ public interface WelcomeMail {
      *
      * @return {@code true} si el servicio de correo aceptó el correo; {@code false}, sin generar enlace ni enviar nada, si la cuenta no
      *         existe en la institución o no está activa
-     * @throws RuntimeException la del servicio de correo (p. ej. sin configurar o sin destinatario) si no lo acepta; el enlace generado
-     *         queda guardado pero no ha salido
+     * @throws RuntimeException la del servicio de correo si no lo acepta: sin configurar o sin destinatario, o
+     *         {@code MailRejectedException} si el carril masivo no lo admite (lleno, cupo de la institución agotado o apagándose). El
+     *         enlace generado queda guardado pero no ha salido
      */
     boolean sendBulk(UUID userId);
 }

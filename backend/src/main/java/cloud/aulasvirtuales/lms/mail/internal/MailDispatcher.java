@@ -125,8 +125,10 @@ public class MailDispatcher {
     /**
      * Encola un correo masivo (avisos) del tenant y vuelve de inmediato. No lanza por falta de sitio: si el carril masivo está
      * lleno, el tenant agotó su cupo (ver la clase) o se está apagando, descarta ESTE correo con un aviso.
+     *
+     * @return {@code true} si lo admitió; {@code false} si lo descartó (el llamador decide si reintentarlo)
      */
-    public void submitBulk(UUID tenantId, Delivery delivery) {
+    public boolean submitBulk(UUID tenantId, Delivery delivery) {
         Objects.requireNonNull(tenantId, "tenantId");
         String refused;
         lock.lock();
@@ -144,12 +146,13 @@ public class MailDispatcher {
                 queue.add(delivery);
                 bulkSize++;
                 work.signal();
-                return;
+                return true;
             }
         } finally {
             lock.unlock();
         }
         log.warn("Correo de aviso a {} (tenant {}) descartado: {}", MaskedAddress.of(delivery.message().to()), tenantId, refused);
+        return false;
     }
 
     private int idle() { return workers - active; }

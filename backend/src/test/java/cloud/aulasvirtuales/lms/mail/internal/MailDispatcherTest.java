@@ -286,9 +286,10 @@ class MailDispatcherTest {
         MailDispatcher d = dispatcher(1, 8, Duration.ofSeconds(10));
         d.submit(delivery(provider, "bloqueo@example.test"));
         await(started);
-        for (int i = 0; i < 8; i++) d.submitBulk(TENANT_A, delivery(provider, "a" + i + "@example.test"));
+        for (int i = 0; i < 8; i++) assertThat(d.submitBulk(TENANT_A, delivery(provider, "a" + i + "@example.test"))).isTrue();
 
-        assertThatCode(() -> d.submitBulk(TENANT_B, delivery(provider, "nuevo@example.test"))).doesNotThrowAnyException();
+        // no lanza, pero dice al llamador que no lo admitió
+        assertThat(d.submitBulk(TENANT_B, delivery(provider, "nuevo@example.test"))).isFalse();
 
         assertThat(discarded()).singleElement().asString().contains("n***@example.test").contains(TENANT_B.toString())
                 .contains("cola de avisos llena").doesNotContain("nuevo@example.test");
@@ -307,13 +308,15 @@ class MailDispatcherTest {
         d.submit(delivery(provider, "bloqueo@example.test"));
         await(started);
 
-        d.submitBulk(TENANT_B, delivery(provider, "b0@example.test"));
-        for (int i = 0; i < 7; i++) d.submitBulk(TENANT_A, delivery(provider, "a" + i + "@example.test")); // entran a0..a4
+        assertThat(d.submitBulk(TENANT_B, delivery(provider, "b0@example.test"))).isTrue();
+        List<Boolean> admittedA = new java.util.ArrayList<>();
+        for (int i = 0; i < 7; i++) admittedA.add(d.submitBulk(TENANT_A, delivery(provider, "a" + i + "@example.test"))); // entran a0..a4
+        assertThat(admittedA).containsExactly(true, true, true, true, true, false, false);
         assertThat(discarded()).hasSize(2).allSatisfy(m -> assertThat(m).contains("cupo del tenant").contains(TENANT_A.toString()));
-        d.submitBulk(TENANT_B, delivery(provider, "b1@example.test")); // bajo su cuota: entra (7 en espera)
-        d.submitBulk(TENANT_C, delivery(provider, "c0@example.test")); // bajo su cuota: entra (8 en espera)
+        assertThat(d.submitBulk(TENANT_B, delivery(provider, "b1@example.test"))).isTrue(); // bajo su cuota: entra (7 en espera)
+        assertThat(d.submitBulk(TENANT_C, delivery(provider, "c0@example.test"))).isTrue(); // bajo su cuota: entra (8 en espera)
         assertThat(discarded()).hasSize(2);
-        d.submitBulk(TENANT_C, delivery(provider, "c1@example.test")); // carril lleno
+        assertThat(d.submitBulk(TENANT_C, delivery(provider, "c1@example.test"))).isFalse(); // carril lleno
         assertThat(discarded()).hasSize(3).last().asString().contains("cola de avisos llena");
 
         release.countDown();
@@ -358,7 +361,7 @@ class MailDispatcherTest {
         MailDispatcher d = dispatcher(1, 10, Duration.ofSeconds(10));
         d.close();
 
-        assertThatCode(() -> d.submitBulk(TENANT_A, delivery(provider, "ana@example.test"))).doesNotThrowAnyException();
+        assertThat(d.submitBulk(TENANT_A, delivery(provider, "ana@example.test"))).isFalse();
 
         assertThat(provider.sent).isEmpty();
         assertThat(discarded()).singleElement().asString().contains("a***@example.test").contains("apagando");

@@ -5,15 +5,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface WelcomeQueueRepository extends JpaRepository<WelcomeQueueEntry, UUID> {
-    List<WelcomeQueueEntry> findByStatusOrderByCreatedAt(WelcomeQueueEntry.Status status, Pageable page);
-
     /** Ids de las {@code limit} bienvenidas pendientes más antiguas de la institución del contexto (sin bloquear). */
     @Query(value = "SELECT id FROM welcome_queue WHERE status = 'PENDING' ORDER BY created_at, id LIMIT :limit", nativeQuery = true)
     List<UUID> oldestPendingIds(@Param("limit") int limit);

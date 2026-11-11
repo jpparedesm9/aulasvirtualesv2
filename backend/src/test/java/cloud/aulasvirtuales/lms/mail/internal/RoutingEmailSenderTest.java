@@ -174,13 +174,41 @@ class RoutingEmailSenderTest {
     }
 
     @Test
+    void aBulkMailTheLaneDoesNotAdmitIsReportedToTheCaller() {
+        UUID tenant = UUID.randomUUID();
+        EmailMessage notice = new EmailMessage("luis@example.test", "Aviso", "CUERPO");
+        current.set(BREVO);
+        brevo.gate = new CountDownLatch(1);
+        sender.send(MAIL); // el trabajador único queda retenido: los avisos esperan en el carril masivo (capacidad 10)
+        for (int i = 0; i < 10; i++) sender.sendBulk(tenant, notice);
+
+        // carril lleno: el correo no se admite y quien lo envía lo sabe (el transaccional sigue sin lanzar nunca)
+        assertThatThrownBy(() -> sender.sendBulk(tenant, new EmailMessage("eva@example.test", "Aviso", "CUERPO")))
+                .isInstanceOf(cloud.aulasvirtuales.lms.shared.mail.MailRejectedException.class);
+        assertThatCode(() -> sender.send(MAIL)).doesNotThrowAnyException();
+        brevo.gate.countDown();
+        dispatcher.close();
+
+        assertThat(brevo.messages).filteredOn(m -> m.to().equals("eva@example.test")).isEmpty();
+        assertThat(brevo.messages).filteredOn(notice::equals).hasSize(10);
+    }
+
+    @Test
     void aFloodOfBulkMailDoesNotDropTransactionalMail() {
         EmailMessage notice = new EmailMessage("luis@example.test", "Aviso", "CUERPO");
         current.set(BREVO);
         brevo.gate = new CountDownLatch(1);
         sender.send(MAIL); // en vuelo o el primero de la cola: el trabajador único queda retenido
 
-        for (int i = 0; i < 100; i++) sender.sendBulk(UUID.randomUUID(), notice);
+        int rejected = 0;
+        for (int i = 0; i < 100; i++) {
+            try {
+                sender.sendBulk(UUID.randomUUID(), notice);
+            } catch (cloud.aulasvirtuales.lms.shared.mail.MailRejectedException e) {
+                rejected++;   // el carril masivo se llena: se avisa al llamador, el transaccional no se toca
+            }
+        }
+        assertThat(rejected).isBetween(89, 90);
         for (int i = 0; i < 10; i++) sender.send(MAIL);
         brevo.gate.countDown();
         dispatcher.close();

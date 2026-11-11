@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.mail.internal;
 import cloud.aulasvirtuales.lms.mail.internal.MailDispatcher.Delivery;
 import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
 import cloud.aulasvirtuales.lms.shared.mail.EmailSender;
+import cloud.aulasvirtuales.lms.shared.mail.MailRejectedException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,11 +56,16 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
         dispatcher.submit(delivery(message));
     }
 
-    /** Mismas comprobaciones que {@link #send}; el correo va al carril masivo del despachador, en la subcola del tenant. */
+    /**
+     * Mismas comprobaciones que {@link #send}; el correo va al carril masivo del despachador, en la subcola del tenant. Si el
+     * despachador no lo admite (carril lleno, cupo del tenant agotado o apagándose), {@link MailRejectedException}.
+     */
     @Override
     public void sendBulk(UUID tenantId, EmailMessage message) {
         Objects.requireNonNull(tenantId, "tenantId");
-        dispatcher.submitBulk(tenantId, delivery(message));
+        if (!dispatcher.submitBulk(tenantId, delivery(message))) {
+            throw new MailRejectedException("El carril de avisos no admitió el correo (lleno, cupo de la institución agotado o apagándose)");
+        }
     }
 
     private Delivery delivery(EmailMessage message) {
