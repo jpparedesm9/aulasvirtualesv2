@@ -450,6 +450,9 @@ public class EnrollmentService implements Enrollments {
             }
             throw new DomainException(ErrorCode.ENROLMENT_FULL);
         }
+        // Una docente restringida a su paralelo no entra por su cuenta en otro: el destino del método la haría miembro de él
+        // (conserva sus paralelos manuales) y pasaría a ver y calificar a sus estudiantes.
+        if (chosen.getGroupId() != null && courseGroups.isRestricted(me, c)) throw new DomainException(ErrorCode.FORBIDDEN);
         Enrollment e = new Enrollment(chosen.getId(), courseId, me, chosen.getRoleCode(), me);
         Instant end = chosen.getPeriodSeconds() == null ? null : now.plusSeconds(chosen.getPeriodSeconds());
         e.setWindow(null, end);

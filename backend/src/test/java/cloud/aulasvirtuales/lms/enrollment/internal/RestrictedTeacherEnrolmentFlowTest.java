@@ -149,6 +149,49 @@ class RestrictedTeacherEnrolmentFlowTest extends AbstractIntegrationTest {
         assertThat(field(b1, "roleCode")).isEqualTo("student");
     }
 
+    // ================================================================== N-1: la auto-matrícula con paralelo de destino
+
+    private String selfMethodTargeting(String group) {
+        String self = TenantApi.<JSONArray>json(api.get(admin, course() + "/enrol-methods"), "$[?(@.type=='SELF')].id").get(0).toString();
+        assertThat(api.patch(admin, course() + "/enrol-methods/" + self, "{\"enabled\":true,\"groupId\":\"%s\"}".formatted(group))).hasStatusOk();
+        return self;
+    }
+    private List<String> membersOf(String group) {
+        JSONArray ids = TenantApi.json(api.get(admin, course() + "/groups/" + group + "/members"), "$[*].user.id");
+        return ids.stream().map(Object::toString).toList();
+    }
+
+    @Test
+    void aRestrictedTeacherCannotJoinAnotherSectionThroughSelfEnrolment() {
+        String self = selfMethodTargeting(groupB);
+        assertThat(api.post(tokenA, course() + "/self-enrol", "{}")).hasStatus(403);
+        assertThat(api.post(tokenA, course() + "/self-enrol", "{\"methodId\":\"%s\"}".formatted(self))).hasStatus(403);
+        assertThat(membersOf(groupB)).doesNotContain(profeA);
+        assertThat(TenantApi.<Boolean>json(api.get(tokenA, course() + "/groups/access"), "$.restricted")).isTrue();
+        assertThat(studentIds(tokenA)).contains(a1).doesNotContain(b1);
+    }
+
+    @Test
+    void selfEnrolmentWithATargetStillWorksForWhoeverIsNotRestricted() {
+        selfMethodTargeting(groupB);
+        // una docente sin paralelo ya ve todo el curso: nada que ampliar
+        assertThat(api.post(tokenLibre, course() + "/self-enrol", "{}")).hasStatusOk();
+        assertThat(membersOf(groupB)).contains(profeLibre);
+        // una cuenta sin matrícula entra por el método y cae en su paralelo, como antes
+        String token = api.login("complice", "ClaveUser123");
+        assertThat(api.post(token, course() + "/self-enrol", "{}")).hasStatusOk();
+        assertThat(membersOf(groupB)).contains(complice);
+    }
+
+    @Test
+    void aRestrictedTeacherStillSelfEnrolsThroughAMethodWithoutTarget() {
+        String self = TenantApi.<JSONArray>json(api.get(admin, course() + "/enrol-methods"), "$[?(@.type=='SELF')].id").get(0).toString();
+        assertThat(api.patch(admin, course() + "/enrol-methods/" + self, "{\"enabled\":true}")).hasStatusOk();
+        assertThat(api.post(tokenA, course() + "/self-enrol", "{}")).hasStatusOk();
+        assertThat(membersOf(groupB)).doesNotContain(profeA);
+        assertThat(studentIds(tokenA)).contains(a1).doesNotContain(b1);
+    }
+
     // ================================================================== quien no está restringido, como antes
 
     @Test
