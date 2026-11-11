@@ -7,6 +7,7 @@ import { uploadEventCover } from '@/lib/calendar/cover';
 import { useCreateEvent, useEligibleCohorts, useUpdateEvent } from '@/lib/calendar/hooks';
 import { followStartDate, recurrenceDraftFrom, remainingCount, sameRecurrence, seriesFromHere, validateRecurrence, type RecurrenceDraft } from '@/lib/calendar/recurrence';
 import type { EditScope, EventView, LocationKind } from '@/lib/calendar/types';
+import { useGroups } from '@/lib/groups/hooks';
 import { unitTitle } from '@/lib/material/blocks';
 import { useCourseMaterial } from '@/lib/material/hooks';
 import { Composer } from '../community/composer';
@@ -32,7 +33,7 @@ export interface EventDialogProps {
 
 /** Códigos del backend con mensaje propio en `calendar.errors`; el resto, el genérico. */
 const KNOWN_ERRORS = new Set(['EVENT_INVALID_WINDOW', 'EVENT_LOCATION_INVALID', 'EVENT_LOCATION_REQUIRED', 'EVENT_TIMEZONE_INVALID', 'EVENT_COVER_INVALID',
-  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'EVENT_COHORT_INVALID', 'MEETINGS_NOT_ENABLED', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
+  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'EVENT_COHORT_INVALID', 'EVENT_GROUP_INVALID', 'MEETINGS_NOT_ENABLED', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
 const MAX: Partial<Record<keyof EventDraft, number>> = { title: TITLE_MAX, locationAddress: ADDRESS_MAX, description: DESCRIPTION_MAX };
 /** Radix no admite un `value` vacío en sus opciones: «Sin unidad» viaja en el `Select` con este valor y en el borrador como `''`. */
 const NO_SECTION = 'none';
@@ -53,6 +54,7 @@ export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled,
   const series = event?.series ?? null;
   const [scope, setScope] = useState<EditScope>('THIS');
   const cohortsQuery = useEligibleCohorts(courseId);
+  const groupsQuery = useGroups(courseId ?? '', { enabled: !!courseId });
   // Las unidades del curso para «Unidad» (vista de editor: también borradores y programadas). Un evento de la institución no tiene unidad.
   // La unidad del evento que no esté entre las cargadas (o mientras cargan) se añade a las opciones para que siga seleccionada, como la cohorte.
   const sectionOptions = (useCourseMaterial(courseId ?? '', 'editor', !!courseId).data?.sections ?? []).map((s) => ({ value: s.id, label: unitTitle(s, tu).heading }));
@@ -93,7 +95,12 @@ export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled,
   // evento que ya no es elegible se añade a las opciones para que siga seleccionada.
   const cohortOptions = [...(cohortsQuery.data ?? [])];
   if (event?.cohort && !cohortOptions.some((c) => c.id === event.cohort?.id)) cohortOptions.unshift(event.cohort);
-  const showAudience = cohortOptions.length > 0;
+  // Igual con los paralelos: solo en un evento de curso y si el curso los tiene; el del evento que quien edita ya no ve se añade a las opciones.
+  const groupOptions = courseId ? (groupsQuery.data ?? []).map((g) => ({ id: g.id, name: g.name })) : [];
+  if (event?.group && !groupOptions.some((g) => g.id === event.group?.id)) groupOptions.unshift(event.group);
+  const showCohorts = cohortOptions.length > 0;
+  const showGroups = groupOptions.length > 0;
+  const showAudience = showCohorts || showGroups;
   // La audiencia de una serie es una sola: con «Solo este evento» no se cambia (el backend lo rechazaría), igual que la repetición.
   const audienceLocked = busy || (!!series && scope === 'THIS');
   const durationLabel = (m: number) => (m < 60 ? t('minutes', { count: m }) : m % 60 ? t('form.hoursMinutes', { hours: Math.floor(m / 60), minutes: m % 60 }) : t('form.hours', { count: m / 60 }));
@@ -175,7 +182,7 @@ export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled,
     // Cada alcance parte de la regla de la serie: «Solo este evento» la muestra tal cual y descarta lo que se hubiera tocado.
     setRec(next === 'THIS' ? recurrenceDraftFrom(series, eventDay) : allDraft());
     // La audiencia, igual: «Solo este evento» vuelve a la del evento y descarta lo que se hubiera tocado.
-    if (next === 'THIS') setDraft((d) => ({ ...d, audience: event?.cohort ? 'COHORT' : 'ALL', cohortId: event?.cohort?.id ?? '' }));
+    if (next === 'THIS') setDraft((d) => ({ ...d, audience: event?.cohort ? 'COHORT' : event?.group ? 'GROUP' : 'ALL', cohortId: event?.cohort?.id ?? '', groupId: event?.group?.id ?? '' }));
   };
   const online = draft.locationKind === 'ONLINE';
   // La elección solo existe en línea y con reuniones activas; un evento que ya la tiene la sigue mostrando aunque se hayan desactivado.
@@ -212,13 +219,21 @@ export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled,
             <div className="grid gap-4">
               <span id="event-audience-label" className="text-sm font-medium text-fg-default">{t('form.audience')}</span>
               <RadioGroup aria-labelledby="event-audience-label" value={draft.audience} orientation="horizontal"
-                onValueChange={(v) => { set('audience', v as EventDraft['audience']); setErrors((e) => ({ ...e, cohortId: undefined })); }}
+                // Las tres opciones se excluyen: al cambiar se descarta lo elegido en la otra (nunca viajan una cohorte y un paralelo a la vez).
+                onValueChange={(v) => { setDraft((d) => ({ ...d, audience: v as EventDraft['audience'], cohortId: v === 'COHORT' ? d.cohortId : '', groupId: v === 'GROUP' ? d.groupId : '' })); setErrors((e) => ({ ...e, cohortId: undefined, groupId: undefined })); }}
                 options={[{ value: 'ALL', label: courseId ? t('form.audienceCourse') : t('form.audienceInstitution'), disabled: audienceLocked },
-                  { value: 'COHORT', label: t('form.audienceCohort'), disabled: audienceLocked }]} />
+                  ...(showCohorts ? [{ value: 'COHORT', label: t('form.audienceCohort'), disabled: audienceLocked }] : []),
+                  ...(showGroups ? [{ value: 'GROUP', label: t('form.audienceGroup'), disabled: audienceLocked }] : [])]} />
               {draft.audience === 'COHORT' ? (
                 <Field htmlFor="event-cohort" label={t('form.cohort')} error={fieldError('cohortId')} required>
                   <Select id="event-cohort" value={draft.cohortId} onValueChange={(v) => { set('cohortId', v); setErrors((e) => ({ ...e, cohortId: undefined })); }}
                     disabled={audienceLocked} invalid={!!errors.cohortId} placeholder="—" options={cohortOptions.map((c) => ({ value: c.id, label: c.name }))} />
+                </Field>
+              ) : null}
+              {draft.audience === 'GROUP' ? (
+                <Field htmlFor="event-group" label={t('form.group')} error={fieldError('groupId')} required>
+                  <Select id="event-group" value={draft.groupId} onValueChange={(v) => { set('groupId', v); setErrors((e) => ({ ...e, groupId: undefined })); }}
+                    disabled={audienceLocked} invalid={!!errors.groupId} placeholder="—" options={groupOptions.map((g) => ({ value: g.id, label: g.name }))} />
                 </Field>
               ) : null}
             </div>

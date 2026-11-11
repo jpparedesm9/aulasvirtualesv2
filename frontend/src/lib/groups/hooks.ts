@@ -23,8 +23,8 @@ export function useGroupMembers(courseId: string, groupId: string) {
   return useQuery<GroupMemberDto[]>({ queryKey: groupMembersKey(courseId, groupId), queryFn: () => groupsApi.members(courseId, groupId) });
 }
 
-export function useMyGroups(courseId: string) {
-  return useQuery<GroupRef[]>({ queryKey: myGroupsKey(courseId), queryFn: () => groupsApi.mine(courseId) });
+export function useMyGroups(courseId: string, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery<GroupRef[]>({ queryKey: myGroupsKey(courseId), queryFn: () => groupsApi.mine(courseId), enabled });
 }
 
 export function useGroupAccess(courseId: string, { enabled = true }: { enabled?: boolean } = {}) {

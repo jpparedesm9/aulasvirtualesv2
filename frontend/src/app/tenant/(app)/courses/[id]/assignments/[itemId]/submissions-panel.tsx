@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, LoadMore, Sheet, SheetContent, Skeleton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui';
 import { useAssignment, useSubmissions } from '@/lib/assignment/hooks';
 import type { AssignmentDto, SubmissionFilter, SubmissionRowDto, SubmissionStatus } from '@/lib/assignment/types';
+import { GroupFilter } from '../../group-filter';
 import { AddAssignmentDialog } from '../../content/add-assignment-dialog';
 import { GradePanel } from './grade-panel';
 
@@ -33,7 +34,8 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
   const assignment = live.data ?? initial;
   const [filterKey, setFilterKey] = useState<'all' | 'pending' | 'graded'>('all');
   const status = FILTERS.find((f) => f.key === filterKey)!.status;
-  const list = useSubmissions(courseId, itemId, status);
+  const [group, setGroup] = useState<string | null>(null);
+  const list = useSubmissions(courseId, itemId, status, true, group);
   const [selected, setSelected] = useState<SubmissionRowDto | null>(null);
   const [editing, setEditing] = useState(false);
   const focusAfterClose = useRef<string | null>(null);
@@ -88,10 +90,13 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
         </p>
       </header>
 
-      <div role="group" aria-label={t('filterLabel')} className="flex flex-wrap items-center gap-3">
-        {FILTERS.map((f) => (
-          <Button key={f.key} data-filter={f.key} size="sm" variant={filterKey === f.key ? 'primary' : 'secondary'} aria-pressed={filterKey === f.key} onClick={() => setFilterKey(f.key)}>{t(f.label)}</Button>
-        ))}
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
+        <div role="group" aria-label={t('filterLabel')} className="flex flex-wrap items-center gap-3">
+          {FILTERS.map((f) => (
+            <Button key={f.key} data-filter={f.key} size="sm" variant={filterKey === f.key ? 'primary' : 'secondary'} aria-pressed={filterKey === f.key} onClick={() => setFilterKey(f.key)}>{t(f.label)}</Button>
+          ))}
+        </div>
+        <GroupFilter courseId={courseId} value={group} onChange={setGroup} />
       </div>
 
       {list.isError && rows.length === 0 ? (

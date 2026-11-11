@@ -12,7 +12,7 @@ export const activityRootKey = (courseId: string) => ['forum', courseId, 'activi
 export const spaceKey = (courseId: string, spaceId?: string) => [...scopeKey(courseId, spaceId), 'space'] as const;
 
 /** Informe de participación de una actividad: cuelga de la raíz de actividad para refrescarse junto con `myTopics`/`myReplies` y las respuestas aceptadas. */
-export const participationKey = (courseId: string, spaceId: string) => [...activityRootKey(courseId), 'participation', spaceId] as const;
+export const participationKey = (courseId: string, spaceId: string, group: string | null = null) => [...activityRootKey(courseId), 'participation', spaceId, group ?? 'ALL'] as const;
 
 /** Búsqueda por significado: cuelga de `search` pero con un segmento propio, así que no choca con la de palabras (`[…, 'search', q]`). */
 export const semanticSearchKey = (courseId: string, q: string, spaceId?: string) => [...scopeKey(courseId, spaceId), 'search', 'semantic', q] as const;

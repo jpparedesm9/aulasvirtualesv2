@@ -1,3 +1,4 @@
+import type { GroupDto } from '@/lib/groups/types';
 import type { ParticipationPage, ParticipationRow } from '@/lib/community/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { expectStackedLabels } from '@/test/stacked-table';
@@ -10,16 +11,19 @@ const problem = (status: number, code: string) => new Response(JSON.stringify({ 
 
 let pages: Record<string, ParticipationPage | Response>;
 let urls: string[];
+let courseGroups: GroupDto[];
 let badges: { items: { userId: string; badges: string[] }[] } | Response;
 
 beforeEach(() => {
   vi.restoreAllMocks();
   urls = [];
+  courseGroups = [];
   badges = { items: [] };
   pages = { first: { items: [row()], nextCursor: null } };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input);
     urls.push(url);
+    if (url.endsWith('/groups')) return Response.json(courseGroups);
     if (url.includes('/gamification/students')) return badges instanceof Response ? badges.clone() : Response.json(badges);
     const cursor = new URL(url, 'http://x').searchParams.get('cursor');
     const page = pages[cursor ?? 'first']!;
@@ -43,7 +47,7 @@ describe('ParticipationView', () => {
     expect(ana.querySelector('span[aria-label]')).toBeNull();
     const luis = screen.getByRole('rowheader', { name: /Luis Gómez/ }).closest('tr') as HTMLElement;
     expect(within(luis).getAllByRole('cell').slice(0, 2).map((c) => c.textContent)).toEqual(['1', '3']);
-    expect(urls[0]).toBe('/bff/tenant/courses/c1/forum/activities/s9/participation');
+    expect(urls.filter((u) => u.includes('/participation'))[0]).toBe('/bff/tenant/courses/c1/forum/activities/s9/participation');
   });
 
   it('the table has a caption, scoped headers and an accessible name', async () => {
@@ -67,7 +71,7 @@ describe('ParticipationView', () => {
     expect(screen.getByRole('button', { name: 'Nombre' })).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
     await waitFor(() => expect(screen.getByText('Carlos')).toBeInTheDocument());
-    expect(urls.filter((u) => !u.includes('/gamification/'))[1]).toBe('/bff/tenant/courses/c1/forum/activities/s9/participation?cursor=C1');
+    expect(urls.filter((u) => u.includes('/participation'))[1]).toBe('/bff/tenant/courses/c1/forum/activities/s9/participation?cursor=C1');
     // La ordenación se conserva con las filas nuevas: Carlos (8) pasa por delante de Berta (5).
     expect(names()).toEqual(['Carlos', 'Berta', 'Ana']);
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
@@ -227,5 +231,39 @@ describe('ParticipationView', () => {
     renderView();
     await screen.findAllByRole('cell');
     expectStackedLabels();
+  });
+  describe('filtro por paralelo', () => {
+    const group = (id: string, name: string): GroupDto => ({ id, name, idNumber: null, description: '', students: 3, teachers: 1 });
+
+    it('la vista de participación filtra por paralelo y el CSV lleva el mismo filtro', async () => {
+      courseGroups = [group('g1', 'Paralelo A'), group('g2', 'Paralelo B')];
+      renderView();
+      const link = await screen.findByRole('link', { name: 'Descargar CSV' });
+      expect(link).toHaveAttribute('href', '/bff/tenant/courses/c1/forum/activities/s9/participation.csv');
+      await userEvent.click(await screen.findByRole('combobox', { name: 'Paralelo' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Paralelo A' }));
+      await waitFor(() => expect(urls.some((u) => u.includes('/participation?group=g1'))).toBe(true));
+      expect(screen.getByRole('link', { name: 'Descargar CSV' })).toHaveAttribute('href', '/bff/tenant/courses/c1/forum/activities/s9/participation.csv?group=g1');
+      await userEvent.click(screen.getByRole('combobox', { name: 'Paralelo' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Sin paralelo' }));
+      await waitFor(() => expect(screen.getByRole('link', { name: 'Descargar CSV' })).toHaveAttribute('href', expect.stringContaining('?group=none')));
+    });
+
+    it('al cambiar de paralelo la tabla sigue en pantalla (badges incluidas) y no hay violaciones', async () => {
+      courseGroups = [group('g1', 'Paralelo A')];
+      badges = { items: [{ userId: 'u1', badges: ['FIRST_POST'] }] };
+      const { container } = renderView();
+      await screen.findByRole('combobox', { name: 'Paralelo' });
+      await expectNoA11yViolations(container);
+    });
+
+    it('sin paralelos no aparece ningún selector y ninguna petición lleva group', async () => {
+      const { container } = renderView();
+      await screen.findByRole('link', { name: 'Descargar CSV' });
+      await waitFor(() => expect(urls.some((u) => u.endsWith('/groups'))).toBe(true));
+      expect(screen.queryByRole('combobox', { name: 'Paralelo' })).toBeNull();
+      expect(urls.some((u) => u.includes('group='))).toBe(false);
+      await expectNoA11yViolations(container);
+    });
   });
 });

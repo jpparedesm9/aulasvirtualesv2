@@ -54,6 +54,7 @@ export function EventOrigin({ event, showCourseName }: { event: EventView; showC
       {origin}
       {unit ? <Badge size="sm">{unit}</Badge> : null}
       {event.cohort ? <Badge size="sm">{t('cohortOnly', { name: event.cohort.name })}</Badge> : null}
+      {event.group ? <Badge size="sm">{t('groupOnly', { name: event.group.name })}</Badge> : null}
     </>
   );
 }

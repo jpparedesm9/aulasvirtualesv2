@@ -7,6 +7,7 @@ import { useUpcoming } from '@/lib/calendar/hooks';
 import type { CalendarPage } from '@/lib/calendar/types';
 import { COVER_CLASSES, coverFor } from '@/lib/courses/cover';
 import { continueTarget, learnHref } from '@/lib/material/classroom';
+import { useMyGroups } from '@/lib/groups/hooks';
 import { useCourseMaterial } from '@/lib/material/hooks';
 import { flattenItems } from '@/lib/material/outline';
 import { useCourseProgress } from '@/lib/progress/hooks';
@@ -22,10 +23,13 @@ import { dayHeading, formatTime } from './calendar/format';
 export function CourseRail({ course, categoryName, myRoles, canUpdate, timezone, className }: { course: CourseDto; categoryName: string | null; myRoles: string[]; canUpdate: boolean; /** Zona del usuario: los próximos eventos se pintan en ella. */ timezone: string; className?: string }) {
   const t = useTranslations('courses.rail');
   const tc = useTranslations('courses');
+  const tg = useTranslations('groups');
   const f = useFormatter();
   const member = myRoles.length > 0 || canUpdate;
   const material = useCourseMaterial(course.id, 'student', member);
   const upcoming = useUpcoming(course.id, 3, member);
+  // Los paralelos propios llegan por el cliente (la página del servidor no espera una petición más); solo si el curso los tiene se pinta algo.
+  const mine = useMyGroups(course.id, { enabled: myRoles.length > 0 }).data;
   const progressQuery = useCourseProgress(course.id, member);
   const progress = progressQuery.data;
   const flat = useMemo(() => (material.data ? flattenItems(material.data.sections) : []), [material.data]);
@@ -48,6 +52,7 @@ export function CourseRail({ course, categoryName, myRoles, canUpdate, timezone,
           </dl>
         ) : null}
         {myRoles.length > 0 ? <p className="text-xs text-fg-muted">{tc('participantOf')} <Badge tone="accent">{myRoles.join(' · ')}</Badge></p> : null}
+        {myRoles.length > 0 && mine?.length ? <p className="text-xs text-fg-muted">{tg('group')} <Badge>{mine.map((g) => g.name).join(' · ')}</Badge></p> : null}
         {upcoming.data ? <UpcomingList courseId={course.id} page={upcoming.data} timezone={timezone} /> : null}
         {member && progress?.tracked ? <ProgressBar value={progress.course.percent} label={t('progress')} showValue /> : null}
         {member && target ? (

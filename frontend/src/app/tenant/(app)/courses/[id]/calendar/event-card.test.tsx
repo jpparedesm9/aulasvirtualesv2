@@ -197,3 +197,15 @@ describe('EventCard con ahorro de datos', () => {
     expect(container.querySelector('img')).toBeNull();
   });
 });
+
+describe('EventCard paralelo', () => {
+  it('etiqueta un evento dirigido a un paralelo', () => {
+    card({ group: { id: 'g1', name: 'Paralelo A' } });
+    expect(screen.getByText('Solo el paralelo Paralelo A')).toBeInTheDocument();
+  });
+
+  it('un evento sin paralelo no lleva etiqueta de paralelo', () => {
+    card();
+    expect(screen.queryByText(/Solo el paralelo/)).toBeNull();
+  });
+});

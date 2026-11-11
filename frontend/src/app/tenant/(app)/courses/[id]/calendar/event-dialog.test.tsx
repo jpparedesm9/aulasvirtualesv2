@@ -17,6 +17,7 @@ let calls: { url: string; method: string; body?: unknown; headers?: HeadersInit 
 let failWith: { status: number; code: string } | null;
 let cohorts: { id: string; name: string }[];
 let cohortsUrls: string[];
+let groupsList: { id: string; name: string; idNumber: null; description: string; students: number; teachers: number }[];
 let materialUrls: string[];
 let onSaved: ReturnType<typeof vi.fn<(e: EventView) => void>>;
 
@@ -24,12 +25,14 @@ beforeEach(() => {
   vi.restoreAllMocks();
   mockCoverCrop();
   posted = []; postedUrls = []; patched = []; calls = []; failWith = null;
-  cohorts = [{ id: 'k1', name: 'Turno noche' }]; cohortsUrls = []; materialUrls = [];
+  cohorts = [{ id: 'k1', name: 'Turno noche' }]; cohortsUrls = []; materialUrls = []; groupsList = [];
   onSaved = vi.fn<(e: EventView) => void>();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input); const method = init?.method ?? 'GET';
     // Las cohortes elegibles no cuentan como llamada del guardado: lo que se mira en `calls` es lo que escribe el diálogo.
     if (url.startsWith('/bff/tenant/calendar/cohorts')) { cohortsUrls.push(url); return Response.json(cohorts); }
+    // Los paralelos del curso (audiencia «Un paralelo»), tampoco.
+    if (url === '/bff/tenant/courses/c1/groups') return Response.json(groupsList);
     // Las unidades del curso (selector «Unidad»), tampoco.
     if (url.startsWith('/bff/tenant/courses/c1/material')) { materialUrls.push(url); return Response.json(units); }
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
@@ -77,7 +80,7 @@ describe('EventDialog', () => {
     await save();
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toEqual({ title: 'Clase en vivo', description: 'Traer dudas', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 90,
-      timezone: 'America/Guayaquil', locationKind: 'ONLINE', locationUrl: 'https://zoom.us/j/1', audience: { cohortId: null }, section: { sectionId: null } });
+      timezone: 'America/Guayaquil', locationKind: 'ONLINE', locationUrl: 'https://zoom.us/j/1', audience: { cohortId: null, groupId: null }, section: { sectionId: null } });
     expect(postedUrls[0]).toBe('/bff/tenant/courses/c1/events');
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'new1' })));
   });
@@ -640,7 +643,7 @@ describe('EventDialog', () => {
       await pick(/^Cohorte/, 'Turno noche');
       await save();
       await waitFor(() => expect(posted).toHaveLength(1));
-      expect(posted[0]!.audience).toEqual({ cohortId: 'k1' });
+      expect(posted[0]!.audience).toEqual({ cohortId: 'k1', groupId: null });
       // Guardar invalida el calendario (también esta lista), así que puede pedirse otra vez; siempre la del mismo curso.
       expect(new Set(cohortsUrls)).toEqual(new Set(['/bff/tenant/calendar/cohorts?courseId=c1']));
     });
@@ -651,7 +654,7 @@ describe('EventDialog', () => {
       await screen.findByRole('radio', { name: 'Todo el curso' });
       await save();
       await waitFor(() => expect(posted).toHaveLength(1));
-      expect(posted[0]!.audience).toEqual({ cohortId: null });
+      expect(posted[0]!.audience).toEqual({ cohortId: null, groupId: null });
     });
 
     it('asks for a cohort when "Una cohorte" has none chosen and sends nothing', async () => {
@@ -694,7 +697,7 @@ describe('EventDialog', () => {
       await userEvent.click(await screen.findByRole('radio', { name: 'Todo el curso' }));
       await save();
       await waitFor(() => expect(patched).toHaveLength(2));
-      expect(patched[1]).toEqual({ audience: { cohortId: null } });
+      expect(patched[1]).toEqual({ audience: { cohortId: null, groupId: null } });
     });
 
     it('limits a whole-course event to a cohort when editing', async () => {
@@ -703,7 +706,7 @@ describe('EventDialog', () => {
       await pick(/^Cohorte/, 'Turno noche');
       await save();
       await waitFor(() => expect(patched).toHaveLength(1));
-      expect(patched[0]).toEqual({ audience: { cohortId: 'k1' } });
+      expect(patched[0]).toEqual({ audience: { cohortId: 'k1', groupId: null } });
     });
 
     it('shows the cohort of the event as selected even if it is no longer eligible', async () => {
@@ -727,7 +730,7 @@ describe('EventDialog', () => {
       await save();
       await waitFor(() => expect(patched).toHaveLength(1));
       expect(calls[0]!.url).toContain('scope=ALL');
-      expect(patched[0]).toEqual({ audience: { cohortId: null } });
+      expect(patched[0]).toEqual({ audience: { cohortId: null, groupId: null } });
     });
 
     it('never sends the audience with "Solo este evento", even if it was changed under "Todos"', async () => {
@@ -770,6 +773,112 @@ describe('EventDialog', () => {
     await expectNoA11yViolations(document.body);
   });
 
+  describe('audience: un paralelo', () => {
+    const groupRadio = () => screen.findByRole('radio', { name: 'Un paralelo' });
+    const groupSelect = () => screen.getByRole('combobox', { name: /^Paralelo/ });
+    const sectionA = { id: 'g1', name: 'Paralelo A', idNumber: null, description: '', students: 3, teachers: 1 };
+
+    it('el diálogo de evento ofrece «Un paralelo» y envía audience.groupId', async () => {
+      groupsList = [sectionA];
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await userEvent.click(await groupRadio());
+      await pick(/^Paralelo/, 'Paralelo A');
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.audience).toEqual({ cohortId: null, groupId: 'g1' });
+    });
+
+    it('elegir un paralelo deselecciona la cohorte, y al revés', async () => {
+      groupsList = [sectionA];
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await userEvent.click(await screen.findByRole('radio', { name: 'Una cohorte' }));
+      await pick(/^Cohorte/, 'Turno noche');
+      await userEvent.click(await groupRadio());
+      expect(screen.getByRole('radio', { name: 'Una cohorte' })).not.toBeChecked();
+      expect(screen.queryByRole('combobox', { name: /^Cohorte/ })).toBeNull();
+      await pick(/^Paralelo/, 'Paralelo A');
+      // Volver a la cohorte descarta el paralelo: nunca viajan los dos a la vez (422 EVENT_GROUP_INVALID).
+      await userEvent.click(screen.getByRole('radio', { name: 'Una cohorte' }));
+      await pick(/^Cohorte/, 'Turno noche');
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.audience).toEqual({ cohortId: 'k1', groupId: null });
+    });
+
+    it('pide un paralelo cuando se elige «Un paralelo» sin escoger y no envía nada', async () => {
+      groupsList = [sectionA];
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await userEvent.click(await groupRadio());
+      await save();
+      expect(await screen.findByText('Elige un paralelo')).toBeInTheDocument();
+      expect(groupSelect()).toHaveAttribute('aria-invalid', 'true');
+      expect(posted).toHaveLength(0);
+    });
+
+    it('un evento con paralelo abre el diálogo con esa audiencia; sin tocarla no la envía', async () => {
+      groupsList = [sectionA];
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ group: { id: 'g1', name: 'Paralelo A' } })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      expect(await groupRadio()).toBeChecked();
+      expect(groupSelect()).toHaveTextContent('Paralelo A');
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Otro');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ title: 'Otro' });
+    });
+
+    it('pasar de un paralelo a todo el curso envía la audiencia con los dos campos', async () => {
+      groupsList = [sectionA];
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ group: { id: 'g1', name: 'Paralelo A' } })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(await screen.findByRole('radio', { name: 'Todo el curso' }));
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ audience: { cohortId: null, groupId: null } });
+    });
+
+    it('el paralelo del evento sigue seleccionable aunque quien edita ya no lo vea', async () => {
+      groupsList = [sectionA];
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ group: { id: 'g9', name: 'Paralelo Z' } })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      expect(await groupRadio()).toBeChecked();
+      expect(groupSelect()).toHaveTextContent('Paralelo Z');
+    });
+
+    it('un 422 EVENT_GROUP_INVALID se explica con su texto', async () => {
+      groupsList = [sectionA];
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await userEvent.click(await groupRadio());
+      await pick(/^Paralelo/, 'Paralelo A');
+      failWith = { status: 422, code: 'EVENT_GROUP_INVALID' };
+      await save();
+      expect(await screen.findByText('El paralelo no es válido para este evento.')).toBeInTheDocument();
+    });
+
+    it('sin paralelos no aparece la opción «Un paralelo» y la audiencia es la de siempre', async () => {
+      const { container } = render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      expect(await screen.findByRole('radio', { name: 'Una cohorte' })).toBeInTheDocument();
+      expect(screen.queryByRole('radio', { name: 'Un paralelo' })).toBeNull();
+      await expectNoA11yViolations(container);
+    });
+
+    it('un evento de la institución no ofrece paralelos', async () => {
+      groupsList = [sectionA];
+      render(<EventDialog meetingsEnabled={false} courseId={null} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await screen.findByRole('radio', { name: 'Toda la institución' });
+      expect(screen.queryByRole('radio', { name: 'Un paralelo' })).toBeNull();
+    });
+
+    it('el grupo de audiencia con paralelos no tiene violaciones de accesibilidad', async () => {
+      groupsList = [sectionA];
+      const { container } = render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(await groupRadio());
+      await expectNoA11yViolations(container);
+    });
+  });
+
   describe('meeting on the platform', () => {
     const dialog = (props: Partial<Parameters<typeof EventDialog>[0]> = {}) =>
       render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" meetingsEnabled onClose={() => {}} onSaved={onSaved} {...props} />);
@@ -793,7 +902,7 @@ describe('EventDialog', () => {
       await save();
       await waitFor(() => expect(posted).toHaveLength(1));
       expect(posted[0]).toEqual({ title: 'Clase en vivo', description: '', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 60, timezone: 'America/Guayaquil',
-        locationKind: 'ONLINE', meetingProvider: 'REALTIMEKIT', audience: { cohortId: null }, section: { sectionId: null } });
+        locationKind: 'ONLINE', meetingProvider: 'REALTIMEKIT', audience: { cohortId: null, groupId: null }, section: { sectionId: null } });
       expect(posted[0]).not.toHaveProperty('locationUrl');
     });
 

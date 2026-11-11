@@ -1,7 +1,7 @@
 import type { CourseDto, CourseMaterialDto, MaterialItemDto } from '@/lib/api/types';
 import type { CalendarPage } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, within } from '@/test/render';
+import { renderWithProviders as render, screen, waitFor, within } from '@/test/render';
 import { deadline, event } from './calendar/fixtures';
 import { CourseRail } from './course-rail';
 
@@ -19,9 +19,11 @@ const upcoming: CalendarPage = {
 };
 const nothing: CalendarPage = { events: [], deadlines: [], meetingsEnabled: false };
 
+let mine: { id: string; name: string }[] = [];
 function mockApi(progress: unknown = { tracked: true, course: { done: 1, total: 2, percent: 50 }, sections: [], items: [{ itemId: 'a', completed: true, position: 0 }] }, calendar: CalendarPage = upcoming) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input);
+    if (url.endsWith('/groups/mine')) return Response.json(mine);
     if (url.includes('/calendar/upcoming?limit=3')) return Response.json(calendar);
     if (url.includes('/material?view=student')) return Response.json(material);
     if (url.endsWith('/progress')) return Response.json(progress);
@@ -30,7 +32,7 @@ function mockApi(progress: unknown = { tracked: true, course: { done: 1, total: 
 }
 
 describe('CourseRail', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => { vi.restoreAllMocks(); mine = []; });
 
   it('shows the course card: short name, category, summary and dates', async () => {
     mockApi();
@@ -95,5 +97,37 @@ describe('CourseRail', () => {
     await screen.findByRole('link', { name: 'Continuar en el aula' });
     expect(screen.queryByRole('heading', { name: 'Próximos eventos' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Ver calendario' })).toBeNull();
+  });
+
+  it('el estudiante ve su paralelo en la cabecera del curso, junto a su rol', async () => {
+    mine = [{ id: 'g1', name: 'Paralelo A' }];
+    mockApi();
+    const { container } = render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    expect(await screen.findByText('Paralelo A')).toBeInTheDocument();
+    expect(screen.getByText('student')).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('con varios paralelos los lista todos', async () => {
+    mine = [{ id: 'g1', name: 'Paralelo A' }, { id: 'g2', name: 'Paralelo B' }];
+    mockApi();
+    render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    expect(await screen.findByText('Paralelo A · Paralelo B')).toBeInTheDocument();
+  });
+
+  it('sin paralelo no se muestra nada de paralelos', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    mockApi();
+    render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    await screen.findByText('student');
+    await waitFor(() => expect(fetchSpy.mock.calls.some(([u]) => String(u).endsWith('/groups/mine'))).toBe(true));
+    expect(screen.queryByText(/Paralelo/)).toBeNull();
+  });
+
+  it('quien no pertenece al curso no pide sus paralelos', async () => {
+    mockApi();
+    render(<CourseRail course={course} categoryName={null} myRoles={[]} canUpdate={false} timezone="America/Guayaquil" />);
+    await screen.findByRole('heading', { level: 2, name: 'MAT' });
+    expect(vi.mocked(globalThis.fetch).mock.calls.some(([u]) => String(u).endsWith('/groups/mine'))).toBe(false);
   });
 });

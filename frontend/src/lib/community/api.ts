@@ -53,8 +53,10 @@ export const forumApi = {
   updateActivity: (courseId: string, spaceId: string, { dueAt, closeAt, ...rest }: UpdateActivityInput) =>
     api.put<ActivityDto>(`${course(courseId)}/activities/${enc(spaceId)}`, { ...rest, dueAt: dueAt ?? null, closeAt: closeAt ?? null }),
   /** Informe de participación (solo docentes): una página por cursor; el orden lo fija el servidor (nombre, id). */
-  participation: (courseId: string, spaceId: string, cursor?: string | null) => api.get<ParticipationPage>(`${course(courseId)}/activities/${enc(spaceId)}/participation${query({ cursor })}`),
+  participation: (courseId: string, spaceId: string, cursor?: string | null, group?: string | null) =>
+    api.get<ParticipationPage>(`${course(courseId)}/activities/${enc(spaceId)}/participation${query({ cursor, group })}`),
 };
 
 /** Enlace de descarga del CSV de participación (a través del BFF, con la sesión por cookie): el navegador lo baja sin pasar por memoria de la página. */
-export const participationCsvUrl = (courseId: string, spaceId: string) => `/bff/${course(courseId)}/activities/${enc(spaceId)}/participation.csv`;
+export const participationCsvUrl = (courseId: string, spaceId: string, group?: string | null) =>
+  `/bff/${course(courseId)}/activities/${enc(spaceId)}/participation.csv${query({ group })}`;

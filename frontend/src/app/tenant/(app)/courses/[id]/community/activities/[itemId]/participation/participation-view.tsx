@@ -9,6 +9,7 @@ import { useParticipation } from '@/lib/community/participation';
 import type { ActivityDto, ParticipationRow } from '@/lib/community/types';
 import { useCourseBadges } from '@/lib/gamification/students';
 import { cn } from '@/lib/utils/cn';
+import { GroupFilter } from '../../../../group-filter';
 import { sortRows, type SortKey } from './participation';
 
 const SORTS: readonly SortKey[] = ['name', 'participation', 'late'];
@@ -24,21 +25,26 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
   const format = useFormatter();
   const tBadge = useTranslations('gamification');
   const tc = useTranslations('common');
-  const report = useParticipation(courseId, activity.spaceId);
+  const [group, setGroup] = useState<string | null>(null);
+  const report = useParticipation(courseId, activity.spaceId, group);
   // Una sola petición por pantalla para todo el curso; si falla o carga, la tabla sale igual (celdas «—»).
   const courseBadges = useCourseBadges(courseId);
   const badgesByUser = useMemo(() => new Map((courseBadges.data?.items ?? []).map((s) => [s.userId, s.badges])), [courseBadges.data]);
   const badgeName = (code: string) => (tBadge.has(`badges.${code}.name`) ? tBadge(`badges.${code}.name`) : code);
   const [sort, setSort] = useState<SortKey>('name');
 
+  // El filtro va también en la carga y el error: al cambiar de paralelo la consulta nueva aún no tiene datos y el selector no debe desmontarse (perdería el foco).
+  const filter = <GroupFilter courseId={courseId} value={group} onChange={setGroup} />;
+
   // `isError` puede convivir con datos (la página siguiente falló): solo sin datos se sustituye la tabla por el error.
   if (!report.data) {
-    if (!report.isError) return <div className="grid gap-5" role="status" aria-label={t('loading')}><Skeleton className="h-10 w-64" /><Skeleton className="h-48" /></div>;
+    if (!report.isError) return <div className="grid gap-5">{filter}<div className="grid gap-5" role="status" aria-label={t('loading')}><Skeleton className="h-10 w-64" /><Skeleton className="h-48" /></div></div>;
     const code = isApiError(report.error) ? report.error.code : null;
     const denied = code === 'FORBIDDEN';
     const gone = code === 'NOT_FOUND';
     return (
       <div className="grid gap-5">
+        {filter}
         <Alert tone="danger" action={denied || gone ? undefined : <Button size="sm" variant="secondary" onClick={() => void report.refetch()}>{t('retry')}</Button>}>
           {denied ? t('denied') : gone ? t('notFound') : t('loadError')}
         </Alert>
@@ -57,13 +63,14 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
       <header className="grid gap-4">
         <h1 className="break-words text-2xl font-semibold tracking-tight text-fg-primary">{t('heading', { title: activity.title })}</h1>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <a href={participationCsvUrl(courseId, activity.spaceId)} download className={cn(buttonVariants({ variant: 'secondary' }))}>
+          <a href={participationCsvUrl(courseId, activity.spaceId, group)} download className={cn(buttonVariants({ variant: 'secondary' }))}>
             <Download className="size-icon" aria-hidden strokeWidth={1.75} />{t('csv')}
           </a>
           <p className="text-xs text-fg-muted">{t('csvHelp')}</p>
         </div>
       </header>
 
+      {filter}
       <div role="group" aria-label={t('sortLabel')} className="flex flex-wrap items-center gap-3">
         {SORTS.map((key) => (
           <Button key={key} size="sm" variant={sort === key ? 'primary' : 'secondary'} aria-pressed={sort === key} onClick={() => setSort(key)}>{t(SORT_LABEL[key])}</Button>

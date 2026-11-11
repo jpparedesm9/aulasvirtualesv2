@@ -23,10 +23,12 @@ export interface EventDraft {
   locationUrl: string;
   locationAddress: string;
   description: string;
-  /** «Para»: todo el ámbito del evento (el curso o la institución) o una cohorte. */
-  audience: 'ALL' | 'COHORT';
+  /** «Para»: todo el ámbito del evento (el curso o la institución), una cohorte o un paralelo. */
+  audience: 'ALL' | 'COHORT' | 'GROUP';
   /** La cohorte elegida con `audience: 'COHORT'`; `''` = sin elegir. */
   cohortId: string;
+  /** El paralelo elegido con `audience: 'GROUP'`; `''` = sin elegir. */
+  groupId: string;
   /** Con `locationKind: 'ONLINE'`: enlace externo (`locationUrl`) o reunión en la plataforma (sin enlace). */
   meeting: 'EXTERNAL' | 'PLATFORM';
   /** Unidad del curso a la que pertenece la clase; `''` = sin unidad. Solo cuenta en los eventos de un curso. */
@@ -45,19 +47,20 @@ const schema = z.object({
   locationUrl: z.string(),
   locationAddress: z.string(),
   description: z.string().max(DESCRIPTION_MAX, 'form.descriptionTooLong'),
-  audience: z.enum(['ALL', 'COHORT']),
+  audience: z.enum(['ALL', 'COHORT', 'GROUP']),
   cohortId: z.string(),
+  groupId: z.string(),
   meeting: z.enum(['EXTERNAL', 'PLATFORM']),
   sectionId: z.string(),
 });
 
 /** Borrador inicial: el del evento (hora de pared en SU zona) o uno vacío en la zona del usuario, con la unidad `initialSection` si la hay. */
 export function draftFrom(event: EventView | undefined, defaultTimezone: string, initialSection = ''): EventDraft {
-  if (!event) return { title: '', local: '', durationMinutes: 60, timezone: defaultTimezone, locationKind: 'ONLINE', locationUrl: '', locationAddress: '', description: '', audience: 'ALL', cohortId: '', meeting: 'EXTERNAL', sectionId: initialSection };
+  if (!event) return { title: '', local: '', durationMinutes: 60, timezone: defaultTimezone, locationKind: 'ONLINE', locationUrl: '', locationAddress: '', description: '', audience: 'ALL', cohortId: '', groupId: '', meeting: 'EXTERNAL', sectionId: initialSection };
   return {
     title: event.title, local: isoToZonedLocal(event.startsAt, event.timezone), durationMinutes: event.durationMinutes, timezone: event.timezone,
     locationKind: event.locationKind, locationUrl: event.meeting ? '' : event.locationUrl ?? '', locationAddress: event.locationAddress ?? '', description: event.description,
-    audience: event.cohort ? 'COHORT' : 'ALL', cohortId: event.cohort?.id ?? '', meeting: event.meeting ? 'PLATFORM' : 'EXTERNAL', sectionId: event.section?.id ?? '',
+    audience: event.cohort ? 'COHORT' : event.group ? 'GROUP' : 'ALL', cohortId: event.cohort?.id ?? '', groupId: event.group?.id ?? '', meeting: event.meeting ? 'PLATFORM' : 'EXTERNAL', sectionId: event.section?.id ?? '',
   };
 }
 
@@ -77,6 +80,7 @@ export function validateDraft(d: EventDraft, durations: readonly number[] = DURA
   }
   if (!durations.includes(d.durationMinutes)) errors.durationMinutes ??= 'errors.EVENT_INVALID_WINDOW';
   if (d.audience === 'COHORT' && !d.cohortId) errors.cohortId = 'form.cohortRequired';
+  if (d.audience === 'GROUP' && !d.groupId) errors.groupId = 'form.groupRequired';
   const url = d.locationUrl.trim();
   const address = d.locationAddress.trim();
   const platform = d.locationKind === 'ONLINE' && d.meeting === 'PLATFORM';
@@ -93,7 +97,8 @@ export function validateDraft(d: EventDraft, durations: readonly number[] = DURA
     errors,
     input: {
       title: d.title.trim(), description: d.description.trim(), startsAt, durationMinutes: d.durationMinutes, timezone: d.timezone, locationKind: d.locationKind,
-      audience: { cohortId: d.audience === 'COHORT' ? d.cohortId : null },
+      // Siempre los dos campos: la audiencia que viaja sustituye a la entera y una cohorte y un paralelo a la vez dan 422.
+      audience: { cohortId: d.audience === 'COHORT' ? d.cohortId : null, groupId: d.audience === 'GROUP' ? d.groupId : null },
       ...(inCourse ? { section: { sectionId: d.sectionId || null } } : {}),
       ...(platform ? { meetingProvider: 'REALTIMEKIT' as const } : d.locationKind === 'ONLINE' ? { locationUrl: url } : { locationAddress: address }),
     },
@@ -118,9 +123,10 @@ export function changedFields(event: EventView, input: EventInput): Partial<Even
   else if (dropsProvider) out.meetingProvider = '';
   if (input.locationKind === 'ONLINE' && !platform && (kindChanged || dropsProvider || input.locationUrl !== event.locationUrl)) out.locationUrl = input.locationUrl;
   if (input.locationKind === 'IN_PERSON' && (kindChanged || dropsProvider || input.locationAddress !== event.locationAddress)) out.locationAddress = input.locationAddress;
-  // La audiencia solo viaja si cambió (ausente = sin cambio; `cohortId: null` quita la cohorte).
+  // La audiencia solo viaja si cambió (ausente = sin cambio) y entonces con los dos campos: la enviada sustituye a la entera.
   const cohortId = input.audience?.cohortId ?? null;
-  if (cohortId !== (event.cohort?.id ?? null)) out.audience = { cohortId };
+  const groupId = input.audience?.groupId ?? null;
+  if (cohortId !== (event.cohort?.id ?? null) || groupId !== (event.group?.id ?? null)) out.audience = { cohortId, groupId };
   // La unidad, igual: solo si cambió (`sectionId: null` la quita).
   if (input.section && input.section.sectionId !== (event.section?.id ?? null)) out.section = input.section;
   if (input.coverAssetId) out.coverAssetId = input.coverAssetId;

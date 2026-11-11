@@ -1,3 +1,5 @@
+import type { GroupRef } from '@/lib/api/types';
+
 export type LocationKind = 'ONLINE' | 'IN_PERSON';
 export type Freq = 'DAILY' | 'WEEKLY' | 'MONTHLY';
 export type Weekday = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
@@ -119,6 +121,8 @@ export interface EventView {
   attendance: AttendanceSummary;
   /** Cohorte a la que se limita el evento; nula = todo el curso (o toda la institución). */
   cohort: CohortOption | null;
+  /** Paralelo al que se limita el evento (un curso con paralelos); nulo = sin paralelo. Excluyente con la cohorte. */
+  group: GroupRef | null;
   /** Reunión en la plataforma (el enlace del evento es entonces `/meet/<id>`); nula = enlace externo o presencial. */
   meeting: MeetingView | null;
   /** Unidad del curso a la que pertenece el evento; nula = sin unidad. */
@@ -169,8 +173,8 @@ export interface EventInput {
   meetingProvider?: 'REALTIMEKIT' | '';
   coverAssetId?: string;
   recurrence?: RecurrenceInput;
-  /** Ausente en un PATCH = sin cambio; `cohortId: null` quita la cohorte. */
-  audience?: { cohortId: string | null };
+  /** Ausente en un PATCH = sin cambio; si viaja, sustituye la audiencia entera, así que lleva siempre los dos campos (como mucho uno no nulo; `null` y `null` = todo el curso). */
+  audience?: { cohortId: string | null; groupId: string | null };
   /** Ausente en un PATCH = sin cambio; `sectionId: null` quita la unidad. */
   section?: { sectionId: string | null };
 }
