@@ -48,6 +48,8 @@ public class EnrollmentService implements Enrollments {
 
     static final String SOURCE = "enrol";
     static final String DEFAULT_ROLE = "student";
+    static final String GROUP_NOT_FOUND = "group-not-found";
+    static final String GROUP_PROTECTED = "group-membership-protected";
     private static final Logger log = LoggerFactory.getLogger(EnrollmentService.class);
     private static final int MAX_KEY_ATTEMPTS = 20;
     /** Tope de verificaciones de clave (una KDF cada una) por petición de automatrícula. */
@@ -242,6 +244,30 @@ public class EnrollmentService implements Enrollments {
         return enrolInternal(c, userId, roleCode, startsAt, endsAt, suspended);
     }
 
+    /**
+     * Matricula a varias personas y las pone en el paralelo, todo o nada: si a alguna la protege una pertenencia de método
+     * ({@code GROUP_MEMBERSHIP_PROTECTED}, 409) no queda escrita ninguna matrícula. Exige además {@code group:manage} sin restricción.
+     */
+    public List<Enrollment> enrolAll(UUID courseId, Collection<UUID> userIds, String roleCode, Instant startsAt, Instant endsAt,
+                                     boolean suspended, UUID groupId) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_MANAGE, c);
+        groups.requirePlacement(courseId);
+        List<Enrollment> out = new ArrayList<>();
+        for (UUID userId : userIds) {
+            out.add(enrolInternal(c, userId, roleCode, startsAt, endsAt, suspended));
+            placeOrFail(courseId, groupId, userId);
+        }
+        return out;
+    }
+
+    /** Pone a la persona en el paralelo con la misma operación que añadir a mano; 409 si una pertenencia de método la retiene. */
+    private void placeOrFail(UUID courseId, UUID groupId, UUID userId) {
+        if (CourseGroupService.PROTECTED.equals(groups.place(courseId, groupId, List.of(userId)).get(0).outcome())) {
+            throw new DomainException(ErrorCode.GROUP_MEMBERSHIP_PROTECTED);
+        }
+    }
+
     Enrollment enrolInternal(CourseView c, UUID userId, String roleCode, Instant startsAt, Instant endsAt, boolean suspended) {
         EnrolMethod m = ensureManualMethod(c.id());
         String role = roleCode == null || roleCode.isBlank() ? m.getRoleCode() : roleCode;
@@ -268,6 +294,9 @@ public class EnrollmentService implements Enrollments {
     public List<ImportResult> importRows(UUID courseId, List<EnrolmentCsv.Row> rows, boolean dryRun) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_MANAGE, c);
+        boolean withGroups = rows.stream().anyMatch(r -> r.group() != null && !r.group().isBlank());
+        if (withGroups) groups.requirePlacement(courseId);      // antes de escribir nada: 403 para toda la petición
+        CourseGroupService.Lookup lookup = withGroups ? groups.lookup(courseId) : null;      // una vez por importación
         EnrolMethod manual = dryRun ? methods.findByCourseIdAndType(courseId, EnrolMethod.Type.MANUAL).stream().findFirst().orElse(null)
                 : ensureManualMethod(courseId);
         List<ImportResult> out = new ArrayList<>();
@@ -275,12 +304,24 @@ public class EnrollmentService implements Enrollments {
             if (r.parseError() != null) { out.add(new ImportResult(r.line(), r.login(), "ERROR", r.parseError())); continue; }
             Optional<UserAccount> user = accounts.findByLogin(r.login());
             if (user.isEmpty()) { out.add(new ImportResult(r.line(), r.login(), "ERROR", "user not found")); continue; }
+            UUID groupId = null;
+            if (r.group() != null && !r.group().isBlank()) {
+                groupId = lookup.find(r.group()).orElse(null);
+                if (groupId == null) { out.add(new ImportResult(r.line(), r.login(), "ERROR", GROUP_NOT_FOUND)); continue; }
+            }
             try {
                 String role = r.role() == null ? (manual == null ? DEFAULT_ROLE : manual.getRoleCode()) : r.role();
                 requireCourseRole(role);
                 validateWindow(r.start(), r.end());
+                if (groupId != null && groups.wouldBeProtected(courseId, groupId, user.get().id(), manual == null ? null : manual.getId(), role)) {
+                    out.add(new ImportResult(r.line(), r.login(), "ERROR", GROUP_PROTECTED));
+                    continue;
+                }
                 boolean exists = manual != null && enrollments.findByMethodIdAndUserId(manual.getId(), user.get().id()).isPresent();
-                if (!dryRun) enrolInternal(c, user.get().id(), r.role(), r.start(), r.end(), false);
+                if (!dryRun) {
+                    enrolInternal(c, user.get().id(), r.role(), r.start(), r.end(), false);
+                    if (groupId != null) placeOrFail(courseId, groupId, user.get().id());
+                }
                 out.add(new ImportResult(r.line(), r.login(), exists ? "UPDATED" : "CREATED", null));
             } catch (DomainException e) {
                 out.add(new ImportResult(r.line(), r.login(), "ERROR", e.code().slug()));
@@ -290,9 +331,10 @@ public class EnrollmentService implements Enrollments {
     }
 
     public Enrollment updateEnrollment(UUID courseId, UUID enrollmentId, Boolean suspended, String roleCode, Instant startsAt,
-                                       Instant endsAt, boolean clearStart, boolean clearEnd) {
+                                       Instant endsAt, boolean clearStart, boolean clearEnd, UUID groupId, boolean clearGroup) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_MANAGE, c);
+        if (groupId != null || clearGroup) groups.requirePlacement(courseId);
         Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
         if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
@@ -311,6 +353,9 @@ public class EnrollmentService implements Enrollments {
         enrollments.saveAndFlush(e);
         syncRoles(e, m, c.nodeId(), roleChanged);
         if (roleChanged) groups.reconcileTargets(courseId, e.getUserId());      // docente ↔ estudiante cambia cuántos paralelos admite
+        // la pertenencia es de la persona, no de la matrícula; quitar gana si llegan las dos cosas
+        if (clearGroup) groups.clearMemberships(courseId, e.getUserId());
+        else if (groupId != null) placeOrFail(courseId, groupId, e.getUserId());
         return e;
     }
 

@@ -181,6 +181,11 @@ public class CourseGroupService {
     public List<MemberResult> addMembers(UUID courseId, UUID groupId, Collection<UUID> userIds) {
         CourseView c = courses.require(courseId);
         requireManage(c);
+        return place(courseId, groupId, userIds);
+    }
+
+    /** Como {@link #addMembers} sin la guarda: la matrícula ya la aplicó ({@link #requirePlacement}) antes de escribir nada. */
+    List<MemberResult> place(UUID courseId, UUID groupId, Collection<UUID> userIds) {
         find(courseId, groupId);
         List<UUID> ids = userIds.stream().distinct().toList();
         Map<UUID, List<Enrollment>> byUser = enrollments.findByCourseIdAndUserIdIn(courseId, ids).stream()
@@ -217,9 +222,58 @@ public class CourseGroupService {
         requireManage(c);
         find(courseId, groupId);
         CourseGroupMember m = members.findByGroupIdAndUserId(groupId, userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (m.getSourceType() == CourseGroupMember.Source.ENROL) throw new DomainException(ErrorCode.GROUP_MEMBERSHIP_PROTECTED);
-        members.delete(m);
+        removeManual(List.of(m));
+    }
+
+    /** Quita todas las pertenencias de la persona en el curso (sin guarda, como {@link #place}); 409 si alguna viene de un método. */
+    void clearMemberships(UUID courseId, UUID userId) {
+        List<CourseGroupMember> rows = members.findByCourseIdAndUserIdIn(courseId, List.of(userId));
+        if (!rows.isEmpty()) removeManual(rows);
+    }
+
+    private void removeManual(List<CourseGroupMember> rows) {
+        if (rows.stream().anyMatch(m -> m.getSourceType() == CourseGroupMember.Source.ENROL)) {
+            throw new DomainException(ErrorCode.GROUP_MEMBERSHIP_PROTECTED);
+        }
+        members.deleteAll(rows);
         members.flush();
+    }
+
+    /** Quien escribe paralelos al matricular necesita lo mismo que para añadir a mano: {@code group:manage} sin restricción. */
+    void requirePlacement(UUID courseId) { requireManage(courses.require(courseId)); }
+
+    /** Los paralelos del curso, cargados una vez para resolver por {@code id_number} y, si no, por nombre sin distinguir mayúsculas. */
+    record Lookup(Map<String, UUID> byIdNumber, Map<String, UUID> byName) {
+        Optional<UUID> find(String value) {
+            String v = value.trim();
+            UUID id = byIdNumber.get(v);
+            return Optional.ofNullable(id != null ? id : byName.get(v.toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    Lookup lookup(UUID courseId) {
+        Map<String, UUID> byIdNumber = new HashMap<>();
+        Map<String, UUID> byName = new HashMap<>();
+        for (CourseGroup g : groups.findByCourseIdOrderBySortOrderAscNameAsc(courseId)) {
+            if (g.getIdNumber() != null) byIdNumber.put(g.getIdNumber(), g.getId());
+            byName.put(g.getName().toLowerCase(Locale.ROOT), g.getId());
+        }
+        return new Lookup(byIdNumber, byName);
+    }
+
+    /**
+     * ¿Chocaría poner a esta persona en el paralelo? Mismo criterio que {@link #addOne}: un estudiante con una pertenencia ENROL
+     * en otro paralelo no se mueve. Se evalúa con el rol que tendrá su matrícula manual ({@code manualMethodId} con
+     * {@code incomingRole}), para anticiparlo sin escribir (vista previa, e importación fila a fila).
+     */
+    boolean wouldBeProtected(UUID courseId, UUID groupId, UUID userId, UUID manualMethodId, String incomingRole) {
+        List<CourseGroupMember> current = members.findByCourseIdAndUserIdIn(courseId, List.of(userId));
+        if (current.stream().noneMatch(m -> m.getSourceType() == CourseGroupMember.Source.ENROL)
+                || current.stream().anyMatch(m -> m.getGroupId().equals(groupId))) return false;
+        Set<String> teacherRoles = teacherRoles();
+        boolean teacher = teacherRoles.contains(incomingRole) || enrollments.findByCourseIdAndUserIdIn(courseId, List.of(userId)).stream()
+                .anyMatch(e -> !e.getMethodId().equals(manualMethodId) && teacherRoles.contains(e.getRoleCode()));
+        return !teacher;
     }
 
     /**

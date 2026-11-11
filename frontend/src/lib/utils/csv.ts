@@ -1,8 +1,8 @@
 /**
- * CSV de matrículas (`login,role,start,end`; cabecera opcional; separador `,` o `;`). Misma gramática que el backend
+ * CSV de matrículas (`login,role,start,end,paralelo`; cabecera opcional; separador `,` o `;`). Misma gramática que el backend
  * (`EnrolmentCsv`): la vista previa y la importación usan el endpoint JSON con las filas ya analizadas.
  */
-export interface CsvRow { login: string; role?: string; start?: string; end?: string }
+export interface CsvRow { login: string; role?: string; start?: string; end?: string; group?: string }
 
 export const MAX_CSV_ROWS = 5000;
 
@@ -32,16 +32,17 @@ export function parseEnrolmentCsv(text: string): CsvRow[] {
   const sep = text.includes(';') && !text.includes(',') ? ';' : ',';
   const lines = text.replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim() !== '');
   if (lines.length === 0) return [];
-  let cols = [0, 1, 2, 3];
+  let cols = [0, 1, 2, 3, 4];
   let start = 0;
   const first = split(lines[0]!, sep).map((c) => c.trim().toLowerCase());
   if (first.some((c) => ['login', 'username', 'email', 'usuario', 'correo'].includes(c))) {
-    cols = [-1, -1, -1, -1];
+    cols = [-1, -1, -1, -1, -1];
     first.forEach((c, i) => {
       if (['login', 'username', 'email', 'usuario', 'correo'].includes(c) && cols[0] === -1) cols[0] = i;
       else if (['role', 'rol'].includes(c)) cols[1] = i;
       else if (['start', 'inicio'].includes(c)) cols[2] = i;
       else if (['end', 'fin'].includes(c)) cols[3] = i;
+      else if (['paralelo', 'group', 'grupo', 'seccion', 'section'].includes(c)) cols[4] = i;
     });
     start = 1;
   }
@@ -49,7 +50,10 @@ export function parseEnrolmentCsv(text: string): CsvRow[] {
   for (const line of lines.slice(start, start + MAX_CSV_ROWS)) {
     const cells = split(line, sep);
     const cell = (i: number) => (i < 0 ? '' : (cells[i] ?? '').trim());
-    rows.push({ login: cell(cols[0]!), role: cell(cols[1]!) || undefined, start: toInstant(cell(cols[2]!)), end: toInstant(cell(cols[3]!)) });
+    const row: CsvRow = { login: cell(cols[0]!), role: cell(cols[1]!) || undefined, start: toInstant(cell(cols[2]!)), end: toInstant(cell(cols[3]!)) };
+    const group = cell(cols[4]!);
+    if (group) row.group = group;
+    rows.push(row);
   }
   return rows;
 }

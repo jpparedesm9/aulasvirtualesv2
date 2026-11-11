@@ -80,14 +80,16 @@ public class EnrollmentController {
             return new EnrollmentDto(e.getId(), e.getUserId(), e.getRoleCode(), e.getStatus(), e.isEffective(), e.getStartsAt(), e.getEndsAt());
         }
     }
-    public record EnrolBody(@NotEmpty @Size(max = 500) List<UUID> userIds, String roleCode, Instant startsAt, Instant endsAt, Boolean suspended) { }
-    public record PatchEnrollment(Boolean suspended, String roleCode, Instant startsAt, Instant endsAt, Boolean clearStart, Boolean clearEnd) { }
+    public record EnrolBody(@NotEmpty @Size(max = 500) List<UUID> userIds, String roleCode, Instant startsAt, Instant endsAt, Boolean suspended,
+                           UUID groupId) { }
+    public record PatchEnrollment(Boolean suspended, String roleCode, Instant startsAt, Instant endsAt, Boolean clearStart, Boolean clearEnd,
+                                 UUID groupId, Boolean clearGroup) { }
     public record EnrollableUser(UserRef user, boolean enrolled) { }
     public record SelfEnrolBody(UUID methodId, @Size(max = 200) String key) { }
     public record RoleDto(String code, String name, String archetype) { }
     public record MyCourseDto(cloud.aulasvirtuales.lms.catalog.CourseView course, List<String> roles, Instant endsAt) { }
     public record ImportBody(@NotEmpty @Size(max = 5000) List<ImportRowBody> rows) { }
-    public record ImportRowBody(String login, String role, Instant start, Instant end) { }
+    public record ImportRowBody(String login, String role, Instant start, Instant end, String group) { }
 
     static final int MAX_CSV_CHARS = 2_000_000;
 
@@ -160,6 +162,10 @@ public class EnrollmentController {
     @PostMapping("/courses/{courseId}/enrollments")
     @ResponseStatus(HttpStatus.CREATED)
     public List<EnrollmentDto> enrol(@PathVariable UUID courseId, @Valid @RequestBody EnrolBody b) {
+        if (b.groupId() != null) {
+            return enrollment.enrolAll(courseId, b.userIds().stream().distinct().toList(), b.roleCode(), b.startsAt(), b.endsAt(),
+                    Boolean.TRUE.equals(b.suspended()), b.groupId()).stream().map(EnrollmentDto::of).toList();
+        }
         return b.userIds().stream().distinct()
                 .map(uid -> enrollment.enrol(courseId, uid, b.roleCode(), b.startsAt(), b.endsAt(), Boolean.TRUE.equals(b.suspended())))
                 .map(EnrollmentDto::of).toList();
@@ -168,7 +174,7 @@ public class EnrollmentController {
     @PatchMapping("/courses/{courseId}/enrollments/{enrollmentId}")
     public EnrollmentDto patchEnrollment(@PathVariable UUID courseId, @PathVariable UUID enrollmentId, @RequestBody PatchEnrollment b) {
         return EnrollmentDto.of(enrollment.updateEnrollment(courseId, enrollmentId, b.suspended(), b.roleCode(), b.startsAt(), b.endsAt(),
-                Boolean.TRUE.equals(b.clearStart()), Boolean.TRUE.equals(b.clearEnd())));
+                Boolean.TRUE.equals(b.clearStart()), Boolean.TRUE.equals(b.clearEnd()), b.groupId(), Boolean.TRUE.equals(b.clearGroup())));
     }
 
     @DeleteMapping("/courses/{courseId}/enrollments/{enrollmentId}")
@@ -221,7 +227,7 @@ public class EnrollmentController {
         for (ImportRowBody r : b.rows()) {
             String login = r.login() == null ? "" : r.login().trim();
             rows.add(new EnrolmentCsv.Row(line++, login, r.role() == null || r.role().isBlank() ? null : r.role().trim(), r.start(), r.end(),
-                    login.isEmpty() ? "login is required" : null));
+                    r.group() == null || r.group().isBlank() ? null : r.group().trim(), login.isEmpty() ? "login is required" : null));
         }
         return enrollment.importRows(courseId, rows, dryRun);
     }
