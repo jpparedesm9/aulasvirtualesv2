@@ -51,3 +51,60 @@ export async function buildCourseFixture(page: Page, browser: Browser, t: Tenant
   return { courseId: course.id, sectionId: section.id, linkId: link.id, videoId: video.id, assignmentId: assignment.itemId, studentUsername: username, teacherUsername };
 }
 
+
+/** El curso del fixture repartido en dos paralelos, con una persona de cada rol docente asignada al A y una alumna entregada en cada paralelo. */
+export interface SectionsFixture extends CourseFixture {
+  groupAId: string;
+  groupBId: string;
+  groupAName: string;
+  groupBName: string;
+  /** Docente sin edición (rol `assistant`, puede calificar) asignada al paralelo A. */
+  assistantUsername: string;
+  /** Docente con edición asignada al paralelo A. */
+  editingTeacherUsername: string;
+  /** Alumna del paralelo B, con una entrega hecha. La del paralelo A es `studentUsername`. */
+  studentBUsername: string;
+  studentBId: string;
+  studentAId: string;
+}
+
+/** Una entrega de texto hecha por la propia alumna (otro contexto: la página del administrador conserva su sesión). */
+export async function submitAs(browser: Browser, t: Tenant, username: string, courseId: string, assignmentId: string): Promise<void> {
+  const ctx = await browser.newContext();
+  try {
+    const student = await ctx.newPage();
+    await loginAs(student, t, username);
+    await student.waitForURL(`http://${t.host}/`);
+    await call(student, 'PUT', `tenant/courses/${courseId}/assignments/${assignmentId}/submission`, { text: `Entrega de ${username}.`, linkUrl: null, assetIds: [] });
+  } finally {
+    await ctx.close();
+  }
+}
+
+/**
+ * Reparte un curso ya construido en dos paralelos (A y B) por la API, sin cambiar el modo (queda en «No separar»).
+ * Va aparte de `buildCourseFixture` para no tocar a quienes ya lo llaman. Página autenticada como administrador.
+ */
+export async function addSections(page: Page, browser: Browser, t: Tenant, base: CourseFixture, tag: string): Promise<SectionsFixture> {
+  const id = base.courseId;
+  const groupAName = `Paralelo A ${tag}`;
+  const groupBName = `Paralelo B ${tag}`;
+  const a = await call<{ id: string }>(page, 'POST', `tenant/courses/${id}/groups`, { name: groupAName });
+  const b = await call<{ id: string }>(page, 'POST', `tenant/courses/${id}/groups`, { name: groupBName });
+  const t0 = tag.toLowerCase();
+  const assistantUsername = `asis-${t0}`;
+  const editingTeacherUsername = `edit-${t0}`;
+  const studentBUsername = `alub-${t0}`;
+  const assistantId = await createUser(page, t, assistantUsername);
+  const editingId = await createUser(page, t, editingTeacherUsername);
+  const studentBId = await createUser(page, t, studentBUsername);
+  await call(page, 'POST', `tenant/courses/${id}/enrollments`, { userIds: [assistantId], roleCode: 'assistant' });
+  await call(page, 'POST', `tenant/courses/${id}/enrollments`, { userIds: [editingId], roleCode: 'teacher' });
+  await call(page, 'POST', `tenant/courses/${id}/enrollments`, { userIds: [studentBId], roleCode: 'student' });
+  const me = await call<{ content: { user: { id: string; username?: string; email: string } }[] }>(page, 'GET', `tenant/courses/${id}/participants?size=50&query=${encodeURIComponent(base.studentUsername)}`);
+  const studentAId = me.content[0].user.id;
+  await call(page, 'POST', `tenant/courses/${id}/groups/${a.id}/members`, { userIds: [studentAId, assistantId, editingId] });
+  await call(page, 'POST', `tenant/courses/${id}/groups/${b.id}/members`, { userIds: [studentBId] });
+  await submitAs(browser, t, studentBUsername, id, base.assignmentId);
+  return { ...base, groupAId: a.id, groupBId: b.id, groupAName, groupBName, assistantUsername, editingTeacherUsername, studentBUsername, studentBId, studentAId };
+}

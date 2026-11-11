@@ -1,7 +1,7 @@
 import type { Browser, Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalOverflow } from './a11y';
 import { expect, login, test } from './fixtures';
-import { buildCourseFixture, type CourseFixture } from './support/course-fixtures';
+import { addSections, buildCourseFixture, type SectionsFixture } from './support/course-fixtures';
 import { call, hydrated, loginAs } from './support/site-helpers';
 
 /**
@@ -38,19 +38,21 @@ async function conContactoDePlataforma(browser: Browser, accion: () => Promise<v
 
 test.use({ viewport: { width: 320, height: 640 } });
 
-let fixture: CourseFixture;
+let fixture: SectionsFixture;
 
 test.beforeAll(async ({ browser, tenant }) => {
   test.setTimeout(120_000);
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await login(page, tenant);
-  fixture = await buildCourseFixture(page, browser, tenant, 'MOV320');
+  // Dos paralelos con miembros y el modo «Separados»: la tabla apilada, los radios del modo y el aviso de docentes sin paralelo se pintan de verdad.
+  fixture = await addSections(page, browser, tenant, await buildCourseFixture(page, browser, tenant, 'MOV320'), 'MOV320');
+  await call(page, 'PUT', `tenant/courses/${fixture.courseId}/groups/mode`, { mode: 'SEPARATE' });
   await ctx.close();
 });
 
 /** Las pantallas de la lista: cada una se abre con la sesión del administrador y se comprueba el reflow y la accesibilidad. */
-const rutas = (c: () => CourseFixture): [string, () => string][] => [
+const rutas = (c: () => SectionsFixture): [string, () => string][] => [
   ['inicio', () => '/'],
   ['catálogo de cursos', () => '/courses'],
   ['ficha: Unidades', () => `/courses/${c().courseId}`],
@@ -125,12 +127,33 @@ test.describe('con la sesión del profesor', () => {
       await comprobar(page, tenant.host, ruta());
     });
   }
+  test('paralelos del curso con la selección de un paralelo y sus miembros a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+    await page.goto(`http://${tenant.host}/courses/${fixture.courseId}/groups`);
+    await hydrated(page);
+    await expect(page.getByRole('radio', { name: /^Separados/ })).toBeChecked();
+    await page.getByRole('button', { name: fixture.groupAName, exact: true }).click();
+    await expect(page.getByRole('heading', { name: `Miembros de ${fixture.groupAName}` })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Estudiantes' }).getByText(`Persona ${fixture.studentUsername}`)).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectAccessible(page);
+  });
   test('el editor de contenido de la unidad a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
     await page.goto(`http://${tenant.host}/courses/${fixture.courseId}`);
     await page.getByRole('button', { name: 'Editar contenido' }).click();
     await expect(page.getByRole('button', { name: 'Nueva unidad' })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectAccessible(page);
+  });
+});
+
+test.describe('con la sesión de un docente restringido a su paralelo', () => {
+  // Variante de solo lectura de la pantalla de paralelos: aviso, sin radios ni botones de gestión.
+  test('paralelos del curso (solo lectura) a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+    await loginAs(page, tenant, fixture.editingTeacherUsername);
+    await page.waitForURL(`http://${tenant.host}/`);
+    await comprobar(page, tenant.host, `/courses/${fixture.courseId}/groups`);
+    await expect(page.getByText(/^Ves solo tus paralelos/)).toBeVisible();
+    await expect(page.getByRole('radio')).toHaveCount(0);
   });
 });
 
