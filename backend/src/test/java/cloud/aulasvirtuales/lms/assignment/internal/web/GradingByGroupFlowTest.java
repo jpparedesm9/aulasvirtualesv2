@@ -162,6 +162,18 @@ class GradingByGroupFlowTest extends AssignmentFlowSupport {
         assertThat(api.get(profeA, subs() + "/" + s0)).hasStatus(404);
     }
 
+    /** ADR-0108: quien sale de su paralelo pero sigue matriculada deja de ser visible para la docente de ese paralelo. */
+    @Test
+    void aStudentMovedOutOfHerSectionButStillEnrolledIsA404ForItsTeacher() {
+        separate();
+        assertThat(api.get(profeA, subs() + "/" + a2)).hasStatusOk();
+        add(groupB, a2);                                       // un estudiante se mueve: deja A
+        assertThat(api.get(profeA, subs() + "/" + a2)).hasStatus(404);
+        assertThat(api.put(profeA, subs() + "/" + a2 + "/grade", "{\"points\":9}")).hasStatus(404);
+        assertThat(listed(profeA, "")).isEqualTo(sorted(a1));
+        assertThat(api.get(teacher, subs() + "/" + a2)).hasStatusOk();     // sigue matriculada
+    }
+
     private void suspend(String userId) {
         var participants = api.get(admin, course() + "/participants?size=200");
         String enrolmentId = TenantApi.<List<String>>json(participants, "$.content[?(@.user.id=='%s')].enrollmentId".formatted(userId)).get(0);
