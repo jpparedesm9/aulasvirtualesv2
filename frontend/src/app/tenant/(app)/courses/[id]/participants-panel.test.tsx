@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 const roles: CourseRole[] = [{ code: 'teacher', name: 'Profesor', archetype: 'EDITING_TEACHER' }, { code: 'student', name: 'Estudiante', archetype: 'STUDENT' }];
 const p = (over: Partial<ParticipantDto>): ParticipantDto => ({
   enrollmentId: 'e1', user: { id: 'u1', displayName: 'Ana Pérez', username: 'ana', email: 'ana@demo.edu' }, roleCode: 'student', status: 'ACTIVE', effective: true,
-  startsAt: null, endsAt: null, methodId: 'm1', methodType: 'MANUAL', methodName: null, createdAt: '2026-01-01T00:00:00Z', ...over,
+  startsAt: null, endsAt: null, methodId: 'm1', methodType: 'MANUAL', methodName: null, createdAt: '2026-01-01T00:00:00Z', groups: [], ...over,
 });
 const page = (content: ParticipantDto[]): PageResponse<ParticipantDto> => ({ content, totalElements: content.length, page: 0, size: 50 });
 

@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import type { CourseDto } from '@/lib/api/types';
 
 export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-export const course = (n: number, over: Partial<CourseDto> = {}): CourseDto => ({ id: uuid(n), categoryId: null, shortName: `C${n}`, fullName: `Curso ${n}`, idNumber: null, summary: '', visible: true, startAt: null, endAt: null, ...over });
+export const course = (n: number, over: Partial<CourseDto> = {}): CourseDto => ({ id: uuid(n), categoryId: null, shortName: `C${n}`, fullName: `Curso ${n}`, idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', ...over });
 export const COURSES = [course(1, { fullName: 'Álgebra', shortName: 'ALG' }), course(2, { fullName: 'Biología', shortName: 'BIO', visible: false }), course(3, { fullName: 'Cálculo', shortName: 'CAL' })];
 
 export let requests: string[];

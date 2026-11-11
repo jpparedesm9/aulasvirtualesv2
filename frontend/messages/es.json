@@ -3778,5 +3778,32 @@
     "providerError": "No pudimos conectar con el servicio de reuniones. Inténtalo de nuevo.",
     "forbidden": "No tienes permiso para entrar a esta reunión",
     "notFound": "No encontramos esta reunión"
+  },
+  "groups": {
+    "title": "Paralelos",
+    "group": "Paralelo",
+    "noGroup": "Sin paralelo",
+    "allGroups": "Todos los paralelos",
+    "byEnrolment": "por matrícula",
+    "mode": {
+      "label": "Paralelos",
+      "NONE": "No separar: todos los docentes ven a todos los estudiantes.",
+      "VISIBLE": "Visibles: cada docente trabaja con sus paralelos, pero puede ver los demás.",
+      "SEPARATE": "Separados: un docente asignado a un paralelo ve y califica solo a sus estudiantes."
+    },
+    "outcome": {
+      "ADDED": "Añadido",
+      "MOVED": "Movido desde otro paralelo",
+      "ALREADY": "Ya estaba en este paralelo",
+      "NOT_ENROLLED": "No está matriculado en el curso",
+      "PROTECTED": "Su paralelo lo fija un método de matrícula"
+    },
+    "errors": {
+      "GROUP_NAME_TAKEN": "Ya existe un paralelo con ese nombre en este curso.",
+      "GROUP_ID_NUMBER_TAKEN": "Ya existe un paralelo con ese número de identificación en este curso.",
+      "GROUP_MEMBERSHIP_PROTECTED": "Este paralelo lo fija un método de matrícula; cámbialo en el método.",
+      "FORBIDDEN": "Solo un docente sin paralelo asignado o un administrador puede gestionar los paralelos de un curso con paralelos separados.",
+      "generic": "No se pudo completar la acción con los paralelos."
+    }
   }
 }

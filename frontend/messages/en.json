@@ -3778,5 +3778,32 @@
     "providerError": "We could not reach the meeting service. Please try again.",
     "forbidden": "You do not have permission to join this meeting",
     "notFound": "We could not find this meeting"
+  },
+  "groups": {
+    "title": "Sections",
+    "group": "Section",
+    "noGroup": "No section",
+    "allGroups": "All sections",
+    "byEnrolment": "by enrolment",
+    "mode": {
+      "label": "Sections",
+      "NONE": "Don't separate: all teachers see all students.",
+      "VISIBLE": "Visible: each teacher works with their own sections but can see the others.",
+      "SEPARATE": "Separate: a teacher assigned to a section sees and grades only their students."
+    },
+    "outcome": {
+      "ADDED": "Added",
+      "MOVED": "Moved from another section",
+      "ALREADY": "Already in this section",
+      "NOT_ENROLLED": "Not enrolled in the course",
+      "PROTECTED": "Their section is set by an enrolment method"
+    },
+    "errors": {
+      "GROUP_NAME_TAKEN": "A section with that name already exists in this course.",
+      "GROUP_ID_NUMBER_TAKEN": "A section with that ID number already exists in this course.",
+      "GROUP_MEMBERSHIP_PROTECTED": "This section is set by an enrolment method; change it in the method.",
+      "FORBIDDEN": "Only a teacher with no assigned section or an administrator can manage the sections of a course with separate sections.",
+      "generic": "The section action could not be completed."
+    }
   }
 }

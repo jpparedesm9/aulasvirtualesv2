@@ -7,7 +7,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 
 const method = (over: Partial<EnrolMethodDto>): EnrolMethodDto => ({
   id: 'm1', type: 'SELF', name: '', enabled: true, roleCode: 'student', periodSeconds: null, availableFrom: null, availableTo: null,
-  hasKey: false, maxEnrolled: null, cohortId: null, expiryAction: 'SUSPEND', removedAction: 'SUSPEND', ...over,
+  hasKey: false, maxEnrolled: null, cohortId: null, expiryAction: 'SUSPEND', removedAction: 'SUSPEND', groupId: null, ...over,
 });
 
 function mockApi(methods: EnrolMethodDto[]) {
