@@ -63,6 +63,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   if (can(me, 'cohort:view')) people.push({ href: '/admin/cohorts', label: t('cohorts'), icon: UsersRound });
   const courses: NavItemDef[] = [];
   if (can(me, 'category:manage')) courses.push({ href: '/admin/categories', label: t('categories'), icon: FolderTree });
+  if (can(me, 'period:manage')) courses.push({ href: '/admin/periods', label: t('periods'), icon: CalendarDays });
   const appearance: NavItemDef[] = [];
   if (can(me, 'tenant:theme:manage')) appearance.push({ href: '/admin/theme', label: t('theme'), icon: Palette });
   if (can(me, 'tenant:site:manage')) appearance.push({ href: '/admin/site', label: t('site'), icon: LayoutTemplate });

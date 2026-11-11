@@ -158,6 +158,22 @@ describe('TenantShell collapsible admin menu', () => {
   });
 });
 
+describe('TenantShell periods entry', () => {
+  it('shows Periodos only with period:manage, inside the courses group', async () => {
+    const { unmount } = render(shell(me(['category:manage'])));
+    expect(linkNames()).not.toContain('Periodos');
+    unmount();
+    render(shell(me(['period:manage', 'category:manage'])));
+    expect(screen.getByRole('link', { name: 'Periodos', hidden: true })).toHaveAttribute('href', '/admin/periods');
+  });
+
+  it('a user with only period:manage reaches Periodos', async () => {
+    render(shell(me(['period:manage'])));
+    await userEvent.click(within(screen.getAllByTestId('sidebar')[0]!).getByRole('button', { name: 'Administración' }));
+    expect(within(screen.getAllByTestId('sidebar')[0]!).getByRole('link', { name: 'Periodos' })).toHaveAttribute('href', '/admin/periods');
+  });
+});
+
 describe('TenantShell session', () => {
   it('logout posts to the BFF and goes to /login', async () => {
     render(shell(me([])));
