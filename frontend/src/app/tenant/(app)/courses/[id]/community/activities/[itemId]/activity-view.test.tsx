@@ -124,6 +124,14 @@ describe('ActivityView', () => {
     expect(screen.queryByText(/Publica tu respuesta para ver/)).not.toBeInTheDocument();
   });
 
+  it('en un curso de solo lectura el aviso de la actividad dice que el periodo está cerrado', async () => {
+    current = activity({}, { writable: false, courseReadOnly: true });
+    renderView();
+    expect(screen.getByText('Periodo cerrado: este curso es de solo lectura')).toBeInTheDocument();
+    expect(screen.queryByText('Este foro está en modo solo lectura porque se cerró.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Reabrir/ })).toBeNull();
+  });
+
   it('closedActivityShowsReadOnlyBanner', async () => {
     current = activity({ state: 'CLOSED', closeAt: '2026-10-01T00:00:00Z' }, { writable: false });
     renderView();

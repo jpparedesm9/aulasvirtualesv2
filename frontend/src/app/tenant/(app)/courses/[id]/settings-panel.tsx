@@ -39,6 +39,8 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
+  // Los 409 del periodo: elegir uno cerrado, o que el del curso se cerrara con esta pantalla abierta.
+  const periodError = (e: unknown) => (isApiError(e) && (e.code === 'PERIOD_CLOSED' || e.code === 'COURSE_READ_ONLY') ? periodErrorMessage(e, tp, te('generic')) : null);
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
     const start = toIsoOrNull(startAt);
@@ -57,7 +59,7 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
       toast({ title: t('saved'), tone: 'success' });
       router.refresh();
     } catch (e) {
-      setError(isApiError(e) && e.code === 'CONFLICT' ? t('duplicate') : isApiError(e) && e.code === 'PERIOD_CLOSED' ? periodErrorMessage(e, tp, te('generic')) : te('generic'));
+      setError(isApiError(e) && e.code === 'CONFLICT' ? t('duplicate') : periodError(e) ?? te('generic'));
     } finally { setPending(false); }
   };
   const remove = async () => {
@@ -95,7 +97,7 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
           </CardContent>
           <AlertDialog open={confirming} onOpenChange={setConfirming}>
             <AlertDialogContent title={t('deleteConfirm', { name: course.fullName })} description={t('deleteBody')} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} tone="danger"
-              onConfirm={remove} onError={() => toast({ title: te('generic'), tone: 'danger' })} />
+              onConfirm={remove} onError={(e) => toast({ title: periodError(e) ?? te('generic'), tone: 'danger' })} />
           </AlertDialog>
         </Card>
       ) : null}

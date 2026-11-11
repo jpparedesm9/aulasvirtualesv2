@@ -11,6 +11,7 @@ export function enrolErrorMessage(e: unknown, t: T, fallback: string): string {
     case 'ENROLMENT_FULL': return t('selfFull');
     case 'ENROLMENT_PROTECTED': return t('protectedError');
     case 'RATE_LIMITED': return t('selfRateLimited');
+    case 'COURSE_READ_ONLY': return t('courseReadOnly');
     case 'FORBIDDEN': return t('forbidden');
     default: return e.message || fallback;
   }

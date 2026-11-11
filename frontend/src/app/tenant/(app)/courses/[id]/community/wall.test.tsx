@@ -81,6 +81,17 @@ describe('Wall', () => {
     expect(screen.queryByRole('button', { name: 'Reabrir comunidad' })).not.toBeInTheDocument();
   });
 
+  it('en un curso de solo lectura no pinta un segundo aviso (la ficha ya pinta el del periodo) ni ofrece «Reabrir»', async () => {
+    // Lo que manda el servidor con el periodo cerrado; `canReopen: true` cubre el caso aunque el servidor ya lo baje.
+    current = space({ writable: false, canReopen: true, courseReadOnly: true });
+    render(<Wall courseId="c1" initialSpace={current} />);
+    expect(await screen.findByText('Normas del curso')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/solo lectura/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reabrir comunidad' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Escribe algo…' })).toBeNull();
+  });
+
   it('shows the «write something» pill with my avatar when I can post in a writable space', async () => {
     render(<Wall courseId="c1" initialSpace={space()} />);
     expect(await screen.findByRole('button', { name: 'Escribe algo…' })).toBeInTheDocument();

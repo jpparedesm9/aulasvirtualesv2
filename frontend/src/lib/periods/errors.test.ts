@@ -4,6 +4,9 @@ import { periodErrorMessage } from './errors';
 const t = (k: string) => `t:${k}`;
 
 describe('periodErrorMessage', () => {
+  it('traduce COURSE_READ_ONLY (los ajustes de un curso cuyo periodo se cerró)', () => {
+    expect(periodErrorMessage(new ApiError(409, 'COURSE_READ_ONLY', 'raw'), t, 'fb')).toBe('t:COURSE_READ_ONLY');
+  });
   it('traduce los códigos conocidos de periodos', () => {
     for (const code of ['PERIOD_NAME_TAKEN', 'PERIOD_IN_USE', 'PERIOD_CLOSED', 'FORBIDDEN']) {
       expect(periodErrorMessage(new ApiError(409, code, 'raw'), t, 'fb')).toBe(`t:${code}`);

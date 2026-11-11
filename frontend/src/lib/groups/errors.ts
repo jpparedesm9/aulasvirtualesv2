@@ -9,6 +9,7 @@ export function groupErrorMessage(e: unknown, t: T, fallback: string): string {
     case 'GROUP_NAME_TAKEN':
     case 'GROUP_ID_NUMBER_TAKEN':
     case 'GROUP_MEMBERSHIP_PROTECTED':
+    case 'COURSE_READ_ONLY':
     case 'FORBIDDEN':
       return t(e.code);
     default: return e.message || fallback;

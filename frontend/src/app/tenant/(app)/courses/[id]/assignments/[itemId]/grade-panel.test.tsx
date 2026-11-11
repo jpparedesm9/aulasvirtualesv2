@@ -114,6 +114,19 @@ describe('GradePanel', () => {
     expect(m.calls).toContainEqual(expect.objectContaining({ method: 'DELETE', url: '/bff/tenant/courses/c1/assignments/i1/submissions/u1/grade' }));
   });
 
+  it('en un curso de solo lectura se ve la entrega y la nota, con calificar y devolver desactivados', async () => {
+    const m = mockApi(detail({ points: 7, feedback: 'ok', gradedAt: '2030-05-02T10:00:00Z' }));
+    const { container } = render(<GradePanel courseId="c1" itemId="i1" userId="u1" displayName="Ana Pérez" maxPoints={10} onDone={vi.fn()} readOnly />);
+    expect(await screen.findByText('Calificada')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Puntos/ })).toHaveValue('7');
+    expect(screen.getByRole('textbox', { name: /Puntos/ })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: /Comentarios/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Guardar calificación' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Devolver entrega' })).toBeDisabled();
+    expect(m.calls.every((c) => c.method === 'GET')).toBe(true);
+    await expectNoA11yViolations(container);
+  });
+
   it('error de carga: alerta con Reintentar', async () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => problem(500, 'INTERNAL'));
     renderPanel();

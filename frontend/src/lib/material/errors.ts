@@ -1,12 +1,10 @@
 import { isApiError } from '@/lib/api/problem';
 import { formatBytes } from '@/lib/utils/datetime';
+import { UnsupportedFileTypeError } from './unsupported-file-type';
+
+export { UnsupportedFileTypeError };
 
 type T = (key: string, values?: Record<string, string | number>) => string;
-
-/** El navegador ya sabe que el tipo no está permitido: se evita pedir un ticket que el backend rechazaría. */
-export class UnsupportedFileTypeError extends Error {
-  constructor() { super('unsupported file type'); this.name = 'UnsupportedFileTypeError'; }
-}
 
 /** Traduce los errores del material (claves de `material.*`); el resto cae en el mensaje del backend o en `fallback`. */
 export function materialErrorMessage(e: unknown, t: T, fallback: string): string {
@@ -29,6 +27,7 @@ export function materialErrorMessage(e: unknown, t: T, fallback: string): string
     case 'ASSET_INVALID': return t('assetInvalid');
     case 'FORBIDDEN': return t('forbidden');
     case 'CONFLICT': return t('conflict');
+    case 'COURSE_READ_ONLY': return t('courseReadOnly');
     case 'MEDIA_NOT_CONFIGURED': return t('videoUnavailable');
     case 'VIDEO_NOT_READY': return t('videoNotReady');
     case 'VIDEO_FORMAT_UNSUPPORTED': return t('videoFormatUnsupported');

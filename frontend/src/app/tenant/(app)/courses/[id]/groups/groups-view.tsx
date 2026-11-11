@@ -4,6 +4,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
+import { ReadOnlyNotice } from '@/components/app/read-only-notice';
 import { Alert, Button, EmptyState, IconButton, RadioGroup, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
 import { useApiQuery } from '@/lib/api/hooks';
@@ -42,7 +43,10 @@ function useUnassignedTeachers(courseId: string, enabled: boolean): { names: str
   return { names: [...names.values()], more };
 }
 
-/** Pantalla de paralelos del curso: modo, lista y miembros. Con `canManage` aparecen los controles de escritura; sin él es de solo lectura. */
+/**
+ * Pantalla de paralelos del curso: modo, lista y miembros. Con `canManage` aparecen los controles de escritura; sin él es de solo lectura.
+ * `GroupAccess.canManage` no baja con el periodo cerrado: un curso de solo lectura (`course.readOnly`) quita los controles y pinta el aviso.
+ */
 export function GroupsView({ courseId, course: initial }: { courseId: string; course: CourseDto }) {
   const t = useTranslations('groups');
   const te = useTranslations('groups.errors');
@@ -50,7 +54,7 @@ export function GroupsView({ courseId, course: initial }: { courseId: string; co
   const { toast } = useToast();
   const { data: course = initial } = useApiQuery<CourseDto>(['course', courseId], `tenant/courses/${courseId}`, { initialData: initial });
   const { data: access } = useGroupAccess(courseId);
-  const canManage = access?.canManage ?? false;
+  const canManage = (access?.canManage ?? false) && !course.readOnly;
   const restricted = access?.restricted ?? false;
   const { data: groups, isPending, isError, refetch } = useGroups(courseId);
   const setMode = useSetGroupMode(courseId);
@@ -80,6 +84,7 @@ export function GroupsView({ courseId, course: initial }: { courseId: string; co
     <div className="grid gap-9">
       <PageHeader title={t('title')} description={course.fullName} actions={groups && groups.length > 0 ? create : null} />
 
+      {course.readOnly ? <ReadOnlyNotice /> : null}
       {restricted ? <Alert tone="info">{t('restricted')}</Alert> : null}
 
       <section aria-labelledby="grp-mode-title" className="grid gap-5">

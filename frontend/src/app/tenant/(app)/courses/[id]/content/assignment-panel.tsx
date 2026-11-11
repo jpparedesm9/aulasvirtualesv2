@@ -3,6 +3,7 @@ import { AlertTriangle, Award, CheckCircle2, Clock, Lock, Paperclip, X } from 'l
 import { useFormatter, useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { ReadOnlyNotice } from '@/components/app/read-only-notice';
 import { Alert, Badge, Button, Field, FormMessage, IconButton, Input, Link, Skeleton, Textarea, UploadRow } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import type { MaterialItemDto } from '@/lib/api/types';
@@ -93,6 +94,8 @@ function AssignmentBody({ courseId, dto, fetchedAt }: { courseId: string; dto: A
 
   return (
     <div className="grid gap-6">
+      {/* Periodo cerrado: `canEditSubmission` ya quita el formulario; el aviso dice por qué. */}
+      {dto.readOnly ? <ReadOnlyNotice /> : null}
       <section aria-labelledby={`${dto.itemId}-instructions`} className="grid gap-2">
         <h3 id={`${dto.itemId}-instructions`} className="text-sm font-semibold text-fg-primary">{t('instructions')}</h3>
         <p className="whitespace-pre-line break-words text-sm text-fg-default">{dto.instructions}</p>

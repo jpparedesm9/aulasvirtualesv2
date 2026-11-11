@@ -120,6 +120,15 @@ describe('TopicView', () => {
     for (const b of screen.getAllByRole('button', { name: /Me gusta/ })) expect(b).toBeDisabled();
   });
 
+  it('en un curso de solo lectura la caja de respuesta da el motivo del periodo', async () => {
+    current = space({ writable: false, courseReadOnly: true });
+    data = topicView([root(), reply('r1')]);
+    renderView();
+    expect(await screen.findByText('Periodo cerrado: este curso es de solo lectura')).toBeInTheDocument();
+    expect(screen.queryByText('La comunidad está en modo solo lectura porque el curso terminó.')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Responder' })).toBeDisabled();
+  });
+
   it('editAndDeleteOnlyOnOwnPosts', async () => {
     data = topicView([root(), reply('r1', { canEdit: true, canDelete: true }), reply('r2')]);
     renderView();

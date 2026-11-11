@@ -98,8 +98,11 @@ export interface VideoTopicInput { body: string; videoSecond: number }
 export type CreateTopicInput = WallTopicInput | VideoTopicInput;
 export interface ReplyInput { topicId: string; parentId: string; body: string; attachmentIds?: string[] }
 
-/** Estado del espacio y permisos del llamante. `canPost` es solo la capability: se compone con `writable`. */
-export interface SpaceInfo { courseId: string; spaceId: string; kind: SpaceKind; writable: boolean; reopened: boolean; canPost: boolean; canAnnounce: boolean; canModerate: boolean; canReopen: boolean }
+/**
+ * Estado del espacio y permisos del llamante. `canPost` es solo la capability: se compone con `writable`. `courseReadOnly`: el periodo del
+ * curso está cerrado (es la causa de que `writable` sea falso, y no se puede reabrir).
+ */
+export interface SpaceInfo { courseId: string; spaceId: string; kind: SpaceKind; writable: boolean; reopened: boolean; canPost: boolean; canAnnounce: boolean; canModerate: boolean; canReopen: boolean; courseReadOnly: boolean }
 
 export interface AttachmentTicket { assetId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
 export interface CompletedAttachment { assetId: string; filename: string; contentType: string; sizeBytes: number }

@@ -4,6 +4,10 @@ import { materialErrorMessage, scheduleErrorMessage, UnsupportedFileTypeError, u
 const t = (key: string, values?: Record<string, string | number>) => `${key}${values ? JSON.stringify(values) : ''}`;
 
 describe('materialErrorMessage', () => {
+  it('traduce COURSE_READ_ONLY (el periodo del curso se cerró con la pantalla abierta)', () => {
+    expect(materialErrorMessage(new ApiError(409, 'COURSE_READ_ONLY', 'detalle del servidor'), t, 'f')).toBe('courseReadOnly');
+  });
+
   it('translates quota, size and link problems with their data', () => {
     const quota = new ApiError(409, 'QUOTA_EXCEEDED', 'x', {}, { status: 409, code: 'QUOTA_EXCEEDED', availableBytes: 2048, limitBytes: 4096 });
     expect(materialErrorMessage(quota, t, 'f')).toBe('quotaExceeded{"available":"2.0 KB"}');

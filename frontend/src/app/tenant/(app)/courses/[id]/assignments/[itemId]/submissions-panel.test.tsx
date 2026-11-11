@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({
 
 const assignment: AssignmentDto = {
   itemId: 'i1', sectionId: 's1', title: 'Ensayo', instructions: 'Escribe.', acceptFiles: false, acceptText: true, acceptLink: false, maxFiles: 3, maxFileBytes: 1024,
-  maxWords: null, openAt: null, dueAt: '2030-05-10T15:00:00Z', cutoffAt: null, maxPoints: 10, window: 'OPEN', canEdit: true, canGrade: true, submission: null, pendingToGrade: 2,
+  maxWords: null, openAt: null, dueAt: '2030-05-10T15:00:00Z', cutoffAt: null, maxPoints: 10, window: 'OPEN', canEdit: true, canGrade: true, submission: null, pendingToGrade: 2, readOnly: false,
 };
 const row = (userId: string, displayName: string, status: SubmissionRowDto['status'], points: number | null = null): SubmissionRowDto => ({
   userId, displayName, status, submittedAt: status === 'NOT_SUBMITTED' ? null : '2030-05-01T09:30:00Z', points,
@@ -136,6 +136,30 @@ describe('SubmissionsPanel', () => {
     expect(await screen.findByRole('button', { name: 'Ana Pérez' })).toBeInTheDocument();
     expect(screen.getByText(/2 entregas por calificar/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar tarea' })).toBeNull();
+  });
+
+  it('en un curso de solo lectura pinta el aviso, ve las entregas y las notas, sin «Editar tarea» y con calificar desactivado', async () => {
+    const m = mockApi(() => ({ items: ALL, nextCursor: null }));
+    // `canEdit` y `canGrade` no bajan con el periodo cerrado: lo decide `readOnly`.
+    const { container } = renderPanel({ ...assignment, readOnly: true });
+    expect(await screen.findByText('Periodo cerrado: este curso es de solo lectura')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar tarea' })).toBeNull();
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('8,5 / 10')).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+    await userEvent.click(screen.getByRole('button', { name: 'Ana Pérez' }));
+    const sheet = await screen.findByRole('dialog', { name: /Entrega de Ana Pérez/ });
+    expect(await within(sheet).findByText('Texto de Ana')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Guardar calificación' })).toBeDisabled();
+    expect(within(sheet).getByRole('textbox', { name: /Puntos/ })).toBeDisabled();
+    expect(m.calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('sin periodo cerrado no pinta el aviso', async () => {
+    mockApi(() => ({ items: ALL, nextCursor: null }));
+    renderPanel();
+    await screen.findByRole('table');
+    expect(screen.queryByText('Periodo cerrado: este curso es de solo lectura')).toBeNull();
   });
 
   it('cada celda de datos lleva la etiqueta de su columna', async () => {

@@ -16,12 +16,14 @@ const FEEDBACK_MAX = 10_000;
 
 export interface GradePanelProps {
   courseId: string; itemId: string; userId: string; displayName: string; maxPoints: number;
+  /** Curso de solo lectura (periodo cerrado): la entrega y la nota se ven, pero calificar y devolver quedan desactivados. */
+  readOnly?: boolean;
   /** La calificación se guardó (`graded`) o la entrega se devolvió (`returned`): quien llama cierra el panel y mueve el foco. */
   onDone: (kind: 'graded' | 'returned') => void;
 }
 
 /** La entrega de un estudiante (texto, enlace, archivos) y el formulario para calificarla o devolverla. Se monta con la entrega elegida. */
-export function GradePanel({ courseId, itemId, userId, displayName, maxPoints, onDone }: GradePanelProps) {
+export function GradePanel({ courseId, itemId, userId, displayName, maxPoints, readOnly = false, onDone }: GradePanelProps) {
   const t = useTranslations('assignment.grade');
   const detail = useSubmissionDetail(courseId, itemId, userId);
   if (!detail.data) {
@@ -32,10 +34,10 @@ export function GradePanel({ courseId, itemId, userId, displayName, maxPoints, o
       </div>
     );
   }
-  return <GradeBody key={detail.data.submission.id} courseId={courseId} itemId={itemId} userId={userId} displayName={displayName} maxPoints={maxPoints} data={detail.data} onDone={onDone} />;
+  return <GradeBody key={detail.data.submission.id} courseId={courseId} itemId={itemId} userId={userId} displayName={displayName} maxPoints={maxPoints} readOnly={readOnly} data={detail.data} onDone={onDone} />;
 }
 
-function GradeBody({ courseId, itemId, userId, displayName, maxPoints, data, onDone }: GradePanelProps & { data: SubmissionDetailDto }) {
+function GradeBody({ courseId, itemId, userId, displayName, maxPoints, readOnly, data, onDone }: GradePanelProps & { data: SubmissionDetailDto }) {
   const t = useTranslations('assignment.grade');
   const tErr = useTranslations('assignment.errors');
   const tc = useTranslations('common');
@@ -59,7 +61,7 @@ function GradeBody({ courseId, itemId, userId, displayName, maxPoints, data, onD
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (locked.current) return;
+    if (locked.current || readOnly) return;
     const n = normalizePoints(points);
     const cleanFeedback = feedback.trim();
     setFormError(null);
@@ -125,14 +127,14 @@ function GradeBody({ courseId, itemId, userId, displayName, maxPoints, data, onD
       <form onSubmit={save} noValidate className="grid gap-5">
         {formError ? <Alert tone="danger">{formError}</Alert> : null}
         <Field htmlFor="grade-points" label={t('points')} help={t('pointsHelp', { max: maxLabel })} error={pointsError ?? undefined} required requiredLabel={tc('required')}>
-          <Input ref={pointsRef} id="grade-points" inputMode="decimal" value={points} onChange={(e) => setPoints(e.target.value)} disabled={saving} invalid={Boolean(pointsError)} />
+          <Input ref={pointsRef} id="grade-points" inputMode="decimal" value={points} onChange={(e) => setPoints(e.target.value)} disabled={saving || readOnly} invalid={Boolean(pointsError)} />
         </Field>
         <Field htmlFor="grade-feedback" label={t('feedback')} help={t('feedbackHelp')} error={feedbackError ?? undefined}>
-          <Textarea id="grade-feedback" rows={4} value={feedback} onChange={(e) => setFeedback(e.target.value)} disabled={saving} invalid={Boolean(feedbackError)} />
+          <Textarea id="grade-feedback" rows={4} value={feedback} onChange={(e) => setFeedback(e.target.value)} disabled={saving || readOnly} invalid={Boolean(feedbackError)} />
         </Field>
         <div className="flex flex-wrap items-center gap-4">
-          <Button type="submit" loading={saving}>{t('save')}</Button>
-          {graded ? <Button variant="secondary" onClick={() => setConfirm(true)} disabled={saving}>{t('returnSubmission')}</Button> : null}
+          <Button type="submit" loading={saving} disabled={readOnly}>{t('save')}</Button>
+          {graded ? <Button variant="secondary" onClick={() => setConfirm(true)} disabled={saving || readOnly}>{t('returnSubmission')}</Button> : null}
         </div>
       </form>
 

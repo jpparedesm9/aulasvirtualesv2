@@ -1,4 +1,4 @@
-import type { CourseAccess, CourseDto } from '@/lib/api/types';
+import type { CourseAccess, CourseDto, SelfOption } from '@/lib/api/types';
 import type { SpaceInfo } from '@/lib/community/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
@@ -182,5 +182,92 @@ describe('CourseView Gestionar menu', () => {
   it('has no axe violations with the rail and the menu', async () => {
     const { container } = show(caps({ canUpdate: true, canViewEnrolments: true }), []);
     await expectNoA11yViolations(container);
+  });
+});
+
+describe('CourseView en un curso de solo lectura (periodo cerrado)', () => {
+  const NOTICE = 'Periodo cerrado: este curso es de solo lectura';
+  const closed: CourseDto = { ...course, periodId: 'p1', readOnly: true };
+  // Lo que el servidor manda a un docente editor en un curso cerrado: todo lo de escribir rebajado; ver matrículas, intacto.
+  const readOnlyCaps = caps({ canViewEnrolments: true, readOnly: true });
+  // Lo mismo con el periodo abierto, para contrastar.
+  const openCaps = caps({ canUpdate: true, canDelete: true, canViewEnrolments: true, canManageEnrolments: true, canConfigureEnrolments: true, canManageGroups: true });
+  const selfOptions: SelfOption[] = [{ methodId: 'm1', name: '', requiresKey: false, open: true, full: false, enrolled: false, availableFrom: null, availableTo: null }];
+  const showCourse = (c: CourseDto, a: CourseAccess, roles = ['editingteacher']) =>
+    render(<CourseView course={c} caps={a} categories={[]} selfOptions={selfOptions} myRoles={roles} space={space()} timezone="America/Guayaquil" />);
+  // Como `api`, con la ficha que toque y lo que el panel de participantes necesita para ofrecer sus acciones (sin paralelos, sin restricción).
+  const serve = (c: CourseDto) => vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    if (/\/courses\/c1$/.test(url)) return Response.json(c);
+    if (url.endsWith('/groups/access')) return Response.json({ canManage: true, restricted: false });
+    if (url.includes('/participants')) return Response.json({ content: [], totalElements: 0, page: 0, size: 50 });
+    return api(input);
+  });
+  afterEach(() => { vi.restoreAllMocks(); q.search = ''; window.history.replaceState(null, '', '/'); });
+
+  it('pinta el aviso bajo la cabecera del curso', async () => {
+    serve(closed);
+    const { container } = showCourse(closed, readOnlyCaps);
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('no pinta el aviso en un curso que se puede escribir', () => {
+    serve(course);
+    showCourse(course, openCaps);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  it('«Gestionar» pierde «Métodos de matrícula» y «Ajustes» y conserva el enlace a los paralelos', async () => {
+    serve(closed);
+    showCourse(closed, readOnlyCaps);
+    await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
+    expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['Paralelos']);
+  });
+
+  it('no abre «Métodos de matrícula» desde la dirección', async () => {
+    serve(closed);
+    q.search = 'tab=methods';
+    showCourse(closed, readOnlyCaps);
+    expect(tab('Unidades')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('heading', { level: 2, name: 'Métodos de matrícula' })).toBeNull();
+  });
+
+  it('Unidades no ofrece «Editar contenido»', async () => {
+    serve(closed);
+    showCourse(closed, readOnlyCaps);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Mis unidades de estudio' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar contenido' })).toBeNull();
+  });
+
+  it('Participantes no ofrece «Matricular usuarios» (y sí con el periodo abierto)', async () => {
+    serve(course);
+    q.search = 'tab=participants';
+    const { unmount } = showCourse(course, openCaps);
+    expect(await screen.findByRole('button', { name: 'Matricular usuarios' })).toBeInTheDocument();
+    unmount();
+    serve(closed);
+    showCourse(closed, readOnlyCaps);
+    expect(await screen.findByText('Aún no hay participantes')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Matricular usuarios' })).toBeNull();
+  });
+
+  it('el calendario se monta sin edición («Nuevo evento» depende de ella)', () => {
+    serve(closed);
+    q.search = 'tab=calendar';
+    showCourse(closed, readOnlyCaps);
+    expect(screen.getByText('calendario:c1:false:America/Guayaquil')).toBeInTheDocument();
+  });
+
+  it('«Acerca de» no ofrece la auto-matrícula (y sí con el periodo abierto)', async () => {
+    serve(course);
+    q.search = 'tab=overview';
+    const { unmount } = showCourse(course, caps({}), []);
+    expect(screen.getByRole('button', { name: 'Matricularme' })).toBeInTheDocument();
+    unmount();
+    serve(closed);
+    showCourse(closed, caps({ readOnly: true }), []);
+    expect(screen.queryByRole('button', { name: 'Matricularme' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Matricularme en este curso' })).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 'use client';
 import { ArrowLeft, Pencil } from 'lucide-react';
+import { ReadOnlyNotice } from '@/components/app/read-only-notice';
 import { AppLink } from '@/components/ui/app-link';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useMemo, useRef, useState } from 'react';
@@ -22,7 +23,8 @@ const pending = (r: SubmissionRowDto) => r.status === 'SUBMITTED' || r.status ==
 
 /**
  * Entregas de una tarea (solo docentes): estado de cada estudiante matriculado, filtro, paginación por cursor y panel lateral de
- * calificación. Los estudiantes sin entrega no se pueden abrir (no hay nada que ver ni calificar).
+ * calificación. Los estudiantes sin entrega no se pueden abrir (no hay nada que ver ni calificar). En un curso de solo lectura (`readOnly`;
+ * `canEdit` y `canGrade` no bajan) se ven las entregas y las notas, sin «Editar tarea» y con calificar y devolver desactivados.
  */
 export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }: { courseId: string; courseTitle: string; assignment: AssignmentDto }) {
   const t = useTranslations('assignment.submissions');
@@ -32,6 +34,7 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
   // La tarea del servidor sirve de primer pintado; la consulta la mantiene al día (edición, pendientes por calificar).
   const live = useAssignment(courseId, itemId);
   const assignment = live.data ?? initial;
+  const canEdit = assignment.canEdit && !assignment.readOnly;
   const [filterKey, setFilterKey] = useState<'all' | 'pending' | 'graded'>('all');
   const status = FILTERS.find((f) => f.key === filterKey)!.status;
   const [group, setGroup] = useState<string | null>(null);
@@ -79,7 +82,7 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
         <p className="text-xs text-fg-muted">{courseTitle}</p>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <h1 className="break-words text-2xl font-semibold tracking-tight text-fg-primary">{t('heading', { title: assignment.title })}</h1>
-          {assignment.canEdit ? (
+          {canEdit ? (
             <Button ref={editButton} variant="secondary" size="sm" leading={<Pencil className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setEditing(true)}>{t('edit')}</Button>
           ) : null}
         </div>
@@ -89,6 +92,7 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
           {assignment.pendingToGrade !== null ? <span>{t('pending', { count: assignment.pendingToGrade })}</span> : null}
         </p>
       </header>
+      {assignment.readOnly ? <ReadOnlyNotice /> : null}
 
       <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
         <div role="group" aria-label={t('filterLabel')} className="flex flex-wrap items-center gap-3">
@@ -144,12 +148,12 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
       <Sheet open={selected !== null} onOpenChange={(o) => { if (!o) setSelected(null); }}>
         {selected ? (
           <SheetContent side="right" title={tGrade('title', { name: selected.displayName })} closeLabel={tGrade('close')} onCloseAutoFocus={restoreFocus} className="w-full sm:w-[34rem]">
-            <GradePanel courseId={courseId} itemId={itemId} userId={selected.userId} displayName={selected.displayName} maxPoints={assignment.maxPoints} onDone={done} />
+            <GradePanel courseId={courseId} itemId={itemId} userId={selected.userId} displayName={selected.displayName} maxPoints={assignment.maxPoints} readOnly={assignment.readOnly} onDone={done} />
           </SheetContent>
         ) : null}
       </Sheet>
 
-      {assignment.canEdit ? (
+      {canEdit ? (
         <AddAssignmentDialog open={editing} onOpenChange={setEditing} courseId={courseId} assignment={assignment}
           onCloseAutoFocus={(e) => { e.preventDefault(); editButton.current?.focus(); }} />
       ) : null}

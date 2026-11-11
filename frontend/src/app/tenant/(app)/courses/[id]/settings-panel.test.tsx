@@ -1,6 +1,6 @@
 import type { CourseDto } from '@/lib/api/types';
 import type { PeriodDto } from '@/lib/periods/types';
-import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { SettingsPanel } from './settings-panel';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
@@ -70,5 +70,21 @@ describe('SettingsPanel: periodo', () => {
     await userEvent.click(screen.getByRole('option', { name: '2026-1 · Activo' }));
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText('El periodo está cerrado. Reábrelo para asignarle cursos.')).toBeInTheDocument();
+  });
+
+  it('si el periodo del curso se cerró con la pantalla abierta (COURSE_READ_ONLY) lo dice al guardar', async () => {
+    serve([], () => Response.json({ code: 'COURSE_READ_ONLY', message: 'raw' }, { status: 409 }));
+    show();
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('El periodo de este curso está cerrado: es de solo lectura y no admite cambios.')).toBeInTheDocument();
+  });
+
+  it('… y también al borrarlo', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => (init?.method === 'DELETE'
+      ? Response.json({ code: 'COURSE_READ_ONLY', message: 'raw' }, { status: 409 }) : Response.json([])));
+    render(<SettingsPanel course={course} categories={[]} canDelete />);
+    await userEvent.click(screen.getByRole('button', { name: 'Eliminar curso' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
+    expect(await screen.findByText('El periodo de este curso está cerrado: es de solo lectura y no admite cambios.')).toBeInTheDocument();
   });
 });

@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
+import { ReadOnlyNotice } from '@/components/app/read-only-notice';
 import { Badge, Breadcrumbs, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import { AppLink } from '@/components/ui/app-link';
 import type { CategoryDto, CourseAccess, CourseDto, SelfOption } from '@/lib/api/types';
@@ -25,6 +26,8 @@ type Manage = 'methods' | 'settings';
  * Ficha del curso: Unidades es la portada (pestaña por defecto para quien ve contenido; si no, la comunidad y, sin ella, «Acerca de»),
  * el resto va en pestañas horizontales y lo administrativo (métodos de matrícula, ajustes) cuelga del menú «Gestionar» a la derecha, como paneles fuera de las pestañas.
  * La columna derecha lleva la tarjeta del curso con el progreso propio.
+ * Con el periodo cerrado (`readOnly`) el servidor ya rebaja `CourseAccess` (sin ajustes ni acciones de escritura); aquí se añade el aviso y
+ * «Gestionar» pierde también los métodos de matrícula (no se pueden cambiar), pero conserva el enlace a los paralelos, que se consultan.
  */
 export function CourseView({ course: initial, caps, categories, selfOptions, myRoles, space, timezone }: { course: CourseDto; caps: CourseAccess; categories: CategoryDto[]; selfOptions: SelfOption[]; myRoles: string[]; /** `null`: el usuario no puede ver la comunidad de este curso (no hay pestaña). */ space: SpaceInfo | null; /** Zona del usuario leída en el servidor (`UTC` si el perfil no tiene): el calendario pinta las horas en ella desde el primer render. */ timezone: string }) {
   const t = useTranslations('courses');
@@ -33,9 +36,10 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   const tg = useTranslations('groups');
   const { data: course = initial } = useApiQuery<CourseDto>(['course', initial.id], `tenant/courses/${initial.id}`, { initialData: initial });
   const showPeople = caps.canViewEnrolments;
+  const readOnly = course.readOnly;
   const showContent = caps.canUpdate || myRoles.length > 0;
   const tabs = [showContent && 'content', space && 'community', showContent && 'calendar', showPeople && 'participants', 'overview'].filter((v): v is Tab => !!v);
-  const manage = [showPeople && 'methods', caps.canUpdate && 'settings'].filter((v): v is Manage => !!v);
+  const manage = [showPeople && !readOnly && 'methods', caps.canUpdate && 'settings'].filter((v): v is Manage => !!v);
   const allowed: string[] = [...tabs, ...manage];
   const fallback: Tab = showContent ? 'content' : space ? 'community' : 'overview';
   // La pestaña va en la dirección (`?tab=`): «atrás» desde un participante, un tema o el aula vuelve a la misma pestaña, y se puede enlazar.
@@ -57,6 +61,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
         breadcrumbs={<Breadcrumbs items={[{ label: tn('courses'), href: '/courses' }, { label: course.shortName }]} ariaLabel={tc('breadcrumbs')} />}
         title={<span className="inline-flex flex-wrap items-center gap-4">{course.fullName}{course.visible ? null : <Badge tone="warning">{t('hidden')}</Badge>}</span>}
         description={course.shortName} />
+      {readOnly ? <ReadOnlyNotice className="mb-7" /> : null}
       {/* En «Calendario» no hay columna derecha: la tarjeta del curso le quitaba ancho a la vista y al minicalendario. */}
       <div className={wide ? 'grid gap-7' : 'grid gap-7 xl:grid-cols-[minmax(0,1fr)_var(--rail-width)] xl:items-start'}>
         <div className="min-w-0">
@@ -69,7 +74,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
                 {showPeople ? <TabsTrigger value="participants">{t('tabParticipants')}</TabsTrigger> : null}
                 <TabsTrigger value="overview">{t('tabOverview')}</TabsTrigger>
               </TabsList>
-              {manage.length > 0 ? (
+              {showPeople || manage.length > 0 ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant={managing ? 'strong' : 'secondary'} leading={<Settings2 className="size-icon" aria-hidden strokeWidth={1.75} />} trailing={<ChevronDown className="size-icon-sm" aria-hidden strokeWidth={1.75} />}>
@@ -77,11 +82,10 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    {manage.map((m) => [
-                      <DropdownMenuItem key={m} onSelect={() => changeTab(m)}>{manageLabel(m)}</DropdownMenuItem>,
-                      // Los paralelos son una subruta (no un panel): no pesan en la ficha del curso.
-                      m === 'methods' ? <DropdownMenuItem key="groups" asChild><AppLink href={`/courses/${encodeURIComponent(course.id)}/groups`}>{tg('title')}</AppLink></DropdownMenuItem> : null,
-                    ])}
+                    {manage.includes('methods') ? <DropdownMenuItem onSelect={() => changeTab('methods')}>{manageLabel('methods')}</DropdownMenuItem> : null}
+                    {/* Los paralelos son una subruta (no un panel): no pesan en la ficha del curso. */}
+                    {showPeople ? <DropdownMenuItem asChild><AppLink href={`/courses/${encodeURIComponent(course.id)}/groups`}>{tg('title')}</AppLink></DropdownMenuItem> : null}
+                    {manage.includes('settings') ? <DropdownMenuItem onSelect={() => changeTab('settings')}>{manageLabel('settings')}</DropdownMenuItem> : null}
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}

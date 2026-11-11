@@ -9,6 +9,7 @@ export function periodErrorMessage(e: unknown, t: T, fallback: string): string {
     case 'PERIOD_NAME_TAKEN':
     case 'PERIOD_IN_USE':
     case 'PERIOD_CLOSED':
+    case 'COURSE_READ_ONLY':
     case 'FORBIDDEN':
       return t(e.code);
     default: return e.message || fallback;

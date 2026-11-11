@@ -9,6 +9,7 @@ export function assignmentErrorMessage(e: unknown, t: T): string {
   switch (e.code) {
     case 'ASSIGNMENT_CLOSED': return t('ASSIGNMENT_CLOSED');
     case 'ASSIGNMENT_LOCKED': return t('ASSIGNMENT_LOCKED');
+    case 'COURSE_READ_ONLY': return t('COURSE_READ_ONLY');
     case 'UPLOAD_TOO_LARGE':
       return typeof e.problem?.maxBytes === 'number' ? t('UPLOAD_TOO_LARGE', { max: formatBytes(e.problem.maxBytes) }) : t('UPLOAD_TOO_LARGE_GENERIC');
     case 'LINK_INVALID': return t('LINK_INVALID');

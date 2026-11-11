@@ -4,6 +4,9 @@ import { assignmentErrorMessage } from './errors';
 const t = (k: string, v?: Record<string, string | number>) => `t:${k}${v ? JSON.stringify(v) : ''}`;
 
 describe('assignmentErrorMessage', () => {
+  it('traduce COURSE_READ_ONLY (el periodo del curso se cerró con la pantalla abierta)', () => {
+    expect(assignmentErrorMessage(new ApiError(409, 'COURSE_READ_ONLY', 'x'), t)).toBe('t:COURSE_READ_ONLY');
+  });
   it('maps ASSIGNMENT_CLOSED and ASSIGNMENT_LOCKED to friendly keys', () => {
     expect(assignmentErrorMessage(new ApiError(409, 'ASSIGNMENT_CLOSED', 'x'), t)).toBe('t:ASSIGNMENT_CLOSED');
     expect(assignmentErrorMessage(new ApiError(409, 'ASSIGNMENT_LOCKED', 'x'), t)).toBe('t:ASSIGNMENT_LOCKED');

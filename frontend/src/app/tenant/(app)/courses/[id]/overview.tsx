@@ -11,7 +11,8 @@ export function Overview({ course, selfOptions, myRoles }: { course: CourseDto; 
   return (
     <div className="flex flex-col gap-7">
       {myRoles.length > 0 ? <p className="text-sm text-fg-muted">{t('participantOf')} <Badge tone="accent">{myRoles.join(' · ')}</Badge></p> : null}
-      <SelfEnrolCard courseId={course.id} initial={selfOptions} />
+      {/* En un curso de solo lectura nadie se matricula ni se da de baja: la tarjeta no se ofrece. */}
+      {course.readOnly ? null : <SelfEnrolCard courseId={course.id} initial={selfOptions} />}
       <Card>
         <CardContent className="grid gap-6">
           {course.summary ? <p className="whitespace-pre-line text-sm text-fg-default">{course.summary}</p> : null}

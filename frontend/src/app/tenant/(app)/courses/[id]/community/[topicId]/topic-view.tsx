@@ -31,6 +31,7 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
 }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
+  const tp = useTranslations('periods');
   const router = useRouter();
   const { toast } = useToast();
   const thread = useTopicThread(courseId, topicId, spaceId);
@@ -65,7 +66,8 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
   const canAccept = !!spaceId && acceptAnswers && writable && (canModerate || (!!meId && topic.author?.id === meId));
   const accepted = posts.find((p) => p.accepted);
   const caps: PostCaps = { canReact: writable && canPost, canReply: writable && canPost && !topic.closed, canModerate, canAccept };
-  const replyReason = !writable ? (readOnlyReason ?? t('readOnly.banner')) : topic.closed ? t('moderation.closedNotice') : !canPost ? t('reply.noPermission') : undefined;
+  // Con el periodo cerrado la causa es esa, también en una actividad (manda sobre su propio motivo).
+  const replyReason = !writable ? (space?.courseReadOnly ? tp('readOnlyNotice') : readOnlyReason ?? t('readOnly.banner')) : topic.closed ? t('moderation.closedNotice') : !canPost ? t('reply.noPermission') : undefined;
   const title = topic.title ?? t(topic.hidden ? 'moderation.hiddenTitle' : 'topic.untitled');
   const goToWall = () => (modal ? onClose?.() : router.push(basePath));
   const done = (key: string) => () => toast({ title: t(key), tone: 'success' });

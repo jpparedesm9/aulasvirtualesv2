@@ -6,7 +6,7 @@ import type { ActivityDto } from './types';
 
 const activity = (over: Partial<ActivityDto> = {}): ActivityDto => ({ spaceId: 's9', itemId: 'i1', courseId: 'c1', title: 'Debate', prompt: 'Consigna', policy: 'OPEN', acceptAnswers: false,
   dueAt: null, closeAt: null, state: 'OPEN', myTopics: 0, myReplies: 0,
-  space: { courseId: 'c1', spaceId: 's9', kind: 'ACTIVITY', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: false }, ...over });
+  space: { courseId: 'c1', spaceId: 's9', kind: 'ACTIVITY', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: false, courseReadOnly: false }, ...over });
 
 function setup() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });

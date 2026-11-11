@@ -20,7 +20,7 @@ const PAST = '2020-01-01T10:00:00Z';
 const base: AssignmentDto = {
   itemId: 'i1', sectionId: 's1', title: 'Ensayo', instructions: 'Escribe un ensayo.\nSegunda línea <b>no html</b>',
   acceptFiles: true, acceptText: true, acceptLink: true, maxFiles: 3, maxFileBytes: 10 * 1024 * 1024, maxWords: 500,
-  openAt: PAST, dueAt: FUTURE, cutoffAt: FAR, maxPoints: 10, window: 'OPEN', canEdit: false, canGrade: false, submission: null, pendingToGrade: null,
+  openAt: PAST, dueAt: FUTURE, cutoffAt: FAR, maxPoints: 10, window: 'OPEN', canEdit: false, canGrade: false, submission: null, pendingToGrade: null, readOnly: false,
 };
 const sub: SubmissionDto = { id: 's1', userId: 'u1', text: 'Mi ensayo', linkUrl: null, files: [], submittedAt: '2099-02-01T09:30:00Z', updatedAt: null, late: false, points: null, feedback: null, gradedAt: null };
 
@@ -178,6 +178,39 @@ describe('AssignmentPanel', () => {
     expect(screen.queryByRole('button', { name: 'Entregar' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reemplazar entrega' })).toBeNull();
     await expectNoA11yViolations(container);
+  });
+
+  it('curso de solo lectura, ventana abierta y sin entrega: sin formulario, con el aviso del periodo', async () => {
+    mockApi({ ...base, readOnly: true });
+    const { container } = render(<AssignmentPanel courseId="c1" item={item} />);
+    expect(await screen.findByText('Periodo cerrado: este curso es de solo lectura')).toBeInTheDocument();
+    expect(screen.getByText('Abierta')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Entregar' })).toBeNull();
+    expect(screen.queryByLabelText('Texto')).toBeNull();
+    await expectNoA11yViolations(container);
+  });
+
+  it('curso de solo lectura con la entrega hecha: se ve lo entregado y la nota, sin «Reemplazar entrega»', async () => {
+    mockApi({ ...base, readOnly: true, submission: { ...sub, points: 7, feedback: 'Bien', gradedAt: '2099-02-05T08:00:00Z' } });
+    render(<AssignmentPanel courseId="c1" item={item} />);
+    expect(await screen.findByText('Periodo cerrado: este curso es de solo lectura')).toBeInTheDocument();
+    expect(screen.getByText('7 / 10')).toBeInTheDocument();
+    expect(screen.getByText('Bien')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reemplazar entrega' })).toBeNull();
+  });
+
+  it('curso de solo lectura con entrega sin calificar: se ve lo entregado, sin «Reemplazar entrega»', async () => {
+    mockApi({ ...base, readOnly: true, submission: sub });
+    render(<AssignmentPanel courseId="c1" item={item} />);
+    expect(await screen.findByText('Mi ensayo')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reemplazar entrega' })).toBeNull();
+  });
+
+  it('sin periodo cerrado no pinta el aviso', async () => {
+    mockApi(base);
+    render(<AssignmentPanel courseId="c1" item={item} />);
+    expect(await screen.findByRole('button', { name: 'Entregar' })).toBeInTheDocument();
+    expect(screen.queryByText('Periodo cerrado: este curso es de solo lectura')).toBeNull();
   });
 
   it('docente: sin formulario, enlace «Ver entregas» con el contador de pendientes', async () => {

@@ -1,6 +1,6 @@
 import { api } from '@/lib/api/client';
 import type { ItemBlock, MaterialItemDto, UploadTicket } from '@/lib/api/types';
-import { UnsupportedFileTypeError } from './errors';
+import { UnsupportedFileTypeError } from './unsupported-file-type';
 import { contentTypeOf, isAllowedMaterialType, titleFromFilename } from './files';
 
 /** `block`: apartado de la unidad; ausente = el que decide el backend (no viaja en el cuerpo). */

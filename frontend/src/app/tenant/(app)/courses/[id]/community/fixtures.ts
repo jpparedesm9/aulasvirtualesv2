@@ -1,6 +1,6 @@
 import type { ActivityDto, PostView, SpaceInfo, TopicSummary, TopicView } from '@/lib/community/types';
 
-export const space = (over: Partial<SpaceInfo> = {}): SpaceInfo => ({ courseId: 'c1', spaceId: 'w1', kind: 'WALL', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: false, ...over });
+export const space = (over: Partial<SpaceInfo> = {}): SpaceInfo => ({ courseId: 'c1', spaceId: 'w1', kind: 'WALL', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: false, courseReadOnly: false, ...over });
 
 export const topic = (over: Partial<TopicSummary> = {}): TopicSummary => ({
   id: 't1', category: 'GENERAL', title: 'Bienvenida', author: { id: 'u1', name: 'Ana Pérez' }, pinned: false, closed: false, unread: false, replyCount: 2,

@@ -109,6 +109,31 @@ describe('GroupsView', () => {
     await expectNoA11yViolations(container);
   });
 
+  it('en un curso de solo lectura pinta el aviso y quita crear, editar, borrar, el selector de modo y añadir o quitar miembros, aunque el servidor diga que gestiona', async () => {
+    // `GroupAccess.canManage` no baja con el periodo cerrado: lo decide `CourseDto.readOnly`.
+    mockApi({ access: { canManage: true, restricted: false } });
+    const { container } = show({ groupMode: 'VISIBLE', periodId: 'p1', readOnly: true });
+    expect(await screen.findByText('Paralelo A')).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.endsWith('/groups/access'))).toBe(true));
+    expect(screen.getByText('Periodo cerrado: este curso es de solo lectura')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Crear paralelo/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Editar/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Eliminar/ })).toBeNull();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Paralelo A' }));
+    const students = await screen.findByRole('list', { name: 'Estudiantes' });
+    expect(within(students).queryByRole('button', { name: /Quitar/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Añadir personas' })).toBeNull();
+    await expectNoA11yViolations(container);
+  });
+
+  it('sin periodo cerrado no pinta el aviso', async () => {
+    mockApi();
+    show();
+    expect(await screen.findByText('Paralelo A')).toBeInTheDocument();
+    expect(screen.queryByText('Periodo cerrado: este curso es de solo lectura')).toBeNull();
+  });
+
   it('un docente restringido ve el aviso de que solo ve sus paralelos y no pide los docentes sin paralelo', async () => {
     mockApi({ access: { canManage: false, restricted: true } });
     show({ groupMode: 'SEPARATE' });

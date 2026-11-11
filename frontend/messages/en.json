@@ -2163,6 +2163,7 @@
     "selfLeft": "You have left the course",
     "selfLeaveConfirm": "Leave this course?",
     "selfRateLimited": "Too many attempts. Wait a few minutes.",
+    "courseReadOnly": "This course's term is closed: it is read-only and accepts no changes.",
     "selfEnrolled": "You are enrolled in this course.",
     "selfNone": "This course does not allow self-enrolment.",
     "forbidden": "You do not have permission for this action.",
@@ -2393,6 +2394,7 @@
   "videoQuotaLabel": "Institution video storage",
   "videoQuotaWarning": "Video storage is running low.",
   "videoProviderError": "The video library did not respond. Please try again in a few minutes.",
+  "courseReadOnly": "This course's term is closed: it is read-only and accepts no changes.",
   "videoNotReady": "The video is not ready yet.",
   "videoUploadStarted": "Upload started: you can keep working",
   "uploadQueued": "Preparing…",
@@ -3164,6 +3166,7 @@
     "errors": {
       "generic": "The action could not be completed. Try again.",
       "FORUM_READ_ONLY": "The community is read-only: the course has ended and accepts no changes.",
+      "COURSE_READ_ONLY": "This course's term is closed: it is read-only and accepts no changes.",
       "FORUM_POLICY": "This forum's rules do not allow that action (for example, you already started your topic, or the policy cannot change once there are messages).",
       "FORUM_REPORT_TOO_LARGE": "The report is too large to export.",
       "FORBIDDEN": "You do not have permission to do this in the community.",
@@ -3347,6 +3350,7 @@
       "generic": "The action could not be completed. Please try again.",
       "ASSIGNMENT_CLOSED": "This assignment is not accepting submissions right now: it has not opened yet or it already closed.",
       "ASSIGNMENT_LOCKED": "Your submission has already been graded and cannot be changed. Ask your teacher to return it if you need to edit it.",
+      "COURSE_READ_ONLY": "This course's term is closed: it is read-only and accepts no changes.",
       "UPLOAD_TOO_LARGE": "The file exceeds the maximum allowed size of {max}.",
       "UPLOAD_TOO_LARGE_GENERIC": "The file exceeds the maximum allowed size.",
       "LINK_INVALID": "The link must start with https:// and be a valid address.",
@@ -3922,6 +3926,7 @@
       "GROUP_NAME_TAKEN": "A section with that name already exists in this course.",
       "GROUP_ID_NUMBER_TAKEN": "A section with that ID number already exists in this course.",
       "GROUP_MEMBERSHIP_PROTECTED": "This section is set by an enrolment method; change it in the method.",
+      "COURSE_READ_ONLY": "This course's term is closed: it is read-only and accepts no changes.",
       "FORBIDDEN": "You are not allowed to manage this course's sections.",
       "generic": "The section action could not be completed."
     }
@@ -3960,10 +3965,12 @@
     "deleteTitle": "Delete “{name}”?",
     "deleteBody": "The term has no courses. Cohorts that use it will be left without a term.",
     "deleted": "Term deleted",
+    "readOnlyNotice": "Term closed: this course is read-only",
     "errors": {
       "PERIOD_NAME_TAKEN": "A term with that name already exists.",
       "PERIOD_IN_USE": "The term has courses: it cannot be deleted.",
       "PERIOD_CLOSED": "The term is closed. Reopen it to assign courses to it.",
+      "COURSE_READ_ONLY": "This course's term is closed: it is read-only and accepts no changes.",
       "FORBIDDEN": "You do not have permission to manage terms.",
       "generic": "The action on the term could not be completed."
     }

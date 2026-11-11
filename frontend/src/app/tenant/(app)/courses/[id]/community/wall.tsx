@@ -76,7 +76,8 @@ export function Wall({ courseId, initialSpace }: { courseId: string; initialSpac
           {info?.canModerate ? <Link variant="button" buttonVariant="secondary" href={`/courses/${encodeURIComponent(courseId)}/community/moderation`}>{t('wall.moderationLink')}</Link> : null}
         </div>
       </header>
-      {info ? <ReadOnlyBanner courseId={courseId} info={info} /> : null}
+      {/* Con el periodo cerrado la ficha del curso ya pinta su aviso sobre las pestañas: aquí no se repite. */}
+      {info && !info.courseReadOnly ? <ReadOnlyBanner courseId={courseId} info={info} /> : null}
       {canCompose ? <WriteSomething onOpen={() => setComposing(true)} /> : null}
       {composing && info && canCompose ? <NewTopic courseId={courseId} space={info} onClose={() => setComposing(false)} onCreated={(id) => { setComposing(false); topic.open(id); }} /> : null}
       <CategoryChips value={filter} onChange={setFilter} />

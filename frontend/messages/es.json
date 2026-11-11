@@ -2163,6 +2163,7 @@
     "selfLeft": "Te has dado de baja",
     "selfLeaveConfirm": "¿Darte de baja de este curso?",
     "selfRateLimited": "Demasiados intentos. Espera unos minutos.",
+    "courseReadOnly": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
     "selfEnrolled": "Estás matriculado en este curso.",
     "selfNone": "Este curso no admite matriculación propia.",
     "forbidden": "No tienes permiso para esta acción.",
@@ -2393,6 +2394,7 @@
   "videoQuotaLabel": "Espacio de vídeo de la institución",
   "videoQuotaWarning": "Queda poco espacio para vídeos.",
   "videoProviderError": "La biblioteca de vídeo no respondió. Inténtalo de nuevo en unos minutos.",
+  "courseReadOnly": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
   "videoNotReady": "El vídeo aún no está listo.",
   "videoUploadStarted": "Subida iniciada: puedes seguir trabajando",
   "uploadQueued": "Preparando…",
@@ -3164,6 +3166,7 @@
     "errors": {
       "generic": "No se pudo completar la acción. Inténtalo de nuevo.",
       "FORUM_READ_ONLY": "La comunidad está en solo lectura: el curso terminó y no admite cambios.",
+      "COURSE_READ_ONLY": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
       "FORUM_POLICY": "Las reglas de este foro no permiten esa acción (por ejemplo, ya abriste tu tema o la política no puede cambiar con mensajes publicados).",
       "FORUM_REPORT_TOO_LARGE": "El informe es demasiado grande para exportarlo.",
       "FORBIDDEN": "No tienes permiso para hacer esto en la comunidad.",
@@ -3347,6 +3350,7 @@
       "generic": "No se pudo completar la acción. Inténtalo de nuevo.",
       "ASSIGNMENT_CLOSED": "La tarea no admite entregas en este momento: aún no abre o ya cerró.",
       "ASSIGNMENT_LOCKED": "Tu entrega ya fue calificada y no se puede modificar. Pide a tu docente que la devuelva si necesitas cambiarla.",
+      "COURSE_READ_ONLY": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
       "UPLOAD_TOO_LARGE": "El archivo supera el máximo permitido de {max}.",
       "UPLOAD_TOO_LARGE_GENERIC": "El archivo supera el tamaño máximo permitido.",
       "LINK_INVALID": "El enlace debe empezar por https:// y ser una dirección válida.",
@@ -3922,6 +3926,7 @@
       "GROUP_NAME_TAKEN": "Ya existe un paralelo con ese nombre en este curso.",
       "GROUP_ID_NUMBER_TAKEN": "Ya existe un paralelo con ese número de identificación en este curso.",
       "GROUP_MEMBERSHIP_PROTECTED": "Este paralelo lo fija un método de matrícula; cámbialo en el método.",
+      "COURSE_READ_ONLY": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
       "FORBIDDEN": "No tienes permiso para gestionar los paralelos de este curso.",
       "generic": "No se pudo completar la acción con los paralelos."
     }
@@ -3960,10 +3965,12 @@
     "deleteTitle": "¿Eliminar «{name}»?",
     "deleteBody": "El periodo no tiene cursos. Las cohortes que lo usan quedarán sin periodo.",
     "deleted": "Periodo eliminado",
+    "readOnlyNotice": "Periodo cerrado: este curso es de solo lectura",
     "errors": {
       "PERIOD_NAME_TAKEN": "Ya existe un periodo con ese nombre.",
       "PERIOD_IN_USE": "El periodo tiene cursos: no se puede eliminar.",
       "PERIOD_CLOSED": "El periodo está cerrado. Reábrelo para asignarle cursos.",
+      "COURSE_READ_ONLY": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
       "FORBIDDEN": "No tienes permiso para gestionar los periodos.",
       "generic": "No se pudo completar la acción con el periodo."
     }
