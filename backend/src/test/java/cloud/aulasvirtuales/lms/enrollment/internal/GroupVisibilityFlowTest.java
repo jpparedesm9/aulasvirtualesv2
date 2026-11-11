@@ -240,6 +240,36 @@ class GroupVisibilityFlowTest extends AbstractIntegrationTest {
         assertThat(asTenant(() -> courseGroups.seesGroup(t.adminUserId(), course, UUID.randomUUID()))).isFalse();
     }
 
+    /** La versión en bloque coincide, persona a persona, con {@code seesGroup} entre quienes tienen matrícula vigente. */
+    @Test
+    void enrolledWhoSeeAGroupAgreesWithSeesGroup() {
+        UUID course = UUID.fromString(courseId);
+        List<String> everyone = List.of(a1, a2, b1, s0, profeA, profeAB, profeLibre);
+        for (String mode : List.of("NONE", "VISIBLE", "SEPARATE")) {
+            mode(mode);
+            for (String group : List.of(groupA, groupB)) {
+                List<String> expected = everyone.stream()
+                        .filter(u -> asTenant(() -> courseGroups.seesGroup(UUID.fromString(u), course, UUID.fromString(group)))).sorted().toList();
+                List<String> actual = asTenant(() -> courseGroups.enrolledWhoSeeGroup(course, UUID.fromString(group))).stream()
+                        .map(UUID::toString).sorted().toList();
+                assertThat(actual).as("paralelo %s en %s", group, mode).isEqualTo(expected);
+            }
+        }
+        mode("SEPARATE");
+        assertThat(asTenant(() -> courseGroups.enrolledWhoSeeGroup(course, UUID.fromString(groupB))))
+                .containsExactlyInAnyOrder(id(b1), id(profeAB), id(profeLibre));
+    }
+
+    @Test
+    void enrolledWhoSeeAGroupSkipsTheSuspendedAndForeignSections() {
+        UUID course = UUID.fromString(courseId);
+        suspend(a2);
+        assertThat(asTenant(() -> courseGroups.enrolledWhoSeeGroup(course, UUID.fromString(groupA)))).doesNotContain(id(a2)).contains(id(a1));
+        String other = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"FIS102\",\"fullName\":\"Curso FIS102\"}"), "$.id");
+        String foreign = TenantApi.json(api.post(admin, "/api/tenant/courses/" + other + "/groups", "{\"name\":\"X\"}"), "$.id");
+        assertThat(asTenant(() -> courseGroups.enrolledWhoSeeGroup(course, UUID.fromString(foreign)))).isEmpty();
+    }
+
     // ================================================================== ronda de correcciones 1
 
     private String groupsUrl() { return course() + "/groups"; }

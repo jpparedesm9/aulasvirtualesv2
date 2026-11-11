@@ -88,6 +88,7 @@ public enum ErrorCode {
     EVENT_SCOPE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.scope-invalid"),
     EVENT_ATTENDANCE_CLOSED(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.attendance-closed"),
     EVENT_COHORT_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.cohort-invalid"),
+    EVENT_GROUP_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.group-invalid"),
     CALENDAR_RANGE_INVALID(HttpStatus.BAD_REQUEST, "error.calendar.range-invalid"),
     MEETINGS_NOT_CONFIGURED(HttpStatus.CONFLICT, "error.meetings.not-configured"),
     MEETINGS_NOT_ENABLED(HttpStatus.CONFLICT, "error.meetings.not-enabled"),

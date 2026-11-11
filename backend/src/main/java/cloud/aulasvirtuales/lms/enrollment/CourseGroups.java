@@ -34,6 +34,13 @@ public interface CourseGroups {
     boolean canSeePerson(UUID viewerId, UUID courseId, UUID userId);
     /** ¿Ve quien mira este paralelo? Miembro, docente no restringido, o restringido que lo tiene asignado. */
     boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId);
+    /**
+     * Las personas con matrícula vigente en el curso para las que {@link #seesGroup} es cierto: los miembros del paralelo y el
+     * personal docente (matrícula con rol de arquetipo EDITING_TEACHER o TEACHER) que lo ve. Pensado para avisar a una audiencia con un
+     * número acotado de consultas (miembros, matrículas docentes y el permiso de cada docente, nunca una pregunta por matriculado).
+     * Vacío si el paralelo no es de este curso.
+     */
+    List<UUID> enrolledWhoSeeGroup(UUID courseId, UUID groupId);
 
     /** Valor de {@code group} que pide los estudiantes sin paralelo. */
     UUID NO_GROUP = new UUID(0L, 0L);

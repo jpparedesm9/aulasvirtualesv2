@@ -96,7 +96,7 @@ public class AttendanceService {
         Instant now = clock.now();
         Map<EventAccess.AudienceKey, Boolean> member = new HashMap<>();
         return store.futureOfSeries(e.seriesId(), e.startsAt()).stream()
-                .filter(o -> o.endsAt().isAfter(now) && member.computeIfAbsent(new EventAccess.AudienceKey(o.courseId(), o.cohortId()), k -> audience.includes(o, v)))
+                .filter(o -> o.endsAt().isAfter(now) && member.computeIfAbsent(new EventAccess.AudienceKey(o.courseId(), o.cohortId(), o.groupId()), k -> audience.includes(o, v)))
                 .map(EventStore.Row::id).toList();
     }
 }

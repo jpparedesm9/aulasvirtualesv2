@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.enrollment.Cohorts;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import java.util.List;
@@ -23,7 +25,8 @@ class EventAudienceTest {
     final Courses courses = mock(Courses.class);
     final UserAccounts users = mock(UserAccounts.class);
     final Cohorts cohorts = mock(Cohorts.class);
-    final EventAudience audience = new EventAudience(enrollments, courses, users, cohorts);
+    final CourseGroups groups = mock(CourseGroups.class);
+    final EventAudience audience = new EventAudience(enrollments, courses, users, cohorts, groups);
 
     static EventStore.Row row(UUID courseId) { return row(courseId, null); }
 
@@ -31,6 +34,8 @@ class EventAudienceTest {
         return new EventStore.Row(UUID.randomUUID(), courseId, "t", null, null, 0, null, null, null, null, null, null,
                 null, null, 0, null, null, null, false, cohortId, null, null, null, null);
     }
+
+    static EventStore.Row groupRow(UUID courseId, UUID groupId) { return row(courseId, null).withAudience(null, groupId); }
 
     @Test
     void visibleCourseNeedsNoPerUserCheck() {
@@ -40,7 +45,7 @@ class EventAudienceTest {
 
         assertThat(audience.recipients(row(c), actor)).containsExactly(a, b);
         verify(courses, never()).isHiddenFor(any(), any());
-        verifyNoInteractions(cohorts);
+        verifyNoInteractions(cohorts, groups);
     }
 
     @Test
@@ -98,5 +103,40 @@ class EventAudienceTest {
 
         assertThat(audience.recipients(row(c, k), actor)).containsExactly(b);
         assertThat(audience.recipients(row(null, k), null)).containsExactly(b, actor);
+    }
+
+    @Test
+    void includesAsksTheSectionRuleOncePerSectionAndPerViewer() {
+        UUID c = UUID.randomUUID(), g = UUID.randomUUID(), other = UUID.randomUUID(), me = UUID.randomUUID();
+        when(enrollments.isEnrolled(me, c)).thenReturn(true);
+        when(groups.seesGroup(me, c, g)).thenReturn(true);
+        when(groups.seesGroup(me, c, other)).thenReturn(false);
+        var viewer = new EventAudience.Viewer(me, Set.of());
+
+        assertThat(audience.includes(groupRow(c, g), viewer)).isTrue();
+        assertThat(audience.includes(groupRow(c, g), viewer)).isTrue();
+        assertThat(audience.includes(groupRow(c, other), viewer)).isFalse();
+        assertThat(audience.includes(groupRow(c, other), viewer)).isFalse();
+        verify(groups, times(1)).seesGroup(me, c, g);
+        verify(groups, times(1)).seesGroup(me, c, other);
+    }
+
+    @Test
+    void includesStillNeedsEnrolmentEvenIfTheSectionIsSeen() {
+        UUID c = UUID.randomUUID(), g = UUID.randomUUID(), me = UUID.randomUUID();
+        when(groups.seesGroup(me, c, g)).thenReturn(true);
+        when(enrollments.isEnrolled(me, c)).thenReturn(false);
+        assertThat(audience.includes(groupRow(c, g), new EventAudience.Viewer(me, Set.of()))).isFalse();
+    }
+
+    @Test
+    void recipientsWithASectionAreTheEnrolledWhoSeeIt() {
+        UUID c = UUID.randomUUID(), g = UUID.randomUUID(), a = UUID.randomUUID(), b = UUID.randomUUID(), actor = UUID.randomUUID();
+        when(courses.isHidden(c)).thenReturn(false);
+        when(groups.enrolledWhoSeeGroup(c, g)).thenReturn(List.of(a, actor, b));
+
+        assertThat(audience.recipients(groupRow(c, g), actor)).containsExactly(a, b);
+        verify(enrollments, never()).enrolledUserIds(any());
+        verifyNoInteractions(cohorts);
     }
 }

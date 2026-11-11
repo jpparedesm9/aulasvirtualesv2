@@ -30,7 +30,7 @@ class SeriesStoreTest extends AbstractIntegrationTest {
         var t = fixtures.provision("ser");
         TenantContext.runAs(t.tenantId(), () -> tx.executeWithoutResult(s -> {
             var rule = new Recurrence(Recurrence.Freq.WEEKLY, 2, EnumSet.of(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY), null, 6);
-            UUID id = series.insert(null, rule, "America/Guayaquil", LocalDate.parse("2026-11-03"), UUID.randomUUID(), null);
+            UUID id = series.insert(null, rule, "America/Guayaquil", LocalDate.parse("2026-11-03"), UUID.randomUUID(), null, null);
             var saved = series.find(id).orElseThrow();
             assertThat(saved.rule()).isEqualTo(rule);
             assertThat(saved.startDate()).isEqualTo(LocalDate.parse("2026-11-03"));

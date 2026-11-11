@@ -37,11 +37,13 @@ public final class EventRequests {
         }
     }
     /**
-     * A quién se limita el evento: {@code cohortId} nulo = sin cohorte. Ausente del cuerpo: sin cohorte al crear y sin cambio al editar
-     * ({@code {"audience":{"cohortId":null}}} la quita).
+     * A quién se limita el evento, la audiencia completa: {@code cohortId} nulo = sin cohorte, {@code groupId} nulo = sin paralelo (a lo
+     * sumo uno de los dos; los dos a la vez es 422). Ausente del cuerpo: sin audiencia limitada al crear y sin cambio al editar
+     * ({@code {"audience":{"cohortId":null,"groupId":null}}} la quita). Presente, reemplaza a la anterior: para pasar de la cohorte al
+     * paralelo se envía {@code "cohortId":null} con el {@code groupId}.
      */
-    public record AudienceBody(UUID cohortId) {
-        public EventService.CohortChange toChange() { return new EventService.CohortChange(cohortId); }
+    public record AudienceBody(UUID cohortId, UUID groupId) {
+        public EventService.AudienceChange toChange() { return new EventService.AudienceChange(cohortId, groupId); }
     }
     /**
      * La unidad (sección del curso) del evento: {@code sectionId} nulo = sin unidad. Ausente del cuerpo: sin unidad al crear y sin cambio al

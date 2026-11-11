@@ -35,10 +35,13 @@ class EventAccess {
      */
     boolean canSee(EventStore.Row e, EventAudience.Viewer v) {
         if (e.courseId() != null && courses.find(e.courseId()).isEmpty()) return false;
-        return audience.includes(e, v) || canEdit(e);
+        return audience.includes(e, v) || canEdit(e, v);
     }
-    /** Para un mismo viewer, la audiencia de un evento solo depende de su curso y su cohorte (curso {@code null} es la institución). */
-    record AudienceKey(UUID courseId, UUID cohortId) { }
+    /**
+     * Para un mismo viewer, la audiencia de un evento solo depende de su curso, su cohorte y su paralelo (curso {@code null} es la
+     * institución).
+     */
+    record AudienceKey(UUID courseId, UUID cohortId, UUID groupId) { }
 
     /**
      * {@link #canSee} memorizado por {@link AudienceKey} para filtrar una lista dentro de una petición: las consultas de curso, ocultación,
@@ -46,9 +49,19 @@ class EventAccess {
      */
     Predicate<EventStore.Row> visibleTo(EventAudience.Viewer v) {
         Map<AudienceKey, Boolean> memo = new HashMap<>();
-        return e -> memo.computeIfAbsent(new AudienceKey(e.courseId(), e.cohortId()), k -> canSee(e, v));
+        return e -> memo.computeIfAbsent(new AudienceKey(e.courseId(), e.cohortId(), e.groupId()), k -> canSee(e, v));
     }
-    boolean canEdit(EventStore.Row e) { return e.courseId() == null ? canManageInstitution() : materials.canEdit(e.courseId()); }
+    boolean canEdit(EventStore.Row e) { return canEdit(e, null); }
+    /**
+     * ¿Puede el usuario ACTUAL editar el evento? Si lo dirige a un paralelo, además debe verlo ({@code seesGroup}): un docente restringido
+     * que edita el curso pero no ve ese paralelo no lo ve ni lo cambia (a diferencia de una cohorte, R4: allí el editor sí lo ve). Con
+     * {@code v} (el de la petición) la respuesta sobre el paralelo se recuerda; sin él se pregunta al momento.
+     */
+    boolean canEdit(EventStore.Row e, EventAudience.Viewer v) {
+        if (e.courseId() == null) return canManageInstitution();
+        if (!materials.canEdit(e.courseId())) return false;
+        return v != null ? audience.seesGroup(e, v) : audience.seesGroup(e, currentUser(), new HashMap<>());
+    }
     /** ¿Es el usuario ACTUAL de la audiencia del evento (puede responder a la asistencia)? Un editor fuera de ella lo ve pero no lo es. */
     boolean isAudience(EventStore.Row e, EventAudience.Viewer v) { return audience.includes(e, v); }
     void requireCreateInCourse(UUID courseId) {
