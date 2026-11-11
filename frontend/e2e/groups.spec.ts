@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expectAccessible } from './a11y';
 import { expect, login, test, type Tenant } from './fixtures';
 import { addSections, buildCourseFixture, type CourseFixture, type SectionsFixture } from './support/course-fixtures';
@@ -9,8 +9,16 @@ import { call, createUser, hydrated, hydratedControl, loginAs, probe, unique } f
  * Cada escenario construye su propio curso para no depender del orden ni de los otros.
  */
 
-async function adminPage(browser: import('@playwright/test').Browser, tenant: Tenant): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+/** Contextos abiertos por el escenario en curso: se cierran todos al terminar, pase o falle. */
+const abiertos: BrowserContext[] = [];
+async function abrir(browser: Browser): Promise<BrowserContext> {
+  const ctx = await browser.newContext();
+  abiertos.push(ctx);
+  return ctx;
+}
+
+async function adminPage(browser: Browser, tenant: Tenant): Promise<Page> {
+  const page = await (await abrir(browser)).newPage();
   await login(page, tenant);
   return page;
 }
@@ -21,6 +29,8 @@ async function groupsPage(page: Page, host: string, courseId: string): Promise<v
 }
 
 test.describe('paralelos', () => {
+  test.afterEach(async () => { await Promise.all(abiertos.splice(0).map((c) => c.close().catch(() => undefined))); });
+
   test('un administrador crea un paralelo, añade a una persona y separa el curso', async ({ browser, tenant }) => {
     test.setTimeout(120_000);
     const page = await adminPage(browser, tenant);
@@ -56,7 +66,7 @@ test.describe('paralelos', () => {
     await hydratedControl(add);
     await add.click();
     const adding = page.getByRole('dialog');
-    await adding.getByRole('textbox', { name: 'Buscar personas' }).fill(fx.studentUsername);
+    await adding.getByLabel('Buscar personas').fill(fx.studentUsername);
     await adding.getByRole('checkbox', { name: new RegExp(fx.studentUsername) }).check();
     await adding.getByRole('button', { name: 'Añadir', exact: true }).click();
     await expect(adding.getByText('Añadido')).toBeVisible();
@@ -85,7 +95,7 @@ test.describe('paralelos', () => {
     const fx: SectionsFixture = await addSections(admin, browser, tenant, await buildCourseFixture(admin, browser, tenant, tag.toUpperCase()), tag);
     await call(admin, 'PUT', `tenant/courses/${fx.courseId}/groups/mode`, { mode: 'SEPARATE' });
 
-    const ctx = await browser.newContext();
+    const ctx = await abrir(browser);
     const page = await ctx.newPage();
     await loginAs(page, tenant, fx.assistantUsername);
     await page.waitForURL(`http://${tenant.host}/`);
@@ -120,8 +130,13 @@ test.describe('paralelos', () => {
 
     await page.goto(`http://${tenant.host}/courses/${fx.courseId}`);
     await hydrated(page);
-    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    // La ficha ya cargó para ella (el menú de unidades está), y aun así no ofrece editar el contenido.
+    await expect(page.getByRole('link', { name: /Unidad 1 con un título largo/ }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Editar contenido' })).toHaveCount(0);
+    // Control: la administradora sí lo tiene, así que el selector casa con algo.
+    await admin.goto(`http://${tenant.host}/courses/${fx.courseId}`);
+    await hydrated(admin);
+    await expect(admin.getByRole('button', { name: 'Editar contenido' })).toBeVisible();
 
     // Y la administradora sigue viéndolos a los dos.
     await page.goto(`http://${tenant.host}/courses/${fx.courseId}/assignments/${fx.assignmentId}`);
@@ -142,7 +157,7 @@ test.describe('paralelos', () => {
     const fx = await addSections(admin, browser, tenant, await buildCourseFixture(admin, browser, tenant, tag.toUpperCase()), tag);
     await call(admin, 'PUT', `tenant/courses/${fx.courseId}/groups/mode`, { mode: 'SEPARATE' });
 
-    const ctx = await browser.newContext();
+    const ctx = await abrir(browser);
     const page = await ctx.newPage();
     await loginAs(page, tenant, fx.editingTeacherUsername);
     await page.waitForURL(`http://${tenant.host}/`);
@@ -194,7 +209,7 @@ test.describe('paralelos', () => {
     await call(admin, 'POST', `tenant/courses/${fx.courseId}/events`, { ...common, title: everyone, audience: { cohortId: null, groupId: null } });
 
     for (const [username, sees] of [[fx.studentUsername, true], [fx.studentBUsername, false]] as const) {
-      const ctx = await browser.newContext();
+      const ctx = await abrir(browser);
       const page = await ctx.newPage();
       await loginAs(page, tenant, username);
       await page.waitForURL(`http://${tenant.host}/`);

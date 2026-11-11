@@ -52,7 +52,21 @@ test.beforeAll(async ({ browser, tenant }) => {
 });
 
 /** Las pantallas de la lista: cada una se abre con la sesión del administrador y se comprueba el reflow y la accesibilidad. */
-const rutas = (c: () => SectionsFixture): [string, () => string][] => [
+/** Qué esperar, además de `main`, antes de medir una ruta cuyos datos llegan por una consulta del cliente (mientras, se pinta un esqueleto). */
+type Listo = (page: Page) => Promise<void>;
+
+/** Pantalla de paralelos con datos reales: la fila del paralelo A y, si gestiona, el modo y el aviso de docentes sin paralelo; si está restringido, el aviso de restricción. */
+const paralelosListos = (nombreA: () => string, modo: 'gestion' | 'restringido'): Listo => async (page) => {
+  await expect(page.getByRole('row', { name: new RegExp(nombreA()) })).toBeVisible();
+  if (modo === 'gestion') {
+    await expect(page.getByRole('radio', { name: /^Separados/ })).toBeChecked();
+    await expect(page.getByText('Docentes sin paralelo asignado ven todos los paralelos')).toBeVisible();
+  } else {
+    await expect(page.getByText(/^Ves solo tus paralelos/)).toBeVisible();
+  }
+};
+
+const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['inicio', () => '/'],
   ['catálogo de cursos', () => '/courses'],
   ['ficha: Unidades', () => `/courses/${c().courseId}`],
@@ -61,7 +75,7 @@ const rutas = (c: () => SectionsFixture): [string, () => string][] => [
   ['ficha: Participantes', () => `/courses/${c().courseId}?tab=participants`],
   ['ficha: Acerca de', () => `/courses/${c().courseId}?tab=overview`],
   ['ficha: Métodos de matrícula', () => `/courses/${c().courseId}?tab=methods`],
-  ['paralelos del curso', () => `/courses/${c().courseId}/groups`],
+  ['paralelos del curso', () => `/courses/${c().courseId}/groups`, paralelosListos(() => c().groupAName, 'gestion')],
   ['ficha: Ajustes', () => `/courses/${c().courseId}?tab=settings`],
   ['página de unidad', () => `/courses/${c().courseId}/units/${c().sectionId}`],
   ['aula: enlace', () => `/courses/${c().courseId}/learn?item=${c().linkId}`],
@@ -110,11 +124,11 @@ test('la vista de la estudiante (rejilla, unidad y aula) cabe en 320 px', async 
 
 test.describe('con la sesión del profesor', () => {
   // Lo que cambia en su vista respecto de la del administrador y la estudiante: gestión de la ficha, aula con el material completo y panel de calificación.
-  const rutasProfesor: [string, () => string][] = [
+  const rutasProfesor: [string, () => string, Listo?][] = [
     ['ficha: Unidades', () => `/courses/${fixture.courseId}`],
     ['ficha: Participantes', () => `/courses/${fixture.courseId}?tab=participants`],
     ['ficha: Métodos de matrícula', () => `/courses/${fixture.courseId}?tab=methods`],
-    ['paralelos del curso', () => `/courses/${fixture.courseId}/groups`],
+    ['paralelos del curso', () => `/courses/${fixture.courseId}/groups`, paralelosListos(() => fixture.groupAName, 'gestion')],
     ['aula: tarea', () => `/courses/${fixture.courseId}/learn?item=${fixture.assignmentId}`],
     ['panel de entregas', () => `/courses/${fixture.courseId}/assignments/${fixture.assignmentId}`],
   ];
@@ -122,15 +136,15 @@ test.describe('con la sesión del profesor', () => {
     await loginAs(page, tenant, fixture.teacherUsername);
     await page.waitForURL(`http://${tenant.host}/`);
   });
-  for (const [nombre, ruta] of rutasProfesor) {
+  for (const [nombre, ruta, listo] of rutasProfesor) {
     test(`${nombre} a 320 px: sin desbordamiento y accesible`, async ({ page, tenant }) => {
-      await comprobar(page, tenant.host, ruta());
+      await comprobar(page, tenant.host, ruta(), listo);
     });
   }
   test('paralelos del curso con la selección de un paralelo y sus miembros a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
     await page.goto(`http://${tenant.host}/courses/${fixture.courseId}/groups`);
     await hydrated(page);
-    await expect(page.getByRole('radio', { name: /^Separados/ })).toBeChecked();
+    await paralelosListos(() => fixture.groupAName, 'gestion')(page);
     await page.getByRole('button', { name: fixture.groupAName, exact: true }).click();
     await expect(page.getByRole('heading', { name: `Miembros de ${fixture.groupAName}` })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Estudiantes' }).getByText(`Persona ${fixture.studentUsername}`)).toBeVisible();
@@ -151,8 +165,7 @@ test.describe('con la sesión de un docente restringido a su paralelo', () => {
   test('paralelos del curso (solo lectura) a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
     await loginAs(page, tenant, fixture.editingTeacherUsername);
     await page.waitForURL(`http://${tenant.host}/`);
-    await comprobar(page, tenant.host, `/courses/${fixture.courseId}/groups`);
-    await expect(page.getByText(/^Ves solo tus paralelos/)).toBeVisible();
+    await comprobar(page, tenant.host, `/courses/${fixture.courseId}/groups`, paralelosListos(() => fixture.groupAName, 'restringido'));
     await expect(page.getByRole('radio')).toHaveCount(0);
   });
 });
@@ -162,13 +175,13 @@ test.describe('con la sesión del administrador', () => {
     await login(page, tenant);
   });
 
-  for (const [nombre, ruta] of rutas(() => fixture)) {
+  for (const [nombre, ruta, listo] of rutas(() => fixture)) {
     test(`${nombre} a 320 px: sin desbordamiento y accesible`, async ({ page, tenant, browser }) => {
       const path = ruta();
       test.skip(REFLOW_EXCLUIDAS.includes(path), 'Excluida del reflow: ver el comentario de REFLOW_EXCLUIDAS');
       test.skip(path === ACCESIBILIDAD && (!platformEmail || !platformPassword), 'E2E_PLATFORM_EMAIL / E2E_PLATFORM_PASSWORD no definidas: sin ellas no se puede configurar el contacto y la declaración responde 404');
       if (path === ACCESIBILIDAD) return conContactoDePlataforma(browser, () => comprobar(page, tenant.host, path));
-      await comprobar(page, tenant.host, path);
+      await comprobar(page, tenant.host, path, listo);
     });
   }
 });
@@ -195,10 +208,11 @@ test.describe('con el ahorro de datos activo', () => {
   });
 });
 
-async function comprobar(page: Page, host: string, path: string): Promise<void> {
+async function comprobar(page: Page, host: string, path: string, listo?: Listo): Promise<void> {
   await page.goto(`http://${host}${path}`);
   await page.getByRole('main').first().waitFor();
   await hydrated(page);
+  await listo?.(page);
   // axe mide el contraste con el color ya compuesto: espera a que terminen los fundidos de entrada.
   await page.evaluate(() => Promise.race([
     Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
