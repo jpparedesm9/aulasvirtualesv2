@@ -35,6 +35,14 @@ public interface Permissions {
     /** Roles (códigos) que el usuario tiene asignados directamente en el nodo, de cualquier origen. */
     List<String> rolesAt(UUID userId, long nodeId);
 
+    /**
+     * Concede, en el nodo raíz de la institución actual, a cada rol los permisos por defecto de su arquetipo que no tenga en ese nodo
+     * (MANAGER: todos; EDITING_TEACHER, TEACHER, STUDENT y AUTHENTICATED: los de «Profesor», «Profesor sin edición», «Estudiante» y
+     * «Usuario»). No toca lo que ya hay (tampoco un PROHIBIT). Pensado para después de restaurar un respaldo hecho antes de que existieran
+     * esos permisos. Devuelve lo concedido como «código-de-rol capability»; vacía la caché de decisiones al confirmar.
+     */
+    List<String> grantMissingArchetypeDefaults();
+
     /** Vacía la caché de decisiones (tras operaciones masivas como una restauración). */
     void invalidateCaches();
 }

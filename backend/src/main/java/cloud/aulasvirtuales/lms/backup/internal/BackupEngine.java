@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.backup.internal;
 
+import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.shared.backup.BackupContributor;
 import cloud.aulasvirtuales.lms.shared.backup.BackupTable;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -67,9 +68,10 @@ class BackupEngine {
     private final BackupProperties props;
     private final TransactionTemplate readTx;
     private final TransactionTemplate writeTx;
+    private final Permissions permissions;
 
     BackupEngine(List<BackupContributor> contributors, JdbcTemplate jdbc, ObjectMapper mapper, ObjectStorage storage,
-                 TenantLookup tenants, BackupProperties props, PlatformTransactionManager txManager) {
+                 TenantLookup tenants, BackupProperties props, PlatformTransactionManager txManager, Permissions permissions) {
         this.contributors = contributors.stream().sorted(Comparator.comparingInt(BackupContributor::getOrder)).toList();
         this.jdbc = jdbc;
         this.mapper = mapper;
@@ -80,6 +82,7 @@ class BackupEngine {
         this.readTx.setReadOnly(true);
         this.readTx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         this.writeTx = new TransactionTemplate(txManager);
+        this.permissions = permissions;
     }
 
     List<BackupTable> tables() {
@@ -207,6 +210,7 @@ class BackupEngine {
             Map<String, TableEntry> declared = new HashMap<>();
             for (TableEntry t : m.tables()) declared.put(t.name(), t);
             long[] budget = {props.maxArchiveBytes() * 8};          // tope de bytes descomprimidos (anti zip-bomb)
+            String current = schemaVersion();
 
             writeTx.executeWithoutResult(status -> {
                 jdbc.execute("SET CONSTRAINTS ALL DEFERRED");
@@ -225,6 +229,14 @@ class BackupEngine {
                     long rows = t.scopeNode() ? restoreScopeNodes(zf, entry, decl, tenantId, nodeMap, budget)
                             : restoreTable(zf, entry, decl, t, m, tenantId, nodeMap, budget);
                     stats.put(t.name(), rows);
+                }
+                // Un paquete de un esquema anterior no trae los permisos que se crearon después (y el producto no tiene editor de roles):
+                // cada rol recupera los de su arquetipo que le falten. Uno de la versión actual se restaura tal cual.
+                if (compareVersions(m.schemaVersion(), current) < 0) {
+                    List<String> granted = permissions.grantMissingArchetypeDefaults();
+                    if (!granted.isEmpty()) {
+                        warnings.add("default permissions granted by role archetype (the backup predates them): " + String.join(", ", granted));
+                    }
                 }
             });
             for (String name : declared.keySet()) {

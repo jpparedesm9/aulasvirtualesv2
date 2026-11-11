@@ -238,6 +238,27 @@ public class PermissionService implements Permissions {
     @Override
     public void invalidateCaches() { cache.invalidateAll(); }
 
+    @Override
+    @Transactional
+    public List<String> grantMissingArchetypeDefaults() {
+        // SQL directo (la RLS acota la institución): se llama en la misma transacción que acaba de escribir role y scope_node por JDBC.
+        UUID tenant = TenantContext.require();
+        List<Long> system = jdbc.queryForList("SELECT id FROM scope_node WHERE level = ? ORDER BY id LIMIT 1", Long.class, ScopeNode.LEVEL_SYSTEM);
+        if (system.isEmpty()) return List.of();
+        List<String> granted = new ArrayList<>();
+        for (Map<String, Object> role : jdbc.queryForList("SELECT id, code, archetype FROM role ORDER BY sort_order, code")) {
+            List<String> defaults = DefaultRoles.capabilitiesOf(String.valueOf(role.get("archetype")));
+            if (defaults.isEmpty()) continue;
+            List<String> added = jdbc.queryForList("INSERT INTO role_capability(id, tenant_id, role_id, capability_code, node_id, permission)"
+                            + " SELECT gen_random_uuid(), ?, ?, c.code, ?, 1 FROM unnest(?::text[]) AS c(code)"
+                            + " ON CONFLICT DO NOTHING RETURNING capability_code", String.class,
+                    tenant, role.get("id"), system.get(0), defaults.toArray(String[]::new));
+            added.stream().sorted().forEach(cap -> granted.add(role.get("code") + " " + cap));
+        }
+        if (!granted.isEmpty()) invalidateAfterCommit();
+        return granted;
+    }
+
     /** Invalida tras el commit para que un {@code has()} concurrente no vuelva a cachear datos previos. */
     private void invalidateAfterCommit() {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

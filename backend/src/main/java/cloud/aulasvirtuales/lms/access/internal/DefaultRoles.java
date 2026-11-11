@@ -14,6 +14,11 @@ final class DefaultRoles {
 
     record Def(String code, String name, String archetype, int sortOrder, List<String> capabilities) { }
 
+    /** Permisos por defecto de un arquetipo (los del rol por defecto que lo tiene); vacío si no es uno de los cinco. */
+    static List<String> capabilitiesOf(String archetype) {
+        return ALL.stream().filter(d -> d.archetype().equals(archetype)).findFirst().map(Def::capabilities).orElse(List.of());
+    }
+
     static final List<Def> ALL = List.of(
             new Def("admin", "Administrador", Role.ARCHETYPE_MANAGER, 0, cloud.aulasvirtuales.lms.access.Capabilities.ALL),
             new Def("user", "Usuario", Role.ARCHETYPE_AUTHENTICATED, 10, List.of(COURSE_BROWSE, ENROL_SELF)),
