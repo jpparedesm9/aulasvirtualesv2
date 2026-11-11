@@ -181,6 +181,32 @@ class WelcomeQueueTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aRejectionFromTheMailLaneStopsTheTenantsPass() {
+        List<UUID> ids = IntStream.range(0, 3).mapToObj(i -> passwordless(t, "rechazo" + i)).toList();
+        enqueue(t, ids);
+        mails.rejectingBulk(true);   // el carril no cambia dentro de la misma pasada: intentar las demás solo les gastaría un intento
+
+        assertThat(deliver(t)).isEqualTo(1);
+
+        assertThat(ids.stream().map(this::entryOf)).allSatisfy(e -> assertThat(e.getStatus()).isEqualTo(Status.PENDING));
+        assertThat(ids.stream().map(id -> entryOf(id).getAttempts())).containsExactlyInAnyOrder(1, 0, 0);
+        assertThat(mails.bulk()).isEmpty();
+
+        // la pasada siguiente, con el carril libre, las entrega todas
+        mails.rejectingBulk(false);
+        assertThat(deliver(t)).isEqualTo(3);
+        assertThat(ids.stream().map(this::entryOf)).allSatisfy(e -> assertThat(e.getStatus()).isEqualTo(Status.DELIVERED));
+
+        // otro fallo (correo sin configurar) no detiene la pasada: cada entrada anota su intento, como antes
+        List<UUID> more = IntStream.range(0, 2).mapToObj(i -> passwordless(t, "fallo" + i)).toList();
+        enqueue(t, more);
+        mails.failingBulk(true);
+        assertThat(deliver(t)).isEqualTo(2);
+        assertThat(more.stream().map(id -> entryOf(id).getAttempts())).containsExactly(1, 1);
+        mails.failingBulk(false);
+    }
+
+    @Test
     void anAccountHasAtMostOnePendingWelcome() {
         UUID u = passwordless(t, "unica");
         UUID other = passwordless(t, "otra");

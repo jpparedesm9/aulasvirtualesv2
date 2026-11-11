@@ -491,6 +491,48 @@ class UserImportJobFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aSuspendedLauncherStopsTheJob() {
+        // otro administrador lanza la carga y luego lo suspenden: deja de actuar en su nombre
+        var created = api.post(admin, "/api/tenant/users", """
+                {"username":"jane","email":"jane@%s.test","displayName":"Jane","password":"ClaveUser123","locale":"es","sendWelcome":false}"""
+                .formatted(t.slug()));
+        assertThat(created).hasStatus(201);
+        String janeId = TenantApi.json(created, "$.user.id");
+        assertThat(api.put(admin, "/api/tenant/users/" + janeId + "/roles", "{\"roles\":[\"admin\"]}")).hasStatusOk();
+        String jane = api.login("jane", "ClaveUser123");
+        String id = launched(jane, "correo,nombre\nana@nueva.test,Ana\nbeto@nueva.test,Beto\n", false);
+        sql(jdbc -> jdbc.update("UPDATE app_user SET status = 'SUSPENDED' WHERE id = ?::uuid", janeId));
+
+        process();
+
+        assertThat(job(id)).containsEntry("status", "FAILED").containsEntry("error", "launcher-gone").containsEntry("errorRows", 2);
+        assertThat(exists("ana@nueva.test")).isFalse();
+        assertThat(exists("beto@nueva.test")).isFalse();
+        assertThat(launch(admin, "correo,nombre\nana@nueva.test,Ana\n", false)).hasStatus(202);
+    }
+
+    @Test
+    void thePeopleAreProcessedInTheOrderOfThePreviewEvenIfTheirFirstRowIsAnError() {
+        // A: su primera fila (línea 2) da error y la segunda (línea 4) es válida; B, con la misma parte local, está en la línea 3.
+        // La vista previa ordena por la primera fila de cada persona: A se lleva «ana» y B «ana2»; el trabajo debe decir lo mismo.
+        String csv = "correo;nombre;curso\nana@a.org;Ana A;NOEXISTE\nana@b.org;Ana B;\nana@a.org;Ana A;\n";
+        List<Map<String, Object>> preview = TenantApi.json(api.postCsv(admin, IMPORTS + "/preview", csv), "$.rows");
+        assertThat(preview).extracting(m -> m.get("line"), m -> m.get("username"), m -> m.get("outcome")).containsExactly(
+                org.assertj.core.groups.Tuple.tuple(2, "ana", "ERROR"),
+                org.assertj.core.groups.Tuple.tuple(3, "ana2", "CREATE"),
+                org.assertj.core.groups.Tuple.tuple(4, "ana", "CREATE"));
+        String id = launched(admin, csv, false);
+
+        process();
+
+        assertThat(count("SELECT count(*) FROM app_user WHERE username = 'ana' AND email = 'ana@a.org'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM app_user WHERE username = 'ana2' AND email = 'ana@b.org'")).isEqualTo(1);
+        List<String> lines = report(admin, id);
+        assertThat(reportLine(lines, 3)).isEqualTo("3;ana@b.org;ana2;CREADA;");
+        assertThat(reportLine(lines, 4)).isEqualTo("4;ana@a.org;ana;CREADA;");
+    }
+
+    @Test
     void welcomesAreQueuedOnlyWhenAskedAndNeverThroughTheTransactionalLane() {
         // una cuenta existente creada sin bienvenida (el alta a mano manda la suya por el carril transaccional)
         TenantContext.runAs(t.tenantId(), () -> accounts.createWithoutPassword(new NewUserWithoutPassword("beto", email("beto"), "Beto", "es")));

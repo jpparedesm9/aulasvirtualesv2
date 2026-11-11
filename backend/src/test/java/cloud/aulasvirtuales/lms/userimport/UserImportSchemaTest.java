@@ -103,6 +103,23 @@ class UserImportSchemaTest extends AbstractIntegrationTest {
         as(a, (j, t) -> j.update("INSERT INTO welcome_queue(id, tenant_id, user_id, status) VALUES (?, ?, ?, 'DELIVERED')", UUID.randomUUID(), t, a.adminUserId()));
     }
 
+    /** Una tabla tiene un índice completo (no parcial) que empieza por la columna. */
+    private boolean indexedBy(String table, String column) {
+        return count(a, """
+                SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
+                JOIN pg_attribute att ON att.attrelid = c.oid AND att.attnum = i.indkey[0]
+                WHERE c.relname = ? AND att.attname = ? AND i.indpred IS NULL""", table, column) > 0;
+    }
+
+    @Test
+    void theColumnsOfThePollAndOfTheForeignKeysAreIndexed() {
+        // el sondeo del diálogo cuenta las bienvenidas de un trabajo; y borrar un trabajo o una cuenta recorre sus claves ajenas
+        assertThat(indexedBy("welcome_queue", "job_id")).isTrue();
+        assertThat(indexedBy("welcome_queue", "user_id")).isTrue();
+        assertThat(indexedBy("user_import_job", "created_by")).isTrue();
+        assertThat(indexedBy("user_import_row", "job_id")).isTrue();
+    }
+
     @Test
     void errorCodesHaveStatusAndMessagesInBothLanguages() {
         var busy = cloud.aulasvirtuales.lms.shared.error.ErrorCode.valueOf("IMPORT_BUSY");

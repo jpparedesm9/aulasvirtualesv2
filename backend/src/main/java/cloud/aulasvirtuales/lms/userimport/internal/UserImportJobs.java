@@ -61,7 +61,7 @@ public class UserImportJobs {
     public static final String USERS_FORBIDDEN = "users-forbidden";
     /** La persona está en otro paralelo puesto por un método de matrícula. */
     public static final String GROUP_PROTECTED = "group-protected";
-    /** La cuenta de quien lanzó la carga se borró: el trabajo termina en FAILED. */
+    /** La cuenta de quien lanzó la carga se borró o ya no está activa (p. ej. suspendida): el trabajo termina en FAILED. */
     public static final String LAUNCHER_GONE = "launcher-gone";
     public static final String UNEXPECTED_ERROR = "unexpected-error";
 
@@ -140,10 +140,13 @@ public class UserImportJobs {
     private Launch start() {
         UserImportJob job = jobs.lockActive().orElse(null);
         if (job == null) return null;
-        if (job.getCreatedBy() == null) {
+        // sin cuenta (se borró) o con la cuenta ya no activa (suspendida): nadie actúa en su nombre
+        boolean launcherActive = job.getCreatedBy() != null && accounts.findById(job.getCreatedBy())
+                .filter(a -> a.status() == UserAccount.UserStatusView.ACTIVE).isPresent();
+        if (!launcherActive) {
             job.addCounts(0, 0, 0, rows.failPending(job.getId(), LAUNCHER_GONE));
             job.markFailed(LAUNCHER_GONE);
-            log.warn("Carga masiva {} detenida: la cuenta de quien la lanzó ya no existe", job.getId());
+            log.warn("Carga masiva {} detenida: la cuenta de quien la lanzó ya no existe o no está activa", job.getId());
             return null;
         }
         if (job.getStatus() == UserImportJob.Status.PENDING) job.markStarted();

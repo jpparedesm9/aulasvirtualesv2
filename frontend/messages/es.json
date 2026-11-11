@@ -4074,7 +4074,7 @@
       "account-conflict": "El correo o el usuario ya es de otra cuenta.",
       "users-forbidden": "No tienes permiso para crear usuarios.",
       "group-protected": "La persona está en otro paralelo por un método de matrícula: no se puede mover.",
-      "launcher-gone": "La carga se detuvo: la cuenta de quien la lanzó ya no existe.",
+      "launcher-gone": "La carga se detuvo: la cuenta de quien la lanzó ya no existe o no está activa.",
       "unexpected-error": "No se pudo aplicar la fila por un error inesperado."
     },
     "notes": {

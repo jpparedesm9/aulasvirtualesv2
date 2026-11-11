@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.userimport.internal;
 
 import cloud.aulasvirtuales.lms.auth.WelcomeMail;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.shared.mail.MailRejectedException;
 import cloud.aulasvirtuales.lms.userimport.internal.domain.WelcomeQueueEntry;
 import cloud.aulasvirtuales.lms.userimport.internal.repo.WelcomeQueueRepository;
 import java.time.Instant;
@@ -42,6 +43,10 @@ public class WelcomeJobs {
      * otra réplica tiene se deja) y, si la cuenta ya no está activa o ya entró, queda saltada; si no, se entrega al carril masivo y
      * queda entregada. Si el servicio de correo la rechaza, la transacción de la entrada se deshace y el intento se anota en otra
      * transacción: sigue pendiente para la pasada siguiente y, agotados {@code welcome-max-attempts}, queda fallida.
+     * <p>
+     * Si el carril masivo no la admite ({@link MailRejectedException}: lleno, cupo de la institución agotado o apagándose), la pasada
+     * termina ahí: dentro de la misma pasada el carril no va a cambiar, y seguir solo gastaría un intento a cada una de las demás, que
+     * quedan pendientes sin perderlo. Otro fallo (p. ej. correo sin configurar) es de esa entrada y la pasada sigue.
      *
      * @return cuántas entradas se trataron (entregadas, saltadas o con un intento fallido)
      */
@@ -52,6 +57,7 @@ public class WelcomeJobs {
                 if (Boolean.TRUE.equals(perEntry.execute(s -> deliverOne(id)))) handled++;
             } catch (RuntimeException e) {
                 if (Boolean.TRUE.equals(perEntry.execute(s -> recordFailure(id, e)))) handled++;
+                if (e instanceof MailRejectedException) break;
             }
         }
         return handled;

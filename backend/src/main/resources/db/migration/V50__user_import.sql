@@ -22,6 +22,8 @@ CREATE TABLE user_import_job (
 -- Un solo trabajo pendiente o en curso por institución.
 CREATE UNIQUE INDEX user_import_job_one_active ON user_import_job(tenant_id) WHERE status IN ('PENDING','RUNNING');
 CREATE INDEX user_import_job_tenant_idx ON user_import_job(tenant_id, created_at DESC);
+-- La clave ajena a app_user (ON DELETE SET NULL): borrar una cuenta no recorre la tabla.
+CREATE INDEX user_import_job_created_by_idx ON user_import_job(created_by);
 ALTER TABLE user_import_job ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_import_job FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON user_import_job
@@ -61,6 +63,10 @@ CREATE TABLE welcome_queue (
 CREATE INDEX welcome_queue_status_idx ON welcome_queue(status, created_at);
 -- Una cuenta no tiene dos bienvenidas pendientes.
 CREATE UNIQUE INDEX welcome_queue_one_pending ON welcome_queue(user_id) WHERE status = 'PENDING';
+-- El sondeo del diálogo cuenta las bienvenidas de un trabajo cada pocos segundos, y las claves ajenas a user_import_job
+-- (ON DELETE SET NULL, en la limpieza) y a app_user (ON DELETE CASCADE) no deben recorrer la cola entera.
+CREATE INDEX welcome_queue_job_idx ON welcome_queue(job_id);
+CREATE INDEX welcome_queue_user_idx ON welcome_queue(user_id);
 ALTER TABLE welcome_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE welcome_queue FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON welcome_queue

@@ -19,10 +19,14 @@ public interface UserImportRowRepository extends JpaRepository<UserImportRow, UU
 
     long countByJobIdAndEmailKeyAndStatus(UUID jobId, String emailKey, UserImportRow.Status status);
 
-    /** Las {@code limit} personas siguientes con filas pendientes, en el orden de su primera fila del archivo. */
+    /**
+     * Las {@code limit} personas siguientes con filas pendientes, en el orden de su primera fila del archivo, sea cual sea su estado:
+     * el orden en el que la vista previa reparte los usuarios derivados (si la primera fila de una persona ya quedó con error, ordenar
+     * por su primera fila pendiente cambiaría quién se lleva «ana» y quién «ana2»).
+     */
     @Query(value = """
-            SELECT email_key FROM user_import_row WHERE job_id = :jobId AND status = 'PENDING'
-            GROUP BY email_key ORDER BY min(line) LIMIT :limit""", nativeQuery = true)
+            SELECT email_key FROM user_import_row WHERE job_id = :jobId
+            GROUP BY email_key HAVING bool_or(status = 'PENDING') ORDER BY min(line) LIMIT :limit""", nativeQuery = true)
     List<String> nextPeople(@Param("jobId") UUID jobId, @Param("limit") int limit);
 
     /** Bloquea las filas pendientes de una persona; {@code SKIP LOCKED}: las que otra réplica tiene se dejan. */

@@ -4074,7 +4074,7 @@
       "account-conflict": "The email or the username already belongs to another account.",
       "users-forbidden": "You are not allowed to create users.",
       "group-protected": "The person is in another section through an enrolment method: they cannot be moved.",
-      "launcher-gone": "The upload stopped: the account of the person who launched it no longer exists.",
+      "launcher-gone": "The upload stopped: the account of the person who launched it no longer exists or is not active.",
       "unexpected-error": "The row could not be applied because of an unexpected error."
     },
     "notes": {
