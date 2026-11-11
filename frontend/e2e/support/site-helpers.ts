@@ -19,15 +19,15 @@ export async function call<T = unknown>(page: Page, method: string, path: string
   }, { method, path, body });
 }
 
-/** Igual que `call` pero devuelve estado y cuerpo sin lanzar. */
-export async function probe(page: Page, path: string): Promise<{ status: number; body: unknown }> {
-  return page.evaluate(async (path) => {
-    const res = await fetch(`/bff/${path}`, { headers: { accept: 'application/json' } });
+/** Igual que `call` pero devuelve estado y cuerpo sin lanzar. Por defecto GET; con `method` (y `body`) prueba una escritura. */
+export async function probe(page: Page, path: string, method = 'GET', body?: unknown): Promise<{ status: number; body: unknown }> {
+  return page.evaluate(async ({ path, method, body }) => {
+    const res = await fetch(`/bff/${path}`, { method, headers: { 'content-type': 'application/json', accept: 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
-    let body: unknown = text;
-    try { body = JSON.parse(text); } catch { /* texto plano */ }
-    return { status: res.status, body };
-  }, path);
+    let parsed: unknown = text;
+    try { parsed = JSON.parse(text); } catch { /* texto plano */ }
+    return { status: res.status, body: parsed };
+  }, { path, method, body });
 }
 
 export async function createUser(page: Page, t: Tenant, username: string): Promise<string> {

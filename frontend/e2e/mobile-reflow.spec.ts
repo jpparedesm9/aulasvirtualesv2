@@ -1,8 +1,8 @@
 import type { Browser, Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalOverflow } from './a11y';
 import { expect, login, test } from './fixtures';
-import { addSections, buildCourseFixture, type SectionsFixture } from './support/course-fixtures';
-import { call, hydrated, loginAs } from './support/site-helpers';
+import { addSections, assignPeriod, buildCourseFixture, createPeriod, setPeriodStatus, type SectionsFixture } from './support/course-fixtures';
+import { call, hydrated, loginAs, unique } from './support/site-helpers';
 
 /**
  * Reflow (WCAG 1.4.10): a 320 px de ancho ninguna pantalla se desplaza en horizontal y axe (WCAG 2.0/2.1/2.2 A y AA) no encuentra violaciones.
@@ -39,6 +39,8 @@ async function conContactoDePlataforma(browser: Browser, accion: () => Promise<v
 test.use({ viewport: { width: 320, height: 640 } });
 
 let fixture: SectionsFixture;
+/** Un periodo cerrado con un curso propio (el del fixture sigue escribible para el resto de rutas), y otro activo para que la tabla de periodos pinte varios estados. */
+let periodos: { closedName: string; activeName: string; closedCourseId: string };
 
 test.beforeAll(async ({ browser, tenant }) => {
   test.setTimeout(120_000);
@@ -48,6 +50,17 @@ test.beforeAll(async ({ browser, tenant }) => {
   // Dos paralelos con miembros y el modo «Separados»: la tabla apilada, los radios del modo y el aviso de docentes sin paralelo se pintan de verdad.
   fixture = await addSections(page, browser, tenant, await buildCourseFixture(page, browser, tenant, 'MOV320'), 'MOV320');
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/groups/mode`, { mode: 'SEPARATE' });
+  const tag = unique('P320').toUpperCase();
+  const closed = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: `CER${tag}`, fullName: `Curso cerrado ${tag} con un nombre bastante largo para probar el ajuste` });
+  const section = await call<{ id: string }>(page, 'POST', `tenant/courses/${closed.id}/sections`, { title: 'Unidad del periodo cerrado con un título largo' });
+  await call(page, 'PUT', `tenant/sections/${section.id}/publication`, { status: 'PUBLISHED' });
+  periodos = { closedName: `Semestre cerrado ${tag} con un nombre largo`, activeName: `Año lectivo ${tag}`, closedCourseId: closed.id };
+  const closedId = await createPeriod(page, periodos.closedName);
+  await assignPeriod(page, closed.id, closedId);
+  await setPeriodStatus(page, closedId, 'CLOSED');
+  const activeId = await createPeriod(page, periodos.activeName);
+  await assignPeriod(page, fixture.courseId, activeId);
+  await setPeriodStatus(page, activeId, 'ACTIVE');
   await ctx.close();
 });
 
@@ -64,6 +77,17 @@ const paralelosListos = (nombreA: () => string, modo: 'gestion' | 'restringido')
   } else {
     await expect(page.getByText(/^Ves solo tus paralelos/)).toBeVisible();
   }
+};
+
+/** Tabla de periodos con datos reales: las dos filas sembradas, una con «Reabrir» (cerrado) y otra con «Cerrar» (activo). */
+const periodosListos: Listo = async (page) => {
+  await expect(page.getByRole('button', { name: `Reabrir ${periodos.closedName}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Cerrar ${periodos.activeName}` })).toBeVisible();
+};
+
+/** Ficha de un curso de un periodo cerrado: el aviso de solo lectura bajo la cabecera. */
+const cursoCerradoListo: Listo = async (page) => {
+  await expect(page.getByText('Periodo cerrado: este curso es de solo lectura').first()).toBeVisible();
 };
 
 const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
@@ -88,6 +112,8 @@ const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['admin: usuarios', () => '/admin/users'],
   ['admin: cohortes', () => '/admin/cohorts'],
   ['admin: categorías', () => '/admin/categories'],
+  ['admin: periodos', () => '/admin/periods', periodosListos],
+  ['ficha de un curso de un periodo cerrado', () => `/courses/${periodos.closedCourseId}`, cursoCerradoListo],
   ['admin: respaldos', () => '/admin/backups'],
   ['admin: plan y pagos', () => '/admin/billing'],
   ['admin: ingresos', () => '/admin/income'],

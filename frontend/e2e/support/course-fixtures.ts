@@ -108,3 +108,20 @@ export async function addSections(page: Page, browser: Browser, t: Tenant, base:
   await submitAs(browser, t, studentBUsername, id, base.assignmentId);
   return { ...base, groupAId: a.id, groupBId: b.id, groupAName, groupBName, assistantUsername, editingTeacherUsername, studentBUsername, studentBId, studentAId };
 }
+
+export type PeriodStatus = 'PLANNED' | 'ACTIVE' | 'CLOSED';
+
+/** Crea un periodo académico (nace planificado) y devuelve su id. Página autenticada con `period:manage` (el administrador). */
+export async function createPeriod(page: Page, name: string): Promise<string> {
+  return (await call<{ id: string }>(page, 'POST', 'tenant/periods', { name })).id;
+}
+
+/** Asigna el periodo al curso por el PATCH de Ajustes (el periodo no puede estar cerrado: 409 `PERIOD_CLOSED`). */
+export async function assignPeriod(page: Page, courseId: string, periodId: string): Promise<void> {
+  await call(page, 'PATCH', `tenant/courses/${courseId}`, { periodId });
+}
+
+/** Cambia el estado del periodo: `CLOSED` deja sus cursos en solo lectura y `ACTIVE` los reabre. */
+export async function setPeriodStatus(page: Page, periodId: string, status: PeriodStatus): Promise<void> {
+  await call(page, 'PUT', `tenant/periods/${periodId}/status`, { status });
+}
