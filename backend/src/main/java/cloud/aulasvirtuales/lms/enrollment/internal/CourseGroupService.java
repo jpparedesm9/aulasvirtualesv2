@@ -314,7 +314,8 @@ public class CourseGroupService {
      * Única regla de la pertenencia ENROL. Entre las matrículas de la persona cuyo método tiene paralelo de destino manda la
      * del método de menor {@code sort_order} (a igualdad, el más antiguo): la persona queda con una sola pertenencia ENROL, a
      * ese paralelo y con ese método como origen. Un estudiante no conserva otra pertenencia (tampoco una MANUAL); un docente
-     * conserva las manuales que no choquen con la del método. Si ninguna matrícula suya tiene destino, no queda ENROL.
+     * conserva las manuales que no choquen con la del método. Si ninguna matrícula suya tiene destino, no queda ENROL; y quien no es
+     * docente y queda con varias pertenencias manuales (era docente de varios paralelos y ya no lo es) conserva solo la más antigua.
      * Una matrícula suspendida cuenta: suspender no saca a nadie de su paralelo.
      *
      * @param userIds las personas a reconciliar, o {@code null} para todas las del curso
@@ -338,6 +339,7 @@ public class CourseGroupService {
 
         List<CourseGroupMember> toDelete = new ArrayList<>();
         List<CourseGroupMember> toAdd = new ArrayList<>();
+        Map<UUID, List<CourseGroupMember>> manualOnly = new LinkedHashMap<>();      // sin destino: las manuales que le quedan
         for (UUID userId : people) {
             List<Enrollment> mine = enrolByUser.getOrDefault(userId, List.of());
             EnrolMethod winner = mine.stream().map(e -> targeted.get(e.getMethodId())).filter(Objects::nonNull)
@@ -345,6 +347,8 @@ public class CourseGroupService {
             List<CourseGroupMember> rows = currentByUser.getOrDefault(userId, List.of());
             if (winner == null) {
                 rows.stream().filter(r -> r.getSourceType() == CourseGroupMember.Source.ENROL).forEach(toDelete::add);
+                List<CourseGroupMember> manual = rows.stream().filter(r -> r.getSourceType() == CourseGroupMember.Source.MANUAL).toList();
+                if (manual.size() > 1) manualOnly.put(userId, manual);
                 continue;
             }
             boolean teacher = mine.stream().anyMatch(e -> teacherRoles.contains(e.getRoleCode()));
@@ -359,6 +363,7 @@ public class CourseGroupService {
             }
             if (!placed) toAdd.add(new CourseGroupMember(winner.getGroupId(), courseId, userId, CourseGroupMember.Source.ENROL, winner.getId()));
         }
+        keepOneUnlessTeaching(courseId, manualOnly, toDelete);
         if (!toDelete.isEmpty()) {
             members.deleteAll(toDelete);
             members.flush();     // antes de insertar: puede reponerse la misma pareja (paralelo, persona) con otro origen
@@ -367,6 +372,20 @@ public class CourseGroupService {
             members.saveAll(toAdd);
             members.flush();
         }
+    }
+
+    /**
+     * De quienes tienen varias pertenencias manuales y ningún método con destino, quien no es docente (ninguna matrícula con rol docente,
+     * de cualquier estado) se queda con la más antigua. Una sola consulta de matrículas, solo para esas personas.
+     */
+    private void keepOneUnlessTeaching(UUID courseId, Map<UUID, List<CourseGroupMember>> several, List<CourseGroupMember> toDelete) {
+        if (several.isEmpty()) return;
+        Set<UUID> teaching = teachingUsers(enrollments.findByCourseIdAndUserIdIn(courseId, several.keySet()));
+        several.forEach((userId, rows) -> {
+            if (teaching.contains(userId)) return;
+            rows.stream().sorted(Comparator.comparing(CourseGroupMember::getAddedAt).thenComparing(CourseGroupMember::getId)).skip(1)
+                    .forEach(toDelete::add);
+        });
     }
 
     private Set<String> teacherRoles() {
