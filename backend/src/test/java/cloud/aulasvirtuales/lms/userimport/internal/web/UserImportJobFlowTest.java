@@ -251,6 +251,8 @@ class UserImportJobFlowTest extends AbstractIntegrationTest {
 
         List<String> lines = report(admin, id);
         assertThat(lines).hasSize(6);
+        assertThat(api.get(admin, IMPORTS + "/" + id + "/report").getResponse().getHeader("Content-Disposition"))
+                .isEqualTo("attachment; filename=\"importacion-%s.csv\"".formatted(LocalDate.now(ZoneOffset.UTC)));
         assertThat(lines.get(0)).isEqualTo("linea;correo;usuario;resultado;motivo");
         assertThat(reportLine(lines, 2)).isEqualTo("2;ana@nueva.test;ana;CREADA;");
         assertThat(reportLine(lines, 3)).isEqualTo("3;ana@nueva.test;ana;CREADA;");
@@ -533,7 +535,7 @@ class UserImportJobFlowTest extends AbstractIntegrationTest {
         MvcTestResult r = api.get(admin, IMPORTS + "/" + id + "/report");
         assertThat(r).hasStatusOk().hasContentType("text/csv;charset=UTF-8");
         assertThat(r.getResponse().getHeader("Content-Disposition"))
-                .isEqualTo("attachment; filename=\"importacion-%s.csv\"".formatted(LocalDate.now(ZoneOffset.UTC)));
+                .isEqualTo("attachment; filename=\"import-%s.csv\"".formatted(LocalDate.now(ZoneOffset.UTC)));
         // en el idioma de quien la lanzó, aunque la descargue otro administrador
         List<String> lines = report(admin, id);
         assertThat(lines).containsExactly(
@@ -542,6 +544,43 @@ class UserImportJobFlowTest extends AbstractIntegrationTest {
                 "3;%s;jane;EXISTING;".formatted(email("jane")),
                 "4;beto@nueva.test;;ERROR;" + text("import.problem.cohort-not-found", "en"));
         assertThat(text("import.problem.cohort-not-found", "en")).isNotEqualTo(text("import.problem.cohort-not-found", "es"));
+    }
+
+    @Test
+    void usernameCollisionsGetDistinctUsernamesInTheJob() {
+        api.createUser(admin, "ana");
+        // la última línea abre comillas que nunca se cierran: un error de lectura, que nunca queda pendiente
+        String id = launched(admin, "correo;nombre\nana@a.org;Ana A\nana@b.org;Ana B\n\"roto@x.org;Sin cerrar\n", false);
+        assertThat(count("SELECT count(*) FROM user_import_row WHERE job_id = ?::uuid AND status = 'PENDING'", id)).isEqualTo(2);
+
+        process();
+
+        assertThat(count("SELECT count(*) FROM app_user WHERE username = 'ana2' AND email = 'ana@a.org'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM app_user WHERE username = 'ana3' AND email = 'ana@b.org'")).isEqualTo(1);
+        List<String> lines = report(admin, id);
+        assertThat(reportLine(lines, 2)).isEqualTo("2;ana@a.org;ana2;CREADA;");
+        assertThat(reportLine(lines, 3)).isEqualTo("3;ana@b.org;ana3;CREADA;");
+        assertThat(reportLine(lines, 4)).isEqualTo("4;;;ERROR;" + text("import.problem.parse-error", "es"));
+        assertThat(job(id)).containsEntry("status", "COMPLETED").containsEntry("createdCount", 2).containsEntry("errorRows", 1);
+    }
+
+    @Test
+    void theReportNeutralisesFormulasAndQuotesSeparators() {
+        String csv = """
+                correo;nombre;usuario
+                =1+2@x.org;Fórmula;
+                "a;b@x.org";Punto y coma;-ana
+                +34@x.org;Más;
+                @at@x.org;Arroba;
+                """;
+        String id = launched(admin, csv, false);
+        process();
+
+        List<String> lines = report(admin, id);
+        assertThat(reportLine(lines, 2)).isEqualTo("2;'=1+2@x.org;1.2;CREADA;");
+        assertThat(reportLine(lines, 3)).isEqualTo("3;\"a;b@x.org\";'-ana;CREADA;");
+        assertThat(reportLine(lines, 4)).isEqualTo("4;'+34@x.org;341;CREADA;");
+        assertThat(reportLine(lines, 5)).isEqualTo("5;'@at@x.org;;ERROR;" + text("import.problem.email-invalid", "es"));
     }
 
     @Test

@@ -171,8 +171,8 @@ public class UserImportService {
     public Report report(UUID id) {
         UserImportJob job = require(id);
         Locale locale = Locale.forLanguageTag(job.getCreatedByLocale() == null ? "es" : job.getCreatedByLocale());
-        String date = LocalDate.ofInstant(job.getCreatedAt(), ZoneOffset.UTC).toString();
-        return new Report("importacion-" + date + ".csv", reports.write(rows.findByJobIdOrderByLine(id), locale));
+        LocalDate date = LocalDate.ofInstant(job.getCreatedAt(), ZoneOffset.UTC);
+        return new Report(reports.filename(date, locale), reports.write(rows.findByJobIdOrderByLine(id), locale));
     }
 
     private UserImportJob require(UUID id) {

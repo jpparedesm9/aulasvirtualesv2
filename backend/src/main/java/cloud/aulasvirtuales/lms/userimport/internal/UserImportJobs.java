@@ -81,6 +81,8 @@ public class UserImportJobs {
     private final WelcomeQueue welcomeQueue;
     private final UserImportProperties props;
     private final TransactionTemplate step;
+    /** Gancho de las pruebas: corre entre la revalidación de una persona y su cuenta (para intercalar dos pasadas). */
+    private volatile Runnable afterRevalidation = () -> { };
 
     UserImportJobs(UserImportJobRepository jobs, UserImportRowRepository rows, RowValidator validator, UserAccounts accounts,
                    Permissions permissions, Roster roster, WelcomeQueue welcomeQueue, UserImportProperties props,
@@ -104,13 +106,10 @@ public class UserImportJobs {
     private record Account(UUID userId, String username, UserImportRow.Outcome outcome) { }
 
     /** Una fila que pasó la revalidación: lo que hay que aplicarle y las notas que lleva. */
-    private record Pending(UUID rowId, Plan plan, String note) { }
+    private record Pending(UUID rowId, int line, Plan plan, String note) { }
 
-    /**
-     * Lo que la revalidación deja de una persona: la cuenta que hay que crear o usar ({@code known} si un paso anterior ya la anotó en
-     * sus filas: una pasada que se cortó entre la cuenta y las asignaciones) y sus filas pendientes.
-     */
-    private record Person(String emailKey, RowValidator.Outcome outcome, String username, Plan account, Account known, List<Pending> rows) { }
+    /** Lo que la revalidación deja de una persona: la cuenta que habría que crear o usar y sus filas pendientes. */
+    private record Person(String emailKey, RowValidator.Outcome outcome, String username, Plan account, List<Pending> rows) { }
 
     /**
      * Una pasada del trabajo activo de la institución del contexto. Lo pasa a RUNNING; sin quien lo lanzó, termina en FAILED. Cuando no
@@ -167,6 +166,7 @@ public class UserImportJobs {
             return;
         }
         if (person == null) return;   // sin filas pendientes (otra réplica) o ninguna sigue siendo válida
+        afterRevalidation.run();
 
         Account account;
         try {
@@ -187,7 +187,7 @@ public class UserImportJobs {
                 step.executeWithoutResult(s -> apply(jobId, emailKey, row, account, stage));
             } catch (RuntimeException e) {
                 if (!(e instanceof DomainException)) log.warn("Carga masiva {}: no se pudo aplicar una fila: {}", jobId, e.toString());
-                step.executeWithoutResult(s -> failRow(jobId, emailKey, row, rowProblem(stage.get(), e)));
+                step.executeWithoutResult(s -> failRow(jobId, emailKey, row, stage.get(), e));
             }
         }
     }
@@ -201,36 +201,47 @@ public class UserImportJobs {
         Map<Integer, RowCheck> byLine = new HashMap<>();
         for (RowCheck c : validator.validate(all.stream().map(UserImportService::parsed).toList())) byLine.put(c.line(), c);
 
-        UserImportRow annotated = pending.stream().filter(r -> r.getUserId() != null).findFirst().orElse(null);
-        Account known = annotated == null ? null : new Account(annotated.getUserId(), annotated.getUsername(), annotated.getOutcome());
+        // la cuenta la creó esta carga en una pasada anterior (que se cortó antes de las asignaciones): su rol no se ignoró
+        Account annotated = annotatedAccount(pending);
+        boolean createdHere = annotated != null && annotated.outcome() == UserImportRow.Outcome.CREATED;
         List<Pending> ok = new ArrayList<>();
         RowCheck first = null;
         int errors = 0;
         for (UserImportRow r : pending) {
             RowCheck c = byLine.get(r.getLine());
             List<String> notes = new ArrayList<>(c.notes());
-            // la cuenta la creó esta carga en una pasada anterior: su rol no se ignoró
-            if (known != null && known.outcome() == UserImportRow.Outcome.CREATED) notes.remove(RowValidator.ROLE_IGNORED_EXISTING);
+            if (createdHere) notes.remove(RowValidator.ROLE_IGNORED_EXISTING);
             if (c.outcome() == RowValidator.Outcome.ERROR) {
                 r.resolve(UserImportRow.Outcome.ERROR, UserImportService.keys(c.problems()), UserImportService.keys(notes), r.getUserId(),
                         r.getUsername());
                 errors++;
             } else {
                 if (first == null) first = c;
-                ok.add(new Pending(r.getId(), c.plan(), UserImportService.keys(notes)));
+                ok.add(new Pending(r.getId(), r.getLine(), c.plan(), UserImportService.keys(notes)));
             }
         }
         job.addCounts(ok.isEmpty() ? 1 : 0, 0, 0, errors);
         if (ok.isEmpty()) return null;
-        return new Person(emailKey, first.outcome(), first.username(), first.plan(), known, ok);
+        return new Person(emailKey, first.outcome(), first.username(), first.plan(), ok);
     }
 
-    /** Paso 2: la cuenta. Crear pasa por el tope del plan (su candado dura hasta el commit de este paso) y exige {@code users:manage}. */
+    /** La cuenta ya anotada en las filas de la persona por un paso 2 que llegó a confirmarse (esta pasada u otra), o nula. */
+    private static Account annotatedAccount(List<UserImportRow> personRows) {
+        return personRows.stream().filter(r -> r.getUserId() != null).findFirst()
+                .map(r -> new Account(r.getUserId(), r.getUsername(), r.getOutcome())).orElse(null);
+    }
+
+    /**
+     * Paso 2: la cuenta. Crear pasa por el tope del plan (su candado dura hasta el commit de este paso) y exige {@code users:manage}.
+     * Lo que manda es lo que dicen las filas recién bloqueadas, no la revalidación: si otra pasada (otra réplica, o una anterior que se
+     * cortó) ya anotó la cuenta, se usa esa sin volver a crearla, encolarla ni contarla.
+     */
     private Account account(Launch launch, Person person) {
         UserImportJob job = lockJob(launch.jobId());
         List<UserImportRow> pending = rows.lockPendingOf(launch.jobId(), person.emailKey());
         if (pending.isEmpty()) return null;
-        if (person.known() != null) return person.known();
+        Account annotated = annotatedAccount(pending);
+        if (annotated != null) return annotated;
         Plan plan = person.account();
         Account account;
         if (person.outcome() == RowValidator.Outcome.EXISTING) {
@@ -269,12 +280,25 @@ public class UserImportJobs {
     }
 
     /** Una fila cuya asignación falló: error con su motivo; la cuenta ya creada se conserva y se anota. */
-    private void failRow(UUID jobId, String emailKey, Pending row, String problem) {
+    private void failRow(UUID jobId, String emailKey, Pending row, String stage, RuntimeException e) {
         UserImportJob job = lockJob(jobId);
         UserImportRow r = rows.lockPending(row.rowId()).orElse(null);
         if (r == null) return;
+        String problem = e instanceof DomainException d && d.code() == ErrorCode.NOT_FOUND ? missingReference(jobId, emailKey, row.line()) : null;
+        if (problem == null) problem = rowProblem(stage, e);
         r.resolve(UserImportRow.Outcome.ERROR, problem, row.note(), r.getUserId(), r.getUsername());
         closePersonIfDone(job, emailKey, 1);
+    }
+
+    /**
+     * Qué referencia de la fila desapareció tras revalidarla (cohorte, curso, paralelo o rol de curso): se vuelve a validar y se toman
+     * sus problemas. Nulo si la validación ya no ve ninguno (el motivo sale entonces del código y la puerta).
+     */
+    private String missingReference(UUID jobId, String emailKey, int line) {
+        List<UserImportRow> all = rows.findByJobIdAndEmailKeyOrderByLine(jobId, emailKey);
+        return validator.validate(all.stream().map(UserImportService::parsed).toList()).stream()
+                .filter(c -> c.line() == line && c.outcome() == RowValidator.Outcome.ERROR)
+                .map(c -> UserImportService.keys(c.problems())).findFirst().orElse(null);
     }
 
     /** Todas las filas pendientes de la persona con el mismo motivo (sin cuenta no hay asignaciones). */
@@ -318,6 +342,11 @@ public class UserImportJobs {
             case GROUP_MEMBERSHIP_PROTECTED -> GROUP_PROTECTED;
             default -> UNEXPECTED_ERROR;
         };
+    }
+
+    /** Solo para las pruebas del paquete: fija el gancho que corre tras revalidar a cada persona. */
+    void afterRevalidation(Runnable hook) {
+        this.afterRevalidation = hook;
     }
 
     /** Ejecuta {@code work} como {@code principal} (como lo deja la autenticación por JWT) y restaura el contexto anterior. */

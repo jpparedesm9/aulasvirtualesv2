@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.userimport.internal;
 
 import cloud.aulasvirtuales.lms.userimport.internal.domain.UserImportRow;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -48,6 +49,11 @@ public class ImportReport {
         System.arraycopy(BOM, 0, all, 0, BOM.length);
         System.arraycopy(body, 0, all, BOM.length, body.length);
         return all;
+    }
+
+    /** El nombre del archivo, en el mismo idioma que su contenido ({@code importacion-<fecha>.csv}, {@code import-<fecha>.csv}). */
+    public String filename(LocalDate date, Locale locale) {
+        return messages.getMessage("import.report.filename", new Object[]{date.toString()}, locale);
     }
 
     private void texts(String prefix, String keys, Locale locale, List<String> into) {
