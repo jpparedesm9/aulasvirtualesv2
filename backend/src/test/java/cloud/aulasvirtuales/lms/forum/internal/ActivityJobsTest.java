@@ -351,15 +351,15 @@ class ActivityJobsTest extends AbstractIntegrationTest {
             assertThat(notices(token, REMINDER)).isEmpty();
             assertThat(notices(token, CLOSED)).isEmpty();
         }
-        assertThat(stamp(due.spaceId(), "reminder_sent_at")).as("se salta sin marcar").isFalse();
-        assertThat(stamp(closed.spaceId(), "closed_notified_at")).as("se salta sin marcar").isFalse();
+        assertThat(stamp(due.spaceId(), "reminder_sent_at")).as("el recordatorio se salta sin marcar").isFalse();
+        assertThat(stamp(closed.spaceId(), "closed_notified_at")).as("el cierre se marca en silencio").isTrue();
 
-        // al reabrir el periodo, la siguiente pasada aplica lo pendiente
+        // al reabrir el periodo: el recordatorio pendiente sale (su ventana sigue abierta); el aviso de cierre ya no
         assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"ACTIVE\"}")).hasStatusOk();
         tick(later.plusSeconds(60));
         for (String token : studentTokens) {
             assertThat(notices(token, REMINDER)).hasSize(1);
-            assertThat(notices(token, CLOSED)).hasSize(1);
+            assertThat(notices(token, CLOSED)).isEmpty();
         }
     }
 

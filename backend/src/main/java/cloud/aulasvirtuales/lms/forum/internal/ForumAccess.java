@@ -101,6 +101,7 @@ public class ForumAccess {
         boolean canModerate = requireCourseAccess(course, me);
         Ctx ctx = new Ctx(course, me, space(ref, course), permissions.has(me, Capabilities.FORUM_POST, node),
                 permissions.has(me, Capabilities.FORUM_ANNOUNCE, node), canModerate,
+                // requireReopen vuelve a preguntar forum:reopen: en un curso cerrado, 403 a quien no lo tiene y 409 a quien sí
                 !course.readOnly() && permissions.has(me, Capabilities.FORUM_REOPEN, node));
         if (!visibility.visible(ctx)) throw notFound();
         return ctx;
