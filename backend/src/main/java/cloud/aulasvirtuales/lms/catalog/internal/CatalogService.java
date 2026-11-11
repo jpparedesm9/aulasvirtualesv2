@@ -336,10 +336,18 @@ public class CatalogService implements Courses {
         return courses.findById(courseId).map(this::isReadOnly).orElse(false);
     }
 
+    /**
+     * Sin ningún periodo cerrado en la institución responde vacío tras una sola consulta a la tabla de periodos, sin cargar los cursos: lo
+     * llaman vistas y repasos frecuentes (calendario, publicación programada, recordatorios).
+     */
     @Override
     @Transactional(readOnly = true)
     public Set<UUID> readOnlyAmong(Collection<UUID> courseIds) {
-        return readOnlyOf(coursesByIds(courseIds));
+        if (courseIds.isEmpty()) return Set.of();
+        Set<UUID> closed = periods.findIdsByStatus(AcademicPeriod.Status.CLOSED);
+        if (closed.isEmpty()) return Set.of();
+        return coursesByIds(courseIds).stream().filter(c -> c.getPeriodId() != null && closed.contains(c.getPeriodId()))
+                .map(Course::getId).collect(Collectors.toSet());
     }
 
     @Override

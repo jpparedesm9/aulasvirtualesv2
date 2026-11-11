@@ -2197,7 +2197,7 @@
     "deleteConfirm": "¿Eliminar «{name}»?",
     "deleteBody": "Se quitarán también los métodos de matrícula que la usan y, con ellos, el acceso de sus miembros a esos cursos.",
     "deleted": "Cohorte eliminada",
-    "deleteCourseReadOnly": "No se puede eliminar: la cohorte está conectada a un curso de un periodo cerrado. Reabre el periodo o quita antes el método de matrícula.",
+    "deleteCourseReadOnly": "No se puede eliminar: la cohorte está conectada a un curso de un periodo cerrado. Reabre el periodo para poder eliminarla.",
     "addMembers": "Añadir miembros",
     "searchUsers": "Buscar por nombre, usuario o correo",
     "addByLogin": "…o pega usuarios o correos (uno por línea)",

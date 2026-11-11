@@ -16,5 +16,5 @@ export default async function ActivityPage({ params }: { params: Promise<{ id: s
     loadCourse(id, access),
   ]);
   if (!activity) notFound();
-  return <div className="mx-auto w-full max-w-4xl px-5 py-8"><CourseBreadcrumbs courseId={id} course={course} trail={activityTrail(id, itemId, caps?.canUpdate === true, { label: activity.title })} /><LazyActivity courseId={id} itemId={itemId} initialActivity={activity} canEdit={caps?.canUpdate === true} /></div>;
+  return <div className="mx-auto w-full max-w-4xl px-5 py-8"><CourseBreadcrumbs courseId={id} course={course} trail={activityTrail(id, itemId, caps?.canUpdate === true, { label: activity.title })} /><LazyActivity courseId={id} itemId={itemId} initialActivity={activity} canEdit={caps?.canUpdate === true} viewAsEditor={caps?.canViewAsEditor === true} /></div>;
 }

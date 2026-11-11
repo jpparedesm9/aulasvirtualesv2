@@ -99,6 +99,27 @@ class MembershipJoinTest extends MembershipTestSupport {
         assertThat(publicGet(PLATFORM_HOST, "/api/public/membership").getResponse().getStatus()).isEqualTo(404);
     }
 
+    /**
+     * La oferta pública no anuncia cursos de un periodo cerrado: la sincronización de membresía no matricula en ellos a un miembro nuevo.
+     * Un periodo activo no cambia nada y, al reabrir, el curso vuelve a la lista.
+     */
+    @Test
+    void thePublicOfferLeavesOutCoursesOfAClosedPeriod() {
+        String open = course("JOIN-A", true);
+        String old = course("JOIN-V", true);
+        paidOffer();
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"2025\"}"), "$.id");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + old, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"ACTIVE\"}")).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(publicGet(t.host(), "/api/public/membership"), "$.courses[*].id")).containsExactlyInAnyOrder(open, old);
+
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"CLOSED\"}")).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(publicGet(t.host(), "/api/public/membership"), "$.courses[*].id")).containsExactly(open);
+
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"ACTIVE\"}")).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(publicGet(t.host(), "/api/public/membership"), "$.courses[*].id")).containsExactlyInAnyOrder(open, old);
+    }
+
     @Test
     void aPaidJoinCreatesAPendingAccountAndAPayPalSubscriptionThatActivatesOnReturn() {
         paidOffer();

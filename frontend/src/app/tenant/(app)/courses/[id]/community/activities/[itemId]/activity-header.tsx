@@ -40,7 +40,11 @@ function TeacherTools({ activity, canReport, canEdit }: { activity: ActivityDto;
 }
 
 /** Consigna, estado (siempre con texto), fechas, política con su explicación y lo que le falta al estudiante. */
-export function ActivityHeader({ activity, space, canEdit = false }: { activity: ActivityDto; space: SpaceInfo; /** Edita el curso (`course:update`), resuelto por el servidor de la página. */ canEdit?: boolean }) {
+export function ActivityHeader({ activity, space, canEdit = false, viewAsEditor = canEdit }: {
+  activity: ActivityDto; space: SpaceInfo;
+  /** Edita el curso ahora (`CourseAccess.canUpdate`, rebajado en un curso de solo lectura), resuelto por el servidor de la página. */ canEdit?: boolean;
+  /** Tiene `course:update` sin mirar el periodo (`CourseAccess.canViewAsEditor`): decide el informe de participación, que es una lectura. */ viewAsEditor?: boolean;
+}) {
   const t = useTranslations('community.activity');
   const format = useFormatter();
   // El reloj se lee tras montar: en el servidor no hay insignia y el cliente no difiere en la hidratación.
@@ -59,7 +63,7 @@ export function ActivityHeader({ activity, space, canEdit = false }: { activity:
           <Badge tone={TONE[activity.state]}>{t(`states.${activity.state}`)}</Badge>
           {dueSoon ? <Badge tone="warning">{t('dueSoon')}</Badge> : null}
         </div>
-        {space.canModerate || canEdit ? <TeacherTools activity={activity} canReport canEdit={canEdit} /> : null}
+        {space.canModerate || viewAsEditor ? <TeacherTools activity={activity} canReport canEdit={canEdit} /> : null}
       </div>
       <div className="break-words rounded-xl border border-border-subtle bg-bg-surface p-6 text-sm text-fg-default"><ForumMarkdown source={activity.prompt} /></div>
       {activity.dueAt || activity.closeAt ? (

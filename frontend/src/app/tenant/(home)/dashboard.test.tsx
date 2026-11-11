@@ -1,4 +1,5 @@
 import type { MyCourse } from '@/lib/api/types';
+import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen } from '@/test/render';
 import { Dashboard } from './dashboard';
 
@@ -51,5 +52,12 @@ describe('Dashboard: «Mis cursos»', () => {
     await renderDashboard();
     expect(screen.getByRole('region', { name: 'Anteriores' })).toHaveTextContent('Curso viejo');
     expect(screen.queryByRole('region', { name: 'Mis cursos' })).toBeNull();
+  });
+
+  it('el panel con «Anteriores» pasa axe', async () => {
+    m.mine = [mc('c1', 'Matemática', false), mc('c2', 'Curso viejo', true)];
+    const { container } = await renderDashboard();
+    screen.getByRole('region', { name: 'Anteriores' });
+    await expectNoA11yViolations(container);
   });
 });

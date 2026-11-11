@@ -11,19 +11,25 @@ vi.mock('@/lib/auth/server', () => ({
   requireSession: async () => ({ access: 'tok' }),
   serverApiOrNull: (...a: unknown[]) => m.serverApiOrNull(...a),
 }));
-vi.mock('./lazy', () => ({ LazyActivity: ({ initialActivity, canEdit }: { initialActivity: ActivityDto; canEdit: boolean }) => <p>vista:{initialActivity.title}:{String(canEdit)}</p> }));
+vi.mock('./lazy', () => ({ LazyActivity: ({ initialActivity, canEdit, viewAsEditor }: { initialActivity: ActivityDto; canEdit: boolean; viewAsEditor: boolean }) => <p>vista:{initialActivity.title}:{String(canEdit)}:{String(viewAsEditor)}</p> }));
 vi.mock('./[topicId]/lazy', () => ({ LazyActivityTopic: ({ topicId, initialActivity }: { topicId: string; initialActivity: ActivityDto }) => <p>tema:{topicId}:{initialActivity.spaceId}</p> }));
 
 beforeEach(() => { m.serverApiOrNull.mockReset(); });
 
 describe('activity pages', () => {
   it('resolves the item to its activity on the server', async () => {
-    m.serverApiOrNull.mockImplementation(async (url: string) => (url.endsWith('/access') ? { canUpdate: true } : activity()));
+    m.serverApiOrNull.mockImplementation(async (url: string) => (url.endsWith('/access') ? { canUpdate: true, canViewAsEditor: true } : activity()));
     render(await ActivityPage({ params: Promise.resolve({ id: 'c1', itemId: 'i1' }) }));
     expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/forum/activities/by-item/i1', 'tok');
     expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/access', 'tok');
     // «Editar» sigue a course:update (el acceso del curso), no a moderar el foro.
-    expect(screen.getByText('vista:Debate del tema 1:true')).toBeInTheDocument();
+    expect(screen.getByText('vista:Debate del tema 1:true:true')).toBeInTheDocument();
+  });
+
+  it('en un curso de solo lectura pasa el permiso real de editor para las lecturas (canUpdate rebajado, canViewAsEditor no)', async () => {
+    m.serverApiOrNull.mockImplementation(async (url: string) => (url.endsWith('/access') ? { canUpdate: false, canViewAsEditor: true, readOnly: true } : activity()));
+    render(await ActivityPage({ params: Promise.resolve({ id: 'c1', itemId: 'i1' }) }));
+    expect(screen.getByText('vista:Debate del tema 1:false:true')).toBeInTheDocument();
   });
 
   it('unpublishedActivityIs404PageForStudent', async () => {

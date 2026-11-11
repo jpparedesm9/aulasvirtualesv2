@@ -79,12 +79,16 @@ public class MembershipJoinService {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** Lo que ve el visitante: con la venta cerrada solo {@code enabled=false} (sin cursos). Institución del contexto. */
+    /**
+     * Lo que ve el visitante: con la venta cerrada solo {@code enabled=false} (sin cursos). Institución del contexto. Los cursos de un periodo
+     * cerrado no se anuncian: la sincronización de membresía no matricula en ellos a un miembro nuevo.
+     */
     public PublicView publicView(UUID tenantId, boolean withCourses) {
         MembershipOfferStore.Offer o = offerStore.get(tenantId);
         boolean open = offers.open(tenantId);
         List<PublicCourse> list = open && withCourses
-                ? courses.visibleCourses().stream().limit(MAX_PUBLIC_COURSES).map(c -> new PublicCourse(c.id(), c.fullName(), c.summary())).toList()
+                ? courses.visibleCourses().stream().filter(c -> !c.readOnly()).limit(MAX_PUBLIC_COURSES)
+                        .map(c -> new PublicCourse(c.id(), c.fullName(), c.summary())).toList()
                 : List.of();
         return new PublicView(open, o.priceCents(), o.title(), o.benefits(), list);
     }

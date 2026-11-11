@@ -7,9 +7,13 @@ import java.util.UUID;
 
 public final class EventViews {
     public record Author(UUID id, String name) { }
+    /**
+     * {@code canEdit}: puede editarlo ahora (baja a {@code false} en un curso de solo lectura). {@code canViewAsEditor}: tiene el permiso de
+     * editarlo sin mirar el periodo; decide solo lecturas de quien edita (asistentes, grabaciones), nunca una escritura.
+     */
     public record EventView(UUID id, UUID courseId, String courseName, String title, String description, Instant startsAt, Instant endsAt,
                             int durationMinutes, String timezone, String locationKind, String locationUrl, String locationAddress,
-                            String coverUrl, Author createdBy, boolean canEdit, int sequence,
+                            String coverUrl, Author createdBy, boolean canEdit, boolean canViewAsEditor, int sequence,
                             SeriesView series, boolean detached, Attendance attendance, CohortView cohort, MeetingView meeting,
                             SectionView section, GroupView group) { }
     /**

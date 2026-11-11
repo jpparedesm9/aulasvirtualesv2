@@ -49,10 +49,33 @@ describe('EventDetailDialog recordings', () => {
   });
 
   it('does not offer recordings to people who cannot edit the event', async () => {
-    one = event({ canEdit: false, meeting: platformMeeting() });
+    one = event({ canEdit: false, canViewAsEditor: false, meeting: platformMeeting() });
     open();
     await screen.findByRole('heading', { name: 'Clase en vivo' });
     expect(screen.queryByRole('button', { name: /grabaciones/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ver asistentes' })).toBeNull();
+  });
+});
+
+/** Curso de solo lectura: `canEdit` baja a false, `canViewAsEditor` (el permiso real) no. Asistentes y grabaciones son lecturas. */
+describe('EventDetailDialog en un curso de solo lectura', () => {
+  it('quien edita sigue viendo la lista de asistentes', async () => {
+    one = event({ canEdit: false, canViewAsEditor: true });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver asistentes' }));
+    await vi.waitFor(() => expect(calls.some((u) => u.endsWith('/tenant/events/e1/attendees'))).toBe(true));
+    // sin controles de escritura del evento
+    expect(screen.queryByRole('button', { name: /^(Editar|Borrar)/ })).toBeNull();
+  });
+
+  it('quien edita sigue viendo las grabaciones, sin publicar ni eliminar', async () => {
+    one = event({ canEdit: false, canViewAsEditor: true, meeting: platformMeeting() });
+    recordings = [{ id: 'r1', status: 'READY', error: null, startedAt: '2026-11-03T15:00:00Z', stoppedAt: '2026-11-03T16:00:00Z', durationSeconds: 3600, sizeBytes: 1024, publishedItemId: null }];
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver grabaciones' }));
+    expect(await screen.findByRole('button', { name: 'Ver grabación del 3 nov' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Publicar en el curso…/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Eliminar/ })).toBeNull();
   });
 });
 

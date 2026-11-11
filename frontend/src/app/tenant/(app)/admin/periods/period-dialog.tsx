@@ -59,7 +59,7 @@ export function PeriodDialog({ open, onOpenChange, period }: { open: boolean; on
       <DialogContent title={period ? period.name : t('create')} closeLabel={tc('close')}>
         <form onSubmit={submit} noValidate className="grid gap-7">
           {error ? <Alert tone="danger">{error}</Alert> : null}
-          <Field htmlFor="pe-name" label={t('name')} error={nameError} required requiredLabel={tc('required')}><Input id="pe-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" /></Field>
+          <Field htmlFor="pe-name" label={t('name')} error={nameError} required requiredLabel={tc('required')}><Input id="pe-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoComplete="off" /></Field>
           <Field htmlFor="pe-code" label={t('code')} help={t('codeHelp')}><Input id="pe-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={50} autoComplete="off" /></Field>
           <div className="grid gap-7 sm:grid-cols-2">
             <Field htmlFor="pe-start" label={t('startsOn')}><Input id="pe-start" type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} /></Field>

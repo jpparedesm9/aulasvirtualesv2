@@ -558,12 +558,12 @@ public class EventService {
                     : sections.computeIfAbsent(r.sectionId(), id -> materials.section(id, now)).filter(ref -> ref.live() || canEdit)
                             .map(ref -> new EventViews.SectionView(ref.id(), ref.title(), ref.position())).orElse(null);
             return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())), cohort,
-                    group, section, canEdit && (r.courseId() == null || !readOnly.contains(r.courseId())), now);
+                    group, section, canEdit && (r.courseId() == null || !readOnly.contains(r.courseId())), canEdit, now);
         }).toList();
     }
 
     private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById, EventViews.Attendance attendance, EventViews.CohortView cohort,
-                           EventViews.GroupView group, EventViews.SectionView section, boolean canEdit, Instant now) {
+                           EventViews.GroupView group, EventViews.SectionView section, boolean canEdit, boolean canViewAsEditor, Instant now) {
         String courseName = e.courseId() == null ? null : courses.find(e.courseId()).map(CourseView::fullName).orElse(null);
         String author = users.findById(e.createdBy()).map(UserAccount::displayName).orElse("");
         String cover = e.coverAssetId() == null ? null : assets.publicUrl(e.coverAssetId()).orElse(null);
@@ -572,7 +572,7 @@ public class EventService {
                         sr.startDate()))
                 .orElse(null));
         return new EventView(e.id(), e.courseId(), courseName, e.title(), e.description(), e.startsAt(), e.endsAt(), e.durationMinutes(), e.timezone(),
-                e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), canEdit, e.sequence(),
+                e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), canEdit, canViewAsEditor, e.sequence(),
                 series, e.detached(), attendance, cohort, meetingView(e, now), section, group);
     }
 

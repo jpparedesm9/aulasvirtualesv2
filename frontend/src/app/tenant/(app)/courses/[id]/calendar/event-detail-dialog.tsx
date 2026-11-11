@@ -61,7 +61,8 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, meetingsE
             </div>
             {event.description ? <LazyForumMarkdown source={event.description} className="text-sm text-fg-default" /> : null}
             <AttendanceButtons event={event} />
-            {event.canEdit ? (
+            {/* Asistentes y grabaciones son lecturas: siguen al permiso real (`canViewAsEditor`), no al `canEdit` que baja con el periodo cerrado. */}
+            {event.canViewAsEditor ? (
               <div className="grid gap-3">
                 <Button variant="ghost" size="sm" className="justify-self-start" aria-expanded={showAttendees} onClick={() => setShowAttendees((v) => !v)}>
                   {showAttendees ? t('attendance.hide') : t('attendance.show')}
@@ -70,12 +71,12 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, meetingsE
               </div>
             ) : null}
             {/* Solo las reuniones en la plataforma se graban; la lista se pide al desplegarla. */}
-            {event.canEdit && event.meeting ? (
+            {event.canViewAsEditor && event.meeting ? (
               <div className="grid gap-3">
                 <Button variant="ghost" size="sm" className="justify-self-start" aria-expanded={showRecordings} onClick={() => setShowRecordings((v) => !v)}>
                   {showRecordings ? t('recordings.hide') : t('recordings.show')}
                 </Button>
-                {showRecordings ? <LazyRecordingsPanel eventId={event.id} courseId={event.courseId} eventTitle={event.title} timezone={timezone} defaultSectionId={event.section?.id} /> : null}
+                {showRecordings ? <LazyRecordingsPanel eventId={event.id} courseId={event.courseId} eventTitle={event.title} timezone={timezone} defaultSectionId={event.section?.id} readOnly={!event.canEdit} /> : null}
               </div>
             ) : null}
             <div className="flex flex-wrap items-center gap-3">

@@ -194,6 +194,23 @@ describe('RecordingsPanel', () => {
     expect(within(item).queryByRole('button', { name: /Publicar/ })).toBeNull();
   });
 
+  it('en un curso de solo lectura las grabaciones se ven pero no se publican ni se eliminan', async () => {
+    recordings = [rec(), rec({ id: 'r2', status: 'FAILED', error: 'import-failed' }), rec({ id: 'r3', publishedItemId: 'i9' })];
+    render(<RecordingsPanel eventId="e1" courseId="c1" eventTitle="Clase en vivo" readOnly />);
+    const items = await screen.findAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: /Publicar/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Eliminar/ })).toBeNull();
+    // el consejo de eliminar desde el curso tampoco vale con el curso cerrado; el enlace al ítem publicado sí
+    expect(screen.queryByText('Está publicada en el curso: elimínala desde el curso')).toBeNull();
+    expect(within(items[2] as HTMLElement).getByRole('link', { name: 'Ver en el curso grabación del 3 nov' })).toHaveAttribute('href', '/courses/c1/learn?item=i9');
+    // ver sigue funcionando: es una lectura
+    await userEvent.click(within(items[0] as HTMLElement).getByRole('button', { name: 'Ver grabación del 3 nov' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.querySelector('video')).toHaveAttribute('src', PLAYBACK_URL));
+    await expectNoA11yViolations(document.body);
+  });
+
   it('failed empty recording shows the empty label', async () => {
     recordings = [rec({ status: 'FAILED', error: 'rtk-errored', durationSeconds: null, sizeBytes: null })];
     panel();

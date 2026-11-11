@@ -16,9 +16,10 @@ const EMPTY_RECORDING = 'rtk-errored';
 /**
  * Grabaciones de la reunión de un evento (solo para quien lo edita): estado, inicio, duración y tamaño de cada una y, según su estado, «Ver»,
  * «Publicar en el curso…» (con la unidad del evento, `defaultSectionId`, propuesta) o «Eliminar». Se refresca sola mientras alguna sigue en curso. El enlace firmado de «Ver» solo vive en el diálogo.
+ * En un curso de solo lectura (`readOnly`: periodo cerrado) se listan y se ven, pero no se publican ni se eliminan (el servidor responde 409).
  */
-export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone, defaultSectionId }: {
-  eventId: string; courseId: string | null; eventTitle?: string; timezone?: string; defaultSectionId?: string;
+export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone, defaultSectionId, readOnly = false }: {
+  eventId: string; courseId: string | null; eventTitle?: string; timezone?: string; defaultSectionId?: string; readOnly?: boolean;
 }) {
   const t = useTranslations('calendar.recordings');
   const tc = useTranslations('common');
@@ -61,7 +62,7 @@ export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone, 
         ) : (
           <ul className="grid gap-3">
             {data.map((r) => (
-              <RecordingRow key={r.id} recording={r} courseId={courseId} timezone={timezone} locale={locale}
+              <RecordingRow key={r.id} recording={r} courseId={courseId} timezone={timezone} locale={locale} readOnly={readOnly}
                 onView={() => view(r)} onPublish={() => setPublishing(r)} onDelete={() => setDeleting(r)} />
             ))}
           </ul>
@@ -93,8 +94,8 @@ export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone, 
   );
 }
 
-function RecordingRow({ recording: r, courseId, timezone, locale, onView, onPublish, onDelete }: {
-  recording: RecordingView; courseId: string | null; timezone?: string; locale: string; onView: () => void; onPublish: () => void; onDelete: () => void;
+function RecordingRow({ recording: r, courseId, timezone, locale, readOnly, onView, onPublish, onDelete }: {
+  recording: RecordingView; courseId: string | null; timezone?: string; locale: string; readOnly: boolean; onView: () => void; onPublish: () => void; onDelete: () => void;
 }) {
   const t = useTranslations('calendar.recordings');
   const context = t('ofDate', { date: shortDate(r.startedAt, locale, timezone) });
@@ -114,14 +115,14 @@ function RecordingRow({ recording: r, courseId, timezone, locale, onView, onPubl
       {!processing ? (
         <div className="flex flex-wrap items-center gap-3">
           {r.status === 'READY' ? <Button variant="secondary" size="sm" onClick={onView} {...named(t('view'))}>{t('view')}</Button> : null}
-          {r.status === 'READY' && !published && courseId !== null ? <Button variant="secondary" size="sm" onClick={onPublish} {...named(t('publish'))}>{t('publish')}</Button> : null}
+          {r.status === 'READY' && !published && courseId !== null && !readOnly ? <Button variant="secondary" size="sm" onClick={onPublish} {...named(t('publish'))}>{t('publish')}</Button> : null}
           {published && courseId !== null ? (
             <>
               <span className="text-sm font-medium text-fg-primary">{t('published')}</span>
               <Link size="sm" href={courseItemHref(courseId, r.publishedItemId as string)} {...named(t('publishedLink'))}>{t('publishedLink')}</Link>
-              <span className="text-sm text-fg-muted">{t('deletePublished')}</span>
+              {readOnly ? null : <span className="text-sm text-fg-muted">{t('deletePublished')}</span>}
             </>
-          ) : (
+          ) : readOnly ? null : (
             <Button variant="ghost" size="sm" className="text-status-danger-fg" onClick={onDelete} {...named(t('delete'))}>{t('delete')}</Button>
           )}
         </div>

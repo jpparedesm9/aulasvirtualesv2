@@ -2197,7 +2197,7 @@
     "deleteConfirm": "Delete “{name}”?",
     "deleteBody": "Enrolment methods using it are removed too, and with them its members' access to those courses.",
     "deleted": "Cohort deleted",
-    "deleteCourseReadOnly": "It cannot be deleted: the cohort is connected to a course in a closed term. Reopen the term or remove the enrolment method first.",
+    "deleteCourseReadOnly": "It cannot be deleted: the cohort is connected to a course in a closed term. Reopen the term to be able to delete it.",
     "addMembers": "Add members",
     "searchUsers": "Search by name, username or email",
     "addByLogin": "…or paste usernames or emails (one per line)",

@@ -27,7 +27,7 @@ beforeEach(() => {
   });
 });
 
-const renderView = (canEdit = false) => render(<ActivityView courseId="c1" itemId="i1" initialActivity={current} canEdit={canEdit} />);
+const renderView = (canEdit = false, viewAsEditor = canEdit) => render(<ActivityView courseId="c1" itemId="i1" initialActivity={current} canEdit={canEdit} viewAsEditor={viewAsEditor} />);
 
 describe('ActivityView', () => {
   it('opens a topic of the activity in a dialog over the list', async () => {
@@ -195,6 +195,15 @@ describe('ActivityView', () => {
     expect(!!screen.queryByRole('link', { name: 'Participación' })).toBe(participation);
     expect(!!screen.queryByRole('button', { name: 'Editar' })).toBe(edit);
     if (participation) expect(screen.getByRole('link', { name: 'Participación' })).toHaveAttribute('href', '/courses/c1/community/activities/i1/participation');
+  });
+
+  it('en un curso de solo lectura quien edita sin moderar conserva el informe de participación, no «Editar»', async () => {
+    // `canEdit` (course:update) baja con el periodo cerrado; `viewAsEditor` (el permiso real) no: el informe es una lectura.
+    current = activity({}, { canModerate: false });
+    renderView(false, true);
+    await screen.findByText('Mi aporte');
+    expect(screen.getByRole('link', { name: 'Participación' })).toHaveAttribute('href', '/courses/c1/community/activities/i1/participation');
+    expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull();
   });
 
   it('editActivitySavesWithExplicitDatesAndRefreshesHeader', async () => {

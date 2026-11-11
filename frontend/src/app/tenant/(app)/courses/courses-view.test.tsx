@@ -124,6 +124,23 @@ describe('CoursesView', () => {
       expect(screen.getByRole('link', { name: /Matemática 101/ }).compareDocumentPosition(screen.getByRole('link', { name: /Curso viejo/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    it('la sección «Anteriores» de «Mis cursos» pasa axe', async () => {
+      const { container } = render(<CoursesView initial={page([])} categories={[]} mine={[...mine, closedMine]} canCreate={false} periods={periods} />);
+      screen.getByRole('region', { name: 'Anteriores' });
+      await expectNoA11yViolations(container);
+    });
+
+    it('el selector de periodo pasa axe, cerrado y abierto', async () => {
+      stubFetch();
+      const { container } = render(<CoursesView initial={page([course({})])} categories={[]} mine={[]} canCreate={false} periods={periods} />);
+      const select = screen.getByRole('combobox', { name: 'Periodo' });
+      await expectNoA11yViolations(container);
+      await userEvent.click(select);
+      await screen.findByRole('option', { name: 'Todos los periodos' });
+      // la lista abierta va en un portal fuera de la vista: se audita ella (en el cuerpo de la prueba no hay regiones de página)
+      await expectNoA11yViolations(screen.getByRole('listbox'));
+    });
+
     it('sin cursos de solo lectura no hay sección «Anteriores»', () => {
       render(<CoursesView initial={page([])} categories={[]} mine={mine} canCreate={false} periods={periods} />);
       expect(screen.queryByRole('region', { name: 'Anteriores' })).toBeNull();

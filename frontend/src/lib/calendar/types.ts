@@ -113,7 +113,10 @@ export interface EventView {
   locationAddress: string | null;
   coverUrl: string | null;
   createdBy: { id: string; name: string };
+  /** Puede editarlo ahora: baja a `false` en un curso de solo lectura (periodo cerrado). Decide solo escrituras. */
   canEdit: boolean;
+  /** Tiene el permiso de editarlo sin mirar el periodo: decide las lecturas de quien edita (asistentes, grabaciones), nunca una escritura. */
+  canViewAsEditor: boolean;
   sequence: number;
   series: EventSeries | null;
   /** La ocurrencia se editó por separado y la serie ya no la mueve. */

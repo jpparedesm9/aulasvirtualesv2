@@ -89,6 +89,14 @@ describe('PeriodsView', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
+  it('el formulario limita nombre y código a lo que admite el servidor (120 y 50)', async () => {
+    render(<PeriodsView initial={list} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Nuevo periodo' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText(/Nombre/)).toHaveAttribute('maxLength', '120');
+    expect(within(dialog).getByLabelText(/Código/)).toHaveAttribute('maxLength', '50');
+  });
+
   it('un nombre repetido marca el campo', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => String(init?.method ?? 'GET') === 'GET'
       ? Response.json(list)

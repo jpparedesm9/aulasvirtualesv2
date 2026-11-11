@@ -27,6 +27,6 @@ describe('CohortDetail', () => {
     render(<CohortDetail initial={cohort} initialMembers={[member]} canManage />);
     await userEvent.click(screen.getByRole('button', { name: 'Eliminar cohorte' }));
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
-    expect(await screen.findByText('No se puede eliminar: la cohorte está conectada a un curso de un periodo cerrado. Reabre el periodo o quita antes el método de matrícula.')).toBeInTheDocument();
+    expect(await screen.findByText('No se puede eliminar: la cohorte está conectada a un curso de un periodo cerrado. Reabre el periodo para poder eliminarla.')).toBeInTheDocument();
   });
 });

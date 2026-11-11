@@ -138,6 +138,30 @@ class ReadOnlyCourseEventFlowTest extends AbstractIntegrationTest {
                 .contains(id);
     }
 
+    /**
+     * {@code canViewAsEditor} es el permiso real de editar el evento, sin mirar el periodo: la interfaz lo usa para dos lecturas (la lista de
+     * asistentes y las grabaciones), que el servidor sigue permitiendo en un curso cerrado. No da permiso de escritura ({@code canEdit}).
+     */
+    @Test
+    void whoEditsKeepsTheEditorReadsInAReadOnlyCourse() {
+        String id = TenantApi.json(api.post(teacher, events(), EVENT), "$.id");
+        assertThat(TenantApi.<Boolean>json(api.get(teacher, event(id)), "$.canViewAsEditor")).isTrue();
+        assertThat(TenantApi.<Boolean>json(api.get(student, event(id)), "$.canViewAsEditor")).isFalse();
+        close();
+
+        var one = api.get(teacher, event(id));
+        assertThat(TenantApi.<Boolean>json(one, "$.canEdit")).isFalse();
+        assertThat(TenantApi.<Boolean>json(one, "$.canViewAsEditor")).isTrue();
+        assertThat(TenantApi.<Boolean>json(api.get(admin, event(id)), "$.canViewAsEditor")).isTrue();
+        assertThat(TenantApi.<Boolean>json(api.get(student, event(id)), "$.canViewAsEditor")).isFalse();
+        var range = api.get(teacher, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&courseId=" + courseId);
+        assertThat(TenantApi.<java.util.List<Boolean>>json(range, "$.events[?(@.id=='" + id + "')].canViewAsEditor")).containsExactly(true);
+        // las dos lecturas que decide la bandera siguen respondiendo en el curso cerrado
+        assertThat(api.get(teacher, event(id) + "/attendees")).hasStatusOk();
+        assertThat(api.get(teacher, event(id) + "/recordings")).hasStatusOk();
+        assertThat(api.get(student, event(id) + "/attendees")).hasStatus(403);
+    }
+
     @Test
     void aRecordingCannotBeDeletedInAReadOnlyCourseButCanAfterReopening() {
         String id = TenantApi.json(api.post(teacher, events(), EVENT), "$.id");
@@ -158,6 +182,7 @@ class ReadOnlyCourseEventFlowTest extends AbstractIntegrationTest {
         String id = TenantApi.json(api.post(admin, "/api/tenant/events", EVENT), "$.id");
         assertThat(api.patch(admin, event(id), "{\"title\":\"Otro\"}")).hasStatusOk();
         assertThat(TenantApi.<Boolean>json(api.get(admin, event(id)), "$.canEdit")).isTrue();
+        assertThat(TenantApi.<Boolean>json(api.get(admin, event(id)), "$.canViewAsEditor")).isTrue();
         assertThat(api.delete(admin, event(id))).hasStatus(204);
     }
 
