@@ -1,7 +1,7 @@
 package cloud.aulasvirtuales.lms.assignment.internal;
 
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentRules.Window;
-import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.storage.AssetView;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import java.math.BigDecimal;
@@ -25,7 +25,7 @@ public class AssignmentViews {
     /**
      * La tarea tal como la ve quien pregunta. {@code window}: NOT_OPEN, OPEN, LATE o CLOSED. {@code submission}: la entrega de quien
      * pregunta (nula si no entregó o si puede calificar). {@code canEdit}: configura la tarea; {@code canGrade}: califica. {@code pendingToGrade}: solo para quien califica; cuenta únicamente a los
-     * estudiantes matriculados, igual que el listado «Por calificar».
+     * estudiantes matriculados que quien califica puede ver, igual que el listado «Por calificar».
      */
     public record AssignmentView(UUID itemId, UUID sectionId, String title, String instructions, boolean acceptFiles,
                                  boolean acceptText, boolean acceptLink, int maxFiles, long maxFileBytes, Integer maxWords,
@@ -47,10 +47,10 @@ public class AssignmentViews {
     private final AssignmentClock clock;
     private final SubmissionStore submissions;
     private final Assets assets;
-    private final Enrollments enrollments;
+    private final CourseGroups groups;
 
-    AssignmentViews(AssignmentClock clock, SubmissionStore submissions, Assets assets, Enrollments enrollments) {
-        this.enrollments = enrollments;
+    AssignmentViews(AssignmentClock clock, SubmissionStore submissions, Assets assets, CourseGroups groups) {
+        this.groups = groups;
         this.clock = clock;
         this.submissions = submissions;
         this.assets = assets;
@@ -61,7 +61,7 @@ public class AssignmentViews {
         SubmissionView mine = null;
         Integer pending = null;
         if (ctx.canGrade()) {
-            pending = submissions.countPending(c.itemId(), enrollments.enrolledStudentIds(c.courseId()));
+            pending = submissions.countPending(c.itemId(), groups.visibleStudentIds(ctx.userId(), c.courseId(), null));
         } else {
             mine = submissions.find(c.itemId(), ctx.userId()).map(this::of).orElse(null);
         }

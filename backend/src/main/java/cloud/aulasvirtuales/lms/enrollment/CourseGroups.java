@@ -1,5 +1,7 @@
 package cloud.aulasvirtuales.lms.enrollment;
 
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -30,4 +32,15 @@ public interface CourseGroups {
 
     /** Valor de {@code group} que pide los estudiantes sin paralelo. */
     UUID NO_GROUP = new UUID(0L, 0L);
+
+    /** Lee el parámetro {@code group} de una petición: ausente = null (todos), {@code none} = {@link #NO_GROUP}, o el id de un paralelo; otra cosa ⇒ 422. */
+    static UUID parseGroup(String group) {
+        if (group == null || group.isBlank()) return null;
+        if ("none".equals(group)) return NO_GROUP;
+        try {
+            return UUID.fromString(group);
+        } catch (IllegalArgumentException e) {
+            throw new DomainException(ErrorCode.VALIDATION);
+        }
+    }
 }

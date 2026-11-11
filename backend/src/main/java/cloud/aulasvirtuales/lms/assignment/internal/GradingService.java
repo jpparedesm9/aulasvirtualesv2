@@ -7,7 +7,7 @@ import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.SubmissionDe
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.SubmissionPage;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.SubmissionRow;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.SubmissionView;
-import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -51,7 +51,7 @@ public class GradingService {
     private final AssignmentStore configs;
     private final SubmissionStore submissions;
     private final AssignmentViews views;
-    private final Enrollments enrollments;
+    private final CourseGroups groups;
     private final UserAccounts accounts;
     private final Assets assets;
     private final AssignmentNotifier notifier;
@@ -60,13 +60,13 @@ public class GradingService {
     private final Messages messages;
 
     GradingService(AssignmentAccess access, AssignmentStore configs, SubmissionStore submissions, AssignmentViews views,
-                   Enrollments enrollments, UserAccounts accounts, Assets assets, AssignmentNotifier notifier,
+                   CourseGroups groups, UserAccounts accounts, Assets assets, AssignmentNotifier notifier,
                    ApplicationEventPublisher events, AssignmentClock clock, Messages messages) {
         this.access = access;
         this.configs = configs;
         this.submissions = submissions;
         this.views = views;
-        this.enrollments = enrollments;
+        this.groups = groups;
         this.accounts = accounts;
         this.assets = assets;
         this.notifier = notifier;
@@ -79,12 +79,14 @@ public class GradingService {
 
     /**
      * Página del panel: los estudiantes matriculados (nunca docentes) con el estado de su entrega, ordenados por (nombre sin
-     * acentos ni mayúsculas, id). {@code status}: NOT_SUBMITTED, SUBMITTED, LATE, GRADED o {@code pending} (entregadas sin
+     * acentos ni mayúsculas, id). Solo los que quien califica puede ver ({@code group}: ausente = todos, {@code none} = sin
+     * paralelo, o un paralelo); el conjunto visible se pide una vez. {@code status}: NOT_SUBMITTED, SUBMITTED, LATE, GRADED o {@code pending} (entregadas sin
      * calificar). Estado o cursor inválidos ⇒ 422.
      */
     @Transactional(readOnly = true)
-    public SubmissionPage list(UUID courseId, UUID itemId, String status, String cursor, Integer limit) {
-        access.requireGrade(courseId, itemId);
+    public SubmissionPage list(UUID courseId, UUID itemId, String status, String group, String cursor, Integer limit) {
+        AssignmentAccess.Ctx ctx = access.requireGrade(courseId, itemId);
+        UUID wanted = CourseGroups.parseGroup(group);
         Filter filter = Filter.parse(status);
         Cursor after = cursor == null || cursor.isBlank() ? null : Cursor.decode(cursor);
         int size = limit == null ? DEFAULT_LIMIT : Math.clamp(limit, 1, MAX_LIMIT);
@@ -93,7 +95,7 @@ public class GradingService {
         for (SubmissionStore.Summary s : submissions.summaries(itemId)) byUser.put(s.userId(), s);
         List<SubmissionRow> rows = new ArrayList<>();
         List<String> keys = new ArrayList<>();
-        for (Student s : roster(courseId)) {
+        for (Student s : roster(courseId, groups.visibleStudentIds(ctx.userId(), courseId, wanted))) {
             SubmissionStore.Summary sub = byUser.get(s.id());
             String st = statusOf(sub);
             if (!filter.matches(st)) continue;
@@ -111,7 +113,8 @@ public class GradingService {
     /** Entrega de un estudiante con enlaces de descarga de SUS archivos; sin entrega ⇒ 404. */
     @Transactional(readOnly = true)
     public SubmissionDetail detail(UUID courseId, UUID itemId, UUID userId) {
-        access.requireGrade(courseId, itemId);
+        AssignmentAccess.Ctx ctx = access.requireGrade(courseId, itemId);
+        requireVisible(ctx, courseId, userId);
         configs.findByItem(itemId).filter(c -> c.courseId().equals(courseId)).orElseThrow(GradingService::notFound);
         SubmissionStore.Row row = submissions.find(itemId, userId).orElseThrow(GradingService::notFound);
         List<UUID> ids = submissions.fileIds(row.id());          // solo los archivos de ESTA entrega
@@ -130,6 +133,7 @@ public class GradingService {
     public SubmissionView grade(UUID courseId, UUID itemId, UUID userId, BigDecimal points, String feedback) {
         AssignmentAccess.Ctx ctx = access.requireGrade(courseId, itemId);
         if (userId == null) throw notFound();
+        requireVisible(ctx, courseId, userId);
         if (!configs.lockItemKeyShare(itemId)) throw notFound();
         Config c = configs.findByItemForShare(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(GradingService::notFound);
         SubmissionStore.Row current = submissions.findForUpdate(itemId, userId).orElseThrow(GradingService::notFound);
@@ -147,8 +151,9 @@ public class GradingService {
     /** Devuelve la entrega: quita nota, comentario y calificador para que el estudiante pueda reemplazarla. Idempotente; no avisa. */
     @Transactional
     public SubmissionView returnSubmission(UUID courseId, UUID itemId, UUID userId) {
-        access.requireGrade(courseId, itemId);
+        AssignmentAccess.Ctx ctx = access.requireGrade(courseId, itemId);
         if (userId == null) throw notFound();
+        requireVisible(ctx, courseId, userId);
         if (!configs.lockItemKeyShare(itemId)) throw notFound();
         configs.findByItemForShare(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(GradingService::notFound);
         SubmissionStore.Row current = submissions.findForUpdate(itemId, userId).orElseThrow(GradingService::notFound);
@@ -157,6 +162,14 @@ public class GradingService {
     }
 
     // ---- ayudas
+
+    /**
+     * 404 (el mismo que «no hay entrega») si quien califica está limitado a sus paralelos y el estudiante no es suyo. Quien no
+     * está limitado no pasa por la regla: sigue alcanzando la entrega de quien ya no está matriculado, como siempre.
+     */
+    private void requireVisible(AssignmentAccess.Ctx ctx, UUID courseId, UUID userId) {
+        if (groups.isRestricted(ctx.userId(), courseId) && !groups.canSeeStudent(ctx.userId(), courseId, userId)) throw notFound();
+    }
 
     private static BigDecimal requirePoints(BigDecimal v, BigDecimal max) {
         if (v == null || v.signum() < 0 || v.compareTo(max) > 0 || v.stripTrailingZeros().scale() > 2) {
@@ -194,8 +207,7 @@ public class GradingService {
         boolean matches(String status) { return accepted == null || accepted.contains(status); }
     }
 
-    private List<Student> roster(UUID courseId) {
-        List<UUID> ids = enrollments.enrolledStudentIds(courseId);
+    private List<Student> roster(UUID courseId, List<UUID> ids) {
         Map<UUID, UserAccount> byId = new HashMap<>();
         for (int i = 0; i < ids.size(); i += ACCOUNT_BATCH) {
             for (UserAccount a : accounts.findAllById(ids.subList(i, Math.min(ids.size(), i + ACCOUNT_BATCH)))) byId.put(a.id(), a);

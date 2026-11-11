@@ -143,22 +143,11 @@ public class EnrollmentController {
                                                      @RequestParam(required = false) String query,
                                                      @RequestParam(required = false) String group,
                                                      @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
-        List<ParticipantDto> all = enrollment.participants(courseId, role, status, query, parseGroup(group)).stream().map(ParticipantDto::of).toList();
+        List<ParticipantDto> all = enrollment.participants(courseId, role, status, query, CourseGroups.parseGroup(group)).stream().map(ParticipantDto::of).toList();
         int s = Math.max(1, Math.min(size, 200));
         int p = Math.max(0, page);
         int from = Math.min(all.size(), p * s);
         return new PageResponse<>(all.subList(from, Math.min(all.size(), from + s)), all.size(), p, s);
-    }
-
-    /** {@code group}: ausente = todos, {@code none} = sin paralelo, o el id de un paralelo; otra cosa es 422. */
-    private static UUID parseGroup(String group) {
-        if (group == null || group.isBlank()) return null;
-        if ("none".equals(group)) return CourseGroups.NO_GROUP;
-        try {
-            return UUID.fromString(group);
-        } catch (IllegalArgumentException e) {
-            throw new DomainException(ErrorCode.VALIDATION);
-        }
     }
 
     @GetMapping("/courses/{courseId}/enrollable-users")

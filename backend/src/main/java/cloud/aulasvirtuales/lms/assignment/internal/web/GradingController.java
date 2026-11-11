@@ -31,9 +31,10 @@ public class GradingController {
     @GetMapping
     public ResponseEntity<SubmissionPage> list(@PathVariable UUID courseId, @PathVariable UUID itemId,
                                                @RequestParam(required = false) String status,
+                                               @RequestParam(required = false) String group,
                                                @RequestParam(required = false) String cursor,
                                                @RequestParam(required = false) Integer limit) {
-        return noStore(grading.list(courseId, itemId, status, cursor, limit));
+        return noStore(grading.list(courseId, itemId, status, group, cursor, limit));
     }
 
     @GetMapping("/{userId}")
