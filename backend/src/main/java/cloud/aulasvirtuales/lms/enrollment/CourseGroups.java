@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -32,6 +33,12 @@ public interface CourseGroups {
      * Sin restricción, siempre; con ella, solo si la persona comparte algún paralelo con quien mira.
      */
     boolean canSeePerson(UUID viewerId, UUID courseId, UUID userId);
+    /**
+     * De estas personas, las que quien mira ve en las listas del curso, como en la lista de participantes: sin restricción, todas; con
+     * ella, las que comparten algún paralelo con quien mira ({@link #canSeePerson}) y el personal del curso (alguna matrícula con un rol
+     * que no es de estudiante). Resuelve la restricción una vez y responde con un número fijo de consultas, no una por persona.
+     */
+    Set<UUID> visiblePeople(UUID viewerId, UUID courseId, Collection<UUID> userIds);
     /** ¿Ve quien mira este paralelo? Miembro, docente no restringido, o restringido que lo tiene asignado. */
     boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId);
     /**

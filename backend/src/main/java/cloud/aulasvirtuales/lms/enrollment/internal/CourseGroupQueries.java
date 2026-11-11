@@ -93,6 +93,20 @@ class CourseGroupQueries implements CourseGroups {
     }
 
     @Override
+    public Set<UUID> visiblePeople(UUID viewerId, UUID courseId, Collection<UUID> userIds) {
+        if (userIds.isEmpty()) return Set.of();
+        CourseView c = courses.require(courseId);
+        if (!isRestricted(viewerId, c)) return new LinkedHashSet<>(userIds);
+        Set<UUID> out = visibleAmong(viewerId, c, true, userIds);
+        List<String> studentRoles = rolesOf("STUDENT");
+        JdbcClient.StatementSpec staff = jdbc.sql("SELECT DISTINCT user_id FROM enrollment WHERE course_id = :course AND user_id IN (:users)"
+                + (studentRoles.isEmpty() ? "" : " AND role_code NOT IN (:roles)")).param("course", c.id()).param("users", List.copyOf(userIds));
+        if (!studentRoles.isEmpty()) staff = staff.param("roles", studentRoles);
+        out.addAll(staff.query(UUID.class).list());
+        return out;
+    }
+
+    @Override
     public boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId) {
         CourseView c = courses.require(courseId);
         return seesGroup(viewerId, c, groupId, isRestricted(viewerId, c));

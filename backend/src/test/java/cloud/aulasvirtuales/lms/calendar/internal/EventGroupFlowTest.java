@@ -372,6 +372,38 @@ class EventGroupFlowTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<List<String>>json(list, "$.going[*].id")).containsExactly(a1Id.toString());
     }
 
+    /**
+     * I-2: en un evento de todo el curso, la lista de asistencia de una docente restringida solo nombra (y solo cuenta) a quienes ella ve
+     * (sus estudiantes y el personal, como en la lista de participantes), sin una consulta por persona. Quien no está restringido, y el
+     * curso en NONE, la ven entera.
+     */
+    @Test
+    void theAttendeesOfAWholeCourseEventOnlyNameWhoARestrictedTeacherSees() {
+        String id = create(admin, EVENT.formatted(""));
+        assertThat(api.put(a1, event(id) + "/attendance?scope=THIS", "{\"status\":\"GOING\"}")).hasStatusOk();
+        assertThat(api.put(b1, event(id) + "/attendance?scope=THIS", "{\"status\":\"GOING\"}")).hasStatusOk();
+        assertThat(api.put(s0, event(id) + "/attendance?scope=THIS", "{\"status\":\"NOT_GOING\"}")).hasStatusOk();
+
+        clearInvocations(courseGroups);
+        var restricted = api.get(profeA, event(id) + "/attendees");
+        assertThat(restricted).hasStatusOk();
+        assertThat(TenantApi.body(restricted)).doesNotContain("alumnob1").doesNotContain("alumnos0");
+        assertThat(TenantApi.<List<String>>json(restricted, "$.going[*].id")).containsExactly(a1Id.toString());
+        assertThat(TenantApi.<List<String>>json(restricted, "$.notGoing[*].id")).isEmpty();
+        assertThat(TenantApi.<Integer>json(restricted, "$.noResponse")).isEqualTo(3);       // los tres docentes; b1 y s0 no cuentan
+        verify(courseGroups, never()).canSeePerson(any(), any(), any());
+
+        var free = api.get(profeLibre, event(id) + "/attendees");
+        assertThat(TenantApi.<List<String>>json(free, "$.going[*].id")).containsExactlyInAnyOrder(a1Id.toString(), b1Id.toString());
+        assertThat(TenantApi.<List<String>>json(free, "$.notGoing[*].id")).containsExactly(s0Id.toString());
+        assertThat(TenantApi.<Integer>json(free, "$.noResponse")).isEqualTo(3);           // los tres docentes
+
+        assertThat(api.put(admin, course() + "/groups/mode", "{\"mode\":\"NONE\"}")).hasStatusOk();
+        var none = api.get(profeA, event(id) + "/attendees");
+        assertThat(TenantApi.<List<String>>json(none, "$.going[*].id")).containsExactlyInAnyOrder(a1Id.toString(), b1Id.toString());
+        assertThat(TenantApi.<Integer>json(none, "$.noResponse")).isEqualTo(3);
+    }
+
     /** M-4: un estudiante de otro paralelo no responde, no entra a la reunión; un docente que no lo ve tampoco ve las grabaciones. */
     @Test
     void otherSectionsCannotAnswerJoinOrSeeRecordings() {

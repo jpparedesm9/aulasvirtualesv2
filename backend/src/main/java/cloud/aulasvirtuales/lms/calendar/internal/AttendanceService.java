@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.Attendee;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.Attendees;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.EventView;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -10,6 +11,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,12 +39,12 @@ public class AttendanceService {
     private static final Comparator<Attendee> BY_NAME = Comparator.comparing(Attendee::name, String.CASE_INSENSITIVE_ORDER).thenComparing(Attendee::id);
 
     private final EventService events; private final EventStore store; private final AttendanceStore attendance; private final EventAccess access;
-    private final EventAudience audience; private final UserAccounts users; private final CalendarClock clock;
+    private final EventAudience audience; private final UserAccounts users; private final CalendarClock clock; private final CourseGroups courseGroups;
 
     public AttendanceService(EventService events, EventStore store, AttendanceStore attendance, EventAccess access, EventAudience audience,
-                             UserAccounts users, CalendarClock clock) {
+                             UserAccounts users, CalendarClock clock, CourseGroups courseGroups) {
         this.events = events; this.store = store; this.attendance = attendance; this.access = access; this.audience = audience;
-        this.users = users; this.clock = clock;
+        this.users = users; this.clock = clock; this.courseGroups = courseGroups;
     }
 
     @Transactional
@@ -60,7 +62,10 @@ public class AttendanceService {
         attendance.delete(targets(e, scope, v), v.userId());
     }
 
-    /** Lista para quien edita el evento (si no, 403): nombres por orden alfabético y cuántos de la audiencia actual no respondieron. */
+    /**
+     * Lista para quien edita el evento (si no, 403): nombres por orden alfabético y cuántos de la audiencia actual no respondieron. A quien
+     * está restringido a sus paralelos, nombres y totales solo de las personas que ve ({@link CourseGroups#visiblePeople}, en bloque).
+     */
     @Transactional(readOnly = true)
     public Attendees attendees(UUID eventId) {
         EventStore.Row e = events.require(eventId);
@@ -71,6 +76,14 @@ public class AttendanceService {
         // nombres a quien no los ve). Sin paralelo no se filtra: quien respondió y dejó el curso sigue en los totales (R5).
         List<AttendanceStore.Response> responses = attendance.responses(e.id()).stream()
                 .filter(r -> e.groupId() == null || current.contains(r.userId())).toList();
+        if (e.courseId() != null) {
+            // Sin restricción visiblePeople las devuelve todas: quien respondió y dejó el curso sigue contando, como antes.
+            Set<UUID> asked = new HashSet<>(inAudience);
+            responses.forEach(r -> asked.add(r.userId()));
+            Set<UUID> seen = courseGroups.visiblePeople(access.currentUser(), e.courseId(), asked);
+            responses = responses.stream().filter(r -> seen.contains(r.userId())).toList();
+            inAudience = inAudience.stream().filter(seen::contains).toList();
+        }
         Map<UUID, String> names = users.findAllById(responses.stream().map(AttendanceStore.Response::userId).toList()).stream()
                 .collect(Collectors.toMap(UserAccount::id, UserAccount::displayName));
         List<Attendee> going = attendeesWith(responses, names, Status.GOING), notGoing = attendeesWith(responses, names, Status.NOT_GOING);
