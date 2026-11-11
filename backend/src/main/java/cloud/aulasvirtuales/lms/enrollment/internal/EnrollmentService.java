@@ -611,10 +611,13 @@ public class EnrollmentService implements Enrollments {
     }
 
     // ================================================================== cohortes (sincronización)
+    // La cohorte sigue funcionando con su curso cerrado (su periodo es informativo): lo que se salta es escribir en ESE curso, que queda
+    // como foto fija; el primer repaso tras reabrir el periodo (syncAllCohortMethods) aplica lo pendiente.
 
-    /** Matricula a los miembros que faltan y retira a quienes dejaron la cohorte; no reactiva matrículas suspendidas. */
+    /** Matricula a los miembros que faltan y retira a quienes dejaron la cohorte; no reactiva matrículas suspendidas. No toca un curso de solo lectura. */
     void syncCohortMethod(EnrolMethod m) {
         CourseView c = courses.require(m.getCourseId());
+        if (c.readOnly()) return;
         Set<UUID> memberIds = new HashSet<>(members.userIds(m.getCohortId()));
         Map<UUID, Enrollment> existing = enrollments.findByMethodId(m.getId()).stream()
                 .collect(Collectors.toMap(Enrollment::getUserId, Function.identity()));
@@ -636,6 +639,7 @@ public class EnrollmentService implements Enrollments {
     void onMemberAdded(UUID cohortId, UUID userId) {
         for (EnrolMethod m : methods.findByCohortId(cohortId)) {
             CourseView c = courses.require(m.getCourseId());
+            if (c.readOnly()) continue;
             Optional<Enrollment> existing = enrollments.findByMethodIdAndUserId(m.getId(), userId);
             if (existing.isEmpty()) {
                 createSyncedEnrollment(m, c, userId);
@@ -652,6 +656,7 @@ public class EnrollmentService implements Enrollments {
         for (EnrolMethod m : methods.findByCohortId(cohortId)) {
             enrollments.findByMethodIdAndUserId(m.getId(), userId).ifPresent(e -> {
                 CourseView c = courses.require(m.getCourseId());
+                if (c.readOnly()) return;
                 if (applyRemoval(m, c, e)) groups.onEnrollmentsRemoved(c.id(), List.of(userId));
             });
         }
@@ -680,7 +685,10 @@ public class EnrollmentService implements Enrollments {
 
     // ================================================================== reconciliación (tarea periódica por institución)
 
-    /** Concede o retira los roles cuando una ventana de fechas empieza o vence, y desmatricula las vencidas «UNENROL». */
+    /**
+     * Concede o retira los roles cuando una ventana de fechas empieza o vence, y desmatricula las vencidas «UNENROL». Las consultas
+     * excluyen los cursos de solo lectura (en SQL, ver {@code EnrollmentRepository}): sus matrículas esperan a que se reabra el periodo.
+     */
     public int reconcile() {
         int changed = 0;
         Map<UUID, CourseView> courseCache = new HashMap<>();
@@ -715,7 +723,8 @@ public class EnrollmentService implements Enrollments {
     /**
      * Red de seguridad frente a eventos perdidos: repasa todos los métodos de cohorte de la institución y repara los paralelos
      * de destino de los cursos que tengan algún método con destino (con una sola lectura de métodos; si ninguno lo tiene, no
-     * se toca ningún curso).
+     * se toca ningún curso). Los cursos de solo lectura se saltan (lo hacen {@link #syncCohortMethod} y
+     * {@code CourseGroupService.reconcileTargets}); al reabrir su periodo, la siguiente pasada los pone al día.
      */
     public void syncAllCohortMethods() {
         List<EnrolMethod> all = methods.findAll();

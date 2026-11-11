@@ -36,7 +36,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * como estudiante en cada curso visible y, al dejar de serlo, sus matrículas MEMBERSHIP se SUSPENDEN (el progreso se conserva). No toca
  * matrículas MANUAL/SELF/COHORT. Los oyentes corren tras el commit que los provoca; el trabajo se parte en lotes (por curso o por
  * grupo de miembros), cada uno en una transacción NUEVA bajo la institución y breve, para no retener bloqueos sobre toda la institución.
- * Un lote que falla se registra y lo repara {@link #repair} en el repaso periódico; nada se propaga al llamador.
+ * Un lote que falla se registra y lo repara {@link #repair} en el repaso periódico; nada se propaga al llamador. Un curso de solo lectura
+ * (periodo cerrado) no se toca, ni para matricular ni para suspender: el primer repaso tras reabrir su periodo aplica lo pendiente.
  */
 @Component
 public class MembershipEnrollmentSync {
@@ -109,7 +110,7 @@ public class MembershipEnrollmentSync {
                     }
                 }
             }
-            for (EnrolMethod m : methods.findByType(EnrolMethod.Type.MEMBERSHIP).stream().sorted(Comparator.comparing(EnrolMethod::getId)).toList()) {
+            for (EnrolMethod m : writableMethods()) {
                 changed += batch(tenantId, () -> suspendFormerMembers(tenantId, m, active));
             }
         } catch (RuntimeException e) {
@@ -147,7 +148,7 @@ public class MembershipEnrollmentSync {
     /** Suspende las matrículas MEMBERSHIP del usuario; cada lote lo hace solo si NO es miembro vigente en ese momento. */
     public int suspendPass(UUID tenantId, UUID userId) {
         int changed = 0;
-        for (EnrolMethod m : methods.findByType(EnrolMethod.Type.MEMBERSHIP).stream().sorted(Comparator.comparing(EnrolMethod::getId)).toList()) {
+        for (EnrolMethod m : writableMethods()) {
             changed += batch(tenantId, () -> {
                 if (memberships.isActiveMember(tenantId, userId)) return 0;   // volvió a ser miembro tras la decisión: no se suspende
                 return enrollments.findByMethodIdAndUserId(m.getId(), userId).map(en -> suspend(m, en) ? 1 : 0).orElse(0);
@@ -225,8 +226,16 @@ public class MembershipEnrollmentSync {
         return true;
     }
 
+    /** Cursos visibles que se pueden escribir: los de solo lectura (periodo cerrado) se saltan hasta que se reabra su periodo. */
     private List<CourseView> visibleSorted() {
-        return courses.visibleCourses().stream().sorted(Comparator.comparing(CourseView::id)).toList();
+        return courses.visibleCourses().stream().filter(c -> !c.readOnly()).sorted(Comparator.comparing(CourseView::id)).toList();
+    }
+
+    /** Métodos MEMBERSHIP de cursos que no son de solo lectura (una sola consulta de periodos para todos), por id. */
+    private List<EnrolMethod> writableMethods() {
+        List<EnrolMethod> all = methods.findByType(EnrolMethod.Type.MEMBERSHIP);
+        Set<UUID> readOnly = all.isEmpty() ? Set.of() : courses.readOnlyAmong(all.stream().map(EnrolMethod::getCourseId).toList());
+        return all.stream().filter(m -> !readOnly.contains(m.getCourseId())).sorted(Comparator.comparing(EnrolMethod::getId)).toList();
     }
 
     private static <T> List<List<T>> chunks(List<T> items, int size) {

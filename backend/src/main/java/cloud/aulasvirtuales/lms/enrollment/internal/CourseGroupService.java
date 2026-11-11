@@ -312,8 +312,14 @@ public class CourseGroupService {
         if (!ids.isEmpty()) reconcile(courseId, ids);
     }
 
-    /** Deja la pertenencia ENROL de todas las personas del curso como dicta {@link #reconcile}. */
-    void reconcileTargets(UUID courseId) { reconcile(courseId, null); }
+    /**
+     * Deja la pertenencia ENROL de todas las personas del curso como dicta {@link #reconcile}. Un curso de solo lectura no se toca: la
+     * reparación periódica lo salta hasta que se reabra su periodo (las escrituras de usuario que llegan aquí ya respondieron 409 antes).
+     */
+    void reconcileTargets(UUID courseId) {
+        if (courses.isReadOnly(courseId)) return;
+        reconcile(courseId, null);
+    }
 
     /**
      * Única regla de la pertenencia ENROL. Entre las matrículas de la persona cuyo método tiene paralelo de destino manda la
