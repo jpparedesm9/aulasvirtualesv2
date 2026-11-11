@@ -3903,6 +3903,7 @@
     "addTitle": "Añadir personas a {name}",
     "addBody": "Busca entre las personas matriculadas en el curso. Si ya están en otro paralelo, pasan a este.",
     "search": "Buscar personas",
+    "searchResults": "Resultados de la búsqueda",
     "searching": "Buscando…",
     "noResults": "No hay personas con ese criterio.",
     "selected": "{count, plural, one {# persona elegida} other {# personas elegidas}}",

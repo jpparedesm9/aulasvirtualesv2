@@ -3903,6 +3903,7 @@
     "addTitle": "Add people to {name}",
     "addBody": "Search among the people enrolled in the course. If they are in another section, they move to this one.",
     "search": "Search people",
+    "searchResults": "Search results",
     "searching": "Searching…",
     "noResults": "Nobody matches.",
     "selected": "{count, plural, one {# person selected} other {# people selected}}",

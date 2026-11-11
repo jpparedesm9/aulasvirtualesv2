@@ -65,7 +65,7 @@ export function AddMembersDialog({ courseId, group, onClose }: AddMembersDialogP
             <Field htmlFor="grp-add-search" label={t('search')}>
               <Input id="grp-add-search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
             </Field>
-            <ul className="grid max-h-56 gap-3 overflow-y-auto rounded-md border border-border-subtle p-4" aria-busy={isFetching} aria-label={t('search')}>
+            <ul className="grid max-h-56 gap-3 overflow-y-auto rounded-md border border-border-subtle p-4" aria-busy={isFetching} aria-label={t('searchResults')}>
               {found.length === 0 ? <li className="text-sm text-fg-muted">{isFetching ? t('searching') : t('noResults')}</li> : found.map((p) => (
                 <li key={p.user.id}>
                   <Checkbox id={`grp-add-${p.user.id}`} checked={p.user.id in picked} onCheckedChange={(on) => toggle(p, on)}
