@@ -3,14 +3,19 @@ package cloud.aulasvirtuales.lms.enrollment.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import javax.sql.DataSource;
 import net.minidev.json.JSONArray;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Un curso de un periodo cerrado es de solo lectura: ninguna puerta de escritura de matrículas, métodos de matrícula ni paralelos
@@ -20,6 +25,8 @@ class ReadOnlyCourseEnrolmentFlowTest extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired DataSource dataSource;
+    @Autowired Permissions permissions;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -123,6 +130,40 @@ class ReadOnlyCourseEnrolmentFlowTest extends AbstractIntegrationTest {
         refused(api.post(otroToken, course() + "/self-enrol", "{}"));
         refused(api.delete(selfToken, course() + "/self-enrol"));
         assertThat(participants()).contains(selfUser).doesNotContain(otro);
+    }
+
+    // ================================================================== el permiso secundario manda sobre el 409
+
+    @Test
+    void withoutGroupManageTheAnswerIsStill403InAClosedCourse() {
+        grantToUserRole("enrol:manage");
+        grantToUserRole("enrol:config");
+        String token = api.login("nuevo", "ClaveUser123");
+        // sanidad: en un curso abierto ya es 403 (falta group:manage)
+        assertThat(api.post(token, course() + "/enrollments", "{\"userIds\":[\"%s\"],\"groupId\":\"%s\"}".formatted(b1, groupA))).hasStatus(403);
+        close();
+        assertThat(api.post(token, course() + "/enrollments", "{\"userIds\":[\"%s\"],\"groupId\":\"%s\"}".formatted(b1, groupA))).hasStatus(403);
+        assertThat(api.patch(token, course() + "/enrollments/" + enrolmentA1, "{\"groupId\":\"%s\"}".formatted(groupB))).hasStatus(403);
+        assertThat(api.patch(token, course() + "/enrollments/" + enrolmentA1, "{\"clearGroup\":true}")).hasStatus(403);
+        assertThat(api.post(token, course() + "/enrollments/import", "{\"rows\":[{\"login\":\"nuevo\",\"group\":\"A\"}]}")).hasStatus(403);
+        assertThat(api.post(token, course() + "/enrol-methods", "{\"type\":\"SELF\",\"groupId\":\"%s\"}".formatted(groupA))).hasStatus(403);
+        assertThat(api.patch(token, course() + "/enrol-methods/" + selfMethod, "{\"groupId\":\"%s\"}".formatted(groupA))).hasStatus(403);
+        assertThat(api.patch(token, course() + "/enrol-methods/" + selfMethod, "{\"clearGroup\":true}")).hasStatus(403);
+        // con el permiso completo, el cierre responde 409
+        refused(api.patch(token, course() + "/enrol-methods/" + selfMethod, "{\"name\":\"X\"}"));
+    }
+
+    /** No hay editor de roles: el permiso se concede por SQL (con la RLS de la institución) al rol de todo usuario. */
+    private void grantToUserRole(String capability) {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
+            jdbc.update("""
+                    INSERT INTO role_capability (id, tenant_id, role_id, capability_code, node_id, permission)
+                    SELECT gen_random_uuid(), r.tenant_id, r.id, ?, n.id, 1 FROM role r JOIN scope_node n ON n.tenant_id = r.tenant_id AND n.level = 10
+                    WHERE r.code = 'user'""", capability);
+        });
+        permissions.invalidateCaches();
     }
 
     // ================================================================== lecturas y permisos

@@ -124,8 +124,8 @@ public class EnrollmentService implements Enrollments {
     public EnrolMethod createMethod(UUID courseId, MethodSpec spec) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
-        c.requireWritable();
         requireTargetWrite(courseId, spec);
+        c.requireWritable();
         if (spec.type() == null) throw new DomainException(ErrorCode.VALIDATION);
         if (spec.type() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.VALIDATION);   // lo crea solo la sincronización de membresías
         String role = spec.roleCode() == null ? DEFAULT_ROLE : spec.roleCode();
@@ -153,8 +153,8 @@ public class EnrollmentService implements Enrollments {
     public EnrolMethod updateMethod(UUID courseId, UUID methodId, MethodSpec spec) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
-        c.requireWritable();
         requireTargetWrite(courseId, spec);
+        c.requireWritable();
         EnrolMethod m = methods.findByIdAndCourseId(methodId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
         if (spec.type() != null && spec.type() != m.getType()) throw new DomainException(ErrorCode.VALIDATION);
@@ -271,8 +271,8 @@ public class EnrollmentService implements Enrollments {
                                      boolean suspended, UUID groupId) {
         CourseView c = courses.require(courseId);
         requireEnrolWrite(c);
-        c.requireWritable();
         requirePlacement(c);
+        c.requireWritable();
         List<Enrollment> out = new ArrayList<>();
         for (UUID userId : userIds) {
             out.add(enrolInternal(c, userId, roleCode, startsAt, endsAt, suspended));
@@ -314,9 +314,9 @@ public class EnrollmentService implements Enrollments {
     public List<ImportResult> importRows(UUID courseId, List<EnrolmentCsv.Row> rows, boolean dryRun) {
         CourseView c = courses.require(courseId);
         requireEnrolWrite(c);      // también la vista previa
-        c.requireWritable();
         boolean withGroups = rows.stream().anyMatch(r -> r.group() != null && !r.group().isBlank());
         if (withGroups) requirePlacement(c);      // antes de escribir nada: 403 para toda la petición
+        c.requireWritable();
         CourseGroupService.Lookup lookup = withGroups ? groups.lookup(courseId) : null;      // una vez por importación
         EnrolMethod manual = dryRun ? methods.findByCourseIdAndType(courseId, EnrolMethod.Type.MANUAL).stream().findFirst().orElse(null)
                 : ensureManualMethod(courseId);
@@ -355,8 +355,8 @@ public class EnrollmentService implements Enrollments {
                                        Instant endsAt, boolean clearStart, boolean clearEnd, UUID groupId, boolean clearGroup) {
         CourseView c = courses.require(courseId);
         requireEnrolWrite(c);
-        c.requireWritable();
         if (groupId != null || clearGroup) requirePlacement(c);
+        c.requireWritable();
         Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
         if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
