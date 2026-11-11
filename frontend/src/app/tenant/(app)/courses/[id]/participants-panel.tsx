@@ -3,17 +3,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Avatar, AlertDialog, AlertDialogContent, Badge, Button, EmptyState, IconButton, Input, Pagination, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
+import { Alert, Avatar, AlertDialog, AlertDialogContent, Badge, Button, EmptyState, IconButton, Input, Pagination, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
 import { api, useApiQuery } from '@/lib/api/hooks';
 import { enrolErrorMessage } from '@/lib/api/enrol-errors';
 import type { CourseRole, PageResponse, ParticipantDto } from '@/lib/api/types';
-import { useGroups } from '@/lib/groups/hooks';
+import { useGroupAccess, useGroups } from '@/lib/groups/hooks';
 import { LazyEditEnrollmentDialog, LazyEnrolDialog, LazyImportDialog } from './lazy';
 
 const SIZE = 50;
 const ALL = '__all';
 
-export function ParticipantsPanel({ courseId, canManage }: { courseId: string; canManage: boolean }) {
+export function ParticipantsPanel({ courseId, canManage: mayManage }: { courseId: string; canManage: boolean }) {
   const t = useTranslations('enrol');
   const tc = useTranslations('common');
   const tg = useTranslations('groups');
@@ -39,8 +39,13 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
     `tenant/courses/${courseId}/progress/participants?userIds=${ids.join(',')}`,
     { enabled: ids.length > 0 && ids.length <= 100, staleTime: 30_000 });
   const percentOf = (userId: string) => progress?.find((r) => r.userId === userId)?.percent;
-  const { data: groups = [] } = useGroups(courseId);
+  const { data: groups = [], isPending: groupsPending } = useGroups(courseId);
   const hasGroups = groups.length > 0;
+  // Restringida a sus paralelos: no matricula, edita, da de baja ni importa (el servidor responde 403). Solo se pregunta si hay paralelos;
+  // hasta saber si los hay (y, si los hay, si quien mira está restringida) no se ofrecen las acciones.
+  const { data: access } = useGroupAccess(courseId, { enabled: mayManage && hasGroups });
+  const restricted = hasGroups && access?.restricted === true;
+  const canManage = mayManage && !groupsPending && (!hasGroups || access?.restricted === false);
   const { data: roles = [] } = useApiQuery<CourseRole[]>(['course-roles'], 'tenant/course-roles');
   const roleName = (code: string) => roles.find((r) => r.code === code)?.name ?? code;
   const date = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' }) : null);
@@ -77,6 +82,7 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
         ) : null}
       </div>
 
+      {restricted ? <Alert tone="info">{tg('restricted')}</Alert> : null}
       {isError ? null : isPending ? null : data && data.content.length === 0 ? (
         <EmptyState title={t('participantsEmpty')} description={t('participantsEmptyBody')} />
       ) : (

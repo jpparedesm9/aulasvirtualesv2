@@ -251,7 +251,7 @@ describe('ParticipantsPanel', () => {
 
     it('sin permiso de gestionar paralelos, matricular y editar no ofrecen el selector ni envían paralelo', async () => {
       const calls: { url: string; method?: string; body?: string }[] = [];
-      mockApi([p({ groups: [{ id: 'g1', name: 'Paralelo A' }] })], calls, [], groupList, { canManage: false, restricted: true });
+      mockApi([p({ groups: [{ id: 'g1', name: 'Paralelo A' }] })], calls, [], groupList, { canManage: false, restricted: false });
       render(<ParticipantsPanel courseId="c1" canManage />);
       await userEvent.click(await screen.findByRole('button', { name: /Editar matrícula: Ana Pérez/ }));
       await screen.findByRole('dialog');
@@ -262,6 +262,36 @@ describe('ParticipantsPanel', () => {
       const body = JSON.parse(calls.find((c) => c.method === 'PATCH')!.body!);
       expect(body).not.toHaveProperty('groupId');
       expect(body).not.toHaveProperty('clearGroup');
+    });
+
+    it('una docente restringida a sus paralelos no ve matricular, importar, editar ni dar de baja, y se le dice por qué', async () => {
+      mockApi([p({ groups: [{ id: 'g1', name: 'Paralelo A' }] })], [], [], groupList, { canManage: false, restricted: true });
+      const { container } = render(<ParticipantsPanel courseId="c1" canManage />);
+      expect(await screen.findByText(/Ves solo tus paralelos/)).toBeInTheDocument();
+      expect(screen.getByText('Ana Pérez')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Matricular usuarios' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Importar/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Editar matrícula/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Desmatricular/ })).toBeNull();
+      expect(screen.queryByRole('columnheader', { name: 'Acciones' })).toBeNull();
+      await expectNoA11yViolations(container);
+    });
+
+    it('con paralelos, las acciones esperan a saber si quien mira está restringido', async () => {
+      mockApi([p({})], [], [], groupList, { canManage: true, restricted: false });
+      render(<ParticipantsPanel courseId="c1" canManage />);
+      expect(await screen.findByRole('button', { name: /Editar matrícula: Ana Pérez/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Matricular usuarios' })).toBeInTheDocument();
+      expect(screen.queryByText(/Ves solo tus paralelos/)).toBeNull();
+    });
+
+    it('sin paralelos no se pregunta por el acceso a paralelos', async () => {
+      const calls: { url: string; method?: string }[] = [];
+      mockApi([p({})], calls);
+      render(<ParticipantsPanel courseId="c1" canManage />);
+      expect(await screen.findByRole('button', { name: /Desmatricular: Ana Pérez/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Matricular usuarios' })).toBeInTheDocument();
+      expect(calls.some((c) => c.url.endsWith('/groups/access'))).toBe(false);
     });
 
     it('editar una matrícula mueve o quita el paralelo y no lo toca si no cambia', async () => {
