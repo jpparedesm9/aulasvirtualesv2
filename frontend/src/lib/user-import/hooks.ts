@@ -23,7 +23,8 @@ function pollInterval(j: UserImportJob | undefined): number | false {
  * en curso). Una vez adoptado se sigue SOLO por su id: la lista deja de leerse, y una relectura de la lista (p. ej. al reconectar) ya no
  * puede soltarlo cuando termina. Se lee mientras el diálogo está abierto (el hook vive en su contenido) según {@link pollInterval}.
  * `checking`: aún no se sabe si hay un trabajo activo. `pollFailed`: la última lectura falló; se conserva el último estado y se reintenta
- * en la pasada siguiente (sin reintentos propios: el sondeo ya lo es).
+ * en la pasada siguiente (sin reintentos propios: el sondeo ya lo es). `lastFinished`: sin trabajo que seguir, la carga terminada más
+ * reciente de la lista (la lista viene ordenada de más reciente a más antigua), para volver a su resumen y su informe tras cerrar el diálogo.
  */
 export function useActiveImport(started: UserImportJob | null) {
   const [adopted, setAdopted] = useState<UserImportJob | null>(null);
@@ -40,5 +41,11 @@ export function useActiveImport(started: UserImportJob | null) {
     retry: false,
     refetchInterval: (q) => pollInterval(q.state.data),
   });
-  return { job: tracked ? polled.data ?? tracked : null, checking: tracked === null && started === null && list.isPending, pollFailed: tracked !== null && polled.isError };
+  const lastFinished = tracked === null ? list.data?.find((j) => !isActiveImport(j.status)) ?? null : null;
+  return {
+    job: tracked ? polled.data ?? tracked : null,
+    checking: tracked === null && started === null && list.isPending,
+    pollFailed: tracked !== null && polled.isError,
+    lastFinished,
+  };
 }

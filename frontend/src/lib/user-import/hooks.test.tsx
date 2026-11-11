@@ -39,6 +39,24 @@ describe('useActiveImport', () => {
     expect(result.current.job).toBeNull();
   });
 
+  it('sin trabajo activo da la última carga terminada (la más reciente de la lista) para volver a su informe', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([job({ id: 'j3', status: 'FAILED' }), job({ id: 'j2', status: 'COMPLETED' })]));
+    const { result } = renderHook(() => useActiveImport(null), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.lastFinished?.id).toBe('j3'));
+    expect(result.current.job).toBeNull();
+  });
+
+  it('con un trabajo activo o recién lanzado no da ninguna última carga', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      String(input) === '/bff/tenant/user-imports' ? Response.json([job({ id: 'j2' }), job({ id: 'j1', status: 'COMPLETED' })]) : Response.json(job({ id: 'j2' })));
+    const resumed = renderHook(() => useActiveImport(null), { wrapper: Wrapper });
+    await waitFor(() => expect(resumed.result.current.job?.id).toBe('j2'));
+    expect(resumed.result.current.lastFinished).toBeNull();
+
+    const started = renderHook(() => useActiveImport(job({ id: 'j5', status: 'PENDING' })), { wrapper: Wrapper });
+    expect(started.result.current.lastFinished).toBeNull();
+  });
+
   it('sigue el trabajo recién lanzado sin leer la lista', async () => {
     const urls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => { urls.push(String(input)); return Response.json(job({ status: 'PENDING' })); });

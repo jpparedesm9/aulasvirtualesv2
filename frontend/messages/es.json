@@ -4032,6 +4032,8 @@
     "welcomesPending": "Las bienvenidas siguen saliendo aunque cierres esta ventana.",
     "welcomesOff": "No se enviaron bienvenidas: puedes enviarlas después desde la lista de usuarios.",
     "failedGeneric": "La carga se detuvo por un error inesperado.",
+    "lastImport": "Última carga",
+    "lastImportDate": "Lanzada el {date}",
     "report": "Descargar informe",
     "reportFailed": "No se pudo descargar el informe.",
     "errors": {

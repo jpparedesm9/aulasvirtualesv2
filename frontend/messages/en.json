@@ -4032,6 +4032,8 @@
     "welcomesPending": "Welcome emails keep going out even if you close this window.",
     "welcomesOff": "No welcome emails were sent: you can send them later from the user list.",
     "failedGeneric": "The upload stopped because of an unexpected error.",
+    "lastImport": "Last upload",
+    "lastImportDate": "Launched on {date}",
     "report": "Download report",
     "reportFailed": "The report could not be downloaded.",
     "errors": {

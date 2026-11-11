@@ -11,12 +11,14 @@ import { downloadTemplate } from '@/lib/user-import/template';
 import { isActiveImport, type ImportPreview as Preview, type UserImportJob } from '@/lib/user-import/types';
 import { ImportPreview } from './import-preview';
 import { ImportProgress } from './import-progress';
+import { LastImport } from './last-import';
 
 export interface ImportUsersDialogProps { open: boolean; onOpenChange: (open: boolean) => void }
 
 /**
  * «Importar usuarios» (spec §6.5): elegir el CSV (o bajar la plantilla), vista previa, «Importar» y el avance del trabajo con su informe.
- * El contenido se monta en cada apertura: si hay una carga en curso, se muestra su avance en vez del selector de archivo.
+ * El contenido se monta en cada apertura: si hay una carga en curso, se muestra su avance en vez del selector de archivo; si no, la última
+ * carga terminada (su resumen y su informe) encima del selector.
  */
 export function ImportUsersDialog({ open, onOpenChange }: ImportUsersDialogProps) {
   const t = useTranslations('userImport');
@@ -42,7 +44,7 @@ function ImportUsersBody({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<'preview' | 'start' | 'report' | null>(null);
   const [started, setStarted] = useState<UserImportJob | null>(null);
-  const { job, checking, pollFailed } = useActiveImport(started);
+  const { job, checking, pollFailed, lastFinished } = useActiveImport(started);
   const finished = job !== null && !isActiveImport(job.status);
 
   // Al cambiar de paso (vista previa, avance) el foco va a su encabezado, para que el lector de pantalla lo anuncie y el teclado siga ahí.
@@ -67,6 +69,7 @@ function ImportUsersBody({ onClose }: { onClose: () => void }) {
     try { await action(); } catch (e) { setError(failure(e)); } finally { setPending(null); }
   };
   const message = (e: unknown) => userImportErrorMessage(e, t, te('generic'));
+  const downloadReport = (id: string) => run('report', () => userImportApi.downloadReport(id), () => t('reportFailed'));
   const onFile = (ev: ChangeEvent<HTMLInputElement>) => { setFile(ev.target.files?.[0] ?? null); setPreview(null); setError(null); };
   const importable = preview !== null && preview.summary.fits && preview.summary.newAccounts + preview.summary.existingAccounts > 0;
 
@@ -81,7 +84,7 @@ function ImportUsersBody({ onClose }: { onClose: () => void }) {
         <DialogFooter className="mt-0">
           <Button variant="secondary" onClick={onClose}>{tc('close')}</Button>
           {finished ? (
-            <Button loading={pending === 'report'} onClick={() => run('report', () => userImportApi.downloadReport(job.id), () => t('reportFailed'))}>
+            <Button loading={pending === 'report'} onClick={() => downloadReport(job.id)}>
               <Download className="size-icon" strokeWidth={1.75} aria-hidden />{t('report')}
             </Button>
           ) : null}
@@ -92,6 +95,7 @@ function ImportUsersBody({ onClose }: { onClose: () => void }) {
   return (
     <div className="grid gap-7">
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {lastFinished ? <LastImport job={lastFinished} downloading={pending === 'report'} onDownload={() => downloadReport(lastFinished.id)} /> : null}
       <Field htmlFor="iu-file" label={t('file')} help={t('fileHelp')}>
         <input id="iu-file" type="file" accept=".csv,text/csv,text/plain" onChange={onFile}
           className="block w-full text-sm text-fg-default file:mr-5 file:rounded-md file:border-0 file:bg-fill-subtle file:px-6 file:py-3 file:text-sm file:font-medium" />

@@ -157,6 +157,25 @@ test('un administrador importa usuarios por CSV con vista previa, informe y bien
   await dialog.getByRole('button', { name: 'Cerrar' }).first().click();
   await expect(dialog).toHaveCount(0);
 
+  // Cerrado el diálogo, la carga terminada no se pierde: al reabrirlo, su resumen y su informe están encima del selector de archivo.
+  await abrir.click();
+  await expect(dialog).toBeVisible();
+  const ultima = dialog.getByRole('region', { name: 'Última carga' });
+  await expect(ultima).toBeVisible();
+  await expect(ultima.getByText('Terminada')).toBeVisible();
+  const totales = ultima.getByRole('list');
+  await contador(totales, 'Creadas', 6);
+  await contador(totales, 'Existentes', 1);
+  await contador(totales, 'Filas con error', 2);
+  await expect(ultima.getByText('Bienvenidas entregadas al servicio de correo: 6 de 6')).toBeVisible();
+  await expect(dialog.getByLabel('Archivo CSV')).toBeVisible();
+  await expectAccessible(page);
+  const deNuevo = await descargar(page, ultima.getByRole('button', { name: 'Descargar informe' }));
+  expect(deNuevo.suggestedFilename()).toBe(informe.suggestedFilename());
+  expect((await texto(deNuevo)).split('\r\n').filter(Boolean)).toEqual(lineas);
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog).toHaveCount(0);
+
   // Lista de usuarios con «Nunca han entrado»: salen las importadas y la existente (nunca entró); no el administrador.
   const filtro = page.getByRole('checkbox', { name: 'Nunca han entrado' });
   await hydratedControl(filtro);

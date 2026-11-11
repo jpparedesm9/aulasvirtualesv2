@@ -89,6 +89,18 @@ describe('ImportUsersDialog', () => {
     expect(within(table).getByText('sin-arroba')).toBeInTheDocument();
   });
 
+  it('el correo y el usuario de la vista previa se parten donde haga falta, no letra a letra', async () => {
+    server();
+    render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    await previewFile();
+    const table = screen.getByRole('table');
+    for (const text of ['ana@demo.edu', 'ana']) {
+      const cell = within(table).getByText(text).closest('td')!;
+      expect(cell).toHaveClass('[overflow-wrap:anywhere]');
+      expect(cell).not.toHaveClass('break-all');
+    }
+  });
+
   it('sin tope en el plan, los cupos dicen «Sin límite»', async () => {
     server(() => Response.json(preview({ freeSeats: null })));
     render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
@@ -178,6 +190,54 @@ describe('ImportUsersDialog', () => {
     expect(screen.queryByRole('button', { name: 'Vista previa' })).toBeNull();
   });
 
+  it('sin trabajo activo muestra la última carga terminada encima del selector, para volver a su resumen', async () => {
+    const last = job({
+      id: 'j9', status: 'COMPLETED', processedPeople: 4, createdCount: 3, existingCount: 1, errorRows: 2, welcomesQueued: 3, welcomesDelivered: 2,
+      welcomesFailed: 1, createdAt: '2026-11-10T09:00:00Z', finishedAt: '2026-11-10T09:12:00Z',
+    });
+    server(() => Response.json(preview()), [last, job({ id: 'j8', status: 'COMPLETED', createdAt: '2026-11-01T09:00:00Z' })]);
+    const { container } = render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+
+    const panel = await screen.findByRole('region', { name: 'Última carga' });
+    expect(within(panel).getByText('Terminada')).toBeInTheDocument();
+    expect(within(panel).getByText('Creadas').parentElement).toHaveTextContent('3');
+    expect(within(panel).getByText('Existentes').parentElement).toHaveTextContent('1');
+    expect(within(panel).getByText('Filas con error').parentElement).toHaveTextContent('2');
+    expect(within(panel).getByText('Bienvenidas entregadas al servicio de correo: 2 de 3')).toBeInTheDocument();
+    expect(within(panel).getByText(/1 bienvenida no se pudo entregar/)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Descargar informe' })).toBeInTheDocument();
+    // el selector sigue disponible para una carga nueva, debajo
+    const picker = screen.getByLabelText('Archivo CSV');
+    expect(panel.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await expectNoA11yViolations(container.ownerDocument.body);
+  });
+
+  it('una última carga detenida dice su motivo; sin cargas anteriores no hay resumen', async () => {
+    server(() => Response.json(preview()), [job({ id: 'j9', status: 'FAILED', error: 'launcher-gone', sendWelcome: false, welcomesQueued: 0 })]);
+    const { unmount } = render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    const panel = await screen.findByRole('region', { name: 'Última carga' });
+    expect(within(panel).getByText('Detenida')).toBeInTheDocument();
+    expect(within(panel).getByText('La carga se detuvo: la cuenta de quien la lanzó ya no existe o no está activa.')).toBeInTheDocument();
+    expect(within(panel).queryByText(/Bienvenidas entregadas/)).toBeNull();
+    unmount();
+
+    server(() => Response.json(preview()), []);
+    render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    await screen.findByLabelText('Archivo CSV');
+    expect(screen.queryByRole('region', { name: 'Última carga' })).toBeNull();
+  });
+
+  it('al lanzar una carga nueva el resumen de la anterior deja paso al avance', async () => {
+    server((url) => (url.includes('?sendWelcome') ? Response.json(job({ id: 'j10', status: 'PENDING', processedPeople: 0 }), { status: 202 })
+      : url.endsWith('/j10') ? Response.json(job({ id: 'j10' })) : Response.json(preview())), [job({ id: 'j9', status: 'COMPLETED' })]);
+    render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+    await screen.findByRole('region', { name: 'Última carga' });
+    await previewFile();
+    await userEvent.click(screen.getByRole('button', { name: 'Importar' }));
+    await screen.findByRole('progressbar');
+    expect(screen.queryByRole('region', { name: 'Última carga' })).toBeNull();
+  });
+
   it('sin bienvenida, el avance lo dice en vez de contar entregas', async () => {
     server((url) => (url.endsWith('/j1') ? Response.json(job({ sendWelcome: false, welcomesQueued: 0 })) : Response.json(preview())), [job({ sendWelcome: false, welcomesQueued: 0 })]);
     render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
@@ -192,7 +252,7 @@ describe('ImportUsersDialog', () => {
     render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
     await screen.findByRole('progressbar');
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
-    expect(await screen.findByText('La carga se detuvo: la cuenta de quien la lanzó ya no existe.')).toBeInTheDocument();
+    expect(await screen.findByText('La carga se detuvo: la cuenta de quien la lanzó ya no existe o no está activa.')).toBeInTheDocument();
     expect(screen.getByText('Detenida')).toBeInTheDocument();
   });
 
@@ -297,6 +357,21 @@ describe('ImportUsersDialog', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Descargar informe' }));
       await waitFor(() => expect(names).toEqual(['importacion-2026-11-11.csv']));
       expect(calls.some((c) => c.url === '/bff/tenant/user-imports/j1/report')).toBe(true);
+    });
+
+    it('descarga el informe de la última carga terminada al volver a abrir', async () => {
+      URL.createObjectURL = vi.fn(() => 'blob:informe');
+      URL.revokeObjectURL = vi.fn();
+      const names: string[] = [];
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+      const calls = server((url) => (url.endsWith('/j9/report')
+        ? new Response('﻿linea;correo\n', { headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="importacion-2026-11-10.csv"' } })
+        : Response.json(preview())), [job({ id: 'j9', status: 'COMPLETED', processedPeople: 4 })]);
+      render(<ImportUsersDialog open onOpenChange={vi.fn()} />);
+      const panel = await screen.findByRole('region', { name: 'Última carga' });
+      await userEvent.click(within(panel).getByRole('button', { name: 'Descargar informe' }));
+      await waitFor(() => expect(names).toEqual(['importacion-2026-11-10.csv']));
+      expect(calls.some((c) => c.url === '/bff/tenant/user-imports/j9/report')).toBe(true);
     });
 
     it('descarga la plantilla en el idioma de la interfaz', async () => {
