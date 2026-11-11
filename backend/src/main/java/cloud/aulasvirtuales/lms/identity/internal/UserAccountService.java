@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.identity.internal;
 
 import cloud.aulasvirtuales.lms.identity.NewUser;
+import cloud.aulasvirtuales.lms.identity.NewUserWithoutPassword;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.identity.UserSlotGuard;
@@ -37,6 +38,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Transactional
 public class UserAccountService implements UserAccounts {
 
+    private static final java.util.regex.Pattern USERNAME_FORMAT = java.util.regex.Pattern.compile("^[a-z0-9._-]{3,64}$");
+    private static final java.util.regex.Pattern EMAIL_FORMAT = java.util.regex.Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+
     private final AppUserRepository users;
     private final PasswordHasher hasher;
     private final PasswordPolicy policy;
@@ -64,6 +68,26 @@ public class UserAccountService implements UserAccounts {
 
     @Override
     public UserAccount createPending(NewUser n) { return create(n, UserStatus.PENDING); }
+
+    @Override
+    public UserAccount createWithoutPassword(NewUserWithoutPassword n) {
+        String username = n.username() == null ? "" : n.username().trim();
+        String email = n.email() == null ? "" : n.email().trim();
+        String displayName = n.displayName() == null ? "" : n.displayName().trim();
+        if (!USERNAME_FORMAT.matcher(username).matches()) throw invalid("username", "error.username.invalid");
+        if (!EMAIL_FORMAT.matcher(email).matches()) throw invalid("email", "validation.email");
+        if (displayName.isEmpty()) throw invalid("displayName", "validation.required");
+        if (n.locale() == null || !policies.supportedLocales().contains(n.locale())) throw invalid("locale", "error.locale.unsupported");
+        if (users.existsByEmailIgnoreCase(email) || users.existsByUsername(username)) throw new DomainException(ErrorCode.CONFLICT);
+        AppUser u = new AppUser(username, email, displayName, n.locale());
+        u.setStatus(UserStatus.ACTIVE);   // sin hash: no puede entrar hasta que elija su contraseña con el enlace de bienvenida
+        slotGuard.ifAvailable(UserSlotGuard::requireSlot);
+        try {
+            return toView(users.saveAndFlush(u));
+        } catch (DataIntegrityViolationException e) {
+            throw new DomainException(ErrorCode.CONFLICT);
+        }
+    }
 
     @Override
     public boolean deleteIfPending(UUID id) {
@@ -131,6 +155,12 @@ public class UserAccountService implements UserAccounts {
 
     @Override
     @Transactional(readOnly = true)
+    public Page<UserAccount> neverLoggedIn(String query, Pageable pageable) {
+        return users.searchNeverLoggedIn(likePattern(query), pageable).map(this::toView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<UUID> searchIds(String query, int limit) {
         return users.searchIds(likePattern(query), PageRequest.of(0, Math.max(1, limit)));
     }
@@ -178,6 +208,7 @@ public class UserAccountService implements UserAccounts {
     @Override
     public boolean verifyPassword(UUID userId, String raw) {
         AppUser u = users.findById(userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (u.getPasswordHash() == null) return false;   // cuenta sin contraseña (carga masiva): nada con qué comparar
         if (!hasher.matches(raw, u.getPasswordHash())) return false;
         if (hasher.needsRehash(u.getPasswordHash())) u.setPasswordHash(hasher.hash(raw));
         return true;
@@ -221,6 +252,6 @@ public class UserAccountService implements UserAccounts {
     private UserAccount toView(AppUser u) {
         return new UserAccount(u.getId(), u.getTenantId(), u.getUsername(), u.getEmail(), u.getDisplayName(),
                 UserAccount.UserStatusView.valueOf(u.getStatus().name()), u.getLocale(), u.getTimezone(),
-                u.getAuthMethod(), u.isLocked(Instant.now()));
+                u.getAuthMethod(), u.isLocked(Instant.now()), u.getLastLoginAt(), u.getPasswordHash() != null);
     }
 }

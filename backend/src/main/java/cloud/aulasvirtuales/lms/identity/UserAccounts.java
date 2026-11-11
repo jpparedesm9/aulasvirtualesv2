@@ -14,6 +14,12 @@ public interface UserAccounts {
      * puede iniciar sesión hasta que se active (primera aprobación de PayPal o confirmación del correo).
      */
     UserAccount createPending(NewUser newUser);
+    /**
+     * Alta sin contraseña (carga masiva): valida el formato del usuario, el correo, la unicidad y el idioma de la institución, pasa por
+     * el tope del plan y crea la cuenta ACTIVE con {@code password_hash} nulo. No publica {@link UserCreated}: la bienvenida de la
+     * carga sale por su propia cola. Quien llama pone la transacción: el bloqueo de plazas dura hasta su commit.
+     */
+    UserAccount createWithoutPassword(NewUserWithoutPassword newUser);
     /** Borra la cuenta solo si sigue PENDING (alta abandonada). Bloquea la fila; {@code true} si la borró. */
     boolean deleteIfPending(UUID id);
     Optional<UserAccount> findByLogin(String emailOrUsername);
@@ -22,6 +28,8 @@ public interface UserAccounts {
     List<UserAccount> findAllById(Collection<UUID> ids);
     /** Búsqueda por nombre, usuario o correo (sin distinguir mayúsculas) entre las cuentas no suspendidas. */
     Page<UserAccount> search(String query, Pageable pageable);
+    /** Cuentas ACTIVE que nunca han iniciado sesión, con búsqueda opcional por nombre, usuario o correo. */
+    Page<UserAccount> neverLoggedIn(String query, Pageable pageable);
     /** Ids de las cuentas cuyo nombre, usuario o correo contienen el texto (máx. {@code limit}). */
     List<UUID> searchIds(String query, int limit);
     /** Ids de todas las cuentas ACTIVE del tenant actual (audiencia de los avisos institucionales). */

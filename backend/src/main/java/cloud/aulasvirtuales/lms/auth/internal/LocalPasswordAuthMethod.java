@@ -32,6 +32,8 @@ public class LocalPasswordAuthMethod implements AuthMethod {
         // PENDING tampoco puede iniciar sesión (el refresh ya lo rechaza): se trata como cuenta no habilitada
         if (u.status() != UserAccount.UserStatusView.ACTIVE) throw new DomainException(ErrorCode.ACCOUNT_SUSPENDED);
         if (u.locked()) throw new DomainException(ErrorCode.ACCOUNT_LOCKED);
+        // sin contraseña (carga masiva): entra tras elegirla con el enlace de bienvenida; probar a entrar antes no cuenta para el bloqueo
+        if (!u.hasPassword()) throw new DomainException(ErrorCode.INVALID_CREDENTIALS);
         if (!accounts.verifyPassword(u.id(), req.password())) {
             accounts.recordFailure(u.id());
             throw new DomainException(ErrorCode.INVALID_CREDENTIALS);

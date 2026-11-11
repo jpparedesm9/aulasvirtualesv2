@@ -28,6 +28,14 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
                    or lower(u.email) like :pattern escape '\\')""")
     Page<AppUser> search(@Param("pattern") String pattern, Pageable pageable);
 
+    /** Cuentas ACTIVE que nunca han iniciado sesión; el patrón {@code %} (vacío) las trae todas. */
+    @Query("""
+            select u from AppUser u where u.status = cloud.aulasvirtuales.lms.identity.internal.domain.UserStatus.ACTIVE
+              and u.lastLoginAt is null
+              and (lower(u.displayName) like :pattern escape '\\' or lower(u.username) like :pattern escape '\\'
+                   or lower(u.email) like :pattern escape '\\')""")
+    Page<AppUser> searchNeverLoggedIn(@Param("pattern") String pattern, Pageable pageable);
+
     @Query("""
             select u.id from AppUser u where lower(u.displayName) like :pattern escape '\\'
               or lower(u.username) like :pattern escape '\\' or lower(u.email) like :pattern escape '\\'""")
