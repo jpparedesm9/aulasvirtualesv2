@@ -143,8 +143,9 @@ class EnrolWithGroupFlowTest extends AbstractIntegrationTest {
         assertThat(api.post(token, course() + "/enrollments", "{\"userIds\":[\"%s\"],\"groupId\":\"%s\"}".formatted(ana, groupA))).hasStatus(403);
         assertThat(api.postCsv(token, course() + "/enrollments/import", "login,paralelo\nana,A\n")).hasStatus(403);
         assertThat(participants()).isEqualTo(before);
-        // sin tocar paralelos, su acceso no cambia: la petición no se rechaza por la restricción
-        assertThat(api.post(token, course() + "/enrollments", "{\"userIds\":[\"%s\"]}".formatted(ana))).hasStatus(201);
+        // sin tocar paralelos tampoco: una docente restringida no escribe matrículas (RestrictedTeacherEnrolmentFlowTest)
+        assertThat(api.post(token, course() + "/enrollments", "{\"userIds\":[\"%s\"]}".formatted(ana))).hasStatus(403);
+        assertThat(participants()).isEqualTo(before);
     }
 
     @Test

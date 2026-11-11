@@ -166,9 +166,8 @@ public class EnrollmentController {
             return enrollment.enrolAll(courseId, b.userIds().stream().distinct().toList(), b.roleCode(), b.startsAt(), b.endsAt(),
                     Boolean.TRUE.equals(b.suspended()), b.groupId()).stream().map(EnrollmentDto::of).toList();
         }
-        return b.userIds().stream().distinct()
-                .map(uid -> enrollment.enrol(courseId, uid, b.roleCode(), b.startsAt(), b.endsAt(), Boolean.TRUE.equals(b.suspended())))
-                .map(EnrollmentDto::of).toList();
+        return enrollment.enrol(courseId, b.userIds().stream().distinct().toList(), b.roleCode(), b.startsAt(), b.endsAt(),
+                Boolean.TRUE.equals(b.suspended())).stream().map(EnrollmentDto::of).toList();
     }
 
     @PatchMapping("/courses/{courseId}/enrollments/{enrollmentId}")

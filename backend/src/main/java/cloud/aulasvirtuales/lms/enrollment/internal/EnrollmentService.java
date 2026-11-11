@@ -124,6 +124,7 @@ public class EnrollmentService implements Enrollments {
     public EnrolMethod createMethod(UUID courseId, MethodSpec spec) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
+        requireTargetWrite(courseId, spec);
         if (spec.type() == null) throw new DomainException(ErrorCode.VALIDATION);
         if (spec.type() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.VALIDATION);   // lo crea solo la sincronización de membresías
         String role = spec.roleCode() == null ? DEFAULT_ROLE : spec.roleCode();
@@ -151,6 +152,7 @@ public class EnrollmentService implements Enrollments {
     public EnrolMethod updateMethod(UUID courseId, UUID methodId, MethodSpec spec) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
+        requireTargetWrite(courseId, spec);
         EnrolMethod m = methods.findByIdAndCourseId(methodId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
         if (spec.type() != null && spec.type() != m.getType()) throw new DomainException(ErrorCode.VALIDATION);
@@ -224,6 +226,11 @@ public class EnrollmentService implements Enrollments {
         if (s.enabled() != null) m.setStatus(s.enabled() ? EnrolMethod.Status.ENABLED : EnrolMethod.Status.DISABLED);
     }
 
+    /** Poner o quitar el paralelo de destino es escribir paralelos: además de {@code enrol:config}, {@code group:manage} sin restricción. */
+    private void requireTargetWrite(UUID courseId, MethodSpec spec) {
+        if (spec.groupId() != null || spec.clearGroup()) groups.requirePlacement(courseId);
+    }
+
     /** El paralelo de destino solo vale en SELF y COHORT y ha de ser de este curso; {@code clearGroup} lo quita. */
     private void applyTarget(EnrolMethod m, MethodSpec s) {
         if (s.clearGroup()) {
@@ -237,11 +244,13 @@ public class EnrollmentService implements Enrollments {
 
     // ================================================================== matrícula manual
 
-    /** Matricula (o actualiza la matrícula de) un usuario con el método manual del curso. Idempotente. */
-    public Enrollment enrol(UUID courseId, UUID userId, String roleCode, Instant startsAt, Instant endsAt, boolean suspended) {
+    /** Matricula (o actualiza la matrícula de) cada usuario con el método manual del curso, todo o nada. Idempotente. */
+    public List<Enrollment> enrol(UUID courseId, Collection<UUID> userIds, String roleCode, Instant startsAt, Instant endsAt, boolean suspended) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.ENROL_MANAGE, c);
-        return enrolInternal(c, userId, roleCode, startsAt, endsAt, suspended);
+        requireEnrolWrite(c);
+        List<Enrollment> out = new ArrayList<>();
+        for (UUID userId : userIds) out.add(enrolInternal(c, userId, roleCode, startsAt, endsAt, suspended));
+        return out;
     }
 
     /**
@@ -251,8 +260,8 @@ public class EnrollmentService implements Enrollments {
     public List<Enrollment> enrolAll(UUID courseId, Collection<UUID> userIds, String roleCode, Instant startsAt, Instant endsAt,
                                      boolean suspended, UUID groupId) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.ENROL_MANAGE, c);
-        groups.requirePlacement(courseId);
+        requireEnrolWrite(c);
+        requirePlacement(c);
         List<Enrollment> out = new ArrayList<>();
         for (UUID userId : userIds) {
             out.add(enrolInternal(c, userId, roleCode, startsAt, endsAt, suspended));
@@ -293,9 +302,9 @@ public class EnrollmentService implements Enrollments {
     /** Importación masiva con el método manual: informa fila a fila; con {@code dryRun} solo valida (vista previa). */
     public List<ImportResult> importRows(UUID courseId, List<EnrolmentCsv.Row> rows, boolean dryRun) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.ENROL_MANAGE, c);
+        requireEnrolWrite(c);      // también la vista previa
         boolean withGroups = rows.stream().anyMatch(r -> r.group() != null && !r.group().isBlank());
-        if (withGroups) groups.requirePlacement(courseId);      // antes de escribir nada: 403 para toda la petición
+        if (withGroups) requirePlacement(c);      // antes de escribir nada: 403 para toda la petición
         CourseGroupService.Lookup lookup = withGroups ? groups.lookup(courseId) : null;      // una vez por importación
         EnrolMethod manual = dryRun ? methods.findByCourseIdAndType(courseId, EnrolMethod.Type.MANUAL).stream().findFirst().orElse(null)
                 : ensureManualMethod(courseId);
@@ -333,8 +342,8 @@ public class EnrollmentService implements Enrollments {
     public Enrollment updateEnrollment(UUID courseId, UUID enrollmentId, Boolean suspended, String roleCode, Instant startsAt,
                                        Instant endsAt, boolean clearStart, boolean clearEnd, UUID groupId, boolean clearGroup) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.ENROL_MANAGE, c);
-        if (groupId != null || clearGroup) groups.requirePlacement(courseId);
+        requireEnrolWrite(c);
+        if (groupId != null || clearGroup) requirePlacement(c);
         Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
         if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
@@ -361,7 +370,7 @@ public class EnrollmentService implements Enrollments {
 
     public void unenrol(UUID courseId, UUID enrollmentId) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.ENROL_MANAGE, c);
+        requireEnrolWrite(c);
         Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
         if (m.getType() == EnrolMethod.Type.COHORT || m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
@@ -528,11 +537,11 @@ public class EnrollmentService implements Enrollments {
                 .toList();
     }
 
-    /** Usuarios que el docente puede matricular: búsqueda acotada, marcando los ya matriculados. */
+    /** Usuarios que el docente puede matricular: búsqueda acotada, marcando los ya matriculados. Con la misma guarda que matricular. */
     @Transactional(readOnly = true)
     public Map<UserAccount, Boolean> enrollableUsers(UUID courseId, String query) {
         CourseView c = courses.require(courseId);
-        require(Capabilities.ENROL_MANAGE, c);
+        requireEnrolWrite(c);
         Set<UUID> enrolled = enrollments.findByCourseId(courseId).stream().map(Enrollment::getUserId).collect(Collectors.toSet());
         Map<UserAccount, Boolean> out = new LinkedHashMap<>();
         accounts.search(query, org.springframework.data.domain.PageRequest.of(0, 20, org.springframework.data.domain.Sort.by("displayName")))
@@ -738,6 +747,25 @@ public class EnrollmentService implements Enrollments {
 
     private void require(String capability, CourseView c) {
         if (!permissions.has(userId(), capability, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
+    }
+
+    /**
+     * Matricular, editar una matrícula, dar de baja, importar (también la vista previa) y buscar a quién matricular: {@code enrol:manage}
+     * y no estar restringido a los propios paralelos. Quien lo está alcanzaría con estas escrituras a estudiantes de otros paralelos, o
+     * se levantaría la restricción matriculando como docente a una segunda cuenta (la misma razón que en {@code CourseGroupService.requireManage}).
+     * La autoinscripción y los caminos del sistema (cohortes, membresías, reconciliación) no pasan por aquí.
+     */
+    private void requireEnrolWrite(CourseView c) {
+        require(Capabilities.ENROL_MANAGE, c);
+        if (courseGroups.isRestricted(userId(), c)) throw new DomainException(ErrorCode.FORBIDDEN);
+    }
+
+    /**
+     * Escribir paralelos al matricular, tras {@link #requireEnrolWrite} (que ya descartó la restricción, resuelta una vez por petición):
+     * falta solo {@code group:manage}. Es la guarda de {@code CourseGroupService.requirePlacement} sin volver a resolver la restricción.
+     */
+    private void requirePlacement(CourseView c) {
+        require(Capabilities.GROUP_MANAGE, c);
     }
 
     private static UUID userId() { return AuthenticatedPrincipal.current().userId(); }
