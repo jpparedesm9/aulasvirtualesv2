@@ -85,6 +85,15 @@ app:
     unread-cap: 100
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
+  user-import:
+    # Carga masiva de usuarios por CSV. Las bienvenidas salen por una cola persistida hacia el carril masivo del correo:
+    # como mucho welcome-per-tick por institución cada welcome-delay (el carril garantiza 500 por institución; 50/min no lo llena).
+    # Una entrega que el servicio de correo rechaza se reintenta en la pasada siguiente hasta welcome-max-attempts; luego, fallida.
+    welcome-per-tick: 50
+    welcome-delay: PT1M
+    welcome-max-attempts: 5
+    # La limpieza diaria borra lo terminado de más de esta antigüedad (las bienvenidas pendientes nunca).
+    retention: P30D
   assignment:
     # Tareas: recordatorio de plazo a quien aún no entregó (cadencia, primera pasada y antelación) y barrido diario de
     # subidas abandonadas (assets READY de entregas que nunca llegaron a una entrega, tras 24 h).

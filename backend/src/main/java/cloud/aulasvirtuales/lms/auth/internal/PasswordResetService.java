@@ -24,12 +24,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
-public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.AccountConfirmations {
+public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.AccountConfirmations, cloud.aulasvirtuales.lms.auth.WelcomeMail {
 
     private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
 
@@ -40,10 +43,12 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     private final Messages messages;
     private final AuthProperties props;
     private final TokenService tokenService;
+    private final TransactionTemplate ownTransaction;
     private final SecureRandom random = new SecureRandom();
 
     public PasswordResetService(PasswordResetTokenRepository tokens, UserAccounts accounts, TenantLookup tenants,
-                                EmailSender email, Messages messages, AuthProperties props, TokenService tokenService) {
+                                EmailSender email, Messages messages, AuthProperties props, TokenService tokenService,
+                                PlatformTransactionManager txManager) {
         this.tokens = tokens;
         this.accounts = accounts;
         this.tenants = tenants;
@@ -51,6 +56,8 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
         this.messages = messages;
         this.props = props;
         this.tokenService = tokenService;
+        this.ownTransaction = new TransactionTemplate(txManager);
+        this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /**
@@ -118,20 +125,40 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     @Transactional
     public void onUserCreated(UserCreated event) {
         if (!event.sendWelcome()) return;
-        accounts.findById(event.userId()).filter(u -> u.status() == UserAccount.UserStatusView.ACTIVE).ifPresent(user -> {
-            TenantInfo t = tenants.require();
-            String link = issueLink(user.id(), props.welcomeLinkTtl(), t, props.resetPath());
-            Locale locale = Locale.forLanguageTag(user.locale() == null ? "es" : user.locale());
-            sendAfterCommit(layout(locale, t)
-                    .preheader(messages.get(locale, "mail.welcome-user.preheader"))
-                    .heading(messages.get(locale, "mail.welcome-user.heading", t.name()))
-                    .text(messages.get(locale, "mail.welcome-user.body", user.displayName(), t.name()))
-                    .detail(messages.get(locale, "mail.welcome-user.username"), user.username())
-                    .detail(messages.get(locale, "mail.welcome-user.email"), user.email())
-                    .action(messages.get(locale, "mail.welcome-user.action"), link, messages.get(locale, "mail.layout.fallback"))
-                    .note(messages.get(locale, "mail.welcome-user.note", props.welcomeLinkTtl().toDays(), "https://" + t.primaryHostname()))
-                    .build(user.email(), messages.get(locale, "mail.welcome-user.subject", t.name())), "bienvenida", user.id());
-        });
+        accounts.findById(event.userId()).filter(u -> u.status() == UserAccount.UserStatusView.ACTIVE).ifPresent(user ->
+                sendAfterCommit(welcome(user, tenants.require()), "bienvenida", user.id()));
+    }
+
+    /**
+     * Bienvenida de la carga masiva: el mismo correo que {@link #onUserCreated}, por el carril masivo. El enlace se guarda en una
+     * transacción propia (REQUIRES_NEW) confirmada antes de entregar el correo, de modo que nunca sale un enlace que luego se deshace;
+     * la excepción del servicio de correo llega al llamador.
+     */
+    @Override
+    public boolean sendBulk(UUID userId) {
+        TenantInfo t = tenants.require();
+        EmailMessage message = ownTransaction.execute(s -> accounts.findById(userId)
+                .filter(u -> u.status() == UserAccount.UserStatusView.ACTIVE)
+                .map(user -> welcome(user, t))
+                .orElse(null));
+        if (message == null) return false;
+        email.sendBulk(t.id(), message);
+        return true;
+    }
+
+    /** Correo de bienvenida con un enlace «crear contraseña» nuevo de {@code app.auth.welcome-link-ttl}, en el idioma de la cuenta. */
+    private EmailMessage welcome(UserAccount user, TenantInfo t) {
+        String link = issueLink(user.id(), props.welcomeLinkTtl(), t, props.resetPath());
+        Locale locale = Locale.forLanguageTag(user.locale() == null ? "es" : user.locale());
+        return layout(locale, t)
+                .preheader(messages.get(locale, "mail.welcome-user.preheader"))
+                .heading(messages.get(locale, "mail.welcome-user.heading", t.name()))
+                .text(messages.get(locale, "mail.welcome-user.body", user.displayName(), t.name()))
+                .detail(messages.get(locale, "mail.welcome-user.username"), user.username())
+                .detail(messages.get(locale, "mail.welcome-user.email"), user.email())
+                .action(messages.get(locale, "mail.welcome-user.action"), link, messages.get(locale, "mail.layout.fallback"))
+                .note(messages.get(locale, "mail.welcome-user.note", props.welcomeLinkTtl().toDays(), "https://" + t.primaryHostname()))
+                .build(user.email(), messages.get(locale, "mail.welcome-user.subject", t.name()));
     }
 
     /**
