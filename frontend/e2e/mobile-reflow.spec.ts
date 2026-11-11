@@ -59,6 +59,7 @@ const rutas = (c: () => CourseFixture): [string, () => string][] => [
   ['ficha: Participantes', () => `/courses/${c().courseId}?tab=participants`],
   ['ficha: Acerca de', () => `/courses/${c().courseId}?tab=overview`],
   ['ficha: Métodos de matrícula', () => `/courses/${c().courseId}?tab=methods`],
+  ['paralelos del curso', () => `/courses/${c().courseId}/groups`],
   ['ficha: Ajustes', () => `/courses/${c().courseId}?tab=settings`],
   ['página de unidad', () => `/courses/${c().courseId}/units/${c().sectionId}`],
   ['aula: enlace', () => `/courses/${c().courseId}/learn?item=${c().linkId}`],
@@ -111,6 +112,7 @@ test.describe('con la sesión del profesor', () => {
     ['ficha: Unidades', () => `/courses/${fixture.courseId}`],
     ['ficha: Participantes', () => `/courses/${fixture.courseId}?tab=participants`],
     ['ficha: Métodos de matrícula', () => `/courses/${fixture.courseId}?tab=methods`],
+    ['paralelos del curso', () => `/courses/${fixture.courseId}/groups`],
     ['aula: tarea', () => `/courses/${fixture.courseId}/learn?item=${fixture.assignmentId}`],
     ['panel de entregas', () => `/courses/${fixture.courseId}/assignments/${fixture.assignmentId}`],
   ];

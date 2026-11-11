@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
 import { Badge, Breadcrumbs, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
+import { AppLink } from '@/components/ui/app-link';
 import type { CategoryDto, CourseAccess, CourseDto, SelfOption } from '@/lib/api/types';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { SpaceInfo } from '@/lib/community/types';
@@ -29,6 +30,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   const t = useTranslations('courses');
   const tc = useTranslations('common');
   const tn = useTranslations('nav');
+  const tg = useTranslations('groups');
   const { data: course = initial } = useApiQuery<CourseDto>(['course', initial.id], `tenant/courses/${initial.id}`, { initialData: initial });
   const showPeople = caps.canViewEnrolments;
   const showContent = caps.canUpdate || myRoles.length > 0;
@@ -75,7 +77,11 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    {manage.map((m) => <DropdownMenuItem key={m} onSelect={() => changeTab(m)}>{manageLabel(m)}</DropdownMenuItem>)}
+                    {manage.map((m) => [
+                      <DropdownMenuItem key={m} onSelect={() => changeTab(m)}>{manageLabel(m)}</DropdownMenuItem>,
+                      // Los paralelos son una subruta (no un panel): no pesan en la ficha del curso.
+                      m === 'methods' ? <DropdownMenuItem key="groups" asChild><AppLink href={`/courses/${encodeURIComponent(course.id)}/groups`}>{tg('title')}</AppLink></DropdownMenuItem> : null,
+                    ])}
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}

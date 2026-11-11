@@ -140,7 +140,7 @@ describe('CourseView Gestionar menu', () => {
     show(caps({ canUpdate: true, canViewEnrolments: true, canConfigureEnrolments: true }), []);
     await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Métodos de matrícula', 'Ajustes']);
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Métodos de matrícula', 'Paralelos', 'Ajustes']);
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Ajustes' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Ajustes' })).toBeInTheDocument();
     expect(screen.getAllByRole('tab').every((t) => t.getAttribute('aria-selected') === 'false')).toBe(true);
@@ -150,7 +150,18 @@ describe('CourseView Gestionar menu', () => {
   it('only shows the panels the capabilities allow (enrolment methods without course:update)', async () => {
     show(caps({ canViewEnrolments: true }), []);
     await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
-    expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['Métodos de matrícula']);
+    expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['Métodos de matrícula', 'Paralelos']);
+  });
+
+  it('el menú «Gestionar» enlaza a la pantalla de paralelos', async () => {
+    show(caps({ canViewEnrolments: true }), []);
+    await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
+    expect(await screen.findByRole('menuitem', { name: 'Paralelos' })).toHaveAttribute('href', '/courses/c1/groups');
+  });
+
+  it('sin permiso para ver las matrículas no ofrece el enlace a los paralelos', () => {
+    show(caps({ canUpdate: true }), []);
+    expect(screen.queryByRole('menuitem', { name: 'Paralelos' })).toBeNull();
   });
 
   it('opens a management panel named in the address', async () => {
