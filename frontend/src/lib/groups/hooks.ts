@@ -43,9 +43,17 @@ export function useUpdateGroup(courseId: string) {
   });
 }
 
-export function useDeleteGroup(courseId: string) {
+/** `onDeleted` se avisa antes de refrescar: quien muestre los miembros del paralelo borrado debe soltarlos para que no se vuelvan a pedir. */
+export function useDeleteGroup(courseId: string, onDeleted?: (groupId: string) => void) {
   const qc = useQueryClient();
-  return useMutation<void, Error, string>({ mutationFn: (groupId) => groupsApi.remove(courseId, groupId), onSuccess: () => refresh(qc, courseId) });
+  return useMutation<void, Error, string>({
+    mutationFn: (groupId) => groupsApi.remove(courseId, groupId),
+    onSuccess: (_, groupId) => {
+      onDeleted?.(groupId);
+      qc.removeQueries({ queryKey: groupMembersKey(courseId, groupId) });
+      return refresh(qc, courseId);
+    },
+  });
 }
 
 export function useAddGroupMembers(courseId: string) {

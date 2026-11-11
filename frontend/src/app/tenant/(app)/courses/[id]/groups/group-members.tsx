@@ -1,7 +1,7 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Avatar, Badge, Button, Skeleton, useToast } from '@/components/ui';
+import { Alert, Avatar, Badge, Button, Skeleton, useToast } from '@/components/ui';
 import { groupErrorMessage } from '@/lib/groups/errors';
 import { useGroupMembers, useRemoveGroupMember } from '@/lib/groups/hooks';
 import type { GroupDto, GroupMemberDto } from '@/lib/groups/types';
@@ -11,8 +11,9 @@ import { LazyAddMembersDialog } from './lazy';
 export function GroupMembers({ courseId, group, canManage }: { courseId: string; group: GroupDto; canManage: boolean }) {
   const t = useTranslations('groups');
   const te = useTranslations('groups.errors');
+  const tc = useTranslations('common');
   const { toast } = useToast();
-  const { data: members, isPending } = useGroupMembers(courseId, group.id);
+  const { data: members, isPending, isError, refetch } = useGroupMembers(courseId, group.id);
   const remove = useRemoveGroupMember(courseId);
   const [adding, setAdding] = useState(false);
   const teachers = (members ?? []).filter((m) => m.teaching);
@@ -51,7 +52,9 @@ export function GroupMembers({ courseId, group, canManage }: { courseId: string;
         <h2 id="grp-members-title" className="text-lg font-semibold tracking-tight text-fg-primary">{t('membersTitle', { name: group.name })}</h2>
         {canManage ? <Button onClick={() => setAdding(true)}>{t('add')}</Button> : null}
       </div>
-      {isPending ? <Skeleton className="h-24" /> : (
+      {isPending ? <Skeleton className="h-24" /> : isError ? (
+        <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{tc('retry')}</Button>}>{t('membersError')}</Alert>
+      ) : (
         <div className="grid gap-7 md:grid-cols-2">
           {list(t('teachers'), teachers, t('noTeachers'))}
           {list(t('students'), students, t('noStudents'))}

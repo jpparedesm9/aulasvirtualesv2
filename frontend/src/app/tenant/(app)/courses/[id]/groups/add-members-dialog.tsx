@@ -1,6 +1,6 @@
 'use client';
 import { useTranslations } from 'next-intl';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Alert, Avatar, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, Input } from '@/components/ui';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { PageResponse, ParticipantDto, UserRef } from '@/lib/api/types';
@@ -21,8 +21,10 @@ export function AddMembersDialog({ courseId, group, onClose }: AddMembersDialogP
   const [picked, setPicked] = useState<Record<string, UserRef>>({});
   const [results, setResults] = useState<MemberResult[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Un envío a la vez: `isPending` de la mutación llega con retraso y un segundo submit podría colarse.
+  const sending = useRef(false);
   const q = useDebounced(query.trim());
-  const { data, isFetching } = useApiQuery<PageResponse<ParticipantDto>>(['group-candidates', courseId, q], `tenant/courses/${courseId}/participants?size=50${q ? `&query=${encodeURIComponent(q)}` : ''}`);
+  const { data, isFetching } = useApiQuery<PageResponse<ParticipantDto>>(['participants', courseId, 'group-candidates', q], `tenant/courses/${courseId}/participants?size=50${q ? `&query=${encodeURIComponent(q)}` : ''}`);
   // Una persona con varias matrículas sale una sola vez.
   const found = [...new Map((data?.content ?? []).map((p) => [p.user.id, p])).values()];
   const ids = Object.keys(picked);
@@ -34,10 +36,12 @@ export function AddMembersDialog({ courseId, group, onClose }: AddMembersDialogP
   });
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
-    if (ids.length === 0) return;
+    if (ids.length === 0 || sending.current) return;
+    sending.current = true;
     setError(null);
     try { setResults(await add.mutateAsync({ groupId: group.id, userIds: ids })); }
     catch (e) { setError(groupErrorMessage(e, te, te('generic'))); }
+    finally { sending.current = false; }
   };
 
   return (
