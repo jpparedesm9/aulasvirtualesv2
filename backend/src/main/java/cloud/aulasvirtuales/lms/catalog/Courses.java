@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.catalog;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface Courses {
@@ -16,6 +17,10 @@ public interface Courses {
     List<CourseView> findAll(Collection<UUID> courseIds);
     /** Cursos que ve un visitante: visibles y sin categoría ancestro oculta, por nombre. No comprueba permisos (institución del contexto). */
     List<CourseView> visibleCourses();
+    /** ¿Es el curso de solo lectura (su periodo está cerrado)? {@code false} si no existe o no tiene periodo. */
+    boolean isReadOnly(UUID courseId);
+    /** Los cursos de solo lectura entre {@code courseIds} (los que no existen no aparecen). */
+    Set<UUID> readOnlyAmong(Collection<UUID> courseIds);
     /** Cambia cómo trata el curso a sus paralelos (NONE, VISIBLE o SEPARATE); otro valor es VALIDATION. No comprueba permisos: quien llama lo hace. */
     void setGroupMode(UUID courseId, String groupMode);
 }

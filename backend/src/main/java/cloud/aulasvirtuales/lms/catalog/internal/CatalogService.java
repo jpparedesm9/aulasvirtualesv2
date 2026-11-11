@@ -8,8 +8,10 @@ import cloud.aulasvirtuales.lms.catalog.CourseDeleted;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.CourseVisibilityChanged;
 import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.catalog.internal.domain.AcademicPeriod;
 import cloud.aulasvirtuales.lms.catalog.internal.domain.Course;
 import cloud.aulasvirtuales.lms.catalog.internal.domain.CourseCategory;
+import cloud.aulasvirtuales.lms.catalog.internal.repo.AcademicPeriodRepository;
 import cloud.aulasvirtuales.lms.catalog.internal.repo.CourseCategoryRepository;
 import cloud.aulasvirtuales.lms.catalog.internal.repo.CourseRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -32,13 +34,15 @@ public class CatalogService implements Courses {
 
     private final CourseCategoryRepository categories;
     private final CourseRepository courses;
+    private final AcademicPeriodRepository periods;
     private final Permissions permissions;
     private final ApplicationEventPublisher events;
 
-    public CatalogService(CourseCategoryRepository categories, CourseRepository courses, Permissions permissions,
-                          ApplicationEventPublisher events) {
+    public CatalogService(CourseCategoryRepository categories, CourseRepository courses, AcademicPeriodRepository periods,
+                          Permissions permissions, ApplicationEventPublisher events) {
         this.categories = categories;
         this.courses = courses;
+        this.periods = periods;
         this.permissions = permissions;
         this.events = events;
     }
@@ -139,12 +143,22 @@ public class CatalogService implements Courses {
 
     private static final Set<String> GROUP_MODES = Set.of("NONE", "VISIBLE", "SEPARATE");
 
+    /** Campos nulos = sin cambio. {@code clearPeriod} quita el periodo (y gana sobre {@code periodId}).
+     * Orden: permisos (403), después 409 {@code COURSE_READ_ONLY} si el periodo del curso está cerrado. */
     public Course updateCourse(UUID id, String shortName, String fullName, String idNumber, String summary, Boolean visible,
-                               Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot) {
+                               Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot,
+                               UUID periodId, boolean clearPeriod) {
         UUID me = userId();
         Course c = course(id);
         boolean wasVisible = c.isVisible();
         requireCapability(me, Capabilities.COURSE_UPDATE, c.getNodeId());
+        boolean move = newCategoryId != null || moveToRoot;
+        long parentNode = 0;
+        if (move) {
+            parentNode = newCategoryId == null ? permissions.systemNodeId() : category(newCategoryId).getNodeId();
+            requireCapability(me, Capabilities.COURSE_CREATE, parentNode);
+        }
+        requireWritable(c);
         if (shortName != null && !shortName.trim().equalsIgnoreCase(c.getShortName())) {
             if (courses.existsByShortNameIgnoreCase(shortName.trim())) throw new DomainException(ErrorCode.CONFLICT);
         }
@@ -163,11 +177,16 @@ public class CatalogService implements Courses {
             validateDates(startAt, endAt);
             c.setDates(startAt, endAt);
         }
-        if (newCategoryId != null || moveToRoot) {
-            long parentNode = newCategoryId == null ? permissions.systemNodeId() : category(newCategoryId).getNodeId();
-            requireCapability(me, Capabilities.COURSE_CREATE, parentNode);
+        if (move) {
             permissions.moveNode(c.getNodeId(), parentNode);
             c.setCategoryId(newCategoryId);
+        }
+        if (clearPeriod) {
+            if (c.getPeriodId() != null) c.setPeriodId(null);
+        } else if (periodId != null && !periodId.equals(c.getPeriodId())) {
+            AcademicPeriod p = periods.findById(periodId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            if (p.getStatus() == AcademicPeriod.Status.CLOSED) throw new DomainException(ErrorCode.PERIOD_CLOSED);
+            c.setPeriodId(periodId);
         }
         Course saved;
         try {
@@ -190,6 +209,7 @@ public class CatalogService implements Courses {
     public void deleteCourse(UUID id) {
         Course c = course(id);
         requireCapability(userId(), Capabilities.COURSE_DELETE, c.getNodeId());
+        requireWritable(c);
         events.publishEvent(new CourseDeleted(id));     // p. ej. el material borra sus objetos de S3 y sus vídeos
         courses.delete(c);          // matrículas, métodos y material caen por ON DELETE CASCADE
         courses.flush();
@@ -197,17 +217,38 @@ public class CatalogService implements Courses {
     }
 
     public record CourseAccess(boolean canUpdate, boolean canDelete, boolean canViewEnrolments, boolean canManageEnrolments,
-                               boolean canConfigureEnrolments, boolean canManageGroups) { }
+                               boolean canConfigureEnrolments, boolean canManageGroups, boolean readOnly) { }
 
-    /** Qué puede hacer el usuario actual sobre el curso (las capabilities se evalúan en el nodo del curso). */
+    /** Qué puede hacer el usuario actual sobre el curso (las capabilities se evalúan en el nodo del curso).
+     * En un curso de solo lectura las escrituras valen {@code false}; ver matrículas no cambia. */
     @Transactional(readOnly = true)
     public CourseAccess accessOf(UUID id) {
         Course c = visibleCourse(id);
         UUID me = userId();
         long n = c.getNodeId();
-        return new CourseAccess(permissions.has(me, Capabilities.COURSE_UPDATE, n), permissions.has(me, Capabilities.COURSE_DELETE, n),
-                permissions.has(me, Capabilities.ENROL_VIEW, n), permissions.has(me, Capabilities.ENROL_MANAGE, n),
-                permissions.has(me, Capabilities.ENROL_CONFIG, n), permissions.has(me, Capabilities.GROUP_MANAGE, n));
+        boolean ro = isReadOnly(c);
+        boolean writable = !ro;
+        return new CourseAccess(writable && permissions.has(me, Capabilities.COURSE_UPDATE, n),
+                writable && permissions.has(me, Capabilities.COURSE_DELETE, n),
+                permissions.has(me, Capabilities.ENROL_VIEW, n), writable && permissions.has(me, Capabilities.ENROL_MANAGE, n),
+                writable && permissions.has(me, Capabilities.ENROL_CONFIG, n), writable && permissions.has(me, Capabilities.GROUP_MANAGE, n),
+                ro);
+    }
+
+    /** ¿Está cerrado el periodo del curso? Un curso sin periodo no hace ninguna consulta. */
+    @Transactional(readOnly = true)
+    public boolean isReadOnly(Course c) {
+        if (c.getPeriodId() == null) return false;
+        return periods.findById(c.getPeriodId()).map(p -> p.getStatus() == AcademicPeriod.Status.CLOSED).orElse(false);
+    }
+
+    /** Ids de los cursos de solo lectura entre {@code list}: una sola consulta, y ninguna si ningún curso tiene periodo. */
+    @Transactional(readOnly = true)
+    public Set<UUID> readOnlyOf(Collection<Course> list) {
+        if (list.stream().allMatch(c -> c.getPeriodId() == null)) return Set.of();
+        Set<UUID> closed = periods.findIdsByStatus(AcademicPeriod.Status.CLOSED);
+        return list.stream().filter(c -> c.getPeriodId() != null && closed.contains(c.getPeriodId()))
+                .map(Course::getId).collect(Collectors.toSet());
     }
 
     /** Curso visible para el usuario actual: 404 si está oculto y no tiene {@code course:viewhidden} sobre él. */
@@ -244,7 +285,7 @@ public class CatalogService implements Courses {
     @Override
     @Transactional(readOnly = true)
     public Optional<CourseView> find(UUID courseId) {
-        return courses.findById(courseId).map(CatalogService::view);
+        return courses.findById(courseId).map(this::view);
     }
 
     @Override
@@ -268,15 +309,27 @@ public class CatalogService implements Courses {
     @Override
     @Transactional(readOnly = true)
     public List<CourseView> findAll(Collection<UUID> courseIds) {
-        return coursesByIds(courseIds).stream().map(CatalogService::view).toList();
+        return views(coursesByIds(courseIds));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isReadOnly(UUID courseId) {
+        return courses.findById(courseId).map(this::isReadOnly).orElse(false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<UUID> readOnlyAmong(Collection<UUID> courseIds) {
+        return readOnlyOf(coursesByIds(courseIds));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<CourseView> visibleCourses() {
         Set<UUID> hidden = hiddenCategoryIds(categories.findAllByOrderBySortOrderAscNameAsc());
-        return courses.findByVisibleTrueOrderByFullNameAsc().stream()
-                .filter(c -> c.getCategoryId() == null || !hidden.contains(c.getCategoryId())).map(CatalogService::view).toList();
+        return views(courses.findByVisibleTrueOrderByFullNameAsc().stream()
+                .filter(c -> c.getCategoryId() == null || !hidden.contains(c.getCategoryId())).toList());
     }
 
     // ------------------------------------------------------------------ helpers
@@ -342,8 +395,21 @@ public class CatalogService implements Courses {
 
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
 
-    static CourseView view(Course c) {
+    private void requireWritable(Course c) {
+        if (isReadOnly(c)) throw new DomainException(ErrorCode.COURSE_READ_ONLY);
+    }
+
+    /** Un curso: su periodo se busca por id (caché de primer nivel dentro de la transacción). */
+    CourseView view(Course c) { return view(c, isReadOnly(c)); }
+
+    /** Varios cursos: los periodos cerrados se resuelven con una sola consulta. */
+    private List<CourseView> views(List<Course> list) {
+        Set<UUID> readOnly = readOnlyOf(list);
+        return list.stream().map(c -> view(c, readOnly.contains(c.getId()))).toList();
+    }
+
+    private static CourseView view(Course c, boolean readOnly) {
         return new CourseView(c.getId(), c.getCategoryId(), c.getNodeId(), c.getShortName(), c.getFullName(), c.getIdNumber(),
-                c.getSummary(), c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode());
+                c.getSummary(), c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode(), c.getPeriodId(), readOnly);
     }
 }

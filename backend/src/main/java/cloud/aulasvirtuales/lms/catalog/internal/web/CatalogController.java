@@ -10,7 +10,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -32,10 +34,10 @@ public class CatalogController {
     public record Move(UUID parentId) { }
 
     public record CourseDto(UUID id, UUID categoryId, String shortName, String fullName, String idNumber, String summary,
-                            boolean visible, Instant startAt, Instant endAt, String groupMode) {
-        static CourseDto of(Course c) {
+                            boolean visible, Instant startAt, Instant endAt, String groupMode, UUID periodId, boolean readOnly) {
+        static CourseDto of(Course c, boolean readOnly) {
             return new CourseDto(c.getId(), c.getCategoryId(), c.getShortName(), c.getFullName(), c.getIdNumber(), c.getSummary(),
-                    c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode());
+                    c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode(), c.getPeriodId(), readOnly);
         }
     }
     public record CreateCourse(UUID categoryId, @NotBlank(message = "{validation.required}") @Size(max = 100) String shortName,
@@ -44,7 +46,7 @@ public class CatalogController {
                                Instant startAt, Instant endAt) { }
     public record PatchCourse(@Size(min = 1, max = 100) String shortName, @Size(min = 1, max = 255) String fullName,
                               @Size(max = 100) String idNumber, @Size(max = 20000) String summary, Boolean visible,
-                              Instant startAt, Instant endAt, Boolean clearDates) { }
+                              Instant startAt, Instant endAt, Boolean clearDates, UUID periodId, Boolean clearPeriod) { }
     public record MoveCourse(UUID categoryId) { }
 
     private final CatalogService catalog;
@@ -86,19 +88,21 @@ public class CatalogController {
                                            @RequestParam(defaultValue = "true") boolean includeSubcategories,
                                            @RequestParam(defaultValue = "false") boolean includeHidden,
                                            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
-        return PageResponse.of(catalog.searchCourses(query, categoryId, includeSubcategories, includeHidden,
-                PageRequests.of(page, size, Sort.by("fullName", "id"))).map(CourseDto::of));
+        Page<Course> found = catalog.searchCourses(query, categoryId, includeSubcategories, includeHidden,
+                PageRequests.of(page, size, Sort.by("fullName", "id")));
+        Set<UUID> readOnly = catalog.readOnlyOf(found.getContent());
+        return PageResponse.of(found.map(c -> CourseDto.of(c, readOnly.contains(c.getId()))));
     }
 
     @PostMapping("/courses")
     @ResponseStatus(HttpStatus.CREATED)
     public CourseDto createCourse(@Valid @RequestBody CreateCourse b) {
-        return CourseDto.of(catalog.createCourse(b.categoryId(), b.shortName(), b.fullName(), b.idNumber(), b.summary(), b.visible(),
+        return dto(catalog.createCourse(b.categoryId(), b.shortName(), b.fullName(), b.idNumber(), b.summary(), b.visible(),
                 b.startAt(), b.endAt()));
     }
 
     @GetMapping("/courses/{id}")
-    public CourseDto course(@PathVariable UUID id) { return CourseDto.of(catalog.visibleCourse(id)); }
+    public CourseDto course(@PathVariable UUID id) { return dto(catalog.visibleCourse(id)); }
 
     @GetMapping("/courses/{id}/access")
     public CatalogService.CourseAccess courseAccess(@PathVariable UUID id) { return catalog.accessOf(id); }
@@ -107,17 +111,22 @@ public class CatalogController {
     public CourseDto patchCourse(@PathVariable UUID id, @Valid @RequestBody PatchCourse b) {
         boolean clear = Boolean.TRUE.equals(b.clearDates());
         boolean datesGiven = clear || b.startAt() != null || b.endAt() != null;
-        return CourseDto.of(catalog.updateCourse(id, b.shortName(), b.fullName(), b.idNumber(), b.summary(), b.visible(),
-                clear ? null : b.startAt(), clear ? null : b.endAt(), datesGiven, null, false));
+        boolean clearPeriod = Boolean.TRUE.equals(b.clearPeriod());
+        return dto(catalog.updateCourse(id, b.shortName(), b.fullName(), b.idNumber(), b.summary(), b.visible(),
+                clear ? null : b.startAt(), clear ? null : b.endAt(), datesGiven, null, false,
+                clearPeriod ? null : b.periodId(), clearPeriod));
     }
 
     /** {@code categoryId} nulo = sin categoría (cuelga de la raíz). */
     @PostMapping("/courses/{id}/move")
     public CourseDto moveCourse(@PathVariable UUID id, @RequestBody MoveCourse b) {
-        return CourseDto.of(catalog.updateCourse(id, null, null, null, null, null, null, null, false, b.categoryId(), b.categoryId() == null));
+        return dto(catalog.updateCourse(id, null, null, null, null, null, null, null, false, b.categoryId(), b.categoryId() == null,
+                null, false));
     }
 
     @DeleteMapping("/courses/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteCourse(@PathVariable UUID id) { catalog.deleteCourse(id); }
+
+    private CourseDto dto(Course c) { return CourseDto.of(c, catalog.isReadOnly(c)); }
 }
