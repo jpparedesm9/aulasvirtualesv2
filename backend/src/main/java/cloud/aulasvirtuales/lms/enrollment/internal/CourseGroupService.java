@@ -106,6 +106,7 @@ public class CourseGroupService {
     public CourseGroup create(UUID courseId, String name, String idNumber, String description) {
         CourseView c = courses.require(courseId);
         requireManage(c);
+        c.requireWritable();
         String number = blankToNull(idNumber);
         checkName(courseId, name.trim(), null);
         checkIdNumber(courseId, number, null);
@@ -115,6 +116,7 @@ public class CourseGroupService {
     public CourseGroup update(UUID courseId, UUID groupId, String name, String idNumber, String description) {
         CourseView c = courses.require(courseId);
         requireManage(c);
+        c.requireWritable();
         CourseGroup g = find(courseId, groupId);
         if (name != null) {
             String trimmed = name.trim();
@@ -135,6 +137,7 @@ public class CourseGroupService {
     public void delete(UUID courseId, UUID groupId) {
         CourseView c = courses.require(courseId);
         requireManage(c);
+        c.requireWritable();
         groups.delete(find(courseId, groupId));
         groups.flush();
         reconcileTargets(courseId);      // quien tenía este destino pasa al del siguiente método con destino, si lo hay
@@ -181,6 +184,7 @@ public class CourseGroupService {
     public List<MemberResult> addMembers(UUID courseId, UUID groupId, Collection<UUID> userIds) {
         CourseView c = courses.require(courseId);
         requireManage(c);
+        c.requireWritable();
         return place(courseId, groupId, userIds);
     }
 
@@ -220,6 +224,7 @@ public class CourseGroupService {
     public void removeMember(UUID courseId, UUID groupId, UUID userId) {
         CourseView c = courses.require(courseId);
         requireManage(c);
+        c.requireWritable();
         find(courseId, groupId);
         CourseGroupMember m = members.findByGroupIdAndUserId(groupId, userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         removeManual(List.of(m));
@@ -421,6 +426,7 @@ public class CourseGroupService {
     public String setMode(UUID courseId, String mode) {
         CourseView c = courses.require(courseId);
         requireManage(c);
+        c.requireWritable();
         courses.setGroupMode(courseId, mode);
         return mode;
     }

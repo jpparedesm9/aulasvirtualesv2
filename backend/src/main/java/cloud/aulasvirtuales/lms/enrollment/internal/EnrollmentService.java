@@ -124,6 +124,7 @@ public class EnrollmentService implements Enrollments {
     public EnrolMethod createMethod(UUID courseId, MethodSpec spec) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
+        c.requireWritable();
         requireTargetWrite(courseId, spec);
         if (spec.type() == null) throw new DomainException(ErrorCode.VALIDATION);
         if (spec.type() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.VALIDATION);   // lo crea solo la sincronización de membresías
@@ -152,6 +153,7 @@ public class EnrollmentService implements Enrollments {
     public EnrolMethod updateMethod(UUID courseId, UUID methodId, MethodSpec spec) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
+        c.requireWritable();
         requireTargetWrite(courseId, spec);
         EnrolMethod m = methods.findByIdAndCourseId(methodId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
@@ -172,6 +174,7 @@ public class EnrollmentService implements Enrollments {
     public void deleteMethod(UUID courseId, UUID methodId) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
+        c.requireWritable();
         EnrolMethod m = methods.findByIdAndCourseId(methodId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
         removeMethod(m, c.nodeId());
@@ -189,6 +192,12 @@ public class EnrollmentService implements Enrollments {
         methods.delete(m);
         methods.flush();
         groups.onEnrollmentsRemoved(m.getCourseId(), userIds);
+    }
+
+    /** Borrar una cohorte da de baja a sus miembros de cada curso al que está conectada: se rechaza si alguno es de solo lectura. */
+    void requireCohortCoursesWritable(UUID cohortId) {
+        Set<UUID> courseIds = methods.findByCohortId(cohortId).stream().map(EnrolMethod::getCourseId).collect(Collectors.toSet());
+        if (!courseIds.isEmpty() && !courses.readOnlyAmong(courseIds).isEmpty()) throw new DomainException(ErrorCode.COURSE_READ_ONLY);
     }
 
     void removeMethodsOfCohort(UUID cohortId) {
@@ -248,6 +257,7 @@ public class EnrollmentService implements Enrollments {
     public List<Enrollment> enrol(UUID courseId, Collection<UUID> userIds, String roleCode, Instant startsAt, Instant endsAt, boolean suspended) {
         CourseView c = courses.require(courseId);
         requireEnrolWrite(c);
+        c.requireWritable();
         List<Enrollment> out = new ArrayList<>();
         for (UUID userId : userIds) out.add(enrolInternal(c, userId, roleCode, startsAt, endsAt, suspended));
         return out;
@@ -261,6 +271,7 @@ public class EnrollmentService implements Enrollments {
                                      boolean suspended, UUID groupId) {
         CourseView c = courses.require(courseId);
         requireEnrolWrite(c);
+        c.requireWritable();
         requirePlacement(c);
         List<Enrollment> out = new ArrayList<>();
         for (UUID userId : userIds) {
@@ -303,6 +314,7 @@ public class EnrollmentService implements Enrollments {
     public List<ImportResult> importRows(UUID courseId, List<EnrolmentCsv.Row> rows, boolean dryRun) {
         CourseView c = courses.require(courseId);
         requireEnrolWrite(c);      // también la vista previa
+        c.requireWritable();
         boolean withGroups = rows.stream().anyMatch(r -> r.group() != null && !r.group().isBlank());
         if (withGroups) requirePlacement(c);      // antes de escribir nada: 403 para toda la petición
         CourseGroupService.Lookup lookup = withGroups ? groups.lookup(courseId) : null;      // una vez por importación
@@ -343,6 +355,7 @@ public class EnrollmentService implements Enrollments {
                                        Instant endsAt, boolean clearStart, boolean clearEnd, UUID groupId, boolean clearGroup) {
         CourseView c = courses.require(courseId);
         requireEnrolWrite(c);
+        c.requireWritable();
         if (groupId != null || clearGroup) requirePlacement(c);
         Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
@@ -371,6 +384,7 @@ public class EnrollmentService implements Enrollments {
     public void unenrol(UUID courseId, UUID enrollmentId) {
         CourseView c = courses.require(courseId);
         requireEnrolWrite(c);
+        c.requireWritable();
         Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
         if (m.getType() == EnrolMethod.Type.COHORT || m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
@@ -408,6 +422,7 @@ public class EnrollmentService implements Enrollments {
         UUID me = userId();
         CourseView c = visibleCourse(courseId, me);
         if (!permissions.has(me, Capabilities.ENROL_SELF, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
+        c.requireWritable();
         Instant now = Instant.now();
         // Orden de la interfaz (sort_order, created_at): determinista, para que el tope de verificaciones de clave también lo sea.
         List<EnrolMethod> candidates = methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId).stream()
@@ -466,6 +481,7 @@ public class EnrollmentService implements Enrollments {
     public void selfUnenrol(UUID courseId) {
         UUID me = userId();
         CourseView c = courses.require(courseId);
+        c.requireWritable();   // sin capacidad previa que comprobar: darse de baja es de quien está matriculado
         Instant now = Instant.now();
         int removed = 0;
         boolean refused = false;

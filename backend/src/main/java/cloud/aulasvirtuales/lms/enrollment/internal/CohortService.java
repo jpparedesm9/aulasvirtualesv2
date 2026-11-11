@@ -91,6 +91,7 @@ public class CohortService {
     public void delete(UUID id) {
         require(Capabilities.COHORT_MANAGE);
         Cohort c = find(id);
+        enrollment.requireCohortCoursesWritable(id);
         enrollment.removeMethodsOfCohort(id);
         cohorts.delete(c);
         cohorts.flush();
