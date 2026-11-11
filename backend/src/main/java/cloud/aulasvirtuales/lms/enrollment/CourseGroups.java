@@ -27,6 +27,11 @@ public interface CourseGroups {
     List<UUID> visibleStudentIds(UUID viewerId, UUID courseId, UUID group);
     /** ¿Puede quien mira ver a este estudiante? */
     boolean canSeeStudent(UUID viewerId, UUID courseId, UUID studentId);
+    /**
+     * ¿Puede quien mira ver a esta persona en el curso, sea cual sea el estado de su matrícula (también suspendida o ya baja)?
+     * Sin restricción, siempre; con ella, solo si la persona comparte algún paralelo con quien mira.
+     */
+    boolean canSeePerson(UUID viewerId, UUID courseId, UUID userId);
     /** ¿Ve quien mira este paralelo? Miembro, docente no restringido, o restringido que lo tiene asignado. */
     boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId);
 

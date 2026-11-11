@@ -87,6 +87,12 @@ class CourseGroupQueries implements CourseGroups {
     }
 
     @Override
+    public boolean canSeePerson(UUID viewerId, UUID courseId, UUID userId) {
+        CourseView c = courses.require(courseId);
+        return !visibleAmong(viewerId, c, isRestricted(viewerId, c), List.of(userId)).isEmpty();
+    }
+
+    @Override
     public boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId) {
         CourseView c = courses.require(courseId);
         return seesGroup(viewerId, c, groupId, isRestricted(viewerId, c));

@@ -163,12 +163,9 @@ public class GradingService {
 
     // ---- ayudas
 
-    /**
-     * 404 (el mismo que «no hay entrega») si quien califica está limitado a sus paralelos y el estudiante no es suyo. Quien no
-     * está limitado no pasa por la regla: sigue alcanzando la entrega de quien ya no está matriculado, como siempre.
-     */
+    /** 404 (el mismo que «no hay entrega») si quien califica no puede ver a esa persona; la regla vive en {@link CourseGroups}. */
     private void requireVisible(AssignmentAccess.Ctx ctx, UUID courseId, UUID userId) {
-        if (groups.isRestricted(ctx.userId(), courseId) && !groups.canSeeStudent(ctx.userId(), courseId, userId)) throw notFound();
+        if (!groups.canSeePerson(ctx.userId(), courseId, userId)) throw notFound();
     }
 
     private static BigDecimal requirePoints(BigDecimal v, BigDecimal max) {

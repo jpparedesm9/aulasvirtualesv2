@@ -161,4 +161,36 @@ class GradingByGroupFlowTest extends AssignmentFlowSupport {
         assertThat(api.put(teacher, subs() + "/" + s0 + "/grade", "{\"points\":6}")).hasStatusOk();
         assertThat(api.get(profeA, subs() + "/" + s0)).hasStatus(404);
     }
+
+    private void suspend(String userId) {
+        var participants = api.get(admin, course() + "/participants?size=200");
+        String enrolmentId = TenantApi.<List<String>>json(participants, "$.content[?(@.user.id=='%s')].enrollmentId".formatted(userId)).get(0);
+        assertThat(api.patch(admin, course() + "/enrollments/" + enrolmentId, "{\"suspended\":true}")).hasStatusOk();
+    }
+
+    @Test
+    void sheStillGradesASuspendedStudentOfHerOwnGroup() {
+        separate();
+        suspend(a1);
+        assertThat(api.get(profeA, subs() + "/" + a1)).hasStatusOk();
+        assertThat(api.put(profeA, subs() + "/" + a1 + "/grade", "{\"points\":9}")).hasStatusOk();
+        assertThat(api.delete(profeA, subs() + "/" + a1 + "/grade")).hasStatusOk();
+    }
+
+    @Test
+    void sheStillGetsA404ForASuspendedStudentOfAnotherGroup() {
+        separate();
+        suspend(b1);
+        assertThat(api.get(profeA, subs() + "/" + b1)).hasStatus(404);
+        assertThat(api.put(profeA, subs() + "/" + b1 + "/grade", "{\"points\":9}")).hasStatus(404);
+        assertThat(api.delete(profeA, subs() + "/" + b1 + "/grade")).hasStatus(404);
+    }
+
+    @Test
+    void inVisibleModeAnAssignedAssistantListsAndGradesEveryone() {
+        assertThat(api.put(admin, course() + "/groups/mode", "{\"mode\":\"VISIBLE\"}")).hasStatusOk();
+        assertThat(listed(profeA, "")).isEqualTo(sorted(a1, a2, b1, s0));
+        assertThat(pending(profeA)).isEqualTo(4);
+        assertThat(api.put(profeA, subs() + "/" + b1 + "/grade", "{\"points\":7}")).hasStatusOk();
+    }
 }

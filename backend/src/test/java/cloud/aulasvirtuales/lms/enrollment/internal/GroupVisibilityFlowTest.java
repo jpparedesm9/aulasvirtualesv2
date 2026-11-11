@@ -459,4 +459,23 @@ class GroupVisibilityFlowTest extends AbstractIntegrationTest {
         assertThat(TenantApi.json(api.get(admin, course() + "/participants?size=200"), "$.content[?(@.user.id=='%s')].groups[*].name".formatted(profeAB)).toString())
                 .isEqualTo("[\"A\",\"B\"]");
     }
+
+    @Test
+    void canSeePersonIgnoresTheEnrolmentStatusButKeepsTheSections() {
+        mode("SEPARATE");
+        var participants = api.get(admin, course() + "/participants?size=200");
+        String enrolmentOfA1 = TenantApi.<List<String>>json(participants, "$.content[?(@.user.id=='%s')].enrollmentId".formatted(a1)).get(0);
+        assertThat(api.patch(admin, course() + "/enrollments/" + enrolmentOfA1, "{\"suspended\":true}")).hasStatusOk();
+        UUID course = UUID.fromString(courseId);
+        java.util.function.BiFunction<String, String, Boolean> sees = (viewer, person) ->
+                asTenant(() -> courseGroups.canSeePerson(UUID.fromString(viewer), course, UUID.fromString(person)));
+        assertThat(sees.apply(profeA, a1)).isTrue();      // suspendido, de su paralelo
+        assertThat(sees.apply(profeA, a2)).isTrue();
+        assertThat(sees.apply(profeA, b1)).isFalse();     // de otro paralelo
+        assertThat(sees.apply(profeA, s0)).isFalse();     // sin paralelo
+        for (String person : List.of(a1, b1, s0)) {
+            assertThat(sees.apply(profeLibre, person)).isTrue();
+            assertThat(asTenant(() -> courseGroups.canSeePerson(t.adminUserId(), course, UUID.fromString(person)))).isTrue();
+        }
+    }
 }
