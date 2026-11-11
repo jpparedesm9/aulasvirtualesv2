@@ -73,7 +73,7 @@ class GroupVisibilityFlowTest extends AbstractIntegrationTest {
     }
 
     private void mode(String mode) {
-        assertThat(api.patch(admin, course(), "{\"groupMode\":\"%s\"}".formatted(mode))).hasStatusOk();
+        assertThat(api.put(admin, course() + "/groups/mode", "{\"mode\":\"%s\"}".formatted(mode))).hasStatusOk();
     }
 
     /** Ids de usuario de las filas de participantes (con repetidos, una por matrícula). */
@@ -171,7 +171,7 @@ class GroupVisibilityFlowTest extends AbstractIntegrationTest {
         // sus estudiantes y todos los docentes (decisión 2): admin no está matriculado, así que son 2 + 3
         assertThat(ids).containsExactlyInAnyOrder(a1, a2, profeA, profeAB, profeLibre);
         assertThat(TenantApi.json(r, "$.content[?(@.user.id=='%s')].groups[*].name".formatted(a1)).toString()).contains("A").doesNotContain("B");
-        assertThat(TenantApi.json(r, "$.content[?(@.user.id=='%s')].groups[*].name".formatted(profeAB)).toString()).contains("A").contains("B");
+        assertThat(TenantApi.json(r, "$.content[?(@.user.id=='%s')].groups[*].name".formatted(profeAB)).toString()).contains("A").doesNotContain("B");   // solo los que ella ve
         net.minidev.json.JSONArray none = TenantApi.json(r, "$.content[?(@.user.id=='%s')].groups[*]".formatted(profeLibre));
         assertThat(none).isEmpty();
     }
@@ -191,7 +191,7 @@ class GroupVisibilityFlowTest extends AbstractIntegrationTest {
     @Test
     void aCourseWithoutGroupsListsParticipantsExactlyAsBefore() {
         String plain = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"FIS101\",\"fullName\":\"Curso FIS101\"}"), "$.id");
-        assertThat(api.patch(admin, "/api/tenant/courses/" + plain, "{\"groupMode\":\"SEPARATE\"}")).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/courses/" + plain + "/groups/mode", "{\"mode\":\"SEPARATE\"}")).hasStatusOk();
         String teacher = api.createUser(admin, "profeplano");
         String student = api.createUser(admin, "alumnoplano");
         assertThat(api.post(admin, "/api/tenant/courses/" + plain + "/enrollments", "{\"userIds\":[\"%s\"],\"roleCode\":\"assistant\"}".formatted(teacher))).hasStatus(201);
@@ -419,5 +419,44 @@ class GroupVisibilityFlowTest extends AbstractIntegrationTest {
         net.minidev.json.JSONArray got = TenantApi.json(api.get(tokenA, course() + "/participants?size=200"), "$.content[*].enrollmentId");
         assertThat(expected).hasSize(7);
         assertThat(got).containsExactlyElementsOf(expected);
+    }
+
+    // ================================================================== ronda de correcciones 2
+
+    private String modeUrl() { return groupsUrl() + "/mode"; }
+    private String modeOfCourse() { return TenantApi.json(api.get(admin, course()), "$.groupMode"); }
+
+    @Test
+    void aRestrictedTeacherCannotChangeTheModeByAnyRoute() {
+        mode("SEPARATE");
+        editingTeacher("profeed", groupA);
+        String token = api.login("profeed", "ClaveUser123");
+        assertThat(api.put(token, modeUrl(), "{\"mode\":\"VISIBLE\"}")).hasStatus(403);
+        assertThat(modeOfCourse()).isEqualTo("SEPARATE");
+        api.patch(token, course(), "{\"groupMode\":\"VISIBLE\"}");         // el PATCH del curso ya no toca el modo
+        assertThat(modeOfCourse()).isEqualTo("SEPARATE");
+    }
+
+    @Test
+    void anUnassignedTeacherAndTheAdminChangeTheModeButAnAssistantCannot() {
+        mode("SEPARATE");
+        editingTeacher("profeed2", null);
+        String free = api.login("profeed2", "ClaveUser123");
+        assertThat(api.put(free, modeUrl(), "{\"mode\":\"VISIBLE\"}")).hasStatusOk().bodyJson().extractingPath("$.mode").isEqualTo("VISIBLE");
+        assertThat(modeOfCourse()).isEqualTo("VISIBLE");
+        assertThat(api.put(admin, modeUrl(), "{\"mode\":\"NONE\"}")).hasStatusOk();
+        assertThat(modeOfCourse()).isEqualTo("NONE");
+        assertThat(api.put(tokenLibre, modeUrl(), "{\"mode\":\"SEPARATE\"}")).hasStatus(403);
+        assertThat(api.put(admin, modeUrl(), "{\"mode\":\"X\"}")).hasStatus(422);
+        assertThat(modeOfCourse()).isEqualTo("NONE");
+    }
+
+    @Test
+    void aRestrictedViewerOnlyGetsTheSectionsSheSeesOnEachRow() {
+        mode("SEPARATE");
+        assertThat(TenantApi.json(api.get(tokenA, course() + "/participants?size=200"), "$.content[?(@.user.id=='%s')].groups[*].name".formatted(profeAB)).toString())
+                .isEqualTo("[\"A\"]");
+        assertThat(TenantApi.json(api.get(admin, course() + "/participants?size=200"), "$.content[?(@.user.id=='%s')].groups[*].name".formatted(profeAB)).toString())
+                .isEqualTo("[\"A\",\"B\"]");
     }
 }

@@ -468,9 +468,15 @@ public class EnrollmentService implements Enrollments {
                     .map(Enrollment::getUserId).distinct().toList());
             visible = e -> !studentRoles.contains(e.getRoleCode()) || seen.contains(e.getUserId());
         }
+        // un restringido no recibe el id ni el nombre de los paralelos que no ve
+        Set<UUID> mine = restricted ? courseGroups.groupsOf(me, courseId).stream().map(GroupRef::id).collect(Collectors.toSet()) : Set.of();
+        Function<UUID, List<GroupRef>> shown = userId -> {
+            List<GroupRef> all2 = groupsOf.getOrDefault(userId, List.of());
+            return restricted ? all2.stream().filter(g -> mine.contains(g.id())).toList() : all2;
+        };
         String q = query == null ? "" : query.trim().toLowerCase();
         return all.stream().filter(e -> users.containsKey(e.getUserId())).filter(inGroup).filter(visible)
-                .map(e -> new Participant(e, users.get(e.getUserId()), byMethod.get(e.getMethodId()), groupsOf.getOrDefault(e.getUserId(), List.of())))
+                .map(e -> new Participant(e, users.get(e.getUserId()), byMethod.get(e.getMethodId()), shown.apply(e.getUserId())))
                 .filter(p -> q.isEmpty() || p.user().displayName().toLowerCase().contains(q) || p.user().username().toLowerCase().contains(q)
                         || p.user().email().toLowerCase().contains(q))
                 .sorted(Comparator.comparing((Participant p) -> p.user().displayName().toLowerCase()).thenComparing(p -> p.enrollment().getId()))

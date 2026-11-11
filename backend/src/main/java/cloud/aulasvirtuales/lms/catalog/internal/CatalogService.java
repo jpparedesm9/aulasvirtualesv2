@@ -140,8 +140,7 @@ public class CatalogService implements Courses {
     private static final Set<String> GROUP_MODES = Set.of("NONE", "VISIBLE", "SEPARATE");
 
     public Course updateCourse(UUID id, String shortName, String fullName, String idNumber, String summary, Boolean visible,
-                               Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot,
-                               String groupMode) {
+                               Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot) {
         UUID me = userId();
         Course c = course(id);
         boolean wasVisible = c.isVisible();
@@ -164,10 +163,6 @@ public class CatalogService implements Courses {
             validateDates(startAt, endAt);
             c.setDates(startAt, endAt);
         }
-        if (groupMode != null) {
-            if (!GROUP_MODES.contains(groupMode)) throw new DomainException(ErrorCode.VALIDATION);
-            c.setGroupMode(groupMode);
-        }
         if (newCategoryId != null || moveToRoot) {
             long parentNode = newCategoryId == null ? permissions.systemNodeId() : category(newCategoryId).getNodeId();
             requireCapability(me, Capabilities.COURSE_CREATE, parentNode);
@@ -182,6 +177,14 @@ public class CatalogService implements Courses {
         }
         if (saved.isVisible() != wasVisible) events.publishEvent(new CourseVisibilityChanged(id, saved.isVisible()));
         return saved;
+    }
+
+    @Override
+    public void setGroupMode(UUID courseId, String groupMode) {
+        if (groupMode == null || !GROUP_MODES.contains(groupMode)) throw new DomainException(ErrorCode.VALIDATION);
+        Course c = course(courseId);
+        c.setGroupMode(groupMode);
+        courses.saveAndFlush(c);
     }
 
     public void deleteCourse(UUID id) {

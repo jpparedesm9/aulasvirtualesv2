@@ -16,4 +16,6 @@ public interface Courses {
     List<CourseView> findAll(Collection<UUID> courseIds);
     /** Cursos que ve un visitante: visibles y sin categoría ancestro oculta, por nombre. No comprueba permisos (institución del contexto). */
     List<CourseView> visibleCourses();
+    /** Cambia cómo trata el curso a sus paralelos (NONE, VISIBLE o SEPARATE); otro valor es VALIDATION. No comprueba permisos: quien llama lo hace. */
+    void setGroupMode(UUID courseId, String groupMode);
 }

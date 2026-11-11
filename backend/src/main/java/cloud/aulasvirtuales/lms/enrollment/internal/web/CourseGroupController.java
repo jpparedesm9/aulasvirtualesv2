@@ -36,9 +36,16 @@ public class CourseGroupController {
 
     @GetMapping
     public List<GroupDto> list(@PathVariable UUID courseId) {
-        List<CourseGroup> all = groups.list(courseId);
-        Map<UUID, Counts> counts = groups.counts(courseId);
-        return all.stream().map(g -> GroupDto.of(g, CourseGroupService.countsOf(counts, g.getId()))).toList();
+        return groups.listWithCounts(courseId).stream().map(l -> GroupDto.of(l.group(), l.counts())).toList();
+    }
+
+    public record ModeBody(String mode) { }
+    public record ModeDto(String mode) { }
+
+    /** Cambia el modo de paralelos (NONE, VISIBLE o SEPARATE): lo decide quien gestiona paralelos y no está restringido. */
+    @PutMapping("/mode")
+    public ModeDto setMode(@PathVariable UUID courseId, @RequestBody ModeBody b) {
+        return new ModeDto(groups.setMode(courseId, b.mode()));
     }
 
     public record GroupAccess(boolean canManage, boolean restricted) { }
@@ -63,7 +70,8 @@ public class CourseGroupController {
     @PatchMapping("/{groupId}")
     public GroupDto patch(@PathVariable UUID courseId, @PathVariable UUID groupId, @Valid @RequestBody PatchGroup b) {
         CourseGroup g = groups.update(courseId, groupId, b.name(), b.idNumber(), b.description());
-        return GroupDto.of(g, CourseGroupService.countsOf(groups.counts(courseId), g.getId()));
+        return groups.listWithCounts(courseId).stream().filter(l -> l.group().getId().equals(g.getId())).findFirst()
+                .map(l -> GroupDto.of(l.group(), l.counts())).orElseThrow();
     }
 
     @DeleteMapping("/{groupId}")

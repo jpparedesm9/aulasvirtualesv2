@@ -123,10 +123,10 @@ class CourseGroupFlowTest extends AbstractIntegrationTest {
 
     @Test
     void theModeIsChangedWithTheCourseAndValidated() {
-        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"groupMode\":\"SEPARATE\"}")).hasStatusOk()
-                .bodyJson().extractingPath("$.groupMode").isEqualTo("SEPARATE");
+        assertThat(api.put(admin, "/api/tenant/courses/" + courseId + "/groups/mode", "{\"mode\":\"SEPARATE\"}")).hasStatusOk()
+                .bodyJson().extractingPath("$.mode").isEqualTo("SEPARATE");
         assertThat(api.get(admin, "/api/tenant/courses/" + courseId)).bodyJson().extractingPath("$.groupMode").isEqualTo("SEPARATE");
-        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"groupMode\":\"X\"}")).hasStatus(422)
+        assertThat(api.put(admin, "/api/tenant/courses/" + courseId + "/groups/mode", "{\"mode\":\"X\"}")).hasStatus(422)
                 .bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
         assertThat(api.get(admin, "/api/tenant/courses/" + courseId)).bodyJson().extractingPath("$.groupMode").isEqualTo("SEPARATE");
         // el modo viaja en la vista de «mis cursos»

@@ -81,7 +81,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
         api.post(admin, "/api/tenant/courses/" + course + "/enrol-methods", "{\"type\":\"COHORT\",\"cohortId\":\"%s\"}".formatted(cohort));
         api.post(admin, "/api/tenant/courses/" + course + "/enrollments", "{\"userIds\":[\"%s\"],\"roleCode\":\"teacher\"}".formatted(teacher));
         api.post(admin, "/api/tenant/courses/" + course + "/groups", "{\"name\":\"Paralelo A\"}");
-        api.patch(admin, "/api/tenant/courses/" + course, "{\"groupMode\":\"SEPARATE\"}");
+        api.put(admin, "/api/tenant/courses/" + course + "/groups/mode", "{\"mode\":\"SEPARATE\"}");
         api.patch(admin, "/api/tenant/settings", "{}");
         return new World(course, sub, teacher, student, cohort);
     }

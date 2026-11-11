@@ -70,6 +70,17 @@ public class CourseGroupService {
         this.courseGroups = queries;
     }
 
+    /** Un paralelo con sus recuentos. */
+    public record Listed(CourseGroup group, Counts counts) { }
+
+    /** Paralelos que ve quien llama, cada uno con sus recuentos (los ajenos a un restringido ni aparecen ni se cuentan). */
+    @Transactional(readOnly = true)
+    public List<Listed> listWithCounts(UUID courseId) {
+        List<CourseGroup> all = list(courseId);
+        Map<UUID, Counts> counts = counts(courseId);
+        return all.stream().map(g -> new Listed(g, countsOf(counts, g.getId()))).toList();
+    }
+
     @Transactional(readOnly = true)
     public List<CourseGroup> list(UUID courseId) {
         CourseView c = courses.require(courseId);
@@ -150,7 +161,7 @@ public class CourseGroupService {
 
     /** Estudiantes y docentes vigentes de cada paralelo del curso (los suspendidos conservan la fila pero no cuentan). */
     @Transactional(readOnly = true)
-    public Map<UUID, Counts> counts(UUID courseId) {
+    Map<UUID, Counts> counts(UUID courseId) {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_VIEW, c);
         List<Enrollment> live = effective(enrollments.findByCourseId(courseId));
@@ -331,6 +342,14 @@ public class CourseGroupService {
         if (number != null && groups.findByCourseIdAndIdNumber(courseId, number).filter(o -> !o.getId().equals(selfId)).isPresent()) {
             throw new DomainException(ErrorCode.GROUP_ID_NUMBER_TAKEN);
         }
+    }
+
+    /** Cambia el modo de paralelos del curso, con la misma guarda que el resto de escrituras de paralelos. */
+    public String setMode(UUID courseId, String mode) {
+        CourseView c = courses.require(courseId);
+        requireManage(c);
+        courses.setGroupMode(courseId, mode);
+        return mode;
     }
 
     /** Gestionar paralelos exige {@code group:manage} y no estar restringido: quien lo está no puede levantarse la restricción. */

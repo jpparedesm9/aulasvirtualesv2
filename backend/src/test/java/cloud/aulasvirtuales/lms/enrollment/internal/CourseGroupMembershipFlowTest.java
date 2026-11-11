@@ -359,7 +359,7 @@ class CourseGroupMembershipFlowTest extends AbstractIntegrationTest {
 
     @Test
     void patchingTheCourseWithoutGroupModeKeepsIt() {
-        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"groupMode\":\"SEPARATE\"}")).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/courses/" + courseId + "/groups/mode", "{\"mode\":\"SEPARATE\"}")).hasStatusOk();
         assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"fullName\":\"Otro nombre\"}")).hasStatusOk()
                 .bodyJson().extractingPath("$.groupMode").isEqualTo("SEPARATE");
         assertThat(api.get(admin, "/api/tenant/courses/" + courseId)).bodyJson().extractingPath("$.groupMode").isEqualTo("SEPARATE");
