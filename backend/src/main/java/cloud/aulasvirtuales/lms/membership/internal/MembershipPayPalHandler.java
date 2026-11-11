@@ -5,7 +5,7 @@ import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.Memb
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
-/** Recibe de billing (R1) los eventos de las suscripciones de miembros, siempre por su id de PayPal, y el barrido del repaso (R4). */
+/** Recibe de billing (R1) los eventos de las suscripciones de miembros, siempre por su id de PayPal, el barrido del repaso (R4) y el reintento de bajas. */
 @Component
 class MembershipPayPalHandler implements PayPalSubscriptionHandler {
 
@@ -39,4 +39,7 @@ class MembershipPayPalHandler implements PayPalSubscriptionHandler {
 
     @Override
     public void sweep() { service.sweep(); }
+
+    @Override
+    public void retryPendingCancels() { service.retryPendingCancels(); }
 }

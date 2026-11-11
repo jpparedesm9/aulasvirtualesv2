@@ -3,6 +3,13 @@ export type PlanKind = 'FREE' | 'TIERED' | 'COMMUNITY';
 export type SubscriptionPeriod = 'MONTHLY' | 'ANNUAL';
 export type SubscriptionSource = 'PAYPAL' | 'COUPON' | 'MANUAL';
 export type SubscriptionStatus = 'PENDING' | 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'EXPIRED';
+/** Quién originó la baja (backend `CancelOrigin`). */
+export type CancelOrigin = 'SELF' | 'ADMIN' | 'USER_SUSPENDED' | 'TENANT_SUSPENDED' | 'PAYPAL' | 'PLATFORM';
+/** Motivos de baja que ofrece «Plan y uso» (backend `CancelReason.plan`). */
+export const PLAN_CANCEL_REASONS = ['PRICE', 'NOT_USING', 'MISSING_FEATURE', 'SWITCHING', 'OTHER'] as const;
+export type PlanCancelReasonCode = (typeof PLAN_CANCEL_REASONS)[number];
+/** Cuerpo opcional de `POST tenant/billing/cancel`: todo es opcional y nunca bloquea la baja. */
+export interface PlanCancelBody { reasonCode?: PlanCancelReasonCode; reasonText?: string }
 
 /** Un cupo mensual (ADR-0101): `limit` nulo = sin límite; `used` incluye lo cubierto por paquetes (`fromCredits`); `credits` = saldo de paquetes. */
 export interface Quota { limit: number | null; used: number; fromCredits: number; credits: number }
@@ -71,6 +78,11 @@ export interface SubscriptionView {
   currentPeriodStart: string | null;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  /** Datos de la baja (nulos si no se pidió o se marcó antes de registrarla). */
+  cancelRequestedAt: string | null;
+  cancelOrigin: CancelOrigin | null;
+  cancelReasonCode: string | null;
+  cancelReasonText: string | null;
 }
 
 export type PaymentStatus = 'COMPLETED' | 'REFUNDED';
@@ -99,6 +111,8 @@ export interface BillingOverview {
   annualFreeMonths: number;
   packs: PackView[];
   credits: CreditView[];
+  /** «Mantener mi plan» está disponible: el plan vigente está cancelado y todavía puede continuar. */
+  keepAvailable: boolean;
 }
 
 /**

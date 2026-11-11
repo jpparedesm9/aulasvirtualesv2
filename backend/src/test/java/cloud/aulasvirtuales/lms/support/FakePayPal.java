@@ -11,6 +11,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -48,9 +49,19 @@ public final class FakePayPal {
     private final Map<String, JsonNode> plans = new ConcurrentHashMap<>();
     private final Map<String, FakeOrder> orders = new ConcurrentHashMap<>();
     private final Map<String, String> webhooks = new ConcurrentHashMap<>();   // id -> url
+    private final Map<String, String> sales = new ConcurrentHashMap<>();   // saleId -> total en dólares («20.00»)
+    private final Map<String, String> refundsByKey = new ConcurrentHashMap<>();   // PayPal-Request-Id -> id del reembolso
+    private final Map<String, List<String>> refundIds = new ConcurrentHashMap<>();   // saleId -> reembolsos creados
+    private final Map<String, List<String>> refundKeys = new ConcurrentHashMap<>();   // saleId -> PayPal-Request-Id recibidos
+    private final Map<String, String> refundBodies = new ConcurrentHashMap<>();   // saleId -> último cuerpo recibido
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger seq = new AtomicInteger();
     private volatile boolean failCancellation;   // POST .../cancel responde 422 aunque la suscripción sea ACTIVE o SUSPENDED
+    private volatile boolean failRefund;   // POST .../sale/{id}/refund responde 422
+    private volatile String refundState = "completed";
+    private volatile boolean refundOutage;   // POST .../sale/{id}/refund responde 503
+    private final Set<String> refusedRefunds = ConcurrentHashMap.newKeySet();   // ventas cuyo reembolso responde 400 TRANSACTION_REFUSED
+    private final Set<String> refusedCancellations = ConcurrentHashMap.newKeySet();   // suscripciones cuya baja responde 422   // «state» del reembolso que devuelve PayPal
     private volatile boolean failPlanCreation;   // POST /v1/billing/plans responde 422
     private volatile boolean failSubscriptionReads;   // GET .../subscriptions/{id} responde 500
     private volatile String lastWebhookEvent;   // texto crudo (bytes UTF-8) del último webhook_event verificado
@@ -70,14 +81,39 @@ public final class FakePayPal {
 
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
-    public void reset() { subs.clear(); plans.clear(); orders.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false;
-        failSubscriptionReads = false; lastWebhookEvent = null; omitNextBillingTime = false; }
+    public void reset() { subs.clear(); plans.clear(); orders.clear(); sales.clear(); refundsByKey.clear(); refundIds.clear(); refundKeys.clear(); refundBodies.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false; failRefund = false; refundState = "completed"; refundOutage = false;
+        refusedRefunds.clear(); refusedCancellations.clear(); failSubscriptionReads = false; lastWebhookEvent = null; omitNextBillingTime = false; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), {@link #activate} no informa {@code next_billing_time}. */
     public void omitNextBillingTime(boolean omit) { omitNextBillingTime = omit; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la creación de planes de facturación falla con 422. */
     public void failPlanCreation(boolean fail) { failPlanCreation = fail; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la cancelación de suscripciones falla con 422. */
     public void failCancellation(boolean fail) { failCancellation = fail; }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), reembolsar una venta falla con 422. */
+    public void failRefund(boolean fail) { failRefund = fail; }
+    /** Hasta el siguiente {@link #reset()}, los reembolsos responden 201 con este {@code state} (p. ej. «pending», «failed»). */
+    public void refundState(String state) { refundState = state; }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), reembolsar responde 503 (PayPal caído). */
+    public void refundOutage(boolean outage) { refundOutage = outage; }
+    /** Hasta el siguiente {@link #reset()}, reembolsar esta venta responde 400 {@code TRANSACTION_REFUSED} (rechazo propio de la venta). */
+    public void refuseRefund(String saleId) { refusedRefunds.add(saleId); }
+    /** Hasta el siguiente {@link #reset()}, cancelar esta suscripción responde 422 aunque esté ACTIVE (rechazo propio de la fila). */
+    public void refuseCancellation(String subscriptionId) { refusedCancellations.add(subscriptionId); }
+    /** Deshace {@link #refuseCancellation}: cancelar esta suscripción vuelve a funcionar. */
+    public void acceptCancellation(String subscriptionId) { refusedCancellations.remove(subscriptionId); }
+    /** Suscripción ya aprobada (ACTIVE, próximo cobro en 30 días) sin pasar por su creación: para sembrar muchas de una vez. */
+    public void seedActive(String id) {
+        Instant now = Instant.now();
+        subs.put(id, new FakeSub(id, "P-SEEDED", null, "ACTIVE", now, now.plus(30, ChronoUnit.DAYS)));
+    }
+    /** Declara una venta v1 con su total en dólares («20.00»); una venta no declarada se reembolsa por 20.00. */
+    public void registerSale(String saleId, String total) { sales.put(saleId, total); }
+    /** Ids de los reembolsos creados para la venta (uno por clave de idempotencia distinta). */
+    public List<String> refundIds(String saleId) { return List.copyOf(refundIds.getOrDefault(saleId, List.of())); }
+    /** Valores de {@code PayPal-Request-Id} recibidos para la venta, en orden de llegada (con repeticiones). */
+    public List<String> refundRequestIds(String saleId) { return List.copyOf(refundKeys.getOrDefault(saleId, List.of())); }
+    /** Último cuerpo JSON recibido al reembolsar la venta. */
+    public String refundBody(String saleId) { return refundBodies.get(saleId); }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), leer una suscripción responde 500. */
     public void failSubscriptionReads(boolean fail) { failSubscriptionReads = fail; }
     /** Texto exacto del {@code webhook_event} del último sobre de verificación recibido, tal como llegó en el cuerpo. */
@@ -103,6 +139,10 @@ public final class FakePayPal {
     public void activate(String id) {
         subs.computeIfPresent(id, (k, s) -> s.with("ACTIVE", omitNextBillingTime ? null
                 : s.startTime().isAfter(Instant.now()) ? s.startTime() : Instant.now().plus(30, ChronoUnit.DAYS)));
+    }
+    /** Llegó el inicio (futuro al crearla) de una suscripción aprobada: {@code start_time} pasa a {@code start} y PayPal cobra el siguiente un mes después. */
+    public void started(String id, Instant start) {
+        subs.computeIfPresent(id, (k, s) -> new FakeSub(s.id(), s.planId(), s.customId(), s.status(), start, start.plus(30, ChronoUnit.DAYS)));
     }
     public void suspend(String id) { subs.computeIfPresent(id, (k, s) -> s.with("SUSPENDED", s.nextBillingTime())); }
     /** La persona aprobó el pedido en PayPal (pendiente de captura). */
@@ -231,12 +271,14 @@ public final class FakePayPal {
                             + (s.nextBillingTime() == null ? "" : ",\"billing_info\":{\"next_billing_time\":\"" + s.nextBillingTime() + "\"}")
                             // como PayPal: mientras espera la aprobación, la suscripción sigue ofreciendo su enlace de aprobación
                             + ("APPROVAL_PENDING".equals(s.status()) ? ",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/approve/" + s.id() + "\"}]" : "") + "}");
+                } else if (method.equals("POST") && path.matches("/v1/payments/sale/[^/]+/refund")) {
+                    refundSale(ex, path.split("/")[4], n);
                 } else if (method.equals("POST") && path.matches("/v1/billing/subscriptions/[^/]+/cancel")) {
                     String id = path.split("/")[4];
                     FakeSub s = subs.get(id);
                     if (s == null) {
                         reply(ex, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
-                    } else if (failCancellation || !("ACTIVE".equals(s.status()) || "SUSPENDED".equals(s.status()))) {
+                    } else if (failCancellation || refusedCancellations.contains(id) || !("ACTIVE".equals(s.status()) || "SUSPENDED".equals(s.status()))) {
                         reply(ex, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"SUBSCRIPTION_STATUS_INVALID\"}]}");
                     } else {
                         cancel(id);
@@ -246,6 +288,42 @@ public final class FakePayPal {
                     reply(ex, 404, "{\"name\":\"NOT_FOUND\"}");
                 }
             }
+        }
+    }
+
+    /**
+     * Reembolso total como PayPal: la misma {@code PayPal-Request-Id} devuelve el mismo reembolso; otra clave sobre una venta ya
+     * reembolsada ⇒ 400 {@code TRANSACTION_REFUSED}.
+     */
+    private void refundSale(HttpExchange ex, String saleId, JsonNode body) throws IOException {
+        String key = ex.getRequestHeaders().getFirst("PayPal-Request-Id");
+        refundKeys.computeIfAbsent(saleId, k -> new CopyOnWriteArrayList<>()).add(String.valueOf(key));
+        refundBodies.put(saleId, body.toString());
+        if (failRefund) {
+            reply(ex, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\"}");
+            return;
+        }
+        if (refundOutage) {
+            reply(ex, 503, "{\"name\":\"SERVICE_UNAVAILABLE\"}");
+            return;
+        }
+        if (refusedRefunds.contains(saleId)) {
+            reply(ex, 400, "{\"name\":\"TRANSACTION_REFUSED\"}");
+            return;
+        }
+        String total = sales.getOrDefault(saleId, "20.00");
+        synchronized (refundIds) {
+            String id = key == null ? null : refundsByKey.get(key);
+            if (id == null) {
+                if (!refundIds.getOrDefault(saleId, List.of()).isEmpty()) {
+                    reply(ex, 400, "{\"name\":\"TRANSACTION_REFUSED\"}");
+                    return;
+                }
+                id = "REF-" + seq.incrementAndGet();
+                if (key != null) refundsByKey.put(key, id);
+                refundIds.computeIfAbsent(saleId, k -> new CopyOnWriteArrayList<>()).add(id);
+            }
+            reply(ex, 201, "{\"id\":\"" + id + "\",\"state\":\"" + refundState + "\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"" + total + "\",\"currency\":\"USD\"}}");
         }
     }
 

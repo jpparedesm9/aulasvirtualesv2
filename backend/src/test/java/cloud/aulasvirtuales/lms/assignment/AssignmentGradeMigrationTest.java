@@ -14,7 +14,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
-/** V45: la capability assignment:grade se registra y se concede por arquetipo a las instituciones existentes. */
+/** V46: la capability assignment:grade se registra y se concede por arquetipo a las instituciones existentes. */
 class AssignmentGradeMigrationTest extends AbstractIntegrationTest {
 
     @Autowired Environment env;
@@ -31,7 +31,7 @@ class AssignmentGradeMigrationTest extends AbstractIntegrationTest {
         j = new JdbcTemplate(ds);
         // Institución "anterior" a la migración: roles sin la capability nueva.
         tenant = UUID.randomUUID();
-        j.update("INSERT INTO tenant(id, slug, name, status) VALUES (?, ?, 'V45', 'ACTIVE')", tenant, "v45" + tenant.toString().substring(0, 8));
+        j.update("INSERT INTO tenant(id, slug, name, status) VALUES (?, ?, 'V46', 'ACTIVE')", tenant, "v45" + tenant.toString().substring(0, 8));
         systemNode = j.queryForObject("INSERT INTO scope_node(tenant_id, level, path) VALUES (?, 10, 'v45'::ltree) RETURNING id", Long.class, tenant);
         int i = 0;
         for (String archetype : List.of("MANAGER", "EDITING_TEACHER", "TEACHER", "STUDENT", "AUTHENTICATED")) {
@@ -55,7 +55,7 @@ class AssignmentGradeMigrationTest extends AbstractIntegrationTest {
 
     private void runBackfill() throws Exception {
         String block;
-        try (var in = AssignmentGradeMigrationTest.class.getResourceAsStream("/db/migration/V45__assignment_grade.sql")) {
+        try (var in = AssignmentGradeMigrationTest.class.getResourceAsStream("/db/migration/V46__assignment_grade.sql")) {
             String all = new String(in.readAllBytes(), StandardCharsets.UTF_8);
             int start = all.indexOf("DO $$");
             block = all.substring(start, all.indexOf("$$;", start + 5) + 3);

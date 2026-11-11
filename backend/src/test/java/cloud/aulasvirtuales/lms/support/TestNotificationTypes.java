@@ -16,11 +16,14 @@ public class TestNotificationTypes implements NotificationTypes {
     public static final String ALL = "test.all";
     public static final String BELL = "test.bell";
     public static final String MUST = "test.must";
+    /** Obligatorio y con la opción de llegar también a cuentas suspendidas. */
+    public static final String SUSPENDED_TOO = "test.suspended-too";
 
     @Override
     public List<NotificationType> types() {
         return List.of(new NotificationType(ALL, NotificationMode.ALL, false),
                 new NotificationType(BELL, NotificationMode.IN_APP, false),
-                new NotificationType(MUST, NotificationMode.ALL, true));
+                new NotificationType(MUST, NotificationMode.ALL, true),
+                new NotificationType(SUSPENDED_TOO, NotificationMode.ALL, true, true));
     }
 }

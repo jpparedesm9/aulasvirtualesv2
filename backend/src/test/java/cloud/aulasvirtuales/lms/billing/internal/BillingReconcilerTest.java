@@ -7,6 +7,7 @@ import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
 import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.RecordingPayPalHandler;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -24,6 +25,8 @@ class BillingReconcilerTest extends BillingTestSupport {
 
     @Autowired BillingReconciler reconciler;
     @Autowired SubscriptionService service;
+    @Autowired RecordingPayPalHandler recording;
+    @Autowired cloud.aulasvirtuales.lms.tenancy.TenantLookup tenantLookup;
 
     /** El catálogo es global: el checkout crea planes de PayPal perezosos; cada prueba lo deja como lo sembró la migración. */
     @AfterEach
@@ -358,5 +361,106 @@ class BillingReconcilerTest extends BillingTestSupport {
             rs.next();
             assertThat(rs.getBoolean(1)).isTrue();
         }
+    }
+
+    /** El tic rápido de bajas pendientes llama a los manejadores bajo el mismo candado de sesión que el repaso y lo suelta al terminar. */
+    @Test
+    void theCancelRetryTickRunsTheHandlersUnderTheReconcileLock() throws SQLException {
+        recording.reset();
+        try (Connection other = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password"))) {
+            try (var st = other.createStatement()) { st.execute("SELECT pg_advisory_lock(hashtextextended('billing:reconcile', 0))"); }
+            reconciler.retryCancels();
+            assertThat(recording.cancelRetries()).isZero();   // otro nodo tiene el candado: este se salta
+            try (var st = other.createStatement()) { st.execute("SELECT pg_advisory_unlock(hashtextextended('billing:reconcile', 0))"); }
+        }
+        reconciler.retryCancels();
+        assertThat(recording.cancelRetries()).isEqualTo(1);
+        assertThat(recording.sweeps()).isZero();   // solo reintenta bajas: el repaso completo sigue cada 6 h
+        try (Connection other = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password")); var st = other.createStatement();
+             var rs = st.executeQuery("SELECT pg_try_advisory_lock(hashtextextended('billing:reconcile', 0))")) {
+            rs.next();
+            assertThat(rs.getBoolean(1)).isTrue();
+        }
+    }
+    /**
+     * Cobros tardíos sin reembolsar (de cualquier tipo): el tic rápido los reembolsa con la clave «late-» + venta. Con PayPal caído
+     * (5xx) la pasada se detiene tras 5 caídas seguidas (no sostiene el candado compartido); el resto espera al siguiente tic.
+     */
+    @Test
+    void theRetryTickRefundsLateChargesAndStopsAfterFiveConsecutivePayPalFailures() {
+        List<String> sales = new java.util.ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            String sale = "SALE-LT-" + UUID.randomUUID();
+            sales.add(sale);
+            superuser(("INSERT INTO billing_payment (id, tenant_id, kind, amount_cents, paypal_sale_id, status, paid_at, late_charge)"
+                    + " VALUES ('%s', '%s', 'PLATFORM_PLAN', 2000, '%s', 'COMPLETED', now() - interval '%d minutes', true)").formatted(UUID.randomUUID(), t.tenantId(), sale, 10 - i));
+        }
+        FakePayPal.get().refundOutage(true);   // 503: caída de PayPal
+        reconciler.retryCancels();
+        assertThat(FakePayPal.get().count("POST", "/v1/payments/sale/")).isEqualTo(5);
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = '" + t.tenantId() + "' AND status = 'COMPLETED'")).isEqualTo(7);
+        FakePayPal.get().refundOutage(false);
+        reconciler.retryCancels();
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = '" + t.tenantId() + "' AND status = 'REFUNDED'")).isEqualTo(7);
+        for (String sale : sales) {
+            assertThat(FakePayPal.get().refundIds(sale)).hasSize(1);
+            assertThat(FakePayPal.get().refundRequestIds(sale)).containsOnly("late-" + sale);
+        }
+        long calls = FakePayPal.get().count("POST", "/v1/payments/sale/");
+        reconciler.retryCancels();   // ya reembolsados: no se vuelve a llamar a PayPal
+        assertThat(FakePayPal.get().count("POST", "/v1/payments/sale/")).isEqualTo(calls);
+    }
+    /**
+     * Red de seguridad del oyente de la suspensión (y relleno de las ya suspendidas al desplegar): una institución SUSPENDED cuyo plan
+     * no tiene la baja pedida (el evento se perdió) la recibe en el siguiente repaso, con origen TENANT_SUSPENDED; un segundo repaso no
+     * repite nada. Se llama al barrido directamente: {@code tick()} se omite en silencio si el tic programado tiene el candado.
+     */
+    @Test
+    void aSuspendedTenantWhosePlanHasNoCancelGetsItOnTheNextSweepAndOnlyOnce() {
+        String id = checkout("BASIC");
+        activateAtPayPal(id);
+        superuser("UPDATE tenant SET status = 'SUSPENDED' WHERE id = '" + t.tenantId() + "'");   // sin pasar por setStatus: no hay evento
+        tenantLookup.evict(t.tenantId());
+        assertThat(sub(id).cancellation()).isNull();
+
+        reconciler.sweep();
+
+        SubscriptionStore.Sub after = sub(id);
+        assertThat(after.cancellation()).isNotNull();
+        assertThat(after.cancellation().origin()).isEqualTo(cloud.aulasvirtuales.lms.billing.CancelOrigin.TENANT_SUSPENDED);
+        assertThat(after.cancellation().pending()).isFalse();
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.ACTIVE);   // conserva su periodo pagado
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        String cancelPath = "/v1/billing/subscriptions/" + paypalIdOf(id) + "/cancel";
+        assertThat(FakePayPal.get().count("POST", cancelPath)).isEqualTo(1);
+
+        reconciler.sweep();   // ya pedida y confirmada: nada que repetir
+
+        assertThat(FakePayPal.get().count("POST", cancelPath)).isEqualTo(1);
+        assertThat(sub(id).cancellation().requestedAt()).isEqualTo(after.cancellation().requestedAt());
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    /** Cinco ventas que PayPal rechaza siempre (4xx) a la cabeza de la cola no detienen la pasada: la sexta se reembolsa en el mismo tic. */
+    @Test
+    void lateChargesThatPayPalRefusesNeverBlockTheNewerOnes() {
+        List<String> sales = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            String sale = "SALE-LR-" + UUID.randomUUID();
+            sales.add(sale);
+            superuser(("INSERT INTO billing_payment (id, tenant_id, kind, amount_cents, paypal_sale_id, status, paid_at, late_charge)"
+                    + " VALUES ('%s', '%s', 'PLATFORM_PLAN', 2000, '%s', 'COMPLETED', now() - interval '%d minutes', true)").formatted(UUID.randomUUID(), t.tenantId(), sale, 10 - i));
+            if (i < 5) FakePayPal.get().refuseRefund(sale);
+        }
+        reconciler.retryCancels();
+        for (int i = 0; i < 5; i++) {
+            assertThat(FakePayPal.get().refundRequestIds(sales.get(i))).hasSize(1);
+            assertThat(FakePayPal.get().refundIds(sales.get(i))).isEmpty();
+        }
+        assertThat(FakePayPal.get().refundIds(sales.get(5))).hasSize(1);
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE paypal_sale_id = '" + sales.get(5) + "' AND status = 'REFUNDED'")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = '" + t.tenantId() + "' AND status = 'COMPLETED'")).isEqualTo(5);
     }
 }

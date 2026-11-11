@@ -41,7 +41,8 @@ class UserAccountSlotOrderTest {
         when(hasher.hash(anyString())).thenReturn("{argon2}hash");
         when(users.saveAndFlush(any(AppUser.class))).thenAnswer(inv -> inv.getArgument(0));
         service = new UserAccountService(users, hasher, mock(PasswordPolicy.class), mock(SecurityPolicies.class), mock(LoginAttemptService.class),
-                new StaticListableBeanFactory(Map.of("guard", guard)).getBeanProvider(UserSlotGuard.class), mock(Messages.class));
+                new StaticListableBeanFactory(Map.of("guard", guard)).getBeanProvider(UserSlotGuard.class), mock(Messages.class),
+                mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     @Test

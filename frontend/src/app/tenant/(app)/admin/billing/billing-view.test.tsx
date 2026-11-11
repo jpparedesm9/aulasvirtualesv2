@@ -14,11 +14,12 @@ const plans: BillingOverview['plans'] = [
 ];
 const freeOverview: BillingOverview = {
   entitlement: { planCode: 'FREE', kind: 'FREE', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: null, periodEnd: null, cancelAtPeriodEnd: false, ...ENTITLEMENT_V2 },
-  current: null, scheduled: null, pending: null, plans, annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: true, annualFreeMonths: 2, packs: [], credits: [],
+  current: null, scheduled: null, pending: null, plans, annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: true, annualFreeMonths: 2, packs: [], credits: [], keepAvailable: false,
 };
 const sub = (over: Partial<SubscriptionView>): SubscriptionView => ({
   id: 'sub-1', planCode: 'BASIC', planName: 'Básico', period: 'MONTHLY', source: 'PAYPAL', status: 'ACTIVE', effectiveFrom: '2026-10-01T00:00:00Z',
-  currentPeriodStart: '2026-10-01T00:00:00Z', currentPeriodEnd: '2026-11-01T00:00:00Z', cancelAtPeriodEnd: false, ...over,
+  currentPeriodStart: '2026-10-01T00:00:00Z', currentPeriodEnd: '2026-11-01T00:00:00Z', cancelAtPeriodEnd: false,
+  cancelRequestedAt: null, cancelOrigin: null, cancelReasonCode: null, cancelReasonText: null, ...over,
 });
 const paid = (over: Partial<BillingOverview> = {}): BillingOverview => ({
   ...freeOverview,
@@ -119,6 +120,50 @@ describe('BillingView', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sí, cancelar' }));
     await waitFor(() => expect(calls.some((c) => c.url === 'tenant/billing/cancel' && c.method === 'POST')).toBe(true));
     expect(await screen.findByText('Plan cancelado')).toBeInTheDocument();
+  });
+
+  it('cancelling without a reason still takes two clicks and sends an empty body', async () => {
+    const calls = mockApi({ 'POST tenant/billing/cancel': ok(paid({ current: sub({ cancelAtPeriodEnd: true }) })) }, paid());
+    render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar plan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByLabelText('Motivo (opcional)')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sí, cancelar' }));
+    await waitFor(() => expect(calls.some((c) => c.url === 'tenant/billing/cancel' && c.method === 'POST')).toBe(true));
+    expect(calls.find((c) => c.url === 'tenant/billing/cancel')?.body).toEqual({});
+  });
+
+  it('cancelling sends the optional reason code and the trimmed free text', async () => {
+    const calls = mockApi({ 'POST tenant/billing/cancel': ok(paid({ current: sub({ cancelAtPeriodEnd: true }) })) }, paid());
+    render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar plan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByLabelText('Motivo (opcional)'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Falta una función que necesito' }));
+    await userEvent.type(within(dialog).getByLabelText('Cuéntanos más (opcional)'), '  Necesito informes  ');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sí, cancelar' }));
+    await waitFor(() => expect(calls.some((c) => c.url === 'tenant/billing/cancel')).toBe(true));
+    expect(calls.find((c) => c.url === 'tenant/billing/cancel')?.body).toEqual({ reasonCode: 'MISSING_FEATURE', reasonText: 'Necesito informes' });
+  });
+
+  it('a cancelled plan offers "Mantener mi plan" instead of cancelling and goes to PayPal', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const cancelled = paid({ current: sub({ cancelAtPeriodEnd: true, cancelRequestedAt: '2026-10-20T00:00:00Z', cancelOrigin: 'SELF' }), keepAvailable: true });
+    const calls = mockApi({ 'POST tenant/billing/keep': () => Response.json({ subscriptionId: 'sub-9', approveUrl: 'https://www.paypal.com/approve/1' }) }, cancelled);
+    render(<BillingView initial={cancelled} locale="es" paypalReturn={null} />);
+    expect(screen.queryByRole('button', { name: 'Cancelar plan' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Mantener mi plan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continuar a PayPal' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://www.paypal.com/approve/1'));
+    expect(calls.some((c) => c.url === 'tenant/billing/keep' && c.method === 'POST')).toBe(true);
+  });
+
+  it('"Mantener mi plan" is hidden when the backend says keeping is not available', () => {
+    mockApi({});
+    render(<BillingView initial={paid({ current: sub({ cancelAtPeriodEnd: true }), keepAvailable: false })} locale="es" paypalReturn={null} />);
+    expect(screen.queryByRole('button', { name: 'Mantener mi plan' })).toBeNull();
   });
 
   it('checkout confirms, posts the plan and period and goes to PayPal', async () => {

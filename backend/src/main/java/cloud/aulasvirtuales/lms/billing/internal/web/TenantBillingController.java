@@ -21,6 +21,9 @@ import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutRequest
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutResponse;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponRedeemRequest;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PaymentView;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PlanCancelRequest;
+import cloud.aulasvirtuales.lms.billing.CancelReason;
+import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.ReturnRequest;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.SubscriptionView;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -81,7 +84,7 @@ public class TenantBillingController {
         return new BillingOverview(o.entitlement(), view(o.current(), byId), view(o.scheduled(), byId), view(o.pending(), byId), catalog.publicPlans(), settings.annualDiscountPct(),
                 settings.salesContactUrl().orElse(null), pays, o.paypalConfigured(), settings.annualFreeMonths(),
                 packs.active().stream().map(PlatformBillingController::packView).toList(),
-                credits.of(tenantId).stream().map(PlatformBillingController::creditView).toList());
+                credits.of(tenantId).stream().map(PlatformBillingController::creditView).toList(), o.keepAvailable());
     }
 
     private String planCodeOf(UUID subscriptionId, Map<UUID, BillingPlanStore.Plan> byId, Map<UUID, String> cache) {
@@ -110,10 +113,19 @@ public class TenantBillingController {
         return overview();
     }
 
+    /** «Cancelar plan» con motivo opcional (spec §4.6). Sin cuerpo vale igual que antes; un código fuera de la lista o un texto largo: 422. */
     @PostMapping("/cancel")
-    public BillingOverview cancel() {
-        service.cancel(TenantContext.require());
+    public BillingOverview cancel(@RequestBody(required = false) PlanCancelRequest body) {
+        CancelReason reason = body == null ? CancelReason.NONE : CancelReason.plan(body.reasonCode(), body.reasonText());
+        service.cancel(TenantContext.require(), AuthenticatedPrincipal.current().userId(), reason);
         return overview();
+    }
+
+    /** «Mantener mi plan» (spec §4.3): checkout del mismo plan y periodicidad con el primer cobro al fin del periodo pagado. */
+    @PostMapping("/keep")
+    public CheckoutResponse keep() {
+        SubscriptionService.Checkout c = service.keep(TenantContext.require(), AuthenticatedPrincipal.current().userId());
+        return new CheckoutResponse(c.subscriptionId(), c.approveUrl());
     }
 
     /** Compra de un paquete (ADR-0101): crea el pedido en PayPal y devuelve la URL de aprobación. */
@@ -139,7 +151,9 @@ public class TenantBillingController {
     static SubscriptionView view(Sub s, Map<UUID, BillingPlanStore.Plan> plans) {
         if (s == null) return null;
         BillingPlanStore.Plan p = plans.get(s.planId());
+        Cancellation c = s.cancellation();
         return new SubscriptionView(s.id(), p == null ? null : p.code(), p == null ? null : p.name(), s.period(), s.source(), s.status(), s.effectiveFrom(),
-                s.currentPeriodStart(), s.currentPeriodEnd(), s.cancelAtPeriodEnd());
+                s.currentPeriodStart(), s.currentPeriodEnd(), s.cancelAtPeriodEnd(), c == null ? null : c.requestedAt(), c == null ? null : c.origin(),
+                c == null ? null : c.reasonCode(), c == null ? null : c.reasonText());
     }
 }

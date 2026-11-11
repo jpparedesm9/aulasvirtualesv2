@@ -62,7 +62,7 @@ class MembershipEnrollmentTest extends MembershipTestSupport {
         String token = member("socio2");
         api.post(token, "/api/tenant/membership/join", "{}");
         UUID userId = idOf(token);
-        lifecycle.cancelByMember(t.tenantId(), userId);   // gratuita: vence al instante
+        lifecycle.cancelByMember(t.tenantId(), userId, null);   // gratuita: vence al instante
         assertThat(myCourses(token)).isEmpty();
         assertThat(membershipEnrollments(userId, "SUSPENDED")).isEqualTo(1);
         assertThat(api.post(token, "/api/tenant/membership/join", "{}").getResponse().getStatus()).isEqualTo(200);
@@ -80,7 +80,7 @@ class MembershipEnrollmentTest extends MembershipTestSupport {
         api.post(token, "/api/tenant/membership/join", "{}");
         UUID userId = idOf(token);
         assertThat(membershipEnrollments(userId, "ACTIVE")).isEqualTo(2);
-        var cancelled = lifecycle.cancelByMember(t.tenantId(), userId);
+        var cancelled = lifecycle.cancelByMember(t.tenantId(), userId, null);
         assertThat(cancelled.status()).isEqualTo(SubscriptionStatus.EXPIRED);
         assertThat(cancelled.source()).isEqualTo(MemberSource.FREE);
         assertThat(memberSubs.openOf(t.tenantId(), userId)).isEmpty();
@@ -129,7 +129,7 @@ class MembershipEnrollmentTest extends MembershipTestSupport {
         UUID userId = idOf(token);
         assertThat(api.post(admin, "/api/tenant/courses/" + a + "/enrollments", "{\"userIds\":[\"" + userId + "\"]}").getResponse().getStatus()).isEqualTo(201);
         api.post(token, "/api/tenant/membership/join", "{}");
-        lifecycle.cancelByMember(t.tenantId(), userId);
+        lifecycle.cancelByMember(t.tenantId(), userId, null);
         assertThat(myCourses(token)).containsExactly(a);   // la matrícula manual sigue dando acceso
     }
 
@@ -151,7 +151,7 @@ class MembershipEnrollmentTest extends MembershipTestSupport {
         String token = member("socio7");
         UUID userId = idOf(token);
         api.post(token, "/api/tenant/membership/join", "{}");
-        lifecycle.cancelByMember(t.tenantId(), userId);   // vence: sus matrículas quedan SUSPENDED
+        lifecycle.cancelByMember(t.tenantId(), userId, null);   // vence: sus matrículas quedan SUSPENDED
         assertThat(membershipEnrollments(userId, "SUSPENDED")).isEqualTo(1);
         // el oyente de un alta anterior decidió «activo» y su lote corre ahora, con el miembro ya vencido
         assertThat(TenantContext.runAs(t.tenantId(), () -> sync.enrolPass(t.tenantId(), userId))).isZero();

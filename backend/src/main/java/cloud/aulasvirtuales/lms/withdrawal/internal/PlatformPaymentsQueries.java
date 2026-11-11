@@ -10,7 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Lecturas del portal entre instituciones sobre tablas globales sin RLS (spec C §5 «Pagos»): un movimiento por cobro de plan o de
- * membresía, por reembolso (manual de A o REFUND/REVERSAL del libro mayor de B) y por retiro pagado. El importe lleva el signo de la
+ * membresía, por reembolso (manual de A, de un cobro tardío de cualquier tipo, que nunca entra en el libro mayor, o REFUND/REVERSAL del
+ * libro mayor de B) y por retiro pagado. El importe lleva el signo de la
  * caja de la plataforma: cobros +, reembolsos −, retiros −neto (la comisión, aparte). Solo lectura; no toca datos de destino.
  *
  * <p>Límite conocido (C7): los reembolsos parciales adicionales de B que se registran a mano como ADJUSTMENT no aparecen como REFUND
@@ -28,6 +29,15 @@ public class PlatformPaymentsQueries {
     public record LedgerRow(UUID id, String kind, long amountCents, Instant availableAt, Instant createdAt, UUID paymentId, UUID withdrawalId,
                             String note) { }
 
+    /**
+     * Una baja pedida que aún no se confirmó en PayPal ({@code MEMBERSHIP} o {@code PLAN}) o un cobro tardío sin reembolsar ({@code LATE_CHARGE},
+     * con {@code origin} nulo). {@code ageHours} son las horas enteras desde que se pidió o se cobró.
+     */
+    public record PendingCancellation(String kind, UUID tenantId, String tenantName, UUID subscriptionId, Instant requestedAt, String origin, long ageHours) { }
+
+    /** Tope de filas de la lista de bajas pendientes: es una cola de trabajo, no un historial. */
+    private static final int PENDING_CANCELLATIONS_CAP = 500;
+
     /** Nota: {@code COMMISSION_REFUND} no genera fila REFUND (solo resta del total de comisión), así que el filtro REFUND no la incluye, a propósito. */
     private static final String MOVEMENTS = """
             SELECT b.id, b.tenant_id, b.kind AS type, b.paid_at AS moved_at, b.amount_cents::bigint AS amount_cents, NULL::bigint AS commission_cents,
@@ -35,7 +45,7 @@ public class PlatformPaymentsQueries {
               FROM billing_payment b
             UNION ALL
             SELECT b.id, b.tenant_id, 'REFUND', b.refunded_at, -b.amount_cents::bigint, NULL::bigint, b.paypal_sale_id, 'REFUNDED'
-              FROM billing_payment b WHERE b.kind IN ('PLATFORM_PLAN','ADDON_PACK') AND b.refunded_at IS NOT NULL
+              FROM billing_payment b WHERE (b.kind IN ('PLATFORM_PLAN','ADDON_PACK') OR b.late_charge) AND b.refunded_at IS NOT NULL
             UNION ALL
             SELECT l.id, l.tenant_id, 'REFUND', l.created_at, l.amount_cents, NULL::bigint, p.paypal_sale_id, l.kind
               FROM ledger_entry l LEFT JOIN billing_payment p ON p.id = l.payment_id WHERE l.kind IN ('REFUND','REVERSAL')
@@ -104,5 +114,36 @@ public class PlatformPaymentsQueries {
                 .query((rs, n) -> new LedgerRow(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getLong("amount_cents"),
                         WithdrawalStore.ts(rs, "available_at"), WithdrawalStore.ts(rs, "created_at"), rs.getObject("payment_id", UUID.class),
                         rs.getObject("withdrawal_id", UUID.class), rs.getString("note"))).list();
+    }
+
+    /**
+     * Bajas pedidas sin confirmar y cobros tardíos aún sin reembolsar, la más antigua primero. Los predicados replican los de
+     * {@code MemberSubscriptionStore.pendingCancels}, {@code SubscriptionStore.pendingCancels} y {@code PaymentStore.lateChargesToRefund}.
+     */
+    @Transactional(readOnly = true)
+    public List<PendingCancellation> pendingCancellations() {
+        return jdbc.sql("""
+                SELECT p.kind, p.tenant_id, tn.name AS tenant_name, p.subscription_id, p.requested_at, p.origin,
+                       floor(extract(epoch FROM (now() - p.requested_at)) / 3600)::bigint AS age_hours
+                  FROM (
+                    SELECT 'MEMBERSHIP' AS kind, s.tenant_id, s.id AS subscription_id, s.cancel_requested_at AS requested_at, s.cancel_origin AS origin
+                      FROM member_subscription s
+                     WHERE s.status IN ('PENDING','ACTIVE','PAST_DUE','EXPIRED') AND s.source = 'PAYPAL' AND s.paypal_subscription_id IS NOT NULL
+                       AND s.cancel_requested_at IS NOT NULL AND s.cancel_confirmed_at IS NULL
+                    UNION ALL
+                    SELECT 'PLAN', s.tenant_id, s.id, s.cancel_requested_at, s.cancel_origin
+                      FROM tenant_subscription s
+                     WHERE s.status IN ('PENDING','ACTIVE','PAST_DUE') AND s.source = 'PAYPAL' AND s.paypal_subscription_id IS NOT NULL
+                       AND s.cancel_requested_at IS NOT NULL AND s.cancel_confirmed_at IS NULL
+                    UNION ALL
+                    SELECT 'LATE_CHARGE', b.tenant_id, coalesce(b.member_subscription_id, b.subscription_id), b.paid_at, NULL
+                      FROM billing_payment b
+                     WHERE b.late_charge AND b.status = 'COMPLETED' AND b.paypal_sale_id IS NOT NULL
+                  ) p JOIN tenant tn ON tn.id = p.tenant_id
+                 ORDER BY p.requested_at, p.subscription_id LIMIT :cap""")
+                .param("cap", PENDING_CANCELLATIONS_CAP)
+                .query((rs, n) -> new PendingCancellation(rs.getString("kind"), rs.getObject("tenant_id", UUID.class), rs.getString("tenant_name"),
+                        rs.getObject("subscription_id", UUID.class), WithdrawalStore.ts(rs, "requested_at"), rs.getString("origin"),
+                        rs.getLong("age_hours"))).list();
     }
 }

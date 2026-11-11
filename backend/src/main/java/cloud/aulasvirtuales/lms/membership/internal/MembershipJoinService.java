@@ -52,6 +52,12 @@ public class MembershipJoinService {
     public record PublicCourse(UUID id, String fullName, String summary) { }
     public record PublicView(boolean enabled, int priceCents, String title, String benefits, List<PublicCourse> courses) { }
     public record JoinResult(UUID subscriptionId, String approvalUrl, boolean confirmationSent) { }
+    /**
+     * «Mi membresía»: la suscripción que cuenta, su sucesora aprobada (nula si no mantuvo la cancelada) y si puede mantenerla ahora.
+     *
+     * @param keepPriceCents precio de la oferta de hoy con el que se mantendría; nulo si no puede
+     */
+    public record Mine(MemberSub current, MemberSub successor, boolean keepAvailable, Integer keepPriceCents) { }
 
     private final MembershipOfferService offers;
     private final MembershipOfferStore offerStore;
@@ -190,7 +196,68 @@ public class MembershipJoinService {
         return lifecycle.confirmFree(tenantId, () -> confirmations.consumeConfirmation(token)).status();
     }
 
-    public Optional<MemberSub> mine(UUID tenantId, UUID userId) { return subs.latestOf(tenantId, userId); }
+    /**
+     * «Mi membresía»: la suscripción que hoy cuenta (la abierta más antigua que no haya terminado; si no, la abierta más antigua; sin
+     * abiertas, la más reciente, vencida o no), su sucesora aprobada si mantuvo la cancelada, y si puede mantenerla ahora (con el precio
+     * de la oferta de hoy, nulo si no puede).
+     */
+    public Optional<Mine> mine(UUID tenantId, UUID userId) {
+        List<MemberSub> open = subs.openAllOf(tenantId, userId);
+        Instant now = Instant.now();
+        Optional<MemberSub> current = open.stream().filter(s -> !ended(s, now)).findFirst().or(() -> open.stream().findFirst())
+                .or(() -> subs.latestOf(tenantId, userId));
+        if (current.isEmpty()) return Optional.empty();
+        MembershipOfferStore.Offer offer = offerStore.get(tenantId);
+        boolean keep = keepOffered(tenantId, offer) && MemberSubscriptionService.keepable(open, now).isPresent();
+        MemberSub successor = lifecycle.approvedSuccessorOf(current.get()).orElse(null);
+        return Optional.of(new Mine(current.get(), successor, keep, keep ? offer.priceCents() : null));
+    }
+
+    /**
+     * «Mantener mi suscripción» (spec §4.3): crea la sucesora de la cancelada vigente (PENDING, {@code succeeds_id}, precio de la oferta
+     * de hoy, sin crear cuenta ni consumir cupo) y su suscripción de PayPal con el primer cobro el día en que termina lo ya pagado;
+     * devuelve el enlace de aprobación. Una sucesora PENDING anterior se retira antes (como un checkout abandonado). 409 BILLING_STATE
+     * si no hay una cancelada con periodo por delante, ya hay una que se renueva, o la oferta está cerrada o es gratuita.
+     *
+     * <p>Una sola sucesora: se inserta bajo el bloqueo de la cancelada, que se vuelve a comprobar ahí junto con que no tenga ya otra
+     * abierta (el índice único admite varias marcadas, no lo garantiza él). PayPal, fuera de toda transacción y después.
+     */
+    public String keep(UUID tenantId, UUID userId) {
+        if (!keepOffered(tenantId, offerStore.get(tenantId))) throw new DomainException(ErrorCode.BILLING_STATE);
+        if (MemberSubscriptionService.keepable(subs.openAllOf(tenantId, userId), Instant.now()).isEmpty()) throw new DomainException(ErrorCode.BILLING_STATE);
+        for (MemberSub o : subs.openAllOf(tenantId, userId)) {
+            if (o.succeedsId() != null && o.status() == SubscriptionStatus.PENDING) lifecycle.abandonPending(o);
+        }
+        MemberSub candidate = MemberSubscriptionService.keepable(subs.openAllOf(tenantId, userId), Instant.now())
+                .orElseThrow(() -> new DomainException(ErrorCode.BILLING_STATE));   // la retirada ya estaba aprobada: ya se renueva
+        throttle(tenantId);
+        MembershipOfferService.PayPalPlan plan = offers.ensurePayPalPlan(tenantId);
+        MemberSub successor = MemberSub.pending(tenantId, userId, plan.priceCents(), MemberSource.PAYPAL).succeeding(candidate.id());
+        MemberSub cancelled;
+        try {
+            cancelled = TenantContext.runAs(tenantId, () -> tx.execute(st -> {
+                subs.lockJoins(tenantId);   // antes del bloqueo de la fila (nunca al revés)
+                throttle(tenantId);
+                subs.lock(candidate.id());
+                MemberSub fresh = MemberSubscriptionService.keepable(subs.openAllOf(tenantId, userId), Instant.now())
+                        .filter(c -> c.id().equals(candidate.id())).orElseThrow(() -> new DomainException(ErrorCode.BILLING_STATE));
+                if (subs.successorOf(fresh.id()).isPresent()) throw new DomainException(ErrorCode.BILLING_STATE);   // otra pestaña la creó
+                subs.insert(successor, false);   // la cuenta ya existía: cerrar la sucesora nunca la borra
+                return fresh;
+            }));
+        } catch (DataIntegrityViolationException e) {
+            throw new DomainException(ErrorCode.BILLING_STATE);
+        }
+        return lifecycle.attachSuccessor(successor, plan.id(), cancelled.currentPeriodEnd(), hostname(tenantId)).approveUrl();
+    }
+
+    /** ¿Ofrece hoy la institución algo que mantener? Venta abierta y de pago. */
+    private boolean keepOffered(UUID tenantId, MembershipOfferStore.Offer offer) { return offer.priceCents() > 0 && offers.open(tenantId); }
+
+    /** ¿Terminó ya? (con la baja pedida y el periodo pasado: el repaso aún no la venció). */
+    private static boolean ended(MemberSub s, Instant now) {
+        return MemberSubscriptionService.cancelRequested(s) && s.currentPeriodEnd() != null && !s.currentPeriodEnd().isAfter(now);
+    }
 
     /** Enlace de aprobación de una PENDING de PayPal que sigue sin aprobar, o {@code null}. */
     private String pendingApproval(MemberSub s) {

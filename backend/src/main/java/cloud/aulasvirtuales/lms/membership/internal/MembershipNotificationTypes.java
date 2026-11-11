@@ -6,7 +6,7 @@ import cloud.aulasvirtuales.lms.notification.NotificationTypes;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/** Avisos de membresías (spec B §6, R16): al miembro, obligatorios; a los administradores, altas y bajas silenciables y reembolsos obligatorios. */
+/** Avisos de membresías (spec B §6, R16): al miembro, obligatorios; a los administradores, altas, bajas pedidas y bajas silenciables y reembolsos obligatorios. */
 @Component
 class MembershipNotificationTypes implements NotificationTypes {
 
@@ -15,8 +15,13 @@ class MembershipNotificationTypes implements NotificationTypes {
     static final String EXPIRING = "membership.expiring";
     static final String EXPIRED = "membership.expired";
     static final String CANCELLED = "membership.cancelled";
+    static final String KEPT = "membership.kept";
+    static final String CANCELLED_BY_ADMIN = "membership.cancelled-by-admin";
+    static final String CANCELLED_BY_SUSPENSION = "membership.cancelled-by-suspension";
+    static final String CANCELLED_BY_TENANT_SUSPENSION = "membership.cancelled-by-tenant-suspension";
     static final String MEMBER_JOINED = "membership.member-joined";
     static final String MEMBER_LEFT = "membership.member-left";
+    static final String MEMBER_CANCELLED = "membership.member-cancelled";
     static final String REFUND = "membership.refund";
 
     @Override
@@ -27,8 +32,13 @@ class MembershipNotificationTypes implements NotificationTypes {
                 new NotificationType(EXPIRING, NotificationMode.ALL, true),
                 new NotificationType(EXPIRED, NotificationMode.ALL, true),
                 new NotificationType(CANCELLED, NotificationMode.ALL, true),
+                new NotificationType(KEPT, NotificationMode.ALL, true),
+                new NotificationType(CANCELLED_BY_ADMIN, NotificationMode.ALL, true),
+                new NotificationType(CANCELLED_BY_SUSPENSION, NotificationMode.ALL, true, true),
+                new NotificationType(CANCELLED_BY_TENANT_SUSPENSION, NotificationMode.ALL, true),
                 new NotificationType(MEMBER_JOINED, NotificationMode.ALL, false),
                 new NotificationType(MEMBER_LEFT, NotificationMode.ALL, false),
+                new NotificationType(MEMBER_CANCELLED, NotificationMode.ALL, false),
                 new NotificationType(REFUND, NotificationMode.ALL, true));
     }
 }

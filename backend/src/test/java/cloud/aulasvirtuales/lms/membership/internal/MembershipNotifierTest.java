@@ -36,11 +36,12 @@ class MembershipNotifierTest extends MembershipTestSupport {
         notifier.paymentFailed(s);
         notifier.expiring(s);
         notifier.cancelled(s);
+        notifier.cancelledBySuspension(s);
         notifier.expired(s);
         notifier.memberJoined(s);
         notifier.memberLeft(s);
         notifier.refund(t.tenantId(), 1500);
-        for (String type : new String[] {"membership.welcome", "membership.payment-failed", "membership.expiring", "membership.cancelled", "membership.expired"}) {
+        for (String type : new String[] {"membership.welcome", "membership.payment-failed", "membership.expiring", "membership.cancelled", "membership.cancelled-by-suspension", "membership.expired"}) {
             assertThat(noticesTo(member, type)).as(type).isEqualTo(1);
             assertThat(noticesTo(t.adminUserId().toString(), type)).as(type).isZero();
         }

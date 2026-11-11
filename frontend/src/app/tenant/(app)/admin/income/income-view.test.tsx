@@ -8,7 +8,8 @@ const months = Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i +
   feesCents: i === 11 ? 252 : 0, commissionCents: i === 11 ? 300 : 0, netCents: i === 11 ? 1948 : 0 }));
 const income: Income = { availableCents: 1200, pendingCents: 3000, months, activeMembers: 2, mrrCents: 3000, holdDays: 7 };
 const member: MemberRow = { subscriptionId: 's1', userId: 'u1', displayName: 'Ana Pérez', email: 'ana@x.test', status: 'ACTIVE', source: 'PAYPAL', priceCents: 1500,
-  currentPeriodEnd: '2026-11-14T00:00:00Z', cancelAtPeriodEnd: true, createdAt: '2026-10-14T00:00:00Z' };
+  currentPeriodEnd: '2099-11-14T00:00:00Z', cancelAtPeriodEnd: true, createdAt: '2026-10-14T00:00:00Z',
+  cancelRequestedAt: null, cancelOrigin: null, cancelReasonCode: null, cancelReasonText: null, cancelPending: false };
 const payment: MembershipPaymentRow = { id: 'p1', memberName: null, amountCents: 1500, status: 'REFUNDED', paidAt: '2026-10-14T00:00:00Z', refundedAt: '2026-10-15T00:00:00Z',
   feeCents: 111, commissionCents: 150, netCents: 1239 };
 
@@ -51,7 +52,7 @@ describe('IncomeView', () => {
     expect(screen.queryByText(/saldo disponible es negativo/)).not.toBeInTheDocument();
     const members = await screen.findByRole('table', { name: 'Miembros' });
     expect(await within(members).findByText('Ana Pérez')).toBeInTheDocument();
-    expect(await within(members).findByText('No se renovará')).toBeInTheDocument();
+    expect(await within(members).findByText(/Cancelada, termina el/)).toBeInTheDocument();
     const payments = await screen.findByRole('table', { name: 'Pagos' });
     expect(await within(payments).findByText('Reembolsado')).toBeInTheDocument();
     expect(await within(payments).findByText('Miembro eliminado')).toBeInTheDocument();
@@ -180,6 +181,104 @@ describe('IncomeView', () => {
       render(<IncomeView locale="es" />);
       expect(await screen.findByText('Disponible')).toBeInTheDocument();
       expect(screen.getByText('Miembros activos')).toBeInTheDocument();
+    });
+  });
+
+  describe('cancellation in the members list', () => {
+    const base = { ...member, cancelAtPeriodEnd: false, currentPeriodEnd: '2099-11-14T00:00:00Z' };
+    const rows: MemberRow[] = [
+      { ...base, subscriptionId: 'a', userId: 'ua', displayName: 'Pendiente Uno', cancelAtPeriodEnd: true, cancelPending: true, cancelRequestedAt: '2026-11-01T00:00:00Z', cancelOrigin: 'SELF' },
+      { ...base, subscriptionId: 'b', userId: 'ub', displayName: 'Fallido Dos', status: 'PAST_DUE', cancelAtPeriodEnd: true },
+      { ...base, subscriptionId: 'c', userId: 'uc', displayName: 'Cancelada Tres', cancelAtPeriodEnd: true, cancelRequestedAt: '2026-11-02T00:00:00Z', cancelOrigin: 'ADMIN', cancelReasonCode: 'PRICE', cancelReasonText: 'Muy caro' },
+      { ...base, subscriptionId: 'd', userId: 'ud', displayName: 'Activa Cuatro' },
+    ];
+    const rowOf = async (name: string) => within(await screen.findByRole('table', { name: 'Miembros' })).getByRole('row', { name: new RegExp(name) });
+
+    it('picks the status by precedence: pending cancellation, failed payment, cancelled until, active', async () => {
+      mockRoutes({ members: () => page(rows) });
+      render(<IncomeView initial={income} locale="es" />);
+      await screen.findByText('Pendiente Uno');
+      expect(await rowOf('Pendiente Uno')).toHaveTextContent('Baja pendiente de confirmar');
+      expect(await rowOf('Fallido Dos')).toHaveTextContent('Pago fallido');
+      expect(await rowOf('Fallido Dos')).not.toHaveTextContent('Cancelada, termina el');
+      expect(await rowOf('Cancelada Tres')).toHaveTextContent(/Cancelada, termina el 14 nov 2099/);
+      expect(await rowOf('Activa Cuatro')).toHaveTextContent('Activa');
+    });
+
+    it('shows who asked for the cancellation and why', async () => {
+      mockRoutes({ members: () => page(rows) });
+      render(<IncomeView initial={income} locale="es" />);
+      await screen.findByText('Cancelada Tres');
+      expect(await rowOf('Cancelada Tres')).toHaveTextContent(/Administración/);
+      expect(await rowOf('Cancelada Tres')).toHaveTextContent(/El precio/);
+      expect(await rowOf('Cancelada Tres')).toHaveTextContent(/Muy caro/);
+      expect(await rowOf('Pendiente Uno')).toHaveTextContent(/El miembro/);
+    });
+
+    it('offers to cancel only the members that can still be cancelled', async () => {
+      mockRoutes({ members: () => page(rows) });
+      render(<IncomeView initial={income} locale="es" />);
+      await screen.findByText('Activa Cuatro');
+      expect(within(await rowOf('Activa Cuatro')).getByRole('button', { name: /Cancelar suscripción/ })).toBeInTheDocument();
+      expect(within(await rowOf('Fallido Dos')).queryByRole('button', { name: /Cancelar suscripción/ })).toBeNull();
+      expect(within(await rowOf('Cancelada Tres')).queryByRole('button', { name: /Cancelar suscripción/ })).toBeNull();
+      expect(within(await rowOf('Pendiente Uno')).queryByRole('button', { name: /Cancelar suscripción/ })).toBeNull();
+    });
+
+    it('opens the cancellation dialog for the member and consults its preview', async () => {
+      const urls: string[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = String(input);
+        urls.push(url);
+        if (url.includes('/cancel-preview')) return Response.json({ cancellable: true, periodEnd: '2099-11-14T00:00:00Z', refundable: true, refundDebitCents: 1500, refundBlocked: null });
+        if (url.includes('/membership/members')) return page(rows);
+        if (url.includes('/membership/payments')) return page([]);
+        return Response.json(income);
+      });
+      render(<IncomeView initial={income} locale="es" />);
+      await screen.findByText('Activa Cuatro');
+      await userEvent.click(within(await rowOf('Activa Cuatro')).getByRole('button', { name: /Cancelar suscripción/ }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Activa Cuatro');
+      expect(await within(dialog).findByRole('checkbox', { name: /Reembolsar el último pago/ })).toBeEnabled();
+      expect(urls).toContain('/bff/tenant/membership/members/ud/cancel-preview');
+    });
+
+    it('labels the successor row of a kept subscription so it is not mistaken for a duplicate', async () => {
+      const kept = { ...base, userId: 'uk', displayName: 'Mantiene Cinco' };
+      mockRoutes({ members: () => page([
+        { ...kept, subscriptionId: 'k1', cancelAtPeriodEnd: true, cancelRequestedAt: '2026-11-02T00:00:00Z', cancelOrigin: 'SELF', createdAt: '2026-09-01T00:00:00Z' },
+        { ...kept, subscriptionId: 'k2', createdAt: '2026-11-05T00:00:00Z' },
+      ]) });
+      render(<IncomeView initial={income} locale="es" />);
+      await screen.findAllByText('Mantiene Cinco');
+      const table = await screen.findByRole('table', { name: 'Miembros' });
+      expect(within(table).getAllByText('Continuación de la suscripción cancelada')).toHaveLength(1);
+      const [first, second] = within(table).getAllByRole('row').slice(1);
+      expect(first).not.toHaveTextContent('Continuación de la suscripción cancelada');
+      expect(second).toHaveTextContent('Continuación de la suscripción cancelada');
+    });
+
+    it('summarizes the reasons for leaving of the last 30 days', async () => {
+      const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+      mockRoutes({ members: () => page([
+        { ...base, subscriptionId: 'r1', userId: 'r1', cancelRequestedAt: day(2), cancelReasonCode: 'PRICE' },
+        { ...base, subscriptionId: 'r2', userId: 'r2', cancelRequestedAt: day(5), cancelReasonCode: 'PRICE' },
+        { ...base, subscriptionId: 'r3', userId: 'r3', cancelRequestedAt: day(9), cancelReasonCode: 'TECHNICAL' },
+        { ...base, subscriptionId: 'r4', userId: 'r4', cancelRequestedAt: day(45), cancelReasonCode: 'CONTENT' },
+        { ...base, subscriptionId: 'r5', userId: 'r5', cancelRequestedAt: day(1), cancelReasonCode: null },
+      ]) });
+      render(<IncomeView initial={income} locale="es" />);
+      const list = await screen.findByRole('list', { name: 'Motivos de baja de los últimos 30 días' });
+      const items = within(list).getAllByRole('listitem').map((li) => li.textContent);
+      expect(items).toEqual(['El precio: 2', 'Problemas técnicos: 1']);
+    });
+
+    it('hides the summary when nobody left in the last 30 days', async () => {
+      mockRoutes({ members: () => page([base]) });
+      render(<IncomeView initial={income} locale="es" />);
+      await screen.findByText('Ana Pérez');
+      expect(screen.queryByRole('list', { name: 'Motivos de baja de los últimos 30 días' })).toBeNull();
     });
   });
 

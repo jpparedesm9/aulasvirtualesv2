@@ -64,6 +64,8 @@ public enum ErrorCode {
     COUPON_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.billing.coupon-invalid"),
     COUPON_NOT_APPLICABLE(HttpStatus.CONFLICT, "error.billing.coupon-not-applicable"),
     BILLING_STATE(HttpStatus.CONFLICT, "error.billing.state"),
+    /** Reembolso del último pago de un miembro no permitido; el motivo va en la propiedad {@code reason} (spec cancelación §4.4). */
+    MEMBERSHIP_REFUND_NOT_ALLOWED(HttpStatus.CONFLICT, "error.membership.refund-not-allowed"),
     MAIL_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "error.mail.failed"),
     AI_QUOTA_EXCEEDED(HttpStatus.CONFLICT, "error.billing.ai-quota"),
     MEETING_QUOTA_EXCEEDED(HttpStatus.CONFLICT, "error.billing.meeting-quota"),

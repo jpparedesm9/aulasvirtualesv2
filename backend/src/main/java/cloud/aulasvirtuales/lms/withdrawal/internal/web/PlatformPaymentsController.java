@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalService;
 import cloud.aulasvirtuales.lms.withdrawal.internal.web.WithdrawalDtos.PaymentsPage;
 import cloud.aulasvirtuales.lms.withdrawal.internal.web.WithdrawalDtos.TenantLedgerView;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -51,6 +52,10 @@ public class PlatformPaymentsController {
         return new PaymentsPage(queries.page(kind, tenantId, from, to, boundedPage(page), boundedSize(size)),
                 queries.totals(kind, tenantId, from, to));
     }
+
+    /** Cola de trabajo: bajas pedidas que PayPal aún no confirmó y cobros tardíos sin reembolsar, la más antigua primero. */
+    @GetMapping("/billing/pending-cancellations")
+    public List<PlatformPaymentsQueries.PendingCancellation> pendingCancellations() { return queries.pendingCancellations(); }
 
     @GetMapping("/ledger/{tenantId}")
     public TenantLedgerView ledger(@PathVariable UUID tenantId, @RequestParam(defaultValue = "0") int page,

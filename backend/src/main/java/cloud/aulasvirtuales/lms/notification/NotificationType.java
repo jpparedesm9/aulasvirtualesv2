@@ -8,8 +8,15 @@ import java.util.regex.Pattern;
  * @param code        identificador estable en minúsculas, p. ej. {@code forum.reply}; también prefija las claves de texto
  * @param defaultMode modo cuando el destinatario no tiene preferencias
  * @param mandatory   si es obligatorio, las preferencias no lo pueden silenciar
+ * @param deliverToSuspended si es verdadero, el aviso también llega a cuentas SUSPENDED (p. ej. «tu cuenta se suspendió»); nunca a las
+ *                    PENDING. Por defecto es falso: solo las cuentas ACTIVE reciben avisos
  */
-public record NotificationType(String code, NotificationMode defaultMode, boolean mandatory) {
+public record NotificationType(String code, NotificationMode defaultMode, boolean mandatory, boolean deliverToSuspended) {
+
+    /** Tipo normal: solo lo reciben las cuentas activas. */
+    public NotificationType(String code, NotificationMode defaultMode, boolean mandatory) {
+        this(code, defaultMode, mandatory, false);
+    }
 
     private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9_.-]{0,63}$");
 

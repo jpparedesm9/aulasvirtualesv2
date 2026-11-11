@@ -1,7 +1,10 @@
 package cloud.aulasvirtuales.lms.membership.internal.web;
 
+import cloud.aulasvirtuales.lms.billing.CancelOrigin;
+import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
+import cloud.aulasvirtuales.lms.membership.internal.MemberCancellationService;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
 import cloud.aulasvirtuales.lms.membership.internal.MembershipJoinService;
 import jakarta.validation.constraints.Email;
@@ -33,17 +36,58 @@ public final class MembershipDtos {
     public record ReturnResponse(SubscriptionStatus status, boolean accountReady) {
         public static ReturnResponse of(SubscriptionStatus s) { return new ReturnResponse(s, s == SubscriptionStatus.ACTIVE || s == SubscriptionStatus.PAST_DUE); }
     }
-    public record MemberView(UUID id, SubscriptionStatus status, MemberSource source, int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd) {
-        public static MemberView of(MemberSub s) {
-            return new MemberView(s.id(), s.status(), s.source(), s.priceCents(), s.currentPeriodEnd(), s.cancelAtPeriodEnd());
+    /**
+     * Vista del miembro: datos de la baja (nulos si no la pidió), sin decir si PayPal ya la confirmó (para él ya está hecha).
+     * «Mantener» (spec §4.3): {@code keepAvailable} si puede mantener la cancelada ahora, {@code keepPriceCents} el precio de la oferta
+     * de hoy con el que se mantendría (nulo si no puede) y {@code successor} la sucesora ya aprobada (nula si no la hay).
+     */
+    public record MemberView(UUID id, SubscriptionStatus status, MemberSource source, int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd,
+                             Instant cancelRequestedAt, CancelOrigin cancelOrigin, String cancelReasonCode, String cancelReasonText,
+                             boolean keepAvailable, Integer keepPriceCents, SuccessorView successor) {
+        public static MemberView of(MembershipJoinService.Mine m) {
+            MemberSub s = m.current();
+            Cancellation c = s.cancellation();
+            return new MemberView(s.id(), s.status(), s.source(), s.priceCents(), s.currentPeriodEnd(), s.cancelAtPeriodEnd(),
+                    c == null ? null : c.requestedAt(), c == null ? null : c.origin(), c == null ? null : c.reasonCode(), c == null ? null : c.reasonText(),
+                    m.keepAvailable(), m.keepPriceCents(), m.successor() == null ? null : SuccessorView.of(m.successor()));
         }
     }
+    /** Sucesora aprobada de «mantener»: {@code firstChargeAt}, el día de su primer cobro (el fin de lo ya pagado). */
+    public record SuccessorView(SubscriptionStatus status, int priceCents, Instant firstChargeAt) {
+        public static SuccessorView of(MemberSub s) { return new SuccessorView(s.status(), s.priceCents(), s.currentPeriodStart()); }
+    }
+    /** Respuesta de «Mantener mi suscripción»: el enlace de aprobación en PayPal. */
+    public record KeepResponse(String approveUrl) { }
+    /** Cuerpo opcional de «Cancelar suscripción»: motivo de la lista y texto libre, ambos opcionales (se validan en {@code CancelReason}). */
+    public record CancelRequest(String reasonCode, String reasonText) { }
     public record MyMembership(MembershipJoinService.PublicView offer, MemberView subscription) { }
 
     public record MonthView(String month, long grossCents, long refundsCents, long feesCents, long commissionCents, long netCents) { }
     public record IncomeView(long availableCents, long pendingCents, List<MonthView> months, int activeMembers, long mrrCents, int holdDays) { }
+    /** Fila de la lista de miembros (administración): con los datos de la baja y {@code cancelPending} (pedida y aún sin confirmar en PayPal). */
     public record MemberRow(UUID subscriptionId, UUID userId, String displayName, String email, SubscriptionStatus status, MemberSource source,
-                            int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, Instant createdAt) { }
+                            int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, Instant createdAt, Instant cancelRequestedAt,
+                            CancelOrigin cancelOrigin, String cancelReasonCode, String cancelReasonText, boolean cancelPending) {
+        public static MemberRow of(MemberSub r, String displayName, String email) {
+            Cancellation c = r.cancellation();
+            return new MemberRow(r.id(), r.userId(), displayName, email, r.status(), r.source(), r.priceCents(), r.currentPeriodEnd(), r.cancelAtPeriodEnd(),
+                    r.createdAt(), c == null ? null : c.requestedAt(), c == null ? null : c.origin(), c == null ? null : c.reasonCode(),
+                    c == null ? null : c.reasonText(), c != null && c.pending());
+        }
+    }
+    /**
+     * Cancelar el cobro de un miembro (administración): reembolsar o no el último pago y una nota opcional (se recorta; más de 500
+     * caracteres, 422).
+     */
+    public record MemberCancelRequest(boolean refundLastPayment, String note) { }
+    /** Vista previa: ver {@code MemberCancellationService.Preview}. {@code refundBlocked}: NO_PAYMENT, PERIOD_ENDED, ALREADY_REFUNDED o INSUFFICIENT_BALANCE. */
+    public record MemberCancelPreview(boolean cancellable, Instant periodEnd, boolean refundable, Integer refundDebitCents, String refundBlocked) {
+        public static MemberCancelPreview of(MemberCancellationService.Preview p) {
+            return new MemberCancelPreview(p.cancellable(), p.periodEnd(), p.refundable(), p.refundDebitCents(), p.refundBlocked() == null ? null : p.refundBlocked().name());
+        }
+    }
+    /** {@code refund}: NONE (no se pidió), DONE o FAILED (PayPal lo rechazó; la baja sigue hecha). */
+    public record MemberCancelResponse(MemberRow member, String refund) { }
     /** {@code netCents}: lo que el cobro acredita a la institución (importe − tarifa − comisión), sin descontar reembolsos. */
     public record PaymentRow(UUID id, String memberName, int amountCents, String status, Instant paidAt, Instant refundedAt, int feeCents, int commissionCents,
                              int netCents) { }

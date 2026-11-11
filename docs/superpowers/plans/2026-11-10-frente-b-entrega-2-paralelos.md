@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - **Un curso sin paralelos, o con `group_mode = NONE`, se comporta exactamente como hoy.** Cada listado que se toca lleva una prueba de regresión para ese caso.
-- **Migraciones aditivas**, primera línea `-- compat: additive`, numeradas a partir del siguiente número libre en `main` al implementarse (hoy `V45`; otra rama local, `feat/cobros-cancelacion`, lleva una `V44` propia que tendrá que renumerarse). Si `main` avanzó, se toma el siguiente libre y se anota.
+- **Migraciones aditivas**, primera línea `-- compat: additive`, numeradas a partir del siguiente número libre en `main` al implementarse (**renumeradas el 2026-11-10 a `V46`–`V48`** al integrar `main`, que trajo `V45__cancelacion.sql`; al escribir el plan era `V45`; otra rama local, `feat/cobros-cancelacion`, lleva una `V44` propia que tendrá que renumerarse). Si `main` avanzó, se toma el siguiente libre y se anota.
 - **Tabla nueva:** `tenant_id uuid NOT NULL REFERENCES tenant(id) ON DELETE CASCADE`, `ENABLE` + `FORCE ROW LEVEL SECURITY`, política `tenant_isolation` (`USING`/`WITH CHECK (tenant_id = app_current_tenant())`), alta en `RlsInvariantTest.EXPECTED` y en un `BackupContributor`.
 - **Permiso nuevo:** constante en `access/Capabilities.java` y en `ALL`, alta en `access/internal/DefaultRoles.java` y migración que lo concede **por arquetipo** a los roles de las instituciones existentes (patrón de `V18__forum.sql:143-170`).
 - **La regla de visibilidad vive en un solo sitio** (`enrollment/CourseGroups`). Ningún otro módulo la reimplementa. Se resuelve una vez por petición.
@@ -51,7 +51,7 @@ Completan la spec donde no bajaba al detalle. Las tres últimas se apartan de su
 ### Task 1: Permiso propio de calificar (`assignment:grade`)
 
 **Files:**
-- Create: `backend/src/main/resources/db/migration/V45__assignment_grade.sql`
+- Create: `backend/src/main/resources/db/migration/V46__assignment_grade.sql`
 - Modify: `backend/src/main/java/cloud/aulasvirtuales/lms/access/Capabilities.java`, `access/internal/DefaultRoles.java`
 - Modify: `assignment/internal/AssignmentAccess.java`, `GradingService.java`, `AssignmentViews.java`
 - Modify: `frontend/src/lib/assignment/types.ts` y los componentes de `frontend/src/app/tenant/(app)/courses/[id]/` que usan `canGrade` para mostrar controles de **configuración** de la tarea
@@ -87,7 +87,7 @@ Completan la spec donde no bajaba al detalle. Las tres últimas se apartan de su
 ### Task 2: Paralelos del curso: esquema, modo y gestión
 
 **Files:**
-- Create: `backend/src/main/resources/db/migration/V46__course_groups.sql`
+- Create: `backend/src/main/resources/db/migration/V47__course_groups.sql`
 - Create: `enrollment/internal/domain/CourseGroup.java`, `CourseGroupMember.java`, `enrollment/internal/repo/CourseGroupRepository.java`, `CourseGroupMemberRepository.java`, `enrollment/internal/CourseGroupService.java`, `enrollment/internal/web/CourseGroupController.java`
 - Modify: `access/Capabilities.java`, `access/internal/DefaultRoles.java`, `shared/error/ErrorCode.java`, `messages.properties`, `messages_en.properties`
 - Modify: `catalog/internal/domain/Course.java`, `catalog/CourseView.java`, `catalog/internal/CatalogService.java` (construcción de `CourseView`, `updateCourse`, `CourseAccess`), `catalog/internal/web/CatalogController.java` (`CourseDto`, `PatchCourse`)
@@ -331,7 +331,7 @@ public interface CourseGroups {
 ### Task 8: Eventos dirigidos a un paralelo
 
 **Files:**
-- Create: `backend/src/main/resources/db/migration/V47__event_group.sql`
+- Create: `backend/src/main/resources/db/migration/V48__event_group.sql`
 - Modify: `calendar/internal/EventStore.java` (`Row`, sus copias `with…`, `SELECT`, `insert`, `update`, `map`), `SeriesStore.java`, `EventAudience.java`, `EventAccess.java` (`AudienceKey`), `EventService.java`, `EventViews.java`, `calendar/internal/web/EventRequests.java`, `shared/error/ErrorCode.java`, los dos `messages*.properties`
 - Test: `calendar/internal/EventGroupFlowTest.java` (crear, con la preparación de la prueba de flujo de la audiencia por cohorte)
 

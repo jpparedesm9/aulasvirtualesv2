@@ -8,6 +8,22 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Cobros: cancelación de suscripciones (2026-11-10)
+- **Intención primero, PayPal después:** escribir la baja en una transacción corta y llamar a PayPal fuera de ella convierte un fallo de PayPal en «pendiente de confirmar» (reintento) en vez de un 502 que pierde la baja. Cada escritura posterior relee la fila bajo su bloqueo.
+- **Un cobro no se juzga por cuándo llega su webhook:** se compara la hora de cobro de PayPal (`create_time`) con la hora registrada de la petición. Sin fecha legible, se trata como legítimo: reembolsar un cobro legítimo es peor que conservar uno tardío.
+- **Una cola de reintentos ordenada por antigüedad se bloquea con filas rechazadas para siempre:** el corte por fallos consecutivos debe contar solo caídas (tiempo agotado, sin estado HTTP, 5xx) y saltar los 4xx de una fila. Un 408 o 429 hoy cuenta como rechazo (en [[backlog]]).
+- **Un reembolso que mueve dinero no se reanuda deduciéndolo del libro mayor:** se escribe una marca local antes de llamar a PayPal (`admin_refund_requested_at`) y solo un pago marcado puede reanudarse. Nunca se pregunta a PayPal con un POST que reembolsa. La clave de idempotencia de PayPal (`PayPal-Request-Id`, hasta 78 caracteres, guardada 30 días) protege el reintento.
+- **Estado del reembolso:** `completed` o `pending` son aceptables; cualquier otro (`failed`, `cancelled`) nunca se asienta. `pending` se da por bueno y es un riesgo conocido.
+- **Una suscripción cancelada de PayPal no se revive:** «mantener» es una suscripción nueva cuyo primer cobro cae en el fin del periodo. La sucesora no tiene periodo hasta su primer cobro registrado y su inicio local es el fin de la anterior, sin depender de lo que PayPal devuelva en `start_time` o `next_billing_time`.
+- **Cambiar un índice único por uno parcial exige repasar el código que asume «una fila abierta por miembro»:** `openOf` devuelve la más antigua y `isActiveMember` debe mirar «alguna vigente». Una renovación legítima cobrada justo antes de una baja confirmada no debe quedar varada: la venta reabre la fila vencida por su propia baja.
+- **Notificar a cuentas suspendidas es una opción por tipo** (`NotificationType.deliverToSuspended`); por defecto el módulo solo entrega a cuentas activas, y un aviso de «te cancelamos el cobro» se perdía para el suspendido.
+- **Pruebas que llaman a `reconciler.tick()` pueden saltarse bajo el bloqueo compartido** si el tic programado lo tiene; llamar directamente a `retryPendingCancels()` es determinista. Los `tick()` que quedan en `TenantSuspensionCancelsBillingTest` siguen expuestos.
+- **Editar una migración aún no aplicada en producción cambia su checksum:** las bases locales necesitan `flyway repair` o recrearse (la migración de esta rama, entonces V44 y hoy V45, cambió en la Tarea 5).
+- **Mantener el mismo plan no es subida:** `isUpgrade` devolvía verdadero para cualquier destino sin tope de usuarios, aunque fuera el mismo plan.
+- **El doble de PayPal no es PayPal:** ver el pendiente de sandbox de §38; el contrato de reembolso v1 se escribió desde la documentación, no desde una respuesta real.
+- **Integrar `main` en una rama larga: renumerar lo que `main` ya tomó.** Al fusionar `main` (`97f5a8ed`) en `feat/cobros-cancelacion` la V44 y la ADR 0105 de la rama chocaban con las de `main` (V44 ya aplicada en producción). Se renombran con `git mv` las de la rama (V45, 0107) y se cambian solo las referencias que significan las de la rama; las de `main` siguen diciendo V44 y 0105. Un `git grep -n 'V44\|0105'` antes y después, revisando cada coincidencia a mano, evita reescribir las ajenas.
+- **Una tabla apilada de `main` cambia las filas que la rama añadía:** al fusionar, las columnas nuevas de la rama deben usar `label`/`detail` y la fila su `TableRowToggle`, o `expectStackedLabels` falla; la celda de acciones queda sin `detail` para que el botón se vea en móvil.
+
 ## Frente B, entrega 1: respaldo ampliado (2026-11-10)
 - **Registrar una tabla en el respaldo cambia también lo que hace una versión ANTERIOR con ese paquete.** La versión vieja ignora las tablas que no conoce pero sí inserta las filas de `asset`; un barrido de huérfanos puede borrar después sus objetos en S3. Al ampliar el respaldo, pensar el rollback y dejarlo en el runbook.
 - **Quitar un filtro de archivos mueve un tope.** Al incluir los archivos de entregas, los respaldos con archivos pueden pasar los 2 GB y fallar enteros; los programados fallan en silencio. Todo cambio en «qué viaja» lleva su consulta previa de tamaños.
@@ -822,6 +838,11 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Humo de la landing por `grep` engaña con los nombres de plan:** `COMMUNITY`/`Community` aparecen en el HTML como claves i18n embebidas (`kindCOMMUNITY`, `needsCommunityTitle`) aunque el plan no se muestre; mirar el contexto (`grep -o '.\{80\}COMMUNITY.\{80\}'`) antes de dar por fallido el humo.
 - **`psql` desde `ssh … pct exec … bash -c "…"`:** las comillas simples de SQL no sobreviven a las tres capas de comillas; preferir consultas sin literales (`\dt`, columnas numéricas) o `-f` con un archivo en el servidor. Los nombres de columna hay que comprobarlos antes (`billing_plan` usa `monthly_price_cents`, no `price_cents`).
 - **Tareas largas en paralelo:** construir los Workers (`pnpm cf:build`) en local mientras el CT construye la imagen ahorra ~3 min; publicar (`cf:deploy:*`) solo después de que `deploy.sh` termine.
+
+## 2026-11-10 — Revisión final de la cancelación de suscripciones ([[0107-baja-con-intencion-primero-y-sucesora]])
+- **Un oyente tras el commit no basta para dinero:** toda reacción a un evento entre módulos que corte un cobro necesita su red de seguridad en el repaso (la condición se relee del estado, no del evento). Así también se rellenan los datos que ya existían al desplegar.
+- **«Marcada» no es «pedida»:** una fila con `cancel_at_period_end` sin `cancel_requested_at` queda fuera del reintento rápido, de la lista del portal y del reembolso de cobros tardíos. Toda retirada que PayPal no confirma debe registrar la baja.
+- **En pruebas, llamar al barrido directamente:** `BillingReconciler.tick()` y `retryCancels()` vuelven sin hacer nada si otra sesión tiene el candado asesor; las pruebas usan `sweep()` (paquete) o los servicios.
 
 ## 2026-11-10 — Ronda final del Frente A
 - **Vitest: `beforeEach(() => mock.mockReset())` con flecha de expresión devuelve el mock**, y una prueba posterior que rechaza una promesa del mock se marca como fallo aunque el código la capture. Usar cuerpo de bloque `{ mock.mockReset(); }`.

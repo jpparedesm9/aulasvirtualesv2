@@ -1,7 +1,7 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import * as z from 'zod/mini';
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, KeyValue, Select, useToast, Widget } from '@/components/ui';
 import { useApiForm } from '@/components/forms/use-api-form';
@@ -11,6 +11,7 @@ import type { PatchUser, RoleView, UserWithRoles } from '@/lib/api/types';
 import { LOCALE_NAMES, SUPPORTED_LOCALES, isLocale } from '@/lib/i18n/locale';
 import { isValidZone } from '@/lib/i18n/timezone';
 import { USER_STATUS_TONE } from '../user-status';
+import { SuspendUserDialog } from './suspend-user-dialog';
 
 const schema = z.object({
   displayName: z.string().check(z.trim(), z.minLength(2, 'required'), z.maxLength(200)),
@@ -20,9 +21,9 @@ const schema = z.object({
   status: z.enum(['PENDING', 'ACTIVE', 'SUSPENDED']),
 });
 
-export interface UserDetailProps { initial: UserWithRoles; roles: RoleView[]; canManage: boolean; canManageRoles: boolean }
+export interface UserDetailProps { initial: UserWithRoles; roles: RoleView[]; canManage: boolean; canManageRoles: boolean; canManageMembership: boolean }
 
-export function UserDetail({ initial, roles, canManage, canManageRoles }: UserDetailProps) {
+export function UserDetail({ initial, roles, canManage, canManageRoles, canManageMembership }: UserDetailProps) {
   const t = useTranslations('admin.users');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
@@ -46,10 +47,19 @@ export function UserDetail({ initial, roles, canManage, canManageRoles }: UserDe
         throw e;
       }
     },
-    onSuccess: () => { toast({ title: t('saved'), tone: 'success' }); router.refresh(); },
+    onSuccess: () => { saved.current = true; toast({ title: t('saved'), tone: 'success' }); router.refresh(); },
   });
   const { register, watch, setValue, formState: { errors } } = form;
   const msg = (m?: string) => (m === 'required' ? ta('fieldRequired') : m === 'timezoneInvalid' ? tp('timezoneInvalid') : m);
+
+  // Suspender a quien hoy está activo pasa por una confirmación: suspenderlo cancela el cobro de su membresía.
+  const [suspending, setSuspending] = useState(false);
+  // Se valida el formulario ANTES de abrir el diálogo: nada irreversible (baja, reembolso) puede ocurrir con datos que luego no se guardarían.
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    if (user.status === 'ACTIVE' && watch('status') === 'SUSPENDED') { e.preventDefault(); void form.trigger().then((valid) => { if (valid) setSuspending(true); }); } else void onSubmit(e);
+  };
+  const saved = useRef(false);
+  const suspend = async () => { saved.current = false; await onSubmit(); return saved.current; };
 
   const [selected, setSelected] = useState<string[]>(initial.roles);
   const [savedRoles, setSavedRoles] = useState<string[]>(initial.roles);
@@ -85,7 +95,7 @@ export function UserDetail({ initial, roles, canManage, canManageRoles }: UserDe
 
       {canManage ? (
         <Widget title={t('profile')}>
-          <form onSubmit={onSubmit} noValidate className="grid max-w-xl gap-7">
+          <form onSubmit={submit} noValidate className="grid max-w-xl gap-7">
             {formError ? <Alert tone="danger">{formError}</Alert> : null}
             <Field htmlFor="displayName" label={t('displayName')} error={msg(errors.displayName?.message)} required requiredLabel={tc('required')}>
               <Input id="displayName" autoComplete="off" {...register('displayName')} />
@@ -108,6 +118,7 @@ export function UserDetail({ initial, roles, canManage, canManageRoles }: UserDe
           </form>
         </Widget>
       ) : null}
+      {canManage ? <SuspendUserDialog open={suspending} onOpenChange={setSuspending} userId={user.id} name={user.displayName} canManageMembership={canManageMembership} onSuspend={suspend} /> : null}
 
       <Widget title={t('roles')}>
         {canManageRoles ? (

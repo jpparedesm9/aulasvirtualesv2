@@ -14,7 +14,7 @@ export interface TenantRegistrationResult {
 export interface ThemeSummary { code: string; name: string; description: string; tokens: ThemeTokens; enabled: boolean }
 
 export type { TenantInfo } from '@/lib/tenant/types';
-import type { CreditView, Entitlement } from '@/lib/billing/types';
+import type { CancelOrigin, CreditView, Entitlement } from '@/lib/billing/types';
 export type { CreditView, Entitlement };
 
 export interface DomainView {
@@ -284,6 +284,8 @@ export interface PaymentRow {
 export interface PlatformSubscriptionView {
   id: string; planCode: string | null; planName: string | null; period: BillingPeriod; source: BillingSource; status: BillingSubscriptionStatus;
   effectiveFrom: string; currentPeriodStart: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; note: string | null;
+  /** Datos de la baja: origen y motivo (nulos si no se pidió). */
+  cancelRequestedAt: string | null; cancelOrigin: CancelOrigin | null; cancelReasonCode: string | null; cancelReasonText: string | null;
 }
 export interface TenantBillingDetail {
   tenant: TenantSubscriptionRow;

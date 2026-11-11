@@ -59,4 +59,31 @@ describe('membershipApi', () => {
     await membershipApi.members({ page: 0, size: 20 });
     expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/members?page=0&size=20');
   });
+
+  it('cancels my own membership with an optional reason', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    await membershipApi.cancel({ reasonCode: 'PRICE', reasonText: 'caro' });
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/me/cancel');
+    expect((spy.mock.calls[0]![1] as RequestInit).body).toBe(JSON.stringify({ reasonCode: 'PRICE', reasonText: 'caro' }));
+    await membershipApi.cancel();
+    expect((spy.mock.calls[1]![1] as RequestInit).body).toBe(JSON.stringify({}));
+  });
+
+  it('asks to keep the cancelled subscription and gets the PayPal link', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ approveUrl: 'https://www.paypal.com/x' }));
+    const r = await membershipApi.keep();
+    expect(r.approveUrl).toBe('https://www.paypal.com/x');
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/me/keep');
+    expect((spy.mock.calls[0]![1] as RequestInit).method).toBe('POST');
+  });
+
+  it('previews and performs the administrator cancellation of a member', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    await membershipApi.cancelPreview('u 1');
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/members/u%201/cancel-preview');
+    await membershipApi.cancelMember('u1', { refundLastPayment: true, note: 'n' });
+    expect(spy.mock.calls[1]![0]).toBe('/bff/tenant/membership/members/u1/cancel');
+    expect((spy.mock.calls[1]![1] as RequestInit).method).toBe('POST');
+    expect((spy.mock.calls[1]![1] as RequestInit).body).toBe(JSON.stringify({ refundLastPayment: true, note: 'n' }));
+  });
 });

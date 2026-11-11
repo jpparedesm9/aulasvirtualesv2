@@ -1,6 +1,6 @@
 import { api, apiFetch } from '@/lib/api/client';
 import type { PageResponse } from '@/lib/api/types';
-import type { IncomeView, JoinBody, JoinResponse, MemberRow, MemberStatus, MembershipPaymentRow, MyMembership, OfferUpdate, OfferView, ReturnResponse } from './types';
+import type { CancelBody, CancelPreview, IncomeView, JoinBody, JoinResponse, KeepResponse, MemberCancelBody, MemberCancelResponse, MemberRow, MemberStatus, MembershipPaymentRow, MyMembership, OfferUpdate, OfferView, ReturnResponse } from './types';
 
 /** Las llamadas públicas no tienen sesión: un 401 (enlace no válido) es un error de la pantalla, no una sesión caducada. */
 const anonymous = { retry: false, redirectOn401: false } as const;
@@ -14,7 +14,10 @@ export const membershipApi = {
   confirm: (token: string) => apiFetch<ReturnResponse>('public/membership/confirm', { method: 'POST', body: { token }, ...anonymous }),
   me: () => api.get<MyMembership>('tenant/membership/me'),
   joinSignedIn: () => api.post<JoinResponse>('tenant/membership/join', {}),
-  cancel: () => api.post<MyMembership>('tenant/membership/me/cancel', {}),
+  cancel: (body: CancelBody = {}) => api.post<MyMembership>('tenant/membership/me/cancel', body),
+  keep: () => api.post<KeepResponse>('tenant/membership/me/keep', {}),
+  cancelPreview: (userId: string) => api.get<CancelPreview>(`tenant/membership/members/${encodeURIComponent(userId)}/cancel-preview`),
+  cancelMember: (userId: string, body: MemberCancelBody) => api.post<MemberCancelResponse>(`tenant/membership/members/${encodeURIComponent(userId)}/cancel`, body),
   offer: () => api.get<OfferView>('tenant/membership/offer'),
   updateOffer: (body: OfferUpdate) => api.put<OfferView>('tenant/membership/offer', body),
   income: () => api.get<IncomeView>('tenant/membership/income'),

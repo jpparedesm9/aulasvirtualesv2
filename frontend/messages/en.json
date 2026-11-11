@@ -19,7 +19,7 @@
     "courses": "Courses", "calendar": "Calendar", "cohorts": "Cohorts", "billing": "Plan and billing", "backups": "Backups",
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
     "users": "Users", "roles": "Roles", "theme": "Theme", "site": "Home page", "maintenance": "Maintenance", "design": "Components", "logout": "Sign out",
-    "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "videoService": "Video service", "realtimekit": "Meetings (RealtimeKit)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals"
+    "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "videoService": "Video service", "realtimekit": "Meetings (RealtimeKit)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals", "billingPendingCancellations": "Pending cancellations"
   },
   "home": {
     "myCourses": "My courses", "myCoursesAll": "Browse all courses",
@@ -284,6 +284,17 @@
     "copy": "Copy",
     "copied": "Copied"
   },
+  "platformPendingCancellations": {
+    "title": "Pending cancellations",
+    "description": "Cancellations requested that PayPal has not confirmed yet and late charges not yet refunded. The oldest come first.",
+    "empty": "There are no pending cancellations.",
+    "colTenant": "Institution", "colKind": "Type", "colRequested": "Requested", "colOrigin": "Origin", "colAge": "Age",
+    "kinds": {"MEMBERSHIP": "Membership", "PLAN": "Institution plan", "LATE_CHARGE": "Late charge not refunded"},
+    "origins": {"SELF_MEMBERSHIP": "Requested by the member", "SELF_PLAN": "Requested by the institution", "ADMIN": "Requested by an administrator", "USER_SUSPENDED": "The user was suspended", "TENANT_SUSPENDED": "The institution was suspended", "PAYPAL": "Confirmed by PayPal", "PLATFORM": "Requested by the platform"},
+    "noOrigin": "No origin",
+    "hours": "{n} h",
+    "overdue": "Over 24 h"
+  },
   "platformBilling": {
     "title": "Plans and settings",
     "description": "Plans institutions can subscribe to and general billing settings.",
@@ -408,6 +419,12 @@
     "subsEmptyFilteredBody": "Try another status or another search.",
     "usersUnlimited": "{used} (no cap)",
     "cancelsAtEnd": "Cancels at the end of the period",
+    "cancelRequestedTitle": "Cancellation requested",
+    "cancelOriginLabel": "Cancellation origin",
+    "cancelReasonLabel": "Reason",
+    "cancelNoReason": "No reason given",
+    "cancelOrigins": {"SELF": "Requested by the institution", "ADMIN": "Requested by an administrator", "USER_SUSPENDED": "A user was suspended", "TENANT_SUSPENDED": "The institution was suspended", "PAYPAL": "Confirmed by PayPal", "PLATFORM": "Requested by the platform"},
+    "cancelReasons": {"PRICE": "The price", "NOT_USING": "I'm not using it", "MISSING_FEATURE": "A feature I need is missing", "SWITCHING": "I'm switching to another tool", "OTHER": "Another reason"},
     "viewTenant": "View institution",
     "grantPlan": "Grant plan",
     "revokeManual": "Remove manual plan",
@@ -982,7 +999,6 @@
       "colPrice": "Price",
       "colUntil": "Until",
       "colSince": "Since",
-      "cancelling": "Will not renew",
       "noMembers": "No members yet.",
       "paymentsTitle": "Payments",
       "colDate": "Date",
@@ -990,7 +1006,26 @@
       "paymentCOMPLETED": "Paid",
       "paymentREFUNDED": "Refunded",
       "noPayments": "No payments yet.",
-      "unknownMember": "Deleted member"
+      "unknownMember": "Deleted member",
+      "colCancellation": "Cancellation",
+      "successorNote": "Continuation of the cancelled subscription",
+      "cancelAction": "Cancel subscription",
+      "cancelFor": "Cancel the subscription of {name}",
+      "reasonsTitle": "Reasons for leaving in the last 30 days",
+      "reasonsScope": "It only counts the members shown in the list, according to the page and the status filter.",
+      "state": {"cancelPending": "Cancellation pending confirmation", "pastDue": "Payment failed", "endsOn": "Cancelled, ends on {date}"},
+      "origin": {"SELF": "The member", "ADMIN": "Administration", "USER_SUSPENDED": "User suspended", "TENANT_SUSPENDED": "Institution suspended", "PAYPAL": "PayPal", "PLATFORM": "Platform"},
+      "cancelDialog": {
+        "title": "Cancel the subscription of {name}",
+        "body": "This member will no longer be charged. They keep access until the end of the paid period.",
+        "confirm": "Cancel subscription",
+        "note": "Note (optional)",
+        "previewError": "We could not check the refund.",
+        "done": "Subscription cancelled",
+        "doneRefunded": "Subscription cancelled and last payment refunded",
+        "doneRefundFailed": "Subscription cancelled, but PayPal could not make the refund",
+        "nothingToCancel": "This member has nothing left to cancel."
+      }
     },
     "withdrawals": {
       "title": "Withdrawals",
@@ -1093,6 +1128,9 @@
       "cancelBody": "You keep your current plan until {date}. After that you move to the free plan: nobody loses access, but adding users is limited and AI is turned off. You can choose a plan again whenever you want.",
       "cancelBodyNoDate": "You keep your current plan until the period ends. After that you move to the free plan: nobody loses access, but adding users is limited and AI is turned off. You can choose a plan again whenever you want.",
       "cancelConfirm": "Yes, cancel", "cancelled": "Plan cancelled",
+      "reasonLabel": "Reason (optional)", "reasonNone": "I prefer not to say", "reasonTextLabel": "Tell us more (optional)",
+      "reasons": {"PRICE": "The price", "NOT_USING": "I'm not using it", "MISSING_FEATURE": "A feature I need is missing", "SWITCHING": "I'm switching to another tool", "OTHER": "Another reason"},
+      "keep": "Keep my plan", "keepTitle": "Keep your plan?", "keepBody": "You will need to approve it again in PayPal. Your first charge will be when the period you already paid ends.", "keepConfirm": "Continue to PayPal",
       "activating": "Activating your plan…", "activated": "Plan activated", "returnCancelled": "The payment in PayPal was not completed. You can try again.",
       "returnPending": "PayPal has not confirmed the payment yet. Reload this page in a few seconds.",
       "returnNothingPending": "There is no payment waiting for confirmation. Your plan status is below; if you just paid, reload the page in a few seconds.",
@@ -1136,7 +1174,7 @@
       "quotaLabel": "Users", "quotaOf": "{used} of {max}", "quotaUnlimited": "{used, plural, one {# user} other {# users}} (no limit)", "quotaNear": "Close to the limit", "quotaNearBody": "You are close to your plan's user limit ({max}). Once you reach it you will not be able to create more users.", "quotaFull": "You have reached your plan's user limit.", "planLimit": "Your plan allows {max} users and there are already {used}.", "planLimitGeneric": "Your plan has already reached its user limit.", "seePlans": "See plans", "askAdmin": "Ask your institution's administrator to change the plan.",
       "duplicate": "A user with that username or email already exists.", "createBody": "The user is created with a temporary password. The welcome email gives the person a link to choose their own password; if you do not send it, share the temporary one through a secure channel.", "sendWelcome": "Send welcome email", "sendWelcomeHelp": "Includes their username and a link, valid for 7 days, to choose their password.",
       "rolesFailed": "User created, but the roles could not be assigned.", "authMethod": "Sign-in method", "noRoles": "No roles", "rolesHelp": "A user's permissions are the sum of their roles.",
-      "statusConflict": "You cannot suspend yourself or the last administrator.", "account": "Account", "profile": "Details", "pendingNote": "The account is pending activation." 
+      "statusConflict": "You cannot suspend yourself or the last administrator.", "account": "Account", "profile": "Details", "pendingNote": "The account is pending activation.", "suspend": {"title": "Suspend {name}?", "confirm": "Suspend", "general": "If they have an active subscription, their billing will be cancelled.", "paying": "This member has an active subscription. Their billing will be cancelled.", "refundFailed": "User suspended and billing cancelled, but PayPal could not make the refund. You can retry it from Income.", "doneRefunded": "Billing cancelled and last payment refunded", "suspendFailedRefunded": "Billing was cancelled and the last payment refunded, but the user could not be suspended. Try the suspension again.", "suspendFailedRefundFailed": "Billing was cancelled, but PayPal could not make the refund and the user could not be suspended either. Try the suspension again."}
     },
     "roles": { "title": "Roles", "description": "Roles available in the institution.", "code": "Code", "name": "Name", "archetype": "Archetype", "empty": "There are no roles yet" },
     "theme": {
@@ -1880,14 +1918,32 @@
       "resume": "Resume my sign-up",
       "pastDue": "PayPal could not charge the renewal. Check your payment method in PayPal: you keep access for a few days.",
       "cancelling": "It will not renew: you keep access until the end date.",
-      "cancel": "Cancel renewal",
+      "cancel": "Cancel subscription",
       "cancelFree": "Leave",
-      "cancelTitle": "Cancel the renewal?",
-      "cancelBody": "You will not be charged again. You keep access until {date}; after that your courses will be suspended and your progress kept.",
+      "cancelTitle": "Cancel your subscription?",
+      "cancelBody": "You will not be charged again. You keep access until {date}.",
       "cancelFreeBody": "You will lose access to the courses right away. Your progress is kept and you can join again anytime.",
       "cancelConfirm": "Yes, cancel",
-      "cancelled": "Renewal cancelled",
-      "loadError": "We could not refresh the status of your membership."
+      "cancelled": "Subscription cancelled",
+      "loadError": "We could not refresh the status of your membership.",
+      "reasonLabel": "Reason (optional)",
+      "reasonNone": "I would rather not say",
+      "reasonTextLabel": "Tell us more (optional)",
+      "keep": "Keep my subscription",
+      "keepTitle": "Keep your subscription?",
+      "keepBody": "You will need to approve it again in PayPal. Your first charge will be on {date}.",
+      "keepPrice": "The price is now {price} per month.",
+      "keepConfirm": "Continue to PayPal",
+      "successor": "Your subscription continues. First charge on {date}.",
+      "returnChecking": "Checking your approval in PayPal…",
+      "returnError": "We could not check your approval in PayPal. Refresh the page in a few seconds.",
+      "reasons": {
+        "PRICE": "The price",
+        "NOT_USING": "I am not using it",
+        "CONTENT": "The content is not what I expected",
+        "TECHNICAL": "Technical problems",
+        "OTHER": "Another reason"
+      }
     },
     "join": {
       "title": "Join {name}",
@@ -1938,6 +1994,7 @@
       "again": "Sign up again",
       "error": "We could not confirm your email. Try again."
     },
+    "refund": {"label": "Refund the last payment", "debit": "{amount} will be deducted from your balance.", "notAllowed": "The refund is no longer possible. Nothing was cancelled.", "blocked": {"NO_PAYMENT": "This member has no payment to refund.", "PERIOD_ENDED": "The period covered by the last payment has ended.", "ALREADY_REFUNDED": "The last payment has already been refunded.", "INSUFFICIENT_BALANCE": "Your available balance is not enough to cover the refund."}},
     "status": { "PENDING": "Pending", "ACTIVE": "Active", "PAST_DUE": "Payment due", "CANCELLED": "Cancelled", "EXPIRED": "Expired" },
     "source": { "PAYPAL": "PayPal", "FREE": "Free", "MANUAL": "Assigned" }
   },

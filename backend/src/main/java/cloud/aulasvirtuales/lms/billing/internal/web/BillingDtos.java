@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.billing.internal.web;
 
+import cloud.aulasvirtuales.lms.billing.CancelOrigin;
 import cloud.aulasvirtuales.lms.billing.CreditKind;
 import cloud.aulasvirtuales.lms.billing.Entitlement;
 import cloud.aulasvirtuales.lms.billing.PlanKind;
@@ -85,12 +86,16 @@ public final class BillingDtos {
     }
 
     // ---- «Plan y pagos» de la institución (spec §11)
+    /** Con los datos de la baja (spec §4.6), nulos si no se pidió o si se marcó antes de registrarla. */
     public record SubscriptionView(UUID id, String planCode, String planName, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
-                                   Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd) { }
+                                   Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd,
+                                   Instant cancelRequestedAt, CancelOrigin cancelOrigin, String cancelReasonCode, String cancelReasonText) { }
     public record PaymentView(UUID id, int amountCents, String status, Instant paidAt, String planCode) { }
     public record BillingOverview(Entitlement entitlement, SubscriptionView current, SubscriptionView scheduled, SubscriptionView pending, List<PlanCatalogService.PriceView> plans,
                                   int annualDiscountPct, String salesContactUrl, List<PaymentView> payments, boolean paypalConfigured,
-                                  int annualFreeMonths, List<PackView> packs, List<CreditView> credits) { }
+                                  int annualFreeMonths, List<PackView> packs, List<CreditView> credits, boolean keepAvailable) { }
+    /** Motivo opcional de la baja del plan (spec §4.6); el cuerpo entero es opcional. */
+    public record PlanCancelRequest(String reasonCode, String reasonText) { }
     /** Paquete comprable (ADR-0101 §3): unidades del tipo principal y, si lo hay, la bonificación. */
     public record PackView(String code, String name, CreditKind kind, int units, CreditKind bonusKind, Integer bonusUnits, int priceCents, boolean active, int sortOrder) { }
     public record PackUpsert(@NotBlank @Size(max = 32) String code, @NotBlank @Size(max = 80) String name, @NotNull CreditKind kind, @NotNull @Min(1) Integer units,
@@ -132,7 +137,8 @@ public final class BillingDtos {
     public record TenantSubscriptionRow(PlatformBillingQueries.TenantRow tenant, int usedUsers, boolean exempt) { }
     /** Vista de la suscripción para el portal: añade la nota interna (p. ej. la factura de una suscripción manual), que la institución no ve. */
     public record PlatformSubscriptionView(UUID id, String planCode, String planName, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
-                                           Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, String note) { }
+                                           Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, String note,
+                                           Instant cancelRequestedAt, CancelOrigin cancelOrigin, String cancelReasonCode, String cancelReasonText) { }
     public record TenantBillingDetail(TenantSubscriptionRow tenant, PlatformSubscriptionView current, PlatformSubscriptionView scheduled,
                                       List<PlatformSubscriptionView> history, List<PlatformBillingQueries.PaymentRow> payments,
                                       Entitlement entitlement, String exemptionNote, List<CreditView> credits) { }

@@ -15,11 +15,57 @@ public interface MembershipPayments {
     record PaymentCharges(int amountCents, int commissionCents) { }
 
     /**
+     * Último cobro de una suscripción de miembro (spec §4.4, reembolso del último pago). {@code commissionCents} es 0 en los cobros
+     * anteriores a la venta neta. {@code status}: COMPLETED o REFUNDED. {@code adminRefundRequestedAt}: cuándo la institución pidió
+     * reembolsarlo ({@link #markAdminRefundRequested}); nulo si nunca.
+     */
+    record LastSale(UUID paymentId, String paypalSaleId, int amountCents, int commissionCents, String status, Instant paidAt, boolean lateCharge,
+                    Instant adminRefundRequestedAt) { }
+
+    /**
      * Inserta el cobro con sus cargos (tarifa y comisión fijadas al vender) si su venta de PayPal es nueva y devuelve su id; vacío si la
      * venta ya estaba registrada. Se une a la transacción del llamador: así los asientos del libro mayor entran en la misma transacción
      * (spec B §4.5).
      */
     Optional<UUID> recordSale(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt, SaleCharges charges);
+
+    /**
+     * Cobro tardío (spec §4.1.3: ejecutado después de pedida la baja): inserta el pago con {@code late_charge}, sin cargos (no entra en
+     * el libro mayor), si su venta de PayPal es nueva y devuelve su id; vacío si la venta ya estaba registrada. Se une a la transacción
+     * del llamador.
+     */
+    Optional<UUID> recordLateCharge(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt);
+
+    /**
+     * Reembolsa entero en PayPal un cobro tardío aún sin reembolsar (clave {@code "late-" + venta}) y, si PayPal lo acepta, lo deja
+     * REFUNDED. Llamada HTTP: nunca dentro de una transacción. Nunca lanza: {@code false} si no se hizo (no es un cobro tardío pendiente
+     * o PayPal falló); el tic rápido de billing reintenta los pendientes con la misma clave.
+     */
+    boolean refundLateCharge(UUID paymentId);
+
+    /**
+     * El cobro más reciente (por fecha de pago) de la suscripción de miembro; vacío si no tiene. Un cobro tardío no cuenta: no paga
+     * ningún periodo y se reembolsa solo ({@link #refundLateCharge}), así que nunca es «el último pago» que la institución reembolsa.
+     */
+    Optional<LastSale> lastSale(UUID memberSubscriptionId);
+
+    /**
+     * Marca que la institución pide reembolsar este pago, antes de pedirlo a PayPal: en su propia transacción corta, con la fila del
+     * pago bloqueada por la propia actualización. Solo la primera vez: {@code true} si la marcó ahora.
+     */
+    boolean markAdminRefundRequested(UUID paymentId);
+
+    /**
+     * Bloquea la fila del pago hasta el fin de la transacción del llamador (obligatoria), como el webhook de reembolso de billing:
+     * serializa el asiento de un reembolso con el del webhook del mismo pago.
+     */
+    void lockPayment(UUID paymentId);
+
+    /**
+     * Dentro de la transacción del llamador y con el pago bloqueado: lo pasa a REFUNDED si lo reembolsado en el libro mayor alcanza su
+     * bruto (la misma regla que el webhook de reembolso). {@code true} si cambió ahora.
+     */
+    boolean markRefundedIfSettled(UUID paymentId);
 
     /** Bruto y comisión del pago; vacío si no existe. */
     Optional<PaymentCharges> charges(UUID paymentId);

@@ -152,4 +152,36 @@ class PayPalClientTest extends BillingTestSupport {
         assertThat(id).isEqualTo(FakePayPal.WEBHOOK_ID);
         assertThat(client.listWebhooks(c)).extracting(PayPalClient.Webhook::url).containsExactly("https://api.aulasvirtuales.cloud/api/webhooks/paypal");
     }
+
+    @Test
+    void refundsASaleSendingTheIdempotencyHeaderAndParsesIdAndAmount() {
+        PayPalConfig c = config.fresh();
+        FakePayPal.get().registerSale("SALE-1", "20.00");
+        PayPalClient.Refund r = client.refundSale(c, "SALE-1", "req-abc");
+        assertThat(r.id()).startsWith("REF-");
+        assertThat(r.state()).isEqualTo("completed");
+        assertThat(r.amountCents()).isEqualTo(2000);
+        assertThat(FakePayPal.get().refundRequestIds("SALE-1")).containsExactly("req-abc");
+        assertThat(FakePayPal.get().refundBody("SALE-1")).isEqualTo("{}");
+        assertThat(client.refundSale(c, "SALE-1", "req-abc").id()).isEqualTo(r.id());
+    }
+
+    @Test
+    void refundFailureBecomesPayPalErrorWithStatus() {
+        PayPalConfig c = config.fresh();
+        FakePayPal.get().failRefund(true);
+        assertThatThrownBy(() -> client.refundSale(c, "SALE-2", "req-x")).isInstanceOfSatisfying(DomainException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.PAYPAL_ERROR);
+            assertThat(e.properties()).containsEntry("status", 422);
+        });
+    }
+
+    @Test
+    void createSubscriptionWithFutureStartSendsStartTime() {
+        PayPalConfig c = config.fresh();
+        String plan = client.createPlan(c, client.createProduct(c, "Aulas Virtuales"), "Básico mensual", 2000, "MONTH");
+        Instant start = Instant.now().plusSeconds(10 * 86400).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        PayPalClient.Subscription s = client.createSubscription(c, plan, t.tenantId().toString(), start, "https://x.test/r", "https://x.test/c");
+        assertThat(FakePayPal.get().subscription(s.id()).orElseThrow().startTime()).isEqualTo(start);
+    }
 }
