@@ -78,7 +78,7 @@ public class ForumPostService {
         if (post.deleted()) throw notFound();
         if (!ctx.canModerate()) {   // el autor necesita poder escribir (y no borra lo oculto: es la evidencia); cualquier otro, nada
             if (!ForumViews.isAuthor(ctx, post) || !ctx.canPost() || post.hidden()) throw new DomainException(ErrorCode.FORBIDDEN);
-            if (!ctx.space().writable()) throw new DomainException(ErrorCode.FORUM_READ_ONLY);
+            ForumAccess.requireWritable(ctx);   // quien modera retira también en un espacio (o un curso) de solo lectura
         }
         post = lockTopicAndReload(ctx, scope, post);   // ocultar también bloquea el tema: no se cuela entre la regla y el borrado
         if (post.seedRoot()) throw new DomainException(ErrorCode.FORUM_POLICY);

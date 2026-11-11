@@ -335,6 +335,35 @@ class ActivityJobsTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void noReminderOrClosingNoticeForAReadOnlyCourse() {
+        var due = activity("Plazo");
+        dates(due.spaceId(), now.plus(Duration.ofHours(5)), null);
+        var closed = activity("Cerrada");
+        dates(closed.spaceId(), null, now.plus(Duration.ofMinutes(30)));   // el cierre llega solo, con el periodo ya cerrado
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"Cierre\"}"), "$.id");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"CLOSED\"}")).hasStatusOk();
+
+        Instant later = now.plus(Duration.ofHours(1));
+        tick(later);
+
+        for (String token : studentTokens) {
+            assertThat(notices(token, REMINDER)).isEmpty();
+            assertThat(notices(token, CLOSED)).isEmpty();
+        }
+        assertThat(stamp(due.spaceId(), "reminder_sent_at")).as("se salta sin marcar").isFalse();
+        assertThat(stamp(closed.spaceId(), "closed_notified_at")).as("se salta sin marcar").isFalse();
+
+        // al reabrir el periodo, la siguiente pasada aplica lo pendiente
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"ACTIVE\"}")).hasStatusOk();
+        tick(later.plusSeconds(60));
+        for (String token : studentTokens) {
+            assertThat(notices(token, REMINDER)).hasSize(1);
+            assertThat(notices(token, CLOSED)).hasSize(1);
+        }
+    }
+
+    @Test
     void schedulerContinuesAfterOneTenantFails() {
         var act = activity("Dos tenants");
         dates(act.spaceId(), now.plus(Duration.ofHours(5)), null);

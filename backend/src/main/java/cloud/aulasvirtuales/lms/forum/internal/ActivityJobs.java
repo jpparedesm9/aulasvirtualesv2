@@ -21,7 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Avisos de plazo de las actividades de la institución del contexto (spec §7): el recordatorio a quienes aún no participaron en la
  * ventana previa a {@code due_at} y el aviso de cierre en {@code close_at}. Cada actividad va en su propia transacción: la marca
  * ({@code reminder_sent_at} / {@code closed_notified_at}) y la publicación del aviso se confirman juntas o ninguna (reintento
- * seguro), y el fallo de una actividad no impide las demás. Una actividad sin publicar no se avisa ni se marca.
+ * seguro), y el fallo de una actividad no impide las demás. Una actividad sin publicar no se avisa ni se marca. Una actividad de un
+ * curso de solo lectura (periodo cerrado) se salta sin marcar nada: lo pendiente se avisa en la primera pasada tras reabrirlo.
  */
 @Component
 class ActivityJobs {
@@ -86,8 +87,9 @@ class ActivityJobs {
      */
     private void process(ActivityStore.Row row, Instant now, BooleanSupplier claim, Notice notice,
                          boolean claimSilentlyIfNotLive) {
-        Optional<ActivityItemView> item = materials.liveActivityItem(row.courseId(), row.itemId(), now);
         Optional<CourseView> course = courses.find(row.courseId());
+        if (course.isPresent() && course.get().readOnly()) return;   // sin reclamar: sale en la primera pasada tras reabrir el periodo
+        Optional<ActivityItemView> item = materials.liveActivityItem(row.courseId(), row.itemId(), now);
         if (item.isEmpty() && claimSilentlyIfNotLive) {
             claim.getAsBoolean();   // cerrada sin estar visible: se marca sin avisar, para que publicarla después no avise de un cierre que nadie vio
             return;

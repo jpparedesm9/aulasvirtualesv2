@@ -135,8 +135,8 @@ class ForumAccessTest extends AbstractIntegrationTest {
             pool.shutdownNow();
         }
         assertThat(spaceRows()).isEqualTo(1);
-        assertThat(TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now())).id())
-                .isEqualTo(TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now())).id());
+        assertThat(TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, false, Instant.now())).id())
+                .isEqualTo(TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, false, Instant.now())).id());
         assertThat(spaceRows()).isEqualTo(1);
     }
 
@@ -234,7 +234,7 @@ class ForumAccessTest extends AbstractIntegrationTest {
     private Callable<SpaceView> ensureAfter(CyclicBarrier barrier) {
         return () -> {
             barrier.await();
-            return TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now()));
+            return TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, false, Instant.now()));
         };
     }
 

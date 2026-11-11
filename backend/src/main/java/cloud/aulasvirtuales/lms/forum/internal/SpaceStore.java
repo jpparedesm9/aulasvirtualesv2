@@ -31,13 +31,15 @@ public class SpaceStore {
     record Row(UUID id, UUID courseId, SpaceView.Kind kind, Timestamp reopenedAt, Instant closeAt) {
 
         /**
-         * Regla del curso: {@code courseEndAt == null || now < courseEndAt || reopened_at != null}. Un espacio {@code ACTIVITY}
-         * además exige {@code closeAt == null || now < closeAt} (justo en {@code closeAt} ya es solo lectura). {@code reopened_at}
-         * solo reabre el fin del curso: NO anula {@code closeAt}. El muro no se ve afectado. {@code due_at} nunca interviene.
+         * Regla del curso: {@code !courseReadOnly && (courseEndAt == null || now < courseEndAt || reopened_at != null)}. Un curso de
+         * solo lectura (su periodo está cerrado) no se escribe aunque el espacio esté reabierto: el cierre manda sobre la reapertura.
+         * Un espacio {@code ACTIVITY} además exige {@code closeAt == null || now < closeAt} (justo en {@code closeAt} ya es solo
+         * lectura). {@code reopened_at} solo reabre el fin del curso: NO anula {@code closeAt}. El muro no se ve afectado.
+         * {@code due_at} nunca interviene.
          */
-        SpaceView view(Instant courseEndAt, Instant now) {
+        SpaceView view(Instant courseEndAt, boolean courseReadOnly, Instant now) {
             boolean reopened = reopenedAt != null;
-            boolean courseWritable = courseEndAt == null || now.isBefore(courseEndAt) || reopened;
+            boolean courseWritable = !courseReadOnly && (courseEndAt == null || now.isBefore(courseEndAt) || reopened);
             boolean open = kind != SpaceView.Kind.ACTIVITY || closeAt == null || now.isBefore(closeAt);
             return new SpaceView(id, courseId, kind, courseWritable && open, reopened);
         }
@@ -63,7 +65,7 @@ public class SpaceStore {
      * accesos simultáneos acaban en la misma fila. No llamar desde una transacción que creó o bloquea la fila del curso.
      */
     @Transactional(readOnly = true)
-    public SpaceView ensureWall(UUID courseId, Instant courseEndAt, Instant now) {
+    public SpaceView ensureWall(UUID courseId, Instant courseEndAt, boolean courseReadOnly, Instant now) {
         Row row = findWall(courseId).orElseGet(() -> requiresNew.execute(s -> {
             jdbc.sql("""
                     INSERT INTO forum_space (id, tenant_id, course_id, kind) VALUES (:id, :tenant, :course, 'WALL')
@@ -71,7 +73,7 @@ public class SpaceStore {
                     .param("id", UUID.randomUUID()).param("tenant", TenantContext.require()).param("course", courseId).update();
             return findWall(courseId).orElseThrow();
         }));
-        return row.view(courseEndAt, now);
+        return row.view(courseEndAt, courseReadOnly, now);
     }
 
     /**

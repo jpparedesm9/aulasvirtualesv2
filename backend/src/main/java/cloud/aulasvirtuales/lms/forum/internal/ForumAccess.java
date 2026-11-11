@@ -20,13 +20,17 @@ import org.springframework.stereotype.Component;
  * Ver = {@code forum:view} en el nodo del curso, curso no oculto para el usuario y (matrícula vigente o {@code forum:moderate}
  * en el nodo); si no, 404 (no revela el curso). Con un {@code spaceId}, el espacio debe existir y ser de ESE curso (si no, 404,
  * nunca 403) y quien pregunta debe poder verlo ({@link SpaceVisibility}, si no 404); sin él se resuelve el muro del curso. Las
- * escrituras exigen además su capability (si no, 403) y, salvo moderar y reabrir, un espacio escribible (si no, 409
- * {@code FORUM_READ_ONLY}).
+ * escrituras exigen además su capability (si no, 403) y, salvo moderar y reabrir, un espacio escribible (si no, 409: primero
+ * {@code COURSE_READ_ONLY} si el periodo del curso está cerrado, después {@code FORUM_READ_ONLY}). Reabrir tampoco se admite en
+ * un curso de solo lectura (409 {@code COURSE_READ_ONLY}): el cierre del periodo manda sobre la reapertura del foro.
  */
 @Component
 public class ForumAccess {
 
-    /** Resultado de una autorización: el curso, quién pregunta, su espacio y lo que puede hacer en él. */
+    /**
+     * Resultado de una autorización: el curso, quién pregunta, su espacio y lo que puede hacer en él. {@code canReopen} ya es falso en
+     * un curso de solo lectura (no hay nada que reabrir); los demás indicadores son las capabilities, que no se rebajan.
+     */
     public record Ctx(CourseView course, UUID userId, SpaceView space, boolean canPost, boolean canAnnounce,
                       boolean canModerate, boolean canReopen) { }
 
@@ -97,7 +101,7 @@ public class ForumAccess {
         boolean canModerate = requireCourseAccess(course, me);
         Ctx ctx = new Ctx(course, me, space(ref, course), permissions.has(me, Capabilities.FORUM_POST, node),
                 permissions.has(me, Capabilities.FORUM_ANNOUNCE, node), canModerate,
-                permissions.has(me, Capabilities.FORUM_REOPEN, node));
+                !course.readOnly() && permissions.has(me, Capabilities.FORUM_REOPEN, node));
         if (!visibility.visible(ctx)) throw notFound();
         return ctx;
     }
@@ -123,12 +127,21 @@ public class ForumAccess {
         return canModerate;
     }
 
-    /** Publicar: {@code forum:post} (403) en un espacio escribible (409 {@code FORUM_READ_ONLY}). */
+    /** Publicar: {@code forum:post} (403) en un espacio escribible ({@link #requireWritable}). */
     public Ctx requireWrite(SpaceRef ref) {
         Ctx ctx = requireView(ref);
         if (!ctx.canPost()) throw new DomainException(ErrorCode.FORBIDDEN);
-        if (!ctx.space().writable()) throw new DomainException(ErrorCode.FORUM_READ_ONLY);
+        requireWritable(ctx);
         return ctx;
+    }
+
+    /**
+     * El espacio admite escrituras ahora; quien llama ya comprobó el permiso (403). 409 {@code COURSE_READ_ONLY} si el periodo del
+     * curso está cerrado (la causa que manda); si no, 409 {@code FORUM_READ_ONLY} si el curso terminó o la actividad cerró.
+     */
+    static void requireWritable(Ctx ctx) {
+        ctx.course().requireWritable();
+        if (!ctx.space().writable()) throw new DomainException(ErrorCode.FORUM_READ_ONLY);
     }
 
     /** Moderar: {@code forum:moderate} (403). No exige espacio escribible: ocultar y resolver reportes es mantenimiento. */
@@ -146,20 +159,26 @@ public class ForumAccess {
         return permissions.has(userId, Capabilities.FORUM_MODERATE, course.nodeId());
     }
 
-    /** Reabrir el espacio de un curso terminado: {@code forum:reopen} (403). */
+    /**
+     * Reabrir el espacio de un curso terminado: {@code forum:reopen} (403) en un curso que no es de solo lectura (409
+     * {@code COURSE_READ_ONLY}). El permiso se pregunta aquí porque {@link Ctx#canReopen()} ya es falso en un curso de solo lectura.
+     */
     public Ctx requireReopen(SpaceRef ref) {
         Ctx ctx = requireView(ref);
-        if (!ctx.canReopen()) throw new DomainException(ErrorCode.FORBIDDEN);
+        if (!ctx.canReopen()) {
+            if (!permissions.has(ctx.userId(), Capabilities.FORUM_REOPEN, ctx.course().nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
+            ctx.course().requireWritable();
+        }
         return ctx;
     }
 
     private SpaceView space(SpaceRef ref, CourseView course) {
         Instant now = clock.get();
-        if (ref.isWall()) return spaces.ensureWall(course.id(), course.endAt(), now);
+        if (ref.isWall()) return spaces.ensureWall(course.id(), course.endAt(), course.readOnly(), now);
         return spaces.find(ref.spaceId())
                 .filter(row -> row.courseId().equals(course.id()))
                 .orElseThrow(ForumAccess::notFound)
-                .view(course.endAt(), now);
+                .view(course.endAt(), course.readOnly(), now);
     }
 
     private static DomainException notFound() { return new DomainException(ErrorCode.NOT_FOUND); }

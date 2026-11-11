@@ -17,7 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Moderación de la comunidad (spec §4, §6): reportar, ocultar, fijar, cerrar, la cola de reportes y la reactivación del
  * espacio. Cada operación corre en una sola transacción que incluye la autorización ({@link ForumAccess}) y el aviso
- * ({@link ForumNotifier}). Ocultar y resolver son mantenimiento y se permiten en un espacio de solo lectura; fijar y cerrar no.
+ * ({@link ForumNotifier}). Ocultar y resolver son mantenimiento y se permiten en un espacio de solo lectura (también con el periodo
+ * del curso cerrado); fijar y cerrar no. Reabrir no se admite en un curso de solo lectura ({@link ForumAccess#requireReopen}).
  * Las variantes con {@code courseId} trabajan en el muro; las de {@link SpaceRef}, en el espacio pedido. Todo (temas, mensajes,
  * reportes) se busca dentro de {@code ctx.space()}: lo de otro espacio es 404.
  * Toda modificación bloquea antes el tema (como responder y borrar), así el orden de bloqueo es siempre tema → mensaje → reporte.
@@ -217,9 +218,10 @@ public class ModerationService {
         reports.resolvePendingOfPost(post.id(), ctx.userId(), HIDDEN);
     }
 
+    /** Moderar (403) en un espacio escribible: 409 {@code COURSE_READ_ONLY} con el periodo cerrado, si no {@code FORUM_READ_ONLY}. */
     private ForumAccess.Ctx requireModerateWritable(SpaceRef space) {
         ForumAccess.Ctx ctx = access.requireModerate(space);
-        if (!ctx.space().writable()) throw new DomainException(ErrorCode.FORUM_READ_ONLY);
+        ForumAccess.requireWritable(ctx);
         return ctx;
     }
 

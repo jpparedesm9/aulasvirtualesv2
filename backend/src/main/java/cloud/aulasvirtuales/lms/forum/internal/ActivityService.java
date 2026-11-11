@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.forum.internal;
 
+import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.forum.internal.ActivityStore.Policy;
 import cloud.aulasvirtuales.lms.forum.internal.ActivityViews.ActivityView;
@@ -22,7 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Actividades del foro (spec §5–§6): crear, leer por ítem y editar. Crear es UNA transacción: ítem FORUM del material (borrador),
  * espacio {@code ACTIVITY}, configuración y, para {@code SINGLE_DEBATE} y {@code RESPOND_FIRST}, el tema semilla (título = título
  * del ítem, raíz = consigna, autor = el docente); cualquier fallo no deja nada. Leer y editar pasan por {@link ForumAccess} (la
- * visibilidad del ítem decide: si no se ve, 404 sin revelar la consigna); editar exige además {@code course:update} (403).
+ * visibilidad del ítem decide: si no se ve, 404 sin revelar la consigna); editar exige además {@code course:update} (403). Crear y
+ * editar en un curso de solo lectura (periodo cerrado) responden 409 {@code COURSE_READ_ONLY}, siempre después del permiso.
  */
 @Service
 public class ActivityService {
@@ -65,8 +67,9 @@ public class ActivityService {
     @Transactional
     public ActivityView create(UUID courseId, UUID sectionId, String title, String prompt, String policy, Boolean acceptAnswers,
                                Instant dueAt, Instant closeAt, ItemBlock block) {
-        courses.require(courseId);
+        CourseView course = courses.require(courseId);
         if (!materials.canEdit(courseId)) throw new DomainException(ErrorCode.FORBIDDEN);
+        course.requireWritable();
         if (sectionId == null) throw new DomainException(ErrorCode.VALIDATION);
         String cleanTitle = ForumMarkdownValidator.requireTitle(title);
         String cleanPrompt = ForumMarkdownValidator.requireBody(prompt);
@@ -100,6 +103,7 @@ public class ActivityService {
         ForumAccess.Ctx ctx = access.requireView(courseId, spaceId);
         ActivityStore.Row current = activities.findBySpace(ctx.space().id()).orElseThrow(ActivityService::notFound);   // el muro no es una actividad
         if (!materials.canEdit(courseId)) throw new DomainException(ErrorCode.FORBIDDEN);
+        ctx.course().requireWritable();   // también cuando solo cambian fechas o política (no pasan por el material)
         String cleanTitle = title == null ? null : ForumMarkdownValidator.requireTitle(title);
         String cleanPrompt = prompt == null ? null : ForumMarkdownValidator.requireBody(prompt);
         Policy requested = policy == null ? null : Policy.parse(policy);
