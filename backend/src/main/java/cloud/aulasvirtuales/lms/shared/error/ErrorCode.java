@@ -108,6 +108,9 @@ public enum ErrorCode {
     PERIOD_NAME_TAKEN(HttpStatus.CONFLICT, "error.period.name-taken"),
     PERIOD_CLOSED(HttpStatus.CONFLICT, "error.period.closed"),
     PERIOD_IN_USE(HttpStatus.CONFLICT, "error.period.in-use"),
+    IMPORT_BUSY(HttpStatus.CONFLICT, "error.import.busy"),
+    IMPORT_EXCEEDS_PLAN(HttpStatus.CONFLICT, "error.import.exceeds-plan"),
+    IMPORT_FILE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.import.file-invalid"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;
