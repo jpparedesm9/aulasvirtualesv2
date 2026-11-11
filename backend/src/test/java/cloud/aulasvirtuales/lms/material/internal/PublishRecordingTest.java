@@ -199,6 +199,30 @@ class PublishRecordingTest extends MaterialFlowSupport {
         assertThat(itemTitles(teacher, s)).isEmpty();
     }
 
+    /**
+     * Ruling 1 del plan: aquí solo lo que es de material (lanza y no crea nada). Que la grabación quede lista en el calendario lo
+     * comprueba la prueba de su importación.
+     */
+    @Test
+    void aRecordingIsNotAutoPublishedIntoAClosedCourse() {
+        String s = section("Semana 1");
+        UUID asset = readyAsset(5_000);
+        String period = closeCourse();
+
+        assertCode(() -> TenantContext.runAs(t.tenantId(), () -> materials.publishRecordingAsSystem(UUID.fromString(courseId), UUID.fromString(s),
+                asset, "Clase 1", 5_000, 3600, UUID.fromString(teacherId))), ErrorCode.COURSE_READ_ONLY);
+        assertCode(() -> publish(s, asset, 5_000), ErrorCode.COURSE_READ_ONLY);
+        assertThat(count("SELECT count(*) FROM media_video WHERE asset_id = ?", asset)).isZero();
+        assertThat(itemTitles(teacher, s)).isEmpty();
+        assertThat(((Number) quota("videoBytesUsed")).longValue()).isZero();
+
+        periodStatus(period, "ACTIVE");
+        UUID itemId = publish(s, asset, 5_000);
+
+        assertThat(itemTitles(teacher, s)).containsExactly("Clase 1");
+        assertThat(itemField(itemId, "status")).isEqualTo("DRAFT");
+    }
+
     private Object itemField(UUID itemId, String field) {
         List<Object> v = TenantApi.json(getMaterial(teacher, false),
                 "$.sections[*].items[?(@.id=='" + itemId + "')]." + field);

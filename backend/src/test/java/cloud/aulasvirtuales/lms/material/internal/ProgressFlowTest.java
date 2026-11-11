@@ -78,6 +78,22 @@ class ProgressFlowTest extends MaterialFlowSupport {
         assertThat(TenantApi.<Integer>json(api.get(student, base() + "/progress"), "$.course.done")).isZero();
     }
 
+    /** Registrar avance es una lectura que escribe: sigue funcionando con el periodo del curso cerrado. */
+    @Test
+    void progressIsStillRecordedInAReadOnlyCourse() {
+        closeCourse();
+
+        beat(student, video, 5, 7, null);
+        assertThat(api.post(student, base() + "/items/" + linkItem + "/progress/complete", "{}")).hasStatusOk();
+
+        String mine = TenantApi.body(api.get(student, base() + "/progress"));
+        assertThat(ProgressFlowTest.<Integer>first(mine, "$.items[?(@.itemId=='" + video + "')].position")).isEqualTo(7);
+        assertThat(ProgressFlowTest.<Boolean>first(mine, "$.items[?(@.itemId=='" + linkItem + "')].completed")).isTrue();
+        assertThat(TenantApi.<Integer>json(api.get(student, base() + "/progress"), "$.course.done")).isEqualTo(1);
+        assertThat(api.delete(student, base() + "/items/" + linkItem + "/progress/complete")).hasStatusOk();
+        assertThat(TenantApi.<Integer>json(api.get(student, base() + "/progress"), "$.course.done")).isZero();
+    }
+
     @Test
     void editorsAndOutsidersAreNotTracked() {
         assertThat(api.put(teacher, base() + "/items/" + video + "/progress", "{\"deltaSeconds\":5,\"position\":5}")).hasStatus(403);

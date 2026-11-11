@@ -179,7 +179,7 @@ public class MaterialService implements Materials {
     @Override
     public UUID createActivityItem(UUID courseId, UUID sectionId, String title, ItemKind kind, ItemBlock block) {
         requireActivityKind(kind);
-        access.requireEdit(courseId);
+        access.requireWrite(courseId);
         lockCourse(courseId);
         CourseSection s = sections.findById(sectionId).filter(x -> x.getCourseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -251,7 +251,7 @@ public class MaterialService implements Materials {
     @Override
     public void renameActivityItem(UUID courseId, UUID itemId, String title, ItemKind kind) {
         requireActivityKind(kind);
-        access.requireEdit(courseId);
+        access.requireWrite(courseId);
         lockCourse(courseId);
         items.findById(itemId).filter(i -> i.getKind() == kind && i.getCourseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)).setTitle(requireTitle(title));
@@ -325,7 +325,7 @@ public class MaterialService implements Materials {
     // ------------------------------------------------------------------ secciones
 
     public SectionView createSection(UUID courseId, String title, String summary) {
-        access.requireEdit(courseId);
+        access.requireWrite(courseId);
         lockCourse(courseId);
         int position = (int) sections.countByCourseId(courseId);
         CourseSection s = sections.save(new CourseSection(UUID.randomUUID(), courseId, requireTitle(title), summary, position));
@@ -454,6 +454,7 @@ public class MaterialService implements Materials {
      * Materializa lo programado cuya fecha llegó (la lectura ya lo trata como publicado) y deja {@code publish_at} como estaba.
      * Devuelve cuántas filas cambió. Cada ítem emite {@link ItemPublished} una sola vez: al pasar a PUBLISHED deja de ser candidato.
      * Regla del libro de decisiones: se bloquea cada curso afectado ANTES de cargar sus entidades, para no pisar a una edición concurrente.
+     * Lo de un curso de solo lectura (periodo cerrado) se salta y sigue SCHEDULED: el primer repaso tras reabrir lo publica.
      */
     public int publishDue(Instant now) {
         List<UUID> courseIds = jdbc.queryForList("""
@@ -461,13 +462,16 @@ public class MaterialService implements Materials {
                 UNION
                 SELECT course_id FROM course_item WHERE status = 'SCHEDULED' AND publish_at <= ?
                 ORDER BY 1""", UUID.class, Timestamp.from(now), Timestamp.from(now));
-        courseIds.forEach(this::lockCourse);
+        Set<UUID> readOnly = access.readOnlyAmong(courseIds);
+        courseIds.stream().filter(id -> !readOnly.contains(id)).forEach(this::lockCourse);
         int changed = 0;
         for (CourseSection s : sections.findByStatusAndPublishAtLessThanEqual(PublicationStatus.SCHEDULED, now)) {
+            if (readOnly.contains(s.getCourseId())) continue;
             s.publish(s.getPublishAt());
             changed++;
         }
         for (CourseItem i : items.findByStatusAndPublishAtLessThanEqual(PublicationStatus.SCHEDULED, now)) {
+            if (readOnly.contains(i.getCourseId())) continue;
             i.publish(i.getPublishAt());
             events.publishEvent(new ItemPublished(i.getCourseId(), i.getSectionId(), i.getId()));
             changed++;
@@ -488,7 +492,7 @@ public class MaterialService implements Materials {
      * completar, bajo {@link QuotaService#lockInstitution()}.
      */
     public UploadTicket requestFileUpload(UUID courseId, String filename, String contentType, long sizeBytes) {
-        access.requireEdit(courseId);
+        access.requireWrite(courseId);
         quotas.checkFileUpload(sizeBytes);
         return assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PRIVATE,
                 AssetPurpose.COURSE_MATERIAL), userId());
@@ -654,7 +658,9 @@ public class MaterialService implements Materials {
         UUID videoId = readTx.execute(st -> {
             CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO && x.getVideoId() != null)
                     .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-            if (!access.canEdit(access.requireView(i.getCourseId()))) throw new DomainException(ErrorCode.FORBIDDEN);
+            CourseView c = access.requireView(i.getCourseId());
+            if (!access.canEdit(c)) throw new DomainException(ErrorCode.FORBIDDEN);
+            c.requireWritable();                                  // 409 tras el permiso y antes de salir a la red
             return i.getVideoId();
         });
         // Cupo de transcripción (ADR-0101): la duración del vídeo debe caber en lo que queda del mes; se suma al pedirla.
@@ -787,7 +793,7 @@ public class MaterialService implements Materials {
         MediaProvider destination = tx.execute(st -> {
             UUID sectionCourse = sections.findCourseId(sectionId).filter(courseId::equals)
                     .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-            access.requireEdit(sectionCourse);
+            access.requireWrite(sectionCourse);
             MediaProvider d = quotas.videoDestination();
             if (d == MediaProvider.S3) directVideoType(contentType);
             if (d == MediaProvider.VIDEO_SERVICE) videoContentTypeForService(contentType);
@@ -900,7 +906,8 @@ public class MaterialService implements Materials {
                 // antes de pedir permisos: una sección de otro curso es 404 para quien no puede editar aquel curso, sin delatar que existe
                 if (!courseId.equals(sections.findCourseId(sectionId).orElse(null))) throw new DomainException(ErrorCode.NOT_FOUND);
                 CourseSection s;
-                if (system) {   // sin usuario en sesión: no hay permiso que comprobar, solo el bloqueo del curso
+                if (system) {   // sin usuario en sesión: no hay permiso que comprobar, solo el periodo y el bloqueo del curso
+                    access.requireWritable(courseId);   // curso cerrado: 409 y no se crea nada (quien llama deja la grabación lista)
                     lockCourse(courseId);
                     s = section(sectionId);
                 } else {
@@ -962,7 +969,7 @@ public class MaterialService implements Materials {
     /** Lectura corta: permiso de edición sobre el curso del ítem, ítem de vídeo y vídeo de uno de {@code providers} (si no, 404). */
     private VideoView editableVideoOf(UUID itemId, Set<MediaProvider> providers) {
         return tx.execute(st -> {
-            access.requireEdit(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
+            access.requireWrite(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
             CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
                     .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
             return videos.find(i.getVideoId()).filter(v -> providers.contains(v.provider()))
@@ -1045,11 +1052,17 @@ public class MaterialService implements Materials {
         }
     }
 
-    /** Bloquea cada curso (ordenados) ANTES de cargar sus ítems y relee la marca: una decisión manual concurrente gana. */
+    /**
+     * Bloquea cada curso (ordenados) ANTES de cargar sus ítems y relee la marca: una decisión manual concurrente gana. Los ítems de un
+     * curso de solo lectura se saltan: siguen en borrador con la marca puesta, y al reabrir se publican a mano.
+     */
     private void publishWaitingItems(UUID videoId) {
-        items.findCourseIdsByVideoId(videoId).forEach(this::lockCourse);
+        List<UUID> courseIds = items.findCourseIdsByVideoId(videoId);
+        Set<UUID> readOnly = access.readOnlyAmong(courseIds);
+        courseIds.stream().filter(id -> !readOnly.contains(id)).forEach(this::lockCourse);
         Instant now = Instant.now();
         for (CourseItem i : items.findByVideoId(videoId)) {
+            if (readOnly.contains(i.getCourseId())) continue;
             if (i.isPublishWhenReady() && i.getStatus() == PublicationStatus.DRAFT) {
                 publishNow(i, now);
                 i.setPublishWhenReady(false);
@@ -1200,7 +1213,7 @@ public class MaterialService implements Materials {
      */
     CourseSection lockedEditableSection(UUID sectionId) {
         UUID courseId = sections.findCourseId(sectionId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        access.requireEdit(courseId);
+        access.requireWrite(courseId);
         lockCourse(courseId);
         return section(sectionId);
     }
@@ -1208,14 +1221,14 @@ public class MaterialService implements Materials {
     /** Como {@link #lockedEditableSection} pero para ítems: el bloqueo del curso precede a la carga de la entidad (regla B3 / T8-I1). */
     CourseItem lockedEditableItem(UUID itemId) {
         UUID courseId = items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        access.requireEdit(courseId);
+        access.requireWrite(courseId);
         lockCourse(courseId);
         return items.findById(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
     }
 
-    /** Comprueba (sin cargar la sección) que existe y que el usuario puede editar su curso. */
+    /** Comprueba (sin cargar la sección) que existe, que el usuario puede editar su curso y que el curso admite escrituras. */
     void requireEditableSectionCourse(UUID sectionId) {
-        access.requireEdit(sections.findCourseId(sectionId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
+        access.requireWrite(sections.findCourseId(sectionId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
     }
 
     /** Aislamiento entre instituciones: {@code @TenantId} filtra por la institución actual, así que una sección ajena es 404. */
@@ -1225,7 +1238,7 @@ public class MaterialService implements Materials {
 
     CourseSection editableSection(UUID sectionId) {
         CourseSection s = section(sectionId);
-        access.requireEdit(s.getCourseId());
+        access.requireWrite(s.getCourseId());
         return s;
     }
 

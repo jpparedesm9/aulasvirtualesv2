@@ -7,6 +7,8 @@ import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import java.util.Collection;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -29,6 +31,26 @@ public class MaterialAccess {
         CourseView c = courses.require(courseId);
         if (!canEdit(c)) throw new DomainException(ErrorCode.FORBIDDEN);
         return c;
+    }
+
+    /**
+     * Puerta de escritura del material: {@link #requireEdit} (404/403 como siempre) y después 409 {@code COURSE_READ_ONLY} si el periodo
+     * del curso está cerrado. {@code requireEdit} y {@code canEdit} no miran el periodo porque también deciden lecturas (borradores).
+     */
+    public CourseView requireWrite(UUID courseId) {
+        CourseView c = requireEdit(courseId);
+        c.requireWritable();
+        return c;
+    }
+
+    /** Puerta de escritura sin usuario (publicaciones del sistema): 404 si no existe, 409 si es de solo lectura. */
+    public void requireWritable(UUID courseId) {
+        courses.require(courseId).requireWritable();
+    }
+
+    /** Los cursos de solo lectura entre {@code courseIds}: las tareas automáticas los saltan. */
+    public Set<UUID> readOnlyAmong(Collection<UUID> courseIds) {
+        return courses.readOnlyAmong(courseIds);
     }
 
     public CourseView requireView(UUID courseId) {

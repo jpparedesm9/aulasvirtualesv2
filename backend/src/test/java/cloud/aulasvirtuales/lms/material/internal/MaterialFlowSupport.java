@@ -138,6 +138,25 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
         assertThat(api.put(teacher, "/api/tenant/items/" + itemId + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
     }
 
+    /**
+     * Crea un periodo, se lo asigna al curso y lo cierra: el curso queda de solo lectura. Devuelve el id del periodo. Todo lo que la
+     * prueba necesite crear en el curso va antes (con el periodo cerrado, cambiar el curso responde 409).
+     */
+    String closeCourse() {
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"Cierre\"}"), "$.id");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+        periodStatus(period, "CLOSED");
+        return period;
+    }
+
+    void periodStatus(String periodId, String status) {
+        assertThat(api.put(admin, "/api/tenant/periods/" + periodId + "/status", "{\"status\":\"%s\"}".formatted(status))).hasStatusOk();
+    }
+
+    static void readOnly(MvcTestResult r) {
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("COURSE_READ_ONLY");
+    }
+
     /** SQL directo con el rol de la aplicación y el tenant fijado (respeta la RLS). */
     void tenantSql(Consumer<JdbcTemplate> work) { tenantSql(t.tenantId(), work); }
 

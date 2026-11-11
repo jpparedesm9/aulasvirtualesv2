@@ -214,6 +214,28 @@ class VideoStatusFlowTest extends VideoFlowSupport {
     }
 
     @Test
+    void aVideoThatBecomesReadyDoesNotPublishItsItemInAClosedCourse() {
+        String s = section("Vídeos");
+        String item = videoItem(s, "clase.mp4", 10);
+        assertThat(api.put(teacher, "/api/tenant/items/" + item + "/publish-when-ready", "{\"enabled\":true}")).hasStatusOk();
+        String period = closeCourse();
+
+        bunny.setStatus(guidOf(item), 4, 30, 500);
+        refresh(item);
+
+        assertThat(videoStatusOf(item)).as("el vídeo sí queda listo").isEqualTo("READY");
+        assertThat(itemField(item, "status")).isEqualTo("DRAFT");
+        assertThat(itemField(item, "publishWhenReady")).as("la marca sigue puesta").isEqualTo(true);
+        assertThat(events.stream(ItemPublished.class).count()).isZero();
+
+        // al reabrir, la docente lo publica a mano (la casilla con el vídeo ya listo publica en el acto)
+        periodStatus(period, "ACTIVE");
+        assertThat(api.put(teacher, "/api/tenant/items/" + item + "/publish-when-ready", "{\"enabled\":true}"))
+                .hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("PUBLISHED");
+        assertThat(events.stream(ItemPublished.class).count()).isEqualTo(1);
+    }
+
+    @Test
     void publishWhenReadyRulesForReadyFailedAndOtherKinds() {
         String s = section("Vídeos");
         String ready = videoItem(s, "lista.mp4", 10);
