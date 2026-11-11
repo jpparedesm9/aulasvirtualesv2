@@ -35,6 +35,9 @@ public final class UserCsv {
     /** Filas de datos (sin contar la cabecera ni las líneas en blanco). */
     public static final int MAX_ROWS = 5000;
     public static final String PARSE_ERROR = "parse-error";
+    /** Tope de un registro entrecomillado que sigue en las líneas siguientes: líneas (contando la primera) y caracteres tras ella. */
+    static final int MAX_QUOTED_LINES = 50;
+    static final int MAX_QUOTED_CHARS = 64 * 1024;
 
     /**
      * Una fila de datos. {@code line} es su línea en el archivo (la cabecera es la 1). Las celdas vacías o ausentes son {@code null};
@@ -145,16 +148,31 @@ public final class UserCsv {
      */
     private record Scan(List<String> cells, boolean complete, int next) { }
 
-    /** Celdas con comillas y escape {@code ""}; una comilla en mitad de una celda sin comillas es texto. */
+    /**
+     * Celdas con comillas y escape {@code ""}; una comilla en mitad de una celda sin comillas es texto.
+     * <p>
+     * Un registro que sigue entre comillas en las líneas siguientes se busca como mucho hasta {@link #MAX_QUOTED_LINES} líneas o
+     * {@link #MAX_QUOTED_CHARS} caracteres desde su comienzo (Ruling 8); pasado el tope se trata como «nunca se cierra». Sin tope, un
+     * archivo hostil (miles de líneas que dejan la comilla abierta, p. ej. {@code x"y,"}, seguidas de relleno) haría que cada línea
+     * recorriera el archivo hasta el final: coste cuadrático. Con él, cada comienzo de registro lee a lo sumo su primera línea y 64 KB.
+     * <p>
+     * Consecuencia aceptada (decisión 6): una comilla suelta que encuentra otra comilla de cierre dentro del tope se traga las líneas
+     * intermedias en UNA fila con {@code parse-error}, aunque esas líneas fueran filas válidas por sí solas.
+     */
     private static Scan scan(String[] lines, int start, char separator) {
         List<String> cells = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
         boolean quoted = false;
         boolean cellWasQuoted = false;
+        int continuedChars = 0;
         for (int k = start; k < lines.length; k++) {
             String line = lines[k];
-            if (k > start) cur.append('\n');
+            if (k > start) {
+                if (k - start + 1 > MAX_QUOTED_LINES) break;
+                cur.append('\n');
+            }
             for (int i = 0; i < line.length(); i++) {
+                if (k > start && ++continuedChars > MAX_QUOTED_CHARS) return new Scan(null, false, lines.length);
                 char ch = line.charAt(i);
                 if (quoted) {
                     if (ch != '"') {

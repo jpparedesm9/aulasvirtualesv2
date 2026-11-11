@@ -4,6 +4,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import java.time.Duration;
 
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -93,6 +96,40 @@ class UserCsvTest {
         for (int i = 0; i < 4999; i++) rows.append("p").append(i).append("@x.org,Persona ").append(i).append('\n');
         rows.append("q@x.org,\"Dos\nlíneas\"\n");
         assertThat(parse(rows.toString()).rows()).hasSize(5000);
+    }
+
+    @Test
+    void aQuotedRecordIsCappedSoAHostileFileStaysLinear() {
+        // «x"y,"» deja la comilla abierta al final de la línea, la lea de cero o dentro de comillas: sin tope, cada línea buscaría el
+        // cierre hasta el final del archivo (cuadrático). Con el tope (50 líneas o 64 KB) cada una es un error de su línea.
+        String filler = "a".repeat(1024 * 1024);                     // ~1 MB sin comillas al final
+        StringBuilder hostile = new StringBuilder("correo,nombre\n");
+        for (int i = 0; i < 4999; i++) hostile.append("x\"y,\"\n");
+        hostile.append(filler).append('\n');
+
+        ParsedFile f = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> parse(hostile.toString()));
+
+        assertThat(f.rows()).hasSize(5000);
+        assertThat(f.rows().subList(0, 4999)).allSatisfy(r -> assertThat(r.parseProblem()).isEqualTo("parse-error"));
+        assertThat(f.rows().subList(0, 4999)).extracting(ParsedRow::line).containsExactlyElementsOf(
+                java.util.stream.IntStream.rangeClosed(2, 5000).boxed().toList());
+        assertThat(f.rows().get(4999)).satisfies(r -> {
+            assertThat(r.line()).isEqualTo(5001);
+            assertThat(r.email()).hasSize(filler.length());
+            assertThat(r.parseProblem()).isNull();
+        });
+
+        // con 5001 líneas así, el límite de filas salta igual de rápido
+        hostile.insert("correo,nombre\n".length(), "x\"y,\"\nx\"y,\"\n");
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> fileError("too-many-rows", () -> parse(hostile.toString())));
+
+        // dentro del tope, un registro de 50 líneas se lee como una sola fila con error; con 51 ya no se busca el cierre
+        String fifty = "correo,nombre\nana@x.org,\"Ana" + "\n".repeat(49) + "Pérez\"\nbeto@x.org,Beto\n";
+        assertThat(parse(fifty).rows()).extracting(ParsedRow::line, ParsedRow::parseProblem)
+                .containsExactly(tuple(2, "parse-error"), tuple(52, null));
+        String fiftyOne = "correo,nombre\nana@x.org,\"Ana" + "\nrelleno".repeat(50) + "\nPérez\"\n";
+        assertThat(parse(fiftyOne).rows().get(0)).extracting(ParsedRow::line, ParsedRow::parseProblem).containsExactly(2, "parse-error");
+        assertThat(parse(fiftyOne).rows().get(1)).extracting(ParsedRow::line, ParsedRow::email).containsExactly(3, "relleno");
     }
 
     @Test
