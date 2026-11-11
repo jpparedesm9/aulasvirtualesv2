@@ -3,6 +3,7 @@ import { MessageSquarePlus, Play } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
+import { ReadOnlyNotice } from '@/components/app/read-only-notice';
 import { Alert, Button, EmptyState, LoadMore, Skeleton, useToast } from '@/components/ui';
 import type { NativeVideoControl } from '@/components/ui/native-video';
 import { useSpace, useTopics } from '@/lib/community/hooks';
@@ -96,7 +97,8 @@ function PanelBody({ courseId, video, control }: { courseId: string; video: Vide
   return (
     <section aria-labelledby="video-comments-title" className="grid gap-6">
       <h4 id="video-comments-title" className="text-lg font-semibold text-fg-primary">{t('title')}</h4>
-      {readOnly ? <Alert tone="info">{t('readOnly')}</Alert> : null}
+      {/* `VideoSpace` no dice por qué es de solo lectura; el espacio del foro sí (`courseReadOnly`: periodo cerrado). */}
+      {readOnly ? (space?.courseReadOnly ? <ReadOnlyNotice /> : <Alert tone="info">{t('readOnly')}</Alert>) : null}
       {canComment ? (anchor === null
         ? <div><Button ref={button} leading={<MessageSquarePlus className="size-icon" {...ICON} />} onClick={open}>{t('commentNow')}</Button></div>
         : <CommentForm courseId={courseId} spaceId={video.spaceId} second={anchor} onCancel={close} onCreated={() => { toast({ title: t('published'), tone: 'success' }); close(); }} />) : null}

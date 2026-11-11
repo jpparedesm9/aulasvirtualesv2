@@ -29,14 +29,15 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
   ));
   const roles = mine.find((m) => m.course.id === id)?.roles ?? [];
   // Mismo criterio que el aula: quien no ve contenido vuelve a la ficha.
-  if (!caps.canUpdate && roles.length === 0) redirect(courseHref(id));
-  const view = caps.canUpdate && !preview ? 'editor' : 'student';
+  // Ver como editor es una lectura (`canViewAsEditor` no baja con el periodo cerrado); editar (`canUpdate`), no.
+  if (!caps.canViewAsEditor && roles.length === 0) redirect(courseHref(id));
+  const view = caps.canViewAsEditor && !preview ? 'editor' : 'student';
   // El material depende de la vista (y esta de los permisos): segunda lectura, que siembra la caché del cliente.
   const material = await serverApi<CourseMaterialDto>(`/api/tenant/courses/${enc}/material${view === 'student' ? '?view=student' : ''}`, access);
   const section = material.sections.find((s) => s.id === sectionId);
   if (!section || (view === 'student' && isLockedSection(section))) notFound();
   const timezone = await getTimeZone();
   return (
-    <UnitView courseId={id} course={course} sectionId={sectionId} view={view} canEdit={caps.canUpdate} timezone={timezone} initialMaterial={material} />
+    <UnitView courseId={id} course={course} sectionId={sectionId} view={view} canEdit={caps.canUpdate} viewAsEditor={caps.canViewAsEditor} timezone={timezone} initialMaterial={material} />
   );
 }

@@ -20,12 +20,12 @@ import { dayHeading, formatTime } from './calendar/format';
  * «Abrir el aula» en vista previa). Para quien no pertenece no se pide nada al servidor (material, progreso y calendario exigen acceso).
  * En pantallas menores que `xl` va encima de las pestañas, sin portada.
  */
-export function CourseRail({ course, categoryName, myRoles, canUpdate, timezone, className }: { course: CourseDto; categoryName: string | null; myRoles: string[]; canUpdate: boolean; /** Zona del usuario: los próximos eventos se pintan en ella. */ timezone: string; className?: string }) {
+export function CourseRail({ course, categoryName, myRoles, viewAsEditor, timezone, className }: { course: CourseDto; categoryName: string | null; myRoles: string[]; /** Ve el curso como editor (`CourseAccess.canViewAsEditor`: también con el periodo cerrado). */ viewAsEditor: boolean; /** Zona del usuario: los próximos eventos se pintan en ella. */ timezone: string; className?: string }) {
   const t = useTranslations('courses.rail');
   const tc = useTranslations('courses');
   const tg = useTranslations('groups');
   const f = useFormatter();
-  const member = myRoles.length > 0 || canUpdate;
+  const member = myRoles.length > 0 || viewAsEditor;
   const material = useCourseMaterial(course.id, 'student', member);
   const upcoming = useUpcoming(course.id, 3, member);
   // Los paralelos propios llegan por el cliente (la página del servidor no espera una petición más); solo si el curso los tiene se pinta algo.
@@ -35,7 +35,7 @@ export function CourseRail({ course, categoryName, myRoles, canUpdate, timezone,
   const flat = useMemo(() => (material.data ? flattenItems(material.data.sections) : []), [material.data]);
   const target = useMemo(() => continueTarget(flat, progress), [flat, progress]);
   const date = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium' }) : null);
-  const preview = canUpdate && myRoles.length === 0;
+  const preview = viewAsEditor && myRoles.length === 0;
   return (
     <aside aria-label={t('title')} className={cn('overflow-hidden rounded-xl bg-bg-surface shadow-xs ring-1 ring-inset ring-border-subtle', className)}>
       <div className={cn('hidden h-24 bg-gradient-to-br xl:block', COVER_CLASSES[coverFor(course.id)])} aria-hidden />

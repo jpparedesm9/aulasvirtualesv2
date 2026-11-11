@@ -2197,6 +2197,7 @@
     "deleteConfirm": "¿Eliminar «{name}»?",
     "deleteBody": "Se quitarán también los métodos de matrícula que la usan y, con ellos, el acceso de sus miembros a esos cursos.",
     "deleted": "Cohorte eliminada",
+    "deleteCourseReadOnly": "No se puede eliminar: la cohorte está conectada a un curso de un periodo cerrado. Reabre el periodo o quita antes el método de matrícula.",
     "addMembers": "Añadir miembros",
     "searchUsers": "Buscar por nombre, usuario o correo",
     "addByLogin": "…o pega usuarios o correos (uno por línea)",
@@ -2790,6 +2791,7 @@
       "EVENT_SCOPE_INVALID": "No se puede aplicar el cambio a esa parte de la serie.",
       "EVENT_COHORT_INVALID": "La cohorte no es válida para este evento.",
       "EVENT_GROUP_INVALID": "El paralelo no es válido para este evento.",
+      "COURSE_READ_ONLY": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
       "MEETINGS_NOT_ENABLED": "Las reuniones en la plataforma no están activadas en esta institución.",
       "CONFLICT": "Ese día ya lo ocupa otra ocurrencia de la serie.",
       "QUOTA_EXCEEDED": "No queda espacio en la cuota de archivos de la institución para la portada.",
@@ -2854,6 +2856,7 @@
         "RECORDING_ALREADY_PUBLISHED": "Esta grabación ya está publicada en el curso.",
         "EVENT_WITHOUT_COURSE": "Este evento no pertenece a un curso: no se puede publicar.",
         "RECORDING_PUBLISHED": "La grabación está publicada en el curso: elimínala desde el curso.",
+        "COURSE_READ_ONLY": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
         "UPLOAD_TOO_LARGE": "La grabación supera el espacio de vídeo que le queda al curso.",
         "QUOTA_EXCEEDED": "La grabación supera el espacio de vídeo que le queda al curso.",
         "generic": "No se pudo completar la acción. Inténtalo de nuevo."

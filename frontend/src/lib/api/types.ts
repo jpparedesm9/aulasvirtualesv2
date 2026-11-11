@@ -67,7 +67,11 @@ export type GroupMode = 'NONE' | 'VISIBLE' | 'SEPARATE';
 /** Paralelo mínimo, como lo referencian participantes, métodos y eventos. */
 export interface GroupRef { id: string; name: string }
 export interface CourseDto { id: string; categoryId: string | null; shortName: string; fullName: string; idNumber: string | null; summary: string; visible: boolean; startAt: string | null; endAt: string | null; groupMode: GroupMode; periodId: string | null; readOnly: boolean }
-export interface CourseAccess { readOnly: boolean; canUpdate: boolean; canDelete: boolean; canViewEnrolments: boolean; canManageEnrolments: boolean; canConfigureEnrolments: boolean; canManageGroups: boolean }
+/**
+ * Qué puede hacer quien pregunta en el curso. En un curso de solo lectura (`readOnly`) las escrituras bajan a `false`; `canViewAsEditor`
+ * (tiene `course:update`) no baja: decide solo lecturas (ver el contenido y los borradores como editor sin estar matriculado).
+ */
+export interface CourseAccess { readOnly: boolean; canViewAsEditor: boolean; canUpdate: boolean; canDelete: boolean; canViewEnrolments: boolean; canManageEnrolments: boolean; canConfigureEnrolments: boolean; canManageGroups: boolean }
 export type MethodType = 'MANUAL' | 'SELF' | 'COHORT' | 'MEMBERSHIP';
 export type ExpiryAction = 'SUSPEND' | 'UNENROL';
 export interface EnrolMethodDto {

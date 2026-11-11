@@ -2197,6 +2197,7 @@
     "deleteConfirm": "Delete “{name}”?",
     "deleteBody": "Enrolment methods using it are removed too, and with them its members' access to those courses.",
     "deleted": "Cohort deleted",
+    "deleteCourseReadOnly": "It cannot be deleted: the cohort is connected to a course in a closed term. Reopen the term or remove the enrolment method first.",
     "addMembers": "Add members",
     "searchUsers": "Search by name, username or email",
     "addByLogin": "…or paste usernames or emails (one per line)",
@@ -2790,6 +2791,7 @@
       "EVENT_SCOPE_INVALID": "The change cannot be applied to that part of the series.",
       "EVENT_COHORT_INVALID": "The cohort is not valid for this event.",
       "EVENT_GROUP_INVALID": "The section is not valid for this event.",
+      "COURSE_READ_ONLY": "This course's term is closed: it is read-only and accepts no changes.",
       "MEETINGS_NOT_ENABLED": "Meetings on the platform are not enabled for this institution.",
       "CONFLICT": "That day is already taken by another occurrence in the series.",
       "QUOTA_EXCEEDED": "There is no space left in the institution's file quota for the cover.",
@@ -2854,6 +2856,7 @@
         "RECORDING_ALREADY_PUBLISHED": "This recording is already published to the course.",
         "EVENT_WITHOUT_COURSE": "This event does not belong to a course: it cannot be published.",
         "RECORDING_PUBLISHED": "The recording is published in the course: delete it from the course.",
+        "COURSE_READ_ONLY": "This course's term is closed: it is read-only and accepts no changes.",
         "UPLOAD_TOO_LARGE": "The recording exceeds the video space left in the course.",
         "QUOTA_EXCEEDED": "The recording exceeds the video space left in the course.",
         "generic": "The action could not be completed. Try again."

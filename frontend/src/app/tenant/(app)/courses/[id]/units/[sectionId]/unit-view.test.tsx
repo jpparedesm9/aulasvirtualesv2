@@ -1,14 +1,14 @@
 import type { CourseDto, CourseMaterialDto } from '@/lib/api/types';
 import type { CalendarPage } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { act, cleanup, fireEvent, renderWithProviders as render, screen, within } from '@/test/render';
+import { act, cleanup, fireEvent, renderWithProviders as render, screen, userEvent, within } from '@/test/render';
 import { deadline, event } from '../../calendar/fixtures';
 import { item, lockedSection, material, page, progress, section } from '../fixtures';
 import { UnitView } from './unit-view';
 
-const nav = vi.hoisted(() => ({ path: '/courses/c1/units/s2' }));
+const nav = vi.hoisted(() => ({ path: '/courses/c1/units/s2', push: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
+  useRouter: () => ({ push: nav.push, replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => nav.path,
   useSearchParams: () => new URLSearchParams(''),
 }));
@@ -171,6 +171,18 @@ describe('UnitView', () => {
     unmount();
     view({ view: 'editor', canEdit: true });
     expect(screen.getByRole('link', { name: 'Editar unidad' })).toHaveAttribute('href', '/courses/c1?tab=content&edit=1&unit=s2');
+  });
+
+  it('en un curso de solo lectura quien edita ve la vista de editor sin «Editar unidad» ni «Nueva clase», y abre el aula en vista previa', async () => {
+    mockApi(page({ events: [] }));
+    view({ view: 'editor', canEdit: false, viewAsEditor: true });
+    expect(screen.queryByRole('link', { name: 'Editar unidad' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Nueva clase' })).toBeNull();
+    nav.push.mockClear();
+    await userEvent.click(screen.getByRole('button', { name: /Vídeo: la recta/ }));
+    expect(nav.push).toHaveBeenCalledWith('/courses/c1/learn?item=b&preview=1');
+    // La lista de unidades del editor también muestra la bloqueada (está programada).
+    expect(within(screen.getByRole('navigation', { name: 'Unidades' })).getByRole('link', { name: /Matrices/ })).toBeInTheDocument();
   });
 
   it('the units list marks the current one, states each one in text and does not link the locked one', async () => {

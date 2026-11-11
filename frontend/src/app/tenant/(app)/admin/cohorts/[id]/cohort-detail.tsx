@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
 import { AlertDialog, AlertDialogContent, Avatar, Breadcrumbs, Button, IconButton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
 import { api, useApiQuery } from '@/lib/api/hooks';
+import { isApiError } from '@/lib/api/problem';
 import type { CohortDto, CohortMember } from '@/lib/api/types';
 import { LazyAddMembersDialog, LazyCohortDialog } from '../lazy';
 
@@ -78,7 +79,9 @@ export function CohortDetail({ initial, initialMembers, canManage }: { initial: 
         {removing ? <AlertDialogContent title={`${t('removeMember')}: ${removing.displayName}`} confirmLabel={t('removeMember')} cancelLabel={tc('cancel')} tone="danger" onConfirm={removeMember} onError={() => toast({ title: te('generic'), tone: 'danger' })} /> : null}
       </AlertDialog>
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
-        <AlertDialogContent title={t('deleteConfirm', { name: cohort.name })} description={t('deleteBody')} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} tone="danger" onConfirm={deleteCohort} onError={() => toast({ title: te('generic'), tone: 'danger' })} />
+        <AlertDialogContent title={t('deleteConfirm', { name: cohort.name })} description={t('deleteBody')} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} tone="danger" onConfirm={deleteCohort}
+          // Borrarla daría de baja a sus miembros de un curso cerrado: el servidor responde COURSE_READ_ONLY (decisión 9 del plan).
+          onError={(e) => toast({ title: isApiError(e) && e.code === 'COURSE_READ_ONLY' ? t('deleteCourseReadOnly') : te('generic'), tone: 'danger' })} />
       </AlertDialog>
     </>
   );

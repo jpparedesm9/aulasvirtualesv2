@@ -33,7 +33,7 @@ export interface EventDialogProps {
 
 /** Códigos del backend con mensaje propio en `calendar.errors`; el resto, el genérico. */
 const KNOWN_ERRORS = new Set(['EVENT_INVALID_WINDOW', 'EVENT_LOCATION_INVALID', 'EVENT_LOCATION_REQUIRED', 'EVENT_TIMEZONE_INVALID', 'EVENT_COVER_INVALID',
-  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'EVENT_COHORT_INVALID', 'EVENT_GROUP_INVALID', 'MEETINGS_NOT_ENABLED', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
+  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'EVENT_COHORT_INVALID', 'EVENT_GROUP_INVALID', 'MEETINGS_NOT_ENABLED', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND', 'COURSE_READ_ONLY']);
 const MAX: Partial<Record<keyof EventDraft, number>> = { title: TITLE_MAX, locationAddress: ADDRESS_MAX, description: DESCRIPTION_MAX };
 /** Radix no admite un `value` vacío en sus opciones: «Sin unidad» viaja en el `Select` con este valor y en el borrador como `''`. */
 const NO_SECTION = 'none';

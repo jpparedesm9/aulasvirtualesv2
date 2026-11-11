@@ -30,6 +30,6 @@ export default async function LearnPage({ params, searchParams }: { params: Prom
   ));
   const roles = mine.find((m) => m.course.id === id)?.roles ?? [];
   // Mismo criterio que la pestaña Contenido de la ficha: quien no ve contenido vuelve a la ficha.
-  if (!caps.canUpdate && roles.length === 0) redirect(`/courses/${enc}`);
+  if (!caps.canViewAsEditor && roles.length === 0) redirect(`/courses/${enc}`);
   return <ClassroomView courseId={course.id} courseTitle={course.fullName} brand={tenant ? { name: tenant.name, logoUrl: theme.logoUrl } : undefined} />;
 }

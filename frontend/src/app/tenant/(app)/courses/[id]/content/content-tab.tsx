@@ -12,7 +12,7 @@ import { LazyContentEditor } from './lazy';
  * Pestaña Unidades. El estudiante ve la rejilla de unidades; quien edita ve la misma rejilla (vista de editor) con «Editar contenido»,
  * que abre el editor y lo recuerda en la dirección (`?edit=1`), donde puede previsualizar la rejilla del estudiante.
  */
-export function ContentTab({ courseId, canEdit, timezone }: { courseId: string; canEdit: boolean; /** Zona del usuario (fechas de la rejilla). */ timezone: string }) {
+export function ContentTab({ courseId, canEdit, viewAsEditor = canEdit, timezone }: { courseId: string; canEdit: boolean; /** Ve el curso como editor aunque no pueda editarlo (periodo cerrado): rejilla de editor, sin «Editar contenido». */ viewAsEditor?: boolean; /** Zona del usuario (fechas de la rejilla). */ timezone: string }) {
   const t = useTranslations('material');
   const tc = useTranslations('courses');
   const tCommon = useTranslations('common');
@@ -55,7 +55,8 @@ export function ContentTab({ courseId, canEdit, timezone }: { courseId: string; 
   }, [preview]);
   // Con un enlace sin resolver (o ya resuelto y en camino al aula) no se monta nada para desmontarlo enseguida: esqueleto (error ⇒ rejilla o editor, como sin enlace).
   const resolving = canEdit && !!linkedItem && (linkValid || (student === undefined && !isError));
-  if (!canEdit) return <LazyUnitsGrid courseId={courseId} view="student" timezone={timezone} canEdit={false} />;
+  // Sin `onEdit` la rejilla no ofrece «Editar contenido»; su `canEdit` solo abre el aula en vista previa desde la búsqueda.
+  if (!canEdit) return <LazyUnitsGrid courseId={courseId} view={viewAsEditor ? 'editor' : 'student'} timezone={timezone} canEdit={viewAsEditor} />;
   if (!resolving && !editing) return <LazyUnitsGrid courseId={courseId} view="editor" timezone={timezone} canEdit onEdit={() => setEditMode(true)} />;
   // El interruptor vive en la barra del editor (una sola instancia); en vista previa o mientras se resuelve el enlace, en su propia fila.
   const previewSwitch = <Switch id="material-preview" checked={preview} onCheckedChange={setPreview} label={t('previewAsStudent')} />;

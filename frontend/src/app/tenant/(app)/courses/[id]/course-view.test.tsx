@@ -13,7 +13,7 @@ vi.mock('./community/lazy', () => ({ LazyWall: ({ courseId, initialSpace }: { co
 vi.mock('./calendar/lazy', () => ({ LazyCalendarTab: ({ courseId, canEdit, timezone }: { courseId: string; canEdit: boolean; timezone: string }) => <p>calendario:{courseId}:{String(canEdit)}:{timezone}</p> }));
 
 const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: 'Álgebra y funciones.', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false };
-const caps = (over: Partial<CourseAccess>): CourseAccess => ({ canUpdate: false, canDelete: false, canViewEnrolments: false, canManageEnrolments: false, canConfigureEnrolments: false, canManageGroups: false, readOnly: false, ...over });
+const caps = (over: Partial<CourseAccess>): CourseAccess => ({ canUpdate: false, canDelete: false, canViewEnrolments: false, canManageEnrolments: false, canConfigureEnrolments: false, canManageGroups: false, readOnly: false, canViewAsEditor: over.canUpdate ?? false, ...over });
 const show = (c: CourseAccess, myRoles: string[], sp: SpaceInfo | null = space()) => render(<CourseView course={course} caps={c} categories={[]} selfOptions={[]} myRoles={myRoles} space={sp} timezone="America/Guayaquil" />);
 const tab = (name: string) => screen.getByRole('tab', { name });
 // Material sin secciones, progreso sin seguimiento, calendario vacío, y listas vacías para lo demás (métodos, automatrícula, participantes).
@@ -250,6 +250,20 @@ describe('CourseView en un curso de solo lectura (periodo cerrado)', () => {
     showCourse(closed, readOnlyCaps);
     expect(await screen.findByText('Aún no hay participantes')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Matricular usuarios' })).toBeNull();
+  });
+
+  it('quien edita el curso sin estar matriculado lo sigue leyendo: «Unidades» (vista de editor, sin «Editar contenido») y «Calendario»', async () => {
+    serve(closed);
+    showCourse(closed, caps({ canViewEnrolments: true, readOnly: true, canViewAsEditor: true }), []);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Unidades', 'Comunidad', 'Calendario', 'Participantes', 'Acerca de']);
+    expect(tab('Unidades')).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Mis unidades de estudio' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar contenido' })).toBeNull();
+    // La rejilla pide la vista de editor (con borradores), no la de estudiante.
+    const urls = vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u));
+    expect(urls.some((u) => /\/courses\/c1\/material$/.test(u))).toBe(true);
+    await userEvent.click(tab('Calendario'));
+    expect(screen.getByText('calendario:c1:false:America/Guayaquil')).toBeInTheDocument();
   });
 
   it('el calendario se monta sin edición («Nuevo evento» depende de ella)', () => {

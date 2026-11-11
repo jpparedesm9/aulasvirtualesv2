@@ -36,7 +36,7 @@ describe('CourseRail', () => {
 
   it('shows the course card: short name, category, summary and dates', async () => {
     mockApi();
-    render(<CourseRail course={course} categoryName="Ciencias" myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    render(<CourseRail course={course} categoryName="Ciencias" myRoles={['student']} viewAsEditor={false} timezone="America/Guayaquil" />);
     expect(screen.getByRole('complementary', { name: 'Sobre el curso' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'MAT' })).toBeInTheDocument();
     expect(screen.getByText('Ciencias')).toBeInTheDocument();
@@ -47,21 +47,21 @@ describe('CourseRail', () => {
 
   it('shows the student progress and continues in the classroom at the first pending item', async () => {
     mockApi();
-    render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    render(<CourseRail course={course} categoryName={null} myRoles={['student']} viewAsEditor={false} timezone="America/Guayaquil" />);
     expect(await screen.findByRole('link', { name: 'Continuar en el aula' })).toHaveAttribute('href', '/courses/c1/learn?item=b');
     expect(screen.getByRole('progressbar', { name: 'Tu progreso' })).toHaveAttribute('aria-valuenow', '50');
   });
 
   it('offers the editor the classroom in preview, without a progress bar', async () => {
     mockApi({ tracked: false, course: { done: 0, total: 0, percent: 0 }, sections: [], items: [] });
-    render(<CourseRail course={course} categoryName={null} myRoles={[]} canUpdate timezone="America/Guayaquil" />);
+    render(<CourseRail course={course} categoryName={null} myRoles={[]} viewAsEditor timezone="America/Guayaquil" />);
     expect(await screen.findByRole('link', { name: 'Abrir el aula' })).toHaveAttribute('href', '/courses/c1/learn?item=a&preview=1');
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
   it('asks nothing of the server for an outsider and shows no classroom link', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    render(<CourseRail course={course} categoryName={null} myRoles={[]} canUpdate={false} timezone="America/Guayaquil" />);
+    render(<CourseRail course={course} categoryName={null} myRoles={[]} viewAsEditor={false} timezone="America/Guayaquil" />);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Próximos eventos' })).toBeNull();
@@ -70,7 +70,7 @@ describe('CourseRail', () => {
 
   it('shows the next three events and deadlines of the course and a link to the Calendario tab', async () => {
     mockApi();
-    const { container } = render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    const { container } = render(<CourseRail course={course} categoryName={null} myRoles={['student']} viewAsEditor={false} timezone="America/Guayaquil" />);
     const heading = await screen.findByRole('heading', { level: 2, name: 'Próximos eventos' });
     const items = screen.getAllByRole('listitem');
     expect(items.map((li) => li.textContent)).toEqual([expect.stringContaining('Clase en vivo'), expect.stringContaining('Práctica 3'), expect.stringContaining('Taller')]);
@@ -93,7 +93,7 @@ describe('CourseRail', () => {
 
   it('hides the widget when there is nothing upcoming', async () => {
     mockApi(undefined, nothing);
-    render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    render(<CourseRail course={course} categoryName={null} myRoles={['student']} viewAsEditor={false} timezone="America/Guayaquil" />);
     await screen.findByRole('link', { name: 'Continuar en el aula' });
     expect(screen.queryByRole('heading', { name: 'Próximos eventos' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Ver calendario' })).toBeNull();
@@ -102,7 +102,7 @@ describe('CourseRail', () => {
   it('el estudiante ve su paralelo en la cabecera del curso, junto a su rol', async () => {
     mine = [{ id: 'g1', name: 'Paralelo A' }];
     mockApi();
-    const { container } = render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    const { container } = render(<CourseRail course={course} categoryName={null} myRoles={['student']} viewAsEditor={false} timezone="America/Guayaquil" />);
     expect(await screen.findByText('Paralelo A')).toBeInTheDocument();
     expect(screen.getByText('student')).toBeInTheDocument();
     await expectNoA11yViolations(container);
@@ -111,14 +111,14 @@ describe('CourseRail', () => {
   it('con varios paralelos los lista todos', async () => {
     mine = [{ id: 'g1', name: 'Paralelo A' }, { id: 'g2', name: 'Paralelo B' }];
     mockApi();
-    render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    render(<CourseRail course={course} categoryName={null} myRoles={['student']} viewAsEditor={false} timezone="America/Guayaquil" />);
     expect(await screen.findByText('Paralelo A · Paralelo B')).toBeInTheDocument();
   });
 
   it('sin paralelo no se muestra nada de paralelos', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     mockApi();
-    render(<CourseRail course={course} categoryName={null} myRoles={['student']} canUpdate={false} timezone="America/Guayaquil" />);
+    render(<CourseRail course={course} categoryName={null} myRoles={['student']} viewAsEditor={false} timezone="America/Guayaquil" />);
     await screen.findByText('student');
     await waitFor(() => expect(fetchSpy.mock.calls.some(([u]) => String(u).endsWith('/groups/mine'))).toBe(true));
     expect(screen.queryByText(/Paralelo/)).toBeNull();
@@ -126,7 +126,7 @@ describe('CourseRail', () => {
 
   it('quien no pertenece al curso no pide sus paralelos', async () => {
     mockApi();
-    render(<CourseRail course={course} categoryName={null} myRoles={[]} canUpdate={false} timezone="America/Guayaquil" />);
+    render(<CourseRail course={course} categoryName={null} myRoles={[]} viewAsEditor={false} timezone="America/Guayaquil" />);
     await screen.findByRole('heading', { level: 2, name: 'MAT' });
     expect(vi.mocked(globalThis.fetch).mock.calls.some(([u]) => String(u).endsWith('/groups/mine'))).toBe(false);
   });

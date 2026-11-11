@@ -187,6 +187,16 @@ describe('EventDialog', () => {
     expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled();
   });
 
+  it('si el periodo del curso se cerró con el diálogo abierto (COURSE_READ_ONLY) lo dice y conserva el borrador', async () => {
+    failWith = { status: 409, code: 'COURSE_READ_ONLY' };
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await fillOnline();
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('El periodo de este curso está cerrado: es de solo lectura y no admite cambios.');
+    expect(title()).toHaveValue('Clase en vivo');
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it('falls back to a generic message for unknown server errors', async () => {
     failWith = { status: 500, code: 'INTERNAL_ERROR' };
     render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);

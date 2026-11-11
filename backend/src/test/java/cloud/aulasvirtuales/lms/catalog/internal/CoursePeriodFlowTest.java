@@ -83,6 +83,7 @@ class CoursePeriodFlowTest extends AbstractIntegrationTest {
         var access = api.get(admin, "/api/tenant/courses/" + courseId + "/access");
         assertThat(access).hasStatusOk().bodyJson().extractingPath("$.readOnly").isEqualTo(false);
         assertThat(access).bodyJson().extractingPath("$.canUpdate").isEqualTo(true);
+        assertThat(access).bodyJson().extractingPath("$.canViewAsEditor").isEqualTo(true);
         assertThat(access).bodyJson().extractingPath("$.canDelete").isEqualTo(true);
         assertThat(access).bodyJson().extractingPath("$.canViewEnrolments").isEqualTo(true);
         assertThat(access).bodyJson().extractingPath("$.canManageEnrolments").isEqualTo(true);
@@ -202,9 +203,13 @@ class CoursePeriodFlowTest extends AbstractIntegrationTest {
     @Test
     void courseAccessDropsWritePermissionsWhileReadOnly() {
         String teacher = enrolled("profe", "teacher");
+        String student = enrolled("alumno", "student");
         String uri = "/api/tenant/courses/" + courseId + "/access";
         var before = api.get(teacher, uri);
         assertThat(before).hasStatusOk().bodyJson().extractingPath("$.canUpdate").isEqualTo(true);
+        // Sin periodo cerrado, ver como editor coincide con editar.
+        assertThat(before).bodyJson().extractingPath("$.canViewAsEditor").isEqualTo(true);
+        assertThat(api.get(student, uri)).hasStatusOk().bodyJson().extractingPath("$.canViewAsEditor").isEqualTo(false);
         assertThat(before).bodyJson().extractingPath("$.canManageEnrolments").isEqualTo(true);
         assertThat(before).bodyJson().extractingPath("$.canManageGroups").isEqualTo(true);
 
@@ -217,6 +222,14 @@ class CoursePeriodFlowTest extends AbstractIntegrationTest {
         assertThat(after).bodyJson().extractingPath("$.canConfigureEnrolments").isEqualTo(false);
         assertThat(after).bodyJson().extractingPath("$.canManageGroups").isEqualTo(false);
         assertThat(after).bodyJson().extractingPath("$.canViewEnrolments").isEqualTo(true);
+        // Leer como editor (borradores, vista de editor) no baja con el periodo: no concede ninguna escritura.
+        assertThat(after).bodyJson().extractingPath("$.canViewAsEditor").isEqualTo(true);
+        var adminAfter = api.get(admin, uri);
+        assertThat(adminAfter).hasStatusOk().bodyJson().extractingPath("$.canUpdate").isEqualTo(false);
+        assertThat(adminAfter).bodyJson().extractingPath("$.canViewAsEditor").isEqualTo(true);
+        var studentAfter = api.get(student, uri);
+        assertThat(studentAfter).hasStatusOk().bodyJson().extractingPath("$.canViewAsEditor").isEqualTo(false);
+        assertThat(studentAfter).bodyJson().extractingPath("$.canUpdate").isEqualTo(false);
     }
 
     @Test

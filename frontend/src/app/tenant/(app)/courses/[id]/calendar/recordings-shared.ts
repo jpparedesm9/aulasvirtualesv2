@@ -1,7 +1,7 @@
 import { isApiError } from '@/lib/api/problem';
 
 /** Códigos del backend con mensaje propio en `calendar.recordings.errors`; el resto, el genérico. */
-const KNOWN_ERRORS = new Set(['RECORDING_NOT_READY', 'RECORDING_ALREADY_PUBLISHED', 'EVENT_WITHOUT_COURSE', 'RECORDING_PUBLISHED', 'UPLOAD_TOO_LARGE', 'QUOTA_EXCEEDED']);
+const KNOWN_ERRORS = new Set(['RECORDING_NOT_READY', 'RECORDING_ALREADY_PUBLISHED', 'EVENT_WITHOUT_COURSE', 'RECORDING_PUBLISHED', 'UPLOAD_TOO_LARGE', 'QUOTA_EXCEEDED', 'COURSE_READ_ONLY']);
 
 /** Clave de `calendar.recordings` con el mensaje de un error de la API. */
 export const recordingErrorKey = (err: unknown): string => (isApiError(err) && KNOWN_ERRORS.has(err.code) ? `errors.${err.code}` : 'errors.generic');

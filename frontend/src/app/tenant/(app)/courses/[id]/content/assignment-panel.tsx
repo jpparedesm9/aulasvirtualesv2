@@ -11,7 +11,7 @@ import { assignmentErrorMessage } from '@/lib/assignment/errors';
 import { assignmentKey, useAssignment, useAssignmentUpload, useSubmit } from '@/lib/assignment/hooks';
 import { canEditSubmission, isHttpsUrl, nextBoundary, SUBMISSION_CONTENT_TYPES, validateSubmission, wordCount } from '@/lib/assignment/rules';
 import type { AssignmentDto, SubmissionDto } from '@/lib/assignment/types';
-import { UnsupportedFileTypeError } from '@/lib/material/errors';
+import { UnsupportedFileTypeError } from '@/lib/material/unsupported-file-type';
 import { contentTypeOf } from '@/lib/material/files';
 import { formatBytes } from '@/lib/utils/datetime';
 

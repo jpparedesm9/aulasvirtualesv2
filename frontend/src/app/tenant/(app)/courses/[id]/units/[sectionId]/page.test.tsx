@@ -7,7 +7,7 @@ vi.mock('server-only', () => ({}));
 
 const mocks = vi.hoisted(() => ({
   requireSession: vi.fn(),
-  state: { canUpdate: false, roles: ['student'] as string[], paths: [] as string[], material: null as CourseMaterialDto | null },
+  state: { canUpdate: false, viewAsEditor: null as boolean | null, roles: ['student'] as string[], paths: [] as string[], material: null as CourseMaterialDto | null },
 }));
 vi.mock('next/navigation', () => ({
   notFound: () => { throw new Error('NEXT_NOT_FOUND'); },
@@ -24,7 +24,8 @@ vi.mock('@/lib/auth/server', () => ({
   serverApiOrNull: async () => ({ id: 'c1', shortName: 'MAT', fullName: 'Matemática' }),
   serverApi: async (path: string) => {
     mocks.state.paths.push(path);
-    if (path.endsWith('/access')) return { canUpdate: mocks.state.canUpdate };
+    // Sin periodo cerrado ver como editor coincide con editar; `viewAsEditor` lo separa (curso de solo lectura).
+    if (path.endsWith('/access')) return { canUpdate: mocks.state.canUpdate, canViewAsEditor: mocks.state.viewAsEditor ?? mocks.state.canUpdate };
     if (path === '/api/tenant/me/courses') return [{ course: { id: 'c1' }, roles: mocks.state.roles }];
     if (path.includes('/material')) return mocks.state.material;
     return [];
@@ -44,7 +45,7 @@ const props = async (sectionId?: string, sp?: Record<string, string>) => ((await
 
 describe('/courses/[id]/units/[sectionId]', () => {
   beforeEach(() => {
-    Object.assign(mocks.state, { canUpdate: false, roles: ['student'], paths: [], material: units });
+    Object.assign(mocks.state, { canUpdate: false, viewAsEditor: null, roles: ['student'], paths: [], material: units });
     mocks.requireSession.mockReset();
     // Como el helper real: `load` corre con el token y su resultado llega en `data`.
     mocks.requireSession.mockImplementation(async (_path: string, load: (t: string) => Promise<unknown>) => ({ me: { id: 'u1' }, access: 'tok', data: await load('tok') }));
@@ -81,6 +82,12 @@ describe('/courses/[id]/units/[sectionId]', () => {
   it('the editor sees a scheduled unit in its own view', async () => {
     Object.assign(mocks.state, { canUpdate: true, roles: [] });
     expect(await props('s4')).toMatchObject({ view: 'editor', canEdit: true, sectionId: 's4' });
+  });
+
+  it('en un curso de solo lectura quien edita sin matrícula no vuelve a la ficha: vista de editor sin edición', async () => {
+    Object.assign(mocks.state, { canUpdate: false, viewAsEditor: true, roles: [] });
+    expect(await props('s4')).toMatchObject({ view: 'editor', canEdit: false, viewAsEditor: true, sectionId: 's4' });
+    expect(mocks.state.paths).toContain('/api/tenant/courses/c1/material');
   });
 
   it.each([

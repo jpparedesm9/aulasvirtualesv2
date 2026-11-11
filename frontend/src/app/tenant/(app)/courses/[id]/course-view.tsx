@@ -37,7 +37,8 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   const { data: course = initial } = useApiQuery<CourseDto>(['course', initial.id], `tenant/courses/${initial.id}`, { initialData: initial });
   const showPeople = caps.canViewEnrolments;
   const readOnly = course.readOnly;
-  const showContent = caps.canUpdate || myRoles.length > 0;
+  // Ver el contenido es una lectura: no baja con el periodo cerrado (`canViewAsEditor`), aunque editarlo sí (`canUpdate`).
+  const showContent = caps.canViewAsEditor || myRoles.length > 0;
   const tabs = [showContent && 'content', space && 'community', showContent && 'calendar', showPeople && 'participants', 'overview'].filter((v): v is Tab => !!v);
   const manage = [showPeople && !readOnly && 'methods', caps.canUpdate && 'settings'].filter((v): v is Manage => !!v);
   const allowed: string[] = [...tabs, ...manage];
@@ -90,7 +91,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
                 </DropdownMenu>
               ) : null}
             </div>
-            {showContent ? <TabsContent value="content"><ContentTab courseId={course.id} canEdit={caps.canUpdate} timezone={timezone} /></TabsContent> : null}
+            {showContent ? <TabsContent value="content"><ContentTab courseId={course.id} canEdit={caps.canUpdate} viewAsEditor={caps.canViewAsEditor} timezone={timezone} /></TabsContent> : null}
             {space ? <TabsContent value="community"><LazyWall courseId={course.id} initialSpace={space} /></TabsContent> : null}
             {showContent ? <TabsContent value="calendar"><LazyCalendarTab courseId={course.id} canEdit={caps.canUpdate} timezone={timezone} /></TabsContent> : null}
             {showPeople ? <TabsContent value="participants"><ParticipantsPanel courseId={course.id} canManage={caps.canManageEnrolments} /></TabsContent> : null}
@@ -104,7 +105,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
             </section>
           ) : null}
         </div>
-        {wide ? null : <CourseRail course={course} categoryName={categoryName} myRoles={myRoles} canUpdate={caps.canUpdate} timezone={timezone} className="order-first xl:order-none xl:sticky xl:top-[calc(var(--topbar-height)+1.75rem)]" />}
+        {wide ? null : <CourseRail course={course} categoryName={categoryName} myRoles={myRoles} viewAsEditor={caps.canViewAsEditor} timezone={timezone} className="order-first xl:order-none xl:sticky xl:top-[calc(var(--topbar-height)+1.75rem)]" />}
       </div>
     </>
   );

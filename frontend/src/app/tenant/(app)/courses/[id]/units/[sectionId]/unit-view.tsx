@@ -27,6 +27,8 @@ export interface UnitViewProps {
   view: MaterialView;
   /** Puede editar el curso (aunque esté en la vista previa). */
   canEdit: boolean;
+  /** Ve el curso como editor (vista previa del aula); con el periodo cerrado, sin poder editarlo. Por defecto, `canEdit`. */
+  viewAsEditor?: boolean;
   timezone: string;
   /** Material leído en el servidor: siembra la caché con la misma clave que `useCourseMaterial`. */
   initialMaterial: CourseMaterialDto;
@@ -59,7 +61,7 @@ function nextUp(section: MaterialSectionDto, page: CalendarPage | undefined, now
  * Página de una unidad: la lista de unidades a la izquierda y, a la derecha, la cabecera (curso · Unidad n, título, resumen, avance y lo
  * próximo) y las cinco tarjetas: Recursos · Actividades · Evaluación en la primera fila; Proyecto (dos columnas) y Clases síncronas en la segunda.
  */
-export function UnitView({ courseId, course, sectionId: openedId, view, canEdit, timezone, initialMaterial, now: fixedNow }: UnitViewProps) {
+export function UnitView({ courseId, course, sectionId: openedId, view, canEdit, viewAsEditor = canEdit, timezone, initialMaterial, now: fixedNow }: UnitViewProps) {
   const t = useTranslations('units');
   const tn = useTranslations('nav');
   const tc = useTranslations('common');
@@ -87,7 +89,7 @@ export function UnitView({ courseId, course, sectionId: openedId, view, canEdit,
   // Si una recarga ya no trae la unidad (la borraron), se sigue mostrando la leída en el servidor.
   const section = material.sections.find((s) => s.id === sectionId) ?? initialMaterial.sections.find((s) => s.id === openedId)!;
   // Quien edita abre el aula en vista previa también desde «Ver como estudiante».
-  const preview = canEdit;
+  const preview = viewAsEditor;
   const tracked = !editor && progress?.tracked ? progress : undefined;
 
   const { heading, overline } = unitTitle(section, t);
@@ -100,7 +102,7 @@ export function UnitView({ courseId, course, sectionId: openedId, view, canEdit,
       : t('nextDue', { date: new Intl.DateTimeFormat(locale, { timeZone: timezone, day: 'numeric', month: 'short' }).format(new Date(next.at)) })
     : null;
   const enc = encodeURIComponent;
-  const previewLinks = canEdit && !editor;
+  const previewLinks = viewAsEditor && !editor;
   const navigable = material.sections.filter((s) => editor || !isLockedSection(s));
   const at = navigable.findIndex((s) => s.id === sectionId);
   const prev = at > 0 ? navigable[at - 1] : undefined;
@@ -159,7 +161,7 @@ export function UnitView({ courseId, course, sectionId: openedId, view, canEdit,
                 preview={preview} canEdit={editor} timezone={timezone} className={block === 'PROJECT' ? 'xl:col-span-2' : undefined} />
             ))}
             <LiveBlock courseId={courseId} sectionId={sectionId} events={page?.events ?? []} recordings={groups.LIVE.filter((i) => i.kind === 'VIDEO')}
-              now={now} timezone={timezone} canEdit={editor} meetingsEnabled={page?.meetingsEnabled ?? false} preview={preview} />
+              now={now} timezone={timezone} canEdit={editor && canEdit} meetingsEnabled={page?.meetingsEnabled ?? false} preview={preview} />
           </div>
           {prev || following ? (
             <nav aria-label={t('pagerLabel')} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-5">

@@ -201,6 +201,20 @@ describe('VideoCommentsPanel', () => {
     expect(screen.queryByRole('button', { name: /^Comentar en/ })).not.toBeInTheDocument();
   });
 
+  it('en un curso de solo lectura el aviso y la caja de respuesta dicen que el periodo está cerrado, no que el curso terminó', async () => {
+    vs = { spaceId: 'v1', durationSeconds: 600, writable: false }; info = space({ spaceId: 'v1', writable: false, courseReadOnly: true });
+    items = [comment('t1', 75)];
+    threads.t1 = topicView([post({ id: 'p0', body: 'Cuerpo' })], { topic: comment('t1', 75) });
+    renderPanel();
+    expect(await screen.findByText('Periodo cerrado: este curso es de solo lectura')).toBeInTheDocument();
+    expect(screen.queryByText(es.videoComments.readOnly)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Comentar en/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Ver comentario (comentario en 1:15)' }));
+    expect(await screen.findByText('Cuerpo')).toBeInTheDocument();
+    expect(screen.getAllByText('Periodo cerrado: este curso es de solo lectura')).toHaveLength(2);
+    expect(screen.queryByText(es.videoComments.readOnly)).toBeNull();
+  });
+
   it('aReadOnlyThreadKeepsReactionsAndRepliesOff and the toggle is neutral', async () => {
     vs = { spaceId: 'v1', durationSeconds: 600, writable: false }; info = space({ spaceId: 'v1', writable: false });
     items = [comment('t1', 75)];

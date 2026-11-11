@@ -46,6 +46,7 @@ function ReplyToComment({ courseId, spaceId, topicId, parentId }: { courseId: st
 export function CommentThread({ courseId, spaceId, topicId, space, readOnly }: { courseId: string; spaceId: string; topicId: string; space: SpaceInfo | undefined; readOnly: boolean }) {
   const t = useTranslations('videoComments');
   const tc = useTranslations('community');
+  const tp = useTranslations('periods');
   const thread = useTopicThread(courseId, topicId, spaceId);
   const retry = <Button size="sm" variant="secondary" onClick={() => void (thread.hasNextPage ? thread.fetchNextPage() : thread.refetch())}>{t('retry')}</Button>;
 
@@ -61,7 +62,7 @@ export function CommentThread({ courseId, spaceId, topicId, space, readOnly }: {
   const writable = !readOnly && !!space?.writable;
   const canPost = !!space?.canPost;
   const caps: PostCaps = { canReact: writable && canPost, canReply: writable && canPost && !topic.closed, canModerate: !!space?.canModerate, canAccept: false };
-  const replyReason = !writable ? t('readOnly') : topic.closed ? tc('moderation.closedNotice') : !canPost ? tc('reply.noPermission') : undefined;
+  const replyReason = !writable ? (space?.courseReadOnly ? tp('readOnlyNotice') : t('readOnly')) : topic.closed ? tc('moderation.closedNotice') : !canPost ? tc('reply.noPermission') : undefined;
 
   return (
     <div className="grid gap-5">

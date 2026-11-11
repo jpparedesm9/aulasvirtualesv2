@@ -1,4 +1,4 @@
-import { UnsupportedFileTypeError } from '@/lib/material/errors';
+import { UnsupportedFileTypeError } from '@/lib/material/unsupported-file-type';
 import { contentTypeOf } from '@/lib/material/files';
 import { putWithProgress } from '@/lib/material/upload';
 import { assignmentApi } from './api';
