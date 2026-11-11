@@ -85,6 +85,23 @@ class AssignmentJobsTest extends AssignmentFlowSupport {
     }
 
     @Test
+    void noReminderIsSentForAReadOnlyCourse() {
+        String item = dueIn(Duration.ofHours(5));
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"Cierre\"}"), "$.id");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"CLOSED\"}")).hasStatusOk();
+
+        tick(Instant.now());
+        assertThat(notices(student)).isEmpty();
+        assertThat(reminded(item)).isFalse();                          // no queda reclamado
+
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"ACTIVE\"}")).hasStatusOk();
+        tick(Instant.now());                                           // reabierto antes del plazo: sale
+        assertThat(notices(student)).hasSize(1);
+        assertThat(reminded(item)).isTrue();
+    }
+
+    @Test
     void nobodyToNotifyStillClaimsWithoutPublishing() {
         String item = dueIn(Duration.ofHours(5));
         assertThat(submitText(student, item, "a")).hasStatusOk();

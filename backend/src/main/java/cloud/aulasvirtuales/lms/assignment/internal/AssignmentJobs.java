@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.assignment.internal;
 
+import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
 import cloud.aulasvirtuales.lms.material.ActivityItemView;
 import cloud.aulasvirtuales.lms.material.ItemKind;
@@ -36,17 +37,19 @@ class AssignmentJobs {
     private final Enrollments enrollments;
     private final Materials materials;
     private final Assets assets;
+    private final Courses courses;
     private final AssignmentNotifier notifier;
     private final AssignmentProperties props;
     private final TransactionTemplate tx;
 
     AssignmentJobs(AssignmentStore assignments, SubmissionStore submissions, Enrollments enrollments, Materials materials,
-                   Assets assets, AssignmentNotifier notifier, AssignmentProperties props, PlatformTransactionManager txManager) {
+                   Assets assets, Courses courses, AssignmentNotifier notifier, AssignmentProperties props, PlatformTransactionManager txManager) {
         this.assignments = assignments;
         this.submissions = submissions;
         this.enrollments = enrollments;
         this.materials = materials;
         this.assets = assets;
+        this.courses = courses;
         this.notifier = notifier;
         this.props = props;
         this.tx = new TransactionTemplate(txManager);
@@ -54,7 +57,12 @@ class AssignmentJobs {
 
     /** Una pasada del recordatorio al instante {@code now}; idempotente. */
     void tick(Instant now) {
-        List<AssignmentStore.Config> candidates = tx.execute(st -> assignments.reminderCandidates(now, props.reminderLead()));
+        // Un curso de solo lectura no recibe recordatorios; se salta sin reclamar, así sale si el periodo se reabre antes del plazo.
+        List<AssignmentStore.Config> candidates = tx.execute(st -> {
+            List<AssignmentStore.Config> due = assignments.reminderCandidates(now, props.reminderLead());
+            Set<UUID> readOnly = courses.readOnlyAmong(due.stream().map(AssignmentStore.Config::courseId).distinct().toList());
+            return due.stream().filter(c -> !readOnly.contains(c.courseId())).toList();
+        });
         for (AssignmentStore.Config c : candidates) {
             try {
                 tx.executeWithoutResult(st -> remind(c, now));

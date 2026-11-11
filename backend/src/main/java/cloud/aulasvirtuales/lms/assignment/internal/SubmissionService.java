@@ -62,6 +62,7 @@ public class SubmissionService {
     @Transactional
     public SubmissionView submit(UUID courseId, UUID itemId, String text, String linkUrl, List<UUID> assetIds) {
         AssignmentAccess.Ctx ctx = access.requireSubmitter(courseId, itemId);
+        ctx.course().requireWritable();
         UUID userId = ctx.userId();
         // Orden de bloqueos (el mismo que el borrado del ítem): ítem (KEY SHARE) → tarea (SHARE) → (tarea, estudiante) → assets.
         // SHARE en la tarea: una edición simultánea espera a esta entrega, pero las entregas no se serializan entre personas.

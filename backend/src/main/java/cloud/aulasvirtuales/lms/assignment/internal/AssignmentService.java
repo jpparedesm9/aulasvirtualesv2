@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.assignment.internal;
 
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentStore.Config;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.AssignmentView;
+import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.material.ItemBlock;
 import cloud.aulasvirtuales.lms.material.ItemKind;
@@ -79,8 +80,9 @@ public class AssignmentService {
      */
     @Transactional
     public AssignmentView create(UUID courseId, UUID sectionId, Spec spec, ItemBlock block) {
-        courses.require(courseId);
+        CourseView course = courses.require(courseId);
         if (!materials.canEdit(courseId)) throw new DomainException(ErrorCode.FORBIDDEN);
+        course.requireWritable();
         if (sectionId == null || spec == null) throw new DomainException(ErrorCode.VALIDATION);
         String instructions = requireInstructions(spec.instructions());
         boolean files = Boolean.TRUE.equals(spec.acceptFiles());
@@ -112,7 +114,7 @@ public class AssignmentService {
      */
     @Transactional
     public AssignmentView update(UUID courseId, UUID itemId, Spec spec) {
-        access.requireEdit(courseId, itemId);
+        access.requireEdit(courseId, itemId).course().requireWritable();
         if (spec == null) throw new DomainException(ErrorCode.VALIDATION);
         String instructions = spec.instructions() == null ? null : requireInstructions(spec.instructions());
         Integer maxFiles = spec.maxFiles() == null ? null : requireMaxFiles(spec.maxFiles());

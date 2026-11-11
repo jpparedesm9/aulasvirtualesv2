@@ -132,6 +132,7 @@ public class GradingService {
     @Transactional
     public SubmissionView grade(UUID courseId, UUID itemId, UUID userId, BigDecimal points, String feedback) {
         AssignmentAccess.Ctx ctx = access.requireGrade(courseId, itemId);
+        ctx.course().requireWritable();
         if (userId == null) throw notFound();
         requireVisible(ctx, courseId, userId);
         if (!configs.lockItemKeyShare(itemId)) throw notFound();
@@ -152,6 +153,7 @@ public class GradingService {
     @Transactional
     public SubmissionView returnSubmission(UUID courseId, UUID itemId, UUID userId) {
         AssignmentAccess.Ctx ctx = access.requireGrade(courseId, itemId);
+        ctx.course().requireWritable();
         if (userId == null) throw notFound();
         requireVisible(ctx, courseId, userId);
         if (!configs.lockItemKeyShare(itemId)) throw notFound();

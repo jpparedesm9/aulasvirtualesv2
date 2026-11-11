@@ -42,6 +42,7 @@ public class AssignmentUploadService {
     /** Solo quien puede entregar (matriculado que no edita) y solo si la tarea admite archivos y el tamaño cabe en su tope. */
     public UploadTicket requestUpload(UUID courseId, UUID itemId, String filename, String contentType, long sizeBytes) {
         AssignmentAccess.Ctx ctx = access.requireSubmitter(courseId, itemId);
+        ctx.course().requireWritable();
         Config c = configs.findByItem(itemId).filter(x -> x.courseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         AssignmentRules.Window window = AssignmentRules.window(clock.now(), c.openAt(), c.dueAt(), c.cutoffAt());
@@ -63,6 +64,7 @@ public class AssignmentUploadService {
     /** Solo el dueño de un asset {@code ASSIGNMENT_SUBMISSION}; cualquier otro caso es 404 (no revela existencia). */
     public Completed complete(UUID courseId, UUID itemId, UUID assetId) {
         AssignmentAccess.Ctx ctx = access.requireSubmitter(courseId, itemId);
+        ctx.course().requireWritable();
         AssetView found = assets.find(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (!AssetPurpose.ASSIGNMENT_SUBMISSION.name().equals(found.purpose()) || !ctx.userId().equals(found.ownerUserId())) {
             throw new DomainException(ErrorCode.NOT_FOUND);

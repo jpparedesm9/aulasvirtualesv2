@@ -24,13 +24,15 @@ public class AssignmentViews {
 
     /**
      * La tarea tal como la ve quien pregunta. {@code window}: NOT_OPEN, OPEN, LATE o CLOSED. {@code submission}: la entrega de quien
-     * pregunta (nula si no entregó o si puede calificar). {@code canEdit}: configura la tarea; {@code canGrade}: califica. {@code pendingToGrade}: solo para quien califica; cuenta únicamente a los
+     * pregunta (nula si no entregó o si puede calificar). {@code canEdit}: configura la tarea; {@code canGrade}: califica. {@code readOnly}: el periodo del curso está cerrado (no se entrega, califica ni configura; no rebaja
+     * {@code canEdit} ni {@code canGrade}). {@code pendingToGrade}: solo para quien califica; cuenta únicamente a los
      * estudiantes matriculados que quien califica puede ver, igual que el listado «Por calificar».
      */
     public record AssignmentView(UUID itemId, UUID sectionId, String title, String instructions, boolean acceptFiles,
                                  boolean acceptText, boolean acceptLink, int maxFiles, long maxFileBytes, Integer maxWords,
                                  Instant openAt, Instant dueAt, Instant cutoffAt, BigDecimal maxPoints, String window,
-                                 boolean canEdit, boolean canGrade, SubmissionView submission, Integer pendingToGrade) { }
+                                 boolean canEdit, boolean canGrade, SubmissionView submission, Integer pendingToGrade,
+                                 boolean readOnly) { }
 
     /** Fila del panel de entregas. {@code status}: NOT_SUBMITTED, SUBMITTED, LATE o GRADED. */
     public record SubmissionRow(UUID userId, String displayName, String status, Instant submittedAt, BigDecimal points) { }
@@ -67,7 +69,7 @@ public class AssignmentViews {
         }
         return new AssignmentView(c.itemId(), ctx.item().sectionId(), ctx.item().title(), c.instructions(), c.acceptFiles(),
                 c.acceptText(), c.acceptLink(), c.maxFiles(), c.maxFileBytes(), c.maxWords(), c.openAt(), c.dueAt(), c.cutoffAt(),
-                c.maxPoints(), window.name(), ctx.canEdit(), ctx.canGrade(), mine, pending);
+                c.maxPoints(), window.name(), ctx.canEdit(), ctx.canGrade(), mine, pending, ctx.course().readOnly());
     }
 
     SubmissionView of(SubmissionStore.Row r) {
