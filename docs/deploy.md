@@ -2725,3 +2725,49 @@ ADR [[0107-baja-con-intencion-primero-y-sucesora]] (`memory/decisions/0107-baja-
 **Pruebas de la rama (2026-11-10, tras la ronda final de revisión):** backend `./mvnw -B verify`: 3212 pruebas, 0 fallos, 0 errores, 0 omitidas, BUILD SUCCESS (la prueba intermitente `MailDispatcherTest.closeWaitsNoLongerThanShutdownWait` no falló en esta ejecución); frontend `pnpm vitest run`: 329 archivos y 4007 pruebas en verde, `pnpm tsc --noEmit` y `pnpm eslint src` limpios.
 
 **Pruebas tras integrar `main` (`97f5a8ed`, 2026-11-10):** backend `./mvnw -B clean verify`: 3246 pruebas, 0 fallos, 0 errores, BUILD SUCCESS; frontend `pnpm vitest run`: 349 archivos y 4178 pruebas, `tsc` y `eslint` limpios, `pnpm build` con el presupuesto de bundle en verde (límite de `/tenant/admin/site` a 311 KB). La e2e (`make e2e-mobile`) no se ejecutó: hace falta antes de etiquetar `v2.2.0`.
+
+## 39. Paralelos y permiso de calificar (V46, V47, V48)
+
+ADR [[0106-paralelo-como-grupo-del-curso-periodo-y-permiso-de-calificar]] y su ampliación [[0108-paralelos-quien-gestiona-que-ve-un-docente-restringido-y-donde-se-cambia-el-modo]] (`memory/decisions/`) · spec `docs/superpowers/specs/2026-11-10-frente-b-administracion-escolar-diseno.md` (§4, §8–§11) · plan `docs/superpowers/plans/2026-11-10-frente-b-entrega-2-paralelos.md`. Backend + frontend. **Nada de esto está fusionado en `main`, empujado ni desplegado**: vive en la rama `claude/platform-requirements-strategy-5d89e4`, con `main` (cancelación, §38) integrada.
+
+**Qué es:** un curso puede tener paralelos (grupos del curso). Cada curso elige un modo: «Sin paralelos» (el de hoy), «Visibles» (los paralelos existen y se ven, nadie queda restringido) o «Separados» (un docente asignado a paralelos solo ve y califica a los estudiantes de los suyos). La pantalla está en la subruta `/courses/{id}/groups`, a la que se llega desde «Gestionar». El paralelo se puede elegir al matricular, al editar una matrícula, en un método de matrícula (destino) y en el CSV de matrículas (columna `paralelo`|`group`|`grupo`|`seccion`|`section`); los eventos del calendario admiten audiencia «Un paralelo». Además, calificar tareas pasa a tener permiso propio, `assignment:grade`.
+
+**Migraciones (todas `-- compat: additive`):**
+- `V46__assignment_grade.sql`: concede `assignment:grade` a las instituciones existentes por arquetipo (ver abajo).
+- `V47__course_groups.sql`: `course_group`, `course_group_member`, el modo de paralelos del curso (`course.group_mode`: `NONE` por defecto, `VISIBLE`, `SEPARATE`), `enrol_method.group_id` (solo métodos de autoinscripción y de cohorte) y los permisos `group:manage` y `group:access_all`.
+- `V48__event_group.sql`: `event.group_id` y `event_series.group_id` (audiencia por paralelo; cohorte y paralelo a la vez no se admiten).
+
+Eran V45–V47 hasta que `main` trajo `V45__cancelacion.sql`; se renumeraron al integrarla y **ninguna se desplegó nunca con los números viejos**, así que en producción Flyway aplica V46–V48 sobre V45 sin más. **Bases y compilaciones locales:** quien haya compilado la rama antes de la renumeración debe ejecutar `./mvnw clean` (`backend/target/classes` conserva `V45__assignment_grade.sql` y Flyway falla con «Found more than one migration with version 45»; las pruebas se lanzan con `./mvnw -B clean test`). La imagen de despliegue se construye limpia y no le afecta. Una base local que aplicó los números viejos de la rama hay que recrearla.
+
+**Permisos concedidos a las instituciones existentes, por arquetipo:**
+- `assignment:grade`: MANAGER, EDITING_TEACHER, TEACHER.
+- `group:manage`: MANAGER, EDITING_TEACHER.
+- `group:access_all`: MANAGER.
+Las instituciones nuevas los reciben por `DefaultRoles`. Los roles personalizados se rellenan por su arquetipo, no por sus permisos (ver el segundo punto siguiente).
+
+**Cambios de comportamiento que hay que avisar al desplegar:**
+- **«Profesor sin edición» (TEACHER) ahora puede calificar** (antes calificar exigía `course:update`) **y deja de poder entregar tareas** (antes entregaba por no tener `course:update`; ahora quien puede calificar no entrega).
+- **Roles personalizados:** uno con `course:update` y un arquetipo distinto de MANAGER, EDITING_TEACHER o TEACHER **pierde calificar y entregar**; uno de arquetipo TEACHER **gana calificar**. Revisar los roles personalizados de cada institución antes de avisar.
+- **Ningún curso cambia de comportamiento** hasta que alguien le cree paralelos y elija un modo distinto de «Sin paralelos». Los cursos sin paralelos se ven y se califican igual que antes.
+- Un docente asignado a paralelos en un curso «Separados» ve solo a sus estudiantes (participantes, entregas, participación, avance, insignias, asistencia de eventos) y **no puede gestionar paralelos ni el modo** (si no, se quitaría su propia restricción): un docente sin asignar o un administrador sí.
+
+**Orden:** respaldo previo → `deploy.sh <etiqueta>` (las tres son `additive`: `--yes` basta; Flyway pasa de V45 a V48) → publicar Workers público y admin → humo. La etiqueta sube la `Y` (funciones nuevas, sin `breaking`), tras la de §38.
+
+**Comprobaciones tras desplegar (con sesión; sin hacer):**
+1. Institución de pruebas → un curso → Gestionar → «Paralelos»: crear un paralelo A y otro B; matricular o mover a un estudiante en cada uno.
+2. En esa pantalla, pasar el curso a «Separados».
+3. Entrar como docente asignado al paralelo A: en Participantes y en Entregas ve solo a los de A; en la pantalla de paralelos no ve el selector de modo ni las acciones de gestión; califica una entrega de A.
+4. Entrar como docente sin asignar: ve a todos, puede crear paralelos y cambiar el modo.
+5. Entrar como «Profesor sin edición»: califica una entrega y no ve «Entregar» en una tarea.
+6. Un curso sin paralelos se comporta como antes (participantes, entregas, calendario).
+
+**Vuelta atrás (`rollback.sh`):** las tres migraciones son aditivas, así que `rollback.sh` no se niega y el backend anterior arranca contra V48. Los paralelos, pertenencias, destinos de método y audiencias por paralelo **quedan en la base sin efecto**: el backend anterior no los lee, ningún docente queda restringido y los eventos con audiencia por paralelo se ven como eventos del curso entero. **Qué hace la versión anterior con `assignment:grade`:** no lo conoce; antes de esta entrega calificar exigía `course:update`, así que tras volver «Profesor sin edición» deja de poder calificar (y vuelve a poder entregar tareas), y los roles personalizados vuelven a lo que tenían. Los permisos ya concedidos en la base no estorban. Conviene avisar a los docentes que hayan estado calificando sin edición.
+
+**Límites conocidos:**
+- **El foro no se separa por paralelo** (decisión del usuario; segunda entrega). La cola de moderación (`/reports`) muestra a un docente restringido los nombres de autores y denunciantes de otros paralelos: es contenido del foro compartido.
+- Un estudiante pertenece como máximo a **un paralelo** por curso (regla del servicio; la base no lo impone ante dos altas concurrentes).
+- No hay modo por actividad: el modo es por curso. Tampoco agrupamientos (siguen pendientes).
+- Un docente restringido con `enrol:manage` puede, si conoce su id, matricular de nuevo o suspender a un estudiante de otro paralelo (anterior a esta entrega; en el backlog).
+- Fijar el destino de un método mueve a las personas ya matriculadas por él, con solo `enrol:config`.
+
+**Pruebas de la rama (2026-11-11):** ver la sección correspondiente de `memory/context/estado-actual.md`: backend completo 3384 pruebas (dos intermitentes ajenas a esta entrega, ver el backlog), frontend 4270 pruebas, e2e 65 pasan / 10 omitidas / 0 fallan, `/tenant/courses/[id]` 319 de 321 KB.

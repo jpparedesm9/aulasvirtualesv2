@@ -42,3 +42,5 @@ Spec: `docs/superpowers/specs/2026-11-10-frente-b-administracion-escolar-diseno.
 - Los correos de bienvenida no se pueden confirmar (el carril está en memoria, [[0036-envio-asincrono-acotado-sin-cola-duradera]]): la interfaz dice «entregadas al servicio de correo» y hay reenvío manual.
 - `/tenant/courses/[id]` está a 3 KB de su límite de peso: lo nuevo va en diferido o en subruta.
 - `PRODUCT.md` ya promete paralelos, periodos e importación masiva; se corrige al cerrar el frente.
+
+Ampliada por [[0108-paralelos-quien-gestiona-que-ve-un-docente-restringido-y-donde-se-cambia-el-modo]] (quién gestiona, qué ve un docente restringido y dónde se cambia el modo).

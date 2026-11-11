@@ -1,6 +1,6 @@
 ---
 tipo: guia
-actualizado: 2026-11-10
+actualizado: 2026-11-11
 tags: [decision, guia]
 ---
 
@@ -92,3 +92,4 @@ Volver a [[00-index]].
 - [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] — siete requisitos (SCORM 1.2/2004, xAPI y LTI 1.3, inicio de sesión único, adaptable con bajo consumo, WCAG 2.1, administración y certificados diseñados por el administrador que se emiten al culminar) en cinco frentes A → B → C → D → E sin fecha límite; calificador mínimo antes que SCORM y LTI; contenido SCORM en origen separado; límites declarados (2004 sin secuenciación, LTI sin certificar, LRS sin conformidad ADL); abiertas: paralelo como cohorte tipada, aplicaciones de Google/Microsoft de la plataforma, y diseñador y regla de culminación de los certificados (aceptada, 2026-11-10; solo documentos)
 - [[0106-paralelo-como-grupo-del-curso-periodo-y-permiso-de-calificar]] — frente B: el paralelo es un grupo dentro del curso (no una cohorte), modo de paralelos por curso, visibilidad por asignación del docente, permiso `assignment:grade`, periodo académico opcional con solo lectura al cerrar, CSV que crea cuentas y respaldo con progreso y entregas.
 - [[0107-baja-con-intencion-primero-y-sucesora]] — la baja se registra antes de llamar a PayPal y se reintenta cada 10 minutos; el cobro posterior a la baja se reembolsa solo y lo absorbe la plataforma; «mantener» crea una sucesora que cobra al fin del periodo (no se reactiva en PayPal); suspender un usuario o una institución corta el cobro por eventos de `identity` y `tenancy`; reembolso del último pago por la institución con marca local (V45 `additive`, renumerada desde V44 al integrar `main`; aceptada, 2026-11-10; sin desplegar)
+- [[0108-paralelos-quien-gestiona-que-ve-un-docente-restringido-y-donde-se-cambia-el-modo]] — entrega 2 del frente B: pantalla de paralelos como subruta y modo con `PUT /groups/mode` (no en ajustes ni por `PATCH`); gestionar paralelos y modo exige `group:manage` y no estar restringido; el docente restringido solo ve sus paralelos (404 en los ajenos); comprobación por persona con pertenencia y listados con matrícula vigente; `audience` reemplaza la audiencia entera; permisos por arquetipo (V46–V48 `additive`; aceptada, 2026-11-11; sin fusionar ni desplegar)

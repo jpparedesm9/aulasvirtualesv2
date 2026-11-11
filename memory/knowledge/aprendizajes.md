@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-10
+actualizado: 2026-11-11
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -848,4 +848,13 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Vitest: `beforeEach(() => mock.mockReset())` con flecha de expresión devuelve el mock**, y una prueba posterior que rechaza una promesa del mock se marca como fallo aunque el código la capture. Usar cuerpo de bloque `{ mock.mockReset(); }`.
 - **Un umbral de contraste se decide con la razón sin redondear** (WCAG no redondea): `#007eb7` sobre blanco es 4,4986 y no cumple 4,5 aunque se muestre «4,5». El redondeo queda para mostrar y para comparar con lo guardado; ambos validadores y el fixture compartido lo recogen.
 - **Una marca en una cabecera de 320 px se mide con el modo activo:** el reflow sin la cookie `av_ds=on` no ve el desborde que causa la marca (era de 440 px en español).
+
+## 2026-11-11 — Entrega 2 del frente B: paralelos ([[0108-paralelos-quien-gestiona-que-ve-un-docente-restringido-y-donde-se-cambia-el-modo]])
+- **`main` se mueve bajo una rama larga:** la cancelación trajo `V45` mientras la rama tenía otra `V45`. Integrar `main` en cuanto se detecta (no al final) y renumerar cuesta una vez; apilar tareas encarece cada renumeración. Anotar en el registro qué migraciones nunca se desplegaron con el número viejo.
+- **`target/classes` guarda migraciones renombradas:** Maven no borra recursos que ya no existen; Flyway falla con «Found more than one migration with version 45» y 2453 pruebas caen por una sola causa. Tras renumerar, `./mvnw clean`; la imagen de despliegue se construye limpia y no le afecta.
+- **Una revisión por tarea halló tres formas en que un docente restringido podía quitarse la restricción** (modo del curso por `PATCH`, reorganizar con `group:manage`, leer miembros de otros paralelos por los endpoints de paralelos). Cada permiso que cambia lo que uno ve debe pasar por la misma guarda que la restricción.
+- **Listados y comprobaciones por persona no son la misma consulta:** los listados usan matrículas vigentes; «¿puede ver a ESTA persona?» usa pertenencia sin mirar el estado, o un docente no alcanza a su estudiante suspendido. Elegir a conciencia cuál usar en cada comprobación nueva.
+- **No fiarse de un «RED» que no se vio:** una prueba que nunca falló puede no vigilar nada (cláusulas de la regla sin prueba, «matricular sin paralelo» que no espera al selector). Ver fallar la prueba antes de implementar.
+- **Los cortes de sesión se sobreviven con el registro:** dos reinicios (Docker apagado, `/tmp` vacío) a mitad de tarea; el `progress.md` con BASE por tarea, `Ruling:` y `minor (deferred)` fue el mapa de recuperación. Una verificación que no deja registro en disco no cuenta.
+- **Una corrida de suite que falla por una causa única no es un resultado:** leer el primer error antes de sacar conclusiones, y repetir aisladas las intermitentes (aquí, dos pruebas ajenas, verdes 3/3).
 

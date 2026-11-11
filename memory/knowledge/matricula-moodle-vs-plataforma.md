@@ -25,7 +25,8 @@ Qué se replicó de Moodle, qué se mejoró y qué falta. Fuentes: [[moodle-matr
 | Cursos/categorías ocultos | ✅ | 404 sin `course:viewhidden` |
 | Sincronización en login (`enrol_check_plugins`) | ❌ a propósito | Reconciliación periódica + eventos, nada en el login |
 | Avisos de caducidad (`expirynotify`) | ⏳ | Falta envío de correo asíncrono |
-| Grupos/agrupamientos y matrícula a grupo | ⏳ | Siguiente fase |
+| Grupos y matrícula a grupo | ✅ (rama, sin desplegar) | Paralelo = `course_group` con pertenencia con dueño, modo `NONE`/`VISIBLE`/`SEPARATE` por curso, paralelo de destino en métodos de matrícula y en el CSV; ver [[0106-paralelo-como-grupo-del-curso-periodo-y-permiso-de-calificar]] y [[0108-paralelos-quien-gestiona-que-ve-un-docente-restringido-y-donde-se-cambia-el-modo]] |
+| Agrupamientos (`groupings`) y modo de grupos por actividad | ⏳ | Después del frente B; hoy el modo es solo por curso |
 | `enrol_meta` (cursos enlazados), `enrol_category` | ⏳ | Mismo SPI de método |
 | `enrol_guest` (invitados sin matrícula) | ⏳ | Rol efímero por petición |
 | `enrol_fee`/PayPal, `enrol_lti`, `database`/`ldap`/`imsenterprise` | ⏳ | Por plugins de método y eventos de pago |
