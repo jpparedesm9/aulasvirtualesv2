@@ -90,7 +90,7 @@ class CoursePeriodFlowTest extends AbstractIntegrationTest {
         assertThat(access).bodyJson().extractingPath("$.canManageGroups").isEqualTo(true);
 
         // la lista también lleva los dos campos
-        var list = api.get(admin, "/api/tenant/courses");
+        var list = api.get(admin, "/api/tenant/courses?period=all"); // la lista por defecto esconde cerrados y planificados
         assertThat(list).hasStatusOk().bodyJson().extractingPath("$.content[0].periodId").isNull();
         assertThat(list).bodyJson().extractingPath("$.content[0].readOnly").isEqualTo(false);
     }
@@ -131,7 +131,7 @@ class CoursePeriodFlowTest extends AbstractIntegrationTest {
         status(p, "CLOSED");
         assertThat(readOnly(admin, courseId)).isEqualTo(true);
         assertThat(readOnly(admin, otro)).isEqualTo(false);
-        var list = api.get(admin, "/api/tenant/courses");
+        var list = api.get(admin, "/api/tenant/courses?period=all"); // la lista por defecto esconde cerrados y planificados
         assertThat(list).hasStatusOk().bodyJson().extractingPath("$.content[?(@.shortName=='PER101')].readOnly").asArray().containsExactly(true);
         assertThat(list).bodyJson().extractingPath("$.content[?(@.shortName=='PER202')].readOnly").asArray().containsExactly(false);
         assertThat(api.get(admin, "/api/tenant/courses/" + courseId + "/access")).hasStatusOk()

@@ -22,9 +22,12 @@ public interface CourseRepository extends JpaRepository<Course, UUID> {
             where (lower(c.fullName) like :pattern escape '\\' or lower(c.shortName) like :pattern escape '\\')
               and (:filterCategories = false or c.categoryId in :categoryIds)
               and (:onlyVisible = false or (c.visible = true and (c.categoryId is null or c.categoryId not in :hiddenCategoryIds)))
-              and (:filterIds = false or c.id in :ids)""")
+              and (:filterIds = false or c.id in :ids)
+              and (:filterPeriods = false or (:withoutPeriod = true and c.periodId is null) or c.periodId in :periodIds)""")
     Page<Course> search(@Param("pattern") String pattern,
                         @Param("filterCategories") boolean filterCategories, @Param("categoryIds") Collection<UUID> categoryIds,
                         @Param("onlyVisible") boolean onlyVisible, @Param("hiddenCategoryIds") Collection<UUID> hiddenCategoryIds,
-                        @Param("filterIds") boolean filterIds, @Param("ids") Collection<UUID> ids, Pageable pageable);
+                        @Param("filterIds") boolean filterIds, @Param("ids") Collection<UUID> ids,
+                        @Param("filterPeriods") boolean filterPeriods, @Param("withoutPeriod") boolean withoutPeriod,
+                        @Param("periodIds") Collection<UUID> periodIds, Pageable pageable);
 }

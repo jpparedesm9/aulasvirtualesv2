@@ -261,7 +261,8 @@ public class CatalogService implements Courses {
     }
 
     @Transactional(readOnly = true)
-    public Page<Course> searchCourses(String query, UUID categoryId, boolean includeSubcategories, boolean includeHidden, Pageable pageable) {
+    public Page<Course> searchCourses(String query, UUID categoryId, boolean includeSubcategories, boolean includeHidden,
+                                      String period, Pageable pageable) {
         UUID me = userId();
         requireCapability(me, Capabilities.COURSE_BROWSE, permissions.systemNodeId());
         boolean seesHidden = includeHidden && permissions.has(me, Capabilities.COURSE_VIEW_HIDDEN);
@@ -269,8 +270,22 @@ public class CatalogService implements Courses {
         Set<UUID> filter = categoryId == null ? Set.of() : includeSubcategories ? subtree(all, categoryId) : Set.of(categoryId);
         Set<UUID> hidden = seesHidden ? Set.of() : hiddenCategoryIds(all);
         String pattern = "%" + (query == null ? "" : query.trim().toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")) + "%";
+        // period: ausente o «current» = sin periodo + periodos activos; «all» = todos; «none» = sin periodo; un id = ese periodo.
+        String mode = period == null ? "current" : period;
+        boolean filterPeriods = !mode.equals("all");
+        boolean withoutPeriod = mode.equals("current") || mode.equals("none");
+        Set<UUID> periodIds = switch (mode) {
+            case "all", "none" -> Set.of();
+            case "current" -> periods.findIdsByStatus(AcademicPeriod.Status.ACTIVE);
+            default -> {
+                UUID id;
+                try { id = UUID.fromString(mode); } catch (IllegalArgumentException e) { throw new DomainException(ErrorCode.VALIDATION); }
+                yield Set.of(id);
+            }
+        };
         return courses.search(pattern, categoryId != null, filter.isEmpty() ? Set.of(UUID.randomUUID()) : filter,
-                !seesHidden, hidden.isEmpty() ? Set.of(UUID.randomUUID()) : hidden, false, Set.of(UUID.randomUUID()), pageable);
+                !seesHidden, hidden.isEmpty() ? Set.of(UUID.randomUUID()) : hidden, false, Set.of(UUID.randomUUID()),
+                filterPeriods, withoutPeriod, periodIds.isEmpty() ? Set.of(UUID.randomUUID()) : periodIds, pageable);
     }
 
     /** Cursos por id (p. ej. «mis cursos»): oculta los no visibles salvo que el usuario pueda verlos. */
