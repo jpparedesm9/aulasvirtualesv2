@@ -4070,6 +4070,7 @@
       "group-forbidden": "No tienes permiso para gestionar los paralelos de ese curso.",
       "locale-invalid": "La institución no admite ese idioma.",
       "parse-error": "No se pudo leer la fila (¿una comilla sin cerrar?).",
+      "cell-too-long": "Una celda de la fila pasa de 1000 caracteres.",
       "no-seats": "No quedan cupos en el plan para crear la cuenta.",
       "account-conflict": "El correo o el usuario ya es de otra cuenta.",
       "users-forbidden": "No tienes permiso para crear usuarios.",

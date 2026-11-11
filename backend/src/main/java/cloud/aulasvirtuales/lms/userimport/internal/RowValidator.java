@@ -87,6 +87,7 @@ public class RowValidator {
     public static final String GROUP_FORBIDDEN = "group-forbidden";
     public static final String LOCALE_INVALID = "locale-invalid";
     public static final String PARSE_ERROR = UserCsv.PARSE_ERROR;
+    public static final String CELL_TOO_LONG = UserCsv.CELL_TOO_LONG;
 
     public static final String ROLE_IGNORED_EXISTING = "role-ignored-existing";
     public static final String ACCOUNT_DATA_IGNORED = "account-data-ignored";
@@ -95,15 +96,22 @@ public class RowValidator {
 
     public static final List<String> PROBLEMS = List.of(EMAIL_MISSING, EMAIL_INVALID, NAME_MISSING, USERNAME_INVALID, USERNAME_TAKEN,
             ROLE_NOT_FOUND, ROLE_FORBIDDEN, COHORT_NOT_FOUND, COHORT_AMBIGUOUS, COHORT_FORBIDDEN, COURSE_NOT_FOUND, COURSE_FORBIDDEN,
-            COURSE_READ_ONLY, COURSE_ROLE_NOT_FOUND, GROUP_WITHOUT_COURSE, GROUP_NOT_FOUND, GROUP_FORBIDDEN, LOCALE_INVALID, PARSE_ERROR);
+            COURSE_READ_ONLY, COURSE_ROLE_NOT_FOUND, GROUP_WITHOUT_COURSE, GROUP_NOT_FOUND, GROUP_FORBIDDEN, LOCALE_INVALID, PARSE_ERROR,
+            CELL_TOO_LONG);
     /** {@code rol_curso} sin {@code curso}: no tiene efecto. */
     public static final String COURSE_ROLE_WITHOUT_COURSE = "course-role-without-course";
     public static final List<String> NOTES = List.of(ROLE_IGNORED_EXISTING, ACCOUNT_DATA_IGNORED, USERNAME_LOWERCASED,
             COURSE_ROLE_WITHOUT_COURSE);
 
-    /** Los mismos formatos que exige {@code UserAccounts.createWithoutPassword}. */
+    /**
+     * Los mismos formatos que exige {@code UserAccounts.createWithoutPassword}. El correo se mide antes de evaluar la expresión: con una
+     * cadena hostil (p. ej. {@code x@.a.a.a…@}) retrocede de forma cuadrática. Esta regla y la del alta a mano ({@code @Email} del
+     * formulario) no aceptan exactamente las mismas direcciones (límite conocido, runbook §41): con el tope de 254 la diferencia es inocua.
+     */
     static final Pattern USERNAME_FORMAT = Pattern.compile("^[a-z0-9._-]{3,64}$");
     static final Pattern EMAIL_FORMAT = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    /** Lo más largo que puede ser una dirección de correo (RFC 5321). */
+    static final int EMAIL_MAX = 254;
     static final int USERNAME_MAX = 64;
     private static final List<String> PLATFORM_LOCALES = List.of("es", "en");
 
@@ -181,7 +189,7 @@ public class RowValidator {
                     out.add(error(row, null, row.parseProblem()));
                 } else if (row.email() == null) {
                     out.add(error(row, null, EMAIL_MISSING));
-                } else if (!EMAIL_FORMAT.matcher(row.email()).matches()) {
+                } else if (row.email().length() > EMAIL_MAX || !EMAIL_FORMAT.matcher(row.email()).matches()) {
                     out.add(error(row, lower(row.email()), EMAIL_INVALID));
                 } else {
                     byPerson.computeIfAbsent(lower(row.email()), k -> new ArrayList<>()).add(row);

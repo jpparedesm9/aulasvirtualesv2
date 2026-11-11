@@ -40,6 +40,8 @@ public class UserAccountService implements UserAccounts {
 
     private static final java.util.regex.Pattern USERNAME_FORMAT = java.util.regex.Pattern.compile("^[a-z0-9._-]{3,64}$");
     private static final java.util.regex.Pattern EMAIL_FORMAT = java.util.regex.Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    /** Lo más largo que puede ser una dirección de correo (RFC 5321). */
+    private static final int EMAIL_MAX = 254;
 
     private final AppUserRepository users;
     private final PasswordHasher hasher;
@@ -75,7 +77,8 @@ public class UserAccountService implements UserAccounts {
         String email = n.email() == null ? "" : n.email().trim();
         String displayName = n.displayName() == null ? "" : n.displayName().trim();
         if (!USERNAME_FORMAT.matcher(username).matches()) throw invalid("username", "error.username.invalid");
-        if (!EMAIL_FORMAT.matcher(email).matches()) throw invalid("email", "validation.email");
+        // medir antes de evaluar la expresión: con una cadena hostil (p. ej. «x@.a.a.a…@») retrocede de forma cuadrática
+        if (email.length() > EMAIL_MAX || !EMAIL_FORMAT.matcher(email).matches()) throw invalid("email", "validation.email");
         if (displayName.isEmpty()) throw invalid("displayName", "validation.required");
         if (n.locale() == null || !policies.supportedLocales().contains(n.locale())) throw invalid("locale", "error.locale.unsupported");
         if (users.existsByEmailIgnoreCase(email) || users.existsByUsername(username)) throw new DomainException(ErrorCode.CONFLICT);

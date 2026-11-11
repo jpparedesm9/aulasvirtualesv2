@@ -23,6 +23,7 @@ import org.springframework.context.support.DefaultMessageSourceResolvable;
  * si las comillas se cierran en una línea posterior, todo el registro hasta ahí es esa única fila con error (el resto no se lee como
  * otra fila); si no se cierran nunca, el error es solo de su línea y la lectura sigue en la siguiente. Nunca es un error del archivo
  * entero. Las líneas en blanco (o sin ningún dato) no son filas pero cuentan para el número de línea; el límite de filas cuenta registros.
+ * Una celda de una columna conocida con más de {@link #MAX_CELL_CHARS} caracteres hace de su fila un error ({@code cell-too-long}).
  * <p>
  * Un archivo que no se puede leer es {@code IMPORT_FILE_INVALID} con su motivo en la propiedad {@code reason} ({@code too-large},
  * {@code too-many-rows}, {@code not-utf8}, {@code no-header}, {@code no-email-column}; texto en {@code import.file.<motivo>}).
@@ -35,6 +36,10 @@ public final class UserCsv {
     /** Filas de datos (sin contar la cabecera ni las líneas en blanco). */
     public static final int MAX_ROWS = 5000;
     public static final String PARSE_ERROR = "parse-error";
+    /** Una celda de una columna conocida con más de {@link #MAX_CELL_CHARS} caracteres: la fila es un error y no se guardan sus celdas. */
+    public static final String CELL_TOO_LONG = "cell-too-long";
+    /** Tope por celda (sin los espacios de los lados): acota lo que se valida, lo que se guarda en la fila del trabajo y los nombres. */
+    public static final int MAX_CELL_CHARS = 1000;
     /** Tope de un registro entrecomillado que sigue en las líneas siguientes: líneas (contando la primera) y caracteres tras ella. */
     static final int MAX_QUOTED_LINES = 50;
     static final int MAX_QUOTED_CHARS = 64 * 1024;
@@ -90,6 +95,9 @@ public final class UserCsv {
                 rows.add(new ParsedRow(line, null, null, null, null, null, null, null, null, null, PARSE_ERROR));
             } else if (cells.stream().allMatch(String::isBlank)) {
                 continue;
+            } else if (hasLongCell(cells, columns)) {
+                // sin sus celdas: lo que se guarda y lo que se valida (la expresión del correo) queda acotado
+                rows.add(new ParsedRow(line, null, null, null, null, null, null, null, null, null, CELL_TOO_LONG));
             } else {
                 rows.add(new ParsedRow(line, cell(cells, columns, Column.EMAIL), cell(cells, columns, Column.NAME),
                         cell(cells, columns, Column.USERNAME), cell(cells, columns, Column.ROLE), cell(cells, columns, Column.COHORT),
@@ -135,6 +143,16 @@ public final class UserCsv {
         return plain.toLowerCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
     }
 
+    /** Alguna celda de una columna conocida pasa de {@link #MAX_CELL_CHARS} sin sus espacios laterales (las desconocidas se ignoran). */
+    private static boolean hasLongCell(List<String> cells, int[] columns) {
+        for (int idx : columns) {
+            if (idx >= 0 && idx < cells.size() && cells.get(idx).length() > MAX_CELL_CHARS && cells.get(idx).trim().length() > MAX_CELL_CHARS) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String cell(List<String> cells, int[] columns, Column column) {
         int idx = columns[column.ordinal()];
         if (idx < 0 || idx >= cells.size()) return null;
@@ -162,6 +180,9 @@ public final class UserCsv {
     private static Scan scan(String[] lines, int start, char separator) {
         List<String> cells = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
+        // «cur» solo tiene espacios (o nada): se lleva al día en vez de copiar el búfer en cada comilla (Ruling 10: una línea de 2 MB
+        // como «a"a"a"…» copiaba todo lo leído en cada «"», coste cuadrático)
+        boolean curBlank = true;
         boolean quoted = false;
         boolean cellWasQuoted = false;
         int continuedChars = 0;
@@ -177,8 +198,10 @@ public final class UserCsv {
                 if (quoted) {
                     if (ch != '"') {
                         cur.append(ch);
+                        if (!Character.isWhitespace(ch)) curBlank = false;
                     } else if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
                         cur.append('"');
+                        curBlank = false;
                         i++;
                     } else {
                         quoted = false;
@@ -186,13 +209,16 @@ public final class UserCsv {
                 } else if (ch == separator) {
                     cells.add(cur.toString());
                     cur.setLength(0);
+                    curBlank = true;
                     cellWasQuoted = false;
-                } else if (ch == '"' && !cellWasQuoted && cur.toString().isBlank()) {
+                } else if (ch == '"' && !cellWasQuoted && curBlank) {
                     cur.setLength(0);       // los espacios antes de la comilla de apertura no cuentan
+                    curBlank = true;
                     quoted = true;
                     cellWasQuoted = true;
                 } else {
                     cur.append(ch);
+                    if (!Character.isWhitespace(ch)) curBlank = false;
                 }
             }
             if (!quoted) {

@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.userimport.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
@@ -10,6 +11,7 @@ import cloud.aulasvirtuales.lms.support.RecordingEmailSender;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import cloud.aulasvirtuales.lms.userimport.internal.RowValidator;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -426,6 +428,33 @@ class UserImportPreviewFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aHostileEmailCellIsAnsweredQuickly() {
+        // «x@» y muchos «.a» que fallan al final: la expresión del correo retrocedía de forma cuadrática (~media hora con 2 MB)
+        String hostile = "x@" + ".a".repeat(1_000_000) + "@";
+        String csv = "correo,nombre\n" + hostile + ",Ana\nbeto@x.org,Beto\n";
+
+        MvcTestResult r = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> preview(admin, csv));
+
+        List<Map<String, Object>> rows = rows(r);
+        assertThat(problems(line(rows, 2))).containsExactly("cell-too-long");
+        assertThat(line(rows, 3)).containsEntry("outcome", "CREATE");
+    }
+
+    @Test
+    void anEmailLongerThan254CharactersIsInvalid() {
+        String longest = "a".repeat(248) + "@x.org";                  // 254: el máximo de una dirección
+        String tooLong = "b".repeat(249) + "@x.org";                  // 255
+        String hostile = "x@" + ".a".repeat(498) + "@";               // 999: cabe en la celda, pero no se evalúa la expresión
+        String csv = "correo,nombre\n%s,Larga\n%s,Demasiado\n%s,Hostil\n".formatted(longest, tooLong, hostile);
+
+        List<Map<String, Object>> rows = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> rows(preview(admin, csv)));
+
+        assertThat(line(rows, 2)).containsEntry("outcome", "CREATE");
+        assertThat(problems(line(rows, 3))).containsExactly("email-invalid");
+        assertThat(problems(line(rows, 4))).containsExactly("email-invalid");
+    }
+
+    @Test
     void withoutUsersManageIs403() {
         api.createUser(admin, "alumno");
         String alumno = api.login("alumno", "ClaveUser123");
@@ -445,6 +474,7 @@ class UserImportPreviewFlowTest extends AbstractIntegrationTest {
 
     @Test
     void everyProblemNoteAndFileReasonHasItsTextInBothLanguages() {
+        assertThat(RowValidator.PROBLEMS).contains("cell-too-long");
         for (Locale locale : List.of(Locale.forLanguageTag("es"), Locale.ENGLISH)) {
             for (String p : RowValidator.PROBLEMS) assertThat(messages.getMessage("import.problem." + p, null, null, locale)).as(p).isNotBlank();
             for (String n : RowValidator.NOTES) assertThat(messages.getMessage("import.note." + n, null, null, locale)).as(n).isNotBlank();

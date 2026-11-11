@@ -115,8 +115,8 @@ class UserCsvTest {
                 java.util.stream.IntStream.rangeClosed(2, 5000).boxed().toList());
         assertThat(f.rows().get(4999)).satisfies(r -> {
             assertThat(r.line()).isEqualTo(5001);
-            assertThat(r.email()).hasSize(filler.length());
-            assertThat(r.parseProblem()).isNull();
+            // la línea de relleno se lee entera, pero su celda pasa del tope por celda
+            assertThat(r.parseProblem()).isEqualTo("cell-too-long");
         });
 
         // con 5001 líneas así, el límite de filas salta igual de rápido
@@ -130,6 +130,44 @@ class UserCsvTest {
         String fiftyOne = "correo,nombre\nana@x.org,\"Ana" + "\nrelleno".repeat(50) + "\nPérez\"\n";
         assertThat(parse(fiftyOne).rows().get(0)).extracting(ParsedRow::line, ParsedRow::parseProblem).containsExactly(2, "parse-error");
         assertThat(parse(fiftyOne).rows().get(1)).extracting(ParsedRow::line, ParsedRow::email).containsExactly(3, "relleno");
+    }
+
+    @Test
+    void aCellLongerThanAThousandCharactersIsAProblemOfItsRow() {
+        String atLimit = "b".repeat(1000);
+        ParsedFile f = parse("correo,nombre,notas\n"
+                + "ana@x.org," + "a".repeat(1001) + ",\n"             // un carácter de más: error de la fila, sin guardar sus celdas
+                + "beto@x.org," + atLimit + ",\n"                     // justo en el tope: se lee
+                + "carla@x.org,Carla," + "n".repeat(5000) + "\n");    // una columna desconocida se ignora, larga o no
+
+        assertThat(f.rows()).hasSize(3);
+        assertThat(f.rows().get(0)).isEqualTo(new ParsedRow(2, null, null, null, null, null, null, null, null, null, "cell-too-long"));
+        assertThat(f.rows().get(1)).satisfies(r -> {
+            assertThat(r.name()).isEqualTo(atLimit);
+            assertThat(r.parseProblem()).isNull();
+        });
+        assertThat(f.rows().get(2)).satisfies(r -> {
+            assertThat(r.email()).isEqualTo("carla@x.org");
+            assertThat(r.parseProblem()).isNull();
+        });
+        // el tope cuenta la celda sin los espacios de los lados (los que luego se quitan)
+        assertThat(parse("correo,nombre\ndani@x.org," + " ".repeat(600) + "Dani" + " ".repeat(600) + "\n").rows())
+                .singleElement().satisfies(r -> assertThat(r.name()).isEqualTo("Dani"));
+    }
+
+    @Test
+    void aHostileLineOfQuotesIsReadInLinearTime() {
+        // Ruling 10: en una celda sin comillas, cada «"» comprobaba si la celda estaba en blanco copiando todo lo leído (cuadrático)
+        String hostile = "a\"".repeat(1_000_000);                      // ~2 MB en una sola línea
+        ParsedFile f = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> parse("correo\n" + hostile + "\n"));
+        assertThat(f.rows()).singleElement().satisfies(r -> {
+            assertThat(r.line()).isEqualTo(2);
+            assertThat(r.parseProblem()).isEqualTo("cell-too-long");
+        });
+
+        // la cabecera pasa por la misma lectura: una columna desconocida así de larga tampoco la hace lenta
+        ParsedFile header = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> parse("correo," + hostile + "\nana@x.org,x\n"));
+        assertThat(header.rows()).singleElement().satisfies(r -> assertThat(r.email()).isEqualTo("ana@x.org"));
     }
 
     @Test
@@ -171,7 +209,8 @@ class UserCsvTest {
         String head = "correo,nombre\nana@x.org,";
         byte[] exact = (head + "a".repeat(UserCsv.MAX_BYTES - head.length())).getBytes(UTF_8);
         assertThat(exact).hasSize(UserCsv.MAX_BYTES);
-        assertThat(UserCsv.parse(exact).rows()).singleElement().satisfies(r -> assertThat(r.name()).hasSize(UserCsv.MAX_BYTES - head.length()));
+        // (se lee: no es un error del archivo; la celda de casi 2 MB es un problema de su fila)
+        assertThat(UserCsv.parse(exact).rows()).singleElement().satisfies(r -> assertThat(r.parseProblem()).isEqualTo("cell-too-long"));
         byte[] tooBig = (head + "a".repeat(UserCsv.MAX_BYTES - head.length() + 1)).getBytes(UTF_8);
         fileError("too-large", () -> UserCsv.parse(tooBig));
 

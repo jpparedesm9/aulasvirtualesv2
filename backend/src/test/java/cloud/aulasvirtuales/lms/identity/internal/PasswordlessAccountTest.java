@@ -84,6 +84,13 @@ class PasswordlessAccountTest extends AbstractIntegrationTest {
         DomainException badEmail = failure(() -> createWithoutPassword("correo.malo", "no-es-correo"));
         assertThat(badEmail.code()).isEqualTo(ErrorCode.VALIDATION);
         assertThat(badEmail.properties().get("errors").toString()).contains("email");
+        // más de 254 caracteres no es una dirección (y no se llega a evaluar la expresión, que retrocede con cadenas hostiles)
+        DomainException tooLong = failure(() -> createWithoutPassword("correo.largo", "c".repeat(249) + "@x.org"));
+        assertThat(tooLong.code()).isEqualTo(ErrorCode.VALIDATION);
+        assertThat(tooLong.properties().get("errors").toString()).contains("email");
+        DomainException hostile = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),
+                () -> failure(() -> createWithoutPassword("correo.hostil", "x@" + ".a".repeat(100_000) + "@")));
+        assertThat(hostile.properties().get("errors").toString()).contains("email");
 
         assertThat(failure(() -> createWithoutPassword("existente", "nuevo@" + t.slug() + ".test")).code()).isEqualTo(ErrorCode.CONFLICT);
         assertThat(failure(() -> createWithoutPassword("nuevo.usuario", "EXISTENTE@" + t.slug() + ".test")).code()).isEqualTo(ErrorCode.CONFLICT);
