@@ -255,6 +255,7 @@ class UserImportPreviewFlowTest extends AbstractIntegrationTest {
                 p6@x.org,P6,nada,,,,,
                 p7@x.org,P7,,,,,,fr
                 p8@x.org,P8,TEACHER,,M-2026,Teacher,a,EN
+                p9@x.org,P9,,,,student,,
                 """;
 
         List<Map<String, Object>> rows = rows(preview(admin, csv));
@@ -270,6 +271,40 @@ class UserImportPreviewFlowTest extends AbstractIntegrationTest {
         assertThat(line(rows, 9)).containsEntry("outcome", "CREATE");
         assertThat(problems(line(rows, 9))).isEmpty();
         assertThat(rows.subList(0, 7)).allSatisfy(row -> assertThat(row).containsEntry("outcome", "ERROR"));
+        // un rol de curso sin curso no tiene efecto: la fila pasa, con una nota
+        assertThat(line(rows, 10)).containsEntry("outcome", "CREATE");
+        assertThat(notes(line(rows, 10))).containsExactly("course-role-without-course");
+        assertThat(notes(line(rows, 9))).isEmpty();
+    }
+
+    @Test
+    void aTeacherRestrictedToASectionCannotEnrolInThatCourse() {
+        String len = createCourse("LEN101", null);
+        String section = createGroup(mat, "A");
+        String profe = api.createUser(admin, "profe");
+        for (String course : List.of(mat, len)) {
+            assertThat(api.post(admin, "/api/tenant/courses/" + course + "/enrollments",
+                    "{\"userIds\":[\"%s\"],\"roleCode\":\"teacher\"}".formatted(profe))).hasStatus(201);
+        }
+        assertThat(api.post(admin, "/api/tenant/courses/" + mat + "/groups/" + section + "/members",
+                "{\"userIds\":[\"%s\"]}".formatted(profe))).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/courses/" + mat + "/groups/mode", "{\"mode\":\"SEPARATE\"}")).hasStatusOk();
+        grantToUserRole("users:manage");
+        String token = api.login("profe", "ClaveUser123");
+        String csv = """
+                correo,nombre,curso
+                p1@x.org,P1,MAT101
+                p2@x.org,P2,LEN101
+                """;
+
+        // docente del curso (enrol:manage), pero con la vista limitada a su paralelo: como al matricular a mano, no puede
+        List<Map<String, Object>> rows = rows(preview(token, csv));
+        assertThat(problems(line(rows, 2))).containsExactly("course-forbidden");
+        assertThat(line(rows, 3)).containsEntry("outcome", "CREATE");
+
+        // sin paralelos separados deja de estar limitado
+        assertThat(api.put(admin, "/api/tenant/courses/" + mat + "/groups/mode", "{\"mode\":\"NONE\"}")).hasStatusOk();
+        assertThat(rows(preview(token, csv))).extracting(m -> m.get("outcome")).containsOnly("CREATE");
     }
 
     @Test
@@ -419,5 +454,21 @@ class UserImportPreviewFlowTest extends AbstractIntegrationTest {
         }
         assertThat(messages.getMessage("import.problem.course-read-only", null, Locale.ENGLISH))
                 .isNotEqualTo(messages.getMessage("import.problem.course-read-only", null, Locale.forLanguageTag("es")));
+    }
+
+    /** En inglés el paralelo es «section» y el periodo «term», como en el resto de textos (p. ej. {@code error.group.*}). */
+    @Test
+    void theEnglishTextsSaySectionAndTerm() throws java.io.IOException {
+        java.util.Properties en = new java.util.Properties();
+        try (var in = getClass().getResourceAsStream("/messages_en.properties")) {
+            en.load(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+        }
+        List<String> importKeys = en.stringPropertyNames().stream().filter(k -> k.startsWith("import.")).sorted().toList();
+        assertThat(importKeys).isNotEmpty();
+        for (String key : importKeys) {
+            assertThat(en.getProperty(key)).as(key).doesNotContainIgnoringCase("group").doesNotContainIgnoringCase("period");
+        }
+        assertThat(en.getProperty("import.problem.group-not-found")).contains("section");
+        assertThat(en.getProperty("import.problem.course-read-only")).contains("term");
     }
 }

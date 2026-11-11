@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.userimport.internal;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -61,6 +62,37 @@ class UserCsvTest {
             assertThat(r.name()).isEqualTo("Ana; la de 8.º");
             assertThat(r.course()).isEqualTo("MAT101");
         });
+
+        // solo cuentan los separadores fuera de comillas: dos «;» fuera y dos «,» dentro de una cabecera entrecomillada → «;»
+        ParsedFile quotedHeader = parse("\"correo\";\"nombre\";\"notas, varias, comas\"\nana@x.org;Pérez, Ana;x\n");
+        assertThat(quotedHeader.rows()).singleElement().satisfies(r -> {
+            assertThat(r.email()).isEqualTo("ana@x.org");
+            assertThat(r.name()).isEqualTo("Pérez, Ana");
+        });
+    }
+
+    @Test
+    void aLineBreakInsideQuotesIsOneErrorRow() {
+        // el correo no es la primera columna: el resto del registro tras el salto no puede quedar como otra fila válida
+        ParsedFile f = parse("nombre,correo,curso\n"
+                + "\"Pérez\nAna\",ana@x.org,MAT101\n"
+                + "Beto,beto@x.org,MAT101\n"
+                + "\"Carla\n"                                // se cierra dos líneas después, con una línea en blanco por medio
+                + "\n"
+                + "Ruiz\",carla@x.org,LEN101\n"
+                + "Dani,dani@x.org,LEN101\n");
+
+        assertThat(f.rows()).extracting(ParsedRow::line, ParsedRow::email, ParsedRow::parseProblem).containsExactly(
+                tuple(2, null, "parse-error"),
+                tuple(4, "beto@x.org", null),
+                tuple(5, null, "parse-error"),
+                tuple(8, "dani@x.org", null));
+
+        // el límite de 5000 filas cuenta registros, no líneas: 4999 normales y uno de dos líneas caben
+        StringBuilder rows = new StringBuilder("correo,nombre\n");
+        for (int i = 0; i < 4999; i++) rows.append("p").append(i).append("@x.org,Persona ").append(i).append('\n');
+        rows.append("q@x.org,\"Dos\nlíneas\"\n");
+        assertThat(parse(rows.toString()).rows()).hasSize(5000);
     }
 
     @Test
@@ -70,7 +102,7 @@ class UserCsvTest {
                 + "\"ana@x.org\",\"Ana \"\"la Grande\"\" Pérez\",\"MAT, 101\"\r\n"
                 + "\r\n"                                     // las líneas en blanco no son filas, pero cuentan para el número de línea
                 + ",,\r\n"                                   // una fila sin ningún dato (Excel las deja al final) tampoco
-                + "beto@x.org,\"Beto\r\n"                    // un salto de línea dentro de comillas es un error de esa fila
+                + "beto@x.org,\"Beto\r\n"                    // una comilla que nunca se cierra: error solo de esa línea
                 + "carla@x.org,Carla,LEN101\n";
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes(bom);

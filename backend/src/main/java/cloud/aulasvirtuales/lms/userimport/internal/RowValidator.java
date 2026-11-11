@@ -96,7 +96,10 @@ public class RowValidator {
     public static final List<String> PROBLEMS = List.of(EMAIL_MISSING, EMAIL_INVALID, NAME_MISSING, USERNAME_INVALID, USERNAME_TAKEN,
             ROLE_NOT_FOUND, ROLE_FORBIDDEN, COHORT_NOT_FOUND, COHORT_AMBIGUOUS, COHORT_FORBIDDEN, COURSE_NOT_FOUND, COURSE_FORBIDDEN,
             COURSE_READ_ONLY, COURSE_ROLE_NOT_FOUND, GROUP_WITHOUT_COURSE, GROUP_NOT_FOUND, GROUP_FORBIDDEN, LOCALE_INVALID, PARSE_ERROR);
-    public static final List<String> NOTES = List.of(ROLE_IGNORED_EXISTING, ACCOUNT_DATA_IGNORED, USERNAME_LOWERCASED);
+    /** {@code rol_curso} sin {@code curso}: no tiene efecto. */
+    public static final String COURSE_ROLE_WITHOUT_COURSE = "course-role-without-course";
+    public static final List<String> NOTES = List.of(ROLE_IGNORED_EXISTING, ACCOUNT_DATA_IGNORED, USERNAME_LOWERCASED,
+            COURSE_ROLE_WITHOUT_COURSE);
 
     /** Los mismos formatos que exige {@code UserAccounts.createWithoutPassword}. */
     static final Pattern USERNAME_FORMAT = Pattern.compile("^[a-z0-9._-]{3,64}$");
@@ -237,6 +240,7 @@ public class RowValidator {
                         || differs(first.role(), row.role(), true) || differs(first.locale(), row.locale(), true))) {
                     notes.add(ACCOUNT_DATA_IGNORED);
                 }
+                if (row.course() == null && row.courseRole() != null) notes.add(COURSE_ROLE_WITHOUT_COURSE);
                 List<String> problems = new ArrayList<>(accountProblems);
                 Assignment a = assignment(row, problems);
                 Outcome outcome = problems.isEmpty() ? accountOutcome : Outcome.ERROR;

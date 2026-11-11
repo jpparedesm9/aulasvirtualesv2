@@ -18,9 +18,11 @@ import org.springframework.context.support.DefaultMessageSourceResolvable;
  * Lector del CSV de la carga masiva de usuarios. UTF-8 (con o sin BOM), como mucho {@link #MAX_BYTES} bytes y {@link #MAX_ROWS} filas
  * de datos, cabecera obligatoria con al menos la columna de correo. Las cabeceras se reconocen en español o en inglés, sin distinguir
  * mayúsculas ni tildes, en cualquier orden; una columna desconocida se ignora. El separador lo decide la línea de cabecera: «;» si
- * tiene más «;» que «,» (así un nombre «Pérez, Ana» en un archivo con «;» no parte la celda). Celdas entre comillas con el escape
- * {@code ""}; cada línea física es una fila, y una comilla sin cerrar al final de la línea es un error de esa fila ({@code parse-error}),
- * nunca del archivo entero. Las líneas en blanco (o sin ningún dato) no son filas pero cuentan para el número de línea.
+ * tiene, fuera de comillas, más «;» que «,» (así un nombre «Pérez, Ana» en un archivo con «;» no parte la celda). Celdas entre comillas
+ * con el escape {@code ""}. Un salto de línea dentro de comillas es un error de esa fila ({@code parse-error}, en su primera línea):
+ * si las comillas se cierran en una línea posterior, todo el registro hasta ahí es esa única fila con error (el resto no se lee como
+ * otra fila); si no se cierran nunca, el error es solo de su línea y la lectura sigue en la siguiente. Nunca es un error del archivo
+ * entero. Las líneas en blanco (o sin ningún dato) no son filas pero cuentan para el número de línea; el límite de filas cuenta registros.
  * <p>
  * Un archivo que no se puede leer es {@code IMPORT_FILE_INVALID} con su motivo en la propiedad {@code reason} ({@code too-large},
  * {@code too-many-rows}, {@code not-utf8}, {@code no-header}, {@code no-email-column}; texto en {@code import.file.<motivo>}).
@@ -65,14 +67,22 @@ public final class UserCsv {
         while (headerIndex < lines.length && lines[headerIndex].isBlank()) headerIndex++;
         if (headerIndex == lines.length) throw fileInvalid("no-header");
         String header = lines[headerIndex];
-        char separator = count(header, ';') > count(header, ',') ? ';' : ',';
-        int[] columns = columns(split(header, separator));
+        char separator = countOutsideQuotes(header, ';') > countOutsideQuotes(header, ',') ? ';' : ',';
+        Scan headerScan = scan(new String[]{header}, 0, separator);
+        int[] columns = columns(headerScan.complete() ? headerScan.cells() : null);
 
         List<ParsedRow> rows = new ArrayList<>();
-        for (int i = headerIndex + 1; i < lines.length; i++) {
-            if (lines[i].isBlank()) continue;
+        for (int i = headerIndex + 1; i < lines.length; ) {
+            if (lines[i].isBlank()) {
+                i++;
+                continue;
+            }
             int line = i + 1;
-            List<String> cells = split(lines[i], separator);
+            Scan record = scan(lines, i, separator);
+            // un registro de una línea se lee; el que sigue entre comillas en las líneas siguientes es UNA fila con error y se
+            // salta entero; una comilla que no se cierra nunca deja como error solo su línea
+            List<String> cells = record.complete() && record.next() == i + 1 ? record.cells() : null;
+            i = record.complete() ? record.next() : i + 1;
             if (cells == null) {
                 rows.add(new ParsedRow(line, null, null, null, null, null, null, null, null, null, PARSE_ERROR));
             } else if (cells.stream().allMatch(String::isBlank)) {
@@ -129,42 +139,62 @@ public final class UserCsv {
         return v.isEmpty() ? null : v;
     }
 
-    /** Celdas de una línea; {@code null} si una comilla queda sin cerrar. Una comilla en mitad de una celda sin comillas es texto. */
-    private static List<String> split(String line, char separator) {
+    /**
+     * Un registro que empieza en {@code lines[start]}: si una celda entre comillas sigue abierta al final de la línea, continúa en las
+     * siguientes. {@code complete} dice si las comillas se cerraron; entonces {@code next} es la línea siguiente al registro.
+     */
+    private record Scan(List<String> cells, boolean complete, int next) { }
+
+    /** Celdas con comillas y escape {@code ""}; una comilla en mitad de una celda sin comillas es texto. */
+    private static Scan scan(String[] lines, int start, char separator) {
         List<String> cells = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
         boolean quoted = false;
         boolean cellWasQuoted = false;
-        for (int i = 0; i < line.length(); i++) {
-            char ch = line.charAt(i);
-            if (quoted) {
-                if (ch != '"') {
-                    cur.append(ch);
-                } else if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
-                    cur.append('"');
-                    i++;
+        for (int k = start; k < lines.length; k++) {
+            String line = lines[k];
+            if (k > start) cur.append('\n');
+            for (int i = 0; i < line.length(); i++) {
+                char ch = line.charAt(i);
+                if (quoted) {
+                    if (ch != '"') {
+                        cur.append(ch);
+                    } else if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        cur.append('"');
+                        i++;
+                    } else {
+                        quoted = false;
+                    }
+                } else if (ch == separator) {
+                    cells.add(cur.toString());
+                    cur.setLength(0);
+                    cellWasQuoted = false;
+                } else if (ch == '"' && !cellWasQuoted && cur.toString().isBlank()) {
+                    cur.setLength(0);       // los espacios antes de la comilla de apertura no cuentan
+                    quoted = true;
+                    cellWasQuoted = true;
                 } else {
-                    quoted = false;
+                    cur.append(ch);
                 }
-            } else if (ch == separator) {
+            }
+            if (!quoted) {
                 cells.add(cur.toString());
-                cur.setLength(0);
-                cellWasQuoted = false;
-            } else if (ch == '"' && !cellWasQuoted && cur.toString().isBlank()) {
-                cur.setLength(0);       // los espacios antes de la comilla de apertura no cuentan
-                quoted = true;
-                cellWasQuoted = true;
-            } else {
-                cur.append(ch);
+                return new Scan(cells, true, k + 1);
             }
         }
-        if (quoted) return null;
-        cells.add(cur.toString());
-        return cells;
+        return new Scan(null, false, lines.length);
     }
 
-    private static long count(String s, char c) {
-        return s.chars().filter(ch -> ch == c).count();
+    /** Las apariciones de {@code c} fuera de comillas (un {@code ""} escapado abre y cierra, así que no cambia nada). */
+    private static long countOutsideQuotes(String s, char c) {
+        long n = 0;
+        boolean quoted = false;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '"') quoted = !quoted;
+            else if (ch == c && !quoted) n++;
+        }
+        return n;
     }
 
     private static DomainException fileInvalid(String reason) {
