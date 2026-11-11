@@ -13,7 +13,7 @@ Instituciones educativas (colegios, institutos, academias; foco LatAm, español 
 Plataforma de educación virtual multi-tenant. Cada institución crea su campus en minutos (nombre, color de marca, subdominio, plan gratuito) y enseña con aula + comunidad en un solo lugar. Éxito: una institución se registra, matricula a sus alumnos y los docentes dan clase sin depender de un administrador de sistemas.
 
 ## Positioning
-Combina en un solo producto: aula y comunidad al estilo Skool (muro social como portada del curso, foro académico, gamificación), matrícula académica tipo Moodle pero más simple (cohortes, paralelos, periodos, importación masiva, separada del cobro), campus multi-tenant listo en minutos y capas integradas de IA, vídeo por el borde de Cloudflare y cobros (PayPal, membresías, retiros).
+Combina en un solo producto: aula y comunidad al estilo Skool (muro social como portada del curso, foro académico, gamificación), matrícula académica tipo Moodle pero más simple (cohortes, paralelos dentro del curso, periodos que dejan sus cursos en solo lectura al cerrarse, importación masiva de usuarios por CSV con su cohorte, cursos y paralelo, separada del cobro), campus multi-tenant listo en minutos y capas integradas de IA, vídeo por el borde de Cloudflare y cobros (PayPal, membresías, retiros).
 
 ## Operating Context
 Monorepo: `backend/` Spring Boot 3 (Java 21) + PostgreSQL con RLS, `frontend/` Next.js 16 (BFF, i18n es/en, design system propio) desplegado en Cloudflare Workers, `media-worker/` para vídeo, `infra/` Docker/Caddy. Hosts: apex (landing de venta), `<slug>.` (campus de cada institución), `admin.` (portal superadmin tras Cloudflare Access). Despliegue en `docs/deploy.md`.

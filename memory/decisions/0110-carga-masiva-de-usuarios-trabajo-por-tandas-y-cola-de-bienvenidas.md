@@ -1,0 +1,67 @@
+---
+tipo: adr
+estado: aceptada
+fecha: 2026-11-11
+tags: [decision, frente-b, carga-masiva, csv, usuarios, bienvenida, correo, cola, trabajos, permisos, cupos]
+---
+
+# ADR-0110: Carga masiva de usuarios: trabajo por tandas y cola persistida de bienvenidas
+
+## Contexto
+La entrega 4 del frente B cumple el objetivo 4 de la spec (`docs/superpowers/specs/2026-11-10-frente-b-administracion-escolar-diseno.md`, §6, §7, §8–§11): un administrador sube un CSV con sus estudiantes y docentes y cada persona queda con su cuenta (sin contraseña, con enlace de bienvenida), su rol, su cohorte, sus cursos y su paralelo, con vista previa, trabajo en segundo plano e informe por fila. La spec lo da por fracasado si una carga de 1500 usuarios «pierde correos de bienvenida sin que nadie se entere, o deja la institución por encima del tope de su plan», o si «la vista previa dice una cosa y la carga hace otra». Asigna lo que crearon [[0106-paralelo-como-grupo-del-curso-periodo-y-permiso-de-calificar]] (paralelos, entrega 2) y [[0109-periodo-academico-solo-lectura-por-modulo-y-foto-fija]] (solo lectura, entrega 3). Plan `docs/superpowers/plans/2026-11-11-frente-b-entrega-4-carga-masiva-usuarios.md` (10 tareas), ejecutado por subagentes con una revisión por tarea; cada decisión de ejecución salió como `Ruling:` del registro (`.superpowers/sdd/2026-11-11-frente-b-entrega-4-carga-masiva-usuarios/progress.md`, no versionado). Runbook en `docs/deploy.md` §41.
+
+## Decisión
+
+### Arquitectura
+- **Un módulo nuevo, `userimport`,** orquesta la carga: lee el CSV (`UserCsv`), valida cada fila con un solo validador (`RowValidator`, el mismo en la vista previa y en la carga), guarda el trabajo y sus filas (`user_import_job`, `user_import_row`) y un planificador lo procesa (`UserImportJobs`). **Por qué un módulo propio:** en `identity` crearía un ciclo (`enrollment` ya depende de `identity`), y la carga necesita a la vez cuentas, cupos, correo, catálogo y matrícula. Lo que necesita de otros módulos entra por puertas públicas nuevas y pequeñas: `identity` (`createWithoutPassword`, `hasPassword`, `lastLoginAt`), `billing` (cupos libres al momento: `UserSlotGuard.freeSeats()`, puerta de `identity` que implementa `billing`), `auth` (`WelcomeMail.sendBulk`), `catalog` (`Courses.findByRef`) y `enrollment` (`Roster`: resolver referencias, añadir a cohorte, matricular con paralelo). Nadie lee sus tablas ni depende de él; `ModularityTest` pasa.
+- **Transacciones cortas, una persona cada vez:** cada paso que puede fallar (revalidar, crear la cuenta, cada fila de asignaciones) va en su propia transacción `REQUIRES_NEW`, y el fallo se anota en otra. Nunca se captura una `DomainException` dentro de la transacción que marcó para deshacer. El candado de cupos (`billing:users:<tenant>`) solo se toma en la transacción que crea una cuenta. Cada paso bloquea primero la fila del trabajo (las réplicas quedan en serie por trabajo y los contadores no se pisan) y reclama las filas con `FOR UPDATE SKIP LOCKED`.
+- **La carga vuelve a validar cada persona al procesarla:** lo que cambió entre la vista previa y la carga (una cohorte borrada) se detecta y la fila queda en error.
+- **El trabajo actúa como quien lo lanzó:** `TenantContext.runAs` y un `SecurityContext` con el `AuthenticatedPrincipal` de `created_by` (patrón de `FeedService.asUser`), así cada asignación comprueba sus permisos de siempre con los permisos vivos del administrador, `users:manage` incluido antes de cada alta (requisito añadido por la revisión de la Tarea 6).
+- **Cola persistida de bienvenidas (`welcome_queue`) en vez del carril transaccional:** las altas de la carga **no publican `UserCreated`**; la bienvenida sale solo por la cola, que un planificador entrega a `EmailSender.sendBulk` a como mucho `welcome-per-tick` (50) por institución y pasada cada `welcome-delay` (1 min). **Por qué persistida:** el correo de la plataforma es «asíncrono acotado sin cola duradera» ([[0036-envio-asincrono-acotado-sin-cola-duradera]]): una ráfaga de 1500 bienvenidas entraría en el carril masivo del despachador en memoria (2000 plazas que comparten todas las instituciones y los avisos de notificaciones; 500 garantizadas por institución) y lo que no cupiera, o lo que quedara en memoria al reiniciar, se perdería sin rastro. La cola guarda cada bienvenida hasta entregarla, la reintenta (hasta `welcome-max-attempts`, luego `FAILED`) y la pantalla cuenta lo entregado. El enlace se genera al entregar (7 días desde la entrega), en una transacción propia confirmada antes de enviar, así que nunca sale un enlace que luego se deshace. Mantiene el contenido de la bienvenida de [[0052-bienvenida-con-enlace-y-aviso-de-cambio]]; «Enviar bienvenida» desde la lista usa la misma cola.
+- **`sendBulk` debe informar de los rechazos (Ruling 2):** la revisión de la Tarea 4 vio que `MailDispatcher.submitBulk` descartaba en silencio (carril lleno, cupo de la institución agotado mientras otras esperan, apagado) y `sendBulk` volvía sin error: la entrada quedaba `DELIVERED`, sin reintento y con el enlace anterior ya invalidado. **Una cola persistida no sirve si el carril que hay detrás tira lo que no cabe sin decirlo.** `submitBulk` devuelve ahora `boolean` y `RoutingEmailSender.sendBulk` lanza `shared.mail.MailRejectedException`: la bienvenida sigue `PENDING` y se reintenta. Los avisos de notificaciones, que ya capturaban por destinatario, solo lo registran como antes (un `WARN` más).
+- **Tablas fuera del respaldo** (spec §7: son operación, no datos de la institución), con RLS forzada y `tenant_isolation`; V50 `additive`. Limpieza diaria de lo terminado de más de 30 días; un trabajo activo nunca se borra.
+
+### Las 17 decisiones de planificación (★ = las ve una persona)
+1. **Módulo propio `userimport`** (ver arriba).
+2. ★ **La columna `rol` exige además `roles:manage`:** sin esta regla, quien solo tiene `users:manage` podría darse `admin` por CSV. Una fila con `rol` y sin ese permiso es un error de esa fila.
+3. ★ **En una cuenta existente se ignora `rol`** (spec: «no se modifican su nombre, usuario ni rol») y el informe lo anota. En una cuenta nueva el rol se **añade** (`assignRole(…, systemNodeId(), "manual", "")`), nunca reemplaza.
+4. ★ **Una cohorte por nombre que coincide con varias es un error de esa fila** («usa su código»); el `id_number` se busca primero.
+5. **Curso:** por `id_number` y, si no, por nombre corto sin distinguir mayúsculas. **Paralelo:** por `id_number` y luego por nombre dentro del curso.
+6. ★ **El separador se decide en la línea de cabecera** (más `;` que `,` usa `;`), no en todo el texto como la importación de matrículas, que lee como `,` un archivo con `;` si algún nombre lleva coma. Comillas con escape `""`; un salto de línea dentro de comillas es un error de esa fila.
+7. ★ **Las filas de una persona se agrupan por correo** (sin distinguir mayúsculas): los datos de la cuenta salen de la primera fila; en las demás `nombre`, `usuario`, `rol` e `idioma` se ignoran y el informe lo anota si difieren.
+8. **Usuario derivado** de la parte local del correo (sin tildes, minúsculas, `[a-z0-9._-]`, puntos colapsados, de 3 a 64), con `2`, `3`… si ya existe en la institución o en una fila anterior del mismo archivo.
+9. ★ **El trabajo actúa con los permisos vivos de quien lo lanzó:** si pierde uno a mitad, las filas siguientes que lo necesitan fallan con «sin permiso»; si su cuenta se borra, el trabajo termina `FAILED`.
+10. ★ **Cupos:** la carga no arranca si las cuentas nuevas no caben en los cupos libres al lanzarla; si mientras corre otro administrador ocupa cupos, las altas que ya no quepan fallan con «sin cupos en el plan» y el trabajo sigue con las personas que ya tienen cuenta (respeta [[0062-derecho-derivado-tope-de-usuarios-y-puerta-de-ia]]).
+11. ★ **Ritmo de bienvenidas:** 50 por minuto por institución (configurable); 1500 cuentas tardan unos 30 minutos.
+12. ★ **«Enviar bienvenida»** desde la lista pone en la cola solo a las cuentas activas que nunca han entrado; las demás se saltan y la respuesta dice cuántas. Reenviar invalida el enlace anterior.
+13. ★ **Al entregar, una bienvenida se salta** si la cuenta ya no está activa o ya entró («saltada», no «entregada»).
+14. **Entrar en una cuenta sin contraseña** responde credenciales incorrectas como hoy, pero **no cuenta para el bloqueo**.
+15. **Informe:** CSV `linea;correo;usuario;resultado;motivo` en el idioma de quien lanzó la carga, con BOM y `;`; resultados `CREADA`, `EXISTENTE`, `ERROR` (`CREATED`, `EXISTING`, `ERROR` en inglés). Las celdas se protegen contra fórmulas.
+16. **Plantilla** generada en el navegador con las cabeceras del idioma de la interfaz y una fila de ejemplo.
+17. **Retención:** trabajos, filas y entradas de la cola de más de 30 días se borran en una limpieza diaria; un trabajo activo no se borra.
+
+### Decisiones de la ejecución que cambian el comportamiento (Rulings)
+- **Ruling 1 — el `usuario` del CSV se pasa a minúsculas** antes de validarlo (`createWithoutPassword` no lo hace y respondería 422) con la nota «El usuario se usa en minúsculas», y **`idioma` vacío toma el de la institución**: la vista previa y la carga dicen lo mismo.
+- **Ruling 2 — el carril masivo informa del rechazo** (`MailRejectedException`; ver arriba). Cambia el contrato de `EmailSender.sendBulk` para todos sus llamadores.
+- **Rulings 3 y 4 — una matrícula manual existente no se toca** (rol de curso, fechas, suspensión): la carga solo añade, y reactivar una suspensión al reprocesar sería peor. El Ruling 4 corrigió el 3: **el informe no anota** que el `rol_curso` pedido no se aplicó (`Roster.enrol` devuelve `void` y detectarlo exigía otra lectura pública); queda como límite declarado.
+- **Ruling 5 — registro entrecomillado de varias líneas = una fila con error** en su primera línea (antes el resto del registro podía convertirse en otra fila válida con un nombre corrupto); nota `course-role-without-course`; el separador se cuenta fuera de comillas.
+- **Ruling 6 — cohorte y matrícula de una fila van en una transacción:** una fila en `ERROR` significa «nada de esta fila se aplicó» (el informe tiene un solo resultado por fila). Quien tenía `cohort:manage` pierde la cohorte de esa fila si la matrícula se rechaza.
+- **Ruling 7 — la cuenta sale de las filas recién bloqueadas,** no de lo que vio la revalidación: con dos réplicas la misma persona podía pasar dos veces por el paso de cuenta y acabar con todas sus filas en `account-conflict` (o sumar dos veces). Además: un `NOT_FOUND` al asignar dice qué falta (paralelo, rol de curso, cohorte o curso) y el nombre del informe va en el idioma de quien lanza. «Un lanzador suspendido sigue actuando» va al runbook.
+- **Ruling 8 — tope por registro entrecomillado** (50 líneas o 64 KB): la corrección del Ruling 5 añadía una búsqueda hacia delante desde cada comilla abierta y volvía cuadrática la lectura (~10¹⁰ operaciones con un archivo hostil de 2 MB y solo `users:manage`). Pasado el tope, la comilla se trata como «nunca se cierra» (error solo en esa línea).
+- **Ruling 9 — el diálogo sigue el trabajo por su id** (al reconectar ya no vuelve en silencio al selector y pierde el informe), sigue leyendo cada 15 s mientras queden bienvenidas, anuncia el avance (`aria-live`), avisa si falla el sondeo y muestra todas las filas con error y las demás de 200 en 200.
+- **Ruling 10 — pendiente de la revisión final:** `UserCsv.scan` copia el búfer en cada comilla dentro de una celda sin comillas (`cur.toString().isBlank()`), cuadrático dentro de una línea hostil de ~2 MB; se arregla antes de fusionar con un indicador y una prueba de rendimiento.
+
+## Alternativas descartadas
+- **La carga dentro de `identity`:** ciclo de módulos.
+- **Mandar las bienvenidas por el carril transaccional (`UserCreated`) o directamente por `sendBulk` sin cola:** una carga grande llena el despachador en memoria (ADR-0036) y lo que no cabe se pierde sin que nadie lo sepa; justo el fracaso que nombra la spec.
+- **Lanzar desde `MailDispatcher.submitBulk`:** se prefirió que devuelva `boolean` para conservar su contrato («nunca lanza por falta de sitio») y sus pruebas; lanza el `EmailSender`.
+- **Todo o nada por archivo, o una transacción por trabajo:** una fila mala no debe tirar 1500 altas, y una transacción larga retendría el candado de cupos.
+- **Volver a leer la matrícula para anotar el rol de curso no aplicado** (Ruling 4): otra lectura pública de matrícula para un caso raro.
+
+## Consecuencias
+- `EmailSender.sendBulk` puede lanzar `MailRejectedException`: todo llamador nuevo debe capturarla (o dejar que su cola reintente).
+- «Entregada» significa «admitida por el despachador en memoria», no recibida: un reinicio con bienvenidas ya admitidas y aún en esa cola las pierde y la cola las da por entregadas (se reenvían con «Enviar bienvenida»). Una confirmación real exigiría una cola duradera también en el módulo `mail`.
+- El tope de 50 por pasada es por réplica (50·N con N réplicas).
+- Toda escritura nueva que la carga deba hacer en otro módulo entra por una puerta pública de ese módulo y comprueba el permiso vivo del lanzador.
+- Un backend anterior no conoce las tablas nuevas: un trabajo a medias se para y las bienvenidas pendientes no salen hasta volver; las cuentas creadas siguen sin contraseña (`docs/deploy.md` §41).
+- Límites conocidos y menores diferidos en `docs/deploy.md` §41 y en [[backlog]]; lo aprendido en [[aprendizajes]]; estado en [[estado-actual]].
