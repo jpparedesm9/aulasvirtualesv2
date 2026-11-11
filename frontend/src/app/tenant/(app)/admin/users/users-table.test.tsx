@@ -25,6 +25,16 @@ describe('UsersTable', () => {
     expect(screen.getByText('Bloqueado')).toBeInTheDocument();
   });
 
+  it('un usuario o un correo muy largos se parten donde haga falta (sin desbordar a 320 px ni partir cada palabra en pantallas anchas)', () => {
+    const long = user({ username: 'u'.repeat(64), email: `${'e'.repeat(60)}@una-institucion-con-un-dominio-largo.edu.ec` });
+    render(<UsersTable initial={page([long])} page={0} canManage canManageRoles />);
+    for (const text of [long.username, long.email]) {
+      const cell = screen.getByText(text).closest('td')!;
+      expect(cell).toHaveClass('[overflow-wrap:anywhere]');
+      expect(cell).not.toHaveClass('break-all');
+    }
+  });
+
   it('hides the create action without users:manage', () => {
     render(<UsersTable initial={page([user({})])} page={0} canManage={false} canManageRoles={false} />);
     expect(screen.queryByRole('button', { name: 'Nuevo usuario' })).toBeNull();

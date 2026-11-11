@@ -92,8 +92,8 @@ export function UsersTable({ initial, page, neverLoggedIn = false, canManage, ca
                 <LinkPendingReporter />
                 </AppLink>
               </TableCell>
-              <TableCell label={t('username')} className="font-mono text-xs">{u.username}</TableCell>
-              <TableCell label={t('email')}>{u.email}</TableCell>
+              <TableCell label={t('username')} className="font-mono text-xs [overflow-wrap:anywhere]">{u.username}</TableCell>
+              <TableCell label={t('email')} className="[overflow-wrap:anywhere]">{u.email}</TableCell>
               <TableCell label={t('status')}>
                 <div className="flex flex-wrap items-center gap-3">
                   <Badge tone={USER_STATUS_TONE[u.status] ?? 'neutral'} dot>{t(`status${u.status}`)}</Badge>

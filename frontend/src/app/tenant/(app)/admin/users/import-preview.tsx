@@ -60,8 +60,8 @@ export function ImportPreview({ preview, headingRef }: ImportPreviewProps) {
             {rows.length === 0 ? <TableEmpty colSpan={4}>{t('noErrorRows')}</TableEmpty> : rows.map((r) => (
               <TableRow key={r.line}>
                 <TableCell label={t('line')} className="tabular-nums">{r.line}</TableCell>
-                <TableCell primary className="break-all">{r.email ?? '—'}</TableCell>
-                <TableCell label={t('username')} className="break-all font-mono text-xs">{r.username ?? '—'}</TableCell>
+                <TableCell primary className="[overflow-wrap:anywhere]">{r.email ?? '—'}</TableCell>
+                <TableCell label={t('username')} className="font-mono text-xs [overflow-wrap:anywhere]">{r.username ?? '—'}</TableCell>
                 <TableCell label={t('result')}>
                   <div className="grid justify-items-start gap-2">
                     <Badge tone={TONE[r.outcome]}>{t(`outcome.${r.outcome}`)}</Badge>

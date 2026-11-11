@@ -2,7 +2,7 @@ import type { Browser, Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalOverflow } from './a11y';
 import { expect, login, test } from './fixtures';
 import { addSections, assignPeriod, buildCourseFixture, createPeriod, setPeriodStatus, type SectionsFixture } from './support/course-fixtures';
-import { call, hydrated, hydratedControl, loginAs, unique } from './support/site-helpers';
+import { call, hydrated, hydratedControl, loginAs, unique, USER_PASSWORD } from './support/site-helpers';
 
 /**
  * Reflow (WCAG 1.4.10): a 320 px de ancho ninguna pantalla se desplaza en horizontal y axe (WCAG 2.0/2.1/2.2 A y AA) no encuentra violaciones.
@@ -41,6 +41,8 @@ test.use({ viewport: { width: 320, height: 640 } });
 let fixture: SectionsFixture;
 /** Un periodo cerrado con un curso propio (el del fixture sigue escribible para el resto de rutas), y otro activo para que la tabla de periodos pinte varios estados. */
 let periodos: { closedName: string; activeName: string; closedCourseId: string };
+/** Una cuenta que nunca entra con un usuario de 64 caracteres (el máximo, como los que deriva la carga masiva) y un correo largo. */
+let largo: { username: string; email: string; displayName: string };
 
 test.beforeAll(async ({ browser, tenant }) => {
   test.setTimeout(120_000);
@@ -61,6 +63,13 @@ test.beforeAll(async ({ browser, tenant }) => {
   const activeId = await createPeriod(page, periodos.activeName);
   await assignPeriod(page, fixture.courseId, activeId);
   await setPeriodStatus(page, activeId, 'ACTIVE');
+  const tagLargo = unique('ul');
+  largo = {
+    username: `${tagLargo}.${'n'.repeat(63 - tagLargo.length)}`,
+    email: `correo.de.una.persona.con.un.nombre.muy.largo.${tagLargo}@una-institucion-con-un-dominio-bastante-largo.edu.ec`,
+    displayName: `Persona con usuario largo ${tagLargo}`,
+  };
+  await call(page, 'POST', 'tenant/users', { ...largo, password: USER_PASSWORD, locale: 'es', sendWelcome: false });
   await ctx.close();
 });
 
@@ -90,10 +99,16 @@ const cursoCerradoListo: Listo = async (page) => {
   await expect(page.getByText('Periodo cerrado: este curso es de solo lectura').first()).toBeVisible();
 };
 
-/** Lista de usuarios con el filtro «Nunca han entrado»: la casilla marcada y la docente sin edición del fixture (nunca entra en esta suite). */
+/**
+ * Lista de usuarios con el filtro «Nunca han entrado»: la casilla marcada, la docente sin edición del fixture (nunca entra en esta suite) y la
+ * cuenta de usuario de 64 caracteres y correo largo, cuyas celdas tienen que partirse para caber en 320 px.
+ */
 const nuncaHanEntradoListos = (c: () => SectionsFixture): Listo => async (page) => {
   await expect(page.getByRole('checkbox', { name: 'Nunca han entrado' })).toBeChecked();
   await expect(page.getByRole('link', { name: new RegExp(`Persona ${c().assistantUsername}`) })).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(largo.displayName) })).toBeVisible();
+  await expect(page.getByText(largo.username, { exact: true })).toBeVisible();
+  await expect(page.getByText(largo.email, { exact: true })).toBeVisible();
 };
 
 const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
