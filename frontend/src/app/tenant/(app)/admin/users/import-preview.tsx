@@ -61,7 +61,7 @@ export function ImportPreview({ preview, headingRef }: ImportPreviewProps) {
               <TableRow key={r.line}>
                 <TableCell label={t('line')} className="tabular-nums">{r.line}</TableCell>
                 <TableCell primary className="break-all">{r.email ?? '—'}</TableCell>
-                <TableCell label={t('username')} className="font-mono text-xs">{r.username ?? '—'}</TableCell>
+                <TableCell label={t('username')} className="break-all font-mono text-xs">{r.username ?? '—'}</TableCell>
                 <TableCell label={t('result')}>
                   <div className="grid justify-items-start gap-2">
                     <Badge tone={TONE[r.outcome]}>{t(`outcome.${r.outcome}`)}</Badge>
