@@ -30,17 +30,17 @@ class CertificateConfigStore {
     }
 
     @Transactional
-    void save(CertificateConfig c, UUID updatedBy) {
+    void save(CertificateConfig c, UUID templateId, UUID updatedBy) {
         jdbc.sql("""
                 INSERT INTO course_certificate (tenant_id, course_id, participation_enabled, approval_enabled, min_attendance_percent,
-                                                min_grade_percent, require_endorsement, updated_by, updated_at)
-                VALUES (:tenant, :course, :participation, :approval, :minAttendance, :minGrade, :endorsement, :by, now())
+                                                min_grade_percent, require_endorsement, template_id, updated_by, updated_at)
+                VALUES (:tenant, :course, :participation, :approval, :minAttendance, :minGrade, :endorsement, :template, :by, now())
                 ON CONFLICT (course_id) DO UPDATE SET participation_enabled = EXCLUDED.participation_enabled,
                        approval_enabled = EXCLUDED.approval_enabled, min_attendance_percent = EXCLUDED.min_attendance_percent,
-                       min_grade_percent = EXCLUDED.min_grade_percent, require_endorsement = EXCLUDED.require_endorsement,
+                       min_grade_percent = EXCLUDED.min_grade_percent, require_endorsement = EXCLUDED.require_endorsement, template_id = EXCLUDED.template_id,
                        updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at""")
                 .param("tenant", TenantContext.require()).param("course", c.courseId()).param("participation", c.participation())
                 .param("approval", c.approval()).param("minAttendance", c.minAttendancePercent()).param("minGrade", c.minGradePercent())
-                .param("endorsement", c.requireEndorsement()).param("by", updatedBy).update();
+                .param("endorsement", c.requireEndorsement()).param("template", templateId, java.sql.Types.OTHER).param("by", updatedBy).update();
     }
 }

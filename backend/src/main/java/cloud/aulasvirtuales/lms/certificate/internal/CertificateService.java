@@ -47,11 +47,12 @@ public class CertificateService {
 
     /** Configuración para la pantalla de gestión; {@code requiredItems}/{@code requiredAssignments}: obligatorios vivos ahora. */
     public record CertificateSettings(boolean participation, boolean approval, Integer minAttendancePercent, int minGradePercent,
-                                      boolean requireEndorsement, int requiredItems, int requiredAssignments, boolean canConfigure) { }
+                                      boolean requireEndorsement, int requiredItems, int requiredAssignments, boolean canConfigure,
+                                      UUID templateId) { }
 
-    /** Lo que envía quien configura; {@code minAttendancePercent} nulo = sin mínimo. */
+    /** Lo que envía quien configura; {@code minAttendancePercent} nulo = sin mínimo; {@code templateId} nulo = la plantilla por defecto. */
     public record SettingsInput(boolean participation, boolean approval, Integer minAttendancePercent, Integer minGradePercent,
-                                boolean requireEndorsement) { }
+                                boolean requireEndorsement, UUID templateId) { }
 
     /** «Tu certificado»: {@link Disabled} si el curso no tiene ningún tipo activo; si no, {@link MyCertificateStatus}. */
     public sealed interface MyCertificate permits Disabled, MyCertificateStatus { }
@@ -99,10 +100,11 @@ public class CertificateService {
     private final CourseGroups groups;
     private final UserAccounts accounts;
     private final EndorsementStore endorsements;
+    private final TemplateStore templates;
 
     CertificateService(Courses courses, Permissions permissions, Enrollments enrollments, CourseCompletion completion,
                        CertificateConfigStore configs, CertificateEvaluator evaluator, CertificateClock clock, CourseGroups groups,
-                       UserAccounts accounts, EndorsementStore endorsements) {
+                       UserAccounts accounts, EndorsementStore endorsements, TemplateStore templates) {
         this.courses = courses;
         this.permissions = permissions;
         this.enrollments = enrollments;
@@ -113,6 +115,7 @@ public class CertificateService {
         this.groups = groups;
         this.accounts = accounts;
         this.endorsements = endorsements;
+        this.templates = templates;
     }
 
     @Transactional(readOnly = true)
@@ -121,7 +124,7 @@ public class CertificateService {
         UUID me = currentUser();
         boolean editor = permissions.has(me, Capabilities.COURSE_UPDATE, course.nodeId());
         if (!editor && !permissions.has(me, Capabilities.CERTIFICATE_ISSUE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
-        return view(config(courseId), completion.requiredLiveItems(courseId, clock.now()), editor && !course.readOnly());
+        return view(config(courseId), templateOf(courseId), completion.requiredLiveItems(courseId, clock.now()), editor && !course.readOnly());
     }
 
     /** Permiso (403), luego periodo cerrado (409), luego valores (422). */
@@ -135,14 +138,15 @@ public class CertificateService {
                 || (in.minAttendancePercent() != null && !percent(in.minAttendancePercent()))) {
             throw new DomainException(ErrorCode.CERTIFICATE_INVALID_CONFIG);
         }
+        if (in.templateId() != null && templates.find(in.templateId()).isEmpty()) throw new DomainException(ErrorCode.VALIDATION);
         List<RequiredItem> required = completion.requiredLiveItems(courseId, clock.now());
         if (in.approval() && required.stream().noneMatch(i -> i.kind() == ItemKind.ASSIGNMENT)) {
             throw new DomainException(ErrorCode.CERTIFICATE_NO_GRADED_ITEMS);
         }
         CertificateConfig config = new CertificateConfig(courseId, in.participation(), in.approval(), in.minAttendancePercent(),
                 in.minGradePercent(), in.requireEndorsement());
-        configs.save(config, me);
-        return view(config, required, true);
+        configs.save(config, in.templateId(), me);
+        return view(config, in.templateId(), required, true);
     }
 
     /** 404 si el curso no existe o quien pregunta no es estudiante del curso (con cualquier estado de matrícula). */
@@ -253,10 +257,12 @@ public class CertificateService {
         return configs.find(courseId).orElseGet(() -> CertificateConfig.disabled(courseId));
     }
 
-    private static CertificateSettings view(CertificateConfig c, List<RequiredItem> required, boolean canConfigure) {
+    private UUID templateOf(UUID courseId) { return templates.courseTemplateId(courseId).orElse(null); }
+
+    private static CertificateSettings view(CertificateConfig c, UUID templateId, List<RequiredItem> required, boolean canConfigure) {
         int assignments = (int) required.stream().filter(i -> i.kind() == ItemKind.ASSIGNMENT).count();
         return new CertificateSettings(c.participation(), c.approval(), c.minAttendancePercent(), c.minGradePercent(),
-                c.requireEndorsement(), required.size(), assignments, canConfigure);
+                c.requireEndorsement(), required.size(), assignments, canConfigure, templateId);
     }
 
     private static boolean percent(int value) { return value >= 1 && value <= 100; }

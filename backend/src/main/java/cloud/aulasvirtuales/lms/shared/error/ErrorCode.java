@@ -109,6 +109,7 @@ public enum ErrorCode {
     CERTIFICATE_INVALID_CONFIG(HttpStatus.UNPROCESSABLE_CONTENT, "error.certificate.invalid-config"),
     CERTIFICATE_TEMPLATE_IN_USE(HttpStatus.CONFLICT, "error.certificate.template-in-use"),
     CERTIFICATE_TEMPLATE_IMAGE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.certificate.template-image-invalid"),
+    CERTIFICATE_TEMPLATE_NAME_TAKEN(HttpStatus.CONFLICT, "error.certificate.template-name-taken"),
     CERTIFICATE_ALREADY_ISSUED(HttpStatus.CONFLICT, "error.certificate.already-issued"),
     CERTIFICATE_REVOKED(HttpStatus.CONFLICT, "error.certificate.revoked"),
     CERTIFICATE_ENDORSEMENT_LOCKED(HttpStatus.CONFLICT, "error.certificate.endorsement-locked"),
