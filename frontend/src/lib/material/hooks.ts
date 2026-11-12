@@ -68,30 +68,44 @@ export function fetchFileUrl(itemId: string, disposition: 'inline' | 'attachment
   return api.get<{ url: string }>(`tenant/items/${enc(itemId)}/file?disposition=${disposition}`).then((r) => r.url);
 }
 
-// Estado por curso: mutaciones en vuelo y cola de movimientos. Es de módulo porque varias instancias del hook comparten el curso.
-const inflight = new Map<string, { count: number; moves: Promise<unknown> }>();
+// Estado por curso: mutaciones en vuelo, cola de movimientos y si alguna cambió lo obligatorio para el certificado. Es de módulo porque
+// varias instancias del hook comparten el curso.
+const inflight = new Map<string, { count: number; moves: Promise<unknown>; certificates: boolean }>();
 
 /**
- * Mutaciones del editor. Reordenar es optimista. El refresco (invalidate de material y cuota) ocurre SOLO cuando termina la última
- * mutación en vuelo del curso, también si falla (así se revierte al estado del servidor sin parpadeos intermedios). Los POST de mover
+ * Lo del certificado del curso (`certificatesKey` de `@/lib/certificates/hooks`, escrita aquí para no arrastrar ese módulo al código de la
+ * ficha). Publicar, despublicar, borrar o cambiar la marca «obligatorio» cambia los obligatorios vivos: resumen, lista y «Tu certificado».
+ */
+const certificatesKey = (courseId: string) => ['certificates', courseId] as const;
+
+/**
+ * Mutaciones del editor. Reordenar es optimista. El refresco (invalidate de material y cuota, y del certificado si alguna cambió lo
+ * obligatorio) ocurre SOLO cuando termina la última mutación en vuelo del curso, también si falla (así se revierte al estado del servidor
+ * sin parpadeos intermedios). Los POST de mover
  * de un mismo curso salen en orden de emisión: las posiciones son absolutas y el estado final del servidor debe coincidir con el optimista.
  */
 export function useMaterialActions(courseId: string) {
   const qc = useQueryClient();
   return useMemo(() => {
-    const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['material', courseId] }), qc.invalidateQueries({ queryKey: materialQuotaKey(courseId) })]);
-    async function run<T>(work: () => Promise<T>): Promise<T> {
-      const state = inflight.get(courseId) ?? { count: 0, moves: Promise.resolve() };
+    const refresh = (certificates = false) => Promise.all([
+      qc.invalidateQueries({ queryKey: ['material', courseId] }), qc.invalidateQueries({ queryKey: materialQuotaKey(courseId) }),
+      ...(certificates ? [qc.invalidateQueries({ queryKey: certificatesKey(courseId) })] : []),
+    ]);
+    async function run<T>(work: () => Promise<T>, { certificates = false }: { certificates?: boolean } = {}): Promise<T> {
+      const state = inflight.get(courseId) ?? { count: 0, moves: Promise.resolve(), certificates: false };
       state.count += 1;
+      state.certificates ||= certificates;
       inflight.set(courseId, state);
       try { return await work(); } finally {
         state.count -= 1;
         if (state.count === 0) {
           inflight.delete(courseId);
-          await refresh();
+          await refresh(state.certificates);
         }
       }
     }
+    /** Cambia los obligatorios vivos del curso: al terminar refresca también el certificado. */
+    const required = { certificates: true };
     // Las subidas pueden durar minutos: no retienen el refresco de las demás mutaciones. Si hay otras en vuelo, la última se encarga de refrescar.
     async function runUpload<T>(work: () => Promise<T>): Promise<T> {
       try { return await work(); } finally { if (!inflight.has(courseId)) await refresh(); }
@@ -113,11 +127,11 @@ export function useMaterialActions(courseId: string) {
     return {
       createSection: (title: string) => run(() => api.post<MaterialSectionDto>(`tenant/courses/${enc(courseId)}/sections`, { title: title.trim() })),
       renameSection: (id: string, title: string) => run(() => api.patch<MaterialSectionDto>(section(id), { title: title.trim() })),
-      deleteSection: (id: string) => run(() => api.delete<void>(section(id))),
+      deleteSection: (id: string) => run(() => api.delete<void>(section(id)), required),
       moveSection: (id: string, position: number) =>
         move((m) => applySectionMove(m, id, position), () => api.post<MaterialSectionDto>(`${section(id)}/move`, { position })),
       setSectionPublication: (id: string, status: PublicationStatus, publishAt: string | null = null) =>
-        run(() => api.put<MaterialSectionDto>(`${section(id)}/publication`, { status, publishAt })),
+        run(() => api.put<MaterialSectionDto>(`${section(id)}/publication`, { status, publishAt }), required),
       createLink: (sectionId: string, url: string, title?: string, block?: ItemBlock) =>
         run(() => api.post<MaterialItemDto>(`${section(sectionId)}/items`, { kind: 'LINK', url, title: title?.trim() || null, ...withBlock(block) })),
       createYouTube: (sectionId: string, url: string, title?: string, block?: ItemBlock) =>
@@ -135,14 +149,15 @@ export function useMaterialActions(courseId: string) {
         return task;
       },
       setPublishWhenReady: (id: string, enabled: boolean) => run(() => api.put<MaterialItemDto>(`${item(id)}/publish-when-ready`, { enabled })),
-      setRequiredForCertificate: (id: string, required: boolean) => run(() => api.put<MaterialItemDto>(`${item(id)}/required-for-certificate`, { required })),
+      setRequiredForCertificate: (id: string, value: boolean) =>
+        run(() => api.put<MaterialItemDto>(`${item(id)}/required-for-certificate`, { required: value }), required),
       renameItem: (id: string, title: string) => run(() => api.patch<MaterialItemDto>(item(id), { title: title.trim() })),
-      deleteItem: (id: string) => run(() => api.delete<void>(item(id))),
+      deleteItem: (id: string) => run(() => api.delete<void>(item(id)), required),
       /** Sin `block` el ítem conserva su apartado. */
       moveItem: (id: string, sectionId: string, position: number, block?: ItemBlock) =>
         move((m) => applyItemMove(m, id, sectionId, position, block), () => api.post<MaterialItemDto>(`${item(id)}/move`, { sectionId, position, ...withBlock(block) })),
       setItemPublication: (id: string, status: PublicationStatus, publishAt: string | null = null) =>
-        run(() => api.put<MaterialItemDto>(`${item(id)}/publication`, { status, publishAt })),
+        run(() => api.put<MaterialItemDto>(`${item(id)}/publication`, { status, publishAt }), required),
     };
   }, [courseId, qc]);
 }

@@ -51,4 +51,13 @@ describe('hooks del certificado', () => {
     await act(() => endorse.result.current.mutateAsync({ userIds: ['u1'], endorsed: true }));
     expect(invalidated(inv)).toEqual([['certificates', 'c1'], ['certificates', 'c1']]);
   });
+
+  it('un visto bueno que falla refresca igual la lista (un lote pudo cambiar a medias)', async () => {
+    const { qc, wrapper } = setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 500 }));
+    const inv = vi.spyOn(qc, 'invalidateQueries');
+    const endorse = renderHook(() => useEndorse('c1'), { wrapper });
+    await act(() => expect(endorse.result.current.mutateAsync({ userIds: ['u1'], endorsed: true })).rejects.toThrow());
+    expect(invalidated(inv)).toEqual([['certificates', 'c1']]);
+  });
 });

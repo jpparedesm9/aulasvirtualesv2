@@ -26,11 +26,12 @@ export function useCertificateParticipants(courseId: string, filter: Participant
   return useQuery<ParticipantsView>({ queryKey: certificateParticipantsKey(courseId, filter), queryFn: () => certificatesApi.participants(courseId, filter), enabled });
 }
 
+/** Refresca también si falla: con más de 500 personas va en varios lotes y uno pudo cambiar antes de que otro fallara. */
 export function useEndorse(courseId: string) {
   const qc = useQueryClient();
   return useMutation<{ changed: number }, Error, { userIds: string[]; endorsed: boolean }>({
     mutationFn: ({ userIds, endorsed }) => certificatesApi.endorse(courseId, userIds, endorsed),
-    onSuccess: () => qc.invalidateQueries({ queryKey: certificatesKey(courseId) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: certificatesKey(courseId) }),
   });
 }
 

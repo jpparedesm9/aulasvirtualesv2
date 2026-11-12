@@ -303,3 +303,38 @@ describe('useMaterialActions', () => {
     expect(hasPendingVideos(withVideo('PROCESSING', 'S3'))).toBe(false);
   });
 });
+
+describe('useMaterialActions y el certificado', () => {
+  beforeEach(() => vi.restoreAllMocks());
+  const setup = (fail = false) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => (fail ? new Response('{}', { status: 500 }) : Response.json({})));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(qc, 'invalidateQueries');
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useMaterialActions('c1'), { wrapper });
+    const keys = () => invalidate.mock.calls.map((c) => (c[0] as { queryKey: unknown }).queryKey);
+    return { actions: () => result.current, keys };
+  };
+
+  it('lo que cambia los obligatorios refresca también el certificado del curso', async () => {
+    const { actions, keys } = setup();
+    await actions().setRequiredForCertificate('i1', false);
+    await actions().setItemPublication('i1', 'DRAFT');
+    await actions().deleteItem('i1');
+    await actions().setSectionPublication('s1', 'PUBLISHED');
+    await actions().deleteSection('s1');
+    expect(keys().filter((k) => (k as string[])[0] === 'certificates')).toEqual(Array(5).fill(['certificates', 'c1']));
+  });
+
+  it('también si la petición falla (vuelve al estado del servidor)', async () => {
+    const { actions, keys } = setup(true);
+    await expect(actions().setRequiredForCertificate('i1', false)).rejects.toThrow();
+    expect(keys()).toContainEqual(['certificates', 'c1']);
+  });
+
+  it('renombrar no toca el certificado', async () => {
+    const { actions, keys } = setup();
+    await actions().renameItem('i1', 'Otro');
+    expect(keys()).not.toContainEqual(['certificates', 'c1']);
+  });
+});
