@@ -1,12 +1,12 @@
 import { notFound } from 'next/navigation';
 import type { CourseAccess, CourseDto } from '@/lib/api/types';
-import { requireSession, serverApiOrNull } from '@/lib/auth/server';
+import { hasCapability, requireSession, serverApiOrNull } from '@/lib/auth/server';
 import { CourseBreadcrumbs } from '../course-breadcrumbs';
 import { LazyCertificatesView } from './lazy';
 
 export default async function CertificatesPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { access } = await requireSession(`/courses/${id}/certificates`);
+  const { access, me } = await requireSession(`/courses/${id}/certificates`);
   const enc = encodeURIComponent(id);
   const [caps, course] = await Promise.all([
     serverApiOrNull<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
@@ -17,7 +17,7 @@ export default async function CertificatesPage({ params }: { params: Promise<{ i
   return (
     <div className="mx-auto w-full max-w-5xl px-5 py-8">
       <CourseBreadcrumbs courseId={id} course={course} trail={[{ msg: 'certificates.title' }]} />
-      <LazyCertificatesView courseId={id} course={course} canIssue={caps.canIssueCertificates} />
+      <LazyCertificatesView courseId={id} course={course} canIssue={caps.canIssueCertificates} canManage={hasCapability(me, 'certificate:manage')} />
     </div>
   );
 }

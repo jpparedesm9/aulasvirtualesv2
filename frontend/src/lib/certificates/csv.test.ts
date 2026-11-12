@@ -3,7 +3,7 @@ import type { IssuedItem, ParticipantRow } from './types';
 
 const row = (over: Partial<ParticipantRow>): ParticipantRow => ({
   userId: 'u1', displayName: 'Ana', username: 'ana', groups: [], enrolmentStatus: 'ACTIVE', requiredDone: 1, requiredTotal: 2,
-  attendance: { held: 0, attended: 0, percent: null }, grade: null, endorsed: false, endorsedBy: null, endorsedAt: null, participation: 'NOT_ENABLED', approval: 'NOT_ENABLED', ...over,
+  attendance: { held: 0, attended: 0, percent: null }, grade: null, endorsed: false, endorsedBy: null, endorsedAt: null, participation: 'NOT_ENABLED', approval: 'NOT_ENABLED', participationCertificate: null, approvalCertificate: null, ...over,
 });
 
 describe('participantsCsv', () => {

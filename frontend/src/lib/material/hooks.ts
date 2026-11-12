@@ -111,7 +111,7 @@ export function useMaterialActions(courseId: string) {
       try { return await work(); } finally { if (!inflight.has(courseId)) await refresh(); }
     }
     /** Mueve de forma optimista y encola el POST tras los movimientos anteriores del curso. */
-    function move<T>(update: (m: CourseMaterialDto) => CourseMaterialDto, send: () => Promise<T>): Promise<T> {
+    function move<T>(update: (m: CourseMaterialDto) => CourseMaterialDto, send: () => Promise<T>, options?: { certificates?: boolean }): Promise<T> {
       return run(async () => {
         // Cancela las consultas en vuelo para que una respuesta vieja no pise la vista optimista.
         await qc.cancelQueries({ queryKey: ['material', courseId] });
@@ -120,7 +120,7 @@ export function useMaterialActions(courseId: string) {
         const result = state.moves.then(send, send);
         state.moves = result.catch(() => undefined);
         return result;
-      });
+      }, options);
     }
     const section = (id: string) => `tenant/sections/${enc(id)}`;
     const item = (id: string) => `tenant/items/${enc(id)}`;
@@ -155,7 +155,7 @@ export function useMaterialActions(courseId: string) {
       deleteItem: (id: string) => run(() => api.delete<void>(item(id)), required),
       /** Sin `block` el ítem conserva su apartado. */
       moveItem: (id: string, sectionId: string, position: number, block?: ItemBlock) =>
-        move((m) => applyItemMove(m, id, sectionId, position, block), () => api.post<MaterialItemDto>(`${item(id)}/move`, { sectionId, position, ...withBlock(block) })),
+        move((m) => applyItemMove(m, id, sectionId, position, block), () => api.post<MaterialItemDto>(`${item(id)}/move`, { sectionId, position, ...withBlock(block) }), required),
       setItemPublication: (id: string, status: PublicationStatus, publishAt: string | null = null) =>
         run(() => api.put<MaterialItemDto>(`${item(id)}/publication`, { status, publishAt }), required),
     };

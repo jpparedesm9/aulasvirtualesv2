@@ -6,6 +6,11 @@ import type { CertificateKind, IssuedFilter, IssuedPage, TemplateInput, Template
 export const templatesKey = ['certificate-templates'] as const;
 export const issuedKey = (filter: IssuedFilter) => ['certificates-issued', filter.q, filter.status, filter.from, filter.to, filter.page] as const;
 
+/** Plantillas entre las que elegir para un curso (`certificate:issue` en él, no hace falta `certificate:manage`). */
+export function useCourseTemplates(courseId: string) {
+  return useQuery<TemplateView[]>({ queryKey: [...templatesKey, 'course', courseId], queryFn: () => templatesApi.listForCourse(courseId) });
+}
+
 export function useTemplates({ initialData }: { initialData?: TemplateView[] } = {}) {
   return useQuery<TemplateView[]>({ queryKey: templatesKey, queryFn: templatesApi.list, initialData });
 }
@@ -37,6 +42,7 @@ export function useRevokeCertificate() {
   const qc = useQueryClient();
   return useMutation<void, Error, { id: string; reason: string }>({
     mutationFn: ({ id, reason }) => issuedApi.revoke(id, reason),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['certificates-issued'] }),
+    // También lo que cuelga de un curso (lista de participantes y «Tu certificado»): revocar se puede hacer desde la pantalla del curso.
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: ['certificates-issued'] }), qc.invalidateQueries({ queryKey: ['certificates'] })]),
   });
 }

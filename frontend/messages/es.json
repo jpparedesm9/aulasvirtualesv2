@@ -4107,7 +4107,8 @@
       "CERTIFICATE_INVALID_CONFIG": "La configuración no es válida: los porcentajes deben estar entre 0 y 100.",
       "COURSE_READ_ONLY": "El periodo del curso está cerrado: la configuración no se puede cambiar.",
       "FORBIDDEN": "No tienes permiso para hacer esto.",
-      "generic": "No se pudo completar la acción. Inténtalo de nuevo."
+      "generic": "No se pudo completar la acción. Inténtalo de nuevo.",
+      "CERTIFICATE_ALREADY_ISSUED": "Esa persona ya tiene un certificado vigente de ese tipo."
     },
     "admin": {
       "title": "Certificados",
@@ -4234,7 +4235,10 @@
       "on": "Activado",
       "off": "Desactivado",
       "noMinimum": "Sin mínimo",
-      "loadError": "No se pudo cargar la configuración."
+      "loadError": "No se pudo cargar la configuración.",
+      "template": "Plantilla",
+      "templateHelp": "El diseño con que se emite el certificado de este curso.",
+      "templateDefault": "Por defecto"
     },
     "list": {
       "title": "Participantes",
@@ -4261,7 +4265,8 @@
       "grade": "Nota",
       "endorsement": "Visto bueno",
       "participation": "Participación",
-      "approval": "Aprobación"
+      "approval": "Aprobación",
+      "actions": "Acciones"
     },
     "enrolment": {
       "ACTIVE": "Activa",
@@ -4295,7 +4300,43 @@
       "qualified": "Ya cumples los requisitos del certificado de {kind}.",
       "awaitingEndorsement": "Cumples los requisitos; falta el visto bueno del instructor.",
       "awaitingGrading": "Pendiente de calificación: hay entregas obligatorias sin calificar.",
-      "notReached": "Tu nota actual ({percent} %) no alcanza el mínimo de {min} %."
+      "notReached": "Tu nota actual ({percent} %) no alcanza el mínimo de {min} %.",
+      "revoked": "Tu certificado fue revocado.",
+      "issued": "Tu certificado de {kind} está emitido.",
+      "download": "Descargar PDF",
+      "downloadOf": "Descargar PDF de {kind}",
+      "verify": "Ver verificación",
+      "verifyOf": "Ver verificación de {kind}"
+    },
+    "row": {
+      "issued": "Emitido {code}",
+      "revoked": "Revocado",
+      "viewPdf": "Ver PDF",
+      "viewPdfOf": "Ver PDF de {code}",
+      "regenerate": "Regenerar",
+      "regenerateOf": "Regenerar {code}",
+      "revoke": "Revocar",
+      "revokeOf": "Revocar {code}",
+      "regenerated": "Certificado {code} regenerado",
+      "issueByHand": "Emitir a mano",
+      "issueByHandTo": "Emitir a mano a {name}",
+      "issueAll": "Emitir a todos los que cumplen ({count})",
+      "regenerateSelected": "Regenerar seleccionados"
+    },
+    "issue": {
+      "title": "Emitir a mano a {name}",
+      "body": "El certificado se emite aunque la persona aún no cumpla los requisitos; queda marcado como manual.",
+      "type": "Tipo de certificado",
+      "notQualified": "Esta persona aún no cumple los requisitos de este certificado; se emitirá igualmente.",
+      "note": "Nota (opcional)",
+      "noteHelp": "Interna, hasta 500 caracteres; no se imprime.",
+      "submit": "Emitir",
+      "done": "Certificado emitido a {name}"
+    },
+    "orders": {
+      "starting": "Preparando la orden…",
+      "running": "Procesando certificados: {processed} de {total}…",
+      "finished": "Terminada: {done} de {total}{failed, plural, =0 {} other {; # con error}}."
     }
   }
 }

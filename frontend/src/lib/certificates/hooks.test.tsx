@@ -46,7 +46,7 @@ describe('hooks del certificado', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ changed: 1 }));
     const inv = vi.spyOn(qc, 'invalidateQueries');
     const save = renderHook(() => useSaveCertificateSettings('c1'), { wrapper });
-    await act(() => save.result.current.mutateAsync({ participation: true, approval: false, minAttendancePercent: null, minGradePercent: 60, requireEndorsement: false }));
+    await act(() => save.result.current.mutateAsync({ participation: true, approval: false, minAttendancePercent: null, minGradePercent: 60, requireEndorsement: false, templateId: null }));
     const endorse = renderHook(() => useEndorse('c1'), { wrapper });
     await act(() => endorse.result.current.mutateAsync({ userIds: ['u1'], endorsed: true }));
     expect(invalidated(inv)).toEqual([['certificates', 'c1'], ['certificates', 'c1']]);

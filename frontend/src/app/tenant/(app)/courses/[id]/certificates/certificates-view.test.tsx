@@ -1,25 +1,29 @@
 import type { CourseDto } from '@/lib/api/types';
 import { certificatesApi } from '@/lib/certificates/api';
-import type { CertificateSettings, ParticipantRow, ParticipantsView } from '@/lib/certificates/types';
+import type { CertificateSettings, IssuedRef, ParticipantRow, ParticipantsView } from '@/lib/certificates/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { expectStackedLabels } from '@/test/stacked-table';
 import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { CertificatesView } from './certificates-view';
 
 const course = (over: Partial<CourseDto> = {}): CourseDto => ({ id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false, ...over });
-const settings = (over: Partial<CertificateSettings> = {}): CertificateSettings => ({ participation: true, approval: true, minAttendancePercent: null, minGradePercent: 60, requireEndorsement: false, requiredItems: 3, requiredAssignments: 2, canConfigure: true, ...over });
+const settings = (over: Partial<CertificateSettings> = {}): CertificateSettings => ({ participation: true, approval: true, minAttendancePercent: null, minGradePercent: 60, requireEndorsement: false, requiredItems: 3, requiredAssignments: 2, canConfigure: true, templateId: null, ...over });
 const row = (id: string, name: string, over: Partial<ParticipantRow> = {}): ParticipantRow => ({
   userId: id, displayName: name, username: id, groups: [{ id: 'g1', name: 'Paralelo A' }], enrolmentStatus: 'ACTIVE', requiredDone: 2, requiredTotal: 3,
   attendance: { held: 4, attended: 3, percent: 75 }, grade: { percent: 82, ungraded: 0, awaitingSubmission: 0 }, endorsed: false, endorsedBy: null, endorsedAt: null,
-  participation: 'QUALIFIED', approval: 'AWAITING_ENDORSEMENT', ...over,
+  participation: 'QUALIFIED', approval: 'AWAITING_ENDORSEMENT', participationCertificate: null, approvalCertificate: null, ...over,
 });
+const ref = (id: string, code: string, status: IssuedRef['status'] = 'VALID'): IssuedRef => ({ id, code, status, issuedAt: '2026-11-01T10:00:00Z' });
 const rows = [row('s1', 'Beto Estudiante'), row('s2', '=Carla Estudiante', { endorsed: true, endorsedBy: 'Ana Docente', approval: 'QUALIFIED', groups: [] })];
+const templates = [{ id: 't1', name: 'Clásico azul', isDefault: true }, { id: 't2', name: 'Sobrio verde', isDefault: false }];
+/** s1 sin nada emitido y s2 con participación vigente y aprobación revocada. */
+const issuedRows = [rows[0]!, { ...rows[1]!, participationCertificate: ref('k1', 'K7P3QWXY'), approvalCertificate: ref('k2', 'M2N4RTUV', 'REVOKED') }];
 
-interface Setup { settings?: CertificateSettings; view?: ParticipantsView; put?: () => Response }
+interface Setup { settings?: CertificateSettings; view?: ParticipantsView; put?: () => Response; orderPolls?: Array<{ status: string; done: number; failed: number; total: number }>; issue?: () => Response; revoke?: () => Response }
 let current = course();
 const calls: Array<{ method: string; url: string; body: unknown }> = [];
 let stored = settings();
-function mockApi({ settings: initial = settings(), view = { restricted: false, rows }, put }: Setup = {}) {
+function mockApi({ settings: initial = settings(), view = { restricted: false, rows }, put, orderPolls = [{ status: 'DONE', done: 2, failed: 0, total: 2 }], issue, revoke }: Setup = {}) {
   calls.length = 0;
   stored = initial;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -31,11 +35,17 @@ function mockApi({ settings: initial = settings(), view = { restricted: false, r
     if (url.endsWith('/certificate') && method === 'PUT') { if (put) return put(); stored = { ...stored, ...JSON.parse(String(init?.body)) }; return Response.json(stored); }
     if (url.endsWith('/certificate')) return Response.json(stored);
     if (url.includes('/certificate/participants')) return Response.json(view);
+    if (url.includes('/certificate-templates')) return Response.json(templates);
+    if (url.endsWith('/certificate/issue')) return issue ? issue() : Response.json(ref('new1', 'NEWCODE1'), { status: 201 });
+    if (url.endsWith('/regenerate')) return Response.json(ref('k1', 'K7P3QWXY'));
+    if (url.endsWith('/certificate/orders')) return Response.json({ orderId: `o${calls.filter((c) => c.url.endsWith('/certificate/orders')).length}` }, { status: 202 });
+    if (/\/certificate\/orders\/o\d+$/.test(url)) { const n = calls.filter((c) => /\/orders\/o\d+$/.test(c.url)).length; return Response.json(orderPolls[Math.min(n, orderPolls.length) - 1]); }
+    if (url.endsWith('/revoke')) return revoke ? revoke() : new Response(null, { status: 204 });
     if (url.endsWith('/certificate/endorsements')) return Response.json({ changed: JSON.parse(String(init?.body)).userIds.length });
     return Response.json([]);
   });
 }
-const show = (over: { canIssue?: boolean; course?: Partial<CourseDto> } = {}) => { current = course(over.course); return render(<CertificatesView courseId="c1" course={current} canIssue={over.canIssue ?? true} />); };
+const show = (over: { canIssue?: boolean; canManage?: boolean; course?: Partial<CourseDto> } = {}) => { current = course(over.course); return render(<CertificatesView courseId="c1" course={current} canIssue={over.canIssue ?? true} canManage={over.canManage ?? false} />); };
 const lastParticipantsUrl = () => [...calls].reverse().find((c) => c.url.includes('/certificate/participants'))?.url;
 
 describe('CertificatesView', () => {
@@ -52,7 +62,7 @@ describe('CertificatesView', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Exigir visto bueno del instructor' }));
     await userEvent.click(screen.getByRole('button', { name: 'Guardar configuración' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.url.endsWith('/certificate'))?.body).toEqual({
-      participation: true, approval: true, minAttendancePercent: 80, minGradePercent: 70, requireEndorsement: true,
+      participation: true, approval: true, minAttendancePercent: 80, minGradePercent: 70, requireEndorsement: true, templateId: null,
     }));
     expect(await screen.findByText('Configuración guardada.')).toBeInTheDocument();
   });
@@ -219,6 +229,133 @@ describe('CertificatesView', () => {
     mockApi({ view: { restricted: false, rows: [] } });
     show();
     expect(await screen.findByText('Aún no hay estudiantes en el curso.')).toBeInTheDocument();
+  });
+});
+
+describe('emisión desde el curso', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const post = (suffix: string) => calls.find((c) => c.method === 'POST' && c.url.endsWith(suffix));
+
+  it('el selector de plantilla guarda templateId y «Por defecto» lo deja nulo', async () => {
+    mockApi({ settings: settings({ templateId: 't2' }) });
+    show();
+    const select = await screen.findByRole('combobox', { name: 'Plantilla' });
+    await waitFor(() => expect(select).toHaveTextContent('Sobrio verde'));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar configuración' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.url.endsWith('/certificate'))?.body).toMatchObject({ templateId: 't2' }));
+    await userEvent.click(select);
+    await userEvent.click(await screen.findByRole('option', { name: 'Por defecto' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar configuración' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT' && c.url.endsWith('/certificate')).at(-1)?.body).toMatchObject({ templateId: null }));
+    expect(calls.some((c) => c.url.includes('/certificate-templates?courseId=c1'))).toBe(true);
+  });
+
+  it('muestra lo emitido y las acciones por fila según permisos', async () => {
+    mockApi({ view: { restricted: false, rows: issuedRows } });
+    show({ canManage: false });
+    await screen.findByText('Beto Estudiante');
+    expect(screen.getByText('Emitido K7P3QWXY')).toBeInTheDocument();
+    expect(screen.getByText('Revocado')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver PDF de K7P3QWXY' })).toHaveAttribute('href', '/bff/tenant/certificates/k1/pdf');
+    expect(screen.getByRole('button', { name: 'Regenerar K7P3QWXY' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Regenerar M2N4RTUV' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Emitir a mano a Beto Estudiante' })).toBeInTheDocument();
+    // Sin certificate:manage no hay «Revocar».
+    expect(screen.queryByRole('button', { name: /Revocar/ })).toBeNull();
+  });
+
+  it('con certificate:manage aparece «Revocar» solo en lo vigente', async () => {
+    mockApi({ view: { restricted: false, rows: issuedRows } });
+    show({ canManage: true });
+    await screen.findByText('Beto Estudiante');
+    expect(screen.getByRole('button', { name: 'Revocar K7P3QWXY' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revocar M2N4RTUV' })).toBeNull();
+  });
+
+  it('emitir a mano envía tipo y nota y avisa si no cumple', async () => {
+    mockApi();
+    show();
+    await screen.findByText('Beto Estudiante');
+    await userEvent.click(screen.getByRole('button', { name: 'Emitir a mano a Beto Estudiante' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText(/aún no cumple/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Tipo de certificado' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Aprobación' }));
+    expect(within(dialog).getByText(/aún no cumple/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText('Nota (opcional)'), 'Caso excepcional');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Emitir' }));
+    await waitFor(() => expect(post('/certificate/issue')?.body).toEqual({ userId: 's1', type: 'APPROVAL', note: 'Caso excepcional' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('emitir a mano sin nota no la envía y muestra el error del servidor', async () => {
+    mockApi({ issue: () => Response.json({ status: 409, code: 'CERTIFICATE_ALREADY_ISSUED', title: 'x' }, { status: 409, headers: { 'content-type': 'application/problem+json' } }) });
+    show();
+    await screen.findByText('Beto Estudiante');
+    await userEvent.click(screen.getByRole('button', { name: 'Emitir a mano a Beto Estudiante' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Emitir' }));
+    await waitFor(() => expect(post('/certificate/issue')?.body).toEqual({ userId: 's1', type: 'PARTICIPATION' }));
+    expect(await screen.findByText('Esa persona ya tiene un certificado vigente de ese tipo.')).toBeInTheDocument();
+  });
+
+  it('regenerar llama al endpoint del certificado', async () => {
+    mockApi({ view: { restricted: false, rows: issuedRows } });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Regenerar K7P3QWXY' }));
+    await waitFor(() => expect(post('/certificate/certificates/k1/regenerate')).toBeTruthy());
+  });
+
+  it('revocar exige motivo', async () => {
+    mockApi({ view: { restricted: false, rows: issuedRows } });
+    show({ canManage: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'Revocar K7P3QWXY' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revocar' }));
+    expect(await within(dialog).findByText('Escribe el motivo de la revocación.')).toBeInTheDocument();
+    expect(post('/certificates/k1/revoke')).toBeUndefined();
+    await userEvent.type(within(dialog).getByLabelText(/Motivo/), 'Error de nombre');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revocar' }));
+    await waitFor(() => expect(post('/certificates/k1/revoke')?.body).toEqual({ reason: 'Error de nombre' }));
+  });
+
+  it('«Emitir a todos los que cumplen (N)» crea la orden y muestra el progreso hasta «Terminada»', async () => {
+    mockApi({ orderPolls: [{ status: 'RUNNING', done: 1, failed: 0, total: 2 }, { status: 'DONE', done: 2, failed: 0, total: 2 }] });
+    show();
+    await screen.findByText('Beto Estudiante');
+    // s1 cumple participación y s2 las dos: 2 personas sin certificado.
+    await userEvent.click(screen.getByRole('button', { name: 'Emitir a todos los que cumplen (2)' }));
+    await waitFor(() => expect(post('/certificate/orders')?.body).toEqual({ kind: 'ISSUE_QUALIFIED', userIds: ['s1', 's2'] }));
+    expect(await screen.findByText('Procesando certificados: 1 de 2…')).toBeInTheDocument();
+    expect(await screen.findByText('Terminada: 2 de 2.', {}, { timeout: 5000 })).toBeInTheDocument();
+  }, 10_000);
+
+  it('«Regenerar seleccionados» solo envía a quienes tienen certificado vigente', async () => {
+    mockApi({ view: { restricted: false, rows: issuedRows }, orderPolls: [{ status: 'DONE', done: 1, failed: 1, total: 2 }] });
+    show();
+    await screen.findByText('Beto Estudiante');
+    const regenerate = screen.getByRole('button', { name: 'Regenerar seleccionados' });
+    expect(regenerate).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar todos' }));
+    await userEvent.click(regenerate);
+    await waitFor(() => expect(post('/certificate/orders')?.body).toEqual({ kind: 'REGENERATE', userIds: ['s2'] }));
+    expect(await screen.findByText('Terminada: 1 de 2; 1 con error.', {}, { timeout: 5000 })).toBeInTheDocument();
+  }, 10_000);
+
+  it('sin nadie que cumpla sin certificado el botón masivo queda deshabilitado', async () => {
+    mockApi({ view: { restricted: false, rows: [row('s9', 'Dina', { participation: 'IN_PROGRESS', approval: 'NOT_ENABLED' })] } });
+    show();
+    await screen.findByText('Dina');
+    expect(screen.getByRole('button', { name: 'Emitir a todos los que cumplen (0)' })).toBeDisabled();
+  });
+
+  it('con lo emitido y los diálogos no hay violaciones de axe', async () => {
+    mockApi({ view: { restricted: false, rows: issuedRows } });
+    const { container } = show({ canManage: true });
+    await screen.findByText('Emitido K7P3QWXY');
+    await expectNoA11yViolations(container);
+    await userEvent.click(screen.getByRole('button', { name: 'Emitir a mano a Beto Estudiante' }));
+    await screen.findByRole('dialog');
+    await expectNoA11yViolations(document.body);
   });
 });
 

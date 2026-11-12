@@ -6,8 +6,11 @@ import { useRevokeCertificate } from '@/lib/certificates/admin-hooks';
 import { certificateErrorMessage } from '@/lib/certificates/errors';
 import type { IssuedItem } from '@/lib/certificates/types';
 
-/** Revocar pide un motivo (el servidor acepta de 1 a 500 caracteres) y conserva el registro y el PDF. */
-export function RevokeDialog({ item, onClose }: { item: IssuedItem; onClose: () => void }) {
+/**
+ * Revocar pide un motivo (el servidor acepta de 1 a 500 caracteres) y conserva el registro y el PDF. Lo usan la lista de la institución y la
+ * lista de participantes del curso, por eso solo pide el id y el código.
+ */
+export function RevokeDialog({ item, onClose }: { item: Pick<IssuedItem, 'id' | 'code'>; onClose: () => void }) {
   const t = useTranslations('certificates.admin.issued');
   const te = useTranslations('certificates.errors');
   const tc = useTranslations('common');

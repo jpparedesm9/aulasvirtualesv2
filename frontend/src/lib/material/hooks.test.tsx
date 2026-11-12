@@ -326,6 +326,12 @@ describe('useMaterialActions y el certificado', () => {
     expect(keys().filter((k) => (k as string[])[0] === 'certificates')).toEqual(Array(5).fill(['certificates', 'c1']));
   });
 
+  it('mover un ítem (cambia el apartado y con él lo obligatorio) refresca el certificado', async () => {
+    const { actions, keys } = setup();
+    await actions().moveItem('i1', 's2', 0);
+    expect(keys()).toContainEqual(['certificates', 'c1']);
+  });
+
   it('también si la petición falla (vuelve al estado del servidor)', async () => {
     const { actions, keys } = setup(true);
     await expect(actions().setRequiredForCertificate('i1', false)).rejects.toThrow();

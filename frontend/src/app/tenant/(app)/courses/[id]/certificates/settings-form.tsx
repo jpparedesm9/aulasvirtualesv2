@@ -1,11 +1,14 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Alert, Button, Checkbox, Field, Input } from '@/components/ui';
+import { Alert, Button, Checkbox, Field, Input, Select } from '@/components/ui';
+import { useCourseTemplates } from '@/lib/certificates/admin-hooks';
 import { certificateErrorMessage } from '@/lib/certificates/errors';
 import { useSaveCertificateSettings } from '@/lib/certificates/hooks';
 import type { CertificateSettings } from '@/lib/certificates/types';
 
+/** Radix no admite un valor vacío en un ítem: «Por defecto» (sin plantilla elegida) usa este. */
+const DEFAULT_TEMPLATE = '__default';
 const toPercent = (text: string): number | null => (text.trim() === '' ? null : Number(text));
 
 /**
@@ -20,6 +23,8 @@ export function SettingsForm({ courseId, settings, editable }: { courseId: strin
   const [minGrade, setMinGrade] = useState(String(settings.minGradePercent));
   const [minAttendance, setMinAttendance] = useState(settings.minAttendancePercent === null ? '' : String(settings.minAttendancePercent));
   const [endorsement, setEndorsement] = useState(settings.requireEndorsement);
+  const [templateId, setTemplateId] = useState(settings.templateId ?? DEFAULT_TEMPLATE);
+  const templates = useCourseTemplates(courseId);
   const [saved, setSaved] = useState(false);
   const summary = <p className="text-sm text-fg-muted">{t('summary', { items: settings.requiredItems, assignments: settings.requiredAssignments })}</p>;
   const noAssignments = approval && settings.requiredAssignments === 0
@@ -48,11 +53,14 @@ export function SettingsForm({ courseId, settings, editable }: { courseId: strin
     e.preventDefault();
     setSaved(false);
     save.mutate(
-      { participation, approval, minAttendancePercent: toPercent(minAttendance), minGradePercent: toPercent(minGrade) ?? 0, requireEndorsement: endorsement },
+      { participation, approval, minAttendancePercent: toPercent(minAttendance), minGradePercent: toPercent(minGrade) ?? 0, requireEndorsement: endorsement,
+        // Un PUT sin plantilla la restablece: se envía siempre el valor actual.
+        templateId: templateId === DEFAULT_TEMPLATE ? null : templateId },
       {
         onSuccess: (res) => {
           setParticipation(res.participation); setApproval(res.approval); setMinGrade(String(res.minGradePercent));
           setMinAttendance(res.minAttendancePercent === null ? '' : String(res.minAttendancePercent)); setEndorsement(res.requireEndorsement);
+          setTemplateId(res.templateId ?? DEFAULT_TEMPLATE);
           setSaved(true);
         },
       },
@@ -75,6 +83,10 @@ export function SettingsForm({ courseId, settings, editable }: { courseId: strin
           <Input id="cert-min-attendance" type="number" inputMode="numeric" min={0} max={100} value={minAttendance} onChange={(e) => touch(setMinAttendance)(e.target.value)} />
         </Field>
       </div>
+      <Field htmlFor="cert-template" label={t('template')} help={t('templateHelp')}>
+        <Select id="cert-template" value={templateId} onValueChange={touch(setTemplateId)}
+          options={[{ value: DEFAULT_TEMPLATE, label: t('templateDefault') }, ...(templates.data ?? []).map((tpl) => ({ value: tpl.id, label: tpl.name }))]} />
+      </Field>
       {summary}
       {noAssignments}
       {save.isError ? <Alert tone="danger">{certificateErrorMessage(save.error, te, te('generic'))}</Alert> : null}

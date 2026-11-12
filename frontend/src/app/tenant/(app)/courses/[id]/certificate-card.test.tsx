@@ -5,12 +5,14 @@ import { CertificateCard } from './certificate-card';
 
 const status = (over: Partial<MyCertificateStatus> = {}): MyCertificateStatus => ({
   enabled: true, participation: 'IN_PROGRESS', approval: 'NOT_ENABLED', requiredDone: 2, requiredTotal: 5, pending: [],
-  attendance: { held: 0, attended: 0, percent: null, minPercent: null }, grade: null, requireEndorsement: false, endorsed: false, ...over,
+  attendance: { held: 0, attended: 0, percent: null, minPercent: null }, grade: null, requireEndorsement: false, endorsed: false, participationCertificate: null, approvalCertificate: null, ...over,
 });
 function serve(reply: MyCertificate | Response) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => (reply instanceof Response ? reply : Response.json(reply)));
 }
 const show = () => render(<CertificateCard courseId="c1" />);
+
+const issued = (status: 'VALID' | 'REVOKED' = 'VALID') => ({ id: 'k1', code: 'K7P3QWXY', status, issuedAt: '2026-11-01T10:00:00Z' });
 
 describe('CertificateCard', () => {
   beforeEach(() => vi.restoreAllMocks());
@@ -89,6 +91,50 @@ describe('CertificateCard', () => {
     serve(status({ pending: [{ itemId: 'a', title: 'Lectura 1' }], attendance: { held: 5, attended: 3, percent: 60, minPercent: 80 } }));
     const { container } = show();
     await screen.findByText('Te falta completar: Lectura 1');
+    await expectNoA11yViolations(container);
+  });
+
+  it('con certificado vigente: «Descargar PDF» y «Ver verificación»', async () => {
+    serve(status({ participation: 'QUALIFIED', requiredDone: 5, requiredTotal: 5, participationCertificate: issued() }));
+    show();
+    expect(await screen.findByRole('link', { name: 'Descargar PDF' })).toHaveAttribute('href', '/bff/tenant/certificates/k1/pdf');
+    expect(screen.getByRole('link', { name: 'Ver verificación' })).toHaveAttribute('href', '/verificar/K7P3QWXY');
+    expect(screen.queryByText(/Ya cumples/)).toBeNull();
+  });
+
+  it('con certificado revocado: «Tu certificado fue revocado» y sin descarga', async () => {
+    serve(status({ participation: 'QUALIFIED', participationCertificate: issued('REVOKED') }));
+    show();
+    expect(await screen.findByText('Tu certificado fue revocado.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Descargar PDF' })).toBeNull();
+  });
+
+  it('con los dos tipos emitidos los enlaces dicen de cuál son', async () => {
+    serve(status({ participation: 'QUALIFIED', approval: 'QUALIFIED', participationCertificate: issued(), approvalCertificate: { ...issued(), id: 'k2', code: 'M2N4RTUV' } }));
+    show();
+    expect(await screen.findByRole('link', { name: 'Descargar PDF de participación' })).toHaveAttribute('href', '/bff/tenant/certificates/k1/pdf');
+    expect(screen.getByRole('link', { name: 'Descargar PDF de aprobación' })).toHaveAttribute('href', '/bff/tenant/certificates/k2/pdf');
+  });
+
+  it('en un curso solo de aprobación sin «En curso» no hay barra ni «Te falta completar»', async () => {
+    serve(status({ participation: 'NOT_ENABLED', approval: 'AWAITING_GRADING', requiredDone: 1, requiredTotal: 3, pending: [{ itemId: 'a', title: 'Lectura 1' }], grade: { percent: null, minPercent: 70, ungraded: 1, awaitingSubmission: 0 } }));
+    show();
+    await screen.findByText('Pendiente de calificación: hay entregas obligatorias sin calificar.');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByText(/Te falta completar/)).toBeNull();
+  });
+
+  it('con un tipo en curso y otro cumplido sí hay barra', async () => {
+    serve(status({ participation: 'IN_PROGRESS', approval: 'QUALIFIED', pending: [{ itemId: 'a', title: 'Lectura 1' }] }));
+    show();
+    expect(await screen.findByRole('progressbar')).toBeInTheDocument();
+    expect(screen.getByText('Te falta completar: Lectura 1')).toBeInTheDocument();
+  });
+
+  it('con enlaces de certificado emitido no hay violaciones de axe', async () => {
+    serve(status({ participation: 'QUALIFIED', participationCertificate: issued() }));
+    const { container } = show();
+    await screen.findByRole('link', { name: 'Descargar PDF' });
     await expectNoA11yViolations(container);
   });
 });

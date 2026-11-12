@@ -12,6 +12,7 @@ export function certificateErrorMessage(e: unknown, t: T, fallback: string): str
     case 'CERTIFICATE_TEMPLATE_NAME_TAKEN':
     case 'CERTIFICATE_TEMPLATE_IMAGE_INVALID':
     case 'CERTIFICATE_REVOKED':
+    case 'CERTIFICATE_ALREADY_ISSUED':
     case 'COURSE_READ_ONLY':
     case 'FORBIDDEN':
       return t(e.code);

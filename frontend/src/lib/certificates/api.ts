@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { CertificateSettings, MyCertificate, ParticipantsFilter, ParticipantsView, SettingsInput } from './types';
+import { ORDER_BATCH, type CertificateKind, type CertificateSettings, type IssuedRef, type MyCertificate, type OrderKind, type OrderProgress, type ParticipantsFilter, type ParticipantsView, type SettingsInput } from './types';
 
 const enc = encodeURIComponent;
 const base = (courseId: string) => `tenant/courses/${enc(courseId)}/certificate`;
@@ -27,4 +27,15 @@ export const certificatesApi = {
     }
     return { changed };
   },
+  /** `note`: nota interna opcional; el servidor responde 409 si la persona ya tiene uno vigente de ese tipo. */
+  issue: (courseId: string, input: { userId: string; type: CertificateKind; note?: string }) => api.post<IssuedRef>(`${base(courseId)}/issue`, input),
+  regenerate: (courseId: string, certificateId: string) => api.post<IssuedRef>(`${base(courseId)}/certificates/${enc(certificateId)}/regenerate`),
+  /** Parte las personas en órdenes del máximo que acepta el servidor; sin personas, una sola orden para todo el curso. Devuelve los ids. */
+  createOrders: async (courseId: string, kind: OrderKind, userIds?: string[]): Promise<string[]> => {
+    const bodies = userIds === undefined ? [{ kind }] : Array.from({ length: Math.ceil(userIds.length / ORDER_BATCH) }, (_, i) => ({ kind, userIds: userIds.slice(i * ORDER_BATCH, (i + 1) * ORDER_BATCH) }));
+    const ids: string[] = [];
+    for (const body of bodies) ids.push((await api.post<{ orderId: string }>(`${base(courseId)}/orders`, body)).orderId);
+    return ids;
+  },
+  order: (courseId: string, orderId: string) => api.get<OrderProgress>(`${base(courseId)}/orders/${enc(orderId)}`),
 };

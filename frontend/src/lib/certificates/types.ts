@@ -9,8 +9,14 @@ export type Outcome = 'NOT_ENABLED' | 'IN_PROGRESS' | 'AWAITING_GRADING' | 'AWAI
 export interface CertificateSettings {
   participation: boolean; approval: boolean; minAttendancePercent: number | null; minGradePercent: number; requireEndorsement: boolean;
   requiredItems: number; requiredAssignments: number; canConfigure: boolean;
+  /** Plantilla elegida para el curso; nulo = la por defecto de la institución. */
+  templateId: string | null;
 }
-export type SettingsInput = Pick<CertificateSettings, 'participation' | 'approval' | 'minAttendancePercent' | 'minGradePercent' | 'requireEndorsement'>;
+/** Todo se envía siempre: un `PUT` sin `templateId` restablece la plantilla por defecto. */
+export type SettingsInput = Pick<CertificateSettings, 'participation' | 'approval' | 'minAttendancePercent' | 'minGradePercent' | 'requireEndorsement' | 'templateId'>;
+
+/** Un certificado emitido tal como lo ven la lista y «Tu certificado»: el vigente o, si no hay, el último revocado. */
+export interface IssuedRef { id: string; code: string; status: 'VALID' | 'REVOKED'; issuedAt: string }
 
 export interface AttendanceSummary { held: number; attended: number; percent: number | null }
 export interface GradeSummary { percent: number | null; ungraded: number; awaitingSubmission: number }
@@ -19,6 +25,7 @@ export interface ParticipantRow {
   userId: string; displayName: string; username: string; groups: GroupRef[]; enrolmentStatus: EnrolmentStatus;
   requiredDone: number; requiredTotal: number; attendance: AttendanceSummary; grade: GradeSummary | null;
   endorsed: boolean; endorsedBy: string | null; endorsedAt: string | null; participation: Outcome; approval: Outcome;
+  participationCertificate: IssuedRef | null; approvalCertificate: IssuedRef | null;
 }
 /** `restricted`: quien mira solo ve a los estudiantes de sus paralelos. */
 export interface ParticipantsView { restricted: boolean; rows: ParticipantRow[] }
@@ -33,6 +40,7 @@ export interface MyCertificateStatus {
   attendance: { held: number; attended: number; percent: number | null; minPercent: number | null };
   grade: { percent: number | null; minPercent: number; ungraded: number; awaitingSubmission: number } | null;
   requireEndorsement: boolean; endorsed: boolean;
+  participationCertificate: IssuedRef | null; approvalCertificate: IssuedRef | null;
 }
 export type MyCertificate = { enabled: false } | MyCertificateStatus;
 
@@ -66,3 +74,9 @@ export interface IssuedPage { items: IssuedItem[]; total: number }
 /** `from`/`to`: días `yyyy-MM-dd` inclusivos; `page` desde 0. Vacío = sin filtro. */
 export interface IssuedFilter { q: string; status: '' | IssuedStatus; from: string; to: string; page: number }
 export const ISSUED_PAGE_SIZE = 25;
+
+/** Lo que el servidor admite al emitir a mano (`type`) y en las órdenes en bloque. */
+export type OrderKind = 'ISSUE_QUALIFIED' | 'REGENERATE';
+/** El servidor admite hasta 500 personas por orden. */
+export const ORDER_BATCH = 500;
+export interface OrderProgress { status: 'PENDING' | 'RUNNING' | 'DONE'; done: number; failed: number; total: number }

@@ -1,8 +1,9 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { ProgressBar } from '@/components/ui';
+import { issuedPdfHref } from '@/lib/certificates/admin-api';
 import { useMyCertificate } from '@/lib/certificates/hooks';
-import type { MyCertificateStatus, Outcome } from '@/lib/certificates/types';
+import type { IssuedRef, MyCertificateStatus, Outcome } from '@/lib/certificates/types';
 
 /** Cuántos pendientes se nombran; el resto se resume en «y N más». */
 const MAX_PENDING = 3;
@@ -17,19 +18,21 @@ export function CertificateCard({ courseId }: { courseId: string }) {
   if (!me?.enabled) return null;
   const kinds = (['participation', 'approval'] as const).filter((k) => me[k] !== 'NOT_ENABLED');
   if (kinds.length === 0) return null;
+  // La barra y los pendientes cuentan lo que falta para un certificado «En curso»; sin ninguno (p. ej. solo aprobación, esperando la nota) no dicen nada útil.
+  const inProgress = kinds.some((k) => me[k] === 'IN_PROGRESS');
   const pending = me.pending.slice(0, MAX_PENDING).map((p) => p.title).join(', ');
   const more = me.pending.length - MAX_PENDING;
   return (
     <section aria-labelledby="rail-certificate" className="grid gap-3">
       <h2 id="rail-certificate" className="text-sm font-semibold text-fg-primary">{t('title')}</h2>
-      {kinds.map((k) => <OutcomeLine key={k} kind={k} outcome={me[k]} me={me} />)}
-      {me.requiredTotal > 0 ? (
+      {kinds.map((k) => <KindLine key={k} kind={k} outcome={me[k]} issued={me[k === 'participation' ? 'participationCertificate' : 'approvalCertificate']} me={me} many={kinds.length > 1} />)}
+      {inProgress && me.requiredTotal > 0 ? (
         <div className="grid gap-1">
           <ProgressBar value={(me.requiredDone / me.requiredTotal) * 100} label={t('progress')} />
           <p className="text-xs tabular-nums text-fg-muted">{t('progressText', { done: me.requiredDone, total: me.requiredTotal })}</p>
         </div>
       ) : null}
-      {me.pending.length > 0 ? <p className="text-xs text-fg-default">{more > 0 ? t('pendingMore', { titles: pending, more }) : t('pending', { titles: pending })}</p> : null}
+      {inProgress && me.pending.length > 0 ? <p className="text-xs text-fg-default">{more > 0 ? t('pendingMore', { titles: pending, more }) : t('pending', { titles: pending })}</p> : null}
       {me.attendance.minPercent !== null ? (
         <p className="text-xs text-fg-default">{t('attendance', { attended: me.attendance.attended, held: me.attendance.held, min: me.attendance.minPercent })}</p>
       ) : null}
@@ -37,6 +40,24 @@ export function CertificateCard({ courseId }: { courseId: string }) {
         <p className="text-xs text-fg-default">{t('grade', { percent: me.grade.percent, min: me.grade.minPercent })}</p>
       ) : null}
     </section>
+  );
+}
+
+/** Un certificado emitido manda sobre el estado: vigente con descarga y verificación, o revocado; si no hay, la frase del estado. */
+function KindLine({ kind, outcome, issued, me, many }: { kind: 'participation' | 'approval'; outcome: Outcome; issued: IssuedRef | null; me: MyCertificateStatus; many: boolean }) {
+  const t = useTranslations('certificates.mine');
+  if (!issued) return <OutcomeLine kind={kind} outcome={outcome} me={me} />;
+  if (issued.status === 'REVOKED') return <p className="text-sm font-medium text-status-danger-fg">{t('revoked')}</p>;
+  const label = t(kind === 'participation' ? 'kindParticipation' : 'kindApproval');
+  const linkClass = 'text-sm font-medium text-accent underline-offset-2 hover:underline';
+  return (
+    <div className="grid gap-1">
+      <p className="text-sm font-medium text-status-success-fg">{t('issued', { kind: label })}</p>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        <a className={linkClass} href={issuedPdfHref(issued.id)} aria-label={many ? t('downloadOf', { kind: label }) : undefined}>{t('download')}</a>
+        <a className={linkClass} href={`/verificar/${encodeURIComponent(issued.code)}`} aria-label={many ? t('verifyOf', { kind: label }) : undefined}>{t('verify')}</a>
+      </div>
+    </div>
   );
 }
 

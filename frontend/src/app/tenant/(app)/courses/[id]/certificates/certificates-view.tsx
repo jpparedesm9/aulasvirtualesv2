@@ -11,9 +11,10 @@ import { SettingsForm } from './settings-form';
 
 /**
  * Certificados del curso: arriba la configuración (editable con `canConfigure` y el curso escribible) y debajo la lista de estudiantes con el
- * visto bueno. La lista exige `canIssue` (`certificate:issue`); quien solo puede editar el curso ve únicamente la configuración.
+ * visto bueno, lo emitido y las acciones de emitir, regenerar y revocar. La lista exige `canIssue` (`certificate:issue`); quien solo puede editar el curso
+ * ve únicamente la configuración. `canManage` (`certificate:manage`, de la institución) habilita «Revocar».
  */
-export function CertificatesView({ courseId, course: initial, canIssue }: { courseId: string; course: CourseDto; canIssue: boolean }) {
+export function CertificatesView({ courseId, course: initial, canIssue, canManage }: { courseId: string; course: CourseDto; canIssue: boolean; canManage: boolean }) {
   const t = useTranslations('certificates');
   const tc = useTranslations('common');
   const { data: course = initial } = useApiQuery<CourseDto>(['course', courseId], `tenant/courses/${courseId}`, { initialData: initial });
@@ -37,7 +38,7 @@ export function CertificatesView({ courseId, course: initial, canIssue }: { cour
       {canIssue ? (
         <section aria-labelledby="cert-list-title" className="grid gap-5">
           <h2 id="cert-list-title" className="text-lg font-semibold tracking-tight text-fg-primary">{t('list.title')}</h2>
-          <ParticipantsTable courseId={courseId} courseName={course.shortName} />
+          <ParticipantsTable courseId={courseId} courseName={course.shortName} canManage={canManage} />
         </section>
       ) : null}
     </div>

@@ -9,6 +9,8 @@ const templates = 'tenant/certificate-templates';
 /** Cliente de las plantillas de certificado (a través del BFF: `/bff/tenant/certificate-templates/…`). Todo `PUT` lleva la plantilla completa. */
 export const templatesApi = {
   list: () => api.get<TemplateView[]>(templates),
+  /** Para elegir la del curso: basta `certificate:issue` en él. */
+  listForCourse: (courseId: string) => api.get<TemplateView[]>(`${templates}?courseId=${enc(courseId)}`),
   create: (input: TemplateInput) => api.post<TemplateView>(templates, input),
   update: (id: string, input: TemplateInput) => api.put<TemplateView>(`${templates}/${enc(id)}`, input),
   remove: (id: string) => api.delete<void>(`${templates}/${enc(id)}`),

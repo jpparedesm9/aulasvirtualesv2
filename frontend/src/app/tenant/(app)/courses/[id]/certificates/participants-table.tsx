@@ -1,12 +1,16 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
-import { Alert, Badge, Button, Checkbox, EmptyState, Field, Select, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui';
+import { Alert, Badge, Button, Checkbox, EmptyState, Field, Select, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
+import { issuedPdfHref } from '@/lib/certificates/admin-api';
 import { downloadParticipantsCsv } from '@/lib/certificates/csv';
 import { certificateErrorMessage } from '@/lib/certificates/errors';
-import { useCertificateParticipants, useEndorse } from '@/lib/certificates/hooks';
-import type { Outcome, StateFilter } from '@/lib/certificates/types';
+import { useCertificateParticipants, useCreateOrders, useEndorse, useRegenerateCertificate } from '@/lib/certificates/hooks';
+import type { CertificateKind, IssuedRef, Outcome, ParticipantRow, StateFilter } from '@/lib/certificates/types';
 import { GroupFilter } from '../group-filter';
+import { RevokeDialog } from '../../../admin/certificates/revoke-dialog';
+import { BulkProgress } from './bulk-progress';
+import { IssueDialog } from './issue-dialog';
 
 const STATES: Array<{ value: StateFilter; outcome: Outcome | null }> = [
   { value: 'all', outcome: null }, { value: 'qualified', outcome: 'QUALIFIED' }, { value: 'awaiting-endorsement', outcome: 'AWAITING_ENDORSEMENT' },
@@ -23,23 +27,75 @@ function OutcomeBadge({ outcome }: { outcome: Outcome }) {
   return <Badge tone={TONES[outcome]} dot>{t(outcome)}</Badge>;
 }
 
-/** Lista de estudiantes con su estado, visto bueno en bloque sobre la selección y exportación a CSV. */
-export function ParticipantsTable({ courseId, courseName }: { courseId: string; courseName: string }) {
+const KINDS: ReadonlyArray<{ kind: CertificateKind; outcome: 'participation' | 'approval'; cert: 'participationCertificate' | 'approvalCertificate' }> = [
+  { kind: 'PARTICIPATION', outcome: 'participation', cert: 'participationCertificate' },
+  { kind: 'APPROVAL', outcome: 'approval', cert: 'approvalCertificate' },
+];
+const isValid = (c: IssuedRef | null): c is IssuedRef => c?.status === 'VALID';
+/** Tipos que se pueden emitir a mano a esta persona: los activos del curso para los que no tiene uno vigente. */
+const issuable = (r: ParticipantRow) => KINDS.filter((k) => r[k.outcome] !== 'NOT_ENABLED' && !isValid(r[k.cert])).map((k) => ({ type: k.kind, outcome: r[k.outcome] }));
+const hasValid = (r: ParticipantRow) => KINDS.some((k) => isValid(r[k.cert]));
+/** Quien cumple un tipo activo y aún no tiene el certificado vigente de ese tipo: a quien alcanza «Emitir a todos los que cumplen». */
+const awaitsIssue = (r: ParticipantRow) => KINDS.some((k) => r[k.outcome] === 'QUALIFIED' && !isValid(r[k.cert]));
+
+/** Lo emitido de un tipo con sus acciones, o el estado frente a los requisitos si aún no hay nada emitido. */
+function CertificateCell({ row, kind, canManage, busy, onRegenerate, onRevoke }: {
+  row: ParticipantRow; kind: (typeof KINDS)[number]; canManage: boolean; busy: boolean; onRegenerate: (c: IssuedRef) => void; onRevoke: (c: IssuedRef) => void;
+}) {
+  const t = useTranslations('certificates.row');
+  const cert = row[kind.cert];
+  if (!cert) return <OutcomeBadge outcome={row[kind.outcome]} />;
+  const valid = isValid(cert);
+  return (
+    <div className="grid justify-items-start gap-2">
+      {valid ? <Badge tone="success" dot>{t('issued', { code: cert.code })}</Badge> : <Badge tone="danger" dot>{t('revoked')}</Badge>}
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        <a className="text-sm text-accent underline-offset-2 hover:underline" href={issuedPdfHref(cert.id)} target="_blank" rel="noopener noreferrer" aria-label={t('viewPdfOf', { code: cert.code })}>{t('viewPdf')}</a>
+        {valid ? <Button variant="ghost" size="sm" disabled={busy} aria-label={t('regenerateOf', { code: cert.code })} onClick={() => onRegenerate(cert)}>{t('regenerate')}</Button> : null}
+        {valid && canManage ? <Button variant="ghost" size="sm" aria-label={t('revokeOf', { code: cert.code })} onClick={() => onRevoke(cert)}>{t('revoke')}</Button> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Lista de estudiantes con su estado, visto bueno en bloque sobre la selección, exportación a CSV y la emisión: lo emitido en cada tipo, emitir
+ * a mano, regenerar, ver el PDF, revocar (solo con `canManage`) y las órdenes en bloque con su avance.
+ */
+export function ParticipantsTable({ courseId, courseName, canManage }: { courseId: string; courseName: string; canManage: boolean }) {
   const t = useTranslations('certificates');
   const tl = useTranslations('certificates.list');
   const tcol = useTranslations('certificates.col');
   const te = useTranslations('certificates.errors');
+  const tr = useTranslations('certificates.row');
   const tc = useTranslations('common');
   const [group, setGroup] = useState<string | null>(null);
   const [state, setState] = useState<StateFilter>('all');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
+  const [issueFor, setIssueFor] = useState<ParticipantRow | null>(null);
+  const [revokeFor, setRevokeFor] = useState<IssuedRef | null>(null);
+  const [orderIds, setOrderIds] = useState<string[]>([]);
+  const { toast } = useToast();
   const { data, isPending, isError, refetch } = useCertificateParticipants(courseId, { group, state });
   const endorse = useEndorse(courseId);
+  const regenerate = useRegenerateCertificate(courseId);
+  const orders = useCreateOrders(courseId);
   const rows = useMemo(() => data?.rows ?? [], [data]);
   // Solo cuenta lo que se ve: al filtrar, lo marcado que ya no está en la lista no se envía.
   const selected = rows.filter((r) => picked.has(r.userId)).map((r) => r.userId);
   const all = rows.length > 0 && selected.length === rows.length;
+  const qualifiedIds = rows.filter(awaitsIssue).map((r) => r.userId);
+  const selectedWithCertificate = rows.filter((r) => picked.has(r.userId) && hasValid(r)).map((r) => r.userId);
+  const order = (kind: 'ISSUE_QUALIFIED' | 'REGENERATE', userIds: string[]) => {
+    setNotice(null);
+    setOrderIds([]);
+    orders.mutate({ kind, userIds }, { onSuccess: setOrderIds });
+  };
+  const doRegenerate = (c: IssuedRef) => {
+    setNotice(null);
+    regenerate.mutate(c.id, { onSuccess: () => toast({ title: tr('regenerated', { code: c.code }), tone: 'success' }) });
+  };
   const enrolment = (s: string) => t(`enrolment.${s}`);
 
   const toggle = (id: string, on: boolean) => setPicked((cur) => { const next = new Set(cur); if (on) next.add(id); else next.delete(id); return next; });
@@ -76,13 +132,20 @@ export function ParticipantsTable({ courseId, courseName }: { courseId: string; 
             <Button size="sm" disabled={selected.length === 0 || endorse.isPending} onClick={() => run(true)}>{tl('endorse')}</Button>
             <Button size="sm" variant="secondary" disabled={selected.length === 0 || endorse.isPending} onClick={() => run(false)}>{tl('unendorse')}</Button>
           </div>
+          <div className="flex flex-wrap items-center gap-5">
+            <Button size="sm" disabled={qualifiedIds.length === 0 || orders.isPending} onClick={() => order('ISSUE_QUALIFIED', qualifiedIds)}>{tr('issueAll', { count: qualifiedIds.length })}</Button>
+            <Button size="sm" variant="secondary" disabled={selectedWithCertificate.length === 0 || orders.isPending} onClick={() => order('REGENERATE', selectedWithCertificate)}>{tr('regenerateSelected')}</Button>
+          </div>
+          <BulkProgress courseId={courseId} orderIds={orderIds} />
+          {regenerate.isError ? <Alert tone="danger">{certificateErrorMessage(regenerate.error, te, te('generic'))}</Alert> : null}
+          {orders.isError ? <Alert tone="danger">{certificateErrorMessage(orders.error, te, te('generic'))}</Alert> : null}
           {endorse.isError ? <Alert tone="danger">{certificateErrorMessage(endorse.error, te, te('generic'))}</Alert> : null}
           <Table stack aria-label={tl('title')}>
             <TableHeader>
               <TableRow>
                 <TableHead>{tcol('name')}</TableHead><TableHead>{tcol('group')}</TableHead><TableHead>{tcol('enrolment')}</TableHead><TableHead>{tcol('required')}</TableHead>
                 <TableHead>{tcol('attendance')}</TableHead><TableHead>{tcol('grade')}</TableHead><TableHead>{tcol('endorsement')}</TableHead>
-                <TableHead>{tcol('participation')}</TableHead><TableHead>{tcol('approval')}</TableHead>
+                <TableHead>{tcol('participation')}</TableHead><TableHead>{tcol('approval')}</TableHead><TableHead>{tcol('actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -102,14 +165,24 @@ export function ParticipantsTable({ courseId, courseName }: { courseId: string; 
                   <TableCell label={tcol('endorsement')}>
                     {r.endorsed ? <>{t('endorsed.yes')}{r.endorsedBy ? <span className="block text-xs text-fg-muted">{t('endorsed.by', { name: r.endorsedBy })}</span> : null}</> : t('endorsed.no')}
                   </TableCell>
-                  <TableCell label={tcol('participation')}><OutcomeBadge outcome={r.participation} /></TableCell>
-                  <TableCell label={tcol('approval')}><OutcomeBadge outcome={r.approval} /></TableCell>
+                  {KINDS.map((k) => (
+                    <TableCell key={k.kind} label={tcol(k.outcome)}>
+                      <CertificateCell row={r} kind={k} canManage={canManage} busy={regenerate.isPending} onRegenerate={doRegenerate} onRevoke={setRevokeFor} />
+                    </TableCell>
+                  ))}
+                  <TableCell label={tcol('actions')}>
+                    {issuable(r).length > 0
+                      ? <Button variant="secondary" size="sm" aria-label={tr('issueByHandTo', { name: r.displayName })} onClick={() => setIssueFor(r)}>{tr('issueByHand')}</Button>
+                      : <span aria-hidden className="text-fg-muted">—</span>}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </>
       )}
+      {issueFor ? <IssueDialog courseId={courseId} userId={issueFor.userId} name={issueFor.displayName} options={issuable(issueFor)} onClose={() => setIssueFor(null)} /> : null}
+      {revokeFor ? <RevokeDialog item={revokeFor} onClose={() => setRevokeFor(null)} /> : null}
     </div>
   );
 }

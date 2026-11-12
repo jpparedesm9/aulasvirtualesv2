@@ -1,7 +1,7 @@
 'use client';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { certificatesApi } from './api';
-import type { CertificateSettings, MyCertificate, ParticipantsFilter, ParticipantsView, SettingsInput } from './types';
+import type { CertificateKind, CertificateSettings, IssuedRef, MyCertificate, OrderKind, OrderProgress, ParticipantsFilter, ParticipantsView, SettingsInput } from './types';
 
 /** De aquí cuelga todo lo del certificado de un curso (invalidarla refresca configuración, lista y «Tu certificado»). */
 export const certificatesKey = (courseId: string) => ['certificates', courseId] as const;
@@ -41,4 +41,47 @@ export function useEndorse(courseId: string) {
  */
 export function useMyCertificate(courseId: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery<MyCertificate>({ queryKey: myCertificateKey(courseId), queryFn: () => certificatesApi.me(courseId), enabled, retry: false });
+}
+
+/** Emitir o regenerar cambia lo que muestran la lista y «Tu certificado»: se vuelve a leer todo lo del curso. */
+export function useIssueCertificate(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation<IssuedRef, Error, { userId: string; type: CertificateKind; note?: string }>({
+    mutationFn: (input) => certificatesApi.issue(courseId, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: certificatesKey(courseId) }),
+  });
+}
+
+export function useRegenerateCertificate(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation<IssuedRef, Error, string>({
+    mutationFn: (certificateId) => certificatesApi.regenerate(courseId, certificateId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: certificatesKey(courseId) }),
+  });
+}
+
+export function useCreateOrders(courseId: string) {
+  return useMutation<string[], Error, { kind: OrderKind; userIds?: string[] }>({ mutationFn: ({ kind, userIds }) => certificatesApi.createOrders(courseId, kind, userIds) });
+}
+
+/** Cada cuántos ms se pregunta por el avance de una orden en bloque. */
+export const ORDER_POLL_MS = 2000;
+
+export interface BulkProgress { finished: boolean; done: number; failed: number; total: number }
+
+/** Avance conjunto de las órdenes (`GET orders/{id}` cada 2 s hasta que todas terminan); `null` mientras no se sabe nada de ellas. */
+export function useOrdersProgress(courseId: string, orderIds: string[]): BulkProgress | null {
+  const results = useQueries({
+    queries: orderIds.map((id) => ({
+      queryKey: [...certificatesKey(courseId), 'order', id] as const,
+      queryFn: () => certificatesApi.order(courseId, id),
+      refetchInterval: (q: { state: { data?: OrderProgress } }) => (q.state.data?.status === 'DONE' ? false : ORDER_POLL_MS),
+    })),
+  });
+  if (orderIds.length === 0 || results.some((r) => !r.data)) return null;
+  const data = results.map((r) => r.data!);
+  return {
+    finished: data.every((o) => o.status === 'DONE'),
+    done: data.reduce((n, o) => n + o.done, 0), failed: data.reduce((n, o) => n + o.failed, 0), total: data.reduce((n, o) => n + o.total, 0),
+  };
 }
