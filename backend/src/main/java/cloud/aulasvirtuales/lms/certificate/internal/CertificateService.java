@@ -5,22 +5,42 @@ import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.certificate.internal.CertificateEvaluator.ParticipantStatus;
+import cloud.aulasvirtuales.lms.certificate.internal.EndorsementStore.Endorsement;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.enrollment.GroupRef;
+import cloud.aulasvirtuales.lms.identity.UserAccount;
+import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.material.CourseCompletion;
 import cloud.aulasvirtuales.lms.material.CourseCompletion.RequiredItem;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import java.text.Collator;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Casos de uso del certificado de un curso con sus permisos. Leer la configuración: {@code certificate:issue} o {@code course:update} en
  * el curso; cambiarla: {@code course:update} y el curso escribible (spec frente C §10). «Tu certificado»: solo un estudiante del curso,
- * con cualquier estado de matrícula.
+ * con cualquier estado de matrícula. Lista de participantes y visto bueno: {@code certificate:issue} en el curso, también con el periodo
+ * cerrado (spec §10); un docente restringido a sus paralelos solo ve y marca a los estudiantes que {@link CourseGroups#visiblePeople}
+ * le devuelve.
  */
 @Service
 public class CertificateService {
@@ -49,6 +69,26 @@ public class CertificateService {
 
     public record GradeView(Integer percent, int minPercent, int ungraded, int awaitingSubmission) { }
 
+    /** Lista de participantes; {@code restricted}: quien mira solo ve a los de sus paralelos. */
+    public record ParticipantsView(boolean restricted, List<ParticipantRow> rows) { }
+
+    /**
+     * Un estudiante del curso con su estado. {@code enrolmentStatus}: {@code ACTIVE}, {@code SUSPENDED} o {@code EXPIRED};
+     * {@code grade}: nula si el curso no tiene la aprobación activa; {@code endorsedBy}: nombre de quien dio el visto bueno.
+     */
+    public record ParticipantRow(UUID userId, String displayName, String username, List<GroupRef> groups, String enrolmentStatus,
+                                 int requiredDone, int requiredTotal, AttendanceSummary attendance, GradeSummary grade, boolean endorsed,
+                                 String endorsedBy, Instant endorsedAt, Outcome participation, Outcome approval) { }
+
+    public record AttendanceSummary(int held, int attended, Integer percent) { }
+
+    public record GradeSummary(Integer percent, int ungraded, int awaitingSubmission) { }
+
+    /** Valores de {@code state} en la lista; ausente o {@code all} = sin filtro. */
+    private static final Map<String, Outcome> STATE_FILTERS = Map.of("qualified", Outcome.QUALIFIED,
+            "awaiting-endorsement", Outcome.AWAITING_ENDORSEMENT, "awaiting-grading", Outcome.AWAITING_GRADING,
+            "in-progress", Outcome.IN_PROGRESS, "not-reached", Outcome.NOT_REACHED);
+
     private final Courses courses;
     private final Permissions permissions;
     private final Enrollments enrollments;
@@ -56,9 +96,13 @@ public class CertificateService {
     private final CertificateConfigStore configs;
     private final CertificateEvaluator evaluator;
     private final CertificateClock clock;
+    private final CourseGroups groups;
+    private final UserAccounts accounts;
+    private final EndorsementStore endorsements;
 
     CertificateService(Courses courses, Permissions permissions, Enrollments enrollments, CourseCompletion completion,
-                       CertificateConfigStore configs, CertificateEvaluator evaluator, CertificateClock clock) {
+                       CertificateConfigStore configs, CertificateEvaluator evaluator, CertificateClock clock, CourseGroups groups,
+                       UserAccounts accounts, EndorsementStore endorsements) {
         this.courses = courses;
         this.permissions = permissions;
         this.enrollments = enrollments;
@@ -66,6 +110,9 @@ public class CertificateService {
         this.configs = configs;
         this.evaluator = evaluator;
         this.clock = clock;
+        this.groups = groups;
+        this.accounts = accounts;
+        this.endorsements = endorsements;
     }
 
     @Transactional(readOnly = true)
@@ -114,6 +161,93 @@ public class CertificateService {
                 new AttendanceView(s.attendance().held(), s.attendance().attended(), s.attendance().percent(), config.minAttendancePercent()),
                 grade, config.requireEndorsement(), s.endorsed());
     }
+
+    /**
+     * Estudiantes del curso con cualquier estado de matrícula que quien mira puede ver, con su estado, ordenados por nombre.
+     * {@code group}: ausente = todos, {@code none} = sin paralelo, o el id de un paralelo; {@code state}: ausente o {@code all} = todos,
+     * si no, quienes tienen alguno de los dos tipos en ese estado (otro valor ⇒ 422). Un número fijo de consultas, no una por estudiante.
+     */
+    @Transactional(readOnly = true)
+    public ParticipantsView participants(UUID courseId, String group, String state) {
+        CourseView course = courses.require(courseId);
+        UUID me = currentUser();
+        requireIssue(me, course);
+        UUID groupFilter = CourseGroups.parseGroup(group);
+        Outcome stateFilter = parseState(state);
+        Instant now = clock.now();
+
+        boolean restricted = groups.isRestricted(me, courseId);
+        Map<UUID, String> enrolment = enrollments.studentEnrolmentStates(courseId, now);
+        Set<UUID> visible = restricted ? groups.visiblePeople(me, courseId, enrolment.keySet()) : enrolment.keySet();
+        Map<UUID, List<GroupRef>> groupsOf = groups.groupsByUser(courseId, visible);
+        List<UUID> asked = visible.stream().filter(u -> inGroup(groupsOf.getOrDefault(u, List.of()), groupFilter)).toList();
+        if (asked.isEmpty()) return new ParticipantsView(restricted, List.of());
+
+        Map<UUID, ParticipantStatus> statuses = evaluator.evaluate(config(courseId), asked, now);
+        List<ParticipantStatus> shown = statuses.values().stream()
+                .filter(s -> stateFilter == null || s.participation() == stateFilter || s.approval() == stateFilter).toList();
+        Map<UUID, Endorsement> endorsedBy = endorsements.endorsements(courseId);
+        Set<UUID> people = new HashSet<>();
+        for (ParticipantStatus s : shown) {
+            people.add(s.userId());
+            Endorsement e = endorsedBy.get(s.userId());
+            if (e != null && e.endorsedBy() != null) people.add(e.endorsedBy());
+        }
+        Map<UUID, UserAccount> account = accounts.findAllById(people).stream().collect(Collectors.toMap(UserAccount::id, Function.identity()));
+
+        List<ParticipantRow> rows = new ArrayList<>(shown.size());
+        for (ParticipantStatus s : shown) {
+            UserAccount a = account.get(s.userId());
+            Endorsement e = s.endorsed() ? endorsedBy.get(s.userId()) : null;
+            UserAccount by = e == null || e.endorsedBy() == null ? null : account.get(e.endorsedBy());
+            GradeSummary grade = s.grade() == null ? null
+                    : new GradeSummary(s.grade().percent(), s.grade().ungraded(), s.grade().awaitingSubmission());
+            rows.add(new ParticipantRow(s.userId(), a == null ? null : name(a), a == null ? null : a.username(),
+                    groupsOf.getOrDefault(s.userId(), List.of()), enrolment.get(s.userId()), s.requiredDone(), s.requiredTotal(),
+                    new AttendanceSummary(s.attendance().held(), s.attendance().attended(), s.attendance().percent()), grade, s.endorsed(),
+                    by == null ? null : name(by), e == null ? null : e.endorsedAt(), s.participation(), s.approval()));
+        }
+        Collator collator = Collator.getInstance(Locale.forLanguageTag("es"));
+        rows.sort(Comparator.comparing((ParticipantRow r) -> Objects.toString(r.displayName(), ""), collator)
+                .thenComparing(r -> Objects.toString(r.username(), "")));
+        return new ParticipantsView(restricted, rows);
+    }
+
+    /**
+     * Da o retira el visto bueno a estos estudiantes; devuelve a cuántos les cambió. Todo o nada: si alguno no es estudiante del curso
+     * o quien llama no lo ve, 404 sin tocar a nadie. No mira el periodo cerrado (spec §10).
+     */
+    @Transactional
+    public int endorse(UUID courseId, Collection<UUID> userIds, boolean endorsed) {
+        CourseView course = courses.require(courseId);
+        UUID me = currentUser();
+        requireIssue(me, course);
+        Set<UUID> asked = new LinkedHashSet<>(userIds);
+        if (!new HashSet<>(enrollments.studentIdsAnyState(courseId)).containsAll(asked)) throw new DomainException(ErrorCode.NOT_FOUND);
+        if (groups.isRestricted(me, courseId) && !groups.visiblePeople(me, courseId, asked).containsAll(asked)) {
+            throw new DomainException(ErrorCode.NOT_FOUND);
+        }
+        return endorsed ? endorsements.endorse(courseId, asked, me) : endorsements.retract(courseId, asked);
+    }
+
+    private void requireIssue(UUID me, CourseView course) {
+        if (!permissions.has(me, Capabilities.CERTIFICATE_ISSUE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
+    }
+
+    private static Outcome parseState(String state) {
+        if (state == null || state.isBlank() || "all".equals(state)) return null;
+        Outcome o = STATE_FILTERS.get(state);
+        if (o == null) throw new DomainException(ErrorCode.VALIDATION);
+        return o;
+    }
+
+    private static boolean inGroup(List<GroupRef> mine, UUID filter) {
+        if (filter == null) return true;
+        if (CourseGroups.NO_GROUP.equals(filter)) return mine.isEmpty();
+        return mine.stream().anyMatch(g -> g.id().equals(filter));
+    }
+
+    private static String name(UserAccount a) { return a.displayName() == null || a.displayName().isBlank() ? a.username() : a.displayName(); }
 
     private CertificateConfig config(UUID courseId) {
         return configs.find(courseId).orElseGet(() -> CertificateConfig.disabled(courseId));

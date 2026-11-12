@@ -635,6 +635,27 @@ public class EnrollmentService implements Enrollments {
         return studentRoles.isEmpty() ? List.of() : enrollments.findUserIdsByCourseIdAndRoleCodeIn(courseId, studentRoles);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, String> studentEnrolmentStates(UUID courseId, Instant now) {
+        List<String> studentRoles = studentRoleCodes();
+        if (studentRoles.isEmpty()) return Map.of();
+        Map<UUID, EnrolMethod> byId = methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId).stream()
+                .collect(Collectors.toMap(EnrolMethod::getId, Function.identity()));
+        Map<UUID, String> out = new HashMap<>();
+        for (Enrollment e : enrollments.findByCourseIdAndRoleCodeIn(courseId, studentRoles)) {
+            EnrolMethod m = byId.get(e.getMethodId());
+            String state = m != null && isEffective(e, m, now) ? ENROLMENT_ACTIVE
+                    : e.getStatus() == Enrollment.Status.SUSPENDED ? ENROLMENT_SUSPENDED : ENROLMENT_EXPIRED;
+            out.merge(e.getUserId(), state, (a, b) -> ENROLMENT_STATES.indexOf(a) <= ENROLMENT_STATES.indexOf(b) ? a : b);
+        }
+        return out;
+    }
+
+    private static final String ENROLMENT_ACTIVE = "ACTIVE", ENROLMENT_SUSPENDED = "SUSPENDED", ENROLMENT_EXPIRED = "EXPIRED";
+    /** De más a menos fuerte: con varias matrículas manda la primera que tenga. */
+    private static final List<String> ENROLMENT_STATES = List.of(ENROLMENT_ACTIVE, ENROLMENT_SUSPENDED, ENROLMENT_EXPIRED);
+
     private List<String> studentRoleCodes() {
         return permissions.courseRoles().stream().filter(r -> "STUDENT".equals(r.archetype())).map(RoleView::code).toList();
     }

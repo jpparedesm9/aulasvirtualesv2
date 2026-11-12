@@ -3,6 +3,12 @@ package cloud.aulasvirtuales.lms.certificate.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.assignment.CourseGrades;
+import cloud.aulasvirtuales.lms.calendar.LiveAttendance;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
+import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.material.CourseCompletion;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,13 +19,20 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
  * Institución con un curso, una sección publicada, una docente («Profesor»), un «Profesor sin edición», una alumna y una persona sin
- * matrícula. El reloj del certificado es un espía (hora real salvo que la prueba lo fije); todas las subclases comparten el contexto.
+ * matrícula. El reloj del certificado es un espía (hora real salvo que la prueba lo fije); las puertas que lee la lista de participantes
+ * también lo son (llaman a la real), para contar llamadas por petición. Todas las subclases comparten el contexto.
  */
 abstract class CertificateFlowSupport extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
     @MockitoSpyBean CertificateClock clock;
+    @MockitoSpyBean CourseCompletion completionPort;
+    @MockitoSpyBean CourseGrades gradesPort;
+    @MockitoSpyBean LiveAttendance attendancePort;
+    @MockitoSpyBean CourseGroups groupsPort;
+    @MockitoSpyBean Enrollments enrollmentsPort;
+    @MockitoSpyBean UserAccounts accountsPort;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;

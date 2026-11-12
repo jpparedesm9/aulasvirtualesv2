@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.enrollment;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Consultas de matrícula para otros módulos (actividades, calificaciones...). */
@@ -15,4 +17,10 @@ public interface Enrollments {
     List<UUID> enrolledStudentIds(UUID courseId);
     /** Estudiantes (roles de arquetipo STUDENT) con cualquier matrícula en el curso: vigente, vencida o suspendida. */
     List<UUID> studentIdsAnyState(UUID courseId);
+    /**
+     * Estado de matrícula a la hora {@code now} de cada estudiante de {@link #studentIdsAnyState}: {@code "ACTIVE"} si alguna de sus
+     * matrículas está vigente (activa, método habilitado y dentro de su ventana); si no, {@code "SUSPENDED"} si alguna está suspendida;
+     * si no, {@code "EXPIRED"} (fuera de su ventana o con el método deshabilitado). Dos consultas, sea cual sea el número de estudiantes.
+     */
+    Map<UUID, String> studentEnrolmentStates(UUID courseId, Instant now);
 }

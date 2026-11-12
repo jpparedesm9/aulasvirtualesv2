@@ -25,6 +25,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
     long countByMethodId(UUID methodId);
     List<Enrollment> findByCourseIdAndUserId(UUID courseId, UUID userId);
     List<Enrollment> findByCourseIdAndUserIdIn(UUID courseId, Collection<UUID> userIds);
+    List<Enrollment> findByCourseIdAndRoleCodeIn(UUID courseId, Collection<String> roleCodes);
     List<Enrollment> findByMethodIdAndUserIdIn(UUID methodId, Collection<UUID> userIds);
 
     /*
