@@ -30,6 +30,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "badge_award", "activity_mark", "item_progress",
             "assignment_activity", "assignment_submission", "assignment_submission_file",
             "event", "event_series", "event_attendance", "calendar_feed", "event_recording", "event_meeting_join", "course_group", "course_group_member", "academic_period",
+            "course_certificate", "certificate_endorsement",
             "user_import_job", "user_import_row", "welcome_queue"));
 
     @Autowired Environment env;

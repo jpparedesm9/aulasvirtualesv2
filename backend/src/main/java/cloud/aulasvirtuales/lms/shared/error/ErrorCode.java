@@ -105,6 +105,8 @@ public enum ErrorCode {
     GROUP_ID_NUMBER_TAKEN(HttpStatus.CONFLICT, "error.group.id-number-taken"),
     GROUP_MEMBERSHIP_PROTECTED(HttpStatus.CONFLICT, "error.group.membership-protected"),
     COURSE_READ_ONLY(HttpStatus.CONFLICT, "error.course.read-only"),
+    CERTIFICATE_NO_GRADED_ITEMS(HttpStatus.UNPROCESSABLE_CONTENT, "error.certificate.no-graded-items"),
+    CERTIFICATE_INVALID_CONFIG(HttpStatus.UNPROCESSABLE_CONTENT, "error.certificate.invalid-config"),
     PERIOD_NAME_TAKEN(HttpStatus.CONFLICT, "error.period.name-taken"),
     PERIOD_CLOSED(HttpStatus.CONFLICT, "error.period.closed"),
     PERIOD_IN_USE(HttpStatus.CONFLICT, "error.period.in-use"),

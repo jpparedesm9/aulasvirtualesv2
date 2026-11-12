@@ -24,8 +24,8 @@ final class DefaultRoles {
             new Def("user", "Usuario", Role.ARCHETYPE_AUTHENTICATED, 10, List.of(COURSE_BROWSE, ENROL_SELF)),
             new Def("teacher", "Profesor", "EDITING_TEACHER", 20,
                     List.of(COURSE_VIEW, COURSE_VIEW_HIDDEN, COURSE_UPDATE, ENROL_VIEW, ENROL_MANAGE, COHORT_VIEW,
-                            FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, ASSIGNMENT_GRADE, GROUP_MANAGE)),
+                            FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, ASSIGNMENT_GRADE, GROUP_MANAGE, CERTIFICATE_ISSUE)),
             new Def("assistant", "Profesor sin edición", "TEACHER", 30, List.of(COURSE_VIEW, COURSE_VIEW_HIDDEN, ENROL_VIEW,
-                            FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, ASSIGNMENT_GRADE)),
+                            FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, ASSIGNMENT_GRADE, CERTIFICATE_ISSUE)),
             new Def("student", "Estudiante", "STUDENT", 40, List.of(COURSE_VIEW, FORUM_VIEW, FORUM_POST)));
 }

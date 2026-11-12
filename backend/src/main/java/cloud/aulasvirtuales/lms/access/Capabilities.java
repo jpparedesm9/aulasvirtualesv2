@@ -41,6 +41,10 @@ public final class Capabilities {
     public static final String GROUP_ACCESS_ALL = "group:access_all";
     /** Crear, editar, cerrar, reabrir y borrar los periodos académicos de la institución. */
     public static final String PERIOD_MANAGE = "period:manage";
+    /** Dar el visto bueno y ver el avance hacia el certificado de los estudiantes de un curso. */
+    public static final String CERTIFICATE_ISSUE = "certificate:issue";
+    /** Administrar los certificados de toda la institución. */
+    public static final String CERTIFICATE_MANAGE = "certificate:manage";
     // portada y mantenimiento
     public static final String TENANT_SITE_MANAGE = "tenant:site:manage";
     public static final String TENANT_MAINTENANCE_MANAGE = "tenant:maintenance:manage";
@@ -60,5 +64,5 @@ public final class Capabilities {
             TENANT_SITE_MANAGE, TENANT_MAINTENANCE_MANAGE, TENANT_MAINTENANCE_BYPASS,
             FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, FORUM_REOPEN, BILLING_MANAGE, MEMBERSHIP_MANAGE,
             WITHDRAWAL_MANAGE, EVENT_MANAGE, ASSIGNMENT_GRADE, GROUP_MANAGE, GROUP_ACCESS_ALL,
-            PERIOD_MANAGE);
+            PERIOD_MANAGE, CERTIFICATE_ISSUE, CERTIFICATE_MANAGE);
 }
