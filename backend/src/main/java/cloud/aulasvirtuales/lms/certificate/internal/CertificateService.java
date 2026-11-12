@@ -101,10 +101,11 @@ public class CertificateService {
     private final UserAccounts accounts;
     private final EndorsementStore endorsements;
     private final TemplateStore templates;
+    private final IssuedStore issued;
 
     CertificateService(Courses courses, Permissions permissions, Enrollments enrollments, CourseCompletion completion,
                        CertificateConfigStore configs, CertificateEvaluator evaluator, CertificateClock clock, CourseGroups groups,
-                       UserAccounts accounts, EndorsementStore endorsements, TemplateStore templates) {
+                       UserAccounts accounts, EndorsementStore endorsements, TemplateStore templates, IssuedStore issued) {
         this.courses = courses;
         this.permissions = permissions;
         this.enrollments = enrollments;
@@ -116,6 +117,7 @@ public class CertificateService {
         this.accounts = accounts;
         this.endorsements = endorsements;
         this.templates = templates;
+        this.issued = issued;
     }
 
     @Transactional(readOnly = true)
@@ -219,7 +221,9 @@ public class CertificateService {
 
     /**
      * Da o retira el visto bueno a estos estudiantes; devuelve a cuántos les cambió. Todo o nada: si alguno no es estudiante del curso
-     * o quien llama no lo ve, 404 sin tocar a nadie. No mira el periodo cerrado (spec §10).
+     * o quien llama no lo ve, 404 sin tocar a nadie; si el curso exige el visto bueno y alguno ya tiene un certificado vigente del curso,
+     * retirarlo es 409 {@code CERTIFICATE_ENDORSEMENT_LOCKED} (spec §4.2, punto 3), también sin tocar a nadie. No mira el periodo
+     * cerrado (spec §10).
      */
     @Transactional
     public int endorse(UUID courseId, Collection<UUID> userIds, boolean endorsed) {
@@ -230,6 +234,9 @@ public class CertificateService {
         if (!new HashSet<>(enrollments.studentIdsAnyState(courseId)).containsAll(asked)) throw new DomainException(ErrorCode.NOT_FOUND);
         if (groups.isRestricted(me, courseId) && !groups.visibleStudents(me, courseId, asked).containsAll(asked)) {
             throw new DomainException(ErrorCode.NOT_FOUND);
+        }
+        if (!endorsed && config(courseId).requireEndorsement() && issued.anyValid(courseId, asked)) {
+            throw new DomainException(ErrorCode.CERTIFICATE_ENDORSEMENT_LOCKED);
         }
         return endorsed ? endorsements.endorse(courseId, asked, me) : endorsements.retract(courseId, asked);
     }

@@ -20,7 +20,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 /**
  * Institución con un curso, una sección publicada, una docente («Profesor»), un «Profesor sin edición», una alumna y una persona sin
  * matrícula. El reloj del certificado es un espía (hora real salvo que la prueba lo fije); las puertas que lee la lista de participantes
- * también lo son (llaman a la real), para contar llamadas por petición. Todas las subclases comparten el contexto.
+ * también lo son (llaman a la real), para contar llamadas por petición, y el generador de códigos (para provocar choques). Todas las subclases comparten el contexto.
  */
 abstract class CertificateFlowSupport extends AbstractIntegrationTest {
 
@@ -33,11 +33,12 @@ abstract class CertificateFlowSupport extends AbstractIntegrationTest {
     @MockitoSpyBean CourseGroups groupsPort;
     @MockitoSpyBean Enrollments enrollmentsPort;
     @MockitoSpyBean UserAccounts accountsPort;
+    @MockitoSpyBean CodeGenerator codes;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
     String admin, teacher, assistant, student, outsider;
-    String courseId, sectionId, teacherId, assistantId, studentId;
+    String courseId, sectionId, teacherId, assistantId, studentId, outsiderId;
 
     @BeforeEach
     void seedCourse() {
@@ -48,7 +49,7 @@ abstract class CertificateFlowSupport extends AbstractIntegrationTest {
         teacherId = api.createUser(admin, "profe");
         assistantId = api.createUser(admin, "ayudante");
         studentId = api.createUser(admin, "alumna");
-        api.createUser(admin, "visita");
+        outsiderId = api.createUser(admin, "visita");
         enrol(teacherId, "teacher", false);
         enrol(assistantId, "assistant", false);
         enrol(studentId, "student", false);

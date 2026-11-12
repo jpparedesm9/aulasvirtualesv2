@@ -68,13 +68,14 @@ public class TemplateService {
 
     /**
      * Lo que la emisión necesita para armar un {@link CertificateSnapshot}: diseño, acento, qué datos se imprimen, pie y las imágenes ya
-     * leídas (PNG/JPEG; {@code logo} nulo = se imprime el nombre de la institución).
+     * leídas (PNG/JPEG; {@code logo} nulo = se imprime el nombre de la institución) con el id del asset de cada una (nulo si no se
+     * pudo leer), para que la foto guardada las nombre sin copiar sus bytes.
      */
     public record ResolvedTemplate(CertificateStyle style, String accentColor, boolean showHours, boolean showDates, boolean showGrade,
-                                   boolean showPeriod, boolean showNationalId, String footerText, byte[] logo,
+                                   boolean showPeriod, boolean showNationalId, String footerText, byte[] logo, UUID logoAssetId,
                                    List<ResolvedSignature> signatures) { }
 
-    public record ResolvedSignature(byte[] image, String name, String role) { }
+    public record ResolvedSignature(byte[] image, UUID assetId, String name, String role) { }
 
     private final TemplateStore store;
     private final Permissions permissions;
@@ -182,19 +183,21 @@ public class TemplateService {
     }
 
     private ResolvedTemplate resolve(Template t) {
-        byte[] logo = t.logoAssetId() != null ? read(t.logoAssetId()) : themeLogo();
+        UUID logoId = t.logoAssetId() != null ? t.logoAssetId() : themeLogoId();
+        byte[] logo = logoId == null ? null : read(logoId);
         List<ResolvedSignature> signatures = new ArrayList<>();
         for (SignatureRef s : t.signatures()) {
-            signatures.add(new ResolvedSignature(s.assetId() == null ? null : read(s.assetId()), s.name(), s.role()));
+            byte[] image = s.assetId() == null ? null : read(s.assetId());
+            signatures.add(new ResolvedSignature(image, image == null ? null : s.assetId(), s.name(), s.role()));
         }
         return new ResolvedTemplate(t.style(), t.accentColor(), t.showHours(), t.showDates(), t.showGrade(), t.showPeriod(),
-                t.showNationalId(), t.footerText(), logo, signatures);
+                t.showNationalId(), t.footerText(), logo, logo == null ? null : logoId, signatures);
     }
 
     /** El logo del tema, solo si es PNG o JPEG; si no, nulo (el PDF imprime el nombre de la institución). */
-    private byte[] themeLogo() {
+    private UUID themeLogoId() {
         return theme.logoAssetId().filter(id -> assets.find(id).map(a -> IMAGE_TYPES.contains(a.contentType())).orElse(false))
-                .map(this::read).orElse(null);
+                .orElse(null);
     }
 
     /** Bytes del asset, o nulo si ya no existe o no está listo (el PDF sale sin esa imagen en vez de fallar). */
