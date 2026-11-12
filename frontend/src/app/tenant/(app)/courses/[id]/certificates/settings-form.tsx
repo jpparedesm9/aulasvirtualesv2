@@ -8,7 +8,9 @@ import type { CertificateSettings } from '@/lib/certificates/types';
 
 const toPercent = (text: string): number | null => (text.trim() === '' ? null : Number(text));
 
-/** Configuración del certificado. Con `editable` pierde los controles (sin `canConfigure` o con el periodo cerrado) y se lee como lista. */
+/**
+ * Configuración del certificado. El formulario se siembra una vez con `settings`; las recargas posteriores solo actualizan el resumen (los
+ * obligatorios vivos) y no tocan lo editado. Tras guardar se resiembra con lo que devolvió el servidor. Con `editable` pierde los controles (sin `canConfigure` o con el periodo cerrado) y se lee como lista. */
 export function SettingsForm({ courseId, settings, editable }: { courseId: string; settings: CertificateSettings; editable: boolean }) {
   const t = useTranslations('certificates.settings');
   const te = useTranslations('certificates.errors');
@@ -47,7 +49,13 @@ export function SettingsForm({ courseId, settings, editable }: { courseId: strin
     setSaved(false);
     save.mutate(
       { participation, approval, minAttendancePercent: toPercent(minAttendance), minGradePercent: toPercent(minGrade) ?? 0, requireEndorsement: endorsement },
-      { onSuccess: () => setSaved(true) },
+      {
+        onSuccess: (res) => {
+          setParticipation(res.participation); setApproval(res.approval); setMinGrade(String(res.minGradePercent));
+          setMinAttendance(res.minAttendancePercent === null ? '' : String(res.minAttendancePercent)); setEndorsement(res.requireEndorsement);
+          setSaved(true);
+        },
+      },
     );
   };
   const touch = <T,>(set: (v: T) => void) => (v: T) => { set(v); setSaved(false); save.reset(); };

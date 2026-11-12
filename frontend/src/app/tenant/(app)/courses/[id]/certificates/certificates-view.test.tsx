@@ -18,16 +18,18 @@ const rows = [row('s1', 'Beto Estudiante'), row('s2', '=Carla Estudiante', { end
 interface Setup { settings?: CertificateSettings; view?: ParticipantsView; put?: () => Response }
 let current = course();
 const calls: Array<{ method: string; url: string; body: unknown }> = [];
-function mockApi({ settings: s = settings(), view = { restricted: false, rows }, put }: Setup = {}) {
+let stored = settings();
+function mockApi({ settings: initial = settings(), view = { restricted: false, rows }, put }: Setup = {}) {
   calls.length = 0;
+  stored = initial;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     const method = String(init?.method ?? 'GET');
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (/\/courses\/c1$/.test(url)) return Response.json(current);
     if (url.endsWith('/groups')) return Response.json([{ id: 'g1', name: 'Paralelo A', idNumber: null, description: '', students: 2, teachers: 0 }]);
-    if (url.endsWith('/certificate') && method === 'PUT') return put ? put() : Response.json({ ...s, ...(JSON.parse(String(init?.body))) });
-    if (url.endsWith('/certificate')) return Response.json(s);
+    if (url.endsWith('/certificate') && method === 'PUT') { if (put) return put(); stored = { ...stored, ...JSON.parse(String(init?.body)) }; return Response.json(stored); }
+    if (url.endsWith('/certificate')) return Response.json(stored);
     if (url.includes('/certificate/participants')) return Response.json(view);
     if (url.endsWith('/certificate/endorsements')) return Response.json({ changed: JSON.parse(String(init?.body)).userIds.length });
     return Response.json([]);
@@ -53,6 +55,17 @@ describe('CertificatesView', () => {
       participation: true, approval: true, minAttendancePercent: 80, minGradePercent: 70, requireEndorsement: true,
     }));
     expect(await screen.findByText('Configuración guardada.')).toBeInTheDocument();
+  });
+
+  it('una recarga en segundo plano no borra lo que se está editando', async () => {
+    mockApi();
+    show();
+    const grade = await screen.findByLabelText('Nota mínima (%)');
+    fireEvent.change(grade, { target: { value: '75' } });
+    stored = { ...stored, requiredItems: 5 };
+    window.dispatchEvent(new Event('visibilitychange'));
+    expect(await screen.findByText('5 ítems obligatorios · 2 tareas obligatorias')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nota mínima (%)')).toHaveValue(75);
   });
 
   it('vacío en asistencia envía null', async () => {

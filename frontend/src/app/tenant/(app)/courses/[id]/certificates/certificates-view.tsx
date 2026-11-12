@@ -29,8 +29,8 @@ export function CertificatesView({ courseId, course: initial, canIssue }: { cour
         {isPending ? <Skeleton className="h-40" /> : isError ? (
           <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{tc('retry')}</Button>}>{t('settings.loadError')}</Alert>
         ) : (
-          // La clave rehace el formulario con lo guardado cuando el servidor devuelve otra configuración.
-          <SettingsForm key={JSON.stringify(settings)} courseId={courseId} settings={settings} editable={settings.canConfigure && !course.readOnly} />
+          // Sin `key` por los datos: una recarga en segundo plano no debe borrar lo que se está editando ni el aviso de «guardado».
+          <SettingsForm courseId={courseId} settings={settings} editable={settings.canConfigure && !course.readOnly} />
         )}
       </section>
 
