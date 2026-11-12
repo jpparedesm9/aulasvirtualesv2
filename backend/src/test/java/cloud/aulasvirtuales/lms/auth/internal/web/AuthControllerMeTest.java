@@ -10,6 +10,8 @@ import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.billing.PlanKind;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.platform.PlatformAccount;
+import cloud.aulasvirtuales.lms.platform.PlatformAccounts;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import java.util.List;
 import java.util.Optional;
@@ -67,5 +69,30 @@ class AuthControllerMeTest {
         Entitlement basic = new Entitlement("BASIC", PlanKind.TIERED, 20, 3, true, true, null, null, false);
         when(entitlements.current()).thenReturn(basic);
         assertThat(controller.me().entitlement()).isEqualTo(basic);
+    }
+
+    /** Spec frente C §9: el participante ve su cédula en el perfil (solo la suya: {@code /me} responde por quien llama). */
+    @Test
+    void meCarriesTheOwnNationalId() {
+        when(accounts.findById(userId)).thenReturn(Optional.of(new UserAccount(userId, tenantId, "ana", "ana@x.test", "Ana",
+                UserAccount.UserStatusView.ACTIVE, "es", null, "LOCAL", false, null, true, "0102030405")));
+        assertThat(controller.me().nationalId()).isEqualTo("0102030405");
+    }
+
+    @Test
+    void meWithoutANationalIdSendsNull() {
+        assertThat(controller.me().nationalId()).isNull();
+    }
+
+    @Test
+    void platformAccountHasNoNationalId() {
+        UUID platformId = UUID.randomUUID();
+        PlatformAccounts platform = mock(PlatformAccounts.class);
+        when(platform.findById(platformId)).thenReturn(Optional.of(new PlatformAccount(platformId, "root@x.test")));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AuthenticatedPrincipal(platformId, null, AuthenticatedPrincipal.Kind.PLATFORM, "es"), null, List.of()));
+        AuthDtos.MeResponse me = new AuthController(null, null, accounts, platform, permissions, null, null, entitlements, true).me();
+        assertThat(me.kind()).isEqualTo("PLATFORM");
+        assertThat(me.nationalId()).isNull();
     }
 }

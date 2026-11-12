@@ -1895,7 +1895,7 @@
       }
     }
   },
-  "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "readOnly": "Tu nombre lo cambia un administrador; tu idioma y tu zona horaria, tú.", "preferences": "Idioma y zona horaria", "preferencesSaved": "Preferencias guardadas", "useDeviceZone": "Usar la de este dispositivo", "timezoneHelp": "Por ejemplo, America/Guayaquil", "timezoneInvalid": "Zona horaria no válida", "saved": "Perfil guardado", "membershipLink": "Mi membresía" },
+  "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "nationalId": "Cédula o documento", "readOnly": "Tu nombre lo cambia un administrador; tu idioma y tu zona horaria, tú.", "preferences": "Idioma y zona horaria", "preferencesSaved": "Preferencias guardadas", "useDeviceZone": "Usar la de este dispositivo", "timezoneHelp": "Por ejemplo, America/Guayaquil", "timezoneInvalid": "Zona horaria no válida", "saved": "Perfil guardado", "membershipLink": "Mi membresía" },
   "billing": {
     "aiNotInPlan": "Esta plataforma incluye inteligencia artificial. Se activa con un plan de pago.",
     "aiQuotaExceeded": "Tu institución agotó las consultas de IA de este mes. Puedes comprar un paquete o esperar al mes siguiente.",

@@ -4,7 +4,7 @@ import type { MeResponse } from '@/lib/tenant/types';
 import { __resetNavOpenForTests } from '@/lib/nav/nav-open';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 
-const me: MeResponse = { id: 'p1', kind: 'PLATFORM', email: 'root@x.test', displayName: 'Root Admin', locale: 'es', timezone: 'UTC', roles: [], capabilities: ['platform:*'], entitlement: null };
+const me: MeResponse = { id: 'p1', kind: 'PLATFORM', email: 'root@x.test', displayName: 'Root Admin', locale: 'es', timezone: 'UTC', roles: [], capabilities: ['platform:*'], entitlement: null, nationalId: null };
 let calls: { url: string; init?: RequestInit }[];
 
 beforeEach(() => {

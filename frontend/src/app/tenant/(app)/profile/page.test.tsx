@@ -59,6 +59,18 @@ describe('tenant /profile', () => {
     expect(collect((await ProfilePage()) as Node, (p) => 'locales' in p && !('userId' in p))[0]).toMatchObject({ timezone: '' });
   });
 
+  it('muestra la cédula propia, de solo lectura, si /me la trae (spec frente C §9)', async () => {
+    mocks.requireSession.mockResolvedValue({ me: { id: 'u1', displayName: 'Ana', email: 'ana@x.test', locale: 'es', timezone: 'UTC', capabilities: [], nationalId: '0102030405' }, access: 'tok' });
+    const items = collect((await ProfilePage()) as Node, (p) => Array.isArray(p.items))[0]!.items as { label: string; value: string }[];
+    expect(items).toContainEqual({ label: 'nationalId', value: '0102030405' });
+  });
+
+  it('sin cédula no pinta la línea', async () => {
+    session([]);
+    const items = collect((await ProfilePage()) as Node, (p) => Array.isArray(p.items))[0]!.items as { label: string }[];
+    expect(items.map((i) => i.label)).not.toContain('nationalId');
+  });
+
   it('shows the same zone, and preloads it in the form, for an administrator', async () => {
     session(['users:manage']);
     const el = (await ProfilePage()) as Node;

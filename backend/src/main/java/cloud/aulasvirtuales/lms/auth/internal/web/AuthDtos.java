@@ -17,5 +17,10 @@ public final class AuthDtos {
                               * Derecho de la institución (plan, tope de usuarios, IA); {@code null} para cuentas de plataforma o si no se pudo calcular.
                               * {@code usedUsers} sale de la caché de 30 s del derecho y puede ir hasta 30 s por detrás.
                               */
-                             Entitlement entitlement) { }
+                             Entitlement entitlement,
+                             /**
+                              * Cédula o documento del propio usuario (spec frente C §9: la ve en su perfil, sin editarla); {@code null} si no
+                              * tiene o si es una cuenta de plataforma.
+                              */
+                             String nationalId) { }
 }

@@ -37,6 +37,8 @@ export interface MeResponse {
   capabilities: string[];
   /** Derecho del plan de la institución; nulo para usuarios de plataforma (no pertenecen a una institución). */
   entitlement: Entitlement | null;
+  /** Cédula o documento del propio usuario, de solo lectura; nula si no tiene o si es de plataforma. */
+  nationalId: string | null;
 }
 
 /** RFC 9457 tal como lo emite el backend (ProblemAdvice). */

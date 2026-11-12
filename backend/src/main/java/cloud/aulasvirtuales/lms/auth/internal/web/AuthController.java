@@ -90,10 +90,10 @@ public class AuthController {
         AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
         if (p.kind() == AuthenticatedPrincipal.Kind.PLATFORM) {
             PlatformAccount acc = platformAccounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-            return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", "UTC", List.of("PLATFORM_ADMIN"), List.of("platform:*"), null);
+            return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", "UTC", List.of("PLATFORM_ADMIN"), List.of("platform:*"), null, null);
         }
         UserAccount u = accounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), zoneOrUtc(u.timezone()), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()), entitlementOrNull());
+        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), zoneOrUtc(u.timezone()), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()), entitlementOrNull(), u.nationalId());
     }
 
     /** La zona del perfil si es una zona IANA; si no (nula, en blanco o p. ej. {@code GMT+5} de datos antiguos), UTC: el frontend formatea con ella. */

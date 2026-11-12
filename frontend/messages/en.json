@@ -1895,7 +1895,7 @@
       }
     }
   },
-  "profile": { "title": "My profile", "description": "Your details and your password.", "displayName": "Name", "locale": "Language", "timezone": "Time zone", "readOnly": "An administrator changes your name; you change your language and time zone.", "preferences": "Language and time zone", "preferencesSaved": "Preferences saved", "useDeviceZone": "Use this device's zone", "timezoneHelp": "For example, America/Guayaquil", "timezoneInvalid": "Invalid time zone", "saved": "Profile saved", "membershipLink": "My membership" },
+  "profile": { "title": "My profile", "description": "Your details and your password.", "displayName": "Name", "locale": "Language", "timezone": "Time zone", "nationalId": "National ID or document", "readOnly": "An administrator changes your name; you change your language and time zone.", "preferences": "Language and time zone", "preferencesSaved": "Preferences saved", "useDeviceZone": "Use this device's zone", "timezoneHelp": "For example, America/Guayaquil", "timezoneInvalid": "Invalid time zone", "saved": "Profile saved", "membershipLink": "My membership" },
   "billing": {
     "aiNotInPlan": "This platform includes artificial intelligence. It is turned on with a paid plan.",
     "aiQuotaExceeded": "Your institution used up this month's AI queries. You can buy a pack or wait for next month.",

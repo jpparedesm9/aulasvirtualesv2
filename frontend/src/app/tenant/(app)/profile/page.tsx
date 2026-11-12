@@ -41,6 +41,8 @@ export default async function ProfilePage() {
             { label: ta('email'), value: me.email },
             { label: t('locale'), value: meLocale ? LOCALE_NAMES[meLocale] : me.locale },
             { label: t('timezone'), value: timezone || '—' },
+            // La llena la institución (spec frente C §9): aquí solo se ve, para que la persona avise si está mal antes de un certificado.
+            ...(me.nationalId ? [{ label: t('nationalId'), value: me.nationalId }] : []),
           ]} />
         </Card>
         {canEdit ? (
