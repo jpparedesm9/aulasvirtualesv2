@@ -38,6 +38,8 @@ public final class MaterialRequests {
 
     public record SetPublishWhenReady(@NotNull Boolean enabled) { }
 
+    public record SetRequiredForCertificate(@NotNull Boolean required) { }
+
     public record RequestUpload(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
                                 @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType,
                                 @Min(1) long sizeBytes) { }

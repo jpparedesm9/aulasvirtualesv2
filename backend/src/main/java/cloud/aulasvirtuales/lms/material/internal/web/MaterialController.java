@@ -24,6 +24,7 @@ import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestKn
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublishWhenReady;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetRequiredForCertificate;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
@@ -128,6 +129,11 @@ public class MaterialController {
     @PutMapping("/items/{itemId}/publish-when-ready")
     public ItemView publishWhenReady(@PathVariable UUID itemId, @Valid @RequestBody SetPublishWhenReady b) {
         return material.setPublishWhenReady(itemId, b.enabled());
+    }
+
+    @PutMapping("/items/{itemId}/required-for-certificate")
+    public ItemView requiredForCertificate(@PathVariable UUID itemId, @Valid @RequestBody SetRequiredForCertificate b) {
+        return material.setRequiredForCertificate(itemId, b.required());
     }
 
     @PostMapping("/courses/{courseId}/material/uploads")

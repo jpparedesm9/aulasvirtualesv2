@@ -28,6 +28,7 @@ public class CourseItem {
     @Enumerated(EnumType.STRING) @Column(nullable = false) private PublicationStatus status = PublicationStatus.DRAFT;
     @Column(name = "publish_at") private Instant publishAt;
     @Column(name = "publish_when_ready", nullable = false) private boolean publishWhenReady;
+    @Column(name = "required_for_certificate", nullable = false) private boolean requiredForCertificate = true;
     @Column(name = "page_html") private String pageHtml;
     @JdbcTypeCode(SqlTypes.JSON) @Column(name = "page_doc", columnDefinition = "jsonb") private String pageDoc;
     @Column(name = "asset_id") private UUID assetId;
@@ -89,6 +90,7 @@ public class CourseItem {
     public PublicationStatus getStatus() { return status; }
     public Instant getPublishAt() { return publishAt; }
     public boolean isPublishWhenReady() { return publishWhenReady; }
+    public boolean isRequiredForCertificate() { return requiredForCertificate; }
     public String getPageHtml() { return pageHtml; }
     public String getPageDoc() { return pageDoc; }
     public UUID getAssetId() { return assetId; }
@@ -100,6 +102,7 @@ public class CourseItem {
     public void setPosition(int position) { this.position = position; }
     public void setBlock(ItemBlock block) { this.block = block; touch(); }
     public void setPublishWhenReady(boolean value) { this.publishWhenReady = value; touch(); }
+    public void setRequiredForCertificate(boolean value) { this.requiredForCertificate = value; touch(); }
     public void moveTo(UUID sectionId) { this.sectionId = sectionId; touch(); }
     public void publish(Instant at) { status = PublicationStatus.PUBLISHED; publishAt = at; touch(); }
     public void schedule(Instant at) { status = PublicationStatus.SCHEDULED; publishAt = at; touch(); }

@@ -1023,6 +1023,14 @@ public class MaterialService implements Materials {
         return views.item(i, section(i.getSectionId()), now);
     }
 
+    /** Marca si el ítem cuenta para el certificado del curso (permiso de edición, luego curso abierto). Una página nunca cuenta: 422. */
+    public ItemView setRequiredForCertificate(UUID itemId, boolean required) {
+        CourseItem i = lockedEditableItem(itemId);
+        if (i.getKind() == ItemKind.PAGE) throw new DomainException(ErrorCode.VALIDATION);
+        i.setRequiredForCertificate(required);
+        return views.item(i, section(i.getSectionId()), Instant.now());
+    }
+
     /**
      * Un vídeo quedó listo: se publican, TRAS el commit que guardó el estado y en una transacción nueva, los ítems en borrador que
      * lo pidieron (R-C). Así nunca se retiene la fila del vídeo ({@code FOR UPDATE}) mientras se espera un curso: el orden es
