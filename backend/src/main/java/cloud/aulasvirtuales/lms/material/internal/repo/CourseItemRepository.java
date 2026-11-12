@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.material.internal.repo;
 
+import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import java.time.Instant;
@@ -13,6 +14,16 @@ import org.springframework.data.repository.query.Param;
 
 public interface CourseItemRepository extends JpaRepository<CourseItem, UUID> {
     List<CourseItem> findByCourseIdOrderByPositionAsc(UUID courseId);
+    /** Las columnas de un ítem que decide si es obligatorio y está vivo: sin {@code page_html} ni {@code page_doc}. */
+    record RequirementRow(UUID id, UUID sectionId, ItemKind kind, String title, int position, PublicationStatus status, Instant publishAt) { }
+
+    /** Ítems del curso marcados como obligatorios para el certificado y que no son páginas, sin cargar entidades. Filtra por tenant. */
+    @Query("""
+            select new cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository$RequirementRow(
+                   i.id, i.sectionId, i.kind, i.title, i.position, i.status, i.publishAt)
+              from CourseItem i
+             where i.courseId = :courseId and i.requiredForCertificate = true and i.kind <> cloud.aulasvirtuales.lms.material.ItemKind.PAGE""")
+    List<RequirementRow> findCertificateRequirements(@Param("courseId") UUID courseId);
     List<CourseItem> findBySectionIdOrderByPositionAsc(UUID sectionId);
     /** Solo el curso del ítem, sin cargar la entidad (para bloquear el curso antes de leer posiciones). Filtra por tenant. */
     @Query("select i.courseId from CourseItem i where i.id = :id")

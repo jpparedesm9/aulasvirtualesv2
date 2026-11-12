@@ -59,10 +59,14 @@ public class CertificateService {
 
     public record Disabled(boolean enabled) implements MyCertificate { }
 
-    /** {@code grade}: nula si el curso no tiene la aprobación activa. */
+    /**
+     * {@code grade}: nula si el curso no tiene la aprobación activa; {@code participationCertificate}/{@code approvalCertificate}: el más
+     * reciente de cada tipo (el vigente o, si no hay, el último revocado), nulo si no tiene ninguno.
+     */
     public record MyCertificateStatus(boolean enabled, Outcome participation, Outcome approval, int requiredDone, int requiredTotal,
                                       List<PendingItem> pending, AttendanceView attendance, GradeView grade, boolean requireEndorsement,
-                                      boolean endorsed) implements MyCertificate { }
+                                      boolean endorsed, IssuedRef participationCertificate,
+                                      IssuedRef approvalCertificate) implements MyCertificate { }
 
     public record PendingItem(UUID itemId, String title) { }
 
@@ -75,11 +79,14 @@ public class CertificateService {
 
     /**
      * Un estudiante del curso con su estado. {@code enrolmentStatus}: {@code ACTIVE}, {@code SUSPENDED} o {@code EXPIRED};
-     * {@code grade}: nula si el curso no tiene la aprobación activa; {@code endorsedBy}: nombre de quien dio el visto bueno.
+     * {@code grade}: nula si el curso no tiene la aprobación activa; {@code endorsedBy}: nombre de quien dio el visto bueno;
+     * {@code participationCertificate}/{@code approvalCertificate}: el más reciente de cada tipo (el vigente o, si no hay, el último
+     * revocado), nulo si no tiene ninguno.
      */
     public record ParticipantRow(UUID userId, String displayName, String username, List<GroupRef> groups, String enrolmentStatus,
                                  int requiredDone, int requiredTotal, AttendanceSummary attendance, GradeSummary grade, boolean endorsed,
-                                 String endorsedBy, Instant endorsedAt, Outcome participation, Outcome approval) { }
+                                 String endorsedBy, Instant endorsedAt, Outcome participation, Outcome approval,
+                                 IssuedRef participationCertificate, IssuedRef approvalCertificate) { }
 
     public record AttendanceSummary(int held, int attended, Integer percent) { }
 
@@ -165,10 +172,12 @@ public class CertificateService {
         ParticipantStatus s = evaluator.evaluate(config, List.of(me), clock.now()).get(me);
         GradeView grade = s.grade() == null ? null
                 : new GradeView(s.grade().percent(), config.minGradePercent(), s.grade().ungraded(), s.grade().awaitingSubmission());
+        Map<CertificateType, IssuedRef> mine = issued.latestByUser(courseId, List.of(me)).getOrDefault(me, Map.of());
         return new MyCertificateStatus(true, s.participation(), s.approval(), s.requiredDone(), s.requiredTotal(),
                 s.pending().stream().map(i -> new PendingItem(i.itemId(), i.title())).toList(),
                 new AttendanceView(s.attendance().held(), s.attendance().attended(), s.attendance().percent(), config.minAttendancePercent()),
-                grade, config.requireEndorsement(), s.endorsed());
+                grade, config.requireEndorsement(), s.endorsed(), mine.get(CertificateType.PARTICIPATION),
+                mine.get(CertificateType.APPROVAL));
     }
 
     /**
@@ -204,6 +213,7 @@ public class CertificateService {
         }
         Map<UUID, UserAccount> account = accounts.findAllById(people).stream().collect(Collectors.toMap(UserAccount::id, Function.identity()));
 
+        Map<UUID, Map<CertificateType, IssuedRef>> certificateOf = issued.latestByUser(courseId, asked);
         List<ParticipantRow> rows = new ArrayList<>(shown.size());
         for (ParticipantStatus s : shown) {
             UserAccount a = account.get(s.userId());
@@ -211,10 +221,12 @@ public class CertificateService {
             UserAccount by = e == null || e.endorsedBy() == null ? null : account.get(e.endorsedBy());
             GradeSummary grade = s.grade() == null ? null
                     : new GradeSummary(s.grade().percent(), s.grade().ungraded(), s.grade().awaitingSubmission());
+            Map<CertificateType, IssuedRef> certificates = certificateOf.getOrDefault(s.userId(), Map.of());
             rows.add(new ParticipantRow(s.userId(), a == null ? null : name(a), a == null ? null : a.username(),
                     groupsOf.getOrDefault(s.userId(), List.of()), enrolment.get(s.userId()), s.requiredDone(), s.requiredTotal(),
                     new AttendanceSummary(s.attendance().held(), s.attendance().attended(), s.attendance().percent()), grade, s.endorsed(),
-                    by == null ? null : name(by), e == null ? null : e.endorsedAt(), s.participation(), s.approval()));
+                    by == null ? null : name(by), e == null ? null : e.endorsedAt(), s.participation(), s.approval(),
+                    certificates.get(CertificateType.PARTICIPATION), certificates.get(CertificateType.APPROVAL)));
         }
         Collator collator = Collator.getInstance(Locale.forLanguageTag("es"));
         rows.sort(Comparator.comparing((ParticipantRow r) -> Objects.toString(r.displayName(), ""), collator)

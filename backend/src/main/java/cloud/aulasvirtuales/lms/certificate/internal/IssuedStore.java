@@ -1,11 +1,13 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +37,19 @@ class IssuedStore {
     /** Lo que se inserta al emitir; {@code issuedBy} nulo = emisión automática. */
     record NewIssued(UUID id, UUID courseId, UUID userId, CertificateType type, String code, Instant issuedAt, UUID issuedBy,
                      boolean manual, String manualNote, String snapshotJson, UUID pdfAssetId) { }
+
+    /** Una fila de «Mis certificados», con lo impreso en la foto. {@code hours}: nula si la plantilla no la imprimió. */
+    record Mine(UUID id, String code, CertificateType type, String status, String courseName, BigDecimal hours, Instant issuedAt,
+                String verificationUrl) { }
+
+    /** Una fila de la lista de la institución. */
+    record Listed(UUID id, String code, CertificateType type, String status, String participantName, String courseName, Instant issuedAt,
+                  boolean manual, Instant revokedAt) { }
+
+    /** Filtros de la lista de la institución; todos opcionales. {@code codeLike}/{@code textLike}: ya con comodines y escapados. */
+    record Filter(String codeLike, String textLike, String status, UUID courseId, Instant from, Instant to) { }
+
+    record Found(List<Listed> items, long total) { }
 
     private final JdbcClient jdbc;
 
@@ -132,6 +147,72 @@ class IssuedStore {
                 UPDATE certificate SET status = 'REVOKED', revoked_at = now(), revoked_by = :by, revoke_reason = :reason
                  WHERE id = :id AND status = 'VALID'""")
                 .param("id", id).param("reason", reason).param("by", by).update() == 1;
+    }
+
+    /**
+     * El certificado más reciente de cada tipo de estas personas en el curso: el vigente y, si no hay, el último revocado (a lo sumo
+     * uno vigente por tipo). Una consulta para todas.
+     */
+    @Transactional(readOnly = true)
+    Map<UUID, Map<CertificateType, IssuedRef>> latestByUser(UUID courseId, Collection<UUID> userIds) {
+        Map<UUID, Map<CertificateType, IssuedRef>> out = new HashMap<>();
+        if (userIds.isEmpty()) return out;
+        jdbc.sql("""
+                SELECT DISTINCT ON (user_id, type) user_id, type, id, code, status, issued_at FROM certificate
+                 WHERE course_id = :course AND user_id = ANY(CAST(:users AS uuid[]))
+                 ORDER BY user_id, type, (status = 'VALID') DESC, issued_at DESC, id""")
+                .param("course", courseId).param("users", userIds.toArray(UUID[]::new))
+                .query(rs -> {
+                    out.computeIfAbsent(rs.getObject("user_id", UUID.class), u -> new EnumMap<>(CertificateType.class))
+                            .put(CertificateType.valueOf(rs.getString("type")), new IssuedRef(rs.getObject("id", UUID.class),
+                                    rs.getString("code"), rs.getString("status"), rs.getTimestamp("issued_at").toInstant()));
+                });
+        return out;
+    }
+
+    /** Los certificados de la persona, vigentes y revocados, el más reciente primero. */
+    @Transactional(readOnly = true)
+    List<Mine> mine(UUID userId) {
+        return jdbc.sql("""
+                SELECT id, code, type, status, issued_at, snapshot ->> 'courseName' AS course_name,
+                       (snapshot ->> 'hours')::numeric AS hours, snapshot ->> 'verificationUrl' AS verification_url
+                  FROM certificate WHERE user_id = :user ORDER BY issued_at DESC, id""")
+                .param("user", userId)
+                .query((rs, n) -> new Mine(rs.getObject("id", UUID.class), rs.getString("code"), CertificateType.valueOf(rs.getString("type")),
+                        rs.getString("status"), rs.getString("course_name"), rs.getBigDecimal("hours"),
+                        rs.getTimestamp("issued_at").toInstant(), rs.getString("verification_url"))).list();
+    }
+
+    /** Página de la lista de la institución, la más reciente primero, y el total que cumple los filtros. */
+    @Transactional(readOnly = true)
+    Found search(Filter f, int offset, int limit) {
+        String where = """
+                 WHERE (CAST(:status AS text) IS NULL OR status = :status)
+                   AND (CAST(:course AS uuid) IS NULL OR course_id = :course)
+                   AND (CAST(:from AS timestamptz) IS NULL OR issued_at >= :from)
+                   AND (CAST(:to AS timestamptz) IS NULL OR issued_at < :to)
+                   AND (CAST(:text AS text) IS NULL
+                        OR replace(code, '-', '') LIKE :code ESCAPE '\\'
+                        OR snapshot ->> 'participantName' ILIKE :text ESCAPE '\\'
+                        OR snapshot ->> 'courseName' ILIKE :text ESCAPE '\\')""";
+        long total = bind(jdbc.sql("SELECT count(*) FROM certificate " + where), f).query(Long.class).single();
+        List<Listed> items = bind(jdbc.sql("""
+                SELECT id, code, type, status, issued_at, manual, revoked_at, snapshot ->> 'participantName' AS participant_name,
+                       snapshot ->> 'courseName' AS course_name FROM certificate""" + " " + where
+                + " ORDER BY issued_at DESC, id LIMIT :limit OFFSET :offset"), f)
+                .param("limit", limit).param("offset", offset)
+                .query((rs, n) -> new Listed(rs.getObject("id", UUID.class), rs.getString("code"), CertificateType.valueOf(rs.getString("type")),
+                        rs.getString("status"), rs.getString("participant_name"), rs.getString("course_name"),
+                        rs.getTimestamp("issued_at").toInstant(), rs.getBoolean("manual"),
+                        rs.getTimestamp("revoked_at") == null ? null : rs.getTimestamp("revoked_at").toInstant())).list();
+        return new Found(items, total);
+    }
+
+    private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, Filter f) {
+        return spec.param("status", f.status(), java.sql.Types.VARCHAR).param("course", f.courseId(), java.sql.Types.OTHER)
+                .param("from", f.from() == null ? null : Timestamp.from(f.from()), java.sql.Types.TIMESTAMP)
+                .param("to", f.to() == null ? null : Timestamp.from(f.to()), java.sql.Types.TIMESTAMP)
+                .param("text", f.textLike(), java.sql.Types.VARCHAR).param("code", f.codeLike() == null ? "" : f.codeLike());
     }
 
     private static Issued map(ResultSet rs) throws SQLException {

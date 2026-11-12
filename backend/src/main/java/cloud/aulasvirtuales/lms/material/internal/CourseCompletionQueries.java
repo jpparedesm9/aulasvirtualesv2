@@ -1,10 +1,9 @@
 package cloud.aulasvirtuales.lms.material.internal;
 
 import cloud.aulasvirtuales.lms.material.CourseCompletion;
-import cloud.aulasvirtuales.lms.material.ItemKind;
-import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
+import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository.RequirementRow;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -40,11 +39,10 @@ class CourseCompletionQueries implements CourseCompletion {
             if (Publication.live(s.getStatus(), s.getPublishAt(), at)) live.put(s.getId(), s);
         }
         List<RequiredItem> out = new ArrayList<>();
-        for (CourseItem i : items.findByCourseIdOrderByPositionAsc(courseId)) {
-            CourseSection s = live.get(i.getSectionId());
-            if (s == null || i.getKind() == ItemKind.PAGE || !i.isRequiredForCertificate()
-                    || !Publication.live(i.getStatus(), i.getPublishAt(), at)) continue;
-            out.add(new RequiredItem(i.getId(), s.getId(), i.getKind(), i.getTitle(), s.getPosition(), i.getPosition()));
+        for (RequirementRow i : items.findCertificateRequirements(courseId)) {
+            CourseSection s = live.get(i.sectionId());
+            if (s == null || !Publication.live(i.status(), i.publishAt(), at)) continue;
+            out.add(new RequiredItem(i.id(), s.getId(), i.kind(), i.title(), s.getPosition(), i.position()));
         }
         out.sort(Comparator.comparingInt(RequiredItem::sectionPosition).thenComparingInt(RequiredItem::position));
         return out;
