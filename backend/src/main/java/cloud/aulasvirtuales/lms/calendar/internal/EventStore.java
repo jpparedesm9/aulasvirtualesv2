@@ -114,10 +114,15 @@ public class EventStore {
                 .param("id", id).update() == 1;
     }
 
-    /** {@code since} = la reunión empezó; nulo = terminó. Por id de reunión de RealtimeKit; {@code false} si ningún evento la tiene. */
+    /**
+     * {@code since} = la reunión empezó; nulo = terminó. Por id de reunión de RealtimeKit; {@code false} si ningún evento la tiene. El
+     * primer inicio queda además en {@code meeting_held_at} (la sesión se celebró), que ni el fin ni un nuevo inicio cambian.
+     */
     @Transactional
     public boolean setLive(UUID meetingId, Instant since) {
-        return jdbc.sql("UPDATE event SET meeting_live_since = :since WHERE meeting_id = :m").param("m", meetingId).param("since", odt(since)).update() == 1;
+        return jdbc.sql("UPDATE event SET meeting_live_since = CAST(:since AS timestamptz),"
+                        + " meeting_held_at = COALESCE(meeting_held_at, CAST(:since AS timestamptz)) WHERE meeting_id = :m")
+                .param("m", meetingId).param("since", odt(since)).update() == 1;
     }
 
     /** Reunión que termina: {@code live_since} y duración planificada, para medir minutos (ADR-0101). */
@@ -151,11 +156,22 @@ public class EventStore {
                         rs.getInt("duration_minutes"))).optional();
     }
 
-    /** Registra la primera entrada de una persona a una reunión (idempotente); bajo la institución del contexto (RLS). */
+    /**
+     * Registra la primera entrada de una persona a una reunión (idempotente); bajo la institución del contexto (RLS). Queda ligada al
+     * evento: la reunión puede olvidarse ({@link #clearMeeting}) y la asistencia sigue contando.
+     */
     @Transactional
-    public void recordJoin(UUID tenantId, UUID meetingId, UUID userId) {
-        jdbc.sql("INSERT INTO event_meeting_join (tenant_id, meeting_id, user_id) VALUES (:t, :m, :u) ON CONFLICT (meeting_id, user_id) DO NOTHING")
-                .param("t", tenantId).param("m", meetingId).param("u", userId).update();
+    public void recordJoin(UUID tenantId, UUID eventId, UUID meetingId, UUID userId) {
+        jdbc.sql("INSERT INTO event_meeting_join (tenant_id, event_id, meeting_id, user_id) VALUES (:t, :e, :m, :u)"
+                        + " ON CONFLICT (meeting_id, user_id) DO NOTHING")
+                .param("t", tenantId).param("e", eventId).param("m", meetingId).param("u", userId).update();
+    }
+
+    /** Eventos del curso cuya reunión llegó a iniciarse alguna vez ({@code meeting_held_at}), aunque ya terminara u olvidara la reunión. */
+    @Transactional(readOnly = true)
+    public List<Row> heldOfCourse(UUID courseId) {
+        return jdbc.sql(SELECT + " WHERE course_id = :c AND meeting_held_at IS NOT NULL ORDER BY starts_at, id").param("c", courseId)
+                .query(EventStore::map).list();
     }
 
     @Transactional(readOnly = true)

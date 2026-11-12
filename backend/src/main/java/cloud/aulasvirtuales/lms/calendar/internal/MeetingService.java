@@ -76,7 +76,8 @@ public class MeetingService {
             UUID meetingId = e.meetingId() != null ? e.meetingId() : ensureMeeting(cfg, eventId, now);
             String token = client.addParticipant(cfg, new AddParticipant(meetingId, userId, displayName(userId), null,
                     host ? cfg.presetHost() : cfg.presetParticipant(), closes));
-            store.recordJoin(TenantContext.require(), meetingId, userId);   // para medir minutos × participantes al terminar (ADR-0101)
+            // para medir minutos × participantes al terminar (ADR-0101) y la asistencia del certificado (por evento, spec frente C §4.2)
+            store.recordJoin(TenantContext.require(), eventId, meetingId, userId);
             log.info("Entrada a la reunión del evento {} (usuario {}, rol {})", eventId, userId, host ? "HOST" : "PARTICIPANT");
             return new MeetingJoin(token, host ? "HOST" : "PARTICIPANT", closes, e.title(), entitlements.recordingAllowed(TenantContext.require()));
         } catch (RealtimeKitException ex) {
