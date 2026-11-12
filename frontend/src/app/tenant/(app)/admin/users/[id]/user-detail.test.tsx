@@ -12,6 +12,48 @@ const detail = (over: Partial<UserWithRoles['user']> = {}, userRoles: string[] =
 });
 const problem = (status: number, code: string) => new Response(JSON.stringify({ status, code, detail: 'x' }), { status, headers: { 'content-type': 'application/problem+json' } });
 
+describe('UserDetail: cédula', () => {
+  beforeEach(() => { vi.restoreAllMocks(); refresh.mockClear(); });
+  function record() {
+    const calls: { url: string; method?: string; body: Record<string, unknown> }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { calls.push({ url: String(input), method: init?.method, body: JSON.parse(String(init?.body)) }); return Response.json({}); });
+    return calls;
+  }
+
+  it('guarda y borra la cédula; más de 30 caracteres muestra error', async () => {
+    const calls = record();
+    const { unmount } = render(<UserDetail initial={detail()} roles={roles} canManage canManageRoles={false} canManageMembership={false} />);
+    await userEvent.type(screen.getByLabelText('Cédula o documento'), '  1712345678 ');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ url: '/bff/tenant/users/u1', method: 'PATCH', body: { nationalId: '1712345678' } });
+    unmount();
+
+    calls.length = 0;
+    render(<UserDetail initial={detail({ nationalId: '1712345678' })} roles={roles} canManage canManageRoles={false} canManageMembership={false} />);
+    const input = screen.getByLabelText('Cédula o documento');
+    expect(input).toHaveValue('1712345678');
+    await userEvent.clear(input);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]!.body).toMatchObject({ nationalId: '' });
+
+    calls.length = 0;
+    await userEvent.type(input, 'x'.repeat(31));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Máximo 30 caracteres.')).toBeInTheDocument();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('si no cambió la cédula no la envía', async () => {
+    const calls = record();
+    render(<UserDetail initial={detail({ nationalId: '1712345678' })} roles={roles} canManage canManageRoles={false} canManageMembership={false} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]!.body).not.toHaveProperty('nationalId');
+  });
+});
+
 describe('UserDetail', () => {
   beforeEach(() => { vi.restoreAllMocks(); refresh.mockClear(); });
 

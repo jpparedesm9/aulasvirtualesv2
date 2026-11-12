@@ -43,6 +43,8 @@ export interface UserAccount {
   locked: boolean;
   /** Último inicio de sesión; nulo = nunca ha entrado. */
   lastLoginAt: string | null;
+  /** Cédula o documento (sale en el certificado); ausente o nulo = sin registrar. */
+  nationalId?: string | null;
 }
 
 export interface UserWithRoles { user: UserAccount; roles: string[] }
@@ -52,7 +54,9 @@ export interface RoleView { id: string; code: string; name: string; archetype: s
 /** `POST /api/tenant/users`: el backend no acepta `roles` ni `timezone` al crear (los roles van por `PUT …/roles`). */
 export interface CreateUser { username: string; email: string; displayName: string; password: string; locale?: 'es' | 'en' }
 
-export interface PatchUser { displayName?: string; locale?: 'es' | 'en'; timezone?: string; status?: UserStatus }
+export interface PatchUser { displayName?: string; locale?: 'es' | 'en'; timezone?: string; status?: UserStatus;
+  /** Hasta 30 caracteres tras recortar; `""` la borra. */
+  nationalId?: string }
 
 export interface TenantThemeView { themeCode: string; overrides: ThemeOverrides; logoAssetId: string | null; faviconAssetId: string | null; customCss: string; version: number }
 export interface ThemeUpdate { themeCode: string; overrides: ThemeOverrides; logoAssetId: string | null; faviconAssetId: string | null; customCss: string }
@@ -68,7 +72,9 @@ export interface CategoryDto { id: string; parentId: string | null; name: string
 export type GroupMode = 'NONE' | 'VISIBLE' | 'SEPARATE';
 /** Paralelo mínimo, como lo referencian participantes, métodos y eventos. */
 export interface GroupRef { id: string; name: string }
-export interface CourseDto { id: string; categoryId: string | null; shortName: string; fullName: string; idNumber: string | null; summary: string; visible: boolean; startAt: string | null; endAt: string | null; groupMode: GroupMode; periodId: string | null; readOnly: boolean }
+export interface CourseDto { id: string; categoryId: string | null; shortName: string; fullName: string; idNumber: string | null; summary: string; visible: boolean; startAt: string | null; endAt: string | null; groupMode: GroupMode; periodId: string | null; readOnly: boolean;
+  /** Duración en horas (múltiplos de 0,5); nulo/ausente = sin horas. */
+  hours?: number | null }
 /**
  * Qué puede hacer quien pregunta en el curso. En un curso de solo lectura (`readOnly`) las escrituras bajan a `false`; `canViewAsEditor`
  * (tiene `course:update`) no baja: decide solo lecturas (ver el contenido y los borradores como editor sin estar matriculado).
@@ -134,6 +140,8 @@ export interface MaterialItemDto {
   visibleToStudents: boolean; file: MaterialFileInfo | null; link: { url: string } | null; video: MaterialVideoInfo | null;
   /** Solo VIDEO: se publicará solo cuando el vídeo esté listo (fase 2). */
   publishWhenReady?: boolean;
+  /** Cuenta para el certificado; ausente cuenta como obligatorio (el servidor lo marca así por defecto). Las páginas no se marcan. */
+  requiredForCertificate?: boolean;
 }
 /** Conocimiento del vídeo (GET …/items/{itemId}/knowledge, spec VIDEO_SERVICE §3.9): texto escrito por un modelo, siempre se pinta como texto plano. */
 export interface VideoKnowledgeChapter { index: number; title: string; startSec: number; endSec: number; summary: string; keyPoints: string[]; frameRefs: unknown[] }

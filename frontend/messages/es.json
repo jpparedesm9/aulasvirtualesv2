@@ -1175,7 +1175,8 @@
       "quotaLabel": "Usuarios", "quotaOf": "{used} de {max}", "quotaUnlimited": "{used, plural, one {# usuario} other {# usuarios}} (sin límite)", "quotaNear": "Cerca del tope", "quotaNearBody": "Estás cerca del tope de usuarios de tu plan ({max}). Al llegar al tope no podrás crear más usuarios.", "quotaFull": "Has llegado al tope de usuarios de tu plan.", "planLimit": "Tu plan admite {max} usuarios y ya hay {used}.", "planLimitGeneric": "Tu plan ya llegó al tope de usuarios.", "seePlans": "Ver planes", "askAdmin": "Pídele al administrador de tu institución que cambie el plan.",
       "duplicate": "Ya existe un usuario con ese nombre de usuario o ese correo.", "createBody": "Se crea con una contraseña temporal. Con el correo de bienvenida la persona recibe un enlace para elegir su propia contraseña; si no lo envías, compártele la temporal por un canal seguro.", "sendWelcome": "Enviar correo de bienvenida", "sendWelcomeHelp": "Incluye su usuario y un enlace, válido 7 días, para que elija su contraseña.",
       "rolesFailed": "Usuario creado, pero no se pudieron asignar los roles.", "authMethod": "Método de acceso", "noRoles": "Sin roles", "rolesHelp": "Los permisos del usuario son la suma de sus roles.",
-      "statusConflict": "No puedes suspenderte a ti mismo ni al último administrador.", "account": "Cuenta", "profile": "Datos", "pendingNote": "La cuenta está pendiente de activación.", "suspend": {"title": "¿Suspender a {name}?", "confirm": "Suspender", "general": "Si tiene una suscripción activa, se cancelará su cobro.", "paying": "Este miembro tiene una suscripción activa. Se cancelará su cobro.", "refundFailed": "Usuario suspendido y cobro cancelado, pero PayPal no pudo hacer el reembolso. Puedes reintentarlo desde Ingresos.", "doneRefunded": "Cobro cancelado y último pago reembolsado", "suspendFailedRefunded": "Se canceló el cobro y se reembolsó el último pago, pero no se pudo suspender al usuario. Vuelve a intentar la suspensión.", "suspendFailedRefundFailed": "Se canceló el cobro, pero PayPal no pudo hacer el reembolso y tampoco se pudo suspender al usuario. Vuelve a intentar la suspensión."}
+      "statusConflict": "No puedes suspenderte a ti mismo ni al último administrador.", "account": "Cuenta", "profile": "Datos", "pendingNote": "La cuenta está pendiente de activación.", "suspend": {"title": "¿Suspender a {name}?", "confirm": "Suspender", "general": "Si tiene una suscripción activa, se cancelará su cobro.", "paying": "Este miembro tiene una suscripción activa. Se cancelará su cobro.", "refundFailed": "Usuario suspendido y cobro cancelado, pero PayPal no pudo hacer el reembolso. Puedes reintentarlo desde Ingresos.", "doneRefunded": "Cobro cancelado y último pago reembolsado", "suspendFailedRefunded": "Se canceló el cobro y se reembolsó el último pago, pero no se pudo suspender al usuario. Vuelve a intentar la suspensión.", "suspendFailedRefundFailed": "Se canceló el cobro, pero PayPal no pudo hacer el reembolso y tampoco se pudo suspender al usuario. Vuelve a intentar la suspensión."},
+      "nationalId": "Cédula o documento", "nationalIdTooLong": "Máximo 30 caracteres."
     },
     "roles": { "title": "Roles", "description": "Roles disponibles en la institución.", "code": "Código", "name": "Nombre", "archetype": "Arquetipo", "empty": "Aún no hay roles" },
     "theme": {
@@ -2027,6 +2028,9 @@
     "emptyBody": "Prueba con otra búsqueda o categoría.",
     "shortName": "Código",
     "shortNameHelp": "Identificador corto y único, por ejemplo MAT101.",
+    "hours": "Duración (horas)",
+    "hoursHelp": "Opcional. Se imprime en el certificado.",
+    "hoursInvalid": "Escribe las horas en múltiplos de 0,5, entre 0,5 y 9999.",
     "fullName": "Nombre completo",
     "summary": "Descripción",
     "category": "Categoría",
@@ -2420,6 +2424,10 @@
   "publishWhenReady": "Publicar cuando esté listo",
   "publishWhenReadyOff": "No publicar automáticamente",
   "publishWhenReadyBadge": "Se publica al estar listo",
+  "requiredForCertificate": "Obligatorio para el certificado",
+  "notRequiredBadge": "No obligatorio",
+  "toastRequiredForCertificate": "Ahora es obligatorio para el certificado",
+  "toastRequiredForCertificateOff": "Ya no es obligatorio para el certificado",
   "toastPublishWhenReady": "Se publicará en cuanto el vídeo esté listo",
   "toastPublishWhenReadyOff": "Ya no se publicará automáticamente",
   "videoProcessing": "El vídeo se está procesando. Estará disponible en unos minutos.",
@@ -4160,6 +4168,21 @@
       "NOT_REACHED": "No alcanzó la nota",
       "NOT_ENABLED": "—"
     },
-    "noGroup": "Sin paralelo"
+    "noGroup": "Sin paralelo",
+    "mine": {
+      "title": "Tu certificado",
+      "kindParticipation": "participación",
+      "kindApproval": "aprobación",
+      "progress": "Ítems obligatorios completados",
+      "progressText": "{done} de {total} ítems obligatorios",
+      "pending": "Te falta completar: {titles}",
+      "pendingMore": "Te falta completar: {titles} y {more} más",
+      "attendance": "Asistencia: {attended} de {held} sesiones (mínimo {min} %)",
+      "grade": "Nota actual: {percent} % (mínimo {min} %)",
+      "qualified": "Ya cumples los requisitos del certificado de {kind}.",
+      "awaitingEndorsement": "Cumples los requisitos; falta el visto bueno del instructor.",
+      "awaitingGrading": "Pendiente de calificación: hay entregas obligatorias sin calificar.",
+      "notReached": "Tu nota actual ({percent} %) no alcanza el mínimo de {min} %."
+    }
   }
 }

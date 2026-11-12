@@ -66,6 +66,15 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
       .then(() => toast({ title: t(next ? 'toastPublishWhenReady' : 'toastPublishWhenReadyOff'), tone: 'success' }))
       .catch(onError);
   };
+  // Las páginas no cuentan para el certificado; el resto es obligatorio salvo que se marque lo contrario.
+  const countsForCertificate = item.kind !== 'PAGE';
+  const required = item.requiredForCertificate !== false;
+  const toggleRequired = () => {
+    const next = !required;
+    actions.setRequiredForCertificate(item.id, next)
+      .then(() => toast({ title: t(next ? 'toastRequiredForCertificate' : 'toastRequiredForCertificateOff'), tone: 'success' }))
+      .catch(onError);
+  };
   const menuButton = (el: ParentNode | null) => el?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ?? null;
   /** El menú de esta fila puede haberse recreado (p. ej. al moverla a otra sección): se busca por identificador. */
   const focusRow = () => {
@@ -111,6 +120,7 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
             {readOnly ? null : <TranscribeButton courseId={courseId} item={item} />}
             {readOnly ? null : <VideoSubtitles item={item} />}
             {!readOnly && item.publishWhenReady && hosted?.status !== 'FAILED' ? <Badge tone="accent" size="sm">{t('publishWhenReadyBadge')}</Badge> : null}
+            {!readOnly && countsForCertificate && !required ? <Badge size="sm">{t('notRequiredBadge')}</Badge> : null}
             {!readOnly && hiddenBySection ? <Badge tone="warning" size="sm">{t('hiddenBySection')}</Badge> : null}
           </span>
         </div>
@@ -138,6 +148,9 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
                 <DropdownMenuItem onSelect={togglePublishWhenReady}>
                   {item.publishWhenReady ? <TimerOff {...ICON} /> : <Timer {...ICON} />}{t(item.publishWhenReady ? 'publishWhenReadyOff' : 'publishWhenReady')}
                 </DropdownMenuItem>
+              ) : null}
+              {countsForCertificate ? (
+                <DropdownMenuCheckboxItem checked={required} onSelect={toggleRequired}>{t('requiredForCertificate')}</DropdownMenuCheckboxItem>
               ) : null}
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger><LayoutList {...ICON} />{tu('blockMenu')}</DropdownMenuSubTrigger>

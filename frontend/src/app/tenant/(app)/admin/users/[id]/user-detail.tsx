@@ -19,6 +19,8 @@ const schema = z.object({
   // Vacío se admite (el backend deja la zona por defecto); si hay valor, Intl debe entenderlo.
   timezone: z.string().check(z.trim(), z.refine((v) => !v || isValidZone(v), 'timezoneInvalid')),
   status: z.enum(['PENDING', 'ACTIVE', 'SUSPENDED']),
+  // Cédula o documento: vacío la borra; el servidor admite hasta 30 caracteres tras recortar.
+  nationalId: z.string().check(z.trim(), z.maxLength(30, 'nationalIdTooLong')),
 });
 
 export interface UserDetailProps { initial: UserWithRoles; roles: RoleView[]; canManage: boolean; canManageRoles: boolean; canManageMembership: boolean }
@@ -35,11 +37,13 @@ export function UserDetail({ initial, roles, canManage, canManageRoles, canManag
 
   const { form, onSubmit, formError, pending } = useApiForm({
     schema, fallbackError: te('network'),
-    defaultValues: { displayName: user.displayName, locale: isLocale(user.locale) ? user.locale : 'es', timezone: user.timezone ?? '', status: user.status },
+    defaultValues: { displayName: user.displayName, locale: isLocale(user.locale) ? user.locale : 'es', timezone: user.timezone ?? '', status: user.status, nationalId: user.nationalId ?? '' },
     mutate: async (v) => {
       // `PENDING` no se puede fijar desde aquí: solo se envía `status` si la cuenta ya está activa o suspendida.
       const body: PatchUser = { displayName: v.displayName, locale: v.locale, timezone: v.timezone };
       if (user.status !== 'PENDING') body.status = v.status;
+      // Solo viaja si cambió: reenviar la misma cédula no aporta nada.
+      if (v.nationalId !== (user.nationalId ?? '')) body.nationalId = v.nationalId;
       try {
         await api.patch(`tenant/users/${encodeURIComponent(user.id)}`, body);
       } catch (e) {
@@ -50,7 +54,7 @@ export function UserDetail({ initial, roles, canManage, canManageRoles, canManag
     onSuccess: () => { saved.current = true; toast({ title: t('saved'), tone: 'success' }); router.refresh(); },
   });
   const { register, watch, setValue, formState: { errors } } = form;
-  const msg = (m?: string) => (m === 'required' ? ta('fieldRequired') : m === 'timezoneInvalid' ? tp('timezoneInvalid') : m);
+  const msg = (m?: string) => (m === 'required' ? ta('fieldRequired') : m === 'timezoneInvalid' ? tp('timezoneInvalid') : m === 'nationalIdTooLong' ? t('nationalIdTooLong') : m);
 
   // Suspender a quien hoy está activo pasa por una confirmación: suspenderlo cancela el cobro de su membresía.
   const [suspending, setSuspending] = useState(false);
@@ -106,6 +110,9 @@ export function UserDetail({ initial, roles, canManage, canManageRoles, canManag
             </Field>
             <Field htmlFor="timezone" label={t('timezone')} help={tp('timezoneHelp')} error={msg(errors.timezone?.message)}>
               <Input id="timezone" autoComplete="off" {...register('timezone')} />
+            </Field>
+            <Field htmlFor="nationalId" label={t('nationalId')} error={msg(errors.nationalId?.message)}>
+              <Input id="nationalId" autoComplete="off" {...register('nationalId')} />
             </Field>
             {user.status === 'PENDING' ? (
               <Alert tone="info">{t('pendingNote')}</Alert>

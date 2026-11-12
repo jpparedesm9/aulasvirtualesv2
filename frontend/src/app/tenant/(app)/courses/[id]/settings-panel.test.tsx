@@ -5,7 +5,7 @@ import { SettingsPanel } from './settings-panel';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 
-const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false };
+const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false, hours: null };
 const period = (id: string, name: string, status: PeriodDto['status']): PeriodDto => ({ id, name, code: null, startsOn: null, endsOn: null, status, courseCount: null });
 const periods = [period('p1', '2026-1', 'ACTIVE'), period('p2', '2025-2', 'CLOSED')];
 
@@ -86,5 +86,55 @@ describe('SettingsPanel: periodo', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Eliminar curso' }));
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
     expect(await screen.findByText('El periodo de este curso está cerrado: es de solo lectura y no admite cambios.')).toBeInTheDocument();
+  });
+});
+
+describe('SettingsPanel: horas', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('guarda las horas (40 y 7,5) y las borra', async () => {
+    const patches = serve([]);
+    const { unmount } = show();
+    await userEvent.type(screen.getByLabelText('Duración (horas)'), '40');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ hours: 40 });
+    expect(patches[0]).not.toHaveProperty('clearHours');
+    unmount();
+
+    patches.length = 0;
+    show({ ...course, hours: 40 });
+    const input = screen.getByLabelText('Duración (horas)');
+    expect(input).toHaveValue('40');
+    await userEvent.clear(input);
+    await userEvent.type(input, '7,5');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ hours: 7.5 });
+
+    patches.length = 0;
+    await userEvent.clear(input);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ clearHours: true });
+    expect(patches[0]).not.toHaveProperty('hours');
+  });
+
+  it('un curso sin horas y sin escribir nada no envía ni hours ni clearHours', async () => {
+    const patches = serve([]);
+    show();
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).not.toHaveProperty('hours');
+    expect(patches[0]).not.toHaveProperty('clearHours');
+  });
+
+  it.each(['0', '7,3', 'abc', '10000'])('«%s» no es válido: se avisa y no se envía nada', async (value) => {
+    const patches = serve([]);
+    show();
+    await userEvent.type(screen.getByLabelText('Duración (horas)'), value);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Escribe las horas en múltiplos de 0,5, entre 0,5 y 9999.')).toBeInTheDocument();
+    expect(patches).toHaveLength(0);
   });
 });

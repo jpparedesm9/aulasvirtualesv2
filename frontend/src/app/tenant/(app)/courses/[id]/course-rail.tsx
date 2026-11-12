@@ -1,6 +1,6 @@
 'use client';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
-import { useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { Badge, Link, ProgressBar } from '@/components/ui';
 import type { CourseDto } from '@/lib/api/types';
 import { useUpcoming } from '@/lib/calendar/hooks';
@@ -13,6 +13,9 @@ import { flattenItems } from '@/lib/material/outline';
 import { useCourseProgress } from '@/lib/progress/hooks';
 import { cn } from '@/lib/utils/cn';
 import { dayHeading, formatTime } from './calendar/format';
+
+/** «Tu certificado» se descarga aparte: solo lo pide quien pertenece al curso y la ficha no paga su código para los demás (presupuesto de `check-bundle`). */
+const CertificateCard = lazy(() => import('./certificate-card').then((m) => ({ default: m.CertificateCard })));
 
 /**
  * Columna derecha de la ficha (como la tarjeta del grupo en Skool): portada, nombre corto, categoría, resumen, fechas y el rol propio.
@@ -55,6 +58,7 @@ export function CourseRail({ course, categoryName, myRoles, viewAsEditor, timezo
         {myRoles.length > 0 && mine?.length ? <p className="text-xs text-fg-muted">{tg('group')} <Badge>{mine.map((g) => g.name).join(' · ')}</Badge></p> : null}
         {upcoming.data ? <UpcomingList courseId={course.id} page={upcoming.data} timezone={timezone} /> : null}
         {member && progress?.tracked ? <ProgressBar value={progress.course.percent} label={t('progress')} showValue /> : null}
+        {member ? <Suspense fallback={null}><CertificateCard courseId={course.id} /></Suspense> : null}
         {member && target ? (
           <Link variant="button" href={learnHref(course.id, { item: target.item.id, preview })} className="w-full">{preview ? t('open') : t('continue')}</Link>
         ) : null}

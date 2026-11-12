@@ -1175,7 +1175,8 @@
       "quotaLabel": "Users", "quotaOf": "{used} of {max}", "quotaUnlimited": "{used, plural, one {# user} other {# users}} (no limit)", "quotaNear": "Close to the limit", "quotaNearBody": "You are close to your plan's user limit ({max}). Once you reach it you will not be able to create more users.", "quotaFull": "You have reached your plan's user limit.", "planLimit": "Your plan allows {max} users and there are already {used}.", "planLimitGeneric": "Your plan has already reached its user limit.", "seePlans": "See plans", "askAdmin": "Ask your institution's administrator to change the plan.",
       "duplicate": "A user with that username or email already exists.", "createBody": "The user is created with a temporary password. The welcome email gives the person a link to choose their own password; if you do not send it, share the temporary one through a secure channel.", "sendWelcome": "Send welcome email", "sendWelcomeHelp": "Includes their username and a link, valid for 7 days, to choose their password.",
       "rolesFailed": "User created, but the roles could not be assigned.", "authMethod": "Sign-in method", "noRoles": "No roles", "rolesHelp": "A user's permissions are the sum of their roles.",
-      "statusConflict": "You cannot suspend yourself or the last administrator.", "account": "Account", "profile": "Details", "pendingNote": "The account is pending activation.", "suspend": {"title": "Suspend {name}?", "confirm": "Suspend", "general": "If they have an active subscription, their billing will be cancelled.", "paying": "This member has an active subscription. Their billing will be cancelled.", "refundFailed": "User suspended and billing cancelled, but PayPal could not make the refund. You can retry it from Income.", "doneRefunded": "Billing cancelled and last payment refunded", "suspendFailedRefunded": "Billing was cancelled and the last payment refunded, but the user could not be suspended. Try the suspension again.", "suspendFailedRefundFailed": "Billing was cancelled, but PayPal could not make the refund and the user could not be suspended either. Try the suspension again."}
+      "statusConflict": "You cannot suspend yourself or the last administrator.", "account": "Account", "profile": "Details", "pendingNote": "The account is pending activation.", "suspend": {"title": "Suspend {name}?", "confirm": "Suspend", "general": "If they have an active subscription, their billing will be cancelled.", "paying": "This member has an active subscription. Their billing will be cancelled.", "refundFailed": "User suspended and billing cancelled, but PayPal could not make the refund. You can retry it from Income.", "doneRefunded": "Billing cancelled and last payment refunded", "suspendFailedRefunded": "Billing was cancelled and the last payment refunded, but the user could not be suspended. Try the suspension again.", "suspendFailedRefundFailed": "Billing was cancelled, but PayPal could not make the refund and the user could not be suspended either. Try the suspension again."},
+      "nationalId": "National ID or document", "nationalIdTooLong": "At most 30 characters."
     },
     "roles": { "title": "Roles", "description": "Roles available in the institution.", "code": "Code", "name": "Name", "archetype": "Archetype", "empty": "There are no roles yet" },
     "theme": {
@@ -2027,6 +2028,9 @@
     "emptyBody": "Try another search or category.",
     "shortName": "Code",
     "shortNameHelp": "Short, unique identifier, e.g. MAT101.",
+    "hours": "Duration (hours)",
+    "hoursHelp": "Optional. Printed on the certificate.",
+    "hoursInvalid": "Enter hours in multiples of 0.5, between 0.5 and 9999.",
     "fullName": "Full name",
     "summary": "Description",
     "category": "Category",
@@ -2420,6 +2424,10 @@
   "publishWhenReady": "Publish when ready",
   "publishWhenReadyOff": "Don't publish automatically",
   "publishWhenReadyBadge": "Publishes when ready",
+  "requiredForCertificate": "Required for the certificate",
+  "notRequiredBadge": "Not required",
+  "toastRequiredForCertificate": "Now required for the certificate",
+  "toastRequiredForCertificateOff": "No longer required for the certificate",
   "toastPublishWhenReady": "It will be published as soon as the video is ready",
   "toastPublishWhenReadyOff": "It will no longer be published automatically",
   "videoProcessing": "The video is being processed. It will be available in a few minutes.",
@@ -4160,6 +4168,21 @@
       "NOT_REACHED": "Grade not reached",
       "NOT_ENABLED": "—"
     },
-    "noGroup": "No group"
+    "noGroup": "No group",
+    "mine": {
+      "title": "Your certificate",
+      "kindParticipation": "participation",
+      "kindApproval": "approval",
+      "progress": "Required items completed",
+      "progressText": "{done} of {total} required items",
+      "pending": "Still to complete: {titles}",
+      "pendingMore": "Still to complete: {titles} and {more} more",
+      "attendance": "Attendance: {attended} of {held} sessions (minimum {min} %)",
+      "grade": "Current grade: {percent} % (minimum {min} %)",
+      "qualified": "You meet the requirements for the {kind} certificate.",
+      "awaitingEndorsement": "You meet the requirements; the instructor's endorsement is pending.",
+      "awaitingGrading": "Pending grading: some required submissions have not been graded.",
+      "notReached": "Your current grade ({percent} %) is below the minimum of {min} %."
+    }
   }
 }

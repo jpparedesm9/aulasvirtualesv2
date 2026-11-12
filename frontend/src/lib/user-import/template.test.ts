@@ -5,16 +5,21 @@ describe('plantilla de la carga de usuarios', () => {
     const csv = templateCsv('es');
     expect(csv.startsWith('﻿')).toBe(true);
     const [header, example, ...rest] = csv.slice(1).split('\r\n');
-    expect(header).toBe('correo;nombre;usuario;rol;cohorte;curso;rol_curso;paralelo;idioma');
-    expect(example!.split(';')).toHaveLength(9);
+    expect(header).toBe('correo;nombre;usuario;rol;cohorte;curso;rol_curso;paralelo;idioma;cedula');
+    expect(example!.split(';')).toHaveLength(10);
     expect(example).toMatch(/@/);
     expect(rest.filter(Boolean)).toHaveLength(0);
+  });
+
+  it('la plantilla incluye la columna cedula (es) / document (en)', () => {
+    expect(templateCsv('es').split('\r\n')[0]!.split(';').at(-1)).toBe('cedula');
+    expect(templateCsv('en').split('\r\n')[0]!.split(';').at(-1)).toBe('document');
   });
 
   it('en inglés: las cabeceras en inglés', () => {
     const csv = templateCsv('en');
     expect(csv.startsWith('﻿')).toBe(true);
-    expect(csv.slice(1).split('\r\n')[0]).toBe('email;name;username;role;cohort;course;course_role;group;locale');
+    expect(csv.slice(1).split('\r\n')[0]).toBe('email;name;username;role;cohort;course;course_role;group;locale;document');
   });
 
   it('un idioma sin plantilla propia usa la española', () => {

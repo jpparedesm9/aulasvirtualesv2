@@ -14,6 +14,15 @@ import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
 
 const ROOT = '__root';
 
+/** Horas del curso: vacío = sin horas; si no, múltiplos de 0,5 entre 0,5 y 9999 (coma o punto decimal). `undefined` = no válido. */
+function parseHours(text: string): number | null | undefined {
+  const raw = text.trim().replace(',', '.');
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0.5 && n <= 9999 && Number.isInteger(n * 2) ? n : undefined;
+}
+const hoursText = (h: number | null | undefined) => (h == null ? '' : String(h).replace('.', ','));
+
 /** Solo viaja si cambió: reenviar un periodo cerrado que el curso ya tenía daría `PERIOD_CLOSED`. */
 const periodChange = (current: string | null, next: string) => (next === (current ?? '') ? {} : next ? { periodId: next } : { clearPeriod: true });
 
@@ -34,6 +43,7 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
   const [startAt, setStartAt] = useState(toLocalInput(course.startAt));
   const [endAt, setEndAt] = useState(toLocalInput(course.endAt));
   const [category, setCategory] = useState(course.categoryId ?? ROOT);
+  const [hours, setHours] = useState(hoursText(course.hours));
   const [period, setPeriod] = useState(course.periodId ?? '');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -47,12 +57,15 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
     const end = toIsoOrNull(endAt);
     if (!fullName.trim() || !shortName.trim()) { setError(ta('fieldRequired')); return; }
     if (start && end && end <= start) { setError(t('datesInvalid')); return; }
+    const parsedHours = parseHours(hours);
+    if (parsedHours === undefined) { setError(t('hoursInvalid')); return; }
     setPending(true); setError(null);
     try {
       await api.patch(`tenant/courses/${course.id}`, {
         fullName: fullName.trim(), shortName: shortName.trim(), summary, visible,
         startAt: start ?? undefined, endAt: end ?? undefined, clearDates: !start && !end && (course.startAt !== null || course.endAt !== null),
         ...periodChange(course.periodId, period),
+        ...(parsedHours !== null ? { hours: parsedHours } : course.hours != null ? { clearHours: true } : {}),
       });
       if (category !== (course.categoryId ?? ROOT)) await api.post(`tenant/courses/${course.id}/move`, { categoryId: category === ROOT ? null : category });
       await Promise.all([qc.invalidateQueries({ queryKey: ['course', course.id] }), qc.invalidateQueries({ queryKey: ['courses'] })]);
@@ -80,6 +93,7 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
         <Field htmlFor="cs-category" label={t('category')}>
           <Select id="cs-category" value={category} onValueChange={setCategory} options={[{ value: ROOT, label: t('noCategory') }, ...categories.map((c) => ({ value: c.id, label: c.name }))]} />
         </Field>
+        <Field htmlFor="cs-hours" label={t('hours')} help={t('hoursHelp')}><Input id="cs-hours" inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} maxLength={7} className="sm:max-w-40" /></Field>
         <PeriodSelect id="cs-period" value={period} onChange={setPeriod} />
         <div className="grid gap-7 sm:grid-cols-2">
           <Field htmlFor="cs-start" label={t('startAt')}><Input id="cs-start" type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} /></Field>

@@ -8,15 +8,15 @@ const TEMPLATES = {
   es: {
     filename: 'plantilla-usuarios.csv',
     rows: [
-      ['correo', 'nombre', 'usuario', 'rol', 'cohorte', 'curso', 'rol_curso', 'paralelo', 'idioma'],
-      ['ana.perez@ejemplo.edu', 'Ana Pérez', 'ana.perez', '', '1BGU-A', 'MAT-1', 'student', 'A', 'es'],
+      ['correo', 'nombre', 'usuario', 'rol', 'cohorte', 'curso', 'rol_curso', 'paralelo', 'idioma', 'cedula'],
+      ['ana.perez@ejemplo.edu', 'Ana Pérez', 'ana.perez', '', '1BGU-A', 'MAT-1', 'student', 'A', 'es', '1712345678'],
     ],
   },
   en: {
     filename: 'users-template.csv',
     rows: [
-      ['email', 'name', 'username', 'role', 'cohort', 'course', 'course_role', 'group', 'locale'],
-      ['ana.perez@example.edu', 'Ana Perez', 'ana.perez', '', 'GRADE10-A', 'MATH-1', 'student', 'A', 'en'],
+      ['email', 'name', 'username', 'role', 'cohort', 'course', 'course_role', 'group', 'locale', 'document'],
+      ['ana.perez@example.edu', 'Ana Perez', 'ana.perez', '', 'GRADE10-A', 'MATH-1', 'student', 'A', 'en', '1712345678'],
     ],
   },
 } as const;

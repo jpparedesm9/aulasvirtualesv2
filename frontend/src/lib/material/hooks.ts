@@ -135,6 +135,7 @@ export function useMaterialActions(courseId: string) {
         return task;
       },
       setPublishWhenReady: (id: string, enabled: boolean) => run(() => api.put<MaterialItemDto>(`${item(id)}/publish-when-ready`, { enabled })),
+      setRequiredForCertificate: (id: string, required: boolean) => run(() => api.put<MaterialItemDto>(`${item(id)}/required-for-certificate`, { required })),
       renameItem: (id: string, title: string) => run(() => api.patch<MaterialItemDto>(item(id), { title: title.trim() })),
       deleteItem: (id: string) => run(() => api.delete<void>(item(id))),
       /** Sin `block` el ítem conserva su apartado. */
