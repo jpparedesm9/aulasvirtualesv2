@@ -517,4 +517,23 @@ describe('proxy app modes', () => {
       expect(res.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');
     });
   });
+
+  it('serves the SSO callback on the main domain in both public modes and never on an institution host', async () => {
+    for (const mode of [undefined, 'public']) {
+      await withMode(mode, async () => {
+        expect(rewrittenTo(await proxy(platformReq('/sso/callback/google?code=c&state=s')))).toContain('/platform/sso/callback/google?code=c&state=s');
+        const onTenant = await proxy(tenantReq('/sso/callback/google?code=c&state=s'));
+        expect(onTenant.status).toBe(404);
+        expect(rewrittenTo(onTenant)).toBe('');
+      });
+    }
+  });
+
+  it('admin mode does not serve the SSO callback', async () => {
+    await withMode('admin', async () => {
+      const res = await proxy(adminReq('/sso/callback/google?code=c&state=s'));
+      expect(rewrittenTo(res)).toBe('');
+      expect(redirectedTo(res)).toBe('https://admin.aulasvirtuales.cloud/login');
+    });
+  });
 });

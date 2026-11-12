@@ -1,5 +1,8 @@
-export const COOKIE = { access: 'av_at', refresh: 'av_rt', kind: 'av_kind', locale: 'av_locale' } as const;
+export const COOKIE = { access: 'av_at', refresh: 'av_rt', kind: 'av_kind', locale: 'av_locale', sso: 'av_sso' } as const;
 export const REFRESH_PATH = '/bff/auth';
+/** `av_sso` solo viaja a las rutas del BFF de SSO; sin prefijo __Host- (exige Path=/). */
+export const SSO_PATH = '/bff/sso';
+export const SSO_MAX_AGE = 600;
 
 export interface CookieOpts {
   name: string;
@@ -16,6 +19,8 @@ export function cookieOptions(name: string, value: string, maxAge: number, secur
   switch (name) {
     case COOKIE.refresh:
       return { name, value, httpOnly: true, secure, sameSite: 'strict', path: REFRESH_PATH, maxAge };
+    case COOKIE.sso:
+      return { name, value, httpOnly: true, secure, sameSite: 'lax', path: SSO_PATH, maxAge };
     case COOKIE.locale:
       return { name, value, httpOnly: false, secure, sameSite: 'lax', path: '/', maxAge };
     default:
