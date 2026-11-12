@@ -4477,14 +4477,16 @@
             "3": "Submissions and grades: files and text you hand in, marks and teacher comments.",
             "4": "Certificates issued and their verification code.",
             "5": "Email notifications (for example course notices and password recovery).",
-            "6": "Technical data needed to run and protect the service: access and audit logs, IP address and browser."
+            "6": "Technical data needed to run and protect the service: access and audit logs, IP address and browser.",
+            "7": "Live meetings (if the institution uses them): camera and microphone during the session, recordings when the institution records, and attendance (who joined and when).",
+            "8": "Memberships and charges (if the institution uses charges): amounts, payment status and, for the institution's payouts, the payout destination details (holder, bank or PayPal email, account number and ID document), stored encrypted."
           }
         },
         "3": {
           "title": "Signing in with Google or Microsoft",
           "paragraphs": {
             "1": "If your institution turns it on, you can sign in with your Google or Microsoft account. We ask only for the \"openid\", \"email\" and \"profile\" permissions: we receive your name, your email and your account identifier at that provider.",
-            "2": "We do not receive your photo, contacts, files or calendar, and we do not act on your Google or Microsoft account. You can remove the link from your profile. Signing in with username and password is always possible."
+            "2": "Google may include your profile photo when it sends your basic details, but we do not store or use it. We do not receive your contacts, files or calendar, and we do not act on your Google or Microsoft account. You can remove the link from your profile. Signing in with username and password is always possible."
           }
         },
         "4": {
@@ -4503,12 +4505,13 @@
             "1": "To provide the service we use providers that process data on our behalf:"
           },
           "items": {
-            "1": "Cloudflare: hosting, content delivery network and file storage (R2).",
+            "1": "Cloudflare: hosting, content delivery network, file storage (R2) and, for live meetings, the meetings and recordings service (RealtimeKit).",
             "2": "Google and Microsoft: only for signing in with their accounts, if you use it.",
-            "3": "Video service: storage and playback of video lessons.",
-            "4": "Email provider: sending notifications.",
+            "3": "Video service (Bunny Stream and the platform's own video service): storage and playback of video lessons.",
+            "4": "Email providers (Brevo and Cloudflare Email Sending, as the platform configures): sending notifications.",
             "5": "Artificial intelligence providers (Amazon Bedrock, DeepInfra and Anthropic): only if the platform turns on AI features, and only with the content needed to answer each request.",
-            "6": "We may also hand over data if a competent authority requires it by law."
+            "6": "PayPal: collecting memberships and subscriptions, if the institution uses charges.",
+            "7": "We may also hand over data if a competent authority requires it by law."
           }
         },
         "6": {
@@ -4520,7 +4523,7 @@
         "7": {
           "title": "Cookies",
           "paragraphs": {
-            "1": "We use only necessary cookies: to keep you signed in and to remember your language. We do not use advertising or cross-site tracking cookies."
+            "1": "We use only necessary cookies: to keep you signed in (av_at, av_rt, av_kind), to remember your language (av_locale), your data-saver preference (av_ds) and, for 10 minutes, signing in with Google or Microsoft (av_sso). We do not use advertising or cross-site tracking cookies."
           }
         },
         "8": {

@@ -4477,14 +4477,16 @@
             "3": "Entregas y notas: archivos y textos que entregas, calificaciones y comentarios del docente.",
             "4": "Certificados emitidos y su código de verificación.",
             "5": "Notificaciones por correo electrónico (por ejemplo, avisos de cursos, recuperación de contraseña).",
-            "6": "Datos técnicos necesarios para operar y proteger el servicio: registros de acceso y de auditoría, dirección IP y navegador."
+            "6": "Datos técnicos necesarios para operar y proteger el servicio: registros de acceso y de auditoría, dirección IP y navegador.",
+            "7": "Reuniones en vivo (si la institución las usa): cámara y micrófono durante la sesión, grabaciones cuando la institución graba, y asistencia (quién entró y cuándo).",
+            "8": "Membresías y cobros (si la institución usa cobros): importes, estado de los pagos y, para los retiros de la institución, los datos del destino del pago (titular, banco o correo de PayPal, número de cuenta y documento), guardados cifrados."
           }
         },
         "3": {
           "title": "Ingreso con Google o Microsoft",
           "paragraphs": {
             "1": "Si la institución lo activa, puedes entrar con tu cuenta de Google o de Microsoft. Pedimos únicamente los permisos «openid», «email» y «profile»: recibimos tu nombre, tu correo y el identificador de tu cuenta en ese proveedor.",
-            "2": "No recibimos tu foto, tus contactos, tus archivos ni tu calendario, y no actuamos en tu cuenta de Google o de Microsoft. Puedes quitar el vínculo desde tu perfil. Seguir entrando con usuario y contraseña siempre es posible."
+            "2": "Google puede incluir tu foto de perfil al enviar tus datos básicos, pero no la guardamos ni la usamos. No recibimos tus contactos, archivos ni calendario, y no actuamos en tu cuenta de Google o de Microsoft. Puedes quitar el vínculo desde tu perfil. Seguir entrando con usuario y contraseña siempre es posible."
           }
         },
         "4": {
@@ -4503,12 +4505,13 @@
             "1": "Para prestar el servicio usamos proveedores que tratan datos por encargo nuestro:"
           },
           "items": {
-            "1": "Cloudflare: alojamiento, red de entrega de contenido y almacenamiento de archivos (R2).",
+            "1": "Cloudflare: alojamiento, red de entrega de contenido, almacenamiento de archivos (R2) y, en las reuniones en vivo, el servicio de reuniones y grabaciones (RealtimeKit).",
             "2": "Google y Microsoft: solo para el ingreso con sus cuentas, si lo usas.",
-            "3": "Servicio de vídeo: almacenamiento y reproducción de las clases en vídeo.",
-            "4": "Proveedor de correo electrónico: envío de notificaciones.",
+            "3": "Servicio de vídeo (Bunny Stream y el servicio de vídeo de la plataforma): almacenamiento y reproducción de las clases en vídeo.",
+            "4": "Proveedores de correo electrónico (Brevo y Cloudflare Email Sending, según configure la plataforma): envío de notificaciones.",
             "5": "Proveedores de inteligencia artificial (Amazon Bedrock, DeepInfra y Anthropic): solo si la plataforma activa funciones de IA, y únicamente con el contenido necesario para responder cada consulta.",
-            "6": "Además, podemos entregar datos si una autoridad competente lo exige conforme a la ley."
+            "6": "PayPal: cobro de membresías y suscripciones, si la institución usa cobros.",
+            "7": "Además, podemos entregar datos si una autoridad competente lo exige conforme a la ley."
           }
         },
         "6": {
@@ -4520,7 +4523,7 @@
         "7": {
           "title": "Cookies",
           "paragraphs": {
-            "1": "Usamos solo cookies necesarias: mantener tu sesión iniciada y recordar tu idioma. No usamos cookies de publicidad ni de seguimiento entre sitios."
+            "1": "Usamos solo cookies necesarias: mantener tu sesión (av_at, av_rt, av_kind), recordar tu idioma (av_locale), tu preferencia de ahorro de datos (av_ds) y, durante 10 minutos, el ingreso con Google o Microsoft (av_sso). No usamos cookies de publicidad ni de seguimiento entre sitios."
           }
         },
         "8": {

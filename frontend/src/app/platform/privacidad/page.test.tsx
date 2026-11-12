@@ -28,8 +28,11 @@ describe('/privacidad', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(expect.arrayContaining(['Qué datos tratamos', 'Ingreso con Google o Microsoft', 'Con quién se comparten', 'Respaldos y conservación']));
     const sso = within(screen.getByRole('region', { name: 'Ingreso con Google o Microsoft' }));
     expect(sso.getByText(/openid/)).toBeInTheDocument();
-    expect(sso.getByText(/No recibimos tu foto/)).toBeInTheDocument();
-    for (const provider of ['Cloudflare', 'Google y Microsoft', 'Servicio de vídeo', 'Proveedor de correo electrónico']) expect(screen.getByText(new RegExp(provider))).toBeInTheDocument();
+    expect(sso.getByText(/no la guardamos ni la usamos/)).toBeInTheDocument();
+    for (const provider of ['Cloudflare: ', 'Google y Microsoft', 'Bunny Stream', 'Brevo', 'RealtimeKit', 'PayPal: ']) expect(screen.getByText(new RegExp(provider))).toBeInTheDocument();
+    expect(screen.getByText(/av_ds/)).toHaveTextContent(/av_sso/);
+    expect(screen.getByText(/Reuniones en vivo/)).toBeInTheDocument();
+    expect(screen.getByText(/Membresías y cobros/)).toBeInTheDocument();
     expect(screen.getByText(/Contacto de la plataforma: \[correo de contacto\]/)).toBeInTheDocument();
     await expectNoA11yViolations(container);
   });
