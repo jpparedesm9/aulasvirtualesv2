@@ -13,4 +13,6 @@ public interface Enrollments {
     List<UUID> enrolledUserIds(UUID courseId);
     /** Usuarios con una matrícula vigente en el curso con un rol de arquetipo estudiante (sin repetidos). */
     List<UUID> enrolledStudentIds(UUID courseId);
+    /** Estudiantes (roles de arquetipo STUDENT) con cualquier matrícula en el curso: vigente, vencida o suspendida. */
+    List<UUID> studentIdsAnyState(UUID courseId);
 }

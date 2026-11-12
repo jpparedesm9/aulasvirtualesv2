@@ -623,8 +623,20 @@ public class EnrollmentService implements Enrollments {
     @Override
     @Transactional(readOnly = true)
     public List<UUID> enrolledStudentIds(UUID courseId) {
-        List<String> studentRoles = permissions.courseRoles().stream().filter(r -> "STUDENT".equals(r.archetype())).map(RoleView::code).toList();
+        List<String> studentRoles = studentRoleCodes();
         return studentRoles.isEmpty() ? List.of() : enrollments.findEffectiveUserIdsByCourseIdAndRoleCodeIn(courseId, studentRoles);
+    }
+
+    /** Sin mirar si la matrícula está vigente, suspendida o vencida: solo deja fuera a quien ya no tiene ninguna (se borró). */
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> studentIdsAnyState(UUID courseId) {
+        List<String> studentRoles = studentRoleCodes();
+        return studentRoles.isEmpty() ? List.of() : enrollments.findUserIdsByCourseIdAndRoleCodeIn(courseId, studentRoles);
+    }
+
+    private List<String> studentRoleCodes() {
+        return permissions.courseRoles().stream().filter(r -> "STUDENT".equals(r.archetype())).map(RoleView::code).toList();
     }
 
     // ================================================================== cohortes (sincronización)

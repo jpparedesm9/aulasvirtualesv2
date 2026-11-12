@@ -221,12 +221,15 @@ public class CatalogService implements Courses {
     }
 
     public record CourseAccess(boolean canUpdate, boolean canDelete, boolean canViewEnrolments, boolean canManageEnrolments,
-                               boolean canConfigureEnrolments, boolean canManageGroups, boolean readOnly, boolean canViewAsEditor) { }
+                               boolean canConfigureEnrolments, boolean canManageGroups, boolean readOnly, boolean canViewAsEditor,
+                               boolean canIssueCertificates) { }
 
     /** Qué puede hacer el usuario actual sobre el curso (las capabilities se evalúan en el nodo del curso).
      * En un curso de solo lectura las escrituras valen {@code false}; ver matrículas no cambia. {@code canViewAsEditor}: tiene
      * {@code course:update} en el curso aunque el periodo esté cerrado; decide solo lecturas (ver el contenido y los borradores como
-     * editor sin estar matriculado), no concede ninguna escritura. Sin periodo cerrado coincide con {@code canUpdate}. */
+     * editor sin estar matriculado), no concede ninguna escritura. Sin periodo cerrado coincide con {@code canUpdate}.
+     * {@code canIssueCertificates}: {@code certificate:issue} en el curso; no depende del periodo (el visto bueno y la emisión siguen con
+     * el periodo cerrado, spec frente C §10). */
     @Transactional(readOnly = true)
     public CourseAccess accessOf(UUID id) {
         Course c = visibleCourse(id);
@@ -239,7 +242,7 @@ public class CatalogService implements Courses {
                 writable && permissions.has(me, Capabilities.COURSE_DELETE, n),
                 permissions.has(me, Capabilities.ENROL_VIEW, n), writable && permissions.has(me, Capabilities.ENROL_MANAGE, n),
                 writable && permissions.has(me, Capabilities.ENROL_CONFIG, n), writable && permissions.has(me, Capabilities.GROUP_MANAGE, n),
-                ro, editor);
+                ro, editor, permissions.has(me, Capabilities.CERTIFICATE_ISSUE, n));
     }
 
     /** ¿Está cerrado el periodo del curso? Un curso sin periodo no hace ninguna consulta. */

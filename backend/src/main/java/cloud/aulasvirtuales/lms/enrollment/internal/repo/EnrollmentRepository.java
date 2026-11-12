@@ -17,6 +17,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
     List<UUID> findEffectiveUserIdsByCourseId(@Param("courseId") UUID courseId);
     @Query("select distinct e.userId from Enrollment e where e.courseId = :courseId and e.effective = true and e.roleCode in :roleCodes")
     List<UUID> findEffectiveUserIdsByCourseIdAndRoleCodeIn(@Param("courseId") UUID courseId, @Param("roleCodes") Collection<String> roleCodes);
+    @Query("select distinct e.userId from Enrollment e where e.courseId = :courseId and e.roleCode in :roleCodes")
+    List<UUID> findUserIdsByCourseIdAndRoleCodeIn(@Param("courseId") UUID courseId, @Param("roleCodes") Collection<String> roleCodes);
     Optional<Enrollment> findByMethodIdAndUserId(UUID methodId, UUID userId);
     Optional<Enrollment> findByIdAndCourseId(UUID id, UUID courseId);
     boolean existsByCourseIdAndUserIdAndEffectiveTrue(UUID courseId, UUID userId);
