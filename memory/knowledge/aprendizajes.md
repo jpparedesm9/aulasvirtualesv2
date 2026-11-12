@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-11
+actualizado: 2026-11-12
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -892,3 +892,8 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Una expresión regular corriente sobre una celda sin acotar es una denegación de servicio.** `^[^@\s]+@[^@\s]+\.[^@\s]+$` parece inofensiva, pero con `x@.a.a.a…@` retrocede de forma cuadrática: 80 KB tardaban 3,4 s y una celda de 2 MB, media hora de CPU por petición, dentro de una transacción con conexión. Las revisiones por tarea miraron el lector (Rulings 8 y 10) y no la validación que viene detrás. Ante entrada de un usuario: acotar la longitud **antes** de cualquier expresión (254 para un correo) y poner un tope por celda que cubra todo lo que viene después (validar, guardar, derivar); la prueba de rendimiento va con la entrada hostil de tamaño máximo y `assertTimeoutPreemptively`, que en rojo corta a los 2 s en vez de colgar la suite.
 - **Conservar algo 30 días no sirve si no hay camino de vuelta.** El servidor guardaba el informe, pero el diálogo solo retomaba trabajos activos: al cerrarlo, el informe de una carga terminada quedaba inalcanzable. Cada dato que la spec promete «conservar» necesita una pantalla que lo enseñe sin depender de que la persona no haya cerrado nada.
 - **Un orden que reparte nombres debe ser el mismo en todos los sitios que lo calculan.** La vista previa ordenaba a las personas por su primera fila y el trabajo por su primera fila *pendiente*: si la primera fila de alguien era un error, dos personas con la misma parte local se intercambiaban `ana` y `ana2`. Ordenar en los dos sitios por la misma clave (la primera línea de todas sus filas).
+
+## 2026-11-12 — Revisión final del frente C, entrega 1 ([[0112-tarea-cerrada-sin-entrega-resuelve-la-aprobacion-no-la-participacion]])
+- **Una regla probada solo en su puerta puede no cambiar nada.** La puerta de la nota ya contaba 0 a la tarea cerrada sin entrega y su prueba pasaba, pero el criterio común la bloqueaba antes de mirar la nota: el 0 nunca cambiaba un resultado. Las pruebas de las reglas siempre construían «todo completado». Cada regla de la spec necesita al menos una prueba que cruce la puerta y el evaluador con datos reales.
+- **«Margen ≈ 0,5 KB» medido con números redondeados no es un margen.** `check-bundle` redondea al KB, así que «321/321» puede ser 321,0 o 321,49. Medido con decimales eran 321,30 (margen real 0,19 KB, no 0,49). Antes de prometer margen a la entrega siguiente, medir con decimales.
+

@@ -80,7 +80,7 @@ Cada curso activa **participación**, **aprobación** o **ambos**.
 ### 4.3 Nota mínima (solo aprobación)
 
 - Porcentaje mínimo configurable por curso, **70 % por defecto**.
-- **Mientras no exista el calificador (frente E):** la nota es la suma de los puntos obtenidos dividida por la suma de los puntos máximos de las **tareas obligatorias** del curso (`assignment_submission.points` sobre `assignment_activity.max_points`; las entregas se buscan por el ítem). **Todas las tareas obligatorias deben estar resueltas:** calificadas, o **sin entrega pasada su fecha de cierre**, que cuenta como **0** (la fecha de corte si la tarea la tiene; si no, la de entrega). Mientras alguna esté entregada sin calificar, o sin entregar y sin fecha vencida, el estado dice «Pendiente de calificación» o «Falta entregar». Una tarea obligatoria sin ninguna fecha deja al participante pendiente hasta que entregue y lo califiquen. Un curso de aprobación sin ninguna tarea obligatoria no puede activarse (la configuración lo impide y lo explica).
+- **Mientras no exista el calificador (frente E):** la nota es la suma de los puntos obtenidos dividida por la suma de los puntos máximos de las **tareas obligatorias** del curso (`assignment_submission.points` sobre `assignment_activity.max_points`; las entregas se buscan por el ítem). **Todas las tareas obligatorias deben estar resueltas:** calificadas, o **sin entrega pasada su fecha de cierre**, que cuenta como **0** (la fecha de corte si la tarea la tiene; si no, la de entrega). Mientras alguna esté entregada sin calificar, o sin entregar y sin fecha vencida, el estado dice «Pendiente de calificación» o «Falta entregar». Una tarea obligatoria sin ninguna fecha deja al participante pendiente hasta que entregue y lo califiquen. *Precisión (2026-11-12, revisión final de la entrega 1):* una tarea obligatoria cerrada sin entrega cuenta como **resuelta** también en el criterio común de ítems obligatorios **de la aprobación** (si no, ese 0 no cambiaría ningún resultado); **para la participación sigue pendiente**, porque quien no entregó no la completó. Un curso de aprobación sin ninguna tarea obligatoria no puede activarse (la configuración lo impide y lo explica).
 - **Cuando llegue el calificador**, la nota será su nota final del curso. El diseño debe dejar la fuente de la nota detrás de una sola pieza que se pueda cambiar.
 - Esto adelanta lo que la hoja de ruta dejaba para el frente E («condición de nota mínima»), con una regla provisional aprobada por el usuario.
 
@@ -273,7 +273,7 @@ Entran en el respaldo de la institución: plantillas (con sus imágenes de logo 
 - La cédula la llena la institución, texto libre, también por CSV (§9).
 - Sin restricción por plan de cobro (§2).
 - Una sola marca «obligatorio» para completar y para la nota (§4.2).
-- Tarea obligatoria sin entrega pasada su fecha de cierre cuenta 0 (§4.3).
+- Tarea obligatoria sin entrega pasada su fecha de cierre cuenta 0 y queda resuelta para la aprobación; para la participación sigue pendiente (§4.3).
 - Matrícula vencida o suspendida sigue siendo elegible; solo la borrada deja de serlo (§4.4).
 - Asistencia: solo sesiones virtuales de la plataforma y desde el despliegue (§4.2).
 - Solo emite solo un acto sobre la persona; un cambio del personal sobre el curso deja a los nuevos en «Cumple» (§4.6).
