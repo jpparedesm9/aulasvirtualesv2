@@ -72,6 +72,7 @@ public final class SignInDomains {
 
     private static Map<String, String> error(String domain, String reason) {
         Map<String, String> e = new LinkedHashMap<>();
+        e.put("field", "domains");
         if (domain != null) e.put("domain", domain);
         e.put("reason", reason);
         return e;

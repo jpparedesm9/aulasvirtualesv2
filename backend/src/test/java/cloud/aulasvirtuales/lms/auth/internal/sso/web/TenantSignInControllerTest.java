@@ -3,7 +3,10 @@ package cloud.aulasvirtuales.lms.auth.internal.sso.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.auth.internal.sso.TenantSignInConfig;
+import cloud.aulasvirtuales.lms.auth.internal.sso.TenantSignInStore;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -25,6 +28,7 @@ class TenantSignInControllerTest extends AbstractIntegrationTest {
     @Autowired PlatformSettings settings;
     @Autowired DataSource dataSource;
     @Autowired TestFixtures fixtures;
+    @Autowired TenantSignInStore store;
 
     TestFixtures.ProvisionedTenant tenant;
     TenantApi api;
@@ -47,6 +51,10 @@ class TenantSignInControllerTest extends AbstractIntegrationTest {
     void configure(String provider) {
         settings.update(rootId, Map.of("auth." + provider + ".client_id", provider.equals("google") ? "1234567890-abc.apps.googleusercontent.com"
                 : "6731de76-14a6-49ae-97bc-6eba6914391e", "auth." + provider + ".client_secret", "secret-value-" + provider + "-0001"));
+    }
+
+    java.util.Optional<TenantSignInConfig> rowOf(String provider) {
+        return TenantContext.runAs(tenant.tenantId(), () -> store.find(provider));
     }
 
     String methods() {
@@ -97,8 +105,10 @@ class TenantSignInControllerTest extends AbstractIntegrationTest {
         for (String p : new String[] {"github", "Google", "local", "x"}) {
             assertThat(api.put(admin, BASE + "/" + p, "{\"enabled\":true}")).as(p).hasStatus(404);
         }
-        assertThat(org.springframework.jdbc.core.simple.JdbcClient.create(dataSource)
-                .sql("select count(*) from tenant_auth_method where tenant_id = ?").param(tenant.tenantId()).query(Integer.class).single()).isZero();
+        assertThat(rowOf("github")).isEmpty();
+        assertThat(rowOf("local")).isEmpty();
+        assertThat(api.put(admin, BASE + "/google", "{\"enabled\":true}")).hasStatusOk();
+        assertThat(rowOf("google")).isPresent();   // control positivo: la comprobación sí ve filas de la institución
     }
 
     @Test
@@ -128,5 +138,33 @@ class TenantSignInControllerTest extends AbstractIntegrationTest {
 
         api.put(admin, BASE + "/google", "{\"enabled\":false}");
         assertThat(methods()).contains("[\"local\",\"microsoft\"]");
+    }
+
+    @Test
+    void aToggleNeverReopensAClosedInstitution() {
+        configure("google");
+        api.put(admin, BASE + "/google", "{\"enabled\":true,\"signup\":\"DOMAINS\",\"domains\":[\"colegio.edu.ec\"]}");
+        api.put(admin, BASE + "/google", "{\"enabled\":false}");
+        var back = api.put(admin, BASE + "/google", "{\"enabled\":true}");
+        assertThat(back).hasStatusOk().bodyJson().extractingPath("$.signup").isEqualTo("DOMAINS");
+        assertThat(back).bodyJson().extractingPath("$.domains").asList().containsExactly("colegio.edu.ec");
+
+        api.put(admin, BASE + "/google", "{\"enabled\":true,\"signup\":\"NONE\"}");
+        api.put(admin, BASE + "/google", "{\"enabled\":false}");
+        assertThat(api.put(admin, BASE + "/google", "{\"enabled\":true}")).bodyJson().extractingPath("$.signup").isEqualTo("NONE");
+        assertThat(rowOf("google").orElseThrow().domains()).isEmpty();   // fuera de DOMAINS no se guardan dominios
+    }
+
+    @Test
+    void validationErrorsCarryTheField() {
+        configure("google");
+        var noEnabled = api.put(admin, BASE + "/google", "{\"signup\":\"NONE\"}");
+        assertThat(noEnabled).hasStatus(422).bodyJson().extractingPath("$.errors[0].field").isEqualTo("enabled");
+        var badSignup = api.put(admin, BASE + "/google", "{\"enabled\":true,\"signup\":\"X\"}");
+        assertThat(badSignup).hasStatus(422).bodyJson().extractingPath("$.errors[0].field").isEqualTo("signup");
+        var badDomain = api.put(admin, BASE + "/google", "{\"enabled\":true,\"signup\":\"DOMAINS\",\"domains\":[\"gmail.com\"]}");
+        assertThat(badDomain).hasStatus(422).bodyJson().extractingPath("$.errors[0].field").isEqualTo("domains");
+        // una lista vieja inválida no impide apagar
+        assertThat(api.put(admin, BASE + "/google", "{\"enabled\":false,\"signup\":\"ANYONE\",\"domains\":[\"gmail.com\"]}")).hasStatusOk();
     }
 }

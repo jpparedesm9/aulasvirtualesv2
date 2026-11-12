@@ -30,7 +30,7 @@ public class TenantSignInController {
 
     public record SignInView(List<ProviderView> providers) { }
 
-    public record UpdateProvider(Boolean enabled, Signup signup, List<String> domains) { }
+    public record UpdateProvider(Boolean enabled, String signup, List<String> domains) { }
 
     private final TenantSignInStore store;
     private final SsoProviders providers;
@@ -49,17 +49,30 @@ public class TenantSignInController {
     public ProviderView update(@PathVariable String provider, @RequestBody UpdateProvider body) {
         int index = PROVIDERS.indexOf(provider);
         if (index < 0) throw new DomainException(ErrorCode.NOT_FOUND);   // el almacén no valida el código: solo google y microsoft llegan a save
-        if (body == null || body.enabled() == null) throw new DomainException(ErrorCode.VALIDATION);
-        Signup signup = body.signup() == null ? Signup.ANYONE : body.signup();
-        List<String> domains = SignInDomains.normalize(body.domains());
-        SignInDomains.validate(signup, domains);
-        if (body.enabled() && !providers.configured(provider)) {
-            throw new DomainException(ErrorCode.VALIDATION).withProperty("errors", List.of(Map.of("provider", provider, "reason", "not_available")));
-        }
-        int position = store.find(provider).map(TenantSignInConfig::position).orElse(index + 1);
+        if (body == null || body.enabled() == null) throw invalid("enabled", "required");
+        TenantSignInConfig stored = store.find(provider).orElse(null);
+        Signup signup = parseSignup(body.signup(), stored);
+        List<String> domains = signup != Signup.DOMAINS ? List.of()
+                : body.domains() != null ? SignInDomains.normalize(body.domains()) : stored == null ? List.of() : stored.domains();
+        if (signup == Signup.DOMAINS) SignInDomains.validate(signup, domains);
+        if (body.enabled() && !providers.configured(provider)) throw invalid("provider", "not_available");
+        int position = stored != null ? stored.position() : index + 1;
         TenantSignInConfig saved = new TenantSignInConfig(provider, body.enabled(), position, signup, domains);
         store.save(saved);
         return view(provider, saved);
+    }
+
+    private static Signup parseSignup(String raw, TenantSignInConfig stored) {
+        if (raw == null) return stored == null ? Signup.ANYONE : stored.signup();
+        try {
+            return Signup.valueOf(raw);
+        } catch (IllegalArgumentException e) {
+            throw invalid("signup", "invalid");
+        }
+    }
+
+    private static DomainException invalid(String field, String reason) {
+        return new DomainException(ErrorCode.VALIDATION).withProperty("errors", List.of(Map.of("field", field, "reason", reason)));
     }
 
     private ProviderView view(String provider, TenantSignInConfig c) {
