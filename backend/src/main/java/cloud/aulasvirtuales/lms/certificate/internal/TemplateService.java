@@ -22,7 +22,6 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -87,9 +86,10 @@ public class TemplateService {
     private final CertificateRenderer renderer = new CertificateRenderer();
     private final CertificateClock clock;
     private final TenantLookup tenants;
+    private final CertificateProperties props;
 
     TemplateService(TemplateStore store, Permissions permissions, Assets assets, ThemeAssets theme, Courses courses, CertificateClock clock,
-                    TenantLookup tenants) {
+                    TenantLookup tenants, CertificateProperties props) {
         this.store = store;
         this.permissions = permissions;
         this.assets = assets;
@@ -97,6 +97,7 @@ public class TemplateService {
         this.courses = courses;
         this.clock = clock;
         this.tenants = tenants;
+        this.props = props;
     }
 
     /** {@code courseId}: curso para el que se elige; con {@code certificate:issue} en él basta para leer la lista. */
@@ -157,7 +158,7 @@ public class TemplateService {
         Template t = validated(UUID.randomUUID(), in);
         ResolvedTemplate r = resolve(t);
         TenantInfo tenant = tenants.require();
-        LocalDate today = clock.now().atOffset(ZoneOffset.UTC).toLocalDate();
+        LocalDate today = LocalDate.ofInstant(clock.now(), props.zoneId());
         String host = tenant.primaryHostname() == null ? "example.org" : tenant.primaryHostname();
         List<CertificateSnapshot.Signature> signatures = r.signatures().stream()
                 .map(s -> new CertificateSnapshot.Signature(s.image(), s.name(), s.role())).toList();

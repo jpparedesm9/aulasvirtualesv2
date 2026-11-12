@@ -15,11 +15,9 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.math.BigDecimal;
-import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -30,15 +28,14 @@ import tools.jackson.databind.ObjectMapper;
  * Arma lo que se imprime en un certificado (spec frente C §5.3, §6.2) con los datos actuales: nombre visible y cédula de la persona,
  * nombre, horas, fechas y periodo del curso, nota (solo aprobación), nombre e idioma de la institución, y la plantilla ya resuelta. Los
  * datos que la plantilla apaga quedan nulos. Devuelve a la vez la entrada del renderizador (con las imágenes) y la foto que se guarda en
- * {@code certificate.snapshot} (con los ids de las imágenes, sin sus bytes). Las fechas se pasan a día en la zona horaria de la persona
- * (UTC si no tiene una válida).
+ * {@code certificate.snapshot} (con los ids de las imágenes, sin sus bytes). Todas las fechas impresas se pasan a día en la zona de la
+ * plataforma ({@code app.certificate.zone}), la misma para todos los participantes: nunca la del perfil (Ruling 5).
  */
 @Component
 class SnapshotBuilder {
 
     /** Lo actual de la persona, el curso y la institución, antes de aplicar la plantilla. {@code gradePercent}: nula si no hay nota. */
-    record Facts(String locale, String institutionName, String host, String participantName, String nationalId, ZoneId zone,
-                 String courseName, BigDecimal hours, Instant startAt, Instant endAt, String periodName, Integer gradePercent) { }
+    record Facts(String locale, String institutionName, String host, String participantName, String nationalId, String courseName, BigDecimal hours, Instant startAt, Instant endAt, String periodName, Integer gradePercent) { }
 
     /** La foto guardada: lo impreso, con ids de asset en lugar de imágenes. */
     record Printed(String locale, CertificateType type, String institutionName, String participantName, String nationalId,
@@ -59,9 +56,10 @@ class SnapshotBuilder {
     private final CertificateEvaluator evaluator;
     private final CertificateClock clock;
     private final ObjectMapper json;
+    private final ZoneId zone;
 
     SnapshotBuilder(Courses courses, Periods periods, UserAccounts accounts, TenantLookup tenants, CertificateConfigStore configs,
-                    CertificateEvaluator evaluator, CertificateClock clock, ObjectMapper json) {
+                    CertificateEvaluator evaluator, CertificateClock clock, ObjectMapper json, CertificateProperties props) {
         this.courses = courses;
         this.periods = periods;
         this.accounts = accounts;
@@ -70,6 +68,7 @@ class SnapshotBuilder {
         this.evaluator = evaluator;
         this.clock = clock;
         this.json = json;
+        this.zone = props.zoneId();
     }
 
     /** 404 si el curso no existe o la persona no es una cuenta de la institución actual. */
@@ -82,7 +81,7 @@ class SnapshotBuilder {
         TenantInfo tenant = tenants.require();
         String period = course.periodId() == null ? null : periods.find(course.periodId()).map(PeriodRef::name).orElse(null);
         return new Facts(tenant.defaultLocale() == null ? "es" : tenant.defaultLocale(), tenant.name(), tenant.primaryHostname(),
-                name(person), blankToNull(person.nationalId()), zone(person.timezone()), course.fullName(), course.hours(),
+                name(person), blankToNull(person.nationalId()), course.fullName(), course.hours(),
                 course.startAt(), course.endAt(), period, type == CertificateType.APPROVAL ? gradePercent(courseId, userId) : null);
     }
 
@@ -91,11 +90,11 @@ class SnapshotBuilder {
         String url = "https://" + f.host() + "/verificar/" + code;
         String nationalId = tpl.showNationalId() ? f.nationalId() : null;
         BigDecimal hours = tpl.showHours() ? f.hours() : null;
-        LocalDate start = tpl.showDates() ? day(f.startAt(), f.zone()) : null;
-        LocalDate end = tpl.showDates() ? day(f.endAt(), f.zone()) : null;
+        LocalDate start = tpl.showDates() ? day(f.startAt()) : null;
+        LocalDate end = tpl.showDates() ? day(f.endAt()) : null;
         Integer grade = tpl.showGrade() && type == CertificateType.APPROVAL ? f.gradePercent() : null;
         String period = tpl.showPeriod() ? f.periodName() : null;
-        LocalDate issuedOn = day(issuedAt, f.zone());
+        LocalDate issuedOn = day(issuedAt);
 
         CertificateSnapshot render = new CertificateSnapshot(f.locale(), type.name(), f.institutionName(), f.participantName(), nationalId,
                 f.courseName(), hours, start, end, grade, period, issuedOn, code, url, tpl.style(), tpl.accentColor(), tpl.logo(),
@@ -122,14 +121,5 @@ class SnapshotBuilder {
 
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
 
-    private static ZoneId zone(String timezone) {
-        if (timezone == null || timezone.isBlank()) return ZoneOffset.UTC;
-        try {
-            return ZoneId.of(timezone);
-        } catch (DateTimeException e) {
-            return ZoneOffset.UTC;
-        }
-    }
-
-    private static LocalDate day(Instant at, ZoneId zone) { return at == null ? null : LocalDate.ofInstant(at, zone); }
+    private LocalDate day(Instant at) { return at == null ? null : LocalDate.ofInstant(at, zone); }
 }

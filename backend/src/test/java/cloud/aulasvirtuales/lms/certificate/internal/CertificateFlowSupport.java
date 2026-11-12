@@ -20,7 +20,8 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 /**
  * Institución con un curso, una sección publicada, una docente («Profesor»), un «Profesor sin edición», una alumna y una persona sin
  * matrícula. El reloj del certificado es un espía (hora real salvo que la prueba lo fije); las puertas que lee la lista de participantes
- * también lo son (llaman a la real), para contar llamadas por petición, y el generador de códigos (para provocar choques). Todas las subclases comparten el contexto.
+ * también lo son (llaman a la real), para contar llamadas por petición, y el generador de códigos (para provocar choques). Todas
+ * las subclases comparten el contexto.
  */
 abstract class CertificateFlowSupport extends AbstractIntegrationTest {
 

@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -341,6 +342,25 @@ class IssuanceFlowTest extends CertificateFlowSupport {
         assertThat(text(pdf(row(id).get("pdf_asset_id")))).contains("Cierre 2026");
         assertThat(regenerate(teacher, id)).hasStatusOk();
         assertThat(revoke(admin, id, "Fin")).hasStatus(204);
+    }
+
+    /**
+     * Ruling 5: todas las fechas impresas van en la zona de la plataforma ({@code America/Guayaquil}), no en la del perfil. Un curso que
+     * termina a las 23:30 de Guayaquil (04:30 UTC del día siguiente) y una emisión a las 21:00 de Guayaquil imprimen el día local, igual
+     * para una persona con zona UTC (la de por defecto) que para otra en Europe/Madrid.
+     */
+    @Test
+    void printedDatesUseThePlatformZoneNotTheProfileOne() {
+        assertThat(api.patch(admin, base(), "{\"startAt\":\"2026-11-10T13:00:00Z\",\"endAt\":\"2026-11-21T04:30:00Z\"}")).hasStatusOk();
+        String madridId = student("madrid");
+        assertThat(api.patch(admin, "/api/tenant/users/" + madridId, "{\"timezone\":\"Europe/Madrid\"}")).hasStatusOk();
+        assertThat(this.<String>sql(j -> j.queryForObject("SELECT timezone FROM app_user WHERE id = ?::uuid", String.class, studentId))).isEqualTo("UTC");
+        doReturn(Instant.parse("2026-11-21T02:00:00Z")).when(clock).now();   // 21:00 del 20 en Guayaquil
+
+        for (String person : List.of(studentId, madridId)) {
+            String snapshot = (String) row(issued(teacher, person, "PARTICIPATION")).get("snapshot");
+            assertThat(snapshot).contains("\"startDate\":\"2026-11-10\"", "\"endDate\":\"2026-11-20\"", "\"issuedOn\":\"2026-11-20\"");
+        }
     }
 
     @Test
