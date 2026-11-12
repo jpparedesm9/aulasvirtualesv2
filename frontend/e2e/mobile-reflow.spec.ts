@@ -2,6 +2,8 @@ import type { Browser, Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalOverflow } from './a11y';
 import { expect, login, test } from './fixtures';
 import { addSections, assignPeriod, buildCourseFixture, createPeriod, setPeriodStatus, type SectionsFixture } from './support/course-fixtures';
+import { FAKE_OIDC_PORT, OIDC_APPS, startFakeOidc, type FakeOidc } from './support/fake-oidc';
+import { clearSsoApps, configureSsoApps } from './support/platform-api';
 import { call, hydrated, hydratedControl, loginAs, unique, USER_PASSWORD } from './support/site-helpers';
 
 /**
@@ -335,6 +337,70 @@ test.describe('con el ahorro de datos activo', () => {
     await page.context().addCookies([{ name: 'av_ds', value: 'on', url: `http://${tenant.host}` }]);
     await comprobar(page, tenant.host, `/courses/${fixture.courseId}/learn?item=${fixture.linkId}`);
     await expect(page.locator('header').first().getByText('Ahorro de datos activo')).toHaveCount(1);
+  });
+});
+
+test.describe('inicio de sesión con Google y Microsoft', () => {
+  // Los ajustes de plataforma y el puerto del proveedor simulado son únicos: sso.spec.ts (otro proyecto, a la vez) los usa igual, y el puerto hace de cerrojo.
+  test.skip(!platformEmail || !platformPassword, 'E2E_PLATFORM_EMAIL / E2E_PLATFORM_PASSWORD no definidas: sin ellas no se pueden guardar las credenciales de prueba');
+  let oidc: FakeOidc;
+  /** Correo de 60+ caracteres de la persona que entra con Google: la fila de «Cuentas vinculadas» tiene que partirlo. */
+  const correoLargo = `una.persona.con.un.correo.muy.largo.${unique('sso')}@una-institucion-con-un-dominio-bastante-largo.edu.ec`;
+
+  test.beforeAll(async ({ browser, tenant }) => {
+    test.setTimeout(240_000);
+    oidc = await startFakeOidc(FAKE_OIDC_PORT, 180_000);
+    await configureSsoApps(OIDC_APPS);
+    const ctx = await browser.newContext();
+    try {
+      const page = await ctx.newPage();
+      await login(page, tenant);
+      await call(page, 'PUT', 'tenant/sign-in/google', { enabled: true, signup: 'ANYONE', domains: [] });
+      // Microsoft cerrado a dominios largos: la lista de dominios del formulario se pinta con datos reales.
+      await call(page, 'PUT', 'tenant/sign-in/microsoft', { enabled: true, signup: 'DOMAINS', domains: ['un-dominio-de-ejemplo-bastante-largo-para-probar.edu.ec', 'otro.edu.ec'] });
+    } finally { await ctx.close(); }
+  });
+
+  test.afterAll(async () => {
+    try { await clearSsoApps(); } finally { await oidc?.close(); }
+  });
+
+  test('/login con los botones y el aviso de error a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+    await comprobar(page, tenant.host, '/login?sso_error=cancelled', async (p) => {
+      await expect(p.getByRole('link', { name: 'Entrar con Google' })).toBeVisible();
+      await expect(p.getByRole('link', { name: 'Entrar con Microsoft' })).toBeVisible();
+      await expect(p.locator('[role=alert][data-tone]')).toContainText('Cancelaste el ingreso');
+    });
+  });
+
+  test('/admin/sign-in a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+    await login(page, tenant);
+    await comprobar(page, tenant.host, '/admin/sign-in', async (p) => {
+      await expect(p.getByRole('heading', { name: 'Inicio de sesión', level: 1 })).toBeVisible();
+      await expect(p.getByText('un-dominio-de-ejemplo-bastante-largo-para-probar.edu.ec')).toHaveCount(0);   // el dominio está en un campo de texto, no en texto suelto
+      await expect(p.getByRole('textbox', { name: 'Dominio 1' })).toHaveValue('un-dominio-de-ejemplo-bastante-largo-para-probar.edu.ec');
+    });
+  });
+
+  test('«Cuentas vinculadas» del perfil con un correo largo a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+    oidc.choose({ email: correoLargo, email_verified: true, name: 'Persona con un correo muy largo' });
+    await page.goto(`http://${tenant.host}/login`);
+    await page.getByRole('link', { name: 'Entrar con Google' }).click();
+    await page.waitForURL(`http://${tenant.host}/`);
+    await comprobar(page, tenant.host, '/profile', async (p) => {
+      await expect(p.getByRole('heading', { name: 'Cuentas vinculadas', level: 2 })).toBeVisible();
+      await expect(p.getByRole('listitem').filter({ hasText: correoLargo })).toBeVisible();
+    });
+  });
+
+  test('la política de privacidad y los términos (dominio principal) a 320 px: sin desbordamiento y accesibles', async ({ page }) => {
+    for (const path of ['/privacidad', '/terminos']) {
+      await page.goto(path);
+      await page.getByRole('main').first().waitFor();
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
+      await expectAccessible(page);
+    }
   });
 });
 
