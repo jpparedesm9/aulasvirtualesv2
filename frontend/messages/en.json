@@ -30,6 +30,8 @@
     "aiTeaser": "Lumen, your AI tutor, is coming soon."
   },
   "auth": {
+    "signInGoogle": "Sign in with Google", "signInMicrosoft": "Sign in with Microsoft", "or": "or",
+    "ssoError": { "not_registered": "Your account is not registered at {institution}. Ask your institution to add you.", "suspended": "Your account is suspended.", "pending": "Complete your enrollment first from the email we sent you.", "no_seats": "{institution} has no free seats for new accounts.", "linked_elsewhere": "This account is already linked to another account. Ask your institution to review the link.", "domain_not_allowed": "{institution} only allows sign-in with accounts from its organization.", "cancelled": "You cancelled the sign-in or your organization has not yet approved Aulas Virtuales. If your organization blocks it, ask your IT department to approve it.", "not_enabled": "This sign-in method is not available.", "failed": "We could not complete the sign-in. Try again or sign in with your password." },
     "loginTitle": "Sign in to {tenant}", "loginSubtitle": "Use your email or username and your password.", "login": "Email or username", "password": "Password",
     "signIn": "Sign in", "forgot": "Forgot your password?", "platformLoginTitle": "Platform access",
     "forgotTitle": "Reset password", "forgotSubtitle": "We will send you a link if the email exists.", "email": "Email", "sendLink": "Send link",

@@ -30,6 +30,8 @@
     "aiTeaser": "Lumen, tu tutor con IA, llegará pronto."
   },
   "auth": {
+    "signInGoogle": "Entrar con Google", "signInMicrosoft": "Entrar con Microsoft", "or": "o",
+    "ssoError": { "not_registered": "Tu cuenta no está registrada en {institution}. Pide a tu institución que te dé de alta.", "suspended": "Tu cuenta está suspendida.", "pending": "Completa primero tu inscripción desde el correo que te enviamos.", "no_seats": "{institution} no tiene cupos libres para cuentas nuevas.", "linked_elsewhere": "Esta cuenta ya está vinculada a otra cuenta. Pide a tu institución que revise el vínculo.", "domain_not_allowed": "{institution} solo permite entrar con cuentas de su organización.", "cancelled": "Cancelaste el ingreso o tu organización aún no aprobó Aulas Virtuales. Si tu organización lo bloquea, pide a tu área de informática que lo apruebe.", "not_enabled": "Este método de ingreso no está disponible.", "failed": "No pudimos completar el ingreso. Inténtalo otra vez o entra con tu contraseña." },
     "loginTitle": "Entrar en {tenant}", "loginSubtitle": "Usa tu correo o usuario y tu contraseña.", "login": "Correo o usuario", "password": "Contraseña",
     "signIn": "Entrar", "forgot": "¿Olvidaste tu contraseña?", "platformLoginTitle": "Acceso de plataforma",
     "forgotTitle": "Recuperar contraseña", "forgotSubtitle": "Te enviaremos un enlace si el correo existe.", "email": "Correo", "sendLink": "Enviar enlace",
