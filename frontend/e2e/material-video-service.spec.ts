@@ -99,6 +99,20 @@ async function postWebhook(event: string, videoId: string) {
     'x-video-event': event, 'x-video-timestamp': String(ts), 'x-video-signature': signWebhook(VIDEO_SERVICE.webhookSecret, ts, body) } });
 }
 
+
+/** «Editar contenido» abre el editor por apartados; el archivo entra por el «Agregar» de «Recursos de aprendizaje» de «Unidad 1». */
+async function addToUnit1Resources(page: Page) {
+  await page.getByRole('button', { name: 'Editar contenido' }).click();
+  await page.getByRole('button', { name: 'Agregar a «Recursos de aprendizaje» de «Unidad 1»' }).click();
+}
+
+/** La portada de la ficha es la rejilla de Unidades: el estudiante entra en «Unidad 1» y abre el recurso `title`. */
+async function openResource(page: Page, courseId: string, title: RegExp) {
+  await page.getByRole('link', { name: /Unidad 1/ }).click();
+  await page.waitForURL(new RegExp(`/courses/${courseId}/units/[^/?]+`));
+  await page.getByRole('region', { name: 'Recursos de aprendizaje' }).getByRole('button', { name: title }).click();
+}
+
 test('a teacher uploads a video to the video service and a student plays it in the embedded player', async ({ page, browser, tenant }) => {
   await login(page, tenant);
   await page.goto(`http://${tenant.host}/courses`);
@@ -114,8 +128,7 @@ test('a teacher uploads a video to the video service and a student plays it in t
   await call(page, 'POST', `tenant/courses/${course.id}/sections`, { title: 'Unidad 1' });
 
   await page.goto(`http://${tenant.host}/courses/${course.id}`);
-  await page.getByRole('tab', { name: 'Unidades' }).click();               // la ficha abre en «Comunidad»; el contenido vive en «Unidades»
-  await page.getByRole('button', { name: 'Agregar a «Unidad 1»' }).click();
+  await addToUnit1Resources(page);
   await page.getByRole('menuitem', { name: 'Archivo' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -162,9 +175,8 @@ test('a teacher uploads a video to the video service and a student plays it in t
   await stubDelivery(phone, embeds);
   await loginAs(phone, tenant, 'alumna-vs');
   await phone.goto(`http://${tenant.host}/courses/${course.id}`);
-  await phone.getByRole('tab', { name: 'Unidades' }).click();
   const beat = phone.waitForResponse((r) => r.request().method() === 'PUT' && /\/items\/[^/]+\/progress$/.test(new URL(r.url()).pathname));
-  await phone.getByRole('button', { name: /clase/ }).click();
+  await openResource(phone, course.id, /clase/);
   const frame = phone.locator('iframe[title="Vídeo: clase"]');
   await expect(frame).toBeVisible();
   const escapedOrigin = VIDEO_SERVICE.deliveryOrigin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -200,8 +212,7 @@ test('an editor requests the transcription of a video uploaded without analysis 
   await call(page, 'POST', `tenant/courses/${course.id}/sections`, { title: 'Unidad 1' });
 
   await page.goto(`http://${tenant.host}/courses/${course.id}`);
-  await page.getByRole('tab', { name: 'Unidades' }).click();
-  await page.getByRole('button', { name: 'Agregar a «Unidad 1»' }).click();
+  await addToUnit1Resources(page);
   await page.getByRole('menuitem', { name: 'Archivo' }).click();
   const dialog = page.getByRole('dialog');
   const known = new Set(service.videos.keys());

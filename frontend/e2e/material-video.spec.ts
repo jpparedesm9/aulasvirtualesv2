@@ -116,6 +116,20 @@ async function loginAs(page: Page, t: Tenant, username: string) {
   await page.waitForURL(`http://${t.host}/`);
 }
 
+
+/** «Editar contenido» abre el editor por apartados; el archivo entra por el «Agregar» de «Recursos de aprendizaje» de «Unidad 1». */
+async function addToUnit1Resources(page: Page) {
+  await page.getByRole('button', { name: 'Editar contenido' }).click();
+  await page.getByRole('button', { name: 'Agregar a «Recursos de aprendizaje» de «Unidad 1»' }).click();
+}
+
+/** La portada de la ficha es la rejilla de Unidades: el estudiante entra en «Unidad 1» y abre el recurso `title`. */
+async function openResource(page: Page, courseId: string, title: RegExp) {
+  await page.getByRole('link', { name: /Unidad 1/ }).click();
+  await page.waitForURL(new RegExp(`/courses/${courseId}/units/[^/?]+`));
+  await page.getByRole('region', { name: 'Recursos de aprendizaje' }).getByRole('button', { name: title }).click();
+}
+
 test('a teacher uploads a video straight to Bunny and a student plays it with a signed URL', async ({ page, browser, tenant }) => {
   const tus = { bytes: 0 };
   await enableBunnyFor(tenant);
@@ -129,7 +143,7 @@ test('a teacher uploads a video straight to Bunny and a student plays it with a 
   await call(page, 'POST', `tenant/courses/${course.id}/sections`, { title: 'Unidad 1' });
 
   await page.goto(`http://${tenant.host}/courses/${course.id}`);
-  await page.getByRole('button', { name: 'Agregar a «Unidad 1»' }).click();
+  await addToUnit1Resources(page);
   await page.getByRole('menuitem', { name: 'Archivo' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -164,7 +178,7 @@ test('a teacher uploads a video straight to Bunny and a student plays it with a 
   await stubBunnyNetwork(phone);
   await loginAs(phone, tenant, 'alumna-video');
   await phone.goto(`http://${tenant.host}/courses/${course.id}`);
-  await phone.getByRole('button', { name: /clase/ }).click();
+  await openResource(phone, course.id, /clase/);
   const frame = phone.locator('iframe[title="Vídeo: clase"]');
   await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute('src', new RegExp(`^https://player\\.mediadelivery\\.net/embed/${BUNNY.libraryId}/${guid}\\?token=[0-9a-f]{64}&expires=\\d+$`));
