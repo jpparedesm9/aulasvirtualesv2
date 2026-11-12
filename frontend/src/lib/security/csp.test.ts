@@ -75,6 +75,14 @@ describe('buildCsp', () => {
     expect(c).toContain("media-src 'self' blob:;");
     expect(c).toContain("worker-src 'self' blob:;");
   });
+  it('blobMedia adds blob: to media-src only (the upload dialog probes the local video with an objectURL)', () => {
+    const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], frameOrigins: ['https://s3.example'] }, { blobMedia: true });
+    expect(c).toContain("media-src 'self' https://s3.example blob:;");
+    expect(c).not.toMatch(/(frame-src|worker-src|img-src|connect-src)[^;]*blob:/);
+    // con la reunión también: una sola vez
+    const both = buildCsp('n', { imgOrigins: [], connectOrigins: [], realtimeOrigins: ['https://sfu.example'] }, { blobMedia: true });
+    expect(both).toContain("media-src 'self' blob:;");
+  });
   it('other routes keep the policy without worker-src, blob media or realtime hosts', () => {
     const c = buildCsp('n', { imgOrigins: [], connectOrigins: ['https://s3.example'] });
     expect(c).not.toContain('worker-src');

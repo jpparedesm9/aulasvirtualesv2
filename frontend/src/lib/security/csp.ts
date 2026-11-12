@@ -20,8 +20,11 @@ export const MEDIA_CONNECT_ORIGINS = ['https://video.bunnycdn.com'] as const;
 /** CSP estricta por respuesta: scripts y estilos solo con nonce; imágenes/conexiones solo self + S3 (+ miniaturas de YouTube); marcos solo S3 + YouTube sin cookies. `dev` añade 'unsafe-eval' (Next dev).
  *  `selfFraming` permite que la propia app la incruste (`frame-ancestors 'self'`): solo la vista previa del editor de tema.
  *  `blobFrames` añade `blob:` a `frame-src`: solo la vista previa del editor de plantillas de certificado (/admin/certificates), que pinta en un
- *  <iframe> el PDF que el navegador acaba de recibir (URL.createObjectURL). El PDF lo genera el servidor y nunca lleva contenido de otra persona. */
-export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boolean; selfFraming?: boolean; blobFrames?: boolean } = {}): string {
+ *  <iframe> el PDF que el navegador acaba de recibir (URL.createObjectURL). El PDF lo genera el servidor y nunca lleva contenido de otra persona.
+ *  `blobMedia` añade `blob:` a `media-src`: el diálogo de subida abre el vídeo elegido en un <video> con URL.createObjectURL para leer su
+ *  duración y comprobar que se reproduce; sin ello la CSP rechaza la carga (MEDIA_ERR_SRC_NOT_SUPPORTED) y parecería un códec no soportado.
+ *  Solo afecta a <audio>/<video> con URL creadas por la propia página. */
+export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boolean; selfFraming?: boolean; blobFrames?: boolean; blobMedia?: boolean } = {}): string {
   const clean = (xs: string[]) => xs.filter((x) => x && x.trim().length > 0).map((x) => x.trim());
   const img = ["'self'", 'data:', ...clean(origins.imgOrigins), ...MEDIA_IMG_ORIGINS, ...clean(origins.mediaImgOrigins ?? [])].join(' ');
   const frame = ["'self'", ...(opts.blobFrames ? ['blob:'] : []), ...clean(origins.frameOrigins ?? []), ...clean(origins.frameOnlyOrigins ?? []), ...MEDIA_FRAME_ORIGINS].join(' ');
@@ -30,7 +33,7 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
   // Cada https tiene su gemela wss (el kit abre WebSockets al mismo host); sin duplicados si la lista ya trae ambas.
   const realtimeConnect = [...new Set(realtime.flatMap((o) => (o.startsWith('https://') ? [o, `wss://${o.slice('https://'.length)}`] : [o])))];
   const connect = ["'self'", ...clean(origins.connectOrigins), ...MEDIA_CONNECT_ORIGINS, ...realtimeConnect].join(' ');
-  const media = ["'self'", ...clean(origins.frameOrigins ?? []), ...(withRealtime ? ['blob:'] : [])].join(' ');
+  const media = ["'self'", ...clean(origins.frameOrigins ?? []), ...(withRealtime || opts.blobMedia ? ['blob:'] : [])].join(' ');
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${opts.dev ? " 'unsafe-eval'" : ''}`,

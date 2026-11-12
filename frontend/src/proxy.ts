@@ -70,7 +70,10 @@ export function proxy(request: NextRequest) {
   const selfFraming = kind === 'tenant' && url.pathname === '/design' && requestHeaders.get('x-preview') === '1';
   // La vista previa de las plantillas de certificado muestra el PDF en un <iframe> con una URL `blob:`: solo esa pantalla puede enmarcar `blob:`.
   const blobFrames = kind === 'tenant' && url.pathname === '/admin/certificates';
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: videoService, ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames });
+  // El diálogo de subida de material abre el vídeo elegido en un <video> con una URL `blob:` (sonda de códec y duración). Va en toda página
+  // de la institución, no solo en /courses/*: la CSP es la del documento y el diálogo se abre tras navegar en el cliente desde cualquiera.
+  const blobMedia = kind === 'tenant';
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: videoService, ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames, blobMedia });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
 

@@ -426,7 +426,29 @@ describe('proxy app modes', () => {
 
     it('lets the page frame blob: URLs (the preview PDF) only under /admin/certificates', async () => {
       expect(await csp('/admin/certificates')).toContain("frame-src 'self' blob:");
-      for (const p of ['/admin/periods', '/admin/certificates-x', '/courses/c1', '/profile']) expect(await csp(p)).not.toContain('blob:');
+      for (const p of ['/admin/periods', '/admin/certificates-x', '/courses/c1', '/profile']) expect(await csp(p)).not.toMatch(/frame-src[^;]*blob:/);
+    });
+  });
+
+  describe('local video probe (blob: in media-src)', () => {
+    const cookie = () => `av_at=${jwt(future())}; av_kind=USER`;
+    const directive = (csp: string, name: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+
+    // El diálogo de subida abre el vídeo elegido en un <video> con URL.createObjectURL (sonda de códec y duración). Sin `blob:` en
+    // media-src la CSP rechaza la carga con MEDIA_ERR_SRC_NOT_SUPPORTED y la sonda lo toma por un códec no soportado: ninguna subida S3
+    // de vídeo pasaba. Va en todas las páginas de la institución: el diálogo se abre tras navegar en el cliente desde cualquiera de ellas.
+    it('every tenant page lets <video> load blob: URLs, and nothing else gains blob:', async () => {
+      for (const p of ['/', '/courses', '/courses/c1', '/courses/c1/units/u1', '/profile', '/admin/periods']) {
+        const csp = (await proxy(tenantReq(p, cookie()))).headers.get('content-security-policy') ?? '';
+        expect(directive(csp, 'media-src'), p).toBe("media-src 'self' blob:");
+        expect(directive(csp, 'frame-src'), p).not.toContain('blob:');
+        expect(csp, p).not.toContain('worker-src');
+      }
+    });
+
+    it('platform pages keep media-src without blob:', async () => {
+      const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
+      expect(directive(csp, 'media-src')).toBe("media-src 'self'");
     });
   });
 
@@ -466,7 +488,7 @@ describe('proxy app modes', () => {
         const other = (await proxy(tenantReq('/profile', cookie()))).headers.get('content-security-policy') ?? '';
         expect(other).not.toContain('realtime.example');
         expect(other).not.toContain('worker-src');
-        expect(other).not.toContain('blob:');
+        expect(other).not.toMatch(/(frame-src|worker-src)[^;]*blob:/);
       });
     });
 
