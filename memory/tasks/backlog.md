@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-11-11
+actualizado: 2026-11-12
 tags: [tarea, backlog]
 ---
 
@@ -1144,8 +1144,9 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
   - [ ] Asistencia: javadoc de `EventAudience` dice «el ÚNICO sitio» (apuntar a `LiveAttendanceQueries`); sin red de seguridad si se pierde el webhook de inicio (podría fijarse `meeting_held_at` en el primer `recordJoin`); una reentrada a una reunión anterior al despliegue no se liga al evento; la audiencia usa la pertenencia actual (cambiar de paralelo borra sesiones pasadas del A).
   - [ ] Visibilidad: `EXPIRED` también para matrícula futura o método desactivado, sin prueba (separarlo con un cuarto valor si el administrador lo pide); el hueco de «personal» en `visiblePeople` deja ver y dar visto bueno a quien tiene matrícula de estudiante y de personal fuera de los paralelos del docente restringido; javadoc de `studentEnrolmentStates` dice «dos consultas» (son hasta tres); falta probar el filtro `state` con los dos tipos activos.
   - [ ] Configuración: booleanos primitivos en `SettingsInput` (con Jackson 3 un booleano ausente o nulo puede dar 400 en vez de 422, sin prueba); dos contextos Spring más en la suite.
-  - [ ] Frontend: nota mínima vacía se guarda como 0 y los decimales van al servidor (400 genérico); `aria-label` sobre un `<span>` genérico para `NOT_ENABLED`; `useEndorse` invalida solo en `onSuccess` (lotes de más de 500 con fallo parcial no refrescan); el aviso «Visto bueno actualizado…» vive dentro de la tabla y desaparece si el filtro deja la lista vacía (encontrado por la e2e: moverlo fuera de la rama de filas); CSV con códigos crudos en participación y aprobación; `useMyCertificate` reintenta un 403; `NOT_REACHED` con nota nula mostraría «0 % … mínimo de 0 %»; `parseHours` acepta `1e1`/`0x10`; estilo en `studentSeesWhatIsMissing`.
+  - [ ] Frontend: nota mínima vacía se guarda como 0 y los decimales van al servidor (400 genérico); `aria-label` sobre un `<span>` genérico para `NOT_ENABLED`; `useEndorse` invalida solo en `onSuccess` (lotes de más de 500 con fallo parcial no refrescan); CSV con códigos crudos en participación y aprobación; `useMyCertificate` reintenta un 403; `NOT_REACHED` con nota nula mostraría «0 % … mínimo de 0 %»; `parseHours` acepta `1e1`/`0x10`; estilo en `studentSeesWhatIsMissing`.
   - [ ] Decisión de producto abierta: que `event_meeting_join` entre en el respaldo (hoy restaurar deja la asistencia en 0); y si la cédula necesita una capacidad de lectura propia (hoy la ve quien tiene `users:view`).
+- [ ] **Pruebas intermitentes y colgadas (ajenas al frente C):** `MembershipKeepTest.aLegitimateRenewalArrivingAfterTheSweepExpiredTheCancelledRowReopensIt` falla a veces en la suite completa (3669 pruebas, 1 fallo; 23/23 en verde al repetir la clase sola); `PayPalClient.send` usa `HttpClient.send` sin tiempo límite: una corrida completa se colgó 50 min en una prueba de membresías (`TenantMembershipController.joinSignedIn`) contra el PayPal falso. Poner un timeout al cliente y averiguar qué prueba lo provoca.
 - [ ] **Frente D:** segundo `AuthMethod` OIDC (Google y Microsoft), `tenant_auth_method.config`, dominios permitidos, alta automática opcional, botones en el login.
 - [ ] **Frente E:** calificador mínimo (cerrar [[0005-evaluacion-proyeccion]]), SCORM 1.2, SCORM 2004, LTI 1.3 como plataforma con AGS, LRS mínimo de xAPI.
 - [ ] **Decidir con el usuario:** paralelo como cohorte tipada (recomendado) o grupos dentro del curso; aplicaciones de Google y Microsoft de la plataforma (recomendado) o credenciales de cada institución; certificados: si el administrador sube su arte y coloca los datos encima o arma el certificado entero en la plataforma, y qué cuenta como culminado.

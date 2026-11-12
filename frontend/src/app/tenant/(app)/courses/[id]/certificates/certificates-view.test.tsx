@@ -132,6 +132,21 @@ describe('CertificatesView', () => {
     expect(screen.queryByText('1 seleccionado')).toBeNull();
   });
 
+  it('el aviso del visto bueno sigue a la vista cuando la lista filtrada se queda vacía', async () => {
+    const view: ParticipantsView = { restricted: false, rows: [row('s1', 'Beto Estudiante')] };
+    mockApi({ view });
+    show();
+    await screen.findByText('Beto Estudiante');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Estado' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Falta visto bueno' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Seleccionar a Beto Estudiante' }));
+    // El servidor, tras dar el visto bueno, ya no devuelve a nadie en ese filtro.
+    view.rows = [];
+    await userEvent.click(screen.getByRole('button', { name: 'Dar visto bueno' }));
+    expect(await screen.findByText('Ningún estudiante coincide con los filtros.')).toBeInTheDocument();
+    expect(await screen.findByText('Visto bueno actualizado a 1 estudiante.')).toBeInTheDocument();
+  });
+
   it('«Seleccionar todos» y quitar visto bueno', async () => {
     mockApi();
     show();

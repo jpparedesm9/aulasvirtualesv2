@@ -63,6 +63,7 @@ export function ParticipantsTable({ courseId, courseName }: { courseId: string; 
           onClick={() => downloadParticipantsCsv(rows, enrolment, tl('exportFile', { course: courseName }))}>{tl('export')}</Button>
       </div>
 
+      <p role="status" className="text-sm text-fg-muted empty:hidden">{notice}</p>
       {isPending ? <Skeleton className="h-32" /> : isError ? (
         <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => refetch()}>{tc('retry')}</Button>}>{tl('loadError')}</Alert>
       ) : rows.length === 0 ? (
@@ -76,7 +77,6 @@ export function ParticipantsTable({ courseId, courseName }: { courseId: string; 
             <Button size="sm" variant="secondary" disabled={selected.length === 0 || endorse.isPending} onClick={() => run(false)}>{tl('unendorse')}</Button>
           </div>
           {endorse.isError ? <Alert tone="danger">{certificateErrorMessage(endorse.error, te, te('generic'))}</Alert> : null}
-          <p role="status" className="text-sm text-fg-muted empty:hidden">{notice}</p>
           <Table stack aria-label={tl('title')}>
             <TableHeader>
               <TableRow>

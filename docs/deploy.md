@@ -2928,7 +2928,6 @@ Debe actualizar exactamente una fila de `user_import_job`; si da 0, el trabajo y
 
 **Pesos:** `/tenant/admin/users` 288,52 KB tras la ronda final (288,50 antes; límite 300; el diálogo se carga con `React.lazy` tras el clic), `/tenant/design` 305,02 (techo efectivo 305,49), `/tenant/admin/site` 310,04 (límite 311), `/tenant/courses/[id]` 320,84 (techo 321,49): ninguno cambia respecto de §40.
 
-
 ## 42. Certificados, entrega 1 (V51)
 
 ADR [[0111-certificados-dos-tipos-plantillas-listas-y-foto-al-emitir]] (`memory/decisions/`) · spec `docs/superpowers/specs/2026-11-11-frente-c-certificados-diseno.md` (§4, §10, §14) · plan `docs/superpowers/plans/2026-11-11-frente-c-entrega-1-criterios-certificado.md`. Backend + frontend. **Implementada y revisada en la rama `claude/platform-requirements-strategy-5d89e4`; ni fusionada en `main`, ni empujada, ni desplegada.**
@@ -2948,7 +2947,7 @@ ADR [[0111-certificados-dos-tipos-plantillas-listas-y-foto-al-emitir]] (`memory/
 
 Configurar el certificado de un curso exige `course:update` en el curso, no una capacidad nueva. Las instituciones nuevas las reciben por `DefaultRoles`. Un rol personalizado no recibe nada: hay que concederlo a mano.
 
-**★ Qué cambia para las personas** (todo esto lo notan al desplegar, aunque nadie active un certificado):
+**★ Qué cambia para las personas** (los editores lo notan al desplegar, aunque nadie active un certificado (las estudiantes no ven nada hasta que un profesor active uno)):
 - ★ **Todos los ítems existentes quedan obligatorios** (la columna nace en `true`); las páginas nunca cuentan. Quien no quiera que un ítem cuente lo desmarca en su menú («Obligatorio para el certificado»; sale una insignia «No obligatorio» para los editores). Un curso con 0 ítems obligatorios cumple lo común al instante y la configuración lo avisa.
 - ★ **La asistencia solo cuenta sesiones de la plataforma celebradas desde el despliegue:** las entradas anteriores a V51 no tienen evento y no cuentan; una sesión cuenta como celebrada desde que alguien inicia la reunión.
 - ★ **Una tarea sin entrega cuenta 0 una vez cerrada** (su plazo), y en la nota provisional pesa por sus puntos; una tarea con entrega sin calificar deja al participante «Pendiente de calificación».
@@ -2964,7 +2963,7 @@ Configurar el certificado de un curso exige `course:update` en el curso, no una 
 1. Institución de pruebas, como profesor de un curso con un enlace, un vídeo y una tarea → «Gestionar» → «Certificados»: el resumen dice «3 ítems obligatorios · 1 tarea obligatoria». Activar «Certificado de participación» y «Exigir visto bueno del instructor» → «Guardar configuración» → «Configuración guardada.».
 2. Como estudiante del curso: en la columna aparece «Tu certificado» con «Te falta completar: …». Completar los ítems: «Cumples los requisitos; falta el visto bueno del instructor.».
 3. Como profesor: filtro de estado «Falta visto bueno» → marcar a la estudiante → «Dar visto bueno». Ella ve «Ya cumples los requisitos del certificado de participación.».
-4. Con paralelos «Separados», una docente asignada al paralelo A abre «Certificados» y ve «Ves solo a los estudiantes de tus paralelos.» y solo a las del A.
+4. Con paralelos «Separados» y estudiantes en los paralelos A y B: un profesor sin paralelo asignado abre «Certificados» sin filtros y ve a las de los dos; una docente asignada solo al A abre la misma pantalla y ve «Ves solo a los estudiantes de tus paralelos.» y solo a las del A (la comprobación del profesor evita dar por buena una lista vacía del B).
 5. Menú de un ítem → quitar «Obligatorio para el certificado»: el resumen baja en uno. «Ajustes» → «Duración (horas)» = 40,5 se guarda; en el detalle de un usuario, «Cédula o documento» se guarda y se ve en la lista.
 6. Un curso con el periodo cerrado: el visto bueno se da, «Guardar configuración» no existe (la configuración se lee, no se edita).
 
@@ -2979,10 +2978,9 @@ Configurar el certificado de un curso exige `course:update` en el curso, no una 
 - **Un docente restringido a paralelos puede ver y dar visto bueno a quien tiene a la vez matrícula de estudiante y de personal fuera de sus paralelos** (hueco de «personal» en `visiblePeople`).
 - **La nota es provisional y ponderada por puntos;** sin tareas calificadas no hay nota. Una tarea devuelta para corregir cuenta como sin calificar.
 - El lote de visto bueno es de hasta 500 estudiantes por petición; la pantalla parte lo seleccionado en bloques de 500 y, si un bloque falla, los anteriores ya se aplicaron y la lista no se refresca hasta el siguiente éxito.
-- Tras dar el visto bueno con un filtro activo, la fila sale de la lista y, si era la última, el aviso «Visto bueno actualizado…» desaparece con la tabla (queda el estado vacío del filtro).
 - El CSV exportado lleva los códigos de estado crudos (`QUALIFIED`, `ACTIVE`, …), no las etiquetas de la pantalla.
 - El estado se calcula en cada petición, sin tabla de estados (la entrega 2 decidirá qué guarda para emitir). Una lista de cientos de estudiantes hace unas consultas por puerta (acotadas, no una por estudiante), pero no está medida con miles.
 
-**Pruebas de la rama (2026-11-12, Tarea 10):** e2e completa (`pnpm e2e --reporter=list`) contra el backend de la rama (perfil dev, Flyway V51) sobre una base desechable: **77 pasan / 10 omitidas / 0 fallan**. Nuevas: `certificates.spec.ts` (configuración, avance, visto bueno, docente restringida, axe en las dos pantallas) y, en 320 px, `certificados del curso` para el administrador y el profesor y el recuadro «Tu certificado» en la vista de la estudiante. La e2e encontró además que `user-import.spec.ts` esperaba la plantilla sin la columna `cedula`: se actualizó. Las 10 omitidas son las de siempre (S3, Bunny, servicio de vídeo, consola de plataforma, accesibilidad sin credenciales). Backend `./mvnw -B clean test`: por completar por el coordinador. Frontend: ver el informe de la Tarea 10.
+**Pruebas de la rama (2026-11-12, Tarea 10):** e2e completa (`pnpm e2e --reporter=list`) contra el backend de la rama (perfil dev, Flyway V51) sobre una base desechable: **77 pasan / 10 omitidas / 0 fallan**. Nuevas: `certificates.spec.ts` (configuración, avance, visto bueno, docente restringida, axe en las dos pantallas) y, en 320 px, `certificados del curso` para el administrador y el profesor y el recuadro «Tu certificado» en la vista de la estudiante. La e2e encontró además que `user-import.spec.ts` esperaba la plantilla sin la columna `cedula`: se actualizó. Las 10 omitidas son las de siempre (S3, Bunny, servicio de vídeo, consola de plataforma, accesibilidad sin credenciales). Backend `./mvnw -B clean test` (coordinador, sobre `9b3e1aac`): 3669 pruebas, 1 fallo, la intermitente `MembershipKeepTest.aLegitimateRenewalArrivingAfterTheSweepExpiredTheCancelledRowReopensIt` (ajena a los certificados; 23/23 en verde al repetir la clase sola). Frontend: `pnpm vitest run` 4508 pruebas (379 archivos), `typecheck`, `lint` y `build` OK (presupuesto OK, `/tenant/courses/[id]` 321/321 KB). La e2e completa repetida tras la corrección del aviso del visto bueno: 77 pasan / 10 omitidas / 0 fallan.
 
 **Pesos:** `/tenant/courses/[id]` 321 KB (264 inicial + 58 en la carga diferida del recuadro), límite 321 sin subir.

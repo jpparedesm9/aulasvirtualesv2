@@ -87,8 +87,9 @@ test.describe('certificados del curso', () => {
     await expectAccessible(teacher);
     await teacher.getByRole('checkbox', { name: `Seleccionar a Persona ${fx.studentUsername}` }).check();
     await teacher.getByRole('button', { name: 'Dar visto bueno' }).click();
-    // La única fila del filtro sale de la lista al quedar con visto bueno (el aviso de confirmación vive dentro de la tabla y se va con ella).
+    // La única fila del filtro sale de la lista al quedar con visto bueno y la confirmación se anuncia aunque la lista quede vacía.
     await expect(rowA).toHaveCount(0);
+    await expect(teacher.getByRole('status').filter({ hasText: 'Visto bueno actualizado a 1 estudiante.' })).toBeVisible();
     await expect(teacher.getByText('Ningún estudiante coincide con los filtros.')).toBeVisible();
     await stateFilter.click();
     await teacher.getByRole('option', { name: 'Cumple' }).click();
@@ -99,6 +100,12 @@ test.describe('certificados del curso', () => {
     await hydrated(student);
     await expect(student.getByRole('region', { name: 'Tu certificado' }).getByText('Ya cumples los requisitos del certificado de participación.')).toBeVisible();
     await expectAccessible(student);
+
+    // 6a. Sin filtro, el profesor sin paralelo ve a las dos estudiantes: así «no ve a la del B» de la docente restringida no es vacío.
+    await stateFilter.click();
+    await teacher.getByRole('option', { name: 'Todos los estados' }).click();
+    await expect(teacher.getByRole('row', { name: new RegExp(`Persona ${fx.studentUsername}`) })).toBeVisible();
+    await expect(teacher.getByRole('row', { name: new RegExp(`Persona ${fx.studentBUsername}`) })).toBeVisible();
 
     // 6. La docente sin edición, del paralelo A, no ve a la estudiante del B (y sí a la del A).
     const assistant = await pageAs(browser, tenant, fx.assistantUsername);
