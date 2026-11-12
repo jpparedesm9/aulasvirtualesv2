@@ -70,7 +70,7 @@ class CalendarBackupTest extends AbstractIntegrationTest {
 
     @Test
     void seriesThenOccurrencesThenAttendanceAreBackedUp() {
-        assertThat(new CalendarBackupContributor().tables()).extracting(t -> t.name()).containsExactly("event_series", "event", "event_attendance");
+        assertThat(new CalendarBackupContributor().tables()).extracting(t -> t.name()).containsExactly("event_series", "event", "event_meeting_join", "event_attendance");
     }
 
     @Test

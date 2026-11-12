@@ -533,6 +533,40 @@ class BackupFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void meetingJoinsWithEventTravel() {
+        World w = populate();
+        UUID event = UUID.randomUUID();
+        UUID withEvent = UUID.randomUUID(), withoutEvent = UUID.randomUUID();
+        UUID student = UUID.fromString(w.studentId());
+        tenantSql(j -> {
+            j.update("""
+                    INSERT INTO event(id, tenant_id, course_id, title, starts_at, duration_minutes, timezone, location_kind, location_url, created_by)
+                    VALUES (?, ?, ?::uuid, 'Clase', now(), 60, 'UTC', 'ONLINE', 'https://example.com', ?)""",
+                    event, t.tenantId(), w.courseId(), student);
+            j.update("INSERT INTO event_meeting_join(tenant_id, event_id, meeting_id, user_id) VALUES (?, ?, ?, ?)", t.tenantId(), event, withEvent, student);
+            j.update("INSERT INTO event_meeting_join(tenant_id, event_id, meeting_id, user_id) VALUES (?, NULL, ?, ?)", t.tenantId(), withoutEvent, student);
+            return null;
+        });
+
+        String id = backup(false);
+        tenantSql(j -> j.update("DELETE FROM event_meeting_join") + j.update("DELETE FROM event"));
+        restore(id);
+
+        List<UUID> meetings = tenantSql(j -> j.queryForList("SELECT meeting_id FROM event_meeting_join", UUID.class));
+        assertThat(meetings).containsExactly(withEvent);
+        UUID restoredEvent = tenantSql(j -> j.queryForObject("SELECT event_id FROM event_meeting_join", UUID.class));
+        assertThat(restoredEvent).isEqualTo(event);
+    }
+
+    private <T> T tenantSql(java.util.function.Function<JdbcTemplate, T> work) {
+        JdbcTemplate raw = new JdbcTemplate(dataSource);
+        return new TransactionTemplate(new JdbcTransactionManager(dataSource)).execute(s -> {
+            raw.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
+            return work.apply(raw);
+        });
+    }
+
+    @Test
     void everyTenantTableIsEitherBackedUpOrExplicitlyExcluded() {
         Set<String> registered = new HashSet<>();
         contributors.forEach(c -> c.tables().stream().map(BackupTable::name).forEach(registered::add));
@@ -554,7 +588,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "withdrawal", "withdrawal_event",          // retiros: registros de dinero globales, nunca se restauran (spec cobros C §4)
                 "calendar_feed",                           // secreto de suscripción: nunca se respalda (spec calendario 3D)
                 "event_recording",                         // grabaciones de reuniones: dato de actividad ligado a assets y a la reunión externa; fuera del respaldo en esta fase (V39)
-                "event_meeting_join",                      // entradas a reuniones: dato de medición ligado a la reunión externa (V42, ADR-0101)
+                "certificate_check", "certificate_order", "certificate_sweep", // cola y estado de trabajo, no datos de la institución (V52)
                 "billing_exemption", "tenant_usage_month", "tenant_credit", "tenant_pack_order", // precios v2: exención, uso, créditos y pedidos, globales como el resto de cobros (V42)
                 "user_import_job", "user_import_row", "welcome_queue", // carga masiva de usuarios: datos de operación, no de la institución (spec frente B §7)
                 "notification", "notification_preference"); // efímeras / ajustes de usuario: no se respaldan
