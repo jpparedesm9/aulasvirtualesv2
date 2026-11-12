@@ -29,6 +29,8 @@
 	<properties>
 		<java.version>21</java.version>
 		<spring-modulith.version>2.1.1</spring-modulith.version>
+		<pdfbox.version>3.0.8</pdfbox.version> <!-- fijado 2026-11-12: PDF de certificados -->
+		<zxing.version>3.5.4</zxing.version> <!-- fijado 2026-11-12: QR de certificados (solo core, sin javase/AWT) -->
 	</properties>
 	<repositories>
 		<repository>
@@ -193,6 +195,17 @@
 			<groupId>net.logstash.logback</groupId>
 			<artifactId>logstash-logback-encoder</artifactId>
 			<version>9.0</version> <!-- fijado 2026-10-06 -->
+		</dependency>
+		<!-- Certificados: PDF (PDFBox) y QR (ZXing core); fuentes Noto en resources/fonts -->
+		<dependency>
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+			<version>${pdfbox.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>com.google.zxing</groupId>
+			<artifactId>core</artifactId>
+			<version>${zxing.version}</version>
 		</dependency>
 	</dependencies>
 	<dependencyManagement>
