@@ -187,6 +187,8 @@ export type BunnyTestResult = StorageTestResult
 export interface SsoSettings {
   google: { clientId: string; secretSet: boolean };
   microsoft: { clientId: string; secretSet: boolean; secretExpiresAt: string | null; expiresSoon: boolean };
+  /** URIs de redirección que se registran en cada app (las construye el backend desde app.sso.callback-base-url). */
+  redirectUris: Record<SsoProviderCode, string>;
 }
 export type SsoProviderCode = 'google' | 'microsoft';
 export interface SsoTestResult { ok: boolean; detail: string }

@@ -1,7 +1,7 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import * as z from 'zod/mini';
 import type { ReactNode } from 'react';
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, CopyField, Field, Input, useToast } from '@/components/ui';
@@ -37,8 +37,6 @@ export function SsoForm({ initial }: { initial: SsoSettings }) {
   const router = useRouter();
   const [results, setResults] = useState<Partial<Record<SsoProviderCode, SsoTestResult>>>({});
   const [testing, setTesting] = useState<SsoProviderCode | null>(null);
-  // El origen solo existe en el navegador: el servidor y la hidratación usan '' y luego se ve el URI.
-  const origin = useSyncExternalStore(() => () => {}, () => window.location.origin, () => '');
 
   const { form, onSubmit, formError, pending } = useApiForm({
     schema, fallbackError: te('network'),
@@ -86,9 +84,7 @@ export function SsoForm({ initial }: { initial: SsoSettings }) {
         <CardContent>
           <div role="group" aria-labelledby={`sso-${provider}-title`} className="grid gap-7">
             {fields}
-            {origin ? (
-              <CopyField label={t('redirectLabel')} value={`${origin}/sso/callback/${provider}`} copyLabel={t('copy')} copiedLabel={t('copied')} />
-            ) : null}
+            <CopyField label={t('redirectLabel')} value={initial.redirectUris[provider]} copyLabel={t('copy')} copiedLabel={t('copied')} />
             <p className="text-sm text-fg-muted">{t('redirectHelp', { provider: name })}</p>
             <div>
               <Button type="button" variant="secondary" loading={testing === provider} onClick={() => runTest(provider)}>

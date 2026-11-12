@@ -9,6 +9,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, push: vi.fn(), 
 const initial: SsoSettings = {
   google: { clientId: '123-abc.apps.googleusercontent.com', secretSet: true },
   microsoft: { clientId: '6731de76-14a6-49ae-97bc-6eba6914391e', secretSet: true, secretExpiresAt: '2027-05-01', expiresSoon: false },
+  redirectUris: { google: 'https://aulasvirtuales.cloud/sso/callback/google', microsoft: 'https://aulasvirtuales.cloud/sso/callback/microsoft' },
 };
 
 describe('SsoForm', () => {
@@ -26,11 +27,11 @@ describe('SsoForm', () => {
     await expectNoA11yViolations(container);
   });
 
-  it('shows the redirect URIs to register in each provider', async () => {
+  it('shows the redirect URIs built by the backend, not the console origin', () => {
     render(<SsoForm initial={initial} />);
-    await waitFor(() => expect(screen.getAllByRole('group', { name: 'URI de redirección autorizado' })).toHaveLength(2));
-    expect(screen.getByText(/\/sso\/callback\/google$/)).toBeInTheDocument();
-    expect(screen.getByText(/\/sso\/callback\/microsoft$/)).toBeInTheDocument();
+    expect(screen.getAllByRole('group', { name: 'URI de redirección autorizado' })).toHaveLength(2);
+    expect(screen.getByText('https://aulasvirtuales.cloud/sso/callback/google')).toBeInTheDocument();
+    expect(screen.getByText('https://aulasvirtuales.cloud/sso/callback/microsoft')).toBeInTheDocument();
   });
 
   it('warns when the Microsoft secret expires soon, and when it already expired', () => {

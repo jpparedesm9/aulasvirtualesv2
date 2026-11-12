@@ -37,10 +37,13 @@ class SsoSettingsControllerTest extends AbstractIntegrationTest {
 
     String root;
     UUID rootId;
+    /** IP propia de cada test: el límite de /test es por IP y minuto. */
+    String ip;
 
     @BeforeEach
     void login() throws Exception {
         FakeOidc.get().reset();
+        ip = "10.79." + (java.util.concurrent.ThreadLocalRandom.current().nextInt(250) + 1) + "." + (java.util.concurrent.ThreadLocalRandom.current().nextInt(250) + 1);
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
                 "$.accessToken");
@@ -49,6 +52,7 @@ class SsoSettingsControllerTest extends AbstractIntegrationTest {
 
     @AfterEach
     void clear() {
+        FakeOidc.get().reset();
         for (String k : SettingKeys.AUTH_SSO) settings.clear(rootId, k);
     }
 
@@ -56,7 +60,8 @@ class SsoSettingsControllerTest extends AbstractIntegrationTest {
 
     MvcTestResult send(String method, String uri, String json) {
         var req = method.equals("PUT") ? mvc.put().uri(uri) : mvc.post().uri(uri);
-        return req.header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+        return req.header("Host", HOST).header("Authorization", "Bearer " + root).header("X-Forwarded-For", ip)
+                .contentType(MediaType.APPLICATION_JSON).content(json).exchange();
     }
 
     static String google() {
@@ -151,5 +156,31 @@ class SsoSettingsControllerTest extends AbstractIntegrationTest {
         var down = send("POST", BASE + "/test", "{\"provider\":\"google\"}");
         assertThat(down).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(false);
         assertThat(down.getResponse().getContentAsString()).doesNotContain(GOOGLE_SECRET);
+    }
+
+    @Test
+    void exposesTheRedirectUrisBuiltFromTheCallbackBaseUrl() {
+        var r = get();
+        assertThat(r).bodyJson().extractingPath("$.redirectUris.google").isEqualTo("https://aulasvirtuales.cloud/sso/callback/google");
+        assertThat(r).bodyJson().extractingPath("$.redirectUris.microsoft").isEqualTo("https://aulasvirtuales.cloud/sso/callback/microsoft");
+    }
+
+    @Test
+    void limitsTheTestEndpointToTenCallsPerMinutePerIp() {
+        for (int i = 0; i < 10; i++) assertThat(send("POST", BASE + "/test", "{\"provider\":\"google\"}")).hasStatusOk();
+        assertThat(send("POST", BASE + "/test", "{\"provider\":\"google\"}")).hasStatus(429);
+    }
+
+    @Test
+    void auditEntriesHoldKeyNamesNeverTheSecret() throws Exception {
+        send("PUT", BASE, google());
+        send("POST", BASE + "/test", "{\"provider\":\"google\"}");
+        var details = JdbcClient.create(dataSource)
+                .sql("select action, detail from platform_audit where actor = :a and action in ('setting.update','sso.test') order by at desc limit 2")
+                .param("a", rootId).query((rs, i) -> rs.getString(1) + "|" + rs.getString(2)).list();
+        assertThat(details).hasSize(2);
+        assertThat(details).anyMatch(d -> d.startsWith("setting.update|") && d.contains("auth.google.client_secret"));
+        assertThat(details).anyMatch(d -> d.startsWith("sso.test|") && d.contains("provider=google"));
+        assertThat(String.join(" ", details)).doesNotContain(GOOGLE_SECRET).doesNotContain("1234567890-abc");
     }
 }

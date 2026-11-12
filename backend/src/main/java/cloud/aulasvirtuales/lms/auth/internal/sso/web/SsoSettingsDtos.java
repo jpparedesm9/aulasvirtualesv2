@@ -14,7 +14,10 @@ public final class SsoSettingsDtos {
     /** secretExpiresAt: {@code YYYY-MM-DD} o null; expiresSoon: vence en 30 días o menos (o ya venció). */
     public record MicrosoftView(String clientId, boolean secretSet, String secretExpiresAt, boolean expiresSoon) { }
 
-    public record SsoView(GoogleView google, MicrosoftView microsoft) { }
+    /** URIs de redirección que el propietario registra en cada app: {@code <app.sso.callback-base-url>/sso/callback/{provider}}. */
+    public record RedirectUris(String google, String microsoft) { }
+
+    public record SsoView(GoogleView google, MicrosoftView microsoft, RedirectUris redirectUris) { }
 
     public record GoogleUpdate(@Size(max = 256) String clientId, @Size(max = 512) String clientSecret) { }
 
