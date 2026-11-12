@@ -13,7 +13,16 @@ vi.mock('@/lib/auth/server', () => ({
 }));
 vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost' }) }));
 vi.mock('@/lib/tenant/server', () => ({ getTenant: async () => ({ supportedLocales: ['es', 'en'] }) }));
-vi.mock('./lazy-forms', () => ({ ProfileForm: () => null, PreferencesForm: () => null, ChangePasswordForm: () => null, BadgesSection: () => null }));
+vi.mock('./lazy-forms', () => ({ ProfileForm: () => null, PreferencesForm: () => null, ChangePasswordForm: () => null, BadgesSection: () => null, LinkedAccounts: () => null }));
+import { LinkedAccounts } from './lazy-forms';
+
+/** ¿Hay un elemento de este componente en el árbol? */
+function has(node: unknown, type: unknown): boolean {
+  if (Array.isArray(node)) return node.some((n) => has(n, type));
+  if (!node || typeof node !== 'object') return false;
+  const el = node as { type?: unknown; props?: { children?: unknown } };
+  return el.type === type || has(el.props?.children, type);
+}
 
 type Node = { props?: Record<string, unknown> } | Node[] | null | undefined | string;
 /** Recorre el árbol devuelto por el componente de servidor y junta las props de los elementos que cumplen `pick`. */
@@ -34,6 +43,13 @@ const session = (capabilities: string[]) => mocks.requireSession.mockResolvedVal
 
 describe('tenant /profile', () => {
   beforeEach(() => mocks.serverApi.mockReset());
+
+  it('ofrece «Cuentas vinculadas» a todos, con o sin users:manage', async () => {
+    session([]);
+    expect(has(await ProfilePage(), LinkedAccounts)).toBe(true);
+    session(['users:manage']);
+    expect(has(await ProfilePage(), LinkedAccounts)).toBe(true);
+  });
 
   it('ofrece el interruptor de ahorro de datos a todos', async () => {
     session([]);

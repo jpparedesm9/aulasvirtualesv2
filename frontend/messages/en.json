@@ -20,7 +20,7 @@
     "courses": "Courses", "calendar": "Calendar", "cohorts": "Cohorts", "billing": "Plan and billing", "backups": "Backups",
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
     "users": "Users", "roles": "Roles", "theme": "Theme", "site": "Home page", "maintenance": "Maintenance", "design": "Components", "logout": "Sign out",
-    "sso": "Sign-in", "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "videoService": "Video service", "realtimekit": "Meetings (RealtimeKit)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals", "billingPendingCancellations": "Pending cancellations"
+    "signIn": "Sign-in", "sso": "Sign-in", "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "videoService": "Video service", "realtimekit": "Meetings (RealtimeKit)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals", "billingPendingCancellations": "Pending cancellations"
   },
   "home": {
     "myCourses": "My courses", "myCoursesAll": "Browse all courses", "previous": "Previous",
@@ -32,6 +32,16 @@
   "auth": {
     "signInGoogle": "Sign in with Google", "signInMicrosoft": "Sign in with Microsoft", "or": "or",
     "ssoError": { "not_registered": "Your account is not registered at {institution}. Ask your institution to add you.", "suspended": "Your account is suspended.", "pending": "Complete your enrollment first from the email we sent you.", "no_seats": "{institution} has no free seats for new accounts.", "linked_elsewhere": "This account is already linked to another account. Ask your institution to review the link.", "domain_not_allowed": "{institution} only allows sign-in with accounts from its organization.", "cancelled": "You cancelled the sign-in or your organization has not yet approved Aulas Virtuales. If your organization blocks it, ask your IT department to approve it.", "not_enabled": "This sign-in method is not available.", "failed": "We could not complete the sign-in. Try again or sign in with your password." },
+    "linkedAccounts": {
+      "title": "Linked accounts", "provider": { "google": "Google", "microsoft": "Microsoft" },
+      "emptyMine": "You have no linked accounts.", "emptyHint": "They are linked when you sign in with Google or Microsoft using the same email as your account.", "emptyAdmin": "This account has no linked accounts.",
+      "linkedOn": "Linked on", "lastUsed": "last sign-in on", "neverUsed": "No sign-ins with this account yet",
+      "remove": "Remove", "removeLabel": "Remove link with {provider}", "removed": "Link removed",
+      "confirmTitle": "Remove the link with {provider}?", "confirm": "Remove link", "confirmEmail": "Linked account: {email}.",
+      "confirmBodyMine": "Once removed, you can link it again by signing in with {provider} again, or create a password with “Forgot your password?”.",
+      "confirmBodyAdmin": "The person will be able to link it again by signing in with {provider} again, or create a password with “Forgot your password?”.",
+      "error": "We could not load the linked accounts.", "refetchError": "We could not refresh the list; showing the latest one we have."
+    },
     "loginTitle": "Sign in to {tenant}", "loginSubtitle": "Use your email or username and your password.", "login": "Email or username", "password": "Password",
     "signIn": "Sign in", "forgot": "Forgot your password?", "platformLoginTitle": "Platform access",
     "forgotTitle": "Reset password", "forgotSubtitle": "We will send you a link if the email exists.", "email": "Email", "sendLink": "Send link",
@@ -1181,6 +1191,17 @@
       "planVideo": "{gb} GB of video", "planVideoUnlimited": "Unlimited video", "planCommission": "{pct}% commission per membership sale, plus the payment processor fee", "planCustomDomain": "Custom domain",
       "annualFree": "{n, plural, one {# month free} other {# months free}}", "sellAnyPlan": "Sell memberships on any plan: you pay a commission per sale and the payment processor fee.",
       "paymentPack": "Pack"
+    },
+    "signIn": {
+      "title": "Sign-in", "description": "Choose which accounts people can use to sign in, in addition to their username and password.",
+      "localTitle": "Username and password", "localAlways": "Always on", "localHelp": "Every account can sign in with its username and password; this method cannot be turned off.",
+      "provider": { "google": "Google", "microsoft": "Microsoft" },
+      "enable": "Allow sign-in with {provider}", "notAvailable": "The platform does not offer this method yet",
+      "signupLegend": "Who can create an account", "signupAnyone": "Anyone with a {provider} account", "signupDomains": "Only emails from these domains", "signupNone": "No new people: existing accounts only",
+      "signupHelp": "If your institution has its own email on Google Workspace or Microsoft 365, restrict it to your domains.", "signupInvalid": "Choose one of the options.",
+      "domainsLegend": "Allowed domains", "domainsHelp": "Also declare your organization’s main domain", "domainLabel": "Domain {n}", "domainPlaceholder": "example.edu",
+      "addDomain": "Add domain", "removeDomain": "Remove domain {n}", "saved": "Saved",
+      "errors": { "required": "Add at least one domain", "too_many": "At most 20 domains", "invalid": "Not a valid domain", "wildcard": "Wildcards (*) are not allowed", "public_mail": "This is a public email service: it does not identify your organization", "not_available": "The platform does not offer this method yet" }
     },
     "settings": { "title": "Settings", "description": "Institution name and languages.", "name": "Name", "defaultLocale": "Default language", "supportedLocales": "Available languages", "saved": "Settings saved",
       "defaultNotSupported": "The default language must be one of the available ones", "localesRequired": "Choose at least one language" },

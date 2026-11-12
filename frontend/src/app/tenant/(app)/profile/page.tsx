@@ -11,7 +11,7 @@ import { hasCapability, requireSession } from '@/lib/auth/server';
 import { isLocale, LOCALE_NAMES, SUPPORTED_LOCALES } from '@/lib/i18n/locale';
 import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant } from '@/lib/tenant/server';
-import { BadgesSection, ChangePasswordForm, PreferencesForm, ProfileForm } from './lazy-forms';
+import { BadgesSection, ChangePasswordForm, LinkedAccounts, PreferencesForm, ProfileForm } from './lazy-forms';
 
 export default async function ProfilePage() {
   const t = await getTranslations('profile');
@@ -67,6 +67,7 @@ export default async function ProfilePage() {
         <div id="badges" className="scroll-mt-9"><BadgesSection /></div>
         <Link href="/profile/notifications">{tn('preferencesLink')}</Link>
         <Link href="/profile/membership">{t('membershipLink')}</Link>
+        <LinkedAccounts />
         <Widget title={ta('changePassword')}>
           <ChangePasswordForm />
         </Widget>

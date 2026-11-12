@@ -1,5 +1,5 @@
 'use client';
-import { Award, BookOpen, Banknote, Building2, CalendarDays, CreditCard, FolderTree, DatabaseBackup, Globe, Home, LayoutTemplate, Palette, Settings, Shapes, ShieldCheck, UserPlus, Users, UsersRound, Wallet, Wrench } from 'lucide-react';
+import { Award, BookOpen, Banknote, Building2, CalendarDays, CreditCard, FolderTree, DatabaseBackup, Globe, Home, LayoutTemplate, LogIn, Palette, Settings, Shapes, ShieldCheck, UserPlus, Users, UsersRound, Wallet, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -51,6 +51,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
 
   const institution: NavItemDef[] = [];
   if (can(me, 'tenant:settings:manage')) institution.push({ href: '/admin/settings', label: t('settings'), icon: Settings });
+  if (can(me, 'tenant:settings:manage')) institution.push({ href: '/admin/sign-in', label: t('signIn'), icon: LogIn });
   if (can(me, 'tenant:domains:manage')) institution.push({ href: '/admin/domains', label: t('domains'), icon: Globe });
   if (can(me, 'billing:manage')) institution.push({ href: '/admin/billing', label: t('billing'), icon: CreditCard });
   if (can(me, 'membership:manage')) institution.push({ href: '/admin/membership', label: t('membership'), icon: UserPlus }, { href: '/admin/income', label: t('income'), icon: Wallet });

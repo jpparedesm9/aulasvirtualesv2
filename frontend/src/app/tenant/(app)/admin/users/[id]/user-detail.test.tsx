@@ -3,6 +3,7 @@ import { renderWithProviders as render, screen, userEvent, waitFor, within } fro
 import { UserDetail } from './user-detail';
 
 const refresh = vi.fn();
+vi.mock('@/components/auth/linked-accounts', () => ({ LinkedAccounts: ({ userId }: { userId?: string }) => <p>Cuentas vinculadas de {userId}</p> }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, push: vi.fn(), replace: vi.fn() }) }));
 
 const roles: RoleView[] = [{ id: 'r1', code: 'teacher', name: 'Docente', archetype: null }, { id: 'r2', code: 'admin', name: 'Administrador', archetype: 'MANAGER' }];
@@ -56,6 +57,14 @@ describe('UserDetail: cédula', () => {
 
 describe('UserDetail', () => {
   beforeEach(() => { vi.restoreAllMocks(); refresh.mockClear(); });
+
+  it('shows «Cuentas vinculadas» of that user only to who can manage users', () => {
+    const { unmount } = render(<UserDetail initial={detail()} roles={roles} canManage canManageRoles={false} canManageMembership={false} />);
+    expect(screen.getByText('Cuentas vinculadas de u1')).toBeInTheDocument();
+    unmount();
+    render(<UserDetail initial={detail()} roles={roles} canManage={false} canManageRoles={false} canManageMembership={false} />);
+    expect(screen.queryByText(/Cuentas vinculadas de/)).toBeNull();
+  });
 
   it('read-only without users:manage / roles:manage', () => {
     render(<UserDetail initial={detail()} roles={roles} canManage={false} canManageRoles={false} canManageMembership={false} />);

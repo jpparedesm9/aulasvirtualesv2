@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import * as z from 'zod/mini';
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, KeyValue, Select, useToast, Widget } from '@/components/ui';
+import { LinkedAccounts } from '@/components/auth/linked-accounts';
 import { useApiForm } from '@/components/forms/use-api-form';
 import { api } from '@/lib/api/client';
 import { ApiError, isApiError } from '@/lib/api/problem';
@@ -126,6 +127,8 @@ export function UserDetail({ initial, roles, canManage, canManageRoles, canManag
         </Widget>
       ) : null}
       {canManage ? <SuspendUserDialog open={suspending} onOpenChange={setSuspending} userId={user.id} name={user.displayName} canManageMembership={canManageMembership} onSuspend={suspend} /> : null}
+
+      {canManage ? <LinkedAccounts userId={user.id} /> : null}
 
       <Widget title={t('roles')}>
         {canManageRoles ? (

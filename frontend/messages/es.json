@@ -20,7 +20,7 @@
     "courses": "Cursos", "calendar": "Calendario", "cohorts": "Cohortes", "billing": "Plan y pagos", "backups": "Respaldos",
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
     "users": "Usuarios", "roles": "Roles", "theme": "Tema", "site": "Página principal", "maintenance": "Mantenimiento", "design": "Componentes", "logout": "Cerrar sesión",
-    "sso": "Inicio de sesión", "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "bunny": "Vídeo (Bunny)", "videoService": "Servicio de vídeo", "realtimekit": "Reuniones (RealtimeKit)", "mail": "Correo", "paypal": "PayPal", "audit": "Auditoría", "ai": "Inteligencia artificial", "groupBilling": "Cobros", "billingPlans": "Planes", "billingSubscriptions": "Suscripciones", "billingPayments": "Pagos", "billingCoupons": "Cupones", "billingWithdrawals": "Retiros", "billingPendingCancellations": "Bajas pendientes"
+    "signIn": "Inicio de sesión", "sso": "Inicio de sesión", "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "bunny": "Vídeo (Bunny)", "videoService": "Servicio de vídeo", "realtimekit": "Reuniones (RealtimeKit)", "mail": "Correo", "paypal": "PayPal", "audit": "Auditoría", "ai": "Inteligencia artificial", "groupBilling": "Cobros", "billingPlans": "Planes", "billingSubscriptions": "Suscripciones", "billingPayments": "Pagos", "billingCoupons": "Cupones", "billingWithdrawals": "Retiros", "billingPendingCancellations": "Bajas pendientes"
   },
   "home": {
     "myCourses": "Mis cursos", "myCoursesAll": "Ver todos los cursos", "previous": "Anteriores",
@@ -32,6 +32,16 @@
   "auth": {
     "signInGoogle": "Entrar con Google", "signInMicrosoft": "Entrar con Microsoft", "or": "o",
     "ssoError": { "not_registered": "Tu cuenta no está registrada en {institution}. Pide a tu institución que te dé de alta.", "suspended": "Tu cuenta está suspendida.", "pending": "Completa primero tu inscripción desde el correo que te enviamos.", "no_seats": "{institution} no tiene cupos libres para cuentas nuevas.", "linked_elsewhere": "Esta cuenta ya está vinculada a otra cuenta. Pide a tu institución que revise el vínculo.", "domain_not_allowed": "{institution} solo permite entrar con cuentas de su organización.", "cancelled": "Cancelaste el ingreso o tu organización aún no aprobó Aulas Virtuales. Si tu organización lo bloquea, pide a tu área de informática que lo apruebe.", "not_enabled": "Este método de ingreso no está disponible.", "failed": "No pudimos completar el ingreso. Inténtalo otra vez o entra con tu contraseña." },
+    "linkedAccounts": {
+      "title": "Cuentas vinculadas", "provider": { "google": "Google", "microsoft": "Microsoft" },
+      "emptyMine": "No tienes cuentas vinculadas.", "emptyHint": "Se vinculan al entrar con Google o Microsoft usando el mismo correo que tu cuenta.", "emptyAdmin": "Esta cuenta no tiene cuentas vinculadas.",
+      "linkedOn": "Vinculada el", "lastUsed": "último ingreso el", "neverUsed": "Aún sin ingresos con esta cuenta",
+      "remove": "Quitar", "removeLabel": "Quitar vínculo con {provider}", "removed": "Vínculo quitado",
+      "confirmTitle": "¿Quitar el vínculo con {provider}?", "confirm": "Quitar vínculo", "confirmEmail": "Cuenta vinculada: {email}.",
+      "confirmBodyMine": "Al quitarlo, podrás volver a vincularlo entrando otra vez con {provider}, o crear una contraseña con «¿Olvidaste tu contraseña?».",
+      "confirmBodyAdmin": "La persona podrá volver a vincularlo entrando otra vez con {provider}, o crear una contraseña con «¿Olvidaste tu contraseña?».",
+      "error": "No pudimos cargar las cuentas vinculadas.", "refetchError": "No pudimos actualizar la lista; se muestra la última que tenemos."
+    },
     "loginTitle": "Entrar en {tenant}", "loginSubtitle": "Usa tu correo o usuario y tu contraseña.", "login": "Correo o usuario", "password": "Contraseña",
     "signIn": "Entrar", "forgot": "¿Olvidaste tu contraseña?", "platformLoginTitle": "Acceso de plataforma",
     "forgotTitle": "Recuperar contraseña", "forgotSubtitle": "Te enviaremos un enlace si el correo existe.", "email": "Correo", "sendLink": "Enviar enlace",
@@ -1181,6 +1191,17 @@
       "planVideo": "{gb} GB de vídeo", "planVideoUnlimited": "Vídeo sin límite", "planCommission": "Comisión {pct} % por venta de membresías, más la tarifa del procesador de pagos", "planCustomDomain": "Dominio propio",
       "annualFree": "{n, plural, one {# mes gratis} other {# meses gratis}}", "sellAnyPlan": "Vende membresías en cualquier plan: pagas comisión por venta y la tarifa del procesador de pagos.",
       "paymentPack": "Paquete"
+    },
+    "signIn": {
+      "title": "Inicio de sesión", "description": "Elige con qué cuentas pueden entrar las personas, además de su usuario y contraseña.",
+      "localTitle": "Usuario y contraseña", "localAlways": "Siempre activo", "localHelp": "Todas las cuentas pueden entrar con su usuario y contraseña; este método no se puede desactivar.",
+      "provider": { "google": "Google", "microsoft": "Microsoft" },
+      "enable": "Permitir entrar con {provider}", "notAvailable": "La plataforma aún no ofrece este método",
+      "signupLegend": "Quién puede crear cuenta", "signupAnyone": "Cualquiera con cuenta de {provider}", "signupDomains": "Solo correos de estos dominios", "signupNone": "Nadie nuevo: solo cuentas existentes",
+      "signupHelp": "Si tu institución tiene correo propio en Google Workspace o Microsoft 365, cierra a tus dominios.", "signupInvalid": "Elige una de las opciones.",
+      "domainsLegend": "Dominios permitidos", "domainsHelp": "Declara también el dominio principal de tu organización", "domainLabel": "Dominio {n}", "domainPlaceholder": "ejemplo.edu",
+      "addDomain": "Agregar dominio", "removeDomain": "Quitar dominio {n}", "saved": "Guardado",
+      "errors": { "required": "Agrega al menos un dominio", "too_many": "Máximo 20 dominios", "invalid": "No es un dominio válido", "wildcard": "No se admiten comodines (*)", "public_mail": "Es un servicio de correo público: no identifica a tu organización", "not_available": "La plataforma aún no ofrece este método" }
     },
     "settings": { "title": "Ajustes", "description": "Nombre e idiomas de la institución.", "name": "Nombre", "defaultLocale": "Idioma por defecto", "supportedLocales": "Idiomas disponibles", "saved": "Ajustes guardados",
       "defaultNotSupported": "El idioma por defecto debe estar entre los disponibles", "localesRequired": "Elige al menos un idioma" },

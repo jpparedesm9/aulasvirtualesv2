@@ -15,3 +15,6 @@ export const ChangePasswordForm = dynamic(() => import('./change-password-form')
 
 /** El bloque de insignias (TanStack Query + lucide) se carga aparte para no engordar el JS inicial de /profile; el servidor deja el hueco anclado en `#badges`. */
 export const BadgesSection = dynamic(() => import('./badges-section').then((m) => m.BadgesSection), { loading: () => <Skeleton variant="rect" className="h-40" aria-hidden /> });
+
+/** «Cuentas vinculadas» (TanStack Query + diálogo): se carga aparte para no engordar el JS inicial de /profile. */
+export const LinkedAccounts = dynamic(() => import('@/components/auth/linked-accounts').then((m) => m.LinkedAccounts), { loading: () => <Skeleton variant="rect" className="h-24" aria-hidden /> });

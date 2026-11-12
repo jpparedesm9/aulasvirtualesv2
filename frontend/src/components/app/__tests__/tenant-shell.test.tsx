@@ -280,3 +280,13 @@ describe('TenantShell locale', () => {
     expect(screen.getByRole('main')).toHaveTextContent('Contenido');
   });
 });
+
+describe('TenantShell sign-in entry', () => {
+  it('shows «Inicio de sesión» only with tenant:settings:manage, linking to /admin/sign-in', () => {
+    const { unmount } = render(shell(me(['tenant:domains:manage'])));
+    expect(linkNames()).not.toContain('Inicio de sesión');
+    unmount();
+    render(shell(me(['tenant:settings:manage'])));
+    expect(screen.getByRole('link', { name: 'Inicio de sesión', hidden: true })).toHaveAttribute('href', '/admin/sign-in');
+  });
+});
