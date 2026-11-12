@@ -1,6 +1,6 @@
 # Frente C: certificados (diseño)
 
-Fecha: 2026-11-11 · Estado: **borrador para revisión del usuario**, tras la revisión de un constructor independiente · Hoja de ruta: `docs/superpowers/specs/2026-11-10-requisitos-tecnicos-hoja-de-ruta.md` (tarjeta 7, «Frente C») · ADR de partida: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · Investigación de mercado: `docs/superpowers/specs/2026-11-11-frente-c-certificados-investigacion-mercado.md` · Bocetos (privados del usuario): plantilla https://claude.ai/artifact/YLMqjcbWKSVATBZRQrPD7L, pantallas https://claude.ai/artifact/CaPnwvKm2gHM7MkwyPeF3d
+Fecha: 2026-11-11 · Estado: **aprobada por el usuario (2026-11-11)**, tras la revisión de un constructor independiente · Hoja de ruta: `docs/superpowers/specs/2026-11-10-requisitos-tecnicos-hoja-de-ruta.md` (tarjeta 7, «Frente C») · ADR de partida: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · Investigación de mercado: `docs/superpowers/specs/2026-11-11-frente-c-certificados-investigacion-mercado.md` · Bocetos (privados del usuario): plantilla https://claude.ai/artifact/YLMqjcbWKSVATBZRQrPD7L, pantallas https://claude.ai/artifact/CaPnwvKm2gHM7MkwyPeF3d
 
 ## 1. Para qué
 
