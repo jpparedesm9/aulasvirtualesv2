@@ -17,7 +17,10 @@ export function UserMenu({ user, onLogout, profileHref = '/profile' }: { user: {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
-        {profileHref ? <DropdownMenuItem asChild><AppLink href={profileHref}><User aria-hidden />{t('profile')}<LinkPendingReporter /></AppLink></DropdownMenuItem> : null}
+        {/* Solo el shell de la institución tiene perfil (el de la plataforma pasa `null`): «Mis certificados» cuelga de él. */}
+        {profileHref ? [[profileHref, 'profile'], [`${profileHref}/certificates`, 'myCertificates']].map(([href, key]) => (
+          <DropdownMenuItem key={key} asChild><AppLink href={href!}><User aria-hidden />{t(key as 'profile')}<LinkPendingReporter /></AppLink></DropdownMenuItem>
+        )) : null}
         <DropdownMenuSeparator />
         <DataSaverMenuControl />
         <DropdownMenuSeparator />

@@ -50,7 +50,9 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // no se puede recortar; la ruta es pantalla completa y se abre aparte. Medido 764 KB (179 inicial + 585 lazy), límite +10 %.
 // /tenant/admin/site: al integrar la cancelación de suscripciones con `main` (2026-11-10) pasó de 310,48 a 310,51 KB sin que esa ruta cargue código
 // de la cancelación (Turbopack reagrupa los chunks compartidos al haber módulos nuevos en otras rutas); el redondeo la llevó a 311. Límite 311.
-const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/courses/[id]': 321, '/tenant/design': 305 };
+// «Mis certificados» (frente C, entrega 2, tarea 11): el ítem nuevo del menú de usuario (compartido por el shell de todas las rutas de la institución, ≈0,3 KB gzip)
+// deja la ficha del curso en 322 KB (264 inicial + 58 lazy) sobre los 321 anteriores, sin que la ficha cargue nada de «Mis certificados» (su página es otra ruta). Límite 322.
+const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/courses/[id]': 322, '/tenant/design': 305 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));

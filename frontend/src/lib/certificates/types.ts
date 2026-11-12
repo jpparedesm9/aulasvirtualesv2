@@ -80,3 +80,14 @@ export type OrderKind = 'ISSUE_QUALIFIED' | 'REGENERATE';
 /** El servidor admite hasta 500 personas por orden. */
 export const ORDER_BATCH = 500;
 export interface OrderProgress { status: 'PENDING' | 'RUNNING' | 'DONE'; done: number; failed: number; total: number }
+
+/** Un renglón de «Mis certificados» (`/api/tenant/me/certificates`): de la foto; `hours` nulo si la plantilla no lo imprimió; `verificationUrl` absoluta. */
+export interface MyIssuedCertificate {
+  id: string; code: string; type: CertificateKind; status: IssuedStatus; courseName: string; hours: number | null; issuedAt: string; verificationUrl: string;
+}
+
+/** Lo que ve quien verifica un código (`/api/public/certificates/{code}`); fechas `yyyy-MM-dd` (periodo) o instante (emisión, revocación). */
+export interface PublicVerification {
+  status: IssuedStatus; type: CertificateKind; participantName: string; nationalIdMasked: string | null; courseName: string; hours: number | null;
+  start: string | null; end: string | null; issuedAt: string; revokedAt: string | null; code: string; institution: { name: string; logoUrl: string | null };
+}

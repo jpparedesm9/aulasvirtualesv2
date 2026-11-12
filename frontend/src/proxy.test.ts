@@ -243,6 +243,18 @@ describe('proxy', () => {
   it('keeps the tenant /accesibilidad statement public (no login redirect)', async () => {
     expect(rewrittenTo(await proxy(tenantReq('/accesibilidad')))).toContain('/tenant/accesibilidad');
   });
+  it('keeps the certificate verification pages public (no login redirect)', async () => {
+    expect(rewrittenTo(await proxy(tenantReq('/verificar')))).toContain('/tenant/verificar');
+    expect(rewrittenTo(await proxy(tenantReq('/verificar/ABCD-1234-EF56')))).toContain('/tenant/verificar/ABCD-1234-EF56');
+  });
+  it('lets the public certificate PDF route through without a session or a rewrite', async () => {
+    const res = await proxy(tenantReq('/api/public/certificates/ABCD-1234-EF56/pdf'));
+    expect(rewrittenTo(res)).toBe('');
+    expect(redirectedTo(res)).toBe('');
+  });
+  it('protects «Mis certificados» (/profile/certificates) with the profile guard', async () => {
+    expect(redirectedTo(await proxy(tenantReq('/profile/certificates')))).toContain('/login?next=%2Fprofile%2Fcertificates');
+  });
   it('keeps tenant /login public', async () => {
     expect(rewrittenTo(await proxy(tenantReq('/login')))).toContain('/tenant/login');
   });

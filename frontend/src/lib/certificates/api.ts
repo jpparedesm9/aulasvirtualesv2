@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import { ORDER_BATCH, type CertificateKind, type CertificateSettings, type IssuedRef, type MyCertificate, type OrderKind, type OrderProgress, type ParticipantsFilter, type ParticipantsView, type SettingsInput } from './types';
+import { ORDER_BATCH, type CertificateKind, type CertificateSettings, type IssuedRef, type MyCertificate, type MyIssuedCertificate, type OrderKind, type OrderProgress, type ParticipantsFilter, type ParticipantsView, type SettingsInput } from './types';
 
 const enc = encodeURIComponent;
 const base = (courseId: string) => `tenant/courses/${enc(courseId)}/certificate`;
@@ -8,6 +8,8 @@ export const ENDORSE_BATCH = 500;
 
 /** Cliente del certificado del curso (a través del BFF: `/bff/tenant/courses/{courseId}/certificate/…`). */
 export const certificatesApi = {
+  /** «Mis certificados»: todo lo recibido, en cualquier curso. */
+  mine: () => api.get<MyIssuedCertificate[]>('tenant/me/certificates'),
   settings: (courseId: string) => api.get<CertificateSettings>(base(courseId)),
   save: (courseId: string, input: SettingsInput) => api.put<CertificateSettings>(base(courseId), input),
   me: (courseId: string) => api.get<MyCertificate>(`${base(courseId)}/me`),

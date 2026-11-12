@@ -1,13 +1,19 @@
 'use client';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { certificatesApi } from './api';
-import type { CertificateKind, CertificateSettings, IssuedRef, MyCertificate, OrderKind, OrderProgress, ParticipantsFilter, ParticipantsView, SettingsInput } from './types';
+import type { CertificateKind, CertificateSettings, IssuedRef, MyCertificate, MyIssuedCertificate, OrderKind, OrderProgress, ParticipantsFilter, ParticipantsView, SettingsInput } from './types';
 
 /** De aquí cuelga todo lo del certificado de un curso (invalidarla refresca configuración, lista y «Tu certificado»). */
 export const certificatesKey = (courseId: string) => ['certificates', courseId] as const;
 export const certificateSettingsKey = (courseId: string) => [...certificatesKey(courseId), 'settings'] as const;
 export const certificateParticipantsKey = (courseId: string, filter: ParticipantsFilter) => [...certificatesKey(courseId), 'participants', filter.group, filter.state] as const;
 export const myCertificateKey = (courseId: string) => [...certificatesKey(courseId), 'me'] as const;
+
+/** «Mis certificados» (fuera de la jerarquía de un curso: lo emitido en cualquiera). */
+export const myCertificatesKey = ['certificates', 'mine'] as const;
+export function useMyCertificates() {
+  return useQuery<MyIssuedCertificate[]>({ queryKey: myCertificatesKey, queryFn: certificatesApi.mine });
+}
 
 export function useCertificateSettings(courseId: string) {
   return useQuery<CertificateSettings>({ queryKey: certificateSettingsKey(courseId), queryFn: () => certificatesApi.settings(courseId) });
