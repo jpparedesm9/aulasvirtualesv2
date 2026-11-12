@@ -25,6 +25,9 @@ export function SettingsForm({ courseId, settings, editable }: { courseId: strin
   const [endorsement, setEndorsement] = useState(settings.requireEndorsement);
   const [templateId, setTemplateId] = useState(settings.templateId ?? DEFAULT_TEMPLATE);
   const templates = useCourseTemplates(courseId);
+  // Si la plantilla guardada ya no está entre las disponibles, se cae a «Por defecto» (y así se guarda).
+  const templateGone = templates.isSuccess && templateId !== DEFAULT_TEMPLATE && !templates.data.some((tpl) => tpl.id === templateId);
+  const effectiveTemplateId = templateGone ? DEFAULT_TEMPLATE : templateId;
   const [saved, setSaved] = useState(false);
   const summary = <p className="text-sm text-fg-muted">{t('summary', { items: settings.requiredItems, assignments: settings.requiredAssignments })}</p>;
   const noAssignments = approval && settings.requiredAssignments === 0
@@ -55,7 +58,7 @@ export function SettingsForm({ courseId, settings, editable }: { courseId: strin
     save.mutate(
       { participation, approval, minAttendancePercent: toPercent(minAttendance), minGradePercent: toPercent(minGrade) ?? 0, requireEndorsement: endorsement,
         // Un PUT sin plantilla la restablece: se envía siempre el valor actual.
-        templateId: templateId === DEFAULT_TEMPLATE ? null : templateId },
+        templateId: effectiveTemplateId === DEFAULT_TEMPLATE ? null : effectiveTemplateId },
       {
         onSuccess: (res) => {
           setParticipation(res.participation); setApproval(res.approval); setMinGrade(String(res.minGradePercent));
@@ -83,8 +86,8 @@ export function SettingsForm({ courseId, settings, editable }: { courseId: strin
           <Input id="cert-min-attendance" type="number" inputMode="numeric" min={0} max={100} value={minAttendance} onChange={(e) => touch(setMinAttendance)(e.target.value)} />
         </Field>
       </div>
-      <Field htmlFor="cert-template" label={t('template')} help={t('templateHelp')}>
-        <Select id="cert-template" value={templateId} onValueChange={touch(setTemplateId)}
+      <Field htmlFor="cert-template" label={t('template')} help={templateGone ? t('templateGone') : t('templateHelp')}>
+        <Select id="cert-template" value={effectiveTemplateId} onValueChange={touch(setTemplateId)}
           options={[{ value: DEFAULT_TEMPLATE, label: t('templateDefault') }, ...(templates.data ?? []).map((tpl) => ({ value: tpl.id, label: tpl.name }))]} />
       </Field>
       {summary}

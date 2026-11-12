@@ -75,19 +75,26 @@ export const ORDER_POLL_MS = 2000;
 
 export interface BulkProgress { finished: boolean; done: number; failed: number; total: number }
 
-/** Avance conjunto de las órdenes (`GET orders/{id}` cada 2 s hasta que todas terminan); `null` mientras no se sabe nada de ellas. */
-export function useOrdersProgress(courseId: string, orderIds: string[]): BulkProgress | null {
+export interface OrdersProgress { progress: BulkProgress | null; isError: boolean; retry: () => void }
+
+/** Avance conjunto de las órdenes (`GET orders/{id}` cada 2 s hasta que todas terminan o una consulta falla); `progress` es `null` mientras no se sabe nada de ellas. */
+export function useOrdersProgress(courseId: string, orderIds: string[]): OrdersProgress {
   const results = useQueries({
     queries: orderIds.map((id) => ({
       queryKey: [...certificatesKey(courseId), 'order', id] as const,
       queryFn: () => certificatesApi.order(courseId, id),
-      refetchInterval: (q: { state: { data?: OrderProgress } }) => (q.state.data?.status === 'DONE' ? false : ORDER_POLL_MS),
+      refetchInterval: (q: { state: { status: string; data?: OrderProgress } }) => (q.state.status === 'error' || q.state.data?.status === 'DONE' ? false : ORDER_POLL_MS),
     })),
   });
-  if (orderIds.length === 0 || results.some((r) => !r.data)) return null;
+  const isError = results.some((r) => r.isError);
+  const retry = () => results.forEach((r) => { if (r.isError) void r.refetch(); });
+  if (orderIds.length === 0 || results.some((r) => !r.data)) return { progress: null, isError, retry };
   const data = results.map((r) => r.data!);
   return {
-    finished: data.every((o) => o.status === 'DONE'),
-    done: data.reduce((n, o) => n + o.done, 0), failed: data.reduce((n, o) => n + o.failed, 0), total: data.reduce((n, o) => n + o.total, 0),
+    progress: {
+      finished: data.every((o) => o.status === 'DONE'),
+      done: data.reduce((n, o) => n + o.done, 0), failed: data.reduce((n, o) => n + o.failed, 0), total: data.reduce((n, o) => n + o.total, 0),
+    },
+    isError, retry,
   };
 }

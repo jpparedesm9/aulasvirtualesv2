@@ -109,6 +109,13 @@ describe('CertificateCard', () => {
     expect(screen.queryByRole('link', { name: 'Descargar PDF' })).toBeNull();
   });
 
+  it('con dos tipos activos el revocado nombra el tipo', async () => {
+    serve(status({ participation: 'QUALIFIED', approval: 'QUALIFIED', participationCertificate: issued(), approvalCertificate: { ...issued('REVOKED'), id: 'k2', code: 'M2N4RTUV' } }));
+    show();
+    expect(await screen.findByText('Tu certificado de aprobación fue revocado.')).toBeInTheDocument();
+    expect(screen.queryByText('Tu certificado fue revocado.')).toBeNull();
+  });
+
   it('con los dos tipos emitidos los enlaces dicen de cuál son', async () => {
     serve(status({ participation: 'QUALIFIED', approval: 'QUALIFIED', participationCertificate: issued(), approvalCertificate: { ...issued(), id: 'k2', code: 'M2N4RTUV' } }));
     show();

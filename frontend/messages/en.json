@@ -4239,6 +4239,7 @@
       "loadError": "The settings could not be loaded.",
       "template": "Template",
       "templateHelp": "The design used to issue this course's certificate.",
+      "templateGone": "The previous template is no longer available; the default template will be used when you save.",
       "templateDefault": "Default"
     },
     "list": {
@@ -4352,6 +4353,7 @@
       "awaitingGrading": "Pending grading: some required submissions have not been graded.",
       "notReached": "Your current grade ({percent} %) is below the minimum of {min} %.",
       "revoked": "Your certificate was revoked.",
+      "revokedOf": "Your {kind} certificate was revoked.",
       "issued": "Your {kind} certificate has been issued.",
       "download": "Download PDF",
       "downloadOf": "Download {kind} PDF",
@@ -4384,6 +4386,7 @@
       "done": "Certificate issued to {name}"
     },
     "orders": {
+      "error": "Could not load the order progress. You can retry; the certificates keep being processed.",
       "starting": "Preparing the order…",
       "running": "Processing certificates: {processed} of {total}…",
       "finished": "Finished: {done} of {total}{failed, plural, =0 {} other {; # failed}}."

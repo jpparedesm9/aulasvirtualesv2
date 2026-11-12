@@ -4239,6 +4239,7 @@
       "loadError": "No se pudo cargar la configuración.",
       "template": "Plantilla",
       "templateHelp": "El diseño con que se emite el certificado de este curso.",
+      "templateGone": "La plantilla anterior ya no está disponible; se usará la plantilla por defecto al guardar.",
       "templateDefault": "Por defecto"
     },
     "list": {
@@ -4352,6 +4353,7 @@
       "awaitingGrading": "Pendiente de calificación: hay entregas obligatorias sin calificar.",
       "notReached": "Tu nota actual ({percent} %) no alcanza el mínimo de {min} %.",
       "revoked": "Tu certificado fue revocado.",
+      "revokedOf": "Tu certificado de {kind} fue revocado.",
       "issued": "Tu certificado de {kind} está emitido.",
       "download": "Descargar PDF",
       "downloadOf": "Descargar PDF de {kind}",
@@ -4384,6 +4386,7 @@
       "done": "Certificado emitido a {name}"
     },
     "orders": {
+      "error": "No se pudo consultar el avance de la orden. Puedes reintentar; los certificados siguen procesándose.",
       "starting": "Preparando la orden…",
       "running": "Procesando certificados: {processed} de {total}…",
       "finished": "Terminada: {done} de {total}{failed, plural, =0 {} other {; # con error}}."

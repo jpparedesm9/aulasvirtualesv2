@@ -47,8 +47,8 @@ export function CertificateCard({ courseId }: { courseId: string }) {
 function KindLine({ kind, outcome, issued, me, many }: { kind: 'participation' | 'approval'; outcome: Outcome; issued: IssuedRef | null; me: MyCertificateStatus; many: boolean }) {
   const t = useTranslations('certificates.mine');
   if (!issued) return <OutcomeLine kind={kind} outcome={outcome} me={me} />;
-  if (issued.status === 'REVOKED') return <p className="text-sm font-medium text-status-danger-fg">{t('revoked')}</p>;
   const label = t(kind === 'participation' ? 'kindParticipation' : 'kindApproval');
+  if (issued.status === 'REVOKED') return <p className="text-sm font-medium text-status-danger-fg">{many ? t('revokedOf', { kind: label }) : t('revoked')}</p>;
   const linkClass = 'text-sm font-medium text-accent underline-offset-2 hover:underline';
   return (
     <div className="grid gap-1">

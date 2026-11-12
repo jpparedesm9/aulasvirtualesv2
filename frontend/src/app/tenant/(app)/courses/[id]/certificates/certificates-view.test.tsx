@@ -250,6 +250,16 @@ describe('emisión desde el curso', () => {
     expect(calls.some((c) => c.url.includes('/certificate-templates?courseId=c1'))).toBe(true);
   });
 
+  it('si la plantilla guardada ya no existe muestra «Por defecto» con aviso y guarda null', async () => {
+    mockApi({ settings: settings({ templateId: 'borrada' }) });
+    show();
+    const select = await screen.findByRole('combobox', { name: 'Plantilla' });
+    await waitFor(() => expect(select).toHaveTextContent('Por defecto'));
+    expect(await screen.findByText(/La plantilla anterior ya no está disponible/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar configuración' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.url.endsWith('/certificate'))?.body).toMatchObject({ templateId: null }));
+  });
+
   it('muestra lo emitido y las acciones por fila según permisos', async () => {
     mockApi({ view: { restricted: false, rows: issuedRows } });
     show({ canManage: false });
@@ -346,6 +356,18 @@ describe('emisión desde el curso', () => {
     show();
     await screen.findByText('Dina');
     expect(screen.getByRole('button', { name: 'Emitir a todos los que cumplen (0)' })).toBeDisabled();
+  });
+
+  it('quien cumple pero tiene un certificado revocado no cuenta en «Emitir a todos» (el trabajo lo omite)', async () => {
+    mockApi({ view: { restricted: false, rows: [
+      row('s8', 'Rita', { participation: 'QUALIFIED', approval: 'NOT_ENABLED', participationCertificate: ref('k8', 'R8R8R8R8', 'REVOKED') }),
+      row('s9', 'Dina', { participation: 'QUALIFIED', approval: 'NOT_ENABLED' }),
+    ] } });
+    show();
+    await screen.findByText('Rita');
+    expect(screen.getByRole('button', { name: 'Emitir a todos los que cumplen (1)' })).toBeEnabled();
+    // A mano sí se puede volver a emitir a quien tiene uno revocado.
+    expect(screen.getByRole('button', { name: 'Emitir a mano a Rita' })).toBeInTheDocument();
   });
 
   it('con lo emitido y los diálogos no hay violaciones de axe', async () => {

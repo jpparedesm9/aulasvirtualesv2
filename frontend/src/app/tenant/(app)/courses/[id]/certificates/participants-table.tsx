@@ -35,8 +35,8 @@ const isValid = (c: IssuedRef | null): c is IssuedRef => c?.status === 'VALID';
 /** Tipos que se pueden emitir a mano a esta persona: los activos del curso para los que no tiene uno vigente. */
 const issuable = (r: ParticipantRow) => KINDS.filter((k) => r[k.outcome] !== 'NOT_ENABLED' && !isValid(r[k.cert])).map((k) => ({ type: k.kind, outcome: r[k.outcome] }));
 const hasValid = (r: ParticipantRow) => KINDS.some((k) => isValid(r[k.cert]));
-/** Quien cumple un tipo activo y aún no tiene el certificado vigente de ese tipo: a quien alcanza «Emitir a todos los que cumplen». */
-const awaitsIssue = (r: ParticipantRow) => KINDS.some((k) => r[k.outcome] === 'QUALIFIED' && !isValid(r[k.cert]));
+/** Quien cumple un tipo activo y no tiene ningún certificado de ese tipo (ni vigente ni revocado): a quien alcanza «Emitir a todos los que cumplen», pues el trabajo omite a quien ya tuvo uno. */
+const awaitsIssue = (r: ParticipantRow) => KINDS.some((k) => r[k.outcome] === 'QUALIFIED' && r[k.cert] === null);
 
 /** Lo emitido de un tipo con sus acciones, o el estado frente a los requisitos si aún no hay nada emitido. */
 function CertificateCell({ row, kind, canManage, busy, onRegenerate, onRevoke }: {
