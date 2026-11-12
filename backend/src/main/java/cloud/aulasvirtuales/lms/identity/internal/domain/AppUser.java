@@ -19,6 +19,7 @@ public class AppUser {
     @Column(name = "display_name", nullable = false) private String displayName;
     @Column(nullable = false) private String locale = "es";
     @Column(nullable = false) private String timezone = "UTC";
+    @Column(name = "national_id") private String nationalId;
     @Column(name = "failed_login_count", nullable = false) private int failedLoginCount;
     @Column(name = "last_failed_login_at") private Instant lastFailedLoginAt;
     @Column(name = "locked_until") private Instant lockedUntil;
@@ -48,6 +49,7 @@ public class AppUser {
     public String getDisplayName() { return displayName; }
     public String getLocale() { return locale; }
     public String getTimezone() { return timezone; }
+    public String getNationalId() { return nationalId; }
     public int getFailedLoginCount() { return failedLoginCount; }
     public Instant getLastFailedLoginAt() { return lastFailedLoginAt; }
     public Instant getLockedUntil() { return lockedUntil; }
@@ -60,6 +62,7 @@ public class AppUser {
     public void setLocale(String locale) { this.locale = locale; }
     public void setTimezone(String timezone) { this.timezone = timezone; }
     public void setEmail(String email) { this.email = email; }
+    public void setNationalId(String nationalId) { this.nationalId = nationalId; }
 
     public boolean isLocked(Instant now) { return lockedUntil != null && lockedUntil.isAfter(now); }
 

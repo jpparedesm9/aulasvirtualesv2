@@ -237,7 +237,7 @@ class AuthFlowTest extends AbstractIntegrationTest {
         String email = "susp@" + a.slug() + ".test";
         TenantContext.runAs(a.tenantId(), () -> {
             UserAccount u = accounts.create(new NewUser("susp", email, "Susp User", "SuspClave123", "es"));
-            accounts.update(u.id(), u.displayName(), u.locale(), u.timezone(), UserAccount.UserStatusView.SUSPENDED);
+            accounts.update(u.id(), u.displayName(), u.locale(), u.timezone(), UserAccount.UserStatusView.SUSPENDED, null);
         });
         assertThat(login(a.host(), email, "SuspClave123")).hasStatus(403)
                 .bodyJson().extractingPath("$.code").isEqualTo("ACCOUNT_SUSPENDED");
@@ -248,7 +248,7 @@ class AuthFlowTest extends AbstractIntegrationTest {
         String email = "pend@" + a.slug() + ".test";
         TenantContext.runAs(a.tenantId(), () -> {
             UserAccount u = accounts.create(new NewUser("pend", email, "Pend User", "PendClave123", "es"));
-            accounts.update(u.id(), u.displayName(), u.locale(), u.timezone(), UserAccount.UserStatusView.PENDING);
+            accounts.update(u.id(), u.displayName(), u.locale(), u.timezone(), UserAccount.UserStatusView.PENDING, null);
         });
         assertThat(login(a.host(), email, "PendClave123")).hasStatus(403)
                 .bodyJson().extractingPath("$.code").isEqualTo("ACCOUNT_SUSPENDED");

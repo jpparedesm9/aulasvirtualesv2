@@ -101,7 +101,7 @@ class WelcomeMailTest extends AbstractIntegrationTest {
     @Test
     void aSuspendedAccountGetsNothingAndItsLinksStayAsTheyWere() {
         UserAccount u = passwordless("marta", "es");
-        TenantContext.runAs(t.tenantId(), () -> accounts.update(u.id(), null, null, null, UserAccount.UserStatusView.SUSPENDED));
+        TenantContext.runAs(t.tenantId(), () -> accounts.update(u.id(), null, null, null, UserAccount.UserStatusView.SUSPENDED, null));
 
         assertThat(sendBulk(u.id())).isFalse();
         assertThat(sendBulk(UUID.randomUUID())).isFalse();

@@ -60,6 +60,7 @@ public class UserImportService {
     private static final String COURSE_ROLE = "courseRole";
     private static final String GROUP = "group";
     private static final String LOCALE = "locale";
+    private static final String NATIONAL_ID = "nationalId";
     private static final int FLUSH_EVERY = 500;
 
     /** Una fila de la vista previa; {@code problems} y {@code notes} son claves ({@code userImport.problems.<clave>} en la interfaz). */
@@ -208,6 +209,7 @@ public class UserImportService {
         put(p, COURSE_ROLE, r.courseRole());
         put(p, GROUP, r.group());
         put(p, LOCALE, r.locale());
+        put(p, NATIONAL_ID, r.nationalId());
         return p;
     }
 
@@ -219,7 +221,7 @@ public class UserImportService {
     static ParsedRow parsed(UserImportRow row) {
         Map<String, Object> p = row.getPayload();
         return new ParsedRow(row.getLine(), str(p, EMAIL), str(p, NAME), str(p, USERNAME), str(p, ROLE), str(p, COHORT), str(p, COURSE),
-                str(p, COURSE_ROLE), str(p, GROUP), str(p, LOCALE), null);
+                str(p, COURSE_ROLE), str(p, GROUP), str(p, LOCALE), str(p, NATIONAL_ID), null);
     }
 
     private static String str(Map<String, Object> p, String key) {

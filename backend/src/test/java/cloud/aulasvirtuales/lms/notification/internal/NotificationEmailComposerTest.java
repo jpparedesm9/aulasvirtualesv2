@@ -37,7 +37,7 @@ class NotificationEmailComposerTest {
 
     private UserAccount user(String locale) {
         return new UserAccount(UUID.randomUUID(), tenant.id(), "ana", "ana@example.test", "Ana",
-                UserStatusView.ACTIVE, locale, "UTC", "PASSWORD", false, null, true);
+                UserStatusView.ACTIVE, locale, "UTC", "PASSWORD", false, null, true, null);
     }
 
     @Test

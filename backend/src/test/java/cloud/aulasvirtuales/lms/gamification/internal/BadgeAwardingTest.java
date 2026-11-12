@@ -234,7 +234,7 @@ class BadgeAwardingTest extends GamificationTestSupport {
     void badgeNameFollowsTheRecipientLocale() {
         TenantContext.runAs(t.tenantId(), () -> {
             UserAccount u = accounts.findById(studentId).orElseThrow();
-            accounts.update(u.id(), u.displayName(), "en", u.timezone(), u.status());
+            accounts.update(u.id(), u.displayName(), "en", u.timezone(), u.status(), null);
         });
 
         publish(new AnswerAccepted(studentId, student2Id, course(), UUID.randomUUID(), UUID.randomUUID()));

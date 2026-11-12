@@ -254,7 +254,8 @@ public class UserImportJobs {
         } else {
             if (!permissions.has(launch.launcher(), Capabilities.USERS_MANAGE)) throw new DomainException(ErrorCode.FORBIDDEN);
             UserAccount created = accounts.createWithoutPassword(
-                    new NewUserWithoutPassword(person.username(), plan.email(), plan.displayName(), plan.locale()));
+                    new NewUserWithoutPassword(person.username(), plan.email(), plan.displayName(), plan.locale(),
+                            plan.nationalId()));
             if (plan.roleCode() != null) permissions.assignRole(created.id(), plan.roleCode(), permissions.systemNodeId(), "manual", "");
             if (launch.sendWelcome()) welcomeQueue.enqueue(List.of(created.id()), launch.jobId());
             account = new Account(created.id(), created.username(), UserImportRow.Outcome.CREATED);

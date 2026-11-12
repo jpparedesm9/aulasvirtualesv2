@@ -611,7 +611,7 @@ class MemberLifecycleTest extends MembershipTestSupport {
         UUID userId = UUID.fromString(api.createUser(admin, "veterano"));
         String token = api.login("veterano", "ClaveUser123");
         String id = TenantApi.json(api.post(token, "/api/tenant/membership/join", "{}"), "$.subscriptionId");
-        TenantContext.runAs(t.tenantId(), () -> userAccounts.update(userId, null, null, null, UserAccount.UserStatusView.PENDING));   // un admin la pone en PENDING
+        TenantContext.runAs(t.tenantId(), () -> userAccounts.update(userId, null, null, null, UserAccount.UserStatusView.PENDING, null));   // un admin la pone en PENDING
         superuser("UPDATE member_subscription SET created_at = now() - interval '25 hours' WHERE id = '" + id + "'");
         reconciler.tick();
         assertThat(memberSubs.byId(UUID.fromString(id)).orElseThrow().status()).isEqualTo(SubscriptionStatus.CANCELLED);

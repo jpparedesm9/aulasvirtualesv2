@@ -17,6 +17,7 @@ import cloud.aulasvirtuales.lms.catalog.internal.repo.CourseRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
@@ -143,11 +144,12 @@ public class CatalogService implements Courses {
 
     private static final Set<String> GROUP_MODES = Set.of("NONE", "VISIBLE", "SEPARATE");
 
-    /** Campos nulos = sin cambio. {@code clearPeriod} quita el periodo (y gana sobre {@code periodId}).
+    /** Campos nulos = sin cambio. {@code clearPeriod} quita el periodo (y gana sobre {@code periodId});
+     * {@code clearHours} quita las horas (y gana sobre {@code hours}).
      * Orden: permisos (403), después 409 {@code COURSE_READ_ONLY} si el periodo del curso está cerrado. */
     public Course updateCourse(UUID id, String shortName, String fullName, String idNumber, String summary, Boolean visible,
                                Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot,
-                               UUID periodId, boolean clearPeriod) {
+                               UUID periodId, boolean clearPeriod, BigDecimal hours, boolean clearHours) {
         UUID me = userId();
         Course c = course(id);
         boolean wasVisible = c.isVisible();
@@ -181,6 +183,8 @@ public class CatalogService implements Courses {
             permissions.moveNode(c.getNodeId(), parentNode);
             c.setCategoryId(newCategoryId);
         }
+        if (clearHours) c.setHours(null);
+        else if (hours != null) c.setHours(hours.setScale(1, java.math.RoundingMode.UNNECESSARY));   // como la columna: 40 -> 40.0
         if (clearPeriod) {
             if (c.getPeriodId() != null) c.setPeriodId(null);
         } else if (periodId != null && !periodId.equals(c.getPeriodId())) {
@@ -444,6 +448,7 @@ public class CatalogService implements Courses {
 
     private static CourseView view(Course c, boolean readOnly) {
         return new CourseView(c.getId(), c.getCategoryId(), c.getNodeId(), c.getShortName(), c.getFullName(), c.getIdNumber(),
-                c.getSummary(), c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode(), c.getPeriodId(), readOnly);
+                c.getSummary(), c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode(), c.getPeriodId(), readOnly,
+                c.getHours());
     }
 }

@@ -123,7 +123,7 @@ class NotificationServiceTest extends AbstractIntegrationTest {
 
     @Test
     void aTypeWithoutTheOptInNeverReachesASuspendedAccount() {
-        inTenant(() -> accounts.update(dani, null, null, null, UserAccount.UserStatusView.SUSPENDED));
+        inTenant(() -> accounts.update(dani, null, null, null, UserAccount.UserStatusView.SUSPENDED, null));
 
         publish(MUST, List.of(ana, dani));
 
@@ -134,7 +134,7 @@ class NotificationServiceTest extends AbstractIntegrationTest {
 
     @Test
     void aTypeThatOptsInReachesSuspendedAccountsButNeverPendingOnes() {
-        inTenant(() -> accounts.update(dani, null, null, null, UserAccount.UserStatusView.SUSPENDED));
+        inTenant(() -> accounts.update(dani, null, null, null, UserAccount.UserStatusView.SUSPENDED, null));
         UUID pending = inTenant(() -> accounts.createPending(new NewUser("pendiente1", "pendiente1@x.test", "Pendiente", "ClaveSocio123", "es")).id());
 
         publish(TestNotificationTypes.SUSPENDED_TOO, List.of(ana, dani, pending));
@@ -147,7 +147,7 @@ class NotificationServiceTest extends AbstractIntegrationTest {
 
     @Test
     void oneRowPerValidRecipientWithoutActorDuplicatesInactiveOrNulls() {
-        inTenant(() -> accounts.update(dani, null, null, null, UserAccount.UserStatusView.SUSPENDED));
+        inTenant(() -> accounts.update(dani, null, null, null, UserAccount.UserStatusView.SUSPENDED, null));
 
         publish(BELL, Arrays.asList(ana, ana, actor, null, dani, beto));
         assertThat(rows(ana)).isEqualTo(1);
@@ -188,7 +188,7 @@ class NotificationServiceTest extends AbstractIntegrationTest {
 
     @Test
     void emailIsInTheRecipientsLanguageWithAnAbsoluteLink() {
-        inTenant(() -> accounts.update(beto, null, "en", null, null));
+        inTenant(() -> accounts.update(beto, null, "en", null, null, null));
 
         publish("system.test", List.of(ana, beto), null, List.of("Persona"), "/cursos/abc");
 

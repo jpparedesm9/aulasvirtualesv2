@@ -108,7 +108,7 @@ class WelcomeQueueTest extends AbstractIntegrationTest {
         UUID loggedIn = UUID.fromString(api.createUser(admin, "ya.entro"));
         api.login("ya.entro", "ClaveUser123");
         UUID suspended = passwordless(t, "suspendida");
-        TenantContext.runAs(t.tenantId(), () -> accounts.update(suspended, null, null, null, UserAccount.UserStatusView.SUSPENDED));
+        TenantContext.runAs(t.tenantId(), () -> accounts.update(suspended, null, null, null, UserAccount.UserStatusView.SUSPENDED, null));
         UUID fresh = passwordless(t, "nueva");
         assertThat(enqueue(t, List.of(loggedIn, suspended, fresh))).isEqualTo(3);
         mails.clear();
@@ -227,7 +227,7 @@ class WelcomeQueueTest extends AbstractIntegrationTest {
         UUID a = passwordless(t, "nunca.a");
         UUID b = passwordless(t, "nunca.b");
         UUID suspended = passwordless(t, "suspendida");
-        TenantContext.runAs(t.tenantId(), () -> accounts.update(suspended, null, null, null, UserAccount.UserStatusView.SUSPENDED));
+        TenantContext.runAs(t.tenantId(), () -> accounts.update(suspended, null, null, null, UserAccount.UserStatusView.SUSPENDED, null));
         UUID foreign = passwordless(fixtures.provision("cola-ajena"), "ajena");
         // el administrador ya entró; una cuenta inexistente y la de otra institución no cuentan
         String body = "{\"userIds\":[\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"]}"

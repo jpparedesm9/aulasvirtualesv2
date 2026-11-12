@@ -57,7 +57,7 @@ public class RowValidator {
      * {@code roleCode}) salen de la primera fila de la persona y solo cuentan en una cuenta nueva ({@code roleCode} y {@code locale} son
      * nulos en una existente); {@code courseRoleCode} nulo usa el rol del método manual del curso.
      */
-    public record Plan(String email, String displayName, String locale, String roleCode, UUID cohortId, UUID courseId,
+    public record Plan(String email, String displayName, String locale, String nationalId, String roleCode, UUID cohortId, UUID courseId,
                        String courseRoleCode, UUID groupId) { }
 
     /**
@@ -86,6 +86,8 @@ public class RowValidator {
     public static final String GROUP_NOT_FOUND = GroupLookup.NOT_FOUND;
     public static final String GROUP_FORBIDDEN = "group-forbidden";
     public static final String LOCALE_INVALID = "locale-invalid";
+    private static final int NATIONAL_ID_MAX = 30;
+    public static final String NATIONAL_ID_INVALID = "national-id-invalid";
     public static final String PARSE_ERROR = UserCsv.PARSE_ERROR;
     public static final String CELL_TOO_LONG = UserCsv.CELL_TOO_LONG;
 
@@ -96,7 +98,7 @@ public class RowValidator {
 
     public static final List<String> PROBLEMS = List.of(EMAIL_MISSING, EMAIL_INVALID, NAME_MISSING, USERNAME_INVALID, USERNAME_TAKEN,
             ROLE_NOT_FOUND, ROLE_FORBIDDEN, COHORT_NOT_FOUND, COHORT_AMBIGUOUS, COHORT_FORBIDDEN, COURSE_NOT_FOUND, COURSE_FORBIDDEN,
-            COURSE_READ_ONLY, COURSE_ROLE_NOT_FOUND, GROUP_WITHOUT_COURSE, GROUP_NOT_FOUND, GROUP_FORBIDDEN, LOCALE_INVALID, PARSE_ERROR,
+            COURSE_READ_ONLY, COURSE_ROLE_NOT_FOUND, GROUP_WITHOUT_COURSE, GROUP_NOT_FOUND, GROUP_FORBIDDEN, LOCALE_INVALID, NATIONAL_ID_INVALID, PARSE_ERROR,
             CELL_TOO_LONG);
     /** {@code rol_curso} sin {@code curso}: no tiene efecto. */
     public static final String COURSE_ROLE_WITHOUT_COURSE = "course-role-without-course";
@@ -239,6 +241,11 @@ public class RowValidator {
                 }
             }
 
+            // la cédula solo cuenta al crear la cuenta (como el nombre); una cuenta existente no se toca
+            if (existing.isEmpty() && first.nationalId() != null && first.nationalId().length() > NATIONAL_ID_MAX) {
+                accountProblems.add(NATIONAL_ID_INVALID);
+            }
+
             Outcome accountOutcome = existing.isPresent() ? Outcome.EXISTING : Outcome.CREATE;
             List<RowCheck> checks = new ArrayList<>();
             for (ParsedRow row : rows) {
@@ -253,7 +260,7 @@ public class RowValidator {
                 Assignment a = assignment(row, problems);
                 Outcome outcome = problems.isEmpty() ? accountOutcome : Outcome.ERROR;
                 Plan plan = outcome == Outcome.ERROR ? null
-                        : new Plan(first.email(), first.name(), locale, roleCode, a.cohortId, a.courseId, a.courseRoleCode, a.groupId);
+                        : new Plan(first.email(), first.name(), locale, existing.isPresent() ? null : first.nationalId(), roleCode, a.cohortId, a.courseId, a.courseRoleCode, a.groupId);
                 checks.add(new RowCheck(row.line(), emailKey, outcome, username, List.copyOf(problems), List.copyOf(notes), plan));
             }
             // solo una cuenta que la carga creará se lleva su usuario (una persona sin ninguna fila válida no se crea)

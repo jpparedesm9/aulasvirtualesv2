@@ -49,11 +49,11 @@ public final class UserCsv {
      * las demás van sin espacios a los lados. {@code parseProblem} es {@link #PARSE_ERROR} si la fila no se pudo leer.
      */
     public record ParsedRow(int line, String email, String name, String username, String role, String cohort, String course,
-                            String courseRole, String group, String locale, String parseProblem) { }
+                            String courseRole, String group, String locale, String nationalId, String parseProblem) { }
 
     public record ParsedFile(List<ParsedRow> rows) { }
 
-    private enum Column { EMAIL, NAME, USERNAME, ROLE, COHORT, COURSE, COURSE_ROLE, GROUP, LOCALE }
+    private enum Column { EMAIL, NAME, USERNAME, ROLE, COHORT, COURSE, COURSE_ROLE, GROUP, LOCALE, NATIONAL_ID }
 
     private static final Map<String, Column> HEADERS = Map.ofEntries(
             Map.entry("correo", Column.EMAIL), Map.entry("email", Column.EMAIL),
@@ -64,7 +64,9 @@ public final class UserCsv {
             Map.entry("curso", Column.COURSE), Map.entry("course", Column.COURSE),
             Map.entry("rol_curso", Column.COURSE_ROLE), Map.entry("course_role", Column.COURSE_ROLE),
             Map.entry("paralelo", Column.GROUP), Map.entry("group", Column.GROUP),
-            Map.entry("idioma", Column.LOCALE), Map.entry("locale", Column.LOCALE));
+            Map.entry("idioma", Column.LOCALE), Map.entry("locale", Column.LOCALE),
+            Map.entry("cedula", Column.NATIONAL_ID), Map.entry("documento", Column.NATIONAL_ID),
+            Map.entry("document", Column.NATIONAL_ID), Map.entry("national_id", Column.NATIONAL_ID));
 
     public static ParsedFile parse(byte[] content) {
         if (content != null && content.length > MAX_BYTES) throw fileInvalid("too-large");
@@ -92,17 +94,17 @@ public final class UserCsv {
             List<String> cells = record.complete() && record.next() == i + 1 ? record.cells() : null;
             i = record.complete() ? record.next() : i + 1;
             if (cells == null) {
-                rows.add(new ParsedRow(line, null, null, null, null, null, null, null, null, null, PARSE_ERROR));
+                rows.add(new ParsedRow(line, null, null, null, null, null, null, null, null, null, null, PARSE_ERROR));
             } else if (cells.stream().allMatch(String::isBlank)) {
                 continue;
             } else if (hasLongCell(cells, columns)) {
                 // sin sus celdas: lo que se guarda y lo que se valida (la expresión del correo) queda acotado
-                rows.add(new ParsedRow(line, null, null, null, null, null, null, null, null, null, CELL_TOO_LONG));
+                rows.add(new ParsedRow(line, null, null, null, null, null, null, null, null, null, null, CELL_TOO_LONG));
             } else {
                 rows.add(new ParsedRow(line, cell(cells, columns, Column.EMAIL), cell(cells, columns, Column.NAME),
                         cell(cells, columns, Column.USERNAME), cell(cells, columns, Column.ROLE), cell(cells, columns, Column.COHORT),
                         cell(cells, columns, Column.COURSE), cell(cells, columns, Column.COURSE_ROLE), cell(cells, columns, Column.GROUP),
-                        cell(cells, columns, Column.LOCALE), null));
+                        cell(cells, columns, Column.LOCALE), cell(cells, columns, Column.NATIONAL_ID), null));
             }
             if (rows.size() > MAX_ROWS) throw fileInvalid("too-many-rows");
         }

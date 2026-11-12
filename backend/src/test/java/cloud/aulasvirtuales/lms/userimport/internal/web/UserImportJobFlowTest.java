@@ -122,6 +122,10 @@ class UserImportJobFlowTest extends AbstractIntegrationTest {
         });
     }
 
+    private String nationalIdWhere(String condition) {
+        return this.<String>sql(jdbc -> jdbc.queryForObject("SELECT national_id FROM app_user WHERE " + condition, String.class));
+    }
+
     private long count(String query, Object... args) {
         return sql(jdbc -> jdbc.queryForObject(query, Long.class, args));
     }
@@ -322,6 +326,42 @@ class UserImportJobFlowTest extends AbstractIntegrationTest {
         assertThat(count("SELECT count(*) FROM welcome_queue")).isZero();
         assertThat(reportLine(report(admin, id), 2))
                 .isEqualTo("2;%s;beto;EXISTENTE;%s".formatted(email("BETO"), text("import.note.role-ignored-existing", "es")));
+    }
+
+    @Test
+    void aNewAccountGetsItsNationalId() {
+        String id = launched(admin, "correo,nombre,cedula\nana@nueva.test,Ana,0912345678\nbeto@nueva.test,Beto,\n", false);
+        process();
+
+        assertThat(job(id)).containsEntry("status", "COMPLETED").containsEntry("createdCount", 2);
+        assertThat(nationalIdWhere("email = 'ana@nueva.test'"))
+                .isEqualTo("0912345678");
+        assertThat(nationalIdWhere("email = 'beto@nueva.test'")).isNull();
+    }
+
+    @Test
+    void aTooLongNationalIdIsARowProblem() {
+        // una fila válida deja lanzar el trabajo (con ninguna válida se rechaza el archivo); la otra queda en el informe
+        String id = launched(admin, "correo,nombre,cedula\nana@nueva.test,Ana,%s\nbeto@nueva.test,Beto,1\n".formatted("1".repeat(31)), false);
+        process();
+
+        assertThat(job(id)).containsEntry("errorRows", 1).containsEntry("createdCount", 1);
+        assertThat(reportLine(report(admin, id), 2)).contains(text("import.problem.national-id-invalid", "es"));
+        assertThat(exists("ana@nueva.test")).isFalse();
+        assertThat(exists("beto@nueva.test")).isTrue();
+    }
+
+    @Test
+    void anExistingAccountKeepsItsNationalId() {
+        String beto = api.createUser(admin, "beto");
+        assertThat(api.patch(admin, "/api/tenant/users/" + beto, "{\"nationalId\":\"1111111111\"}")).hasStatusOk();
+        String sin = api.createUser(admin, "sinced");
+
+        launched(admin, "correo,nombre,cedula\n%s,Beto,2222222222\n%s,Sin,3333333333\n".formatted(email("BETO"), email("sinced")), false);
+        process();
+
+        assertThat(nationalIdWhere("id = '" + beto + "'")).isEqualTo("1111111111");
+        assertThat(nationalIdWhere("id = '" + sin + "'")).isNull();
     }
 
     @Test

@@ -83,6 +83,7 @@ public class UserAccountService implements UserAccounts {
         if (n.locale() == null || !policies.supportedLocales().contains(n.locale())) throw invalid("locale", "error.locale.unsupported");
         if (users.existsByEmailIgnoreCase(email) || users.existsByUsername(username)) throw new DomainException(ErrorCode.CONFLICT);
         AppUser u = new AppUser(username, email, displayName, n.locale());
+        u.setNationalId(normalizeNationalId(n.nationalId()));
         u.setStatus(UserStatus.ACTIVE);   // sin hash: no puede entrar hasta que elija su contraseña con el enlace de bienvenida
         slotGuard.ifAvailable(UserSlotGuard::requireSlot);
         try {
@@ -178,7 +179,8 @@ public class UserAccountService implements UserAccounts {
     }
 
     @Override
-    public UserAccount update(UUID id, String displayName, String locale, String timezone, UserAccount.UserStatusView status) {
+    public UserAccount update(UUID id, String displayName, String locale, String timezone, UserAccount.UserStatusView status,
+                              String nationalId) {
         AppUser u = users.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (displayName != null) u.setDisplayName(displayName.trim());
         if (locale != null) {
@@ -187,6 +189,7 @@ public class UserAccountService implements UserAccounts {
             u.setLocale(locale);
         }
         if (timezone != null) u.setTimezone(normalizeTimezone(timezone));
+        if (nationalId != null) u.setNationalId(normalizeNationalId(nationalId));
         // Toda salida de SUSPENDED (a ACTIVE o a PENDING) vuelve a ocupar plaza; PENDING -> ACTIVE no, porque PENDING ya cuenta (spec §8).
         if (u.getStatus() == UserStatus.SUSPENDED && status != null && status != UserAccount.UserStatusView.SUSPENDED) {
             slotGuard.ifAvailable(UserSlotGuard::requireSlot);
@@ -252,9 +255,20 @@ public class UserAccountService implements UserAccounts {
                 .withProperty("errors", List.of(Map.of("field", field, "message", messages.get(messageKey))));
     }
 
+    private static final int NATIONAL_ID_MAX = 30;
+
+    /** Recortada; en blanco = sin cédula ({@code null}); más de 30 caracteres es un error de validación. */
+    private DomainException tooLongNationalId() { return invalid("nationalId", "error.national-id.too-long"); }
+
+    private String normalizeNationalId(String raw) {
+        String v = raw == null ? "" : raw.trim();
+        if (v.length() > NATIONAL_ID_MAX) throw tooLongNationalId();
+        return v.isEmpty() ? null : v;
+    }
+
     private UserAccount toView(AppUser u) {
         return new UserAccount(u.getId(), u.getTenantId(), u.getUsername(), u.getEmail(), u.getDisplayName(),
                 UserAccount.UserStatusView.valueOf(u.getStatus().name()), u.getLocale(), u.getTimezone(),
-                u.getAuthMethod(), u.isLocked(Instant.now()), u.getLastLoginAt(), u.getPasswordHash() != null);
+                u.getAuthMethod(), u.isLocked(Instant.now()), u.getLastLoginAt(), u.getPasswordHash() != null, u.getNationalId());
     }
 }

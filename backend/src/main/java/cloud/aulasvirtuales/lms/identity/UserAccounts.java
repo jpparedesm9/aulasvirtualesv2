@@ -34,7 +34,8 @@ public interface UserAccounts {
     List<UUID> searchIds(String query, int limit);
     /** Ids de todas las cuentas ACTIVE del tenant actual (audiencia de los avisos institucionales). */
     List<UUID> activeUserIds();
-    UserAccount update(UUID id, String displayName, String locale, String timezone, UserAccount.UserStatusView status);
+    /** Campos nulos = sin cambio; {@code nationalId} en blanco la borra. */
+    UserAccount update(UUID id, String displayName, String locale, String timezone, UserAccount.UserStatusView status, String nationalId);
     boolean verifyPassword(UUID userId, String rawPassword);
     void changePassword(UUID userId, String rawPassword);
     void recordFailure(UUID userId);

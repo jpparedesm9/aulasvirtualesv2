@@ -131,7 +131,7 @@ class NotificationControllerTest extends AbstractIntegrationTest {
         MvcTestResult es = api.get(anaToken, BASE);
         assertThat(es).bodyJson().extractingPath("$.items[0].title").isEqualTo("Aviso de prueba");
 
-        TenantContext.runAs(t.tenantId(), () -> accounts.update(ana, null, "en", null, null));
+        TenantContext.runAs(t.tenantId(), () -> accounts.update(ana, null, "en", null, null, null));
         // el idioma de la petición sale del claim del token (se emite al iniciar sesión) y, si no, de Accept-Language
         String enToken = api.login("ana", "ClaveUser123");
         MvcTestResult en = mvc.get().uri(BASE).header("Host", t.host()).header("Authorization", "Bearer " + enToken)

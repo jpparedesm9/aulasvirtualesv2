@@ -316,7 +316,7 @@ class MembershipJoinTest extends MembershipTestSupport {
         String id = TenantApi.json(join("Rita", "rita@x.test", "ClaveSocia123"), "$.subscriptionId");
         UUID rita = userIdOf("rita@x.test");
         // un admin activa la cuenta a mano: ahora recibe enlaces de recuperación, pero su alta gratuita sigue PENDING
-        TenantContext.runAs(t.tenantId(), () -> userAccounts.update(rita, null, null, null, UserAccount.UserStatusView.ACTIVE));
+        TenantContext.runAs(t.tenantId(), () -> userAccounts.update(rita, null, null, null, UserAccount.UserStatusView.ACTIVE, null));
         TenantContext.runAs(t.tenantId(), () -> resets.request("rita@x.test"));
         String reset = tokenIn("/reset-password");
         assertThat(confirm(reset).getResponse().getStatus()).isEqualTo(401);

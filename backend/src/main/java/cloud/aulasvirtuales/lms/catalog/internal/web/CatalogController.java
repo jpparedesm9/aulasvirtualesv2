@@ -3,13 +3,20 @@ package cloud.aulasvirtuales.lms.catalog.internal.web;
 import cloud.aulasvirtuales.lms.catalog.internal.CatalogService;
 import cloud.aulasvirtuales.lms.catalog.internal.domain.Course;
 import cloud.aulasvirtuales.lms.catalog.internal.domain.CourseCategory;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.i18n.Messages;
 import cloud.aulasvirtuales.lms.shared.web.PageRequests;
 import cloud.aulasvirtuales.lms.shared.web.PageResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -34,10 +41,11 @@ public class CatalogController {
     public record Move(UUID parentId) { }
 
     public record CourseDto(UUID id, UUID categoryId, String shortName, String fullName, String idNumber, String summary,
-                            boolean visible, Instant startAt, Instant endAt, String groupMode, UUID periodId, boolean readOnly) {
+                            boolean visible, Instant startAt, Instant endAt, String groupMode, UUID periodId, boolean readOnly,
+                            BigDecimal hours) {
         static CourseDto of(Course c, boolean readOnly) {
             return new CourseDto(c.getId(), c.getCategoryId(), c.getShortName(), c.getFullName(), c.getIdNumber(), c.getSummary(),
-                    c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode(), c.getPeriodId(), readOnly);
+                    c.isVisible(), c.getStartAt(), c.getEndAt(), c.getGroupMode(), c.getPeriodId(), readOnly, c.getHours());
         }
     }
     public record CreateCourse(UUID categoryId, @NotBlank(message = "{validation.required}") @Size(max = 100) String shortName,
@@ -46,12 +54,19 @@ public class CatalogController {
                                Instant startAt, Instant endAt) { }
     public record PatchCourse(@Size(min = 1, max = 100) String shortName, @Size(min = 1, max = 255) String fullName,
                               @Size(max = 100) String idNumber, @Size(max = 20000) String summary, Boolean visible,
-                              Instant startAt, Instant endAt, Boolean clearDates, UUID periodId, Boolean clearPeriod) { }
+                              Instant startAt, Instant endAt, Boolean clearDates, UUID periodId, Boolean clearPeriod,
+                              @DecimalMin(value = "0.5", message = "{error.course-hours.invalid}")
+                              @DecimalMax(value = "9999", message = "{error.course-hours.invalid}") BigDecimal hours,
+                              Boolean clearHours) { }
     public record MoveCourse(UUID categoryId) { }
 
     private final CatalogService catalog;
+    private final Messages messages;
 
-    public CatalogController(CatalogService catalog) { this.catalog = catalog; }
+    public CatalogController(CatalogService catalog, Messages messages) {
+        this.catalog = catalog;
+        this.messages = messages;
+    }
 
     // ---- categorías
 
@@ -113,21 +128,31 @@ public class CatalogController {
         boolean clear = Boolean.TRUE.equals(b.clearDates());
         boolean datesGiven = clear || b.startAt() != null || b.endAt() != null;
         boolean clearPeriod = Boolean.TRUE.equals(b.clearPeriod());
+        boolean clearHours = Boolean.TRUE.equals(b.clearHours());
+        requireHalfHours(b.hours());
         return dto(catalog.updateCourse(id, b.shortName(), b.fullName(), b.idNumber(), b.summary(), b.visible(),
                 clear ? null : b.startAt(), clear ? null : b.endAt(), datesGiven, null, false,
-                clearPeriod ? null : b.periodId(), clearPeriod));
+                clearPeriod ? null : b.periodId(), clearPeriod, clearHours ? null : b.hours(), clearHours));
     }
 
     /** {@code categoryId} nulo = sin categoría (cuelga de la raíz). */
     @PostMapping("/courses/{id}/move")
     public CourseDto moveCourse(@PathVariable UUID id, @RequestBody MoveCourse b) {
         return dto(catalog.updateCourse(id, null, null, null, null, null, null, null, false, b.categoryId(), b.categoryId() == null,
-                null, false));
+                null, false, null, false));
     }
 
     @DeleteMapping("/courses/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteCourse(@PathVariable UUID id) { catalog.deleteCourse(id); }
+
+    /** Las horas van de media en media: {@code 7.5} sí, {@code 7.3} no (400). */
+    private void requireHalfHours(BigDecimal hours) {
+        if (hours != null && hours.multiply(BigDecimal.valueOf(2)).stripTrailingZeros().scale() > 0) {
+            throw new DomainException(ErrorCode.VALIDATION)
+                    .withProperty("errors", List.of(Map.of("field", "hours", "message", messages.get("error.course-hours.invalid"))));
+        }
+    }
 
     private CourseDto dto(Course c) { return CourseDto.of(c, catalog.isReadOnly(c)); }
 }

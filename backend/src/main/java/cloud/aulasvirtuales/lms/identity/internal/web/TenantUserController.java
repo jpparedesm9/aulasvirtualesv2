@@ -14,6 +14,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,7 +37,8 @@ public class TenantUserController {
                              @Pattern(regexp = "es|en") String locale,
                              Boolean sendWelcome) { }
     public record PatchUser(String displayName, @Pattern(regexp = "es|en") String locale, String timezone,
-                            UserAccount.UserStatusView status) { }
+                            UserAccount.UserStatusView status,
+                            @Size(max = 30) String nationalId) { }
     public record SetRoles(List<String> roles) { }
     public record UserWithRoles(UserAccount user, List<String> roles) { }
 
@@ -92,7 +94,7 @@ public class TenantUserController {
                 if (body.status() != UserAccount.UserStatusView.ACTIVE) requireAnotherActiveAdminIfAdmin(id);
             }
         }
-        return accounts.update(id, body.displayName(), body.locale(), body.timezone(), body.status());
+        return accounts.update(id, body.displayName(), body.locale(), body.timezone(), body.status(), body.nationalId());
     }
 
     @PutMapping("/{id}/roles")

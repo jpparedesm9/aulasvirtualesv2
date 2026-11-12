@@ -41,7 +41,7 @@ class AuthControllerMeTest {
     @BeforeEach
     void setUp() {
         when(accounts.findById(userId)).thenReturn(Optional.of(new UserAccount(userId, tenantId, "ana", "ana@x.test", "Ana",
-                UserAccount.UserStatusView.ACTIVE, "es", null, "LOCAL", false, null, true)));
+                UserAccount.UserStatusView.ACTIVE, "es", null, "LOCAL", false, null, true, null)));
         when(permissions.rolesOf(userId)).thenReturn(List.of("admin"));
         when(permissions.capabilitiesOf(userId)).thenReturn(List.of("billing:manage"));
         // solo me() se ejecuta: las dependencias de login/refresh no se usan

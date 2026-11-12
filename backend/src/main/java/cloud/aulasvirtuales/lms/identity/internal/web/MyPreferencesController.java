@@ -33,7 +33,7 @@ public class MyPreferencesController {
     public Preferences patch(@Valid @RequestBody PatchPreferences body) {
         AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
         if (p.kind() != AuthenticatedPrincipal.Kind.USER) throw new DomainException(ErrorCode.FORBIDDEN);
-        UserAccount u = accounts.update(p.userId(), null, body.locale(), body.timezone(), null);
+        UserAccount u = accounts.update(p.userId(), null, body.locale(), body.timezone(), null, null);
         return new Preferences(u.locale(), zoneOrUtc(u.timezone()));
     }
 

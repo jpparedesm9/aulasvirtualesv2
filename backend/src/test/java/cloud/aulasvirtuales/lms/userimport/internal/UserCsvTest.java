@@ -33,21 +33,30 @@ class UserCsvTest {
     }
 
     @Test
+    void readsTheNationalIdColumn() {
+        assertThat(parse("correo;cedula\nana@x.org;0912345678\n").rows().get(0).nationalId()).isEqualTo("0912345678");
+        assertThat(parse("email,document\nana@x.org,0912345678\n").rows().get(0).nationalId()).isEqualTo("0912345678");
+        assertThat(parse("email,national_id\nana@x.org,0912345678\n").rows().get(0).nationalId()).isEqualTo("0912345678");
+        assertThat(parse("email,Documento\nana@x.org, 0912345678 \n").rows().get(0).nationalId()).isEqualTo("0912345678");
+        assertThat(parse("email,name\nana@x.org,Ana\n").rows().get(0).nationalId()).isNull();
+    }
+
+    @Test
     void headersInSpanishOrEnglishAnyCaseAndOrder() {
         ParsedFile es = parse("Idioma,CORREO,Nombre,usuario,ROL,Cohorte,curso,Rol_Curso,paralelo,otra\n"
                 + "en,ana@x.org,Ana Pérez,ana.p,admin,8A,MAT101,teacher,A,se ignora\n");
         assertThat(es.rows()).containsExactly(
-                new ParsedRow(2, "ana@x.org", "Ana Pérez", "ana.p", "admin", "8A", "MAT101", "teacher", "A", "en", null));
+                new ParsedRow(2, "ana@x.org", "Ana Pérez", "ana.p", "admin", "8A", "MAT101", "teacher", "A", "en", null, null));
 
         // en inglés, en otro orden, con tildes en la cabecera y columnas opcionales vacías o ausentes
         ParsedFile en = parse("Course_Role,NAME,Group,Email,Course,Locale,Usuarió,Cohórt\n"
                 + "student,Beto,,beto@x.org,LEN101,,,\n");
         assertThat(en.rows()).containsExactly(
-                new ParsedRow(2, "beto@x.org", "Beto", null, null, null, "LEN101", "student", null, null, null));
+                new ParsedRow(2, "beto@x.org", "Beto", null, null, null, "LEN101", "student", null, null, null, null));
 
         // solo la columna de correo es obligatoria
         assertThat(parse("email\ncarla@x.org\n").rows()).containsExactly(
-                new ParsedRow(2, "carla@x.org", null, null, null, null, null, null, null, null, null));
+                new ParsedRow(2, "carla@x.org", null, null, null, null, null, null, null, null, null, null));
     }
 
     @Test
@@ -141,7 +150,7 @@ class UserCsvTest {
                 + "carla@x.org,Carla," + "n".repeat(5000) + "\n");    // una columna desconocida se ignora, larga o no
 
         assertThat(f.rows()).hasSize(3);
-        assertThat(f.rows().get(0)).isEqualTo(new ParsedRow(2, null, null, null, null, null, null, null, null, null, "cell-too-long"));
+        assertThat(f.rows().get(0)).isEqualTo(new ParsedRow(2, null, null, null, null, null, null, null, null, null, null, "cell-too-long"));
         assertThat(f.rows().get(1)).satisfies(r -> {
             assertThat(r.name()).isEqualTo(atLimit);
             assertThat(r.parseProblem()).isNull();
@@ -187,13 +196,13 @@ class UserCsvTest {
 
         assertThat(f.rows()).hasSize(3);
         assertThat(f.rows().get(0)).isEqualTo(
-                new ParsedRow(2, "ana@x.org", "Ana \"la Grande\" Pérez", null, null, null, "MAT, 101", null, null, null, null));
+                new ParsedRow(2, "ana@x.org", "Ana \"la Grande\" Pérez", null, null, null, "MAT, 101", null, null, null, null, null));
         assertThat(f.rows().get(1)).satisfies(r -> {
             assertThat(r.line()).isEqualTo(5);
             assertThat(r.parseProblem()).isEqualTo("parse-error");
         });
         assertThat(f.rows().get(2)).isEqualTo(
-                new ParsedRow(6, "carla@x.org", "Carla", null, null, null, "LEN101", null, null, null, null));
+                new ParsedRow(6, "carla@x.org", "Carla", null, null, null, "LEN101", null, null, null, null, null));
     }
 
     @Test

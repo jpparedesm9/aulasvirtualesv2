@@ -177,7 +177,7 @@ class NotificationPreferencesControllerTest extends AbstractIntegrationTest {
 
     @Test
     void testNoticeReachesTheAdminInTheirLanguageEvenIfMutedAndWithoutActor() {
-        TenantContext.runAs(t.tenantId(), () -> accounts.update(t.adminUserId(), "Admin Prueba", "en", null, null));
+        TenantContext.runAs(t.tenantId(), () -> accounts.update(t.adminUserId(), "Admin Prueba", "en", null, null, null));
         String enAdmin = api.login(t.adminEmail(), t.adminPassword());
         putCourse(enAdmin, course, "\"NONE\"");
         // aunque alguien silenciara el tipo por otra vía (la API lo rechaza), por ser obligatorio el aviso llega
@@ -207,7 +207,7 @@ class NotificationPreferencesControllerTest extends AbstractIntegrationTest {
     @Test
     void testNoticeWithAVeryLongDisplayNameClampsTheNameInsteadOfFailing() {
         String longName = "N".repeat(300);
-        TenantContext.runAs(t.tenantId(), () -> accounts.update(t.adminUserId(), longName, null, null, null));
+        TenantContext.runAs(t.tenantId(), () -> accounts.update(t.adminUserId(), longName, null, null, null, null));
 
         assertThat(api.post(admin, BASE + "/test", "")).hasStatus(204);
 

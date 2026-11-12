@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.catalog.internal.domain;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.hibernate.annotations.TenantId;
@@ -21,6 +22,7 @@ public class Course {
     @Column(name = "end_at") private Instant endAt;
     @Column(name = "period_id") private UUID periodId;
     @Column(name = "group_mode", nullable = false) private String groupMode = "NONE";
+    @Column(precision = 6, scale = 1) private BigDecimal hours;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
     @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
 
@@ -46,6 +48,7 @@ public class Course {
     public Instant getEndAt() { return endAt; }
     public UUID getPeriodId() { return periodId; }
     public String getGroupMode() { return groupMode; }
+    public BigDecimal getHours() { return hours; }
 
     public void setCategoryId(UUID categoryId) { this.categoryId = categoryId; touch(); }
     public void setPeriodId(UUID periodId) { this.periodId = periodId; touch(); }
@@ -56,5 +59,6 @@ public class Course {
     public void setVisible(boolean visible) { this.visible = visible; touch(); }
     public void setDates(Instant startAt, Instant endAt) { this.startAt = startAt; this.endAt = endAt; touch(); }
     public void setGroupMode(String groupMode) { this.groupMode = groupMode; touch(); }
+    public void setHours(BigDecimal hours) { this.hours = hours; touch(); }
     private void touch() { this.updatedAt = Instant.now(); }
 }

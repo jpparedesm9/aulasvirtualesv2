@@ -993,7 +993,7 @@ public class MemberSubscriptionService implements Memberships {
     /** PENDING → ACTIVE de la cuenta del alta pública (sin plaza: PENDING ya cuenta). Una cuenta suspendida por el admin no se toca. */
     private void activateAccount(UUID userId) {
         accounts.findById(userId).filter(u -> u.status() == UserAccount.UserStatusView.PENDING)
-                .ifPresent(u -> accounts.update(userId, null, null, null, UserAccount.UserStatusView.ACTIVE));
+                .ifPresent(u -> accounts.update(userId, null, null, null, UserAccount.UserStatusView.ACTIVE, null));
     }
 
     /** Baja en PayPal que propaga el fallo; no es error que ya no cobre (CANCELLED, EXPIRED, APPROVAL_PENDING o desconocida). */
