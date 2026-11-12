@@ -302,6 +302,9 @@ class AutoIssueFlowTest extends CertificateFlowSupport {
         TenantContext.runAs(t.tenantId(), () -> jobs.processOrders(50));
         assertThat(allCertificates()).isEqualTo(1);
         assertThat(notices()).isEqualTo(1);
+        // y la verificación pública del código viejo sigue diciendo «Revocado»
+        assertThat(mvc.get().uri("/api/public/certificates/" + code).header("Host", t.host()).exchange())
+                .hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("REVOKED");
     }
 
     @Test

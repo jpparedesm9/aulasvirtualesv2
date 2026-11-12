@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -50,6 +51,13 @@ class IssuedStore {
     record Filter(String codeLike, String textLike, String status, UUID courseId, Instant from, Instant to) { }
 
     record Found(List<Listed> items, long total) { }
+
+    /**
+     * Lo que enseña la verificación pública, de la foto: los datos que la plantilla apagó llegan nulos ({@code nationalId} entero: quien
+     * llama lo enmascara). Nunca lleva el motivo de revocación.
+     */
+    record Verified(String code, CertificateType type, String status, Instant issuedAt, Instant revokedAt, UUID pdfAssetId,
+                    String participantName, String nationalId, String courseName, BigDecimal hours, LocalDate start, LocalDate end) { }
 
     private final JdbcClient jdbc;
 
@@ -168,6 +176,25 @@ class IssuedStore {
                                     rs.getString("code"), rs.getString("status"), rs.getTimestamp("issued_at").toInstant()));
                 });
         return out;
+    }
+
+    /** El certificado de la institución actual con ese código exacto ({@code XXXX-XXXX-XXXX}, por el índice único), para la verificación. */
+    @Transactional(readOnly = true)
+    Optional<Verified> verified(String code) {
+        return jdbc.sql("""
+                SELECT code, type, status, issued_at, revoked_at, pdf_asset_id, snapshot ->> 'participantName' AS participant_name,
+                       snapshot ->> 'nationalId' AS national_id, snapshot ->> 'courseName' AS course_name,
+                       (snapshot ->> 'hours')::numeric AS hours, (snapshot ->> 'startDate')::date AS start_date,
+                       (snapshot ->> 'endDate')::date AS end_date
+                  FROM certificate WHERE code = :code""")
+                .param("code", code)
+                .query((rs, n) -> new Verified(rs.getString("code"), CertificateType.valueOf(rs.getString("type")), rs.getString("status"),
+                        rs.getTimestamp("issued_at").toInstant(),
+                        rs.getTimestamp("revoked_at") == null ? null : rs.getTimestamp("revoked_at").toInstant(),
+                        rs.getObject("pdf_asset_id", UUID.class), rs.getString("participant_name"), rs.getString("national_id"),
+                        rs.getString("course_name"), rs.getBigDecimal("hours"), rs.getObject("start_date", LocalDate.class),
+                        rs.getObject("end_date", LocalDate.class)))
+                .optional();
     }
 
     /** Los certificados de la persona, vigentes y revocados, el más reciente primero. */

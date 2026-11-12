@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private final Messages messages = mock(Messages.class);
-    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10, 1, 1, 10, 60), new TrustedProxyResolver(new ProxyProperties(1, "")));
+    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10, 1, 1, 10, 60, 30), new TrustedProxyResolver(new ProxyProperties(1, "")));
 
     private int post(String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
@@ -215,7 +215,7 @@ class RateLimitFilterTest {
 
     @Test
     void publicSiteLimitAnswers429WithRetryAfter() throws Exception {
-        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10, 5, 30, 10, 60),
+        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10, 5, 30, 10, 60, 30),
                 new TrustedProxyResolver(new ProxyProperties(1, "")));
         MockHttpServletResponse last = null;
         for (int i = 0; i < 3; i++) {
@@ -278,5 +278,21 @@ class RateLimitFilterTest {
             assertThat(request("HEAD", path, ip)).isEqualTo(200);
         }
         assertThat(request("GET", path, ip)).isEqualTo(429);
+    }
+
+    @Test
+    void certificateVerificationCodesAndPdfsFromTheSameIpShareOneCounter() throws Exception {
+        String ip = "203.0.113.90";
+        for (int i = 0; i < 10; i++) {
+            assertThat(request("GET", "/api/public/certificates/AAAA-BBBB-CCC" + i, ip)).isEqualTo(200);
+            assertThat(request("GET", "/api/public/certificates/AAAA-BBBB-CCC" + i + "/pdf", ip)).isEqualTo(200);
+            assertThat(request("HEAD", "/api/public/certificates/ZZZZ-ZZZZ-ZZZ" + i, ip)).isEqualTo(200);
+        }
+        // 30 entre códigos, PDF y HEAD: el 31 es 429, sea cual sea el código
+        assertThat(request("GET", "/api/public/certificates/K7P3-9QX2-M4TD", ip)).isEqualTo(429);
+        assertThat(request("HEAD", "/api/public/certificates/K7P3-9QX2-M4TD/pdf", ip)).isEqualTo(429);
+        assertThat(request("GET", "/api/public/certificates/K7P3-9QX2-M4TD", "203.0.113.91")).isEqualTo(200);   // por IP
+        assertThat(request("POST", "/api/public/certificates/K7P3-9QX2-M4TD", ip)).isEqualTo(200);              // solo GET y HEAD
+        assertThat(request("GET", "/api/public/calendar/feed/" + "D".repeat(43) + ".ics", ip)).isEqualTo(200);   // contador propio
     }
 }

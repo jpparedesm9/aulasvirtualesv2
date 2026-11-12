@@ -10,6 +10,11 @@ public interface TenantLookup {
     Optional<TenantInfo> byId(UUID tenantId);
     /** Devuelve el tenant cuyo dominio VERIFIED coincide con el host normalizado; vacío si es host de plataforma o desconocido. */
     Optional<UUID> resolveHost(String normalizedHost);
+    /**
+     * Como {@link #resolveHost} pero acepta también las instituciones {@code SUSPENDED} (nunca las {@code PENDING}): solo para la
+     * verificación pública de certificados (spec frente C §10), que sigue funcionando con la institución suspendida. Caché propia.
+     */
+    Optional<UUID> resolveHostForVerification(String normalizedHost);
     /** Ids de las instituciones activas (para tareas programadas que recorren todos los tenants). */
     List<UUID> activeTenantIds();
     /**

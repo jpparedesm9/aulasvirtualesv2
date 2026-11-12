@@ -208,6 +208,8 @@ app:
     withdrawal-request-per-minute: 10
     # GET /api/public/calendar/feed/* (feed de suscripción al calendario) por IP y minuto
     calendar-feed-per-minute: 60
+    # GET /api/public/certificates/* (verificación pública de certificados y su PDF) por IP y minuto: que nadie recorra códigos
+    certificate-verify-per-minute: 30
   platform:
     # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}

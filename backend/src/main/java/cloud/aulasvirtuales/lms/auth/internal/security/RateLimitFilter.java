@@ -30,6 +30,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final int videoUploadsPerMinute;
     private final int publicSitePerMinute;
     private final int calendarFeedPerMinute;
+    private final int certificateVerifyPerMinute;
     /**
      * Rutas con identificador: la clave de contador es la plantilla (no el path), de modo que cambiar de curso no reinicia
      * el límite. Cada llamada a video-uploads crea un objeto en Bunny (por defecto 30 por minuto e IP).
@@ -55,6 +56,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
      */
     private static final String CALENDAR_FEED_PREFIX = "/api/public/calendar/feed/";
     private static final String CALENDAR_FEED_KEY = "GET " + CALENDAR_FEED_PREFIX + "*";
+    /**
+     * Verificación pública de certificados (GET y HEAD, ficha y PDF): un contador por IP para todo el prefijo, para que nadie recorra
+     * códigos; la clave es la plantilla, nunca el path (lleva el código).
+     */
+    private static final String CERTIFICATE_VERIFY_PREFIX = "/api/public/certificates/";
+    private static final String CERTIFICATE_VERIFY_KEY = "GET " + CERTIFICATE_VERIFY_PREFIX + "*";
 
     private final Cache<String, AtomicInteger> counters = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(200_000).build();
@@ -67,6 +74,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.videoUploadsPerMinute = props.videoUploadsPerMinute();
         this.publicSitePerMinute = props.publicSitePerMinute() > 0 ? props.publicSitePerMinute() : 300;
         this.calendarFeedPerMinute = props.calendarFeedPerMinute() > 0 ? props.calendarFeedPerMinute() : 60;
+        this.certificateVerifyPerMinute = props.certificateVerifyPerMinute() > 0 ? props.certificateVerifyPerMinute() : 30;
         this.limits = Map.ofEntries(
                 Map.entry("/api/auth/login", props.loginPerMinute()),
                 Map.entry("/api/auth/refresh", props.refreshPerMinute()),
@@ -107,6 +115,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** Clave de límite de la ruta (el path exacto o la plantilla de una ruta con id), o nulo si no está limitada. */
     private String routeKey(String method, String path) {
         if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(CALENDAR_FEED_PREFIX)) return CALENDAR_FEED_KEY;
+        if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(CERTIFICATE_VERIFY_PREFIX)) return CERTIFICATE_VERIFY_KEY;
         // HEAD entra por el mismo @GetMapping (búsqueda y embed completos): cuenta en el mismo contador
         if (("GET".equals(method) || "HEAD".equals(method)) && VIDEO_SEARCH.matcher(path).matches()) return VIDEO_SEARCH_KEY;
         if ("GET".equals(method)) {
@@ -122,6 +131,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private int limitOf(String key) {
         if (PUBLIC_SITE_KEY.equals(key) || PUBLIC_MEMBERSHIP_KEY.equals(key)) return publicSitePerMinute;
         if (CALENDAR_FEED_KEY.equals(key)) return calendarFeedPerMinute;
+        if (CERTIFICATE_VERIFY_KEY.equals(key)) return certificateVerifyPerMinute;
         if (VIDEO_SEARCH_KEY.equals(key)) return VIDEO_SEARCH_PER_MINUTE;
         if (KNOWLEDGE_REQUEST_KEY.equals(key)) return videoUploadsPerMinute;
         return VIDEO_UPLOADS_KEY.equals(key) ? videoUploadsPerMinute : limits.get(key);

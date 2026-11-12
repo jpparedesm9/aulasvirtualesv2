@@ -22,6 +22,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class TenantContextFilter extends OncePerRequestFilter {
 
+    /** Verificación pública de certificados: la única ruta que también resuelve una institución suspendida (spec frente C §10). */
+    static final String VERIFICATION_PREFIX = "/api/public/certificates/";
+
     private final TenantLookup lookup;
     private final ProblemAdvice problems;
     private final TrustedProxyResolver proxy;
@@ -49,7 +52,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 TenantContext.set(TenantContext.PLATFORM);
                 MDC.put("tenant", "platform");
             } else {
-                Optional<UUID> tenantId = lookup.resolveHost(host);
+                Optional<UUID> tenantId = isVerification(request) ? lookup.resolveHostForVerification(host) : lookup.resolveHost(host);
                 if (tenantId.isEmpty()) {
                     problems.write(response, problems.problem(ErrorCode.TENANT_NOT_FOUND, host));
                     return;
@@ -62,5 +65,26 @@ public class TenantContextFilter extends OncePerRequestFilter {
             TenantContext.clear();
             MDC.remove("tenant");
         }
+    }
+
+    /**
+     * ¿Es una lectura (GET o HEAD) de la verificación pública? Se mira la ruta tal como llegó (sin decodificar): con trucos de ruta
+     * ({@code ;}, {@code %}, {@code \}, {@code //}, segmentos {@code .} o {@code ..}) nunca lo es, para que no abra otra ruta de una
+     * institución suspendida.
+     */
+    static boolean isVerification(HttpServletRequest request) {
+        String method = request.getMethod();
+        if (!"GET".equals(method) && !"HEAD".equals(method)) return false;
+        String p = request.getRequestURI();
+        return p != null && p.startsWith(VERIFICATION_PREFIX) && !isTrick(p);
+    }
+
+    /** Lo mismo que {@code MaintenanceFilter.isTrick}: ninguna ruta legítima de la verificación lo usa. */
+    private static boolean isTrick(String p) {
+        if (p.indexOf(';') >= 0 || p.indexOf('%') >= 0 || p.indexOf('\\') >= 0 || p.contains("//")) return true;
+        for (String segment : p.split("/", -1)) {
+            if (segment.equals(".") || segment.equals("..")) return true;
+        }
+        return false;
     }
 }

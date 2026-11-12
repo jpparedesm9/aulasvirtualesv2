@@ -32,6 +32,9 @@ public class TenantResolver implements TenantLookup {
     /** host → tenantId; se guarda TenantContext.PLATFORM como "no existe" para cachear negativos. */
     private final Cache<String, UUID> hostCache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(50_000).build();
+    /** Como {@code hostCache} pero para la verificación pública (activas y suspendidas): caché aparte para no mezclar los dos criterios. */
+    private final Cache<String, UUID> verificationHostCache = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(50_000).build();
     private final Cache<UUID, TenantInfo> infoCache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(10_000).build();
 
@@ -52,6 +55,17 @@ public class TenantResolver implements TenantLookup {
         if (host.isEmpty() || isPlatformHost(host)) return Optional.empty();
         UUID id = hostCache.get(host, h -> domains.findVerifiedByHostname(h)
                 .filter(d -> d.getTenant().getStatus() == TenantStatus.ACTIVE)
+                .map(d -> d.getTenant().getId())
+                .orElse(TenantContext.PLATFORM));
+        return TenantContext.PLATFORM.equals(id) ? Optional.empty() : Optional.of(id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> resolveHostForVerification(String host) {
+        if (host.isEmpty() || isPlatformHost(host)) return Optional.empty();
+        UUID id = verificationHostCache.get(host, h -> domains.findVerifiedByHostname(h)
+                .filter(d -> d.getTenant().getStatus() == TenantStatus.ACTIVE || d.getTenant().getStatus() == TenantStatus.SUSPENDED)
                 .map(d -> d.getTenant().getId())
                 .orElse(TenantContext.PLATFORM));
         return TenantContext.PLATFORM.equals(id) ? Optional.empty() : Optional.of(id);
@@ -93,6 +107,7 @@ public class TenantResolver implements TenantLookup {
     public void evict(UUID tenantId) {
         infoCache.invalidate(tenantId);
         hostCache.invalidateAll();
+        verificationHostCache.invalidateAll();
     }
 
     /**
