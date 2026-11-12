@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.identity.NewUser;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.identity.UsernameSuggester;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -17,12 +18,10 @@ import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -69,7 +68,6 @@ public class MembershipJoinService {
     private final Courses courses;
     private final TenantLookup tenants;
     private final TransactionTemplate tx;
-    private final SecureRandom random = new SecureRandom();
 
     MembershipJoinService(MembershipOfferService offers, MembershipOfferStore offerStore, MemberSubscriptionStore subs, MemberSubscriptionService lifecycle,
                           UserAccounts accounts, AccountConfirmations confirmations, PayPalGateway paypal, Courses courses, TenantLookup tenants,
@@ -113,7 +111,7 @@ public class MembershipJoinService {
         boolean free = offer.priceCents() == 0;
         MembershipOfferService.PayPalPlan plan = free ? null : offers.ensurePayPalPlan(tenantId);
         int price = free ? 0 : plan.priceCents();
-        NewUser newUser = new NewUser(username(mail), mail, displayName.trim(), password, locale == null ? "es" : locale);
+        NewUser newUser = new NewUser(UsernameSuggester.fromEmail(mail), mail, displayName.trim(), password, locale == null ? "es" : locale);
         MemberSub pending;
         try {
             pending = TenantContext.runAs(tenantId, () -> tx.execute(st -> {
@@ -296,15 +294,4 @@ public class MembershipJoinService {
     }
 
     private String hostname(UUID tenantId) { return tenants.byId(tenantId).orElseThrow().primaryHostname(); }
-
-    /** Usuario derivado del correo ({@code [a-z0-9._-]}, 3–40) más un sufijo aleatorio: nunca choca en la práctica y no revela nada. */
-    String username(String email) {
-        int at = email.indexOf('@');
-        String local = (at > 0 ? email.substring(0, at) : email).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "");
-        if (local.length() < 3) local = "socio";
-        if (local.length() > 40) local = local.substring(0, 40);
-        byte[] b = new byte[3];
-        random.nextBytes(b);
-        return local + "-" + HexFormat.of().formatHex(b);
-    }
 }

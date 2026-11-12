@@ -20,6 +20,13 @@ public interface UserAccounts {
      * carga sale por su propia cola. Quien llama pone la transacción: el bloqueo de plazas dura hasta su commit.
      */
     UserAccount createWithoutPassword(NewUserWithoutPassword newUser);
+    /**
+     * Alta al entrar con Google o Microsoft: cuenta ACTIVE sin contraseña, usuario generado del correo, tope del plan (sin cupo:
+     * {@code PLAN_LIMIT_REACHED}). No publica {@link UserCreated}: no hay bienvenida con enlace de contraseña.
+     */
+    UserAccount createFromProvider(NewUserFromProvider newUser);
+    /** Anota solo {@code last_login_at}: no toca el contador ni el bloqueo por contraseña. */
+    void touchLastLogin(UUID userId);
     /** Borra la cuenta solo si sigue PENDING (alta abandonada). Bloquea la fila; {@code true} si la borró. */
     boolean deleteIfPending(UUID id);
     Optional<UserAccount> findByLogin(String emailOrUsername);

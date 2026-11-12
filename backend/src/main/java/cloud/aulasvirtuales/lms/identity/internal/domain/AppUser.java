@@ -73,6 +73,9 @@ public class AppUser {
         if (threshold > 0 && failedLoginCount >= threshold) lockedUntil = now.plus(lockDuration);
     }
 
+    /** Ingreso por un proveedor externo: anota la fecha sin tocar el contador ni el bloqueo de la contraseña. */
+    public void touchLastLogin(Instant now) { this.lastLoginAt = now; }
+
     public void recordSuccessfulLogin(Instant now) {
         failedLoginCount = 0;
         lastFailedLoginAt = null;

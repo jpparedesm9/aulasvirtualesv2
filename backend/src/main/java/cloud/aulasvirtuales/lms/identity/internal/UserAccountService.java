@@ -1,11 +1,13 @@
 package cloud.aulasvirtuales.lms.identity.internal;
 
 import cloud.aulasvirtuales.lms.identity.NewUser;
+import cloud.aulasvirtuales.lms.identity.NewUserFromProvider;
 import cloud.aulasvirtuales.lms.identity.NewUserWithoutPassword;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.identity.UserSlotGuard;
 import cloud.aulasvirtuales.lms.identity.UserStatusChanged;
+import cloud.aulasvirtuales.lms.identity.UsernameSuggester;
 import cloud.aulasvirtuales.lms.identity.internal.domain.AppUser;
 import cloud.aulasvirtuales.lms.identity.internal.domain.UserStatus;
 import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
@@ -91,6 +93,30 @@ public class UserAccountService implements UserAccounts {
         } catch (DataIntegrityViolationException e) {
             throw new DomainException(ErrorCode.CONFLICT);
         }
+    }
+
+    @Override
+    public UserAccount createFromProvider(NewUserFromProvider n) {
+        String email = n.email() == null ? "" : n.email().trim();
+        if (email.length() > EMAIL_MAX || !EMAIL_FORMAT.matcher(email).matches()) throw invalid("email", "validation.email");
+        String displayName = n.displayName() == null ? "" : n.displayName().trim();
+        if (displayName.isEmpty()) displayName = email.substring(0, email.indexOf('@'));
+        List<String> supported = policies.supportedLocales();
+        String locale = n.locale() != null && supported.contains(n.locale()) ? n.locale() : supported.get(0);
+        if (users.existsByEmailIgnoreCase(email)) throw new DomainException(ErrorCode.CONFLICT);
+        AppUser u = new AppUser(UsernameSuggester.fromEmail(email), email, displayName, locale);
+        u.setStatus(UserStatus.ACTIVE);   // sin hash: la contraseña, si la quiere, la crea con «¿Olvidaste tu contraseña?»
+        slotGuard.ifAvailable(UserSlotGuard::requireSlot);
+        try {
+            return toView(users.saveAndFlush(u));
+        } catch (DataIntegrityViolationException e) {
+            throw new DomainException(ErrorCode.CONFLICT);
+        }
+    }
+
+    @Override
+    public void touchLastLogin(UUID userId) {
+        users.findById(userId).ifPresent(u -> u.touchLastLogin(Instant.now()));
     }
 
     @Override
