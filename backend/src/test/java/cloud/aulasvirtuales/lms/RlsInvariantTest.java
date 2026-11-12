@@ -32,7 +32,8 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "event", "event_series", "event_attendance", "calendar_feed", "event_recording", "event_meeting_join", "course_group", "course_group_member", "academic_period",
             "course_certificate", "certificate_endorsement",
             "certificate_template", "certificate", "certificate_check", "certificate_order", "certificate_sweep",
-            "user_import_job", "user_import_row", "welcome_queue"));
+            "user_import_job", "user_import_row", "welcome_queue",
+            "user_external_identity"));
 
     @Autowired Environment env;
 
@@ -48,7 +49,8 @@ class RlsInvariantTest extends AbstractIntegrationTest {
                 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
                 WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND t.table_type = 'BASE TABLE'
                   AND c.table_name NOT IN ('tenant_domain', 'ai_call', 'tenant_subscription', 'billing_payment', 'billing_coupon_redemption', 'membership_offer', 'member_subscription', 'ledger_entry', 'withdrawal', 'withdrawal_event',
-                                           'billing_exemption', 'tenant_usage_month', 'tenant_credit', 'tenant_pack_order')  -- ai_call y cobros (también V42): tablas globales que lista el portal
+                                           'billing_exemption', 'tenant_usage_month', 'tenant_credit', 'tenant_pack_order',
+                                           'sso_flow', 'sso_pass')  -- sso_flow y sso_pass: globales y temporales, el regreso central las lee sin institución (V54); ai_call y cobros (también V42): tablas globales que lista el portal
                 ORDER BY c.table_name""", String.class);
     }
 

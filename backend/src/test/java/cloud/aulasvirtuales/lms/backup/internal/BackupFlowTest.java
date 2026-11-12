@@ -340,6 +340,22 @@ class BackupFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void externalIdentityLinksAreBackedUpAndRestored() {
+        World w = populate();
+        tenantSql(j -> j.update("""
+                INSERT INTO user_external_identity (id, tenant_id, user_id, provider, subject, email_at_link)
+                VALUES (?, ?, ?, 'google', 'sub-123', 'alumno@colegio.edu.ec')""", UUID.randomUUID(), t.tenantId(), UUID.fromString(w.studentId())));
+        String backupId = backup(false);
+
+        tenantSql(j -> j.update("DELETE FROM user_external_identity"));
+        restore(backupId);
+
+        List<String> subjects = tenantSql(j -> j.queryForList("SELECT subject FROM user_external_identity WHERE user_id = ?", String.class,
+                UUID.fromString(w.studentId())));
+        assertThat(subjects).containsExactly("sub-123");
+    }
+
+    @Test
     void restoringIntoAnotherInstitutionOfTheSameDatabaseFailsAtomically() {
         populate();
         String id = backup(false);
@@ -591,6 +607,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "certificate_check", "certificate_order", "certificate_sweep", // cola y estado de trabajo, no datos de la institución (V52)
                 "billing_exemption", "tenant_usage_month", "tenant_credit", "tenant_pack_order", // precios v2: exención, uso, créditos y pedidos, globales como el resto de cobros (V42)
                 "user_import_job", "user_import_row", "welcome_queue", // carga masiva de usuarios: datos de operación, no de la institución (spec frente B §7)
+                "sso_flow", "sso_pass",                    // flujo y pase de ingreso con Google/Microsoft: temporales y globales (V54)
                 "notification", "notification_preference"); // efímeras / ajustes de usuario: no se respaldan
         List<String> tablesWithTenantId = jdbc.queryForList("""
                 SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t
