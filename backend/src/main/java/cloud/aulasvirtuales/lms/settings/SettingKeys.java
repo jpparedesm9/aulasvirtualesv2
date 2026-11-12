@@ -123,5 +123,16 @@ public final class SettingKeys {
     /** Correo de contacto de la declaración de accesibilidad (spec Frente A §7.2); sin él la página pública no existe. */
     public static final String ACCESSIBILITY_CONTACT_EMAIL = "accessibility.contact_email";
 
+    // Inicio de sesión con Google y Microsoft (spec Frente D): una app OIDC de cada proveedor para toda la plataforma.
+    public static final String AUTH_GOOGLE_CLIENT_ID = "auth.google.client_id";
+    public static final String AUTH_GOOGLE_CLIENT_SECRET = "auth.google.client_secret";
+    public static final String AUTH_MICROSOFT_CLIENT_ID = "auth.microsoft.client_id";
+    public static final String AUTH_MICROSOFT_CLIENT_SECRET = "auth.microsoft.client_secret";
+    /** Vencimiento del secreto de Microsoft (los de Entra caducan, máximo 24 meses); fecha ISO {@code YYYY-MM-DD}. */
+    public static final String AUTH_MICROSOFT_SECRET_EXPIRES_AT = "auth.microsoft.secret_expires_at";
+
+    public static final List<String> AUTH_SSO = List.of(AUTH_GOOGLE_CLIENT_ID, AUTH_GOOGLE_CLIENT_SECRET, AUTH_MICROSOFT_CLIENT_ID,
+            AUTH_MICROSOFT_CLIENT_SECRET, AUTH_MICROSOFT_SECRET_EXPIRES_AT);
+
     private SettingKeys() { }
 }

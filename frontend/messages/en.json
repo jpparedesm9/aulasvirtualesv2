@@ -20,7 +20,7 @@
     "courses": "Courses", "calendar": "Calendar", "cohorts": "Cohorts", "billing": "Plan and billing", "backups": "Backups",
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
     "users": "Users", "roles": "Roles", "theme": "Theme", "site": "Home page", "maintenance": "Maintenance", "design": "Components", "logout": "Sign out",
-    "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "videoService": "Video service", "realtimekit": "Meetings (RealtimeKit)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals", "billingPendingCancellations": "Pending cancellations"
+    "sso": "Sign-in", "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "videoService": "Video service", "realtimekit": "Meetings (RealtimeKit)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals", "billingPendingCancellations": "Pending cancellations"
   },
   "home": {
     "myCourses": "My courses", "myCoursesAll": "Browse all courses", "previous": "Previous",
@@ -749,6 +749,33 @@
     "inboxBody": "Create an R2 bucket just for recordings and a token limited to that bucket with Object Read & Write permission. RealtimeKit writes there and the backend moves each recording to the main storage.",
     "costTitle": "Cost",
     "costBody": "RealtimeKit bills per participant-minute and per recorded minute, to the Cloudflare account. The per-institution switch is the gate for that spend: turn it on only where it will be used."
+  },
+  "platformSso": {
+    "title": "Sign-in (Google and Microsoft)",
+    "description": "Credentials of the platform's apps at Google and Microsoft. Each institution decides whether to offer them; username and password sign-in stays available. Secrets are stored encrypted and never shown again.",
+    "googleTitle": "Google",
+    "microsoftTitle": "Microsoft",
+    "clientId": "Client ID",
+    "clientSecret": "Client secret",
+    "secretExpiresAt": "Secret expiry",
+    "secretExpiresAtHelp": "Microsoft secrets expire (24 months at most). Enter the date to get a warning 30 days ahead. Leave it blank for no warning.",
+    "secretKeep": "Saved. Leave blank to keep it or type a new one to replace it.",
+    "secretMissing": "No value saved yet.",
+    "copy": "Copy",
+    "copied": "Copied",
+    "redirectLabel": "Authorized redirect URI",
+    "redirectHelp": "Register it exactly as shown in the {provider} app; if it does not match, the provider rejects the sign-in.",
+    "statusConfigured": "Configured",
+    "statusPending": "Not configured",
+    "expiresSoon": "The Microsoft secret expires on {date}. Create a new one in Microsoft Entra, paste it here and update the date.",
+    "expired": "The Microsoft secret expired on {date}: Microsoft sign-in fails until you replace it.",
+    "save": "Save",
+    "saved": "Credentials saved",
+    "testGoogle": "Test Google",
+    "testMicrosoft": "Test Microsoft",
+    "testHelp": "The test uses the credentials already saved and fetches the provider's discovery document; save before testing.",
+    "testOk": "{provider}: {detail}",
+    "testFailed": "{provider}: {detail}"
   },
   "platformBunny": {
     "title": "Video (Bunny Stream)",

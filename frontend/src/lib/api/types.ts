@@ -183,6 +183,13 @@ export interface VideoProviderDto {
   /** Topes técnicos de un vídeo (bytes) en S3 y en el servicio de vídeo. */ s3MaxVideoBytes: number; videoServiceMaxVideoBytes: number }
 export interface BunnySettings { fields: SettingView[]; configured: boolean; webhookUrl: string; cdnOrigin: string; playbackReady: boolean; webhookReady: boolean }
 export type BunnyTestResult = StorageTestResult
+/** Credenciales de Google y Microsoft (GET/PUT /api/platform/settings/sso). Los secretos nunca viajan: solo `secretSet`. */
+export interface SsoSettings {
+  google: { clientId: string; secretSet: boolean };
+  microsoft: { clientId: string; secretSet: boolean; secretExpiresAt: string | null; expiresSoon: boolean };
+}
+export type SsoProviderCode = 'google' | 'microsoft';
+export interface SsoTestResult { ok: boolean; detail: string }
 /** Ajustes del servicio de vídeo propio (GET/PUT /api/platform/settings/video-service). */
 export interface OriginsStatus { known: boolean; count: number; max: number; overflow: boolean; failed: boolean; syncedAt: string | null }
 export interface VideoServiceSettings {

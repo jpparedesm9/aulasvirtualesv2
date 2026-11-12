@@ -86,6 +86,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/platform/settings/video-service/test", 10),
                 Map.entry("/api/platform/settings/video-service/sync-origins", 10),
                 Map.entry("/api/platform/settings/paypal/test", 10),
+                Map.entry("/api/platform/settings/sso/test", 10),
                 // Checkout de PayPal: crea una suscripción en PayPal por llamada
                 Map.entry("/api/tenant/billing/checkout", props.checkoutPerMinute()),
                 // Alta pública de miembros: crea una cuenta y una suscripción de PayPal por llamada (cobros B)

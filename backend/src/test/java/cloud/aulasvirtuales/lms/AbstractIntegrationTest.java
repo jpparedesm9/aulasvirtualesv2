@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.support.FakeBedrock;
 import cloud.aulasvirtuales.lms.support.FakeBrevo;
 import cloud.aulasvirtuales.lms.support.FakeCloudflare;
 import cloud.aulasvirtuales.lms.support.FakeBunny;
+import cloud.aulasvirtuales.lms.support.FakeOidc;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -55,6 +56,8 @@ public abstract class AbstractIntegrationTest {
         r.add("app.calendar.realtimekit.api-base-url", () -> FakeRealtimeKit.get().baseUrl());   // nunca la API real de RealtimeKit
         r.add("app.calendar.realtimekit.webhook-keys-url", () -> FakeRealtimeKit.get().webhookKeysUrl());
         r.add("app.billing.paypal.api-base-url", () -> FakePayPal.get().baseUrl());   // nunca PayPal real
+        r.add("app.sso.google-issuer", () -> FakeOidc.get().baseUrl());   // nunca Google real
+        r.add("app.sso.microsoft-authority", () -> FakeOidc.get().baseUrl());   // nunca Microsoft real
         r.add("app.ai.bedrock-endpoint", () -> FakeBedrock.get().baseUrl());     // nunca AWS real
         if (EXTERNAL_DB != null) {
             r.add("spring.datasource.url", () -> EXTERNAL_DB);

@@ -171,6 +171,16 @@ app:
     # Validez del enlace «crear contraseña» del correo de bienvenida a cuentas creadas por un administrador.
     welcome-link-ttl: 7d
     platform-token-ttl: 1h
+  sso:
+    # Inicio de sesión con Google y Microsoft (OIDC, spec Frente D). redirect_uri = <callback-base-url>/sso/callback/{provider}.
+    callback-base-url: ${SSO_CALLBACK_BASE_URL:https://aulasvirtuales.cloud}
+    google-issuer: ${SSO_GOOGLE_ISSUER:https://accounts.google.com}
+    # El código añade /common/v2.0 (cuentas de trabajo, de centro educativo y personales).
+    microsoft-authority: ${SSO_MICROSOFT_AUTHORITY:https://login.microsoftonline.com}
+    # Tope de cada llamada al proveedor; vida del flujo en curso y del pase de un solo uso.
+    timeout: 10s
+    flow-ttl: 10m
+    pass-ttl: 60s
   settings:
     master-key: ${SETTINGS_MASTER_KEY:}
     cache-ttl: 30s

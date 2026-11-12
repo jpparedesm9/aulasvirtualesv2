@@ -50,6 +50,10 @@ final class SettingRegistry {
     private static final Pattern PAYPAL_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
     private static final Pattern WEBHOOK_ID = Pattern.compile("^[A-Z0-9]{10,32}$");
 
+    /** Client id de Google (…apps.googleusercontent.com) o de Microsoft (GUID): un token sin espacios. */
+    private static final Pattern OIDC_CLIENT_ID = Pattern.compile("^\\S{8,256}$");
+    private static final Pattern OIDC_CLIENT_SECRET = Pattern.compile("^\\S{8,512}$");
+
     private static final long MAX_BYTES = 1L << 50;   // 1 PiB: límite de cordura para cuotas
 
     private static final Map<String, Definition> DEFINITIONS = Map.ofEntries(
@@ -120,7 +124,12 @@ final class SettingRegistry {
             def(SettingKeys.BILLING_ANNUAL_FREE_MONTHS, false, range(0, 6)),
             def(SettingKeys.BILLING_PROCESSOR_FEE_BP, false, range(0, 2000)),
             def(SettingKeys.BILLING_PROCESSOR_FEE_FIXED_CENTS, false, range(0, 500)),
-            def(SettingKeys.ACCESSIBILITY_CONTACT_EMAIL, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"));
+            def(SettingKeys.ACCESSIBILITY_CONTACT_EMAIL, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
+            def(SettingKeys.AUTH_GOOGLE_CLIENT_ID, false, v -> OIDC_CLIENT_ID.matcher(v).matches() ? null : "client id no válido"),
+            def(SettingKeys.AUTH_GOOGLE_CLIENT_SECRET, true, v -> OIDC_CLIENT_SECRET.matcher(v).matches() ? null : "client secret no válido"),
+            def(SettingKeys.AUTH_MICROSOFT_CLIENT_ID, false, v -> OIDC_CLIENT_ID.matcher(v).matches() ? null : "client id no válido"),
+            def(SettingKeys.AUTH_MICROSOFT_CLIENT_SECRET, true, v -> OIDC_CLIENT_SECRET.matcher(v).matches() ? null : "client secret no válido"),
+            def(SettingKeys.AUTH_MICROSOFT_SECRET_EXPIRES_AT, false, SettingRegistry::isoDate));
 
     private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {
         return Map.entry(key, new Definition(key, secret, validator));
@@ -132,6 +141,15 @@ final class SettingRegistry {
         Definition d = DEFINITIONS.get(key);
         if (d == null) throw new DomainException(ErrorCode.VALIDATION, "unknown setting: " + key);
         return d;
+    }
+
+    private static String isoDate(String v) {
+        try {
+            java.time.LocalDate.parse(v);
+            return null;
+        } catch (java.time.format.DateTimeParseException e) {
+            return "fecha no válida (AAAA-MM-DD)";
+        }
     }
 
     private static String bytes(String v) {

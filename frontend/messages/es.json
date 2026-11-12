@@ -20,7 +20,7 @@
     "courses": "Cursos", "calendar": "Calendario", "cohorts": "Cohortes", "billing": "Plan y pagos", "backups": "Respaldos",
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
     "users": "Usuarios", "roles": "Roles", "theme": "Tema", "site": "Página principal", "maintenance": "Mantenimiento", "design": "Componentes", "logout": "Cerrar sesión",
-    "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "bunny": "Vídeo (Bunny)", "videoService": "Servicio de vídeo", "realtimekit": "Reuniones (RealtimeKit)", "mail": "Correo", "paypal": "PayPal", "audit": "Auditoría", "ai": "Inteligencia artificial", "groupBilling": "Cobros", "billingPlans": "Planes", "billingSubscriptions": "Suscripciones", "billingPayments": "Pagos", "billingCoupons": "Cupones", "billingWithdrawals": "Retiros", "billingPendingCancellations": "Bajas pendientes"
+    "sso": "Inicio de sesión", "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "bunny": "Vídeo (Bunny)", "videoService": "Servicio de vídeo", "realtimekit": "Reuniones (RealtimeKit)", "mail": "Correo", "paypal": "PayPal", "audit": "Auditoría", "ai": "Inteligencia artificial", "groupBilling": "Cobros", "billingPlans": "Planes", "billingSubscriptions": "Suscripciones", "billingPayments": "Pagos", "billingCoupons": "Cupones", "billingWithdrawals": "Retiros", "billingPendingCancellations": "Bajas pendientes"
   },
   "home": {
     "myCourses": "Mis cursos", "myCoursesAll": "Ver todos los cursos", "previous": "Anteriores",
@@ -749,6 +749,33 @@
     "inboxBody": "Crea un bucket R2 solo para las grabaciones y un token limitado a ese bucket con permiso Object Read & Write. RealtimeKit escribe ahí y el backend mueve cada grabación al almacenamiento principal.",
     "costTitle": "Coste",
     "costBody": "RealtimeKit factura por minuto de participante y por minuto grabado, a la cuenta de Cloudflare. El interruptor de cada institución es la compuerta de ese gasto: actívalo solo donde se vaya a usar."
+  },
+  "platformSso": {
+    "title": "Inicio de sesión (Google y Microsoft)",
+    "description": "Credenciales de las apps de la plataforma en Google y Microsoft. Cada institución decide si las ofrece; el ingreso con usuario y contraseña sigue disponible. Los secretos se guardan cifrados y nunca se vuelven a mostrar.",
+    "googleTitle": "Google",
+    "microsoftTitle": "Microsoft",
+    "clientId": "Id de cliente",
+    "clientSecret": "Secreto del cliente",
+    "secretExpiresAt": "Vencimiento del secreto",
+    "secretExpiresAtHelp": "Los secretos de Microsoft caducan (máximo 24 meses). Anota la fecha para recibir un aviso 30 días antes. Déjalo en blanco si no quieres aviso.",
+    "secretKeep": "Guardado. Déjalo en blanco para conservarlo o escribe uno nuevo para reemplazarlo.",
+    "secretMissing": "Aún no hay un valor guardado.",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "redirectLabel": "URI de redirección autorizado",
+    "redirectHelp": "Regístralo tal cual en la app de {provider}; si no coincide, el proveedor rechaza el ingreso.",
+    "statusConfigured": "Configurado",
+    "statusPending": "Sin configurar",
+    "expiresSoon": "El secreto de Microsoft vence el {date}. Crea uno nuevo en Microsoft Entra, pégalo aquí y actualiza la fecha.",
+    "expired": "El secreto de Microsoft venció el {date}: el ingreso con Microsoft falla hasta que lo reemplaces.",
+    "save": "Guardar",
+    "saved": "Credenciales guardadas",
+    "testGoogle": "Probar Google",
+    "testMicrosoft": "Probar Microsoft",
+    "testHelp": "La prueba usa las credenciales ya guardadas y consulta el documento de descubrimiento del proveedor; guarda antes de probar.",
+    "testOk": "{provider}: {detail}",
+    "testFailed": "{provider}: {detail}"
   },
   "platformBunny": {
     "title": "Vídeo (Bunny Stream)",
