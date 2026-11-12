@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.tenancy.internal.resolve;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.error.ProblemAdvice;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.shared.web.PathTricks;
 import cloud.aulasvirtuales.lms.shared.web.TrustedProxyResolver;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import jakarta.servlet.FilterChain;
@@ -69,22 +70,12 @@ public class TenantContextFilter extends OncePerRequestFilter {
 
     /**
      * ¿Es una lectura (GET o HEAD) de la verificación pública? Se mira la ruta tal como llegó (sin decodificar): con trucos de ruta
-     * ({@code ;}, {@code %}, {@code \}, {@code //}, segmentos {@code .} o {@code ..}) nunca lo es, para que no abra otra ruta de una
-     * institución suspendida.
+     * ({@link PathTricks}) nunca lo es, para que no abra otra ruta de una institución suspendida.
      */
     static boolean isVerification(HttpServletRequest request) {
         String method = request.getMethod();
         if (!"GET".equals(method) && !"HEAD".equals(method)) return false;
         String p = request.getRequestURI();
-        return p != null && p.startsWith(VERIFICATION_PREFIX) && !isTrick(p);
-    }
-
-    /** Lo mismo que {@code MaintenanceFilter.isTrick}: ninguna ruta legítima de la verificación lo usa. */
-    private static boolean isTrick(String p) {
-        if (p.indexOf(';') >= 0 || p.indexOf('%') >= 0 || p.indexOf('\\') >= 0 || p.contains("//")) return true;
-        for (String segment : p.split("/", -1)) {
-            if (segment.equals(".") || segment.equals("..")) return true;
-        }
-        return false;
+        return p != null && p.startsWith(VERIFICATION_PREFIX) && !PathTricks.isTrick(p);
     }
 }

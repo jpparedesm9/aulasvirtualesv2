@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.error.ProblemAdvice;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.shared.web.PathTricks;
 import cloud.aulasvirtuales.lms.site.SiteMaintenanceState;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -43,18 +44,9 @@ public class MaintenanceFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String p = request.getRequestURI();
-        if (p == null || isTrick(p)) return false;      // un prefijo exento nunca cubre una ruta con trucos: se evalúa el mantenimiento
+        if (p == null || PathTricks.isTrick(p)) return false;      // un prefijo exento nunca cubre una ruta con trucos: se evalúa el mantenimiento
         return p.startsWith("/api/public/") || p.startsWith("/api/auth/") || p.equals("/actuator") || p.startsWith("/actuator/")
                 || p.startsWith("/.well-known/") || p.startsWith("/internal/") || p.startsWith("/api/webhooks/");
-    }
-
-    /** Segmentos de punto, parámetros de ruta ({@code ;}), codificación porcentual, barras dobles o invertidas: ninguna ruta exenta legítima las usa. */
-    private static boolean isTrick(String p) {
-        if (p.indexOf(';') >= 0 || p.indexOf('%') >= 0 || p.indexOf('\\') >= 0 || p.contains("//")) return true;
-        for (String segment : p.split("/", -1)) {
-            if (segment.equals(".") || segment.equals("..")) return true;
-        }
-        return false;
     }
 
     @Override
