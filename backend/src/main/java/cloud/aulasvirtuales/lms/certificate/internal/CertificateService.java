@@ -150,7 +150,7 @@ public class CertificateService {
     public MyCertificate myStatus(UUID courseId) {
         courses.require(courseId);
         UUID me = currentUser();
-        if (!enrollments.studentIdsAnyState(courseId).contains(me)) throw new DomainException(ErrorCode.NOT_FOUND);
+        if (!enrollments.isStudentAnyState(me, courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
         CertificateConfig config = config(courseId);
         if (!config.enabled()) return new Disabled(false);
         ParticipantStatus s = evaluator.evaluate(config, List.of(me), clock.now()).get(me);

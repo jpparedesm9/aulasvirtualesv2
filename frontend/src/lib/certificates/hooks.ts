@@ -34,6 +34,10 @@ export function useEndorse(courseId: string) {
   });
 }
 
+/**
+ * «Tu certificado» del estudiante. La ficha lo pide también para un editor (no sabe sin coste si es estudiante: los roles llegan por
+ * código), que recibe 404: sin reintento, una sola petición por vista.
+ */
 export function useMyCertificate(courseId: string, { enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery<MyCertificate>({ queryKey: myCertificateKey(courseId), queryFn: () => certificatesApi.me(courseId), enabled });
+  return useQuery<MyCertificate>({ queryKey: myCertificateKey(courseId), queryFn: () => certificatesApi.me(courseId), enabled, retry: false });
 }

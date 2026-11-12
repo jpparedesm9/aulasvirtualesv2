@@ -17,6 +17,8 @@ public interface Enrollments {
     List<UUID> enrolledStudentIds(UUID courseId);
     /** Estudiantes (roles de arquetipo STUDENT) con cualquier matrícula en el curso: vigente, vencida o suspendida. */
     List<UUID> studentIdsAnyState(UUID courseId);
+    /** ¿Está el usuario en {@link #studentIdsAnyState} del curso? Una consulta, sin cargar a los demás estudiantes. */
+    boolean isStudentAnyState(UUID userId, UUID courseId);
     /**
      * Estado de matrícula a la hora {@code now} de cada estudiante de {@link #studentIdsAnyState}: {@code "ACTIVE"} si alguna de sus
      * matrículas está vigente (activa, método habilitado y dentro de su ventana); si no, {@code "SUSPENDED"} si alguna está suspendida;

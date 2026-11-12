@@ -32,6 +32,15 @@ describe('hooks del certificado', () => {
     expect(spy).toHaveBeenCalledTimes(3);
   });
 
+  it('«Tu certificado» no reintenta un 404 (un editor que no es estudiante lo recibe en cada ficha)', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0 } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ status: 404 }), { status: 404, headers: { 'content-type': 'application/problem+json' } }));
+    const me = renderHook(() => useMyCertificate('c1'), { wrapper });
+    await waitFor(() => expect(me.result.current.isError).toBe(true));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   it('guardar y dar visto bueno invalidan todo lo del curso', async () => {
     const { qc, wrapper } = setup();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ changed: 1 }));

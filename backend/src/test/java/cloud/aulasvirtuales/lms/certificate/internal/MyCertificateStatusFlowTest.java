@@ -1,11 +1,16 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
@@ -105,6 +110,29 @@ class MyCertificateStatusFlowTest extends CertificateFlowSupport {
         assertThat(me(assistant)).hasStatus(404);
         assertThat(me(admin)).hasStatus(404);
         assertThat(me(outsider)).hasStatus(404);
+    }
+
+    @Test
+    void expiredEnrolmentStillGetsItsStatus() {
+        String other = api.createUser(admin, "vencida");
+        var r = api.post(admin, base() + "/enrollments", "{\"userIds\":[\"%s\"],\"roleCode\":\"student\"}".formatted(other));
+        assertThat(r).hasStatus(201);
+        assertThat(api.patch(admin, base() + "/enrollments/" + TenantApi.json(r, "$[0].id"),
+                "{\"endsAt\":\"%s\"}".formatted(Instant.now().minus(1, ChronoUnit.DAYS)))).hasStatusOk();
+        assertThat(configure(teacher, settings(true, false, null, 70, false))).hasStatusOk();
+        assertThat(me(api.login("vencida", "ClaveUser123"))).hasStatusOk().bodyJson().extractingPath("$.enabled").isEqualTo(true);
+    }
+
+    /** Quien mira la ficha (también un editor) solo se busca a sí mismo: no se cargan todos los estudiantes del curso. */
+    @Test
+    void eligibilityLooksUpOnlyTheCaller() {
+        assertThat(configure(teacher, settings(true, false, null, 70, false))).hasStatusOk();
+        clearInvocations(enrollmentsPort);
+        assertThat(me(student)).hasStatusOk();
+        assertThat(me(teacher)).hasStatus(404);
+        verify(enrollmentsPort).isStudentAnyState(UUID.fromString(studentId), UUID.fromString(courseId));
+        verify(enrollmentsPort).isStudentAnyState(UUID.fromString(teacherId), UUID.fromString(courseId));
+        verify(enrollmentsPort, never()).studentIdsAnyState(any());
     }
 
     @Test
