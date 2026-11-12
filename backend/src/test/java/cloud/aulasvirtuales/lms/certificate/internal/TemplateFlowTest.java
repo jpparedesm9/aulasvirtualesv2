@@ -15,6 +15,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.util.UUID;
 import javax.imageio.ImageIO;
+import javax.sql.DataSource;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -24,8 +25,11 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Plantillas de la institución: CRUD, una sola por defecto, imágenes PNG/JPEG públicas, vista previa y elección por curso. */
 @Import(TemplateFlowTest.MemoryStorage.class)
@@ -40,6 +44,7 @@ class TemplateFlowTest extends CertificateFlowSupport {
 
     @MockitoSpyBean Assets assets;
     @Autowired TemplateService templates;
+    @Autowired DataSource dataSource;
 
     static byte[] image(String format) {
         try {
@@ -185,6 +190,34 @@ class TemplateFlowTest extends CertificateFlowSupport {
         assertThat(api.get(teacher, BASE + "?courseId=" + courseId)).hasStatusOk().bodyJson().extractingPath("$[0].name").isEqualTo("Visible");
         assertThat(api.get(student, BASE + "?courseId=" + courseId)).hasStatus(403);
         assertThat(api.get(outsider, BASE + "?courseId=" + courseId)).hasStatus(403);
+    }
+
+    /**
+     * Ruling 15: quien configura el curso ({@code course:update}) sin {@code certificate:issue} (un rol a medida) también lee la lista
+     * para elegir plantilla, solo de ese curso; gestionar sigue pidiendo {@code certificate:manage}.
+     */
+    @Test
+    void courseEditorWithoutIssueCanListToConfigureThatCourse() {
+        create("Visible", "");
+        UUID editorId = UUID.fromString(api.createUser(admin, "configura"));
+        String otherCourse = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"CER2\",\"fullName\":\"Otro\"}"), "$.id");
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
+            UUID role = UUID.randomUUID();
+            jdbc.update("INSERT INTO role (id, tenant_id, code, name) VALUES (?, ?, 'cert_config', 'Configura')", role, t.tenantId());
+            jdbc.update("INSERT INTO role_capability (id, tenant_id, role_id, capability_code, node_id, permission) "
+                    + "SELECT gen_random_uuid(), ?, ?, 'course:update', node_id, 1 FROM course WHERE id = ?::uuid", t.tenantId(), role, courseId);
+            jdbc.update("INSERT INTO role_assignment (id, tenant_id, user_id, role_id, node_id) "
+                    + "SELECT gen_random_uuid(), ?, ?, ?, node_id FROM course WHERE id = ?::uuid", t.tenantId(), editorId, role, courseId);
+        });
+        String editor = api.login("configura", "ClaveUser123");
+
+        assertThat(api.get(editor, BASE + "?courseId=" + courseId)).hasStatusOk().bodyJson().extractingPath("$[0].name").isEqualTo("Visible");
+        assertThat(api.get(editor, BASE + "?courseId=" + otherCourse)).hasStatus(403);
+        assertThat(api.get(editor, BASE)).hasStatus(403);
+        assertThat(api.post(editor, BASE, input("T", "CLASSIC", ""))).hasStatus(403);
+        assertThat(api.post(editor, BASE + "/preview", previewBody("APPROVAL"))).hasStatus(403);
     }
 
     String previewBody(String type) { return "{\"template\":" + input("Vista", "CLASSIC", "") + ",\"type\":\"" + type + "\"}"; }

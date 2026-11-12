@@ -139,13 +139,21 @@ public class AssetService implements Assets {
         return view(importer.fromBytes(content, request, max));
     }
 
-    /** La fila se lee en una transacción corta; el GET al almacenamiento va fuera de ella. */
+    /**
+     * La fila se lee en una transacción corta; el GET al almacenamiento va fuera de ella. Una fila cuyo objeto ya no está (un respaldo
+     * restaurado sin archivos) es el mismo 404 que una que no existe.
+     */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public java.io.InputStream open(UUID assetId) {
         String key = tx.execute(status -> assets.findById(assetId).filter(a -> a.getStatus() == Asset.Status.READY)
                 .map(Asset::getStorageKey).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
-        return storage.read(key);
+        try {
+            return storage.read(key);
+        } catch (ObjectStorage.MissingObjectException e) {
+            log.warn("Asset {} READY sin objeto en el almacén", assetId);
+            throw new DomainException(ErrorCode.NOT_FOUND);
+        }
     }
 
     @Override

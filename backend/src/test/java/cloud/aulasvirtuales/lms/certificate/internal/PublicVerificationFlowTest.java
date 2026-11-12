@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.ImportRequest;
 import cloud.aulasvirtuales.lms.storage.UploadRequest.Visibility;
+import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
@@ -40,6 +41,7 @@ class PublicVerificationFlowTest extends CertificateFlowSupport {
     @Autowired Environment env;
     @Autowired TenantLookup tenants;
     @Autowired Assets assets;
+    @Autowired InMemoryObjectStorage storage;
 
     static String nextIp() {
         int n = IPS.incrementAndGet();
@@ -136,6 +138,26 @@ class PublicVerificationFlowTest extends CertificateFlowSupport {
         assertThat(file).hasStatus(404);
         assertThat(file.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
         assertThat(body(file)).isEqualTo(body(verify("ZZZZ-ZZZZ-ZZZZ")));
+    }
+
+    /** El PDF ya no está en el almacén (respaldo restaurado sin archivos): el mismo 404 que un código desconocido, no un 500. */
+    @Test
+    void missingPdfObjectIsTheSame404() {
+        String code = issue(studentId, "PARTICIPATION")[1];
+        var ds = new SingleConnectionDataSource(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password"), true);
+        try {
+            storage.delete(new JdbcTemplate(ds).queryForObject(
+                    "SELECT a.storage_key FROM certificate c JOIN asset a ON a.id = c.pdf_asset_id WHERE c.code = ?", String.class, code));
+        } finally {
+            ds.destroy();
+        }
+
+        MvcTestResult file = pdf(code);
+        assertThat(file).hasStatus(404);
+        assertThat(file.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(body(file)).isEqualTo(body(verify("ZZZZ-ZZZZ-ZZZZ")));
+        assertThat(verify(code)).hasStatusOk();   // la verificación sigue diciendo «válido»
     }
 
     @Test

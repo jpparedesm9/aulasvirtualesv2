@@ -153,4 +153,13 @@ class ServerStoredAssetTest extends AbstractIntegrationTest {
         assertThatThrownBy(() -> TenantContext.runAs(other.tenantId(), () -> assets.open(mine.id())))
                 .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.NOT_FOUND));
     }
+
+    /** La fila está pero el objeto no (un respaldo restaurado sin archivos): el mismo 404, no un error del almacén. */
+    @Test
+    void openIs404WhenTheObjectIsGone() {
+        AssetView v = as(() -> assets.store(PDF, certificate()));
+        storage.delete(as(() -> repo.findById(v.id()).orElseThrow().getStorageKey()));
+        assertThatThrownBy(() -> as(() -> assets.open(v.id())))
+                .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.NOT_FOUND));
+    }
 }

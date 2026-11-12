@@ -36,8 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Plantillas de certificado de la institución (spec frente C §5.2) con sus permisos: gestionarlas y la vista previa piden
- * {@code certificate:manage} (institución); la lista también la ve quien tiene {@code certificate:issue} en el curso que indica, para
- * elegir plantilla. Logo y firmas: assets {@code PUBLIC} {@code BRANDING} {@code READY} de la institución, PNG o JPEG (si no, 422
+ * {@code certificate:manage} (institución); la lista también la ve quien tiene {@code certificate:issue} o {@code course:update} en el
+ * curso que indica, para elegir plantilla. Logo y firmas: assets {@code PUBLIC} {@code BRANDING} {@code READY} de la institución, PNG o JPEG (si no, 422
  * {@code CERTIFICATE_TEMPLATE_IMAGE_INVALID}). {@link #forCourse} es la puerta que consume la emisión.
  */
 @Service
@@ -100,14 +100,20 @@ public class TemplateService {
         this.props = props;
     }
 
-    /** {@code courseId}: curso para el que se elige; con {@code certificate:issue} en él basta para leer la lista. */
+    /**
+     * {@code courseId}: curso para el que se elige; con {@code certificate:issue} o {@code course:update} (quien configura el curso,
+     * Ruling 15) en él basta para leer la lista.
+     */
     @Transactional(readOnly = true)
     public List<TemplateView> list(UUID courseId) {
         UUID me = currentUser();
         if (!permissions.has(me, Capabilities.CERTIFICATE_MANAGE)) {
             if (courseId == null) throw new DomainException(ErrorCode.FORBIDDEN);
             CourseView course = courses.require(courseId);
-            if (!permissions.has(me, Capabilities.CERTIFICATE_ISSUE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
+            if (!permissions.has(me, Capabilities.CERTIFICATE_ISSUE, course.nodeId())
+                    && !permissions.has(me, Capabilities.COURSE_UPDATE, course.nodeId())) {
+                throw new DomainException(ErrorCode.FORBIDDEN);
+            }
         }
         Map<UUID, Integer> explicit = store.explicitUsage();
         int unchosen = store.enabledWithoutChoice();

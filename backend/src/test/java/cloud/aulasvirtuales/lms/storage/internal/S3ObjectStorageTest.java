@@ -118,6 +118,20 @@ class S3ObjectStorageTest {
         assertThatThrownBy(() -> storage.headObject("inbox", "k")).isInstanceOf(S3Exception.class);
     }
 
+    /** Un objeto que ya no está es «no existe» (el llamante lo convierte en 404); cualquier otro error del almacén se ve tal cual. */
+    @Test
+    void readOfAMissingKeyIsMissingObjectButOtherErrorsThrowAsIs() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class))).thenThrow(s3Error(404, "NoSuchKey"));
+        assertThatThrownBy(() -> storage.read("k")).isInstanceOf(ObjectStorage.MissingObjectException.class);
+
+        when(s3.getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class))).thenThrow(s3Error(403, "AccessDenied"));
+        assertThatThrownBy(() -> storage.read("k")).isInstanceOf(S3Exception.class).isNotInstanceOf(ObjectStorage.MissingObjectException.class);
+
+        when(s3.getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class))).thenThrow(s3Error(500, "InternalError"));
+        assertThatThrownBy(() -> storage.read("k")).isInstanceOf(S3Exception.class);
+    }
+
     @Test
     void putStreamOfKnownSmallSizeIsASinglePut() {
         S3ObjectStorage storage = withMockedS3();

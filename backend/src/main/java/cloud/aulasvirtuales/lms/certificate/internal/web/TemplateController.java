@@ -34,7 +34,7 @@ public class TemplateController {
 
     public TemplateController(TemplateService templates) { this.templates = templates; }
 
-    /** {@code courseId}: opcional; con {@code certificate:issue} en ese curso basta para listar (elegir plantilla). */
+    /** {@code courseId}: opcional; con {@code certificate:issue} o {@code course:update} en ese curso basta para listar (elegir plantilla). */
     @GetMapping
     public ResponseEntity<List<TemplateView>> list(@RequestParam(required = false) UUID courseId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(templates.list(courseId));

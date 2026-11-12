@@ -22,13 +22,21 @@ public interface ObjectStorage {
     void upload(String key, String contentType, Path file);
     /** Descarga el objeto a {@code target}; el fichero no debe existir. */
     void download(String key, Path target);
-    /** Flujo de lectura de un objeto del bucket principal (el llamante lo cierra). */
+    /**
+     * Flujo de lectura de un objeto del bucket principal (el llamante lo cierra).
+     * @throws MissingObjectException si el objeto no existe; cualquier otro fallo del almacén se propaga tal cual
+     */
     InputStream read(String key);
     String publicUrl(String key);
 
     /** El almacenamiento no sabe copiar entre estos buckets en el servidor (p. ej. {@code NotImplemented}): hay que pasar los bytes. */
     class CopyUnsupportedException extends RuntimeException {
         public CopyUnsupportedException(Throwable cause) { super("copy between buckets not supported", cause); }
+    }
+
+    /** El objeto no está en el bucket (p. ej. un respaldo restaurado sin archivos); distinto de un almacén caído o sin permiso. */
+    class MissingObjectException extends RuntimeException {
+        public MissingObjectException(String key, Throwable cause) { super("object not found: " + key, cause); }
     }
 
     /** HEAD de un objeto de CUALQUIER bucket de la cuenta (p. ej. la bandeja de RealtimeKit); vacío si no existe. */

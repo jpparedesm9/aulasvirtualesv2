@@ -109,7 +109,13 @@ public class S3ObjectStorage implements ObjectStorage {
     @Override
     public InputStream read(String key) {
         S3Clients.Holder h = clients.requireConfigured();
-        return getObject(h.props().bucket(), key);
+        try {
+            return getObject(h.props().bucket(), key);
+        } catch (S3Exception e) {
+            // solo «no existe» es ausencia; un 403 u otro error (credenciales, almacén caído) debe verse como tal
+            if (e.statusCode() == 404 || isCode(e, "NoSuchKey") || isCode(e, "NotFound")) throw new MissingObjectException(key, e);
+            throw e;
+        }
     }
 
     @Override
