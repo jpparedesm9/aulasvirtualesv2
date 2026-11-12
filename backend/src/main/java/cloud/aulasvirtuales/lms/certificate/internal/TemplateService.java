@@ -44,6 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class TemplateService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TemplateService.class);
+
     public static final int MAX_SIGNATURES = CertificateSnapshot.MAX_SIGNATURES;
 
     /** Por defecto implícito cuando la institución no guardó ninguna plantilla (spec §5.2). */
@@ -200,15 +202,16 @@ public class TemplateService {
                 .orElse(null);
     }
 
-    /** Bytes del asset, o nulo si ya no existe o no está listo (el PDF sale sin esa imagen en vez de fallar). */
+    /**
+     * Bytes del asset, o nulo si no se pueden leer (fila borrada, objeto ausente del almacén, S3 caído o sin configurar): el PDF sale sin
+     * esa imagen en vez de impedir la emisión por un logo roto.
+     */
     private byte[] read(UUID assetId) {
         try (InputStream in = assets.open(assetId)) {
             return in.readAllBytes();
-        } catch (DomainException e) {
-            if (e.code() == ErrorCode.NOT_FOUND) return null;
-            throw e;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (RuntimeException | IOException e) {
+            log.warn("Imagen de plantilla ilegible, el certificado sale sin ella (asset {}): {}", assetId, e.toString());
+            return null;
         }
     }
 

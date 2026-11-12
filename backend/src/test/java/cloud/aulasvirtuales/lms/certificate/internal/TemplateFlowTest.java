@@ -24,6 +24,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /** Plantillas de la institución: CRUD, una sola por defecto, imágenes PNG/JPEG públicas, vista previa y elección por curso. */
@@ -37,7 +38,7 @@ class TemplateFlowTest extends CertificateFlowSupport {
 
     static final String BASE = "/api/tenant/certificate-templates";
 
-    @Autowired Assets assets;
+    @MockitoSpyBean Assets assets;
     @Autowired TemplateService templates;
 
     static byte[] image(String format) {
@@ -238,5 +239,30 @@ class TemplateFlowTest extends CertificateFlowSupport {
         ResolvedTemplate chosen = TenantContext.runAs(t.tenantId(), () -> templates.forCourse(course));
         assertThat(chosen.style()).isEqualTo(CertificateStyle.BAND);
         assertThat(chosen.logo()).isNotEmpty();
+    }
+
+    @Test
+    void unreadableLogoOrSignatureImageIsSkippedNotFatal() {
+        UUID logo = png();
+        UUID sign = png();
+        String body = input("Rota", "BAND", "").replace("\"logoAssetId\":null", "\"logoAssetId\":\"" + logo + "\"")
+                .replace("\"signatures\":[]", "\"signatures\":[{\"assetId\":\"" + sign + "\",\"name\":\"N\",\"role\":\"R\"}]");
+        String id = TenantApi.json(api.post(admin, BASE, body), "$.id");
+        assertThat(configure(admin, withTemplate(id))).hasStatusOk();
+        UUID course = UUID.fromString(courseId);
+        ResolvedTemplate ok = TenantContext.runAs(t.tenantId(), () -> templates.forCourse(course));
+        assertThat(ok.logo()).isNotEmpty();
+        assertThat(ok.signatures().get(0).image()).isNotEmpty();
+
+        // fila READY pero objeto ilegible: S3 caído / objeto ausente / IOException
+        org.mockito.Mockito.doThrow(new IllegalStateException("S3 no disponible (simulado)")).when(assets).open(logo);
+        org.mockito.Mockito.doThrow(new java.io.UncheckedIOException(new java.io.IOException("objeto ausente"))).when(assets).open(sign);
+        ResolvedTemplate broken = TenantContext.runAs(t.tenantId(), () -> templates.forCourse(course));
+        assertThat(broken.logo()).isNull();
+        assertThat(broken.logoAssetId()).isNull();
+        assertThat(broken.signatures()).hasSize(1);
+        assertThat(broken.signatures().get(0).image()).isNull();
+        assertThat(broken.signatures().get(0).name()).isEqualTo("N");
+        assertThat(broken.style()).isEqualTo(CertificateStyle.BAND);
     }
 }
