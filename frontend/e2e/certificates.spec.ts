@@ -285,10 +285,15 @@ test.describe('certificados del curso', () => {
     expect(codeB).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
     const id = await tenantId(tenant);
     await platform('POST', `/api/platform/tenants/${id}/suspend`);
+    // La caché del tenant del BFF dura 60 s y una petición en vuelo de otra pestaña puede volver a llenarla con la institución activa tras
+    // invalidarla: primero se comprueba que el frontend ya la ve suspendida (/login da 404), invalidando y reintentando; sin eso, que
+    // /verificar funcione no probaría nada.
+    const loginStatus = async () => (await guest.goto(`http://${tenant.host}/login`))?.status();
     try {
-      await revalidate(admin);
-      const login404 = await guest.goto(`http://${tenant.host}/login`);
-      expect(login404?.status()).toBe(404);
+      await expect(async () => {
+        await revalidate(admin);
+        expect(await loginStatus()).toBe(404);
+      }).toPass({ timeout: 30_000, intervals: [1_000, 2_000, 5_000] });
       await guest.goto(`http://${tenant.host}/verificar/${codeB}`);
       await expect(guest.getByText('Certificado válido')).toBeVisible();
       await expect(guest.getByText(codeB, { exact: true })).toBeVisible();
@@ -299,8 +304,12 @@ test.describe('certificados del curso', () => {
       await guest.goto(`http://${tenant.host}/verificar`);
       await expect(guest.getByRole('heading', { level: 1, name: 'Verificar un certificado' })).toBeVisible();
     } finally {
+      // Reactivar y esperar a que el frontend la vuelva a ver activa: el tenant de la e2e es por worker y lo usan otros specs.
       await platform('POST', `/api/platform/tenants/${id}/activate`);
-      await revalidate(admin);
+      await expect(async () => {
+        await revalidate(admin);
+        expect(await loginStatus()).toBe(200);
+      }).toPass({ timeout: 30_000, intervals: [1_000, 2_000, 5_000] });
     }
   });
 });
