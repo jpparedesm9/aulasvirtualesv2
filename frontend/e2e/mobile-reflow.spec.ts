@@ -43,6 +43,8 @@ let fixture: SectionsFixture;
 let periodos: { closedName: string; activeName: string; closedCourseId: string };
 /** Una cuenta que nunca entra con un usuario de 64 caracteres (el máximo, como los que deriva la carga masiva) y un correo largo. */
 let largo: { username: string; email: string; displayName: string };
+/** Un certificado emitido a mano a la estudiante del paralelo A (la emisión de una persona es inmediata): da datos reales a las pantallas de certificados. */
+let emitido: { code: string };
 
 test.beforeAll(async ({ browser, tenant }) => {
   test.setTimeout(120_000);
@@ -54,6 +56,8 @@ test.beforeAll(async ({ browser, tenant }) => {
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/groups/mode`, { mode: 'SEPARATE' });
   // Certificado de participación con visto bueno: la pantalla de certificados y el recuadro de la estudiante se pintan con datos.
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/certificate`, { participation: true, approval: false, minAttendancePercent: null, minGradePercent: 70, requireEndorsement: true });
+  const issued = await call<{ code: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/certificate/issue`, { userId: fixture.studentAId, type: 'PARTICIPATION' });
+  emitido = { code: issued.code };
   const tag = unique('P320').toUpperCase();
   const closed = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: `CER${tag}`, fullName: `Curso cerrado ${tag} con un nombre bastante largo para probar el ajuste` });
   const section = await call<{ id: string }>(page, 'POST', `tenant/courses/${closed.id}/sections`, { title: 'Unidad del periodo cerrado con un título largo' });
@@ -119,6 +123,12 @@ const certificadosListos: Listo = async (page) => {
   await expect(page.getByRole('table', { name: 'Participantes' })).toBeVisible();
 };
 
+/** Administración de certificados con datos reales: la plantilla implícita no está guardada (lista vacía) y el administrador ve la pestaña «Emitidos» con el certificado emitido. */
+const certificadosAdminListos: Listo = async (page) => {
+  await expect(page.getByRole('heading', { name: 'Certificados', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nueva plantilla' })).toBeVisible();
+};
+
 const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['inicio', () => '/'],
   ['catálogo de cursos', () => '/courses'],
@@ -131,6 +141,7 @@ const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['paralelos del curso', () => `/courses/${c().courseId}/groups`, paralelosListos(() => c().groupAName, 'gestion')],
   ['certificados del curso', () => `/courses/${c().courseId}/certificates`, certificadosListos],
   ['ficha: Ajustes', () => `/courses/${c().courseId}?tab=settings`],
+  ['admin: certificados', () => '/admin/certificates', certificadosAdminListos],
   ['página de unidad', () => `/courses/${c().courseId}/units/${c().sectionId}`],
   ['aula: enlace', () => `/courses/${c().courseId}/learn?item=${c().linkId}`],
   ['aula: vídeo', () => `/courses/${c().courseId}/learn?item=${c().videoId}`],
@@ -178,6 +189,42 @@ test('la vista de la estudiante (rejilla, unidad y aula) cabe en 320 px', async 
   await page.getByRole('region', { name: 'Recursos de aprendizaje' }).getByRole('button', { name: /Lectura/ }).click();
   await expect(page.getByRole('link', { name: /Abrir enlace/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
+  await expectAccessible(page);
+});
+
+test('«Mis certificados» de la estudiante a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+  await loginAs(page, tenant, fixture.studentUsername);
+  await page.waitForURL(`http://${tenant.host}/`);
+  await comprobar(page, tenant.host, '/profile/certificates', async (p) => {
+    await expect(p.getByText(emitido.code)).toBeVisible();
+    await expect(p.getByRole('link', { name: /^Descargar PDF de/ })).toBeVisible();
+  });
+});
+
+test('la verificación pública de un certificado a 320 px (visitante): sin desbordamiento y accesible', async ({ browser, tenant }) => {
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 640 } });
+  try {
+    const page = await ctx.newPage();
+    await comprobar(page, tenant.host, `/verificar/${emitido.code}`, async (p) => { await expect(p.getByText('Certificado válido')).toBeVisible(); });
+    await comprobar(page, tenant.host, '/verificar', async (p) => { await expect(p.getByRole('button', { name: 'Verificar' })).toBeVisible(); });
+  } finally { await ctx.close(); }
+});
+
+test('el editor de plantillas y la pestaña «Emitidos» a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+  await login(page, tenant);
+  await page.goto(`http://${tenant.host}/admin/certificates`);
+  await hydrated(page);
+  const nueva = page.getByRole('button', { name: 'Nueva plantilla' });
+  await hydratedControl(nueva);
+  await nueva.click();
+  await expect(page.getByRole('heading', { name: 'Nueva plantilla', level: 2 })).toBeVisible();
+  await page.getByRole('button', { name: 'Añadir firma' }).click();
+  await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Volver a las plantillas' }).click();
+  await page.getByRole('tab', { name: 'Emitidos' }).click();
+  await expect(page.getByText(emitido.code, { exact: true })).toBeVisible();
+  await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
   await expectAccessible(page);
 });
 

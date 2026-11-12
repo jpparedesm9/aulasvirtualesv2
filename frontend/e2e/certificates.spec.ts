@@ -2,7 +2,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expectAccessible } from './a11y';
 import { expect, login, test, type Tenant } from './fixtures';
 import { addSections, buildCourseFixture, type SectionsFixture } from './support/course-fixtures';
-import { call, hydrated, hydratedControl, loginAs, unique } from './support/site-helpers';
+import { call, hydrated, hydratedControl, loginAs, unique, visitor } from './support/site-helpers';
 
 /**
  * Certificados del curso (entrega 1), de punta a punta: el profesor activa la participación con visto bueno, la estudiante ve qué le falta,
@@ -21,6 +21,35 @@ async function pageAs(browser: Browser, tenant: Tenant, username: string): Promi
   await loginAs(page, tenant, username);
   await page.waitForURL(`http://${tenant.host}/`);
   return page;
+}
+
+/**
+ * La vista previa del PDF tiene que pintarse de verdad en Chromium, no quedar en el marcador de «contenido bloqueado» que deja `object-src 'none'`
+ * (Ruling 8). El visor de PDF de Chromium es una extensión interna: monta su propio marco `chrome-extension://…` dentro del `<iframe>` y, si la CSP del
+ * documento lo permite, carga ahí el complemento del PDF (`<embed type="application/x-google-chrome-pdf">`). Un visor bloqueado deja el marco sin ese
+ * complemento o muestra la página de error. Hace falta un Chromium con visor de PDF (no el «headless shell» de Playwright): véase `E2E_CHROMIUM` en frontend/README.md.
+ */
+async function expectPdfRenders(page: Page): Promise<void> {
+  // El «headless shell» que Playwright usa por defecto no trae visor de PDF: allí no hay nada que comprobar (se anota en el informe).
+  if (!(await page.evaluate(() => navigator.pdfViewerEnabled))) {
+    test.info().annotations.push({ type: 'vista previa del PDF', description: 'Chromium sin visor de PDF (headless shell): no se pudo comprobar; use E2E_CHROMIUM con un Chromium completo' });
+    return;
+  }
+  await expect.poll(async () => {
+    const viewer = page.frames().find((f) => f.url().startsWith('chrome-extension://'));
+    if (!viewer) return `sin visor; marcos: ${page.frames().map((f) => f.url()).join(' | ')}`;
+    const state = await viewer.evaluate(() => {
+      // El visor es un componente web con «shadow DOM»: se busca el complemento del PDF en todos los niveles.
+      const deep = (root: ParentNode): Element | null => {
+        const hit = root.querySelector('embed');
+        if (hit) return hit;
+        for (const el of Array.from(root.querySelectorAll('*'))) { const found = el.shadowRoot ? deep(el.shadowRoot) : null; if (found) return found; }
+        return null;
+      };
+      return { embed: deep(document)?.getAttribute('type') ?? null, blocked: /bloquead|blocked/i.test(document.body?.innerText ?? '') };
+    }).catch((e: unknown) => ({ error: String(e) }));
+    return JSON.stringify(state);
+  }, { timeout: 20_000, message: 'el visor de PDF de Chromium no pintó la vista previa (¿bloqueado por object-src?)' }).toMatch(/"embed":"application\/(x-google-chrome-pdf|pdf)","blocked":false/);
 }
 
 async function certificatesPage(page: Page, host: string, courseId: string): Promise<void> {
@@ -115,5 +144,114 @@ test.describe('certificados del curso', () => {
     await expect(assistant.getByRole('row', { name: new RegExp(`Persona ${fx.studentBUsername}`) })).toHaveCount(0);
     // Sin curso:update no configura: la configuración se lee, no se edita.
     await expect(assistant.getByRole('button', { name: 'Guardar configuración' })).toHaveCount(0);
+  });
+
+  test('plantilla, emisión automática, descarga, verificación pública, revocación y «Emitir a todos»', async ({ browser, tenant }) => {
+    test.setTimeout(360_000);
+    const admin = await (await abrir(browser)).newPage();
+    await login(admin, tenant);
+    const tag = unique('E').toUpperCase();
+    const fx: SectionsFixture = await addSections(admin, browser, tenant, await buildCourseFixture(admin, browser, tenant, tag), tag);
+
+    // 1. El administrador crea una plantilla (estilo, color, firma), mira la vista previa y la deja por defecto.
+    await admin.goto(`http://${tenant.host}/admin/certificates`);
+    await hydrated(admin);
+    const nueva = admin.getByRole('button', { name: 'Nueva plantilla' });
+    await hydratedControl(nueva);
+    await nueva.click();
+    await admin.locator('#ct-name').fill(`Moderna ${tag}`);
+    await admin.getByRole('radio', { name: /Moderno/ }).click();
+    await admin.locator('#ct-accent').fill('#0f766e');
+    await admin.getByRole('button', { name: 'Añadir firma' }).click();
+    await admin.getByLabel('Nombre de la firma 1').fill('Dra. Ana Ejemplo');
+    await admin.getByLabel('Cargo de la firma 1').fill('Rectora');
+    await admin.getByRole('switch', { name: 'Plantilla por defecto' }).click();
+    // Vista previa: el PDF de ejemplo se pinta dentro del <iframe> blob: (el visor de PDF de Chromium no puede estar bloqueado por la CSP).
+    await admin.getByRole('button', { name: 'Actualizar vista previa' }).click();
+    const frame = admin.locator('iframe[title="Vista previa del certificado"]');
+    await expect(frame).toBeVisible();
+    await expect(frame).toHaveAttribute('src', /^blob:/);
+    await expectPdfRenders(admin);
+    await expectAccessible(admin);
+    await admin.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(admin.getByText('Plantilla creada').first()).toBeVisible();
+    await expect(admin.getByRole('row', { name: new RegExp(`Moderna ${tag}`) }).getByText('Por defecto')).toBeVisible();
+    await expectAccessible(admin);
+
+    // 2. La estudiante B completa lo obligatorio ANTES de que se active el certificado: ya cumplirá cuando el profesor lo active, pero nadie se lo emite solo.
+    const studentB = await pageAs(browser, tenant, fx.studentBUsername);
+    for (const itemId of [fx.linkId, fx.videoId]) await call(studentB, 'POST', `tenant/courses/${fx.courseId}/items/${itemId}/progress/complete`);
+
+    // 3. El profesor activa el certificado de participación (sin visto bueno) desde su pantalla.
+    const teacher = await pageAs(browser, tenant, fx.teacherUsername);
+    await certificatesPage(teacher, tenant.host, fx.courseId);
+    const participation = teacher.getByRole('checkbox', { name: 'Certificado de participación' });
+    await hydratedControl(participation);
+    await participation.setChecked(true);
+    await teacher.getByRole('button', { name: 'Guardar configuración' }).click();
+    await expect(teacher.getByText('Configuración guardada.')).toBeVisible();
+
+    // 4. La estudiante A completa lo obligatorio (su acto encola la revisión); el trabajo emite en ≤ 30 s. Sondeo con tope de 90 s.
+    const studentA = await pageAs(browser, tenant, fx.studentUsername);
+    for (const itemId of [fx.linkId, fx.videoId]) await call(studentA, 'POST', `tenant/courses/${fx.courseId}/items/${itemId}/progress/complete`);
+    let code = '';
+    await expect.poll(async () => {
+      const me = await call<{ enabled: boolean; participationCertificate?: { code: string } | null }>(studentA, 'GET', `tenant/courses/${fx.courseId}/certificate/me`);
+      code = me.participationCertificate?.code ?? '';
+      return code;
+    }, { timeout: 90_000, intervals: [2_000] }).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+
+    // 5. En el curso ve «Descargar PDF» (un PDF de verdad) y en «Mis certificados» el certificado.
+    await studentA.goto(`http://${tenant.host}/courses/${fx.courseId}`);
+    await hydrated(studentA);
+    const card = studentA.getByRole('region', { name: 'Tu certificado' });
+    const download = card.getByRole('link', { name: 'Descargar PDF' });
+    await expect(download).toBeVisible();
+    const pdf = await studentA.request.get(`http://${tenant.host}${await download.getAttribute('href')}`);
+    expect(pdf.status()).toBe(200);
+    expect(pdf.headers()['content-type']).toContain('application/pdf');
+    expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
+    await studentA.goto(`http://${tenant.host}/profile/certificates`);
+    await hydrated(studentA);
+    await expect(studentA.getByText(code)).toBeVisible();
+    await expect(studentA.getByRole('link', { name: /^Descargar PDF de/ })).toBeVisible();
+    await expectAccessible(studentA);
+
+    // 6. Un visitante sin sesión verifica el código.
+    const { ctx: vctx, page: guest } = await visitor(browser);
+    abiertos.push(vctx);
+    await guest.goto(`http://${tenant.host}/verificar/${code}`);
+    await expect(guest.getByText('Certificado válido')).toBeVisible();
+    await expectAccessible(guest);
+
+    // 7. La estudiante B cumple pero no tiene certificado: «Emitir a todos» no toca a la A (vigente) y emite a la B.
+    await certificatesPage(teacher, tenant.host, fx.courseId);
+    const rowB = teacher.getByRole('row', { name: new RegExp(`Persona ${fx.studentBUsername}`) });
+    await expect(rowB.getByText('Cumple')).toBeVisible();
+    await expect(rowB.getByText(/^Emitido /)).toHaveCount(0);
+
+    // 8. El administrador revoca el de la A con motivo; la verificación pasa a «Revocado».
+    await admin.goto(`http://${tenant.host}/admin/certificates`);
+    await hydrated(admin);
+    const emitidos = admin.getByRole('tab', { name: 'Emitidos' });
+    await hydratedControl(emitidos);
+    await emitidos.click();
+    await expect(admin.getByText(code, { exact: true })).toBeVisible();
+    await expectAccessible(admin);
+    await admin.getByRole('button', { name: `Revocar ${code}` }).click();
+    await admin.getByLabel('Motivo').fill('Emitido por error en la prueba');
+    await admin.getByRole('dialog').getByRole('button', { name: 'Revocar', exact: true }).click();
+    await expect(admin.getByText('Certificado revocado').first()).toBeVisible();
+    await guest.reload();
+    await expect(guest.getByText(/Revocado el/)).toBeVisible();
+    await expect(guest.getByText('Certificado válido')).toHaveCount(0);
+    // Un revocado no se reemite solo: el botón cuenta solo a la B.
+    await certificatesPage(teacher, tenant.host, fx.courseId);
+    const issueAll = teacher.getByRole('button', { name: 'Emitir a todos los que cumplen (1)' });
+    await expect(issueAll).toBeEnabled();
+    await issueAll.click();
+    await expect(teacher.getByText(/^Terminada: 1 de 1/)).toBeVisible({ timeout: 90_000 });
+    await expect(teacher.getByRole('row', { name: new RegExp(`Persona ${fx.studentBUsername}`) }).getByText(/^Emitido /)).toBeVisible();
+    await expectAccessible(teacher);
   });
 });
