@@ -34,9 +34,12 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   const tc = useTranslations('common');
   const tn = useTranslations('nav');
   const tg = useTranslations('groups');
+  const tcert = useTranslations('certificates');
   const { data: course = initial } = useApiQuery<CourseDto>(['course', initial.id], `tenant/courses/${initial.id}`, { initialData: initial });
   const showPeople = caps.canViewEnrolments;
   const readOnly = course.readOnly;
+  // Configurar el certificado exige editar el curso; ver la lista y dar el visto bueno, emitir: cualquiera de las dos abre la pantalla.
+  const showCertificates = caps.canIssueCertificates || caps.canUpdate;
   // Ver el contenido es una lectura: no baja con el periodo cerrado (`canViewAsEditor`), aunque editarlo sí (`canUpdate`).
   const showContent = caps.canViewAsEditor || myRoles.length > 0;
   const tabs = [showContent && 'content', space && 'community', showContent && 'calendar', showPeople && 'participants', 'overview'].filter((v): v is Tab => !!v);
@@ -75,7 +78,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
                 {showPeople ? <TabsTrigger value="participants">{t('tabParticipants')}</TabsTrigger> : null}
                 <TabsTrigger value="overview">{t('tabOverview')}</TabsTrigger>
               </TabsList>
-              {showPeople || manage.length > 0 ? (
+              {showPeople || showCertificates || manage.length > 0 ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant={managing ? 'strong' : 'secondary'} leading={<Settings2 className="size-icon" aria-hidden strokeWidth={1.75} />} trailing={<ChevronDown className="size-icon-sm" aria-hidden strokeWidth={1.75} />}>
@@ -86,6 +89,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
                     {manage.includes('methods') ? <DropdownMenuItem onSelect={() => changeTab('methods')}>{manageLabel('methods')}</DropdownMenuItem> : null}
                     {/* Los paralelos son una subruta (no un panel): no pesan en la ficha del curso. */}
                     {showPeople ? <DropdownMenuItem asChild><AppLink href={`/courses/${encodeURIComponent(course.id)}/groups`}>{tg('title')}</AppLink></DropdownMenuItem> : null}
+                    {showCertificates ? <DropdownMenuItem asChild><AppLink href={`/courses/${encodeURIComponent(course.id)}/certificates`}>{tcert('title')}</AppLink></DropdownMenuItem> : null}
                     {manage.includes('settings') ? <DropdownMenuItem onSelect={() => changeTab('settings')}>{manageLabel('settings')}</DropdownMenuItem> : null}
                   </DropdownMenuContent>
                 </DropdownMenu>

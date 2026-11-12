@@ -4086,5 +4086,80 @@
       "username-lowercased": "The username is used in lowercase.",
       "course-role-without-course": "The course role is ignored: the row has no course."
     }
+  },
+  "certificates": {
+    "title": "Certificates",
+    "restricted": "You only see the students in your groups.",
+    "errors": {
+      "CERTIFICATE_NO_GRADED_ITEMS": "The course has no required graded assignments, so there is no grade. Mark an assignment as required before turning on the approval certificate.",
+      "CERTIFICATE_INVALID_CONFIG": "The settings are not valid: percentages must be between 0 and 100.",
+      "COURSE_READ_ONLY": "The course period is closed: the settings cannot be changed.",
+      "FORBIDDEN": "You do not have permission to do this.",
+      "generic": "The action could not be completed. Try again."
+    },
+    "settings": {
+      "title": "Settings",
+      "participation": "Participation certificate",
+      "approval": "Approval certificate",
+      "minGrade": "Minimum grade (%)",
+      "minAttendance": "Minimum live-session attendance (%)",
+      "minAttendanceHelp": "Leave empty to require no minimum.",
+      "requireEndorsement": "Require instructor endorsement",
+      "summary": "{items, plural, one {# required item} other {# required items}} · {assignments, plural, one {# required assignment} other {# required assignments}}",
+      "noAssignments": "The course has no required assignments: without them there is no grade and nobody can earn the approval certificate.",
+      "save": "Save settings",
+      "saving": "Saving…",
+      "saved": "Settings saved.",
+      "on": "On",
+      "off": "Off",
+      "noMinimum": "No minimum",
+      "loadError": "The settings could not be loaded."
+    },
+    "list": {
+      "title": "Participants",
+      "state": "Status",
+      "allStates": "All statuses",
+      "selectAll": "Select all",
+      "selectRow": "Select {name}",
+      "selected": "{count, plural, one {# selected} other {# selected}}",
+      "endorse": "Endorse",
+      "unendorse": "Remove endorsement",
+      "endorsedDone": "{count, plural, one {Endorsement updated for # student.} other {Endorsement updated for # students.}}",
+      "export": "Export CSV",
+      "empty": "There are no students in the course yet.",
+      "emptyFiltered": "No student matches the filters.",
+      "loadError": "The participants list could not be loaded.",
+      "exportFile": "certificates-{course}.csv"
+    },
+    "col": {
+      "name": "Student",
+      "group": "Group",
+      "enrolment": "Enrolment",
+      "required": "Required",
+      "attendance": "Attendance",
+      "grade": "Grade",
+      "endorsement": "Endorsement",
+      "participation": "Participation",
+      "approval": "Approval"
+    },
+    "enrolment": {
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspended",
+      "EXPIRED": "Not current"
+    },
+    "endorsed": {
+      "yes": "Yes",
+      "no": "No",
+      "by": "By {name}"
+    },
+    "outcome": {
+      "QUALIFIED": "Qualified",
+      "AWAITING_ENDORSEMENT": "Awaiting endorsement",
+      "AWAITING_GRADING": "Awaiting grading",
+      "IN_PROGRESS": "In progress",
+      "NOT_REACHED": "Grade not reached",
+      "NOT_ENABLED": "—"
+    },
+    "noGroup": "No group"
   }
 }

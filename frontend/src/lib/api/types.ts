@@ -73,7 +73,7 @@ export interface CourseDto { id: string; categoryId: string | null; shortName: s
  * Qué puede hacer quien pregunta en el curso. En un curso de solo lectura (`readOnly`) las escrituras bajan a `false`; `canViewAsEditor`
  * (tiene `course:update`) no baja: decide solo lecturas (ver el contenido y los borradores como editor sin estar matriculado).
  */
-export interface CourseAccess { readOnly: boolean; canViewAsEditor: boolean; canUpdate: boolean; canDelete: boolean; canViewEnrolments: boolean; canManageEnrolments: boolean; canConfigureEnrolments: boolean; canManageGroups: boolean }
+export interface CourseAccess { readOnly: boolean; canViewAsEditor: boolean; canUpdate: boolean; canDelete: boolean; canViewEnrolments: boolean; canManageEnrolments: boolean; canConfigureEnrolments: boolean; canManageGroups: boolean; canIssueCertificates: boolean }
 export type MethodType = 'MANUAL' | 'SELF' | 'COHORT' | 'MEMBERSHIP';
 export type ExpiryAction = 'SUSPEND' | 'UNENROL';
 export interface EnrolMethodDto {

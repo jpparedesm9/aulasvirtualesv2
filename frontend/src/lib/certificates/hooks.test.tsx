@@ -1,0 +1,45 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { certificateParticipantsKey, certificatesKey, myCertificateKey, useCertificateParticipants, useCertificateSettings, useEndorse, useMyCertificate, useSaveCertificateSettings } from './hooks';
+
+function setup() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+  return { qc, wrapper };
+}
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const invalidated = (inv: { mock: { calls: unknown[][] } }) => inv.mock.calls.map((c) => (c[0] as { queryKey: unknown }).queryKey);
+
+describe('hooks del certificado', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('las claves cuelgan de [certificates, curso]', () => {
+    expect(certificatesKey('c1')).toEqual(['certificates', 'c1']);
+    expect(certificateParticipantsKey('c1', { group: 'g1', state: 'all' })).toEqual(['certificates', 'c1', 'participants', 'g1', 'all']);
+    expect(myCertificateKey('c1')).toEqual(['certificates', 'c1', 'me']);
+  });
+
+  it('lee configuración, lista y «Tu certificado» (enabled respetado)', async () => {
+    const { wrapper } = setup();
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ enabled: false, restricted: false, rows: [] }));
+    const s = renderHook(() => useCertificateSettings('c1'), { wrapper });
+    const p = renderHook(() => useCertificateParticipants('c1', { group: null, state: 'all' }), { wrapper });
+    const off = renderHook(() => useMyCertificate('c1', { enabled: false }), { wrapper });
+    const me = renderHook(() => useMyCertificate('c1'), { wrapper });
+    await waitFor(() => expect(s.result.current.isSuccess && p.result.current.isSuccess && me.result.current.isSuccess).toBe(true));
+    expect(off.result.current.fetchStatus).toBe('idle');
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  it('guardar y dar visto bueno invalidan todo lo del curso', async () => {
+    const { qc, wrapper } = setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ changed: 1 }));
+    const inv = vi.spyOn(qc, 'invalidateQueries');
+    const save = renderHook(() => useSaveCertificateSettings('c1'), { wrapper });
+    await act(() => save.result.current.mutateAsync({ participation: true, approval: false, minAttendancePercent: null, minGradePercent: 60, requireEndorsement: false }));
+    const endorse = renderHook(() => useEndorse('c1'), { wrapper });
+    await act(() => endorse.result.current.mutateAsync({ userIds: ['u1'], endorsed: true }));
+    expect(invalidated(inv)).toEqual([['certificates', 'c1'], ['certificates', 'c1']]);
+  });
+});

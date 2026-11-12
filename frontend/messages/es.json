@@ -4086,5 +4086,80 @@
       "username-lowercased": "El usuario se usa en minúsculas.",
       "course-role-without-course": "El rol de curso se ignora: la fila no indica curso."
     }
+  },
+  "certificates": {
+    "title": "Certificados",
+    "restricted": "Ves solo a los estudiantes de tus paralelos.",
+    "errors": {
+      "CERTIFICATE_NO_GRADED_ITEMS": "El curso no tiene tareas obligatorias calificadas: sin ellas no hay nota. Marca alguna tarea como obligatoria antes de activar el certificado de aprobación.",
+      "CERTIFICATE_INVALID_CONFIG": "La configuración no es válida: los porcentajes deben estar entre 0 y 100.",
+      "COURSE_READ_ONLY": "El periodo del curso está cerrado: la configuración no se puede cambiar.",
+      "FORBIDDEN": "No tienes permiso para hacer esto.",
+      "generic": "No se pudo completar la acción. Inténtalo de nuevo."
+    },
+    "settings": {
+      "title": "Configuración",
+      "participation": "Certificado de participación",
+      "approval": "Certificado de aprobación",
+      "minGrade": "Nota mínima (%)",
+      "minAttendance": "Asistencia mínima a sesiones en vivo (%)",
+      "minAttendanceHelp": "Déjalo vacío para no exigir un mínimo.",
+      "requireEndorsement": "Exigir visto bueno del instructor",
+      "summary": "{items, plural, one {# ítem obligatorio} other {# ítems obligatorios}} · {assignments, plural, one {# tarea obligatoria} other {# tareas obligatorias}}",
+      "noAssignments": "El curso no tiene tareas obligatorias: sin ellas no hay nota y nadie podrá obtener el certificado de aprobación.",
+      "save": "Guardar configuración",
+      "saving": "Guardando…",
+      "saved": "Configuración guardada.",
+      "on": "Activado",
+      "off": "Desactivado",
+      "noMinimum": "Sin mínimo",
+      "loadError": "No se pudo cargar la configuración."
+    },
+    "list": {
+      "title": "Participantes",
+      "state": "Estado",
+      "allStates": "Todos los estados",
+      "selectAll": "Seleccionar todos",
+      "selectRow": "Seleccionar a {name}",
+      "selected": "{count, plural, one {# seleccionado} other {# seleccionados}}",
+      "endorse": "Dar visto bueno",
+      "unendorse": "Quitar visto bueno",
+      "endorsedDone": "{count, plural, one {Visto bueno actualizado a # estudiante.} other {Visto bueno actualizado a # estudiantes.}}",
+      "export": "Exportar CSV",
+      "empty": "Aún no hay estudiantes en el curso.",
+      "emptyFiltered": "Ningún estudiante coincide con los filtros.",
+      "loadError": "No se pudo cargar la lista de participantes.",
+      "exportFile": "certificados-{course}.csv"
+    },
+    "col": {
+      "name": "Estudiante",
+      "group": "Paralelo",
+      "enrolment": "Matrícula",
+      "required": "Obligatorios",
+      "attendance": "Asistencia",
+      "grade": "Nota",
+      "endorsement": "Visto bueno",
+      "participation": "Participación",
+      "approval": "Aprobación"
+    },
+    "enrolment": {
+      "ACTIVE": "Activa",
+      "SUSPENDED": "Suspendida",
+      "EXPIRED": "No vigente"
+    },
+    "endorsed": {
+      "yes": "Sí",
+      "no": "No",
+      "by": "Por {name}"
+    },
+    "outcome": {
+      "QUALIFIED": "Cumple",
+      "AWAITING_ENDORSEMENT": "Falta visto bueno",
+      "AWAITING_GRADING": "Pendiente de calificación",
+      "IN_PROGRESS": "En curso",
+      "NOT_REACHED": "No alcanzó la nota",
+      "NOT_ENABLED": "—"
+    },
+    "noGroup": "Sin paralelo"
   }
 }
