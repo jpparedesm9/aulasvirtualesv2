@@ -28,12 +28,12 @@ export function downloadParticipantsCsv(rows: ParticipantRow[], enrolment: (stat
 const ISSUED_HEADER = ['codigo', 'participante', 'curso', 'tipo', 'emitido', 'manual', 'estado', 'revocado'];
 
 /**
- * Lo emitido (la página que se está viendo) como CSV, con las mismas reglas que la lista de participantes. Las fechas van en ISO para
+ * Lo emitido (la página que se está viendo) como CSV, con las mismas reglas que la lista de participantes. Las fechas son el día impreso en el certificado, en ISO para
  * que sean ordenables; `labels` traduce el tipo y el estado y da el «sí»/«no» de «manual».
  */
 export function issuedCsv(rows: IssuedItem[], labels: { type: (t: IssuedItem['type']) => string; status: (s: IssuedItem['status']) => string; yes: string; no: string }): string {
   const lines = rows.map((r) => [
-    r.code, r.participantName, r.courseName, labels.type(r.type), r.issuedAt, r.manual ? labels.yes : labels.no, labels.status(r.status), r.revokedAt ?? '',
+    r.code, r.participantName, r.courseName, labels.type(r.type), r.issuedOn, r.manual ? labels.yes : labels.no, labels.status(r.status), r.revokedOn ?? '',
   ].map(cell).join(';'));
   return `\uFEFF${[ISSUED_HEADER.join(';'), ...lines].join('\r\n')}\r\n`;
 }

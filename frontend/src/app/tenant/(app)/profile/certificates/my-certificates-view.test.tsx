@@ -6,7 +6,7 @@ import { MyCertificatesView } from './my-certificates-view';
 
 const cert = (over: Partial<MyIssuedCertificate> = {}): MyIssuedCertificate => ({
   id: 'i1', code: 'ABCD-1234-EF56', type: 'APPROVAL', status: 'VALID', courseName: 'Álgebra', hours: 40,
-  issuedAt: '2026-03-09T12:00:00Z', verificationUrl: 'https://inst.test/verificar/ABCD-1234-EF56', ...over,
+  issuedAt: '2026-03-09T12:00:00Z', issuedOn: '2026-03-09', verificationUrl: 'https://inst.test/verificar/ABCD-1234-EF56', ...over,
 });
 const answer = (body: unknown, status = 200) => vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(body), { status }));
 const view = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MyCertificatesView institution="Instituto Demo" /></QueryClientProvider>);
@@ -35,6 +35,15 @@ describe('MyCertificatesView', () => {
     expect(li).toHaveAttribute('target', '_blank');
     expect(li).toHaveAttribute('rel', expect.stringContaining('noopener'));
     await expectNoA11yViolations(container);
+  });
+
+  it('muestra el día impreso, no el instante convertido (03:00Z del 1 de dic. es el 30 de nov.)', async () => {
+    answer([cert({ issuedAt: '2026-12-01T03:00:00Z', issuedOn: '2026-11-30' })]);
+    view();
+    const item = within(await screen.findByRole('listitem'));
+    expect(item.getByText(/30 nov 2026/)).toBeInTheDocument();
+    const url = new URL(item.getByRole('link', { name: /LinkedIn/ }).getAttribute('href')!);
+    expect([url.searchParams.get('issueYear'), url.searchParams.get('issueMonth')]).toEqual(['2026', '11']);
   });
 
   it('copia el enlace de verificación y lo anuncia', async () => {

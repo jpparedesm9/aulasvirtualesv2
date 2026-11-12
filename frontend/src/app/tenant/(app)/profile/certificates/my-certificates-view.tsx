@@ -1,7 +1,8 @@
 'use client';
-import { useFormatter, useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Alert, Badge, Button, Card, EmptyState, Skeleton, buttonVariants } from '@/components/ui';
+import { formatDay } from '@/lib/certificates/dates';
 import { issuedPdfHref } from '@/lib/certificates/admin-api';
 import { useMyCertificates } from '@/lib/certificates/hooks';
 import { linkedInUrl } from '@/lib/certificates/linkedin';
@@ -31,7 +32,7 @@ export function MyCertificatesView({ institution }: { institution: string }) {
 
 function CertificateCard({ cert, institution, announce }: { cert: MyIssuedCertificate; institution: string; announce: Announce }) {
   const t = useTranslations('certificates.my');
-  const format = useFormatter();
+  const locale = useLocale();
   const type = t(`types.${cert.type}`);
   const name = t('certificateName', { type, course: cert.courseName });
   const valid = cert.status === 'VALID';
@@ -46,7 +47,7 @@ function CertificateCard({ cert, institution, announce }: { cert: MyIssuedCertif
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-fg-muted">
             <span>{type}</span>
             {cert.hours != null ? <span>{t('hours', { hours: cert.hours })}</span> : null}
-            <span>{t('issuedOn', { date: format.dateTime(new Date(cert.issuedAt), { dateStyle: 'medium' }) })}</span>
+            <span>{t('issuedOn', { date: formatDay(cert.issuedOn, locale) })}</span>
           </div>
           <p className="font-mono text-xs text-fg-muted">{t('code', { code: cert.code })}</p>
         </div>
@@ -57,7 +58,7 @@ function CertificateCard({ cert, institution, announce }: { cert: MyIssuedCertif
           <a className={actionClass} href={issuedPdfHref(cert.id)} aria-label={t('downloadOf', { name })}>{t('download')}</a>
           <Button size="sm" variant="secondary" aria-label={t('copyLinkOf', { name })} onClick={() => void copy()}>{t('copyLink')}</Button>
           <a className={actionClass} target="_blank" rel="noopener noreferrer" aria-label={t('linkedInOf', { name })}
-            href={linkedInUrl({ name, organization: institution, issuedAt: cert.issuedAt, verificationUrl: cert.verificationUrl, code: cert.code })}>{t('linkedIn')}</a>
+            href={linkedInUrl({ name, organization: institution, issuedOn: cert.issuedOn, verificationUrl: cert.verificationUrl, code: cert.code })}>{t('linkedIn')}</a>
         </div>
       ) : <p className="mt-4 text-sm text-fg-muted">{t('revokedHelp')}</p>}
     </Card>

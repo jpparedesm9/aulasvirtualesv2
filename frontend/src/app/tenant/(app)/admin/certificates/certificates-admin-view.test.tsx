@@ -18,13 +18,13 @@ const tpl = (over: Partial<TemplateView> = {}): TemplateView => ({
   showGrade: true, showPeriod: false, showNationalId: false, footerText: null, isDefault: true, usedBy: 3, ...over,
 });
 const issued = (over: Partial<IssuedItem> = {}): IssuedItem => ({
-  id: 'c1', code: 'ABCD-EFGH-JKLM', type: 'PARTICIPATION', status: 'VALID', participantName: 'Ana Pérez', courseName: 'Matemática', issuedAt: '2026-03-01T10:00:00Z',
-  manual: false, revokedAt: null, ...over,
+  id: 'c1', code: 'ABCD-EFGH-JKLM', type: 'PARTICIPATION', status: 'VALID', participantName: 'Ana Pérez', courseName: 'Matemática', issuedAt: '2026-03-01T10:00:00Z', issuedOn: '2026-03-01',
+  manual: false, revokedAt: null, revokedOn: null, ...over,
 });
 
 interface Setup { templates?: TemplateView[]; page?: IssuedPage; deleteConflict?: boolean; revokeFails?: boolean }
 let calls: Array<{ method: string; url: string; body: unknown }>;
-function mockApi({ templates = [tpl(), tpl({ id: 't2', name: 'Moderna', style: 'MODERN', isDefault: false, usedBy: 1 })], page = { items: [issued(), issued({ id: 'c2', code: 'ZZZZ-ZZZZ-ZZZZ', status: 'REVOKED', revokedAt: '2026-03-02T00:00:00Z', manual: true, type: 'APPROVAL' })], total: 2 }, deleteConflict, revokeFails }: Setup = {}) {
+function mockApi({ templates = [tpl(), tpl({ id: 't2', name: 'Moderna', style: 'MODERN', isDefault: false, usedBy: 1 })], page = { items: [issued(), issued({ id: 'c2', code: 'ZZZZ-ZZZZ-ZZZZ', status: 'REVOKED', revokedAt: '2026-03-02T00:00:00Z', revokedOn: '2026-03-02', manual: true, type: 'APPROVAL' })], total: 2 }, deleteConflict, revokeFails }: Setup = {}) {
   calls = [];
   let state = [...templates];
   const problem = (status: number, code: string) => Response.json({ status, code, title: 'x' }, { status, headers: { 'content-type': 'application/problem+json' } });
@@ -300,6 +300,13 @@ describe('CertificatesAdminView · emitidos', () => {
     expect(await within(dialog).findByText('El certificado ya estaba revocado.')).toBeInTheDocument();
   });
 
+  it('la lista muestra el día impreso (03:00Z del 1 de dic. es el 30 de nov.)', async () => {
+    mockApi({ page: { items: [issued({ issuedAt: '2026-12-01T03:00:00Z', issuedOn: '2026-11-30' })], total: 1 } });
+    show();
+    await userEvent.click(screen.getByRole('tab', { name: 'Emitidos' }));
+    expect(await screen.findByText('30 nov 2026')).toBeInTheDocument();
+  });
+
   it('exporta la página actual a CSV con BOM y «;»', async () => {
     mockApi();
     show();
@@ -311,8 +318,8 @@ describe('CertificatesAdminView · emitidos', () => {
     expect([...new Uint8Array(await blob.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);   // `Blob.text()` quita el BOM: se mira en bytes
     const text = await blob.text();
     expect(text.startsWith('codigo;participante;curso;tipo;emitido;manual;estado;revocado\r\n')).toBe(true);
-    expect(text).toContain('ABCD-EFGH-JKLM;Ana Pérez;Matemática;Participación;2026-03-01T10:00:00Z;no;Vigente;');
-    expect(text).toContain('ZZZZ-ZZZZ-ZZZZ;Ana Pérez;Matemática;Aprobación;2026-03-01T10:00:00Z;si;Revocado;2026-03-02T00:00:00Z');
+    expect(text).toContain('ABCD-EFGH-JKLM;Ana Pérez;Matemática;Participación;2026-03-01;no;Vigente;');
+    expect(text).toContain('ZZZZ-ZZZZ-ZZZZ;Ana Pérez;Matemática;Aprobación;2026-03-01;si;Revocado;2026-03-02');
   });
 
   it('sin resultados lo dice y no ofrece exportar', async () => {

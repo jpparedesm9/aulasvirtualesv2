@@ -12,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -31,9 +32,10 @@ public class PublicVerificationService {
     /**
      * Lo que ve quien verifica. {@code status}: {@code VALID} o {@code REVOKED}; {@code nationalIdMasked}: {@code "•••••• 5678"} o nulo;
      * {@code hours}, {@code start} y {@code end}: nulos si la plantilla no los imprimió; {@code revokedAt}: nulo si está vigente.
+     * {@code issuedOn} y {@code revokedOn}: esos instantes como día en la zona de la plataforma ({@code app.certificate.zone}), el impreso en el PDF.
      */
     public record Verification(String status, CertificateType type, String participantName, String nationalIdMasked, String courseName,
-                               BigDecimal hours, LocalDate start, LocalDate end, Instant issuedAt, Instant revokedAt, String code,
+                               BigDecimal hours, LocalDate start, LocalDate end, Instant issuedAt, LocalDate issuedOn, Instant revokedAt, LocalDate revokedOn, String code,
                                Institution institution) { }
 
     static final String MASK = "••••••";
@@ -45,8 +47,10 @@ public class PublicVerificationService {
     private final TenantLookup tenants;
     private final ThemeAssets theme;
     private final Assets assets;
+    private final ZoneId zone;
 
-    PublicVerificationService(IssuedStore store, TenantLookup tenants, ThemeAssets theme, Assets assets) {
+    PublicVerificationService(IssuedStore store, TenantLookup tenants, ThemeAssets theme, Assets assets, CertificateProperties props) {
+        this.zone = props.zoneId();
         this.store = store;
         this.tenants = tenants;
         this.theme = theme;
@@ -60,9 +64,11 @@ public class PublicVerificationService {
             TenantInfo tenant = tenants.require();
             String logo = theme.logoAssetId().flatMap(assets::publicUrl).orElse(null);
             return new Verification(c.status(), c.type(), c.participantName(), mask(c.nationalId()), c.courseName(), c.hours(), c.start(),
-                    c.end(), c.issuedAt(), c.revokedAt(), c.code(), new Institution(tenant.name(), logo));
+                    c.end(), c.issuedAt(), day(c.issuedAt()), c.revokedAt(), day(c.revokedAt()), c.code(), new Institution(tenant.name(), logo));
         });
     }
+
+    private LocalDate day(Instant at) { return at == null ? null : LocalDate.ofInstant(at, zone); }
 
     /** El PDF de un certificado vigente con ese código en la institución actual; vacío si no existe, está revocado o no tiene PDF. */
     @Transactional(readOnly = true)

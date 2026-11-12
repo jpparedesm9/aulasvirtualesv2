@@ -1,8 +1,10 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 
 import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
@@ -101,6 +103,20 @@ class CertificateReadsFlowTest extends CertificateFlowSupport {
         mine.extractingPath("$[1].verificationUrl").asString().endsWith("/verificar/" + code(a));
         assertThat(api.get(outsider, "/api/tenant/me/certificates")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(0);
         assertThat(api.get(null, "/api/tenant/me/certificates")).hasStatus(401);
+    }
+
+    @Test
+    void listsCarryTheDayPrintedInThePlatformZone() {
+        assertThat(configure(teacher, settings(true, false, null, 70, false))).hasStatusOk();
+        doReturn(Instant.parse("2026-12-01T03:00:00Z")).when(clock).now();   // 22:00 del 30 de noviembre en Guayaquil
+        String id = issue(teacher, studentId, "PARTICIPATION");
+        revoke(id);   // la revocación toma la hora real
+
+        assertThat(api.get(student, "/api/tenant/me/certificates")).hasStatusOk().bodyJson()
+                .extractingPath("$[0].issuedOn").isEqualTo("2026-11-30");
+        assertThat(item(id, "issuedOn")).isEqualTo("2026-11-30");
+        assertThat(item(id, "revokedOn")).isEqualTo(java.time.LocalDate.ofInstant(Instant.parse((String) item(id, "revokedAt")),
+                java.time.ZoneId.of("America/Guayaquil")).toString());
     }
 
     @Test

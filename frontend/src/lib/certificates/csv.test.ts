@@ -20,16 +20,16 @@ describe('participantsCsv', () => {
 
 describe('issuedCsv', () => {
   const item = (over: Partial<IssuedItem>): IssuedItem => ({
-    id: 'c1', code: 'ABCD-EFGH-JKLM', type: 'PARTICIPATION', status: 'VALID', participantName: 'Ana', courseName: 'Matemática', issuedAt: '2026-03-01T10:00:00Z',
-    manual: false, revokedAt: null, ...over,
+    id: 'c1', code: 'ABCD-EFGH-JKLM', type: 'PARTICIPATION', status: 'VALID', participantName: 'Ana', courseName: 'Matemática', issuedAt: '2026-03-01T10:00:00Z', issuedOn: '2026-03-01',
+    manual: false, revokedAt: null, revokedOn: null, ...over,
   });
   const labels = { type: (t: IssuedItem['type']) => (t === 'APPROVAL' ? 'Aprobación' : 'Participación'), status: (s: IssuedItem['status']) => (s === 'VALID' ? 'Vigente' : 'Revocado'), yes: 'si', no: 'no' };
 
   it('lleva BOM, «;», cabecera fija y fechas ISO', () => {
-    const text = issuedCsv([item({}), item({ code: 'ZZZZ', manual: true, status: 'REVOKED', revokedAt: '2026-03-02T00:00:00Z' })], labels);
+    const text = issuedCsv([item({}), item({ code: 'ZZZZ', manual: true, status: 'REVOKED', revokedAt: '2026-03-02T00:00:00Z', revokedOn: '2026-03-02' })], labels);
     expect(text.startsWith('﻿codigo;participante;curso;tipo;emitido;manual;estado;revocado\r\n')).toBe(true);
-    expect(text).toContain('\r\nABCD-EFGH-JKLM;Ana;Matemática;Participación;2026-03-01T10:00:00Z;no;Vigente;\r\n');
-    expect(text).toContain('\r\nZZZZ;Ana;Matemática;Participación;2026-03-01T10:00:00Z;si;Revocado;2026-03-02T00:00:00Z\r\n');
+    expect(text).toContain('\r\nABCD-EFGH-JKLM;Ana;Matemática;Participación;2026-03-01;no;Vigente;\r\n');
+    expect(text).toContain('\r\nZZZZ;Ana;Matemática;Participación;2026-03-01;si;Revocado;2026-03-02\r\n');
   });
   it('entrecomilla «;» y neutraliza fórmulas en nombres y cursos', () => {
     const text = issuedCsv([item({ participantName: '=HYPERLINK("x")', courseName: 'Álgebra; 1' })], labels);

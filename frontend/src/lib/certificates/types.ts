@@ -68,7 +68,7 @@ export interface TemplateInput {
 export type IssuedStatus = 'VALID' | 'REVOKED';
 export interface IssuedItem {
   id: string; code: string; type: CertificateKind; status: IssuedStatus; participantName: string; courseName: string;
-  issuedAt: string; manual: boolean; revokedAt: string | null;
+  issuedAt: string; issuedOn: string; manual: boolean; revokedAt: string | null; revokedOn: string | null;
 }
 export interface IssuedPage { items: IssuedItem[]; total: number }
 /** `from`/`to`: días `yyyy-MM-dd` inclusivos; `page` desde 0. Vacío = sin filtro. */
@@ -83,11 +83,12 @@ export interface OrderProgress { status: 'PENDING' | 'RUNNING' | 'DONE'; done: n
 
 /** Un renglón de «Mis certificados» (`/api/tenant/me/certificates`): de la foto; `hours` nulo si la plantilla no lo imprimió; `verificationUrl` absoluta. */
 export interface MyIssuedCertificate {
-  id: string; code: string; type: CertificateKind; status: IssuedStatus; courseName: string; hours: number | null; issuedAt: string; verificationUrl: string;
+  id: string; code: string; type: CertificateKind; status: IssuedStatus; courseName: string; hours: number | null; issuedAt: string; issuedOn: string; verificationUrl: string;
 }
 
+/** Fechas `issuedOn`/`revokedOn`: el día impreso en el PDF (zona de la plataforma, `yyyy-MM-dd`); es lo que se muestra, nunca el instante convertido. */
 /** Lo que ve quien verifica un código (`/api/public/certificates/{code}`); fechas `yyyy-MM-dd` (periodo) o instante (emisión, revocación). */
 export interface PublicVerification {
   status: IssuedStatus; type: CertificateKind; participantName: string; nationalIdMasked: string | null; courseName: string; hours: number | null;
-  start: string | null; end: string | null; issuedAt: string; revokedAt: string | null; code: string; institution: { name: string; logoUrl: string | null };
+  start: string | null; end: string | null; issuedAt: string; issuedOn: string; revokedAt: string | null; revokedOn: string | null; code: string; institution: { name: string; logoUrl: string | null };
 }

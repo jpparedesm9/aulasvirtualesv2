@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
+import static org.mockito.Mockito.doReturn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -12,6 +13,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -95,15 +97,26 @@ class PublicVerificationFlowTest extends CertificateFlowSupport {
         assertThat(r.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
         assertThat(r).bodyJson().isStrictlyEqualTo("""
                 {"status":"VALID","type":"PARTICIPATION","participantName":"Usuario alumna","nationalIdMasked":null,
-                 "courseName":"Certificado 1","hours":40.0,"start":"2026-11-10","end":"2026-11-20","issuedAt":"%s","revokedAt":null,
+                 "courseName":"Certificado 1","hours":40.0,"start":"2026-11-10","end":"2026-11-20","issuedAt":"%s","issuedOn":"%s","revokedAt":null,"revokedOn":null,
                  "code":"%s","institution":{"name":"Instituto %s","logoUrl":"%s"}}"""
-                .formatted(TenantApi.<String>json(r, "$.issuedAt"), code, t.slug(), logoUrl));
+                .formatted(TenantApi.<String>json(r, "$.issuedAt"), TenantApi.<String>json(r, "$.issuedOn"), code, t.slug(), logoUrl));
 
         MvcTestResult file = pdf(code);
         assertThat(file).hasStatusOk().hasContentType("application/pdf");
         assertThat(file.getResponse().getHeader("Content-Disposition")).startsWith("inline");
         assertThat(file.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
         assertThat(new String(file.getResponse().getContentAsByteArray(), 0, 5, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+    }
+
+    @Test
+    void datesAreTheDayPrintedInThePlatformZone() {
+        doReturn(Instant.parse("2026-12-01T03:00:00Z")).when(clock).now();   // 22:00 del 30 de noviembre en Guayaquil
+        String[] issued = issue(studentId, "PARTICIPATION");
+        revoke(issued[0], "Error de carga");   // la revocación toma la hora real
+        MvcTestResult r = verify(issued[1]);
+        assertThat(r).bodyJson().extractingPath("$.issuedOn").isEqualTo("2026-11-30");
+        assertThat(r).bodyJson().extractingPath("$.revokedOn")
+                .isEqualTo(java.time.LocalDate.ofInstant(Instant.parse(TenantApi.<String>json(r, "$.revokedAt")), java.time.ZoneId.of("America/Guayaquil")).toString());
     }
 
     @Test

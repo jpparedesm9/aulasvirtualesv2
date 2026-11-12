@@ -32,13 +32,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CertificateReadService {
 
-    /** Un certificado de quien pregunta, de la foto: {@code hours} nula si la plantilla no la imprimió. */
+    /**
+     * Un certificado de quien pregunta, de la foto: {@code hours} nula si la plantilla no la imprimió. {@code issuedOn}: el día impreso
+     * en el PDF (zona de la plataforma, {@code app.certificate.zone}), el que debe verse en pantalla.
+     */
     public record MyCertificateItem(UUID id, String code, CertificateType type, String status, String courseName, BigDecimal hours,
-                                    Instant issuedAt, String verificationUrl) { }
+                                    Instant issuedAt, LocalDate issuedOn, String verificationUrl) { }
 
-    /** Un renglón de la lista de la institución; {@code manual}: emitido a mano; {@code revokedAt}: nulo si está vigente. */
+    /** Un renglón de la lista de la institución; {@code manual}: emitido a mano; {@code revokedAt}: nulo si está vigente.
+     * {@code issuedOn} y {@code revokedOn}: esos instantes como día en la zona de la plataforma (el del PDF). */
     public record InstitutionItem(UUID id, String code, CertificateType type, String status, String participantName, String courseName,
-                                  Instant issuedAt, boolean manual, Instant revokedAt) { }
+                                  Instant issuedAt, LocalDate issuedOn, boolean manual, Instant revokedAt, LocalDate revokedOn) { }
 
     public record InstitutionPage(List<InstitutionItem> items, long total) { }
 
@@ -68,7 +72,7 @@ public class CertificateReadService {
     @Transactional(readOnly = true)
     public List<MyCertificateItem> mine() {
         return store.mine(currentUser()).stream().map(m -> new MyCertificateItem(m.id(), m.code(), m.type(), m.status(), m.courseName(),
-                m.hours(), m.issuedAt(), m.verificationUrl())).toList();
+                m.hours(), m.issuedAt(), day(m.issuedAt()), m.verificationUrl())).toList();
     }
 
     /**
@@ -90,7 +94,7 @@ public class CertificateReadService {
         int pageNumber = Math.max(0, page);
         Found found = store.search(filter, Math.multiplyExact(pageNumber, pageSize), pageSize);
         return new InstitutionPage(found.items().stream().map(l -> new InstitutionItem(l.id(), l.code(), l.type(), l.status(),
-                l.participantName(), l.courseName(), l.issuedAt(), l.manual(), l.revokedAt())).toList(), found.total());
+                l.participantName(), l.courseName(), l.issuedAt(), day(l.issuedAt()), l.manual(), l.revokedAt(), day(l.revokedAt()))).toList(), found.total());
     }
 
     /** URL firmada del PDF para verlo en el navegador; ver las reglas de acceso en la descripción de la clase. */
@@ -113,6 +117,8 @@ public class CertificateReadService {
         if (!permissions.has(me, Capabilities.CERTIFICATE_ISSUE, course.nodeId())) return false;
         return !groups.isRestricted(me, c.courseId()) || groups.visibleStudents(me, c.courseId(), List.of(c.userId())).contains(c.userId());
     }
+
+    private LocalDate day(Instant at) { return at == null ? null : LocalDate.ofInstant(at, zone); }
 
     private static String like(String raw) { return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"); }
 

@@ -20,13 +20,24 @@ const sent = (): Request => fetchSpy.mock.calls[0][0] as Request;
 describe('PDF público de un certificado', () => {
   it('reenvía al backend con el código codificado, el host original y el token de proxy', async () => {
     fetchSpy.mockResolvedValue(new Response('%PDF', { status: 200 }));
-    await GET(req(), ctx('a b%'));
+    await GET(req(), ctx(' abcd1234ef56 '));
     const up = sent();
-    expect(up.url).toBe('http://api.test/api/public/certificates/a%20b%25/pdf');
+    expect(up.url).toBe('http://api.test/api/public/certificates/ABCD-1234-EF56/pdf');
     expect(up.method).toBe('GET');
     expect(up.headers.get('x-forwarded-host')).toBe('inst.aulasvirtuales.cloud');
     expect(up.headers.get('x-proxy-token')).toBe('t0k');
     expect(up.headers.get('x-forwarded-for')).toBe('203.0.113.9');
+  });
+  it.each(['..', '%2E%2E', '.', 'a b%', 'ABCD-1234', ''])('un código imposible (%s) es 404 local, sin llamar al backend', async (bad) => {
+    const res = await GET(req(), ctx(bad));
+    expect(res.status).toBe(404);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+  it('copia retry-after de un 429', async () => {
+    fetchSpy.mockResolvedValue(new Response('{}', { status: 429, headers: { 'retry-after': '30', 'content-type': 'application/problem+json' } }));
+    const res = await GET(req(), ctx(CODE));
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('30');
   });
   it('no reenvía cookie ni authorization', async () => {
     fetchSpy.mockResolvedValue(new Response('x', { status: 200 }));

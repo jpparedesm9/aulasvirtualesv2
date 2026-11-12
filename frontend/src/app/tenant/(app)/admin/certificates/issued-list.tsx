@@ -1,9 +1,10 @@
 'use client';
-import { useFormatter, useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Field, Input, Pagination, Select, Skeleton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow, buttonVariants } from '@/components/ui';
 import { issuedPdfHref } from '@/lib/certificates/admin-api';
 import { useIssued } from '@/lib/certificates/admin-hooks';
+import { formatDay } from '@/lib/certificates/dates';
 import { downloadIssuedCsv } from '@/lib/certificates/csv';
 import { ISSUED_PAGE_SIZE, type IssuedFilter, type IssuedItem } from '@/lib/certificates/types';
 import { cn } from '@/lib/utils/cn';
@@ -16,7 +17,7 @@ const FIRST_PAGE: IssuedFilter = { q: '', status: '', from: '', to: '', page: 0 
 export function IssuedList() {
   const t = useTranslations('certificates.admin.issued');
   const tc = useTranslations('common');
-  const format = useFormatter();
+  const locale = useLocale();
   const [draft, setDraft] = useState<Omit<IssuedFilter, 'page'>>({ q: '', status: '', from: '', to: '' });
   const [filter, setFilter] = useState<IssuedFilter>(FIRST_PAGE);
   const [revoking, setRevoking] = useState<IssuedItem | null>(null);
@@ -24,7 +25,7 @@ export function IssuedList() {
   const items = data?.items ?? [];
 
   const apply = (ev: FormEvent) => { ev.preventDefault(); setFilter({ ...draft, page: 0 }); };
-  const date = (iso: string) => format.dateTime(new Date(iso), { dateStyle: 'medium' });
+  const date = (day: string) => formatDay(day, locale);
   const exportCsv = () => downloadIssuedCsv(items, { type: (k) => t(`types.${k}`), status: (s) => (s === 'VALID' ? t('valid') : t('revoked')), yes: 'si', no: 'no' }, t('csvName'));
 
   return (
@@ -59,7 +60,7 @@ export function IssuedList() {
                   <TableCell label={t('participant')}>{c.participantName}</TableCell>
                   <TableCell label={t('course')}>{c.courseName}</TableCell>
                   <TableCell label={t('type')}>{t(`types.${c.type}`)}</TableCell>
-                  <TableCell label={t('issuedAt')}>{date(c.issuedAt)}</TableCell>
+                  <TableCell label={t('issuedAt')}>{date(c.issuedOn)}</TableCell>
                   <TableCell label={t('origin')}>{c.manual ? t('manual') : t('automatic')}</TableCell>
                   <TableCell label={t('status')}><Badge tone={c.status === 'VALID' ? 'success' : 'danger'}>{c.status === 'VALID' ? t('valid') : t('revoked')}</Badge></TableCell>
                   <TableCell label={tc('actions')}>

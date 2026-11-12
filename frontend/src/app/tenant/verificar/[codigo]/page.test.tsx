@@ -18,7 +18,7 @@ vi.mock('next-intl/server', () => ({
 
 const verification = (over: Record<string, unknown> = {}) => ({
   status: 'VALID', type: 'APPROVAL', participantName: 'Ana Pérez', nationalIdMasked: '•••••• 5678', courseName: 'Álgebra', hours: 40,
-  start: '2026-01-05', end: '2026-03-06', issuedAt: '2026-03-09T12:00:00Z', revokedAt: null, code: 'ABCD-1234-EF56',
+  start: '2026-01-05', end: '2026-03-06', issuedAt: '2026-03-09T12:00:00Z', issuedOn: '2026-03-09', revokedAt: null, revokedOn: null, code: 'ABCD-1234-EF56',
   institution: { name: 'Instituto Demo', logoUrl: null }, ...over,
 });
 const page = (codigo = 'ABCD-1234-EF56') => VerificationPage({ params: Promise.resolve({ codigo }) });
@@ -48,11 +48,29 @@ describe('/verificar/[codigo]', () => {
   });
 
   it('revocado: dice cuándo y no ofrece el PDF', async () => {
-    mocks.fetchVerification.mockResolvedValue(verification({ status: 'REVOKED', revokedAt: '2026-04-01T10:00:00Z' }));
+    mocks.fetchVerification.mockResolvedValue(verification({ status: 'REVOKED', revokedAt: '2026-04-01T10:00:00Z', revokedOn: '2026-04-01' }));
     const { container } = render(await page());
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Revocado el 1 de abril de 2026');
     expect(screen.queryByRole('link', { name: 'Ver PDF' })).not.toBeInTheDocument();
     await expectNoA11yViolations(container);
+  });
+
+  it('muestra el día impreso (instante 03:00Z del 1 de dic. = 30 de nov.)', async () => {
+    mocks.fetchVerification.mockResolvedValue(verification({ status: 'REVOKED', issuedAt: '2026-12-01T03:00:00Z', issuedOn: '2026-11-30', revokedAt: '2027-01-01T04:00:00Z', revokedOn: '2026-12-31' }));
+    render(await page());
+    expect(screen.getByText('30 de noviembre de 2026')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Revocado el 31 de diciembre de 2026');
+  });
+
+  it('consulta con el código canónico', async () => {
+    mocks.fetchVerification.mockResolvedValue(verification());
+    render(await page('abcd1234ef56'));
+    expect(mocks.fetchVerification).toHaveBeenCalledWith('inst.localhost', 'ABCD-1234-EF56');
+  });
+
+  it.each(['..', '%2E%2E', 'ABCD-1234'])('un código imposible (%s) es notFound() sin llamar al servidor', async (bad) => {
+    await expect(page(bad)).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(mocks.fetchVerification).not.toHaveBeenCalled();
   });
 
   it('inexistente: notFound()', async () => {
