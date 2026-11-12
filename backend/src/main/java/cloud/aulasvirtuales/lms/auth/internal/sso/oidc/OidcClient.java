@@ -14,14 +14,11 @@ import com.nimbusds.jwt.SignedJWT;
 import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.ParseException;
@@ -46,7 +43,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Cliente OIDC de Google y Microsoft (spec §5): arma la URL de autorización (code + PKCE S256, state, nonce,
  * {@code prompt=select_account}), canjea el {@code code} en el endpoint de tokens y valida el ID token (firma RS256 con el JWKS
  * del proveedor, {@code iss}, {@code aud}, {@code exp}/{@code iat} con tolerancia corta y {@code nonce}). Descubrimiento y JWKS
- * en caché una hora; cada llamada con el tope de {@code app.sso.timeout} y sin seguir redirecciones. Nunca registra tokens,
+ * en caché una hora; cada llamada (cabeceras y cuerpo) en el plazo total de {@code app.sso.timeout} y sin seguir redirecciones
+ * ({@link OidcHttp}). Nunca registra tokens,
  * {@code code}, secretos ni correos.
  */
 @Component
@@ -58,8 +56,6 @@ public class OidcClient {
     static final Duration CLOCK_SKEW = Duration.ofSeconds(60);
     /** Vida de las claves publicadas en caché (Global Constraints). Una clave desconocida fuerza una recarga (con límite de frecuencia). */
     static final Duration JWKS_TTL = Duration.ofHours(1);
-    /** Tope de lectura de cada respuesta del proveedor. */
-    private static final int MAX_BODY = 256 * 1024;
     /** Único algoritmo aceptado: Google y Microsoft firman los ID tokens con RS256. Nunca {@code none} ni HMAC. */
     private static final JWSAlgorithm ALGORITHM = JWSAlgorithm.RS256;
     private static final String SCOPE = "openid email profile";
@@ -72,7 +68,7 @@ public class OidcClient {
     private final OidcProperties props;
     private final OidcDiscovery discovery;
     private final SsoProviders providers;
-    private final HttpClient http;
+    private final OidcHttp http;
     private final JsonMapper json = JsonMapper.builder().build();
     private final ConcurrentMap<String, JWKSource<SecurityContext>> keySources = new ConcurrentHashMap<>();
 
@@ -80,7 +76,7 @@ public class OidcClient {
         this.props = props;
         this.discovery = discovery;
         this.providers = providers;
-        this.http = HttpClient.newBuilder().connectTimeout(props.timeout()).followRedirects(HttpClient.Redirect.NEVER).build();
+        this.http = new OidcHttp(props.timeout());
     }
 
     /**
@@ -155,9 +151,9 @@ public class OidcClient {
         HttpRequest req = HttpRequest.newBuilder(URI.create(tokenEndpoint)).timeout(props.timeout())
                 .header("Content-Type", "application/x-www-form-urlencoded").header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(encode(form))).build();
-        Response res;
+        OidcHttp.Response res;
         try {
-            res = send(req);
+            res = http.send(req);
         } catch (IOException e) {
             throw SsoFailure.failed("token endpoint unreachable: " + e.getClass().getSimpleName());
         }
@@ -233,26 +229,9 @@ public class OidcClient {
         } catch (java.net.URISyntaxException e) {
             throw new IOException("bad jwks uri", e);
         }
-        Response res = send(req);
+        OidcHttp.Response res = http.send(req);
         if (res.status() != 200) throw new IOException("jwks status " + res.status());
         return new Resource(res.body(), "application/json");
-    }
-
-    private record Response(int status, String body) { }
-
-    private Response send(HttpRequest req) throws IOException {
-        HttpResponse<InputStream> res;
-        try {
-            res = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted", e);
-        }
-        try (InputStream in = res.body()) {
-            byte[] bytes = in.readNBytes(MAX_BODY + 1);
-            if (bytes.length > MAX_BODY) throw new IOException("response too large");
-            return new Response(res.statusCode(), new String(bytes, StandardCharsets.UTF_8));
-        }
     }
 
     private JsonNode parse(String body) {

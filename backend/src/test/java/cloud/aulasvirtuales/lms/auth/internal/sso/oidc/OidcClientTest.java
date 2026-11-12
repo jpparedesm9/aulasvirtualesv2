@@ -87,8 +87,12 @@ class OidcClientTest {
         return out;
     }
 
-    static void assertFailed(ThrowingCallable call) {
-        assertThatThrownBy(call).isInstanceOfSatisfying(SsoFailure.class, e -> assertThat(e.code()).isEqualTo("failed"));
+    /** Falla con el aviso genérico y por el motivo esperado (el mensaje, que solo va al registro). */
+    static void assertFailed(ThrowingCallable call, String reason) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(SsoFailure.class, e -> {
+            assertThat(e.code()).isEqualTo("failed");
+            assertThat(e.getMessage()).contains(reason);
+        });
     }
 
     @Test
@@ -150,32 +154,32 @@ class OidcClientTest {
         RSAKey impostor = new RSAKeyGenerator(2048).keyID(fake.signingKey().getKeyID()).generate();
         String code = code();
         fake.tokenFor(code, FakeOidc.signWith(impostor, google("n").build()));
-        assertFailed(() -> client.exchange("google", code, "v", "n"));
+        assertFailed(() -> client.exchange("google", code, "v", "n"), "Invalid signature");
     }
 
     @Test
     void rejectsUnsignedAndHmacTokens() throws Exception {
         String plain = code();
         fake.tokenFor(plain, new PlainJWT(new PlainHeader(), google("n").build()).serialize());
-        assertFailed(() -> client.exchange("google", plain, "v", "n"));
+        assertFailed(() -> client.exchange("google", plain, "v", "n"), "not a signed JWT");
 
         // HS256 con el secreto del cliente como clave: el ataque clásico de confusión de algoritmo
         SignedJWT hmac = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS256).keyID(fake.signingKey().getKeyID()).build(), google("n").build());
         hmac.sign(new MACSigner((SECRET + SECRET).getBytes(StandardCharsets.UTF_8)));
         String hs = code();
         fake.tokenFor(hs, hmac.serialize());
-        assertFailed(() -> client.exchange("google", hs, "v", "n"));
+        assertFailed(() -> client.exchange("google", hs, "v", "n"), "alg HS256");
     }
 
     @Test
     void rejectsWrongAudience() {
         String code = code();
         fake.tokenFor(code, fake.sign(google("n").audience("other-app").build()));
-        assertFailed(() -> client.exchange("google", code, "v", "n"));
+        assertFailed(() -> client.exchange("google", code, "v", "n"), "aud claim rejected");
 
         String extra = code();
         fake.tokenFor(extra, fake.sign(google("n").audience(java.util.List.of(CLIENT_ID, "other-app")).build()));
-        assertFailed(() -> client.exchange("google", extra, "v", "n"));
+        assertFailed(() -> client.exchange("google", extra, "v", "n"), "audience is not exactly the client id");
     }
 
     @Test
@@ -183,7 +187,7 @@ class OidcClientTest {
         Instant past = Instant.now().minus(Duration.ofMinutes(10));
         String code = code();
         fake.tokenFor(code, fake.sign(google("n").issueTime(Date.from(past)).expirationTime(Date.from(past.plusSeconds(300))).build()));
-        assertFailed(() -> client.exchange("google", code, "v", "n"));
+        assertFailed(() -> client.exchange("google", code, "v", "n"), "Expired JWT");
     }
 
     @Test
@@ -191,41 +195,41 @@ class OidcClientTest {
         Instant future = Instant.now().plus(Duration.ofMinutes(10));
         String code = code();
         fake.tokenFor(code, fake.sign(google("n").issueTime(Date.from(future)).expirationTime(Date.from(future.plusSeconds(600))).build()));
-        assertFailed(() -> client.exchange("google", code, "v", "n"));
+        assertFailed(() -> client.exchange("google", code, "v", "n"), "issued in the future");
     }
 
     @Test
     void rejectsNonceMismatch() {
         String code = code();
         fake.tokenFor(code, fake.sign(google("other-nonce").build()));
-        assertFailed(() -> client.exchange("google", code, "v", "n"));
+        assertFailed(() -> client.exchange("google", code, "v", "n"), "nonce mismatch");
 
         String missing = code();
         fake.tokenFor(missing, fake.sign(google("n").claim("nonce", null).build()));
-        assertFailed(() -> client.exchange("google", missing, "v", "n"));
+        assertFailed(() -> client.exchange("google", missing, "v", "n"), "missing required claims: [nonce]");
     }
 
     @Test
     void rejectsWrongGoogleIssuer() {
         String code = code();
         fake.tokenFor(code, fake.sign(google("n").issuer("https://evil.example").build()));
-        assertFailed(() -> client.exchange("google", code, "v", "n"));
+        assertFailed(() -> client.exchange("google", code, "v", "n"), "issuer mismatch");
     }
 
     @Test
     void rejectsMicrosoftIssuerForOtherTenant() {
         String code = code();
         fake.tokenFor(code, fake.sign(microsoft(TENANT, "n").issuer(fake.baseUrl() + "/" + OTHER_TENANT + "/v2.0").build()));
-        assertFailed(() -> client.exchange("microsoft", code, "v", "n"));
+        assertFailed(() -> client.exchange("microsoft", code, "v", "n"), "issuer mismatch");
 
         String template = code();   // el issuer con plantilla de la metadata de common nunca vale
         fake.tokenFor(template, fake.sign(microsoft(TENANT, "n").issuer(fake.baseUrl() + "/{tenantid}/v2.0").build()));
-        assertFailed(() -> client.exchange("microsoft", template, "v", "n"));
+        assertFailed(() -> client.exchange("microsoft", template, "v", "n"), "issuer mismatch");
     }
 
     @Test
     void rejectsProviderErrorAndMissingCredentials() {
-        assertFailed(() -> client.exchange("google", "code-nobody-knows", "v", "n"));   // el proveedor responde invalid_grant
+        assertFailed(() -> client.exchange("google", "code-nobody-knows", "v", "n"), "status 400 error=invalid_grant");   // el proveedor responde invalid_grant
 
         OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofSeconds(5), null, null);
         SsoProviders none = new SsoProviders() {
@@ -234,7 +238,7 @@ class OidcClientTest {
             @Override public Optional<Credentials> credentials(String provider) { return Optional.empty(); }
         };
         OidcClient unconfigured = new OidcClient(props, new OidcDiscovery(props), none);
-        assertFailed(() -> unconfigured.exchange("google", code(), "v", "n"));
+        assertFailed(() -> unconfigured.exchange("google", code(), "v", "n"), "credentials missing");
     }
 
     @Test
@@ -243,14 +247,90 @@ class OidcClientTest {
         String code = code();
         fake.tokenFor(code, fake.sign(google("n").build()), Duration.ofSeconds(3));
         long start = System.nanoTime();
-        assertFailed(() -> impatient.exchange("google", code, "v", "n"));
+        assertFailed(() -> impatient.exchange("google", code, "v", "n"), "HttpTimeoutException");
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
+    }
+
+    @Test
+    void stalledTokenBodyFailsWithinTheTimeout() {
+        OidcClient impatient = clientWithTimeout(Duration.ofMillis(500));
+        impatient.authorizationUrl("google", "s", "n", "c");   // descubrimiento ya en caché: el plazo que se mide es el del canje
+        String code = code();
+        fake.tokenWithStalledBody(code, fake.sign(google("n").build()), Duration.ofSeconds(5));
+        long start = System.nanoTime();
+        assertFailed(() -> impatient.exchange("google", code, "v", "n"), "HttpTimeoutException");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    }
+
+    @Test
+    void stalledDiscoveryAndKeysBodiesFailWithinTheTimeout() {
+        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofMillis(500), null, null);
+        OidcDiscovery discovery = new OidcDiscovery(props);
+        fake.stallBody(FakeOidc.GOOGLE_DISCOVERY_PATH, Duration.ofSeconds(5));
+        fake.stallBody(FakeOidc.MICROSOFT_DISCOVERY_PATH, Duration.ofSeconds(5));
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> discovery.fetch("google")).isInstanceOf(OidcDiscovery.DiscoveryException.class)
+                .hasMessageContaining("HttpTimeoutException");
+        assertThatThrownBy(() -> discovery.metadata("microsoft")).isInstanceOf(OidcDiscovery.DiscoveryException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
+
+        // JWKS: descubrimiento en caché, token servido al momento, el cuerpo del JWKS se cuelga
+        fake.reset();
+        OidcClient impatient = new OidcClient(props, discovery, providers);
+        impatient.authorizationUrl("google", "s", "n", "c");
+        String code = code();
+        fake.tokenFor(code, fake.sign(google("n").build()));
+        fake.stallBody(FakeOidc.GOOGLE_JWKS_PATH, Duration.ofSeconds(5));
+        long jwksStart = System.nanoTime();
+        assertFailed(() -> impatient.exchange("google", code, "v", "n"), "id token rejected");
+        assertThat(Duration.ofNanos(System.nanoTime() - jwksStart)).isLessThan(Duration.ofSeconds(3));
+    }
+
+    @Test
+    void oversizedProviderResponseIsFailed() {
+        String code = code();
+        fake.tokenFor(code, "x".repeat(OidcHttp.MAX_BODY + 10));
+        assertFailed(() -> client.exchange("google", code, "v", "n"), "token endpoint unreachable");
+    }
+
+    @Test
+    void rotatedSigningKeyIsFetchedOnceAndAccepted() {
+        String first = code();
+        fake.tokenFor(first, fake.sign(google("n").build()));
+        client.exchange("google", first, "v", "n");
+        assertThat(fake.hits(FakeOidc.GOOGLE_JWKS_PATH)).isEqualTo(1);
+
+        fake.rotateKey();
+        String second = code();
+        fake.tokenFor(second, fake.sign(google("n").build()));
+        assertThat(client.exchange("google", second, "v", "n").subject()).isEqualTo("110169484474386276334");
+        assertThat(fake.hits(FakeOidc.GOOGLE_JWKS_PATH)).isEqualTo(2);
+    }
+
+    @Test
+    void microsoftTokenWithoutTenantIsFailed() {
+        String code = code();
+        fake.tokenFor(code, fake.sign(microsoft(TENANT, "n").claim("tid", null).build()));
+        assertFailed(() -> client.exchange("microsoft", code, "v", "n"), "without a valid tid");
+    }
+
+    @Test
+    void microsoftPersonalAccountSignsInUnmanaged() {
+        String personal = IdentityRules.MICROSOFT_PERSONAL_TENANT;
+        String code = code();
+        fake.tokenFor(code, fake.sign(microsoft(personal, "n").claim("email", "Ana@Outlook.com").build()));
+
+        VerifiedIdentity id = client.exchange("microsoft", code, "v", "n");
+
+        assertThat(id.managed()).isFalse();
+        assertThat(id.email()).isEqualTo("ana@outlook.com");
+        assertThat(id.subject()).isEqualTo(personal + ":00000000-0000-0000-66f3-3332eca7ea81");
     }
 
     @Test
     void providerDownIsFailed() {
         fake.failWith(503);
-        assertFailed(() -> client.exchange("google", code(), "v", "n"));
+        assertFailed(() -> client.exchange("google", code(), "v", "n"), "discovery status 503");
     }
 
     @Test

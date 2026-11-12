@@ -40,18 +40,23 @@ public final class FakeOidc {
     public static final String MICROSOFT_JWKS_PATH = "/common/discovery/v2.0/keys";
     public static final String MICROSOFT_DISCOVERY_PATH = "/common/v2.0/.well-known/openid-configuration";
 
-    private record TokenReply(String idToken, Duration delay) { }
+    /** delay: antes de las cabeceras. bodyStall: tras las cabeceras y el primer byte del cuerpo. */
+    private record TokenReply(String idToken, Duration delay, Duration bodyStall) { }
 
     private final HttpServer server;
-    private final RSAKey signingKey;
+    private final RSAKey initialKey;
+    private final AtomicInteger keyCounter = new AtomicInteger(1);
+    private volatile RSAKey signingKey;
     private volatile int failStatus;
+    private final Map<String, Duration> stalledPaths = new ConcurrentHashMap<>();
     private final Map<String, TokenReply> replies = new ConcurrentHashMap<>();
     private final Map<String, Map<String, String>> tokenRequests = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> hits = new ConcurrentHashMap<>();
 
     private FakeOidc() {
         try {
-            signingKey = new RSAKeyGenerator(2048).keyID("fake-oidc-1").generate();
+            initialKey = new RSAKeyGenerator(2048).keyID("fake-oidc-1").generate();
+            signingKey = initialKey;
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         } catch (IOException | JOSEException e) {
             throw new IllegalStateException(e);
@@ -68,6 +73,8 @@ public final class FakeOidc {
 
     public void reset() {
         failStatus = 0;
+        stalledPaths.clear();
+        signingKey = initialKey;
         replies.clear();
         tokenRequests.clear();
         hits.clear();
@@ -75,6 +82,19 @@ public final class FakeOidc {
 
     /** Responde {@code status} a toda petición (descubrimiento, tokens y claves). */
     public void failWith(int status) { failStatus = status; }
+
+    /** Las respuestas a {@code path} mandan cabeceras y un byte del cuerpo y se quedan calladas {@code stall} (cuerpo colgado). */
+    public void stallBody(String path, Duration stall) { stalledPaths.put(path, stall); }
+
+    /** Rota la clave: firma y publica una nueva con otro {@code kid}; la anterior deja de estar en el JWKS. {@link #reset()} vuelve a la inicial. */
+    public RSAKey rotateKey() {
+        try {
+            signingKey = new RSAKeyGenerator(2048).keyID("fake-oidc-" + keyCounter.incrementAndGet()).generate();
+        } catch (JOSEException e) {
+            throw new IllegalStateException(e);
+        }
+        return signingKey;
+    }
 
     /** La clave con la que firma {@link #sign}; su parte pública es la que publica el JWKS. */
     public RSAKey signingKey() { return signingKey; }
@@ -97,7 +117,12 @@ public final class FakeOidc {
     public void tokenFor(String code, String idToken) { tokenFor(code, idToken, Duration.ZERO); }
 
     /** Igual, pero tarda {@code delay} en responder (para probar el tiempo máximo). */
-    public void tokenFor(String code, String idToken, Duration delay) { replies.put(code, new TokenReply(idToken, delay)); }
+    public void tokenFor(String code, String idToken, Duration delay) { replies.put(code, new TokenReply(idToken, delay, Duration.ZERO)); }
+
+    /** Igual, pero manda cabeceras y un byte y deja el cuerpo colgado {@code stall}. */
+    public void tokenWithStalledBody(String code, String idToken, Duration stall) {
+        replies.put(code, new TokenReply(idToken, Duration.ZERO, stall));
+    }
 
     /** Los parámetros del formulario con que se canjeó {@code code}, o {@code null} si nadie lo canjeó. */
     public Map<String, String> tokenRequest(String code) { return tokenRequests.get(code); }
@@ -113,6 +138,7 @@ public final class FakeOidc {
         hits.computeIfAbsent(path, p -> new AtomicInteger()).incrementAndGet();
         int status = 200;
         String body;
+        Duration stall = stalledPaths.getOrDefault(path, Duration.ZERO);
         if (failStatus != 0) {
             status = failStatus;
             body = "{\"error\":\"down\"}";
@@ -131,13 +157,8 @@ public final class FakeOidc {
                 status = 400;
                 body = "{\"error\":\"invalid_grant\"}";
             } else {
-                if (!reply.delay().isZero()) {
-                    try {
-                        Thread.sleep(reply.delay());
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                }
+                if (!reply.delay().isZero()) sleep(reply.delay());
+                if (!reply.bodyStall().isZero()) stall = reply.bodyStall();
                 body = "{\"access_token\":\"fake-access\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"id_token\":\"%s\"}".formatted(reply.idToken());
             }
         } else {
@@ -147,7 +168,26 @@ public final class FakeOidc {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", "application/json");
         ex.sendResponseHeaders(status, bytes.length);
-        try (OutputStream out = ex.getResponseBody()) { out.write(bytes); }
+        try (OutputStream out = ex.getResponseBody()) {
+            if (stall.isZero()) {
+                out.write(bytes);
+            } else {
+                out.write(bytes, 0, 1);
+                out.flush();
+                sleep(stall);
+                out.write(bytes, 1, bytes.length - 1);
+            }
+        } catch (IOException e) {
+            // el cliente ya colgó (plazo vencido): nada que hacer
+        }
+    }
+
+    private static void sleep(Duration d) {
+        try {
+            Thread.sleep(d);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static Map<String, String> form(String body) {
