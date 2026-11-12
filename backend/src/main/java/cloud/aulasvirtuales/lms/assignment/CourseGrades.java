@@ -1,0 +1,42 @@
+package cloud.aulasvirtuales.lms.assignment;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Nota de las tareas de un curso por estudiante, para el criterio de calificación del certificado. No exige usuario autenticado
+ * (la llama un job y otros módulos) pero sí el {@code TenantContext}.
+ */
+public interface CourseGrades {
+
+    /**
+     * {@code earned} y {@code possible} en puntos; {@code ungraded} = entregas sin calificar; {@code awaitingSubmission} = sin
+     * entrega y sin fecha de cierre vencida.
+     */
+    record Grade(BigDecimal earned, BigDecimal possible, int ungraded, int awaitingSubmission) {
+
+        public boolean resolved() { return ungraded == 0 && awaitingSubmission == 0; }
+
+        /** Porcentaje entero truncado, solo para mostrar; null si {@code possible} es 0. */
+        public Integer percent() {
+            if (possible.signum() == 0) return null;
+            return earned.multiply(BigDecimal.valueOf(100)).divide(possible, 0, RoundingMode.DOWN).intValue();
+        }
+
+        /** {@code earned * 100 >= minPercent * possible}, sin redondeo; false si {@code possible} es 0. */
+        public boolean reaches(int minPercent) {
+            if (possible.signum() == 0) return false;
+            return earned.multiply(BigDecimal.valueOf(100)).compareTo(possible.multiply(BigDecimal.valueOf(minPercent))) >= 0;
+        }
+    }
+
+    /**
+     * Nota de cada usuario sobre esas tareas (ids de ítems ASSIGNMENT); un id que no es tarea se ignora. Todo usuario pedido
+     * aparece en el mapa, aunque no tenga entregas.
+     */
+    Map<UUID, Grade> grades(Collection<UUID> assignmentItemIds, Collection<UUID> userIds, Instant now);
+}
