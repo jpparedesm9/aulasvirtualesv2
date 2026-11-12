@@ -1,6 +1,6 @@
 # Frente D: inicio de sesión con Google y Microsoft — diseño
 
-Estado: **borrador para aprobación del usuario** (2026-11-12; revisado tras la revisión del constructor y la decisión «abierto por defecto»). Hoja de ruta: [ADR-0105](../../../memory/decisions/0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero.md), frente D.
+Estado: **aprobada por el usuario el 2026-11-12** (tras la revisión del constructor y la decisión «abierto por defecto»). Decisión en [[0114-inicio-de-sesion-con-google-y-microsoft-abierto-por-defecto]]. Hoja de ruta: [ADR-0105](../../../memory/decisions/0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero.md), frente D.
 
 ## 1. Intención
 
