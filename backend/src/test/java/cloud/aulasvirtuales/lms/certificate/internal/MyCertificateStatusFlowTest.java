@@ -45,6 +45,34 @@ class MyCertificateStatusFlowTest extends CertificateFlowSupport {
                  "grade":{"percent":null,"minPercent":60,"ungraded":0,"awaitingSubmission":1}}""");
     }
 
+    /**
+     * Ruling 11, cruzando puertas y evaluador: una tarea obligatoria cerrada sin entrega cuenta 0 y queda resuelta para la aprobación
+     * (10 de 11 puntos ≥ 70 %), pero sigue pendiente para la participación. Igual por «Tu certificado» y por la lista.
+     */
+    @Test
+    void closedUnsubmittedAssignmentCountsZeroForApprovalOnly() {
+        String essay = assignment("Ensayo");
+        assignment("Quiz", 1, Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS));
+        assertThat(configure(teacher, settings(true, true, null, 70, false))).hasStatusOk();
+        assertThat(api.put(student, base() + "/assignments/" + essay + "/submission",
+                "{\"text\":\"Mi ensayo\",\"linkUrl\":null,\"assetIds\":[]}")).hasStatusOk();
+        assertThat(api.put(teacher, base() + "/assignments/" + essay + "/submissions/" + studentId + "/grade", "{\"points\":10}"))
+                .hasStatusOk();
+
+        assertThat(me(student)).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"participation":"IN_PROGRESS","approval":"QUALIFIED","requiredDone":1,"requiredTotal":2,"pending":[{"title":"Quiz"}],
+                 "grade":{"percent":90,"minPercent":70,"ungraded":0,"awaitingSubmission":0}}""");
+        assertThat(api.get(teacher, certificate() + "/participants")).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"rows":[{"userId":"%s","requiredDone":1,"requiredTotal":2,"grade":{"percent":90,"ungraded":0,"awaitingSubmission":0},
+                  "participation":"IN_PROGRESS","approval":"QUALIFIED"}]}""".formatted(studentId));
+
+        // con una nota que no llega, la aprobación queda resuelta en «no alcanza», no «en curso»
+        assertThat(api.put(teacher, base() + "/assignments/" + essay + "/submissions/" + studentId + "/grade", "{\"points\":5}"))
+                .hasStatusOk();
+        assertThat(me(student)).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"participation":"IN_PROGRESS","approval":"NOT_REACHED","grade":{"percent":45}}""");
+    }
+
     @Test
     void scheduledItemJoinsTheTotalWhenLive() {
         complete(link("Lectura"));

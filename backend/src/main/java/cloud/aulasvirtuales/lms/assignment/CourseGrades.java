@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -15,9 +16,14 @@ public interface CourseGrades {
 
     /**
      * {@code earned} y {@code possible} en puntos; {@code ungraded} = entregas sin calificar; {@code awaitingSubmission} = sin
-     * entrega y sin fecha de cierre vencida.
+     * entrega y sin fecha de cierre vencida; {@code missedClosed} = ids de las tareas sin entrega con la fecha de cierre vencida (las
+     * que suman 0 sobre su máximo): resueltas para la nota, aunque el usuario no las completó.
      */
-    record Grade(BigDecimal earned, BigDecimal possible, int ungraded, int awaitingSubmission) {
+    record Grade(BigDecimal earned, BigDecimal possible, int ungraded, int awaitingSubmission, Set<UUID> missedClosed) {
+
+        public Grade {
+            missedClosed = Set.copyOf(missedClosed);
+        }
 
         public boolean resolved() { return ungraded == 0 && awaitingSubmission == 0; }
 

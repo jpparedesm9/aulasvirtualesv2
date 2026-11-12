@@ -89,10 +89,13 @@ abstract class CertificateFlowSupport extends AbstractIntegrationTest {
     }
 
     /** Tarea publicada en la sección (obligatoria por defecto). */
-    String assignment(String title) {
+    String assignment(String title) { return assignment(title, 10, null); }
+
+    /** Tarea publicada de {@code maxPoints} puntos con fecha de entrega {@code dueAt} (nula = sin fecha) y sin fecha de corte. */
+    String assignment(String title, int maxPoints, java.time.Instant dueAt) {
         var r = api.post(teacher, base() + "/assignments/sections/" + sectionId,
-                "{\"title\":\"%s\",\"instructions\":\"Escribe.\",\"acceptFiles\":false,\"acceptText\":true,\"acceptLink\":false,\"maxPoints\":10}"
-                        .formatted(title));
+                ("{\"title\":\"%s\",\"instructions\":\"Escribe.\",\"acceptFiles\":false,\"acceptText\":true,\"acceptLink\":false,"
+                        + "\"maxPoints\":%d,\"dueAt\":%s}").formatted(title, maxPoints, dueAt == null ? "null" : "\"" + dueAt + "\""));
         assertThat(r).hasStatus(201);
         String id = TenantApi.json(r, "$.itemId");
         publication("items", id, "{\"status\":\"PUBLISHED\"}");

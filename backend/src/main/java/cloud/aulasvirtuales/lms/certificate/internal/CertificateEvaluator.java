@@ -30,7 +30,9 @@ class CertificateEvaluator {
     static final int MAX_PENDING = 20;
 
     /**
-     * Estado de un participante. {@code pending}: obligatorios sin completar, en el orden del curso (como mucho {@link #MAX_PENDING});
+     * Estado de un participante. {@code requiredDone}/{@code pending}: obligatorios completados y sin completar (los de la
+     * participación: una tarea cerrada sin entrega sigue pendiente aunque la aprobación la dé por resuelta), en el orden del curso
+     * (como mucho {@link #MAX_PENDING});
      * {@code grade}: nula si el curso no tiene la aprobación activa.
      */
     record ParticipantStatus(UUID userId, int requiredDone, int requiredTotal, List<RequiredItem> pending,
@@ -66,13 +68,19 @@ class CertificateEvaluator {
         Map<UUID, ParticipantStatus> out = new LinkedHashMap<>();
         for (UUID u : users) {
             Set<UUID> done = completed.getOrDefault(u, Set.of());
+            CourseGrades.Grade grade = graded.get(u);
+            Set<UUID> missed = grade == null ? Set.of() : grade.missedClosed();
             List<RequiredItem> pending = new ArrayList<>();
-            int requiredDone = 0;
+            int requiredDone = 0, missedClosed = 0;
             for (RequiredItem item : required) {
-                if (done.contains(item.itemId())) requiredDone++;
-                else if (pending.size() < MAX_PENDING) pending.add(item);
+                if (done.contains(item.itemId())) {
+                    requiredDone++;
+                    continue;
+                }
+                if (missed.contains(item.itemId())) missedClosed++;
+                if (pending.size() < MAX_PENDING) pending.add(item);
             }
-            Inputs in = new Inputs(requiredDone, required.size(), attended.get(u), graded.get(u), endorsed.contains(u));
+            Inputs in = new Inputs(requiredDone, required.size(), missedClosed, attended.get(u), grade, endorsed.contains(u));
             out.put(u, new ParticipantStatus(u, requiredDone, required.size(), List.copyOf(pending), in.attendance(), in.grade(),
                     in.endorsed(), CertificateRules.participation(c, in), CertificateRules.approval(c, in)));
         }

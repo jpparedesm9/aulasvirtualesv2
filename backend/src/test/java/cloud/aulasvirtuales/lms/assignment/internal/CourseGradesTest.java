@@ -97,6 +97,22 @@ class CourseGradesTest extends AbstractIntegrationTest {
         assertThat(g.earned()).isEqualByComparingTo("0");
         assertThat(g.possible()).isEqualByComparingTo("10");
         assertThat(g.resolved()).isTrue();
+        assertThat(g.missedClosed()).containsExactly(a);
+    }
+
+    @Test
+    void missedClosedListsOnlyTheClosedUnsubmittedAssignments() {
+        UUID graded = assignment("10", yesterday, null), ungraded = assignment("10", yesterday, null);
+        UUID missedCutoff = assignment("10", yesterday.minusSeconds(60), yesterday), missedDue = assignment("5", yesterday, null);
+        UUID open = assignment("10", yesterday, tomorrow), undated = assignment("10", null, null);
+        submit(graded, ana, "7");
+        submit(ungraded, ana, null);
+        Grade g = grade(graded, ungraded, missedCutoff, missedDue, open, undated);
+        assertThat(g.missedClosed()).containsExactlyInAnyOrder(missedCutoff, missedDue);
+        assertThat(g.earned()).isEqualByComparingTo("7");
+        assertThat(g.possible()).isEqualByComparingTo("25");
+        assertThat(g.ungraded()).isEqualTo(1);
+        assertThat(g.awaitingSubmission()).isEqualTo(2);
     }
 
     @Test
@@ -105,6 +121,7 @@ class CourseGradesTest extends AbstractIntegrationTest {
         assertThat(g.awaitingSubmission()).isEqualTo(1);
         assertThat(g.possible()).isEqualByComparingTo("0");
         assertThat(g.resolved()).isFalse();
+        assertThat(g.missedClosed()).isEmpty();
     }
 
     @Test
@@ -112,6 +129,7 @@ class CourseGradesTest extends AbstractIntegrationTest {
         Grade g = grade(assignment("10", yesterday, tomorrow));
         assertThat(g.awaitingSubmission()).isEqualTo(1);
         assertThat(g.resolved()).isFalse();
+        assertThat(g.missedClosed()).isEmpty();
     }
 
     @Test
