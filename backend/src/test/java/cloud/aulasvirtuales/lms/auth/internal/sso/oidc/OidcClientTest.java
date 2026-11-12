@@ -58,7 +58,7 @@ class OidcClientTest {
     void tearDown() { fake.reset(); }
 
     OidcClient clientWithTimeout(Duration timeout) {
-        OidcProperties props = new OidcProperties("https://aulasvirtuales.cloud/", fake.baseUrl(), fake.baseUrl(), timeout, null, null);
+        OidcProperties props = new OidcProperties("https://aulasvirtuales.cloud/", fake.baseUrl(), fake.baseUrl(), timeout, null, null, null, null);
         return new OidcClient(props, new OidcDiscovery(props), providers);
     }
 
@@ -231,7 +231,7 @@ class OidcClientTest {
     void rejectsProviderErrorAndMissingCredentials() {
         assertFailed(() -> client.exchange("google", "code-nobody-knows", "v", "n"), "status 400 error=invalid_grant");   // el proveedor responde invalid_grant
 
-        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofSeconds(5), null, null);
+        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofSeconds(5), null, null, null, null);
         SsoProviders none = new SsoProviders() {
             @Override public boolean configured(String provider) { return false; }
 
@@ -264,7 +264,7 @@ class OidcClientTest {
 
     @Test
     void stalledDiscoveryAndKeysBodiesFailWithinTheTimeout() {
-        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofMillis(500), null, null);
+        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofMillis(500), null, null, null, null);
         OidcDiscovery discovery = new OidcDiscovery(props);
         fake.stallBody(FakeOidc.GOOGLE_DISCOVERY_PATH, Duration.ofSeconds(5));
         fake.stallBody(FakeOidc.MICROSOFT_DISCOVERY_PATH, Duration.ofSeconds(5));
@@ -346,7 +346,7 @@ class OidcClientTest {
         assertThat(fake.hits(FakeOidc.GOOGLE_TOKEN_PATH)).isEqualTo(3);
 
         // el botón «Probar» de los ajustes usa fetch: siempre pregunta al proveedor
-        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofSeconds(5), null, null);
+        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofSeconds(5), null, null, null, null);
         OidcDiscovery discovery = new OidcDiscovery(props);
         discovery.metadata("google");
         discovery.fetch("google");

@@ -1,12 +1,19 @@
 package cloud.aulasvirtuales.lms.auth.internal.sso;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.auth.SsoProviders;
 import cloud.aulasvirtuales.lms.auth.internal.TokenService;
 import cloud.aulasvirtuales.lms.auth.internal.sso.TenantSignInConfig.Signup;
 import cloud.aulasvirtuales.lms.auth.internal.sso.domain.SsoFlow;
 import cloud.aulasvirtuales.lms.auth.internal.sso.domain.SsoPass;
+import cloud.aulasvirtuales.lms.auth.internal.sso.oidc.OidcClient;
+import cloud.aulasvirtuales.lms.auth.internal.sso.oidc.OidcProperties;
 import cloud.aulasvirtuales.lms.auth.internal.sso.repo.SsoFlowRepository;
 import cloud.aulasvirtuales.lms.auth.internal.sso.repo.SsoPassRepository;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
@@ -19,6 +26,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TenantDomainTestData;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import cloud.aulasvirtuales.lms.support.TestFixtures.ProvisionedTenant;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import com.jayway.jsonpath.JsonPath;
 import com.nimbusds.jwt.JWTClaimsSet;
 import java.net.URI;
@@ -39,8 +47,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import tools.jackson.databind.json.JsonMapper;
@@ -64,6 +74,13 @@ class SsoFlowTest extends AbstractIntegrationTest {
     @Autowired SsoFlowRepository flows;
     @Autowired SsoPassRepository passes;
     @Autowired DataSource dataSource;
+    @Autowired Environment env;
+    @Autowired TenantLookup tenants;
+    @Autowired OidcClient oidc;
+    @Autowired OidcProperties oidcProps;
+    @Autowired SsoProviders providers;
+    @Autowired SsoAccountResolver resolver;
+    @Autowired TokenService tokens;
 
     final FakeOidc fake = FakeOidc.get();
     final JsonMapper json = JsonMapper.builder().build();
@@ -127,9 +144,40 @@ class SsoFlowTest extends AbstractIntegrationTest {
     Started start(String host, String next) {
         MvcTestResult r = startRaw(host, "google", next);
         assertThat(r).hasStatusOk();
-        String url = TenantApi.json(r, "$.authorizationUrl");
+        return started(TenantApi.json(r, "$.authorizationUrl"), TenantApi.json(r, "$.binding"));
+    }
+
+    static Started started(String url, String binding) {
         Map<String, String> q = query(URI.create(url));
-        return new Started(url, TenantApi.json(r, "$.binding"), q.get("state"), q.get("nonce"), q.get("code_challenge"));
+        return new Started(url, binding, q.get("state"), q.get("nonce"), q.get("code_challenge"));
+    }
+
+    /** Un SsoService con los beans reales salvo las propiedades y el resolutor dados (para probar ramas sin otro contexto de Spring). */
+    SsoService serviceWith(OidcProperties p, SsoAccountResolver r) {
+        return new SsoService(oidc, p, providers, store, r, flows, passes, tenants, accounts, tokens);
+    }
+
+    Started startWith(SsoService svc, ProvisionedTenant t, String next) {
+        SsoService.Started s = TenantContext.runAs(t.tenantId(), () -> svc.start("google", next, t.host()));
+        return started(s.authorizationUrl(), s.binding());
+    }
+
+    String adminOf(ProvisionedTenant t) { return new TenantApi(mvc, t.host()).login(t.adminEmail(), t.adminPassword()); }
+
+    Instant lastLoginOf(ProvisionedTenant t, String userId) {
+        return TenantContext.runAs(t.tenantId(), () -> accounts.findById(UUID.fromString(userId)).orElseThrow().lastLoginAt());
+    }
+
+    /** Cambia el estado de la institución como superusuario (la tabla no la escribe el rol de la aplicación) y vacía la caché. */
+    void tenantStatus(ProvisionedTenant t, String status) {
+        var ds = new SingleConnectionDataSource(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password"), true);
+        try {
+            new JdbcTemplate(ds).update("UPDATE tenant SET status = ? WHERE id = ?", status, t.tenantId());
+        } finally {
+            ds.destroy();
+        }
+        tenants.evict(t.tenantId());
     }
 
     MvcTestResult callbackRaw(String host, String provider, String state, String code, String error) {
@@ -236,7 +284,10 @@ class SsoFlowTest extends AbstractIntegrationTest {
         assertThat(pass.getUserId().toString()).isEqualTo(maria[0]);
         assertThat(pass.getExpiresAt()).isBefore(Instant.now().plusSeconds(61));
 
+        assertThat(lastLoginOf(t, maria[0])).as("el regreso no anota el ingreso").isNull();
+
         assertSignedInAs(exchange(t.host(), pase, s.binding()), t.host(), maria[0]);
+        assertThat(lastLoginOf(t, maria[0])).as("el canje sí").isNotNull();
     }
 
     @Test
@@ -387,6 +438,7 @@ class SsoFlowTest extends AbstractIntegrationTest {
         ProvisionedTenant t = fixtures.provision("sso-flow10");
         assertThat(startRaw(t.host(), "google", "/")).hasStatus(422).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("not_enabled");
         assertThat(startRaw(t.host(), "github", "/")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(startRaw(t.host(), "github", "/")).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("not_enabled");
         enable(t, true, Signup.ANYONE);
         for (String k : SettingKeys.AUTH_SSO) settings.clear(rootId, k);
         assertThat(startRaw(t.host(), "google", "/")).hasStatus(422).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("not_enabled");
@@ -419,13 +471,99 @@ class SsoFlowTest extends AbstractIntegrationTest {
         passes.save(new SsoPass(live, t.tenantId(), t.adminUserId(), "b", now.plusSeconds(60)));
         passes.save(new SsoPass(dead, t.tenantId(), t.adminUserId(), "b", now.minusSeconds(1)));
 
-        new SsoPurgeJob(flows, passes).purge();
+        try {
+            new SsoPurgeJob(flows, passes).purge();
 
-        assertThat(flows.findById(live)).isPresent();
-        assertThat(flows.findById(dead)).isEmpty();
-        assertThat(passes.findById(live)).isPresent();
-        assertThat(passes.findById(dead)).isEmpty();
-        flows.deleteById(live);
-        passes.deleteById(live);
+            assertThat(flows.findById(live)).isPresent();
+            assertThat(flows.findById(dead)).isEmpty();
+            assertThat(passes.findById(live)).isPresent();
+            assertThat(passes.findById(dead)).isEmpty();
+        } finally {
+            flows.deleteById(live);
+            passes.deleteById(live);
+        }
+    }
+
+    @Test
+    void returnSchemeAndPortAreConfigurable() {
+        ProvisionedTenant t = tenantWithGoogle("sso-flow13", Signup.ANYONE);
+        String[] u = registered(t, "puertoflow");
+        assertThat(oidcProps.returnOrigin(t.host())).as("por defecto").isEqualTo("https://" + t.host());
+        OidcProperties dev = new OidcProperties(oidcProps.callbackBaseUrl(), oidcProps.googleIssuer(), oidcProps.microsoftAuthority(),
+                oidcProps.timeout(), oidcProps.flowTtl(), oidcProps.passTtl(), "http", "3000");
+        SsoService svc = serviceWith(dev, resolver);
+
+        Started ok = startWith(svc, t, "/x");
+        String redirect = svc.callback("google", ok.state(), providerReturns(ok, "sub-" + u[1], u[1]), null);
+        assertThat(redirect).startsWith("http://" + t.host() + ":3000/bff/sso/finish?pase=");
+        assertSignedInAs(exchange(t.host(), redirect.substring(redirect.indexOf("pase=") + 5), ok.binding()), t.host(), u[0]);
+
+        Started ko = startWith(svc, t, "/x");
+        assertThat(svc.callback("google", ko.state(), null, "access_denied")).isEqualTo("http://" + t.host() + ":3000/login?sso_error=cancelled&next=%2Fx");
+
+        for (String[] bad : new String[][] {{"ftp", ""}, {"https", "0"}, {"https", "70000"}, {"https", "80a"}}) {
+            assertThatThrownBy(() -> new OidcProperties(null, null, null, null, null, null, bad[0], bad[1])).as(String.join(",", bad))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void returnHostThatStoppedBeingVerifiedFallsBackToThePrimaryHost() {
+        ProvisionedTenant t = tenantWithGoogle("sso-flow14", Signup.ANYONE);
+        String custom = TenantDomainTestData.randomHost("sso");
+        domains.insert(t.tenantId(), custom, "CUSTOM", "VERIFIED");
+        String[] u = registered(t, "dominioflow");
+        String primary = tenants.byId(t.tenantId()).orElseThrow().primaryHostname();
+        assertThat(primary).isNotEqualTo(custom);
+
+        Started s = start(custom, "/");
+        domains.deleteAll();   // el dominio propio deja de estar verificado durante el flujo
+        tenants.evict(t.tenantId());
+
+        String pase = paseOf(callback(s.state(), providerReturns(s, "sub-" + u[1], u[1]), null), primary);
+        assertThat(pase).isNotBlank();
+        Started s2 = start(t.host(), "/y");
+        jdbc.update("UPDATE sso_flow SET return_host = ? WHERE state_hash = ?", custom, TokenService.hash(s2.state()));
+        assertThat(callback(s2.state(), null, "access_denied")).isEqualTo("https://" + primary + "/login?sso_error=cancelled&next=%2Fy");
+    }
+
+    @Test
+    void institutionNoLongerActiveAtReturnGivesFailed() {
+        ProvisionedTenant t = tenantWithGoogle("sso-flow15", Signup.ANYONE);
+        String email = "nueva-" + UUID.randomUUID().toString().substring(0, 6) + "@gmail.com";
+        Started s = start(t.host(), "/z");
+        String code = providerReturns(s, "sub-suspendida", email);
+        tenantStatus(t, "SUSPENDED");
+        try {
+            assertThat(callback(s.state(), code, null)).isEqualTo("https://" + t.host() + "/login?sso_error=failed&next=%2Fz");
+            assertThat(fake.tokenRequest(code)).isNull();
+        } finally {
+            tenantStatus(t, "ACTIVE");
+        }
+        assertThat(TenantContext.runAs(t.tenantId(), () -> accounts.findByEmail(email))).as("sin crear cuenta").isEmpty();
+    }
+
+    @Test
+    void accountSuspendedBetweenReturnAndExchangeIsRejected() {
+        ProvisionedTenant t = tenantWithGoogle("sso-flow16", Signup.ANYONE);
+        String[] u = registered(t, "suspflow");
+        Pass p = passFor(t, u[1]);
+        assertThat(new TenantApi(mvc, t.host()).patch(adminOf(t), "/api/tenant/users/" + u[0], "{\"status\":\"SUSPENDED\"}")).hasStatusOk();
+
+        assertInvalid(exchange(t.host(), p.pase(), p.binding()));
+        assertThat(lastLoginOf(t, u[0])).isNull();
+    }
+
+    @Test
+    void unexpectedErrorAtReturnEndsInFailed() {
+        ProvisionedTenant t = tenantWithGoogle("sso-flow17", Signup.ANYONE);
+        SsoAccountResolver broken = mock(SsoAccountResolver.class);
+        when(broken.resolve(any(), any(), any())).thenThrow(new IllegalStateException("boom"));
+        SsoService svc = serviceWith(oidcProps, broken);
+
+        Started s = startWith(svc, t, "/w");
+        String code = providerReturns(s, "sub-boom", "boom@gmail.com");
+        assertThat(svc.callback("google", s.state(), code, null)).isEqualTo("https://" + t.host() + "/login?sso_error=failed&next=%2Fw");
+        assertThat(fake.tokenRequest(code)).as("falló después del canje del code, al resolver la cuenta").isNotNull();
     }
 }

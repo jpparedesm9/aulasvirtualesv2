@@ -181,6 +181,10 @@ app:
     timeout: 10s
     flow-ttl: 10m
     pass-ttl: 60s
+    # Vuelta del regreso central a la institución: <return-scheme>://<host>[:<return-port>]/bff/sso/finish o /login. En dev y e2e
+    # http y 3000 (el frontend local); en producción https y sin puerto.
+    return-scheme: ${SSO_RETURN_SCHEME:https}
+    return-port: ${SSO_RETURN_PORT:}
   settings:
     master-key: ${SETTINGS_MASTER_KEY:}
     cache-ttl: 30s

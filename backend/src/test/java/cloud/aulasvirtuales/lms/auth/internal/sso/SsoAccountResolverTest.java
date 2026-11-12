@@ -77,7 +77,8 @@ class SsoAccountResolverTest extends AbstractIntegrationTest {
         assertThat(l).hasSize(1);
         assertThat(l.get(0).getSubject()).isEqualTo("g-1");
         assertThat(l.get(0).getLastUsedAt()).isNotNull();
-        assertThat(in(t, () -> accounts.findById(maria.id()).orElseThrow().lastLoginAt())).isNotNull();
+        // resolver no es entrar: el último ingreso lo anota el canje del pase (SsoFlowTest)
+        assertThat(in(t, () -> accounts.findById(maria.id()).orElseThrow().lastLoginAt())).isNull();
         // segundo ingreso: por el vínculo
         assertThat(resolver.resolve(t.tenantId(), google("g-1", "maria@colegio.edu.ec", null), ANYONE)).isEqualTo(maria.id());
         assertThat(linksOf(t, maria.id())).hasSize(1);
@@ -133,7 +134,7 @@ class SsoAccountResolverTest extends AbstractIntegrationTest {
         assertThat(created.email()).isEqualTo("persona.nueva@gmail.com");
         assertThat(created.displayName()).isEqualTo("Persona g-4");
         assertThat(created.username()).matches("persona\\.nueva-[0-9a-f]{6}");
-        assertThat(created.lastLoginAt()).isNotNull();
+        assertThat(created.lastLoginAt()).isNull();   // lo anota el canje del pase
         assertThat(linksOf(t, id)).hasSize(1);
         assertThat(events.stream(UserCreated.class).count()).isZero();
     }
@@ -257,7 +258,7 @@ class SsoAccountResolverTest extends AbstractIntegrationTest {
 
         UserAccount after = in(t, () -> accounts.findById(maria.id()).orElseThrow());
         assertThat(after.locked()).isTrue();
-        assertThat(after.lastLoginAt()).isNotNull();
+        assertThat(after.lastLoginAt()).isNull();   // lo anota el canje del pase; tampoco allí se borra el bloqueo
     }
 
     @Test

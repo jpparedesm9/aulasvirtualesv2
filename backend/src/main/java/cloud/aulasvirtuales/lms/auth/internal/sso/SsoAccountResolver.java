@@ -23,7 +23,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Decide qué cuenta de la institución entra con una identidad verificada de Google o Microsoft (spec §6–§7): un vínculo existente,
  * una cuenta por correo (que se vincula), una cuenta nueva según «quién puede crear cuenta», o un rechazo con su código
- * {@code sso_error}. El bloqueo por intentos de contraseña ni se aplica ni se borra en este camino.
+ * {@code sso_error}. El bloqueo por intentos de contraseña ni se aplica ni se borra en este camino. No anota {@code last_login_at}:
+ * un regreso que nunca se canjea por una sesión no cuenta como ingreso.
  */
 @Service
 public class SsoAccountResolver {
@@ -68,8 +69,8 @@ public class SsoAccountResolver {
         }
         link.markUsed(Instant.now());
         links.save(link);
-        accounts.touchLastLogin(userId);
-        return userId;
+        return userId;   // el último ingreso lo anota el canje del pase (SsoService.exchange), no el regreso
+
     }
 
     /** Institución cerrada a dominios: correo declarado y cuenta administrada por la organización (Google: {@code hd} declarado). */

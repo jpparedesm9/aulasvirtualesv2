@@ -18,6 +18,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -120,9 +121,10 @@ public class SsoService {
     // ------------------------------------------------------------------ 2. regreso central, en el dominio principal
 
     /**
-     * Regreso del proveedor (contexto de plataforma). Devuelve {@code https://<host>/bff/sso/finish?pase=…},
-     * {@code https://<host>/login?sso_error=<código>[&next=…]} o {@code null} si el {@code state} es desconocido o ya se usó (no se
-     * sabe a qué institución volver). Un flujo caducado que aún no se purgó vuelve a su institución con {@code failed}.
+     * Regreso del proveedor (contexto de plataforma). Devuelve {@code <origen>/bff/sso/finish?pase=…},
+     * {@code <origen>/login?sso_error=<código>[&next=…]} (origen: {@link #returnOrigin}) o {@code null} si el {@code state} es
+     * desconocido o ya se usó (no se sabe a qué institución volver). Un flujo caducado que aún no se purgó, o de una institución que
+     * ya no está activa, vuelve a su institución con {@code failed}.
      * Nunca lanza: cualquier fallo tras consumir el flujo acaba en {@code failed}.
      */
     public String callback(String provider, String state, String code, String error) {
@@ -133,19 +135,37 @@ public class SsoService {
             log.info("sso return with an unknown or already used state");
             return null;
         }
+        String origin = returnOrigin(flow);
+        if (origin == null) return null;
         try {
             UUID userId = signIn(flow, provider, code, error);
             String pass = randomToken();
             passes.save(new SsoPass(TokenService.hash(pass), flow.getTenantId(), userId, flow.getBindingHash(),
                     Instant.now().plus(props.passTtl())));
             log.info("sso {} sign-in for tenant {} resolved user {}", flow.getProvider(), flow.getTenantId(), userId);
-            return "https://" + flow.getReturnHost() + "/bff/sso/finish?pase=" + pass;
+            return origin + "/bff/sso/finish?pase=" + pass;
         } catch (SsoFailure e) {
             log.info("sso {} sign-in for tenant {} ended in {} ({})", flow.getProvider(), flow.getTenantId(), e.code(), e.getMessage());
-            return loginWithError(flow, e.code());
+            return loginWithError(origin, flow.getNextPath(), e.code());
         } catch (RuntimeException e) {
             log.error("sso {} sign-in for tenant {} failed unexpectedly: {}", flow.getProvider(), flow.getTenantId(), e.getClass().getName());
-            return loginWithError(flow, "failed");
+            return loginWithError(origin, flow.getNextPath(), "failed");
+        }
+    }
+
+    /**
+     * {@code <scheme>://<host>[:<puerto>]} de la vuelta: el host guardado en el flujo si sigue siendo un host verificado de esa
+     * institución (un dominio propio pudo dejar de estarlo en los 10 minutos del flujo); si no, su host principal. {@code null} si la
+     * institución ya no existe o la consulta falla (el Worker manda entonces a la portada con el aviso genérico).
+     */
+    private String returnOrigin(SsoFlow flow) {
+        try {
+            String host = tenants.resolveHost(flow.getReturnHost()).filter(flow.getTenantId()::equals).isPresent() ? flow.getReturnHost()
+                    : tenants.byId(flow.getTenantId()).map(TenantInfo::primaryHostname).orElse(null);
+            return host == null ? null : props.returnOrigin(host);
+        } catch (RuntimeException e) {
+            log.error("sso return host lookup for tenant {} failed: {}", flow.getTenantId(), e.getClass().getName());
+            return null;
         }
     }
 
@@ -153,6 +173,9 @@ public class SsoService {
     private UUID signIn(SsoFlow flow, String provider, String code, String error) {
         if (flow.isExpired(Instant.now())) throw SsoFailure.failed("flow expired");
         if (!flow.getProvider().equals(provider)) throw SsoFailure.failed("callback provider does not match the flow");
+        if (tenants.byId(flow.getTenantId()).filter(t -> t.status() == TenantStatus.ACTIVE).isEmpty()) {
+            throw SsoFailure.failed("institution no longer active");
+        }
         if (error != null && !error.isBlank()) {
             if ("access_denied".equals(error)) throw new SsoFailure("cancelled", "provider returned access_denied");
             throw SsoFailure.failed("provider returned an error");
@@ -166,9 +189,9 @@ public class SsoService {
         return resolver.resolve(flow.getTenantId(), id, cfg);
     }
 
-    private static String loginWithError(SsoFlow flow, String ssoError) {
-        String url = "https://" + flow.getReturnHost() + "/login?sso_error=" + ssoError;
-        return flow.getNextPath() == null ? url : url + "&next=" + URLEncoder.encode(flow.getNextPath(), StandardCharsets.UTF_8);
+    private static String loginWithError(String origin, String next, String ssoError) {
+        String url = origin + "/login?sso_error=" + ssoError;
+        return next == null ? url : url + "&next=" + URLEncoder.encode(next, StandardCharsets.UTF_8);
     }
 
     // ------------------------------------------------------------------ 3. canje, en la institución
@@ -176,7 +199,7 @@ public class SsoService {
     /**
      * Canjea el pase por los tokens de sesión de siempre en la institución en contexto. El pase se gasta en el primer intento de esta
      * institución aunque el vínculo no coincida. Inválido, usado, caducado, de otra institución, con otro vínculo o de una cuenta que
-     * dejó de estar activa → {@code INVALID_CREDENTIALS} (401).
+     * dejó de estar activa → {@code INVALID_CREDENTIALS} (401). Si sale bien, anota el último ingreso de la cuenta.
      */
     public TokenService.TokenPair exchange(String pase, String binding, String userAgent, String ip) {
         if (TenantContext.isPlatform() || pase == null || pase.isBlank() || pase.length() > MAX_OPAQUE) throw invalidPass("malformed");
@@ -189,6 +212,7 @@ public class SsoService {
         }
         UserAccount user = accounts.findById(pass.getUserId()).filter(u -> u.status() == UserStatusView.ACTIVE)
                 .orElseThrow(() -> invalidPass("account no longer active"));
+        accounts.touchLastLogin(user.id());   // el ingreso cuenta aquí (spec §5.4); no toca el bloqueo por intentos de contraseña
         return tokens.issueUserTokens(user.id(), user.locale(), userAgent, ip);
     }
 
