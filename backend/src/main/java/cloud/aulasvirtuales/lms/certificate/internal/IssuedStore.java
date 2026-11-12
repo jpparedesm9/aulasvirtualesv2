@@ -6,7 +6,12 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -81,6 +86,34 @@ class IssuedStore {
                 SELECT EXISTS (SELECT 1 FROM certificate
                                 WHERE course_id = :course AND user_id = ANY(CAST(:users AS uuid[])) AND status = 'VALID')""")
                 .param("course", courseId).param("users", userIds.toArray(UUID[]::new)).query(Boolean.class).single();
+    }
+
+    /** Tipos de los que cada una de estas personas tiene algún certificado en el curso, vigente o revocado (sin entrada si ninguno). */
+    @Transactional(readOnly = true)
+    Map<UUID, Set<CertificateType>> issuedTypes(UUID courseId, Collection<UUID> userIds) {
+        Map<UUID, Set<CertificateType>> out = new HashMap<>();
+        if (userIds.isEmpty()) return out;
+        jdbc.sql("SELECT DISTINCT user_id, type FROM certificate WHERE course_id = :course AND user_id = ANY(CAST(:users AS uuid[]))")
+                .param("course", courseId).param("users", userIds.toArray(UUID[]::new))
+                .query(rs -> {
+                    out.computeIfAbsent(rs.getObject("user_id", UUID.class), u -> EnumSet.noneOf(CertificateType.class))
+                            .add(CertificateType.valueOf(rs.getString("type")));
+                });
+        return out;
+    }
+
+    /** Certificados vigentes del curso de estas personas, del tipo pedido o de los dos ({@code typeOrNull} nulo). */
+    @Transactional(readOnly = true)
+    List<Issued> valid(UUID courseId, Collection<UUID> userIds, CertificateType typeOrNull) {
+        if (userIds.isEmpty()) return List.of();
+        return jdbc.sql("""
+                SELECT id, course_id, user_id, type, code, status, issued_at, pdf_asset_id FROM certificate
+                 WHERE course_id = :course AND user_id = ANY(CAST(:users AS uuid[])) AND status = 'VALID'
+                   AND (CAST(:type AS text) IS NULL OR type = :type)
+                 ORDER BY issued_at, id""")
+                .param("course", courseId).param("users", userIds.toArray(UUID[]::new))
+                .param("type", typeOrNull == null ? null : typeOrNull.name(), java.sql.Types.VARCHAR)
+                .query((rs, n) -> map(rs)).list();
     }
 
     /** Cambia la foto y el PDF de un certificado vigente (regenerar); {@code false} si ya no está vigente y no tocó nada. */

@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.assignment.internal;
 
 import cloud.aulasvirtuales.lms.assignment.CourseGrades;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -66,6 +67,20 @@ class CourseGradeQueries implements CourseGrades {
             }
         }
         return finish(earnedPossible, pending, missed);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ClosedAssignment> closedBetween(Instant after, Instant upTo) {
+        return jdbc.sql("""
+                SELECT i.course_id, a.item_id
+                  FROM assignment_activity a
+                  JOIN course_item i ON i.id = a.item_id
+                 WHERE COALESCE(a.cutoff_at, a.due_at) > :after AND COALESCE(a.cutoff_at, a.due_at) <= :upTo
+                 ORDER BY i.course_id, a.item_id""")
+                .param("after", Timestamp.from(after)).param("upTo", Timestamp.from(upTo))
+                .query((rs, n) -> new ClosedAssignment(rs.getObject("course_id", UUID.class), rs.getObject("item_id", UUID.class)))
+                .list();
     }
 
     /** El cierre es {@code cutoff_at} si existe y, si no, {@code due_at}; sin ninguna de las dos la tarea nunca se cierra. */

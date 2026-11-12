@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -45,4 +46,13 @@ public interface CourseGrades {
      * aparece en el mapa, aunque no tenga entregas.
      */
     Map<UUID, Grade> grades(Collection<UUID> assignmentItemIds, Collection<UUID> userIds, Instant now);
+
+    /** Una tarea (ítem ASSIGNMENT) y su curso. */
+    record ClosedAssignment(UUID courseId, UUID itemId) { }
+
+    /**
+     * Tareas de la institución del contexto cuyo cierre ({@code cutoff_at} si existe y, si no, {@code due_at}) cae en
+     * {@code (after, upTo]}, vivas o no: quien llama filtra. Para el barrido del certificado: vencer el cierre es un acto sobre la persona.
+     */
+    List<ClosedAssignment> closedBetween(Instant after, Instant upTo);
 }

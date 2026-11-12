@@ -1,0 +1,286 @@
+package cloud.aulasvirtuales.lms.certificate.internal;
+
+import cloud.aulasvirtuales.lms.assignment.CourseGrades;
+import cloud.aulasvirtuales.lms.assignment.CourseGrades.ClosedAssignment;
+import cloud.aulasvirtuales.lms.certificate.internal.CertificateEvaluator.ParticipantStatus;
+import cloud.aulasvirtuales.lms.certificate.internal.CheckQueue.Check;
+import cloud.aulasvirtuales.lms.certificate.internal.IssuedStore.Issued;
+import cloud.aulasvirtuales.lms.certificate.internal.OrderStore.Kind;
+import cloud.aulasvirtuales.lms.certificate.internal.OrderStore.Order;
+import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.material.CourseCompletion;
+import cloud.aulasvirtuales.lms.material.CourseCompletion.RequiredItem;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Trabajos del certificado por institución (bajo el {@code TenantContext}, sin usuario): barrido de cierres de tareas, cola de
+ * re-evaluación y órdenes en bloque. Cada uno toma el bloqueo asesor {@code certificate-jobs:<institución>} de su transacción, como
+ * {@code MaterialJobs}: la instancia que no lo obtiene omite la vuelta.
+ * <p>
+ * Emitir y regenerar abren su propia transacción y conexión ({@link IssuanceService}); aquí se llaman con la transacción del trabajo
+ * suspendida, para que un fallo de una persona no deje esa transacción marcada para deshacer.
+ */
+@Component
+public class CertificateJobs {
+
+    /** A los cinco intentos fallidos se abandona la fila de la cola (con un WARN). */
+    static final int MAX_ATTEMPTS = 5;
+
+    private static final Logger log = LoggerFactory.getLogger(CertificateJobs.class);
+
+    private final JdbcTemplate jdbc;
+    private final CheckQueue queue;
+    private final OrderStore orders;
+    private final CertificateConfigStore configs;
+    private final CertificateEvaluator evaluator;
+    private final IssuanceService issuance;
+    private final IssuedStore issued;
+    private final Enrollments enrollments;
+    private final CourseCompletion completion;
+    private final CourseGrades grades;
+    private final CertificateClock clock;
+    /** Transacción corta y propia (una persona de la cola, el avance de una orden). */
+    private final TransactionTemplate own;
+    /** Sin transacción: suspende la del trabajo mientras se emite o regenera. */
+    private final TransactionTemplate outside;
+
+    CertificateJobs(JdbcTemplate jdbc, CheckQueue queue, OrderStore orders, CertificateConfigStore configs, CertificateEvaluator evaluator,
+                    IssuanceService issuance, IssuedStore issued, Enrollments enrollments, CourseCompletion completion, CourseGrades grades,
+                    CertificateClock clock, PlatformTransactionManager txm) {
+        this.jdbc = jdbc;
+        this.queue = queue;
+        this.orders = orders;
+        this.configs = configs;
+        this.evaluator = evaluator;
+        this.issuance = issuance;
+        this.issued = issued;
+        this.enrollments = enrollments;
+        this.completion = completion;
+        this.grades = grades;
+        this.clock = clock;
+        this.own = new TransactionTemplate(txm);
+        this.own.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.outside = new TransactionTemplate(txm);
+        this.outside.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+    }
+
+    /**
+     * Encola a los estudiantes sin entrega de las tareas obligatorias vivas, de cursos con la aprobación activa, cuyo cierre (corte o,
+     * si no hay, entrega) cayó en {@code (closed_until, now]}; luego {@code closed_until = now}. El primer uso solo fija
+     * {@code closed_until = now}: los cierres anteriores no cuentan. Devuelve cuántas filas encoló.
+     */
+    @Transactional
+    public int sweepClosedAssignments(Instant now) {
+        if (!locked()) return 0;
+        Optional<Instant> since = queue.closedUntil();
+        if (since.isEmpty()) {
+            queue.closeUntil(now);
+            return 0;
+        }
+        if (!now.isAfter(since.get())) return 0;
+        Map<UUID, Set<UUID>> closedByCourse = new LinkedHashMap<>();
+        for (ClosedAssignment a : grades.closedBetween(since.get(), now)) {
+            closedByCourse.computeIfAbsent(a.courseId(), c -> new LinkedHashSet<>()).add(a.itemId());
+        }
+        int enqueued = 0;
+        for (Map.Entry<UUID, Set<UUID>> course : closedByCourse.entrySet()) {
+            UUID courseId = course.getKey();
+            if (!configs.find(courseId).map(CertificateConfig::approval).orElse(false)) continue;
+            Set<UUID> required = completion.requiredLiveItems(courseId, now).stream().map(RequiredItem::itemId).collect(Collectors.toSet());
+            List<UUID> items = course.getValue().stream().filter(required::contains).toList();
+            List<UUID> students = items.isEmpty() ? List.of() : enrollments.studentIdsAnyState(courseId);
+            Set<UUID> withoutSubmission = new HashSet<>();
+            for (UUID item : items) {
+                // una tarea a la vez: sin entrega ni nota = cerrada sin entrega (o cerrándose justo ahora)
+                grades.grades(List.of(item), students, now).forEach((user, g) -> {
+                    if (g.missedClosed().contains(item) || g.awaitingSubmission() > 0) withoutSubmission.add(user);
+                });
+            }
+            enqueued += queue.enqueue(courseId, withoutSubmission);
+        }
+        queue.closeUntil(now);
+        return enqueued;
+    }
+
+    /**
+     * Re-evalúa hasta {@code max} personas de la cola, de la más antigua a la más nueva, cada una en su transacción con su fila
+     * bloqueada ({@code FOR UPDATE SKIP LOCKED}): emite cada tipo que cumple y del que no tiene ningún certificado en el curso,
+     * vigente ni revocado, y borra la fila; quien ya no es estudiante del curso, o un curso sin tipos activos, solo se borra. Si emitir
+     * falla, un intento más y la fila se queda (a los {@value #MAX_ATTEMPTS}, se borra con un WARN). Devuelve cuántos emitió.
+     */
+    @Transactional
+    public int processChecks(int max) {
+        if (!locked()) return 0;
+        Map<UUID, List<UUID>> byCourse = new LinkedHashMap<>();
+        for (Check c : queue.oldest(max)) byCourse.computeIfAbsent(c.courseId(), k -> new ArrayList<>()).add(c.userId());
+        int count = 0;
+        for (Map.Entry<UUID, List<UUID>> course : byCourse.entrySet()) {
+            UUID courseId = course.getKey();
+            CertificateConfig config = configs.find(courseId).orElseGet(() -> CertificateConfig.disabled(courseId));
+            Set<UUID> students = new HashSet<>(enrollments.studentIdsAnyState(courseId));
+            for (UUID user : course.getValue()) {
+                Integer issuedNow = own.execute(s -> check(config, students, user));
+                count += issuedNow == null ? 0 : issuedNow;
+            }
+        }
+        return count;
+    }
+
+    /** Una persona de la cola, en la transacción propia que retiene su fila hasta borrarla (un acto concurrente espera y la recrea). */
+    private int check(CertificateConfig config, Set<UUID> students, UUID user) {
+        UUID courseId = config.courseId();
+        Optional<Integer> attempts = queue.lock(courseId, user);
+        if (attempts.isEmpty()) return 0;
+        if (!config.enabled() || !students.contains(user)) {
+            queue.delete(courseId, user);
+            return 0;
+        }
+        try {
+            int n = suspended(() -> {
+                ParticipantStatus status = evaluator.evaluate(config, List.of(user), clock.now()).get(user);
+                return issueQualified(courseId, status, issued.issuedTypes(courseId, List.of(user)).getOrDefault(user, Set.of()), null, null);
+            });
+            queue.delete(courseId, user);
+            return n;
+        } catch (RuntimeException e) {
+            if (attempts.get() + 1 >= MAX_ATTEMPTS) {
+                queue.delete(courseId, user);
+                log.warn("Emisión automática abandonada tras {} intentos (curso {}, persona {}): {}", MAX_ATTEMPTS, courseId, user, e.toString());
+            } else {
+                queue.failed(courseId, user);
+                log.info("Emisión automática fallida (curso {}, persona {}); se reintentará: {}", courseId, user, e.toString());
+            }
+            return 0;
+        }
+    }
+
+    /**
+     * Avanza las órdenes sin terminar, de la más antigua a la más nueva, hasta {@code maxItems} personas en total; el avance de cada
+     * persona se confirma al momento (la gestión lo consulta mientras tanto). Devuelve cuántas personas procesó.
+     */
+    @Transactional
+    public int processOrders(int maxItems) {
+        if (!locked()) return 0;
+        int left = maxItems;
+        for (Order o : orders.open()) {
+            if (left <= 0) break;
+            int from = Math.min(o.next(), o.userIds().size());
+            List<UUID> slice = o.userIds().subList(from, Math.min(from + left, o.userIds().size()));
+            left -= slice.size();
+            run(o, slice);
+        }
+        return maxItems - left;
+    }
+
+    private void run(Order o, List<UUID> slice) {
+        int done = o.done();
+        int failed = o.failed();
+        int total = o.userIds().size();
+        if (slice.isEmpty()) {
+            progress(o.id(), done, failed, true);
+            return;
+        }
+        Map<UUID, ParticipantStatus> statuses = Map.of();
+        Map<UUID, Set<CertificateType>> had = Map.of();
+        if (o.kind() == Kind.ISSUE_QUALIFIED) {
+            CertificateConfig config = configs.find(o.courseId()).orElseGet(() -> CertificateConfig.disabled(o.courseId()));
+            Set<UUID> students = new HashSet<>(enrollments.studentIdsAnyState(o.courseId()));
+            List<UUID> eligible = slice.stream().filter(students::contains).toList();
+            statuses = suspended(() -> evaluator.evaluate(config, eligible, clock.now()));
+            had = issued.issuedTypes(o.courseId(), eligible);
+        }
+        for (UUID user : slice) {
+            boolean ok;
+            if (o.kind() == Kind.REGENERATE) {
+                ok = regenerateAll(o, user);
+            } else {
+                ParticipantStatus status = statuses.get(user);
+                Set<CertificateType> mine = had.getOrDefault(user, Set.of());
+                ok = status == null || attempt(o, user, () -> suspended(() -> issueQualified(o.courseId(), status, mine, o.type(), o.requestedBy())));
+            }
+            if (ok) done++;
+            else failed++;
+            progress(o.id(), done, failed, done + failed >= total);
+        }
+    }
+
+    /** Regenera los certificados vigentes de la persona en el curso (del tipo de la orden o de los dos); uno que ya no lo está, se omite. */
+    private boolean regenerateAll(Order o, UUID user) {
+        List<Issued> valid = issued.valid(o.courseId(), List.of(user), o.type());
+        boolean ok = true;
+        for (Issued c : valid) {
+            ok &= attempt(o, user, () -> suspended(() -> {
+                try {
+                    issuance.regenerate(c.id(), o.requestedBy());
+                } catch (DomainException e) {
+                    if (e.code() != ErrorCode.CERTIFICATE_REVOKED) throw e;   // revocado entretanto: nada que regenerar
+                }
+                return 0;
+            }));
+        }
+        return ok;
+    }
+
+    private static boolean attempt(Order o, UUID user, Supplier<Integer> work) {
+        try {
+            work.get();
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("Orden de certificados {} ({}): falló la persona {}: {}", o.id(), o.kind(), user, e.toString());
+            return false;
+        }
+    }
+
+    /**
+     * Emite a la persona cada tipo (el de {@code only}, o los dos si es nulo) que cumple y del que no tiene ningún certificado en el curso,
+     * vigente ni revocado ({@code had}); devuelve cuántos emitió. Uno que otra emisión acabó de crear (409) cuenta como hecho.
+     */
+    private int issueQualified(UUID courseId, ParticipantStatus status, Set<CertificateType> had, CertificateType only, UUID actor) {
+        int n = 0;
+        for (CertificateType type : CertificateType.values()) {
+            if (only != null && type != only) continue;
+            Outcome outcome = type == CertificateType.PARTICIPATION ? status.participation() : status.approval();
+            if (outcome != Outcome.QUALIFIED || had.contains(type)) continue;
+            try {
+                issuance.issue(courseId, status.userId(), type, false, null, actor);
+                n++;
+            } catch (DomainException e) {
+                if (e.code() != ErrorCode.CERTIFICATE_ALREADY_ISSUED) throw e;
+            }
+        }
+        return n;
+    }
+
+    private void progress(UUID orderId, int done, int failed, boolean finished) {
+        own.executeWithoutResult(s -> orders.progress(orderId, done, failed, finished));
+    }
+
+    private <T> T suspended(Supplier<T> work) { return outside.execute(s -> work.get()); }
+
+    private boolean locked() {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended('certificate-jobs:' || coalesce(current_setting('app.tenant_id', true), ''), 0))",
+                Boolean.class));
+    }
+}

@@ -102,10 +102,12 @@ public class CertificateService {
     private final EndorsementStore endorsements;
     private final TemplateStore templates;
     private final IssuedStore issued;
+    private final CertificateTriggers triggers;
 
     CertificateService(Courses courses, Permissions permissions, Enrollments enrollments, CourseCompletion completion,
                        CertificateConfigStore configs, CertificateEvaluator evaluator, CertificateClock clock, CourseGroups groups,
-                       UserAccounts accounts, EndorsementStore endorsements, TemplateStore templates, IssuedStore issued) {
+                       UserAccounts accounts, EndorsementStore endorsements, TemplateStore templates, IssuedStore issued,
+                       CertificateTriggers triggers) {
         this.courses = courses;
         this.permissions = permissions;
         this.enrollments = enrollments;
@@ -118,6 +120,7 @@ public class CertificateService {
         this.endorsements = endorsements;
         this.templates = templates;
         this.issued = issued;
+        this.triggers = triggers;
     }
 
     @Transactional(readOnly = true)
@@ -223,7 +226,7 @@ public class CertificateService {
      * Da o retira el visto bueno a estos estudiantes; devuelve a cuántos les cambió. Todo o nada: si alguno no es estudiante del curso
      * o quien llama no lo ve, 404 sin tocar a nadie; si el curso exige el visto bueno y alguno ya tiene un certificado vigente del curso,
      * retirarlo es 409 {@code CERTIFICATE_ENDORSEMENT_LOCKED} (spec §4.2, punto 3), también sin tocar a nadie. No mira el periodo
-     * cerrado (spec §10).
+     * cerrado (spec §10). Darlo encola a esas personas para la emisión automática; retirarlo, no.
      */
     @Transactional
     public int endorse(UUID courseId, Collection<UUID> userIds, boolean endorsed) {
@@ -238,7 +241,10 @@ public class CertificateService {
         if (!endorsed && config(courseId).requireEndorsement() && issued.anyValid(courseId, asked)) {
             throw new DomainException(ErrorCode.CERTIFICATE_ENDORSEMENT_LOCKED);
         }
-        return endorsed ? endorsements.endorse(courseId, asked, me) : endorsements.retract(courseId, asked);
+        if (!endorsed) return endorsements.retract(courseId, asked);
+        int changed = endorsements.endorse(courseId, asked, me);
+        triggers.endorsed(courseId, asked);   // recibir el visto bueno es un acto sobre la persona (spec §4.6)
+        return changed;
     }
 
     private void requireIssue(UUID me, CourseView course) {

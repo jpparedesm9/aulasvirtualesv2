@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.certificate.internal.CertificateEvaluator.ParticipantStatus;
 import cloud.aulasvirtuales.lms.certificate.internal.IssuedStore.Issued;
 import cloud.aulasvirtuales.lms.certificate.internal.IssuedStore.NewIssued;
 import cloud.aulasvirtuales.lms.certificate.internal.SnapshotBuilder.Built;
@@ -26,9 +27,14 @@ import cloud.aulasvirtuales.lms.storage.ImportRequest;
 import cloud.aulasvirtuales.lms.storage.UploadRequest.Visibility;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +42,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -45,14 +52,20 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Un código que ya existe (aquí o en otra institución) no aborta nada: se reintenta con otro, hasta {@value #MAX_CODE_ATTEMPTS} veces.
  * <p>
  * {@link #issue}, {@link #regenerate} y {@link #revoke} no comprueban permisos (los usan también los trabajos, sin usuario); los
- * métodos {@code …ByHand} son los de la API: {@code certificate:issue} en el curso y, para un docente restringido, solo sus estudiantes
- * ({@link CourseGroups#visibleStudents}, Ruling 14); revocar pide {@code certificate:manage}. Ninguno mira el periodo cerrado (spec §10).
+ * métodos {@code …ByHand} y las órdenes en bloque son los de la API: {@code certificate:issue} en el curso y, para un docente
+ * restringido, solo sus estudiantes ({@link CourseGroups#visibleStudents}, Ruling 14); revocar pide {@code certificate:manage}.
+ * Ninguno mira el periodo cerrado (spec §10).
  */
 @Service
 public class IssuanceService {
 
     static final int MAX_CODE_ATTEMPTS = 5;
     static final int MAX_TEXT = 500;
+    /** Como mucho estas personas elegidas en una orden en bloque. */
+    static final int MAX_ORDER_USERS = 500;
+
+    /** Avance de una orden en bloque: {@code status} PENDING, RUNNING o DONE; {@code total}: personas que abarca. */
+    public record OrderView(String status, int done, int failed, int total) { }
 
     private static final Logger log = LoggerFactory.getLogger(IssuanceService.class);
     private static final Locale DEFAULT_LOCALE = Locale.forLanguageTag("es");
@@ -70,13 +83,17 @@ public class IssuanceService {
     private final Enrollments enrollments;
     private final CourseGroups groups;
     private final CertificateClock clock;
+    private final CertificateConfigStore configs;
+    private final CertificateEvaluator evaluator;
+    private final OrderStore orders;
     private final CertificateRenderer renderer = new CertificateRenderer();
     /** Transacción propia de cada escritura: un fallo no arrastra a quien llama (p. ej. el trabajo que procesa la cola). */
     private final TransactionTemplate write;
 
     IssuanceService(TemplateService templates, SnapshotBuilder snapshots, IssuedStore store, CodeGenerator codes, Assets assets,
                     Notifications notifications, Messages messages, UserAccounts accounts, Courses courses, Permissions permissions,
-                    Enrollments enrollments, CourseGroups groups, CertificateClock clock, PlatformTransactionManager txm) {
+                    Enrollments enrollments, CourseGroups groups, CertificateClock clock, CertificateConfigStore configs,
+                    CertificateEvaluator evaluator, OrderStore orders, PlatformTransactionManager txm) {
         this.templates = templates;
         this.snapshots = snapshots;
         this.store = store;
@@ -90,6 +107,9 @@ public class IssuanceService {
         this.enrollments = enrollments;
         this.groups = groups;
         this.clock = clock;
+        this.configs = configs;
+        this.evaluator = evaluator;
+        this.orders = orders;
         this.write = new TransactionTemplate(txm);
         this.write.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -213,6 +233,58 @@ public class IssuanceService {
             return store.revoke(certificateId, trimmed, actor);
         });
         if (!Boolean.TRUE.equals(done)) throw new DomainException(ErrorCode.CERTIFICATE_REVOKED);
+    }
+
+    /**
+     * Orden en bloque para el trabajo ({@link CertificateJobs#processOrders}); devuelve su id. Permiso (403), luego valores (422):
+     * {@code kind} {@code ISSUE_QUALIFIED} o {@code REGENERATE}, {@code type} opcional (nulo = los dos), {@code userIds} opcional
+     * (nulo = todo el curso; como mucho {@value #MAX_ORDER_USERS}). Las personas se fijan ahora, entre los estudiantes que quien pide
+     * ve ({@link CourseGroups#visibleStudents}, Ruling 14): para emitir, las que cumplen algún tipo pedido y no tienen ningún
+     * certificado de ese tipo, vigente ni revocado; para regenerar, las que tienen alguno vigente de ese tipo. Sin nadie, nace terminada.
+     */
+    @Transactional
+    public UUID createOrder(UUID courseId, String kind, String type, List<UUID> userIds) {
+        UUID me = currentUser();
+        requireIssue(me, courses.require(courseId));
+        OrderStore.Kind k = OrderStore.Kind.parse(kind);
+        CertificateType t = type == null ? null : CertificateType.parse(type);
+        if (userIds != null && (userIds.size() > MAX_ORDER_USERS || userIds.contains(null))) throw new DomainException(ErrorCode.VALIDATION);
+        Collection<UUID> asked = userIds == null ? enrollments.studentIdsAnyState(courseId) : new LinkedHashSet<>(userIds);
+        Set<UUID> visible = groups.visibleStudents(me, courseId, asked);
+        List<UUID> people = asked.stream().filter(visible::contains).toList();
+        List<UUID> targets = k == OrderStore.Kind.ISSUE_QUALIFIED ? qualifiedWithoutCertificate(courseId, people, t)
+                : store.valid(courseId, people, t).stream().map(Issued::userId).distinct().toList();
+        UUID id = UUID.randomUUID();
+        orders.create(id, courseId, k, t, targets, me);
+        return id;
+    }
+
+    /** Avance de una orden del curso: {@code certificate:issue} (403); de otro curso o inexistente, 404. */
+    @Transactional(readOnly = true)
+    public OrderView order(UUID courseId, UUID orderId) {
+        requireIssue(currentUser(), courses.require(courseId));
+        OrderStore.Order o = orders.find(orderId).filter(x -> courseId.equals(x.courseId()))
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        return new OrderView(o.status(), o.done(), o.failed(), o.userIds().size());
+    }
+
+    /** Quienes cumplen algún tipo (el pedido o los dos) del que no tienen ningún certificado en el curso, vigente ni revocado. */
+    private List<UUID> qualifiedWithoutCertificate(UUID courseId, List<UUID> people, CertificateType only) {
+        if (people.isEmpty()) return List.of();
+        CertificateConfig config = configs.find(courseId).orElseGet(() -> CertificateConfig.disabled(courseId));
+        Map<UUID, ParticipantStatus> statuses = evaluator.evaluate(config, people, clock.now());
+        Map<UUID, Set<CertificateType>> had = store.issuedTypes(courseId, people);
+        List<UUID> out = new ArrayList<>();
+        for (UUID user : people) {
+            ParticipantStatus s = statuses.get(user);
+            Set<CertificateType> mine = had.getOrDefault(user, Set.of());
+            boolean participation = (only == null || only == CertificateType.PARTICIPATION) && s.participation() == Outcome.QUALIFIED
+                    && !mine.contains(CertificateType.PARTICIPATION);
+            boolean approval = (only == null || only == CertificateType.APPROVAL) && s.approval() == Outcome.QUALIFIED
+                    && !mine.contains(CertificateType.APPROVAL);
+            if (participation || approval) out.add(user);
+        }
+        return out;
     }
 
     private UUID storePdf(Built built, String code) {

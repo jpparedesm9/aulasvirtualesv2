@@ -123,6 +123,13 @@ app:
     # Certificados: zona horaria en la que se calculan todas las fechas impresas (emisión, inicio y fin del curso), la misma para
     # todos los participantes (no se usa la zona del perfil). No hay zona por institución.
     zone: ${CERTIFICATE_ZONE:America/Guayaquil}
+    # Trabajo de emisión (respeta app.scheduling.enabled): cada process-delay, por institución, barre los cierres de tareas, re-evalúa
+    # hasta checks-per-tick personas de la cola (solo la llenan actos sobre la persona) y avanza order-items-per-tick personas de las
+    # órdenes en bloque.
+    process-delay: PT30S
+    initial-delay: PT45S
+    checks-per-tick: 100
+    order-items-per-tick: 50
   forum:
     # Comunidad del curso: ventana de edición, retención de reportes, limpieza periódica y paginación.
     # El tope de bytes de los adjuntos está en app.storage.forum.max-attachment-bytes.
