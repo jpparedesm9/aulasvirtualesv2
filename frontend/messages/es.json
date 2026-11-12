@@ -4443,5 +4443,171 @@
       "running": "Procesando certificados: {processed} de {total}…",
       "finished": "Terminada: {done} de {total}{failed, plural, =0 {} other {; # con error}}."
     }
+  },
+  "legal": {
+    "draftBanner": "Borrador — pendiente de revisión",
+    "draftNote": "Este texto es un borrador en lenguaje claro. El propietario de la plataforma lo revisará antes de darlo por definitivo. No es asesoría legal.",
+    "updated": "Última actualización: 12 de noviembre de 2026",
+    "contactPlaceholder": "[correo de contacto]",
+    "navLabel": "Documentos legales",
+    "privacyLink": "Privacidad",
+    "termsLink": "Términos",
+    "home": "Aulas Virtuales",
+    "privacy": {
+      "metaTitle": "Política de privacidad",
+      "metaDescription": "Qué datos trata Aulas Virtuales, para qué, con quién los comparte y cómo ejercer tus derechos.",
+      "title": "Política de privacidad",
+      "intro": "Aulas Virtuales es una plataforma para que colegios, institutos, empresas y academias tengan su propio campus en línea. Aquí explicamos, con palabras sencillas, qué datos trata la plataforma y por qué.",
+      "sections": {
+        "1": {
+          "title": "Quién es responsable de tus datos",
+          "paragraphs": {
+            "1": "Cada institución usa la plataforma para su propio campus. Los datos de sus estudiantes, docentes y personal son de esa institución: ella decide para qué se usan y la plataforma los trata por encargo suyo.",
+            "2": "La plataforma es responsable directa solo de los datos de quien registra una institución o nos escribe, y de la operación técnica del servicio."
+          }
+        },
+        "2": {
+          "title": "Qué datos tratamos",
+          "paragraphs": {
+            "1": "Según lo que cada institución use, la plataforma guarda:"
+          },
+          "items": {
+            "1": "Cuenta: nombre, nombre de usuario, correo electrónico y, cuando la institución lo registra, cédula o documento de identidad.",
+            "2": "Actividad en los cursos: matrículas, avance, mensajes y publicaciones en la comunidad.",
+            "3": "Entregas y notas: archivos y textos que entregas, calificaciones y comentarios del docente.",
+            "4": "Certificados emitidos y su código de verificación.",
+            "5": "Notificaciones por correo electrónico (por ejemplo, avisos de cursos, recuperación de contraseña).",
+            "6": "Datos técnicos necesarios para operar y proteger el servicio: registros de acceso y de auditoría, dirección IP y navegador."
+          }
+        },
+        "3": {
+          "title": "Ingreso con Google o Microsoft",
+          "paragraphs": {
+            "1": "Si la institución lo activa, puedes entrar con tu cuenta de Google o de Microsoft. Pedimos únicamente los permisos «openid», «email» y «profile»: recibimos tu nombre, tu correo y el identificador de tu cuenta en ese proveedor.",
+            "2": "No recibimos tu foto, tus contactos, tus archivos ni tu calendario, y no actuamos en tu cuenta de Google o de Microsoft. Puedes quitar el vínculo desde tu perfil. Seguir entrando con usuario y contraseña siempre es posible."
+          }
+        },
+        "4": {
+          "title": "Para qué usamos los datos",
+          "items": {
+            "1": "Darte acceso a tu institución y a sus cursos.",
+            "2": "Que los docentes y la institución gestionen matrículas, entregas, notas y certificados.",
+            "3": "Enviarte avisos del servicio.",
+            "4": "Mantener la seguridad, resolver fallos y hacer respaldos.",
+            "5": "No vendemos tus datos ni los usamos para publicidad."
+          }
+        },
+        "5": {
+          "title": "Con quién se comparten",
+          "paragraphs": {
+            "1": "Para prestar el servicio usamos proveedores que tratan datos por encargo nuestro:"
+          },
+          "items": {
+            "1": "Cloudflare: alojamiento, red de entrega de contenido y almacenamiento de archivos (R2).",
+            "2": "Google y Microsoft: solo para el ingreso con sus cuentas, si lo usas.",
+            "3": "Servicio de vídeo: almacenamiento y reproducción de las clases en vídeo.",
+            "4": "Proveedor de correo electrónico: envío de notificaciones.",
+            "5": "Proveedores de inteligencia artificial (Amazon Bedrock, DeepInfra y Anthropic): solo si la plataforma activa funciones de IA, y únicamente con el contenido necesario para responder cada consulta.",
+            "6": "Además, podemos entregar datos si una autoridad competente lo exige conforme a la ley."
+          }
+        },
+        "6": {
+          "title": "Respaldos y conservación",
+          "paragraphs": {
+            "1": "Hacemos copias de seguridad para poder recuperar el servicio. Conservamos los datos mientras tu cuenta o tu institución estén activas y, después, el tiempo necesario para cumplir obligaciones legales o resolver reclamaciones. Los respaldos se renuevan de forma periódica."
+          }
+        },
+        "7": {
+          "title": "Cookies",
+          "paragraphs": {
+            "1": "Usamos solo cookies necesarias: mantener tu sesión iniciada y recordar tu idioma. No usamos cookies de publicidad ni de seguimiento entre sitios."
+          }
+        },
+        "8": {
+          "title": "Tus derechos",
+          "paragraphs": {
+            "1": "Puedes pedir acceso, corrección o eliminación de tus datos, o su portabilidad. Para los datos de una institución, escribe primero a esa institución, que es la responsable; si no te responde, o se trata de la plataforma, escríbenos al contacto de abajo."
+          }
+        },
+        "9": {
+          "title": "Cambios y contacto",
+          "paragraphs": {
+            "1": "Si cambiamos esta política, actualizaremos la fecha de esta página.",
+            "2": "Contacto de la plataforma: {contact}"
+          }
+        }
+      }
+    },
+    "terms": {
+      "metaTitle": "Términos de uso",
+      "metaDescription": "Las condiciones para usar Aulas Virtuales: cuentas, uso aceptable, contenido, disponibilidad y responsabilidad.",
+      "title": "Términos de uso",
+      "intro": "Estas son las reglas básicas para usar Aulas Virtuales. Al crear una cuenta o usar el servicio, aceptas estos términos.",
+      "sections": {
+        "1": {
+          "title": "El servicio",
+          "paragraphs": {
+            "1": "Aulas Virtuales ofrece a cada institución un campus en línea con cursos, matrícula, entregas, notas, certificados y comunidad. Cada institución administra su campus y a sus usuarios."
+          }
+        },
+        "2": {
+          "title": "Cuentas y acceso",
+          "items": {
+            "1": "Das datos verdaderos y mantienes seguras tus credenciales.",
+            "2": "Eres responsable de lo que ocurra con tu cuenta; avisa si sospechas un uso no autorizado.",
+            "3": "Puedes entrar con usuario y contraseña o, si tu institución lo permite, con Google o Microsoft.",
+            "4": "La institución decide quién puede registrarse y puede suspender cuentas."
+          }
+        },
+        "3": {
+          "title": "Uso aceptable",
+          "paragraphs": {
+            "1": "No está permitido:"
+          },
+          "items": {
+            "1": "Usar el servicio para fines ilegales, para acosar o para suplantar a otra persona.",
+            "2": "Subir contenido que infrinja derechos de terceros o que contenga software malicioso.",
+            "3": "Intentar acceder a datos de otras instituciones, saltarse límites o interferir con el servicio."
+          }
+        },
+        "4": {
+          "title": "Contenido",
+          "paragraphs": {
+            "1": "El contenido que suben las instituciones y sus usuarios sigue siendo suyo. Nos autorizan a almacenarlo, procesarlo y mostrarlo solo para prestar el servicio. Cada institución es responsable de tener derecho a usar lo que publica."
+          }
+        },
+        "5": {
+          "title": "Planes y pagos",
+          "paragraphs": {
+            "1": "Algunos planes tienen costo según el número de usuarios, como se muestra en la página principal. Los cobros entre una institución y sus estudiantes son responsabilidad de esa institución."
+          }
+        },
+        "6": {
+          "title": "Disponibilidad y respaldos",
+          "paragraphs": {
+            "1": "Trabajamos para mantener el servicio disponible y hacemos respaldos, pero no garantizamos que funcione sin interrupciones ni errores. Puede haber mantenimiento programado."
+          }
+        },
+        "7": {
+          "title": "Suspensión y cierre",
+          "paragraphs": {
+            "1": "Podemos suspender cuentas o instituciones que incumplan estos términos. Una institución puede cerrar su campus; cómo se conservan o entregan sus datos se rige por la política de privacidad."
+          }
+        },
+        "8": {
+          "title": "Responsabilidad",
+          "paragraphs": {
+            "1": "El servicio se ofrece tal como está. En la medida que permita la ley, la plataforma no responde por daños indirectos ni por pérdidas derivadas de interrupciones o del contenido publicado por terceros."
+          }
+        },
+        "9": {
+          "title": "Cambios y contacto",
+          "paragraphs": {
+            "1": "Podemos actualizar estos términos; la fecha de esta página indica la última versión. Seguir usando el servicio significa aceptar los cambios.",
+            "2": "Contacto de la plataforma: {contact}"
+          }
+        }
+      }
+    }
   }
 }

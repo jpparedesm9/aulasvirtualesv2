@@ -529,6 +529,31 @@ describe('proxy app modes', () => {
     }
   });
 
+  it('serves /privacidad and /terminos on the main domain in all and public modes, never on an institution host', async () => {
+    for (const mode of [undefined, 'public']) {
+      await withMode(mode, async () => {
+        for (const page of ['/privacidad', '/terminos']) {
+          const res = await proxy(platformReq(page));
+          expect(res.status).toBe(200);
+          expect(rewrittenTo(res)).toContain(`/platform${page}`);
+          const onTenant = await proxy(tenantReq(page));
+          expect(onTenant.status).toBe(404);
+          expect(rewrittenTo(onTenant)).toBe('');
+        }
+      });
+    }
+  });
+
+  it('admin mode does not serve /privacidad nor /terminos (the admin portal only has login and console)', async () => {
+    await withMode('admin', async () => {
+      for (const page of ['/privacidad', '/terminos']) {
+        const res = await proxy(adminReq(page));
+        expect(rewrittenTo(res)).toBe('');
+        expect(redirectedTo(res)).toBe('https://admin.aulasvirtuales.cloud/login');
+      }
+    });
+  });
+
   it('admin mode does not serve the SSO callback', async () => {
     await withMode('admin', async () => {
       const res = await proxy(adminReq('/sso/callback/google?code=c&state=s'));

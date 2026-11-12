@@ -47,4 +47,11 @@ describe('LandingPage pricing', () => {
     expect(screen.queryByRole('link', { name: 'Precios' })).toBeNull();
     expect(screen.getByText('Puedes empezar gratis; después hay planes de pago según el número de usuarios.')).toBeInTheDocument();
   });
+
+  it('el pie enlaza a privacidad y términos del dominio principal', async () => {
+    await show(null);
+    const footer = screen.getByRole('contentinfo');
+    expect(within(footer).getByRole('link', { name: 'Privacidad' })).toHaveAttribute('href', '/privacidad');
+    expect(within(footer).getByRole('link', { name: 'Términos' })).toHaveAttribute('href', '/terminos');
+  });
 });

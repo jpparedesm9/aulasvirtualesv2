@@ -4443,5 +4443,171 @@
       "running": "Processing certificates: {processed} of {total}…",
       "finished": "Finished: {done} of {total}{failed, plural, =0 {} other {; # failed}}."
     }
+  },
+  "legal": {
+    "draftBanner": "Draft — pending review",
+    "draftNote": "This text is a plain-language draft. The platform owner will review it before it is final. It is not legal advice.",
+    "updated": "Last updated: November 12, 2026",
+    "contactPlaceholder": "[contact email]",
+    "navLabel": "Legal documents",
+    "privacyLink": "Privacy",
+    "termsLink": "Terms",
+    "home": "Aulas Virtuales",
+    "privacy": {
+      "metaTitle": "Privacy policy",
+      "metaDescription": "What data Aulas Virtuales processes, why, who it is shared with and how to exercise your rights.",
+      "title": "Privacy policy",
+      "intro": "Aulas Virtuales is a platform where schools, institutes, companies and academies run their own online campus. Here we explain, in plain words, what data the platform processes and why.",
+      "sections": {
+        "1": {
+          "title": "Who is responsible for your data",
+          "paragraphs": {
+            "1": "Each institution uses the platform for its own campus. The data of its students, teachers and staff belongs to that institution: it decides what it is used for, and the platform processes it on its behalf.",
+            "2": "The platform is directly responsible only for the data of whoever registers an institution or writes to us, and for the technical operation of the service."
+          }
+        },
+        "2": {
+          "title": "What data we process",
+          "paragraphs": {
+            "1": "Depending on what each institution uses, the platform stores:"
+          },
+          "items": {
+            "1": "Account: name, username, email address and, when the institution records it, national ID or identity document number.",
+            "2": "Course activity: enrolments, progress, messages and community posts.",
+            "3": "Submissions and grades: files and text you hand in, marks and teacher comments.",
+            "4": "Certificates issued and their verification code.",
+            "5": "Email notifications (for example course notices and password recovery).",
+            "6": "Technical data needed to run and protect the service: access and audit logs, IP address and browser."
+          }
+        },
+        "3": {
+          "title": "Signing in with Google or Microsoft",
+          "paragraphs": {
+            "1": "If your institution turns it on, you can sign in with your Google or Microsoft account. We ask only for the \"openid\", \"email\" and \"profile\" permissions: we receive your name, your email and your account identifier at that provider.",
+            "2": "We do not receive your photo, contacts, files or calendar, and we do not act on your Google or Microsoft account. You can remove the link from your profile. Signing in with username and password is always possible."
+          }
+        },
+        "4": {
+          "title": "What we use the data for",
+          "items": {
+            "1": "Giving you access to your institution and its courses.",
+            "2": "Letting teachers and the institution manage enrolments, submissions, grades and certificates.",
+            "3": "Sending you service notices.",
+            "4": "Keeping the service secure, fixing faults and making backups.",
+            "5": "We do not sell your data or use it for advertising."
+          }
+        },
+        "5": {
+          "title": "Who it is shared with",
+          "paragraphs": {
+            "1": "To provide the service we use providers that process data on our behalf:"
+          },
+          "items": {
+            "1": "Cloudflare: hosting, content delivery network and file storage (R2).",
+            "2": "Google and Microsoft: only for signing in with their accounts, if you use it.",
+            "3": "Video service: storage and playback of video lessons.",
+            "4": "Email provider: sending notifications.",
+            "5": "Artificial intelligence providers (Amazon Bedrock, DeepInfra and Anthropic): only if the platform turns on AI features, and only with the content needed to answer each request.",
+            "6": "We may also hand over data if a competent authority requires it by law."
+          }
+        },
+        "6": {
+          "title": "Backups and retention",
+          "paragraphs": {
+            "1": "We make backups so the service can be restored. We keep data while your account or institution is active and, afterwards, for as long as needed to meet legal obligations or settle claims. Backups are rotated periodically."
+          }
+        },
+        "7": {
+          "title": "Cookies",
+          "paragraphs": {
+            "1": "We use only necessary cookies: to keep you signed in and to remember your language. We do not use advertising or cross-site tracking cookies."
+          }
+        },
+        "8": {
+          "title": "Your rights",
+          "paragraphs": {
+            "1": "You can ask for access, correction or deletion of your data, or for its portability. For an institution's data, write to that institution first, as it is the responsible party; if it does not reply, or the matter concerns the platform, write to the contact below."
+          }
+        },
+        "9": {
+          "title": "Changes and contact",
+          "paragraphs": {
+            "1": "If we change this policy, we will update the date on this page.",
+            "2": "Platform contact: {contact}"
+          }
+        }
+      }
+    },
+    "terms": {
+      "metaTitle": "Terms of use",
+      "metaDescription": "The conditions for using Aulas Virtuales: accounts, acceptable use, content, availability and liability.",
+      "title": "Terms of use",
+      "intro": "These are the basic rules for using Aulas Virtuales. By creating an account or using the service, you accept these terms.",
+      "sections": {
+        "1": {
+          "title": "The service",
+          "paragraphs": {
+            "1": "Aulas Virtuales gives each institution an online campus with courses, enrolment, submissions, grades, certificates and community. Each institution manages its campus and its users."
+          }
+        },
+        "2": {
+          "title": "Accounts and access",
+          "items": {
+            "1": "You give true information and keep your credentials safe.",
+            "2": "You are responsible for what happens with your account; tell us if you suspect unauthorised use.",
+            "3": "You can sign in with username and password or, if your institution allows it, with Google or Microsoft.",
+            "4": "The institution decides who can register and may suspend accounts."
+          }
+        },
+        "3": {
+          "title": "Acceptable use",
+          "paragraphs": {
+            "1": "You may not:"
+          },
+          "items": {
+            "1": "Use the service for illegal purposes, to harass, or to impersonate someone else.",
+            "2": "Upload content that infringes third-party rights or contains malicious software.",
+            "3": "Try to access other institutions' data, bypass limits or interfere with the service."
+          }
+        },
+        "4": {
+          "title": "Content",
+          "paragraphs": {
+            "1": "Content uploaded by institutions and their users remains theirs. They allow us to store, process and display it only to provide the service. Each institution is responsible for having the right to use what it publishes."
+          }
+        },
+        "5": {
+          "title": "Plans and payments",
+          "paragraphs": {
+            "1": "Some plans have a cost based on the number of users, as shown on the main page. Charges between an institution and its students are the institution's responsibility."
+          }
+        },
+        "6": {
+          "title": "Availability and backups",
+          "paragraphs": {
+            "1": "We work to keep the service available and we make backups, but we do not guarantee it will run without interruptions or errors. Scheduled maintenance may occur."
+          }
+        },
+        "7": {
+          "title": "Suspension and closure",
+          "paragraphs": {
+            "1": "We may suspend accounts or institutions that breach these terms. An institution may close its campus; how its data is kept or handed over is governed by the privacy policy."
+          }
+        },
+        "8": {
+          "title": "Liability",
+          "paragraphs": {
+            "1": "The service is provided as is. To the extent the law allows, the platform is not liable for indirect damages or for losses arising from interruptions or from content published by third parties."
+          }
+        },
+        "9": {
+          "title": "Changes and contact",
+          "paragraphs": {
+            "1": "We may update these terms; the date on this page shows the latest version. Continuing to use the service means accepting the changes.",
+            "2": "Platform contact: {contact}"
+          }
+        }
+      }
+    }
   }
 }

@@ -40,6 +40,13 @@ describe('tenant /login (pie)', () => {
     expect(screen.getByRole('link', { name: '¿Olvidaste tu contraseña?' })).toBeInTheDocument();
   });
 
+  it('el pie enlaza con URLs absolutas a privacidad y términos del dominio principal', async () => {
+    mocks.fetchBackend.mockResolvedValueOnce(answer(200, { contactEmail: null }));
+    render(<>{await footerOf()}</>);
+    expect(screen.getByRole('link', { name: 'Privacidad' })).toHaveAttribute('href', expect.stringMatching(/^https?:\/\/[^/]+\/privacidad$/));
+    expect(screen.getByRole('link', { name: 'Términos' })).toHaveAttribute('href', expect.stringMatching(/^https?:\/\/[^/]+\/terminos$/));
+  });
+
   it('al vaciar el contacto el enlace desaparece en la siguiente carga', async () => {
     mocks.fetchBackend
       .mockResolvedValueOnce(answer(200, { contactEmail: 'a@b.test' }))

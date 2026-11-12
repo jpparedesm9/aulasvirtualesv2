@@ -9,6 +9,7 @@ import { ProofStrip } from './proof-strip';
 import { QuickStart } from './quick-start';
 import { SegmentsTabs } from './segments-tabs';
 import { CategoryTree, CHIP, Fragment } from './ui-fragment';
+import { LEGAL_PATHS } from '@/lib/legal/links';
 import { formatUsd } from '@/lib/billing/money';
 import type { PublicPlans } from '@/lib/billing/types';
 import type { DirectoryResult } from '@/lib/landing/server';
@@ -46,6 +47,7 @@ function Shot({ photo, ratio, alt = '', className = '' }: { photo: Photo | null;
 export async function LandingPage({ baseDomain, directory, plans, locale, accessHref }: Props) {
   const t = await getTranslations('landing');
   const tp = await getTranslations('platform');
+  const tl = await getTranslations('legal');
   const showDirectory = directory.enabled || directory.error;
   const I = LANDING_IMAGES;
   const hasPlans = (plans?.plans.length ?? 0) > 0;
@@ -362,6 +364,8 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
                 <span className="py-3 font-semibold text-fg-primary">{t('footerContact')}</span>
                 {mailto ? <a className="py-3 text-fg-muted hover:text-fg-primary" href={mailto}>{t('priceCta')}</a> : null}
                 {accessHref ? <a className="py-3 text-fg-muted hover:text-fg-primary" href={accessHref}>{tp('platformAccess')}</a> : null}
+                <a className="py-3 text-fg-muted hover:text-fg-primary" href={LEGAL_PATHS.privacy}>{tl('privacyLink')}</a>
+                <a className="py-3 text-fg-muted hover:text-fg-primary" href={LEGAL_PATHS.terms}>{tl('termsLink')}</a>
               </div>
             </nav>
           </div>

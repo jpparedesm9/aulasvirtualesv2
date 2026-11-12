@@ -23,6 +23,8 @@ const PROTECTED_TENANT = [/^\/admin(\/|$)/, /^\/profile(\/|$)/, /^\/design(\/|$)
 const PROTECTED_PLATFORM = [/^\/console(\/|$)/];
 /** Regreso central del SSO: solo existe en el dominio principal (en una institución es 404; el portal admin no lo sirve). */
 const SSO_CALLBACK = /^\/sso\/callback(\/|$)/;
+/** Privacidad y términos: páginas públicas solo del dominio principal (en una institución son 404; el login de la institución enlaza al dominio principal). */
+const PLATFORM_LEGAL = /^\/(privacidad|terminos)(\/|$)/;
 
 type AppMode = 'all' | 'public' | 'admin';
 /** Se lee de process.env (como STORAGE_ORIGINS): el proxy no usa env(). */
@@ -82,7 +84,7 @@ export function proxy(request: NextRequest) {
   const path = url.pathname;
   const passthrough = PASSTHROUGH.some((re) => re.test(path));
 
-  if (!passthrough && kind === 'tenant' && SSO_CALLBACK.test(path)) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
+  if (!passthrough && kind === 'tenant' && (SSO_CALLBACK.test(path) || PLATFORM_LEGAL.test(path))) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
 
   if (!passthrough) {
     const platformOnly = PLATFORM_ONLY.some((re) => re.test(path));
