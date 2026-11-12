@@ -154,6 +154,13 @@
 			<groupId>com.github.ben-manes.caffeine</groupId>
 			<artifactId>caffeine</artifactId>
 		</dependency>
+		<!-- OIDC de Google y Microsoft (Frente D): validación del ID token. Ya llega con el servidor de recursos (spring-security-oauth2-jose);
+		     el BOM de Boot 4.1 no la gestiona, así que se fija en la misma versión que trae Spring Security (subirla con Boot). -->
+		<dependency>
+			<groupId>com.nimbusds</groupId>
+			<artifactId>nimbus-jose-jwt</artifactId>
+			<version>10.9.1</version> <!-- fijado 2026-11-12 = la transitiva de spring-security-oauth2-jose 4.1.1 -->
+		</dependency>
 		<!-- Argon2 -->
 		<dependency>
 			<groupId>org.bouncycastle</groupId>

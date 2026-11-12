@@ -76,12 +76,11 @@ public class SsoSettingsController {
         // view() (no fresh().values()): un secreto guardado pero ilegible con la clave maestra actual sigue figurando como guardado.
         Map<String, SettingView> v = settings.view(SettingKeys.AUTH_SSO).stream().collect(Collectors.toMap(SettingView::key, Function.identity()));
         String expires = v.get(SettingKeys.AUTH_MICROSOFT_SECRET_EXPIRES_AT).value();
-        String base = props.callbackBaseUrl().replaceAll("/+$", "");
         return new SsoView(
                 new GoogleView(nz(v.get(SettingKeys.AUTH_GOOGLE_CLIENT_ID).value()), v.get(SettingKeys.AUTH_GOOGLE_CLIENT_SECRET).set()),
                 new MicrosoftView(nz(v.get(SettingKeys.AUTH_MICROSOFT_CLIENT_ID).value()), v.get(SettingKeys.AUTH_MICROSOFT_CLIENT_SECRET).set(),
                         expires, expiresSoon(expires)),
-                new RedirectUris(base + "/sso/callback/google", base + "/sso/callback/microsoft"));
+                new RedirectUris(props.redirectUri("google"), props.redirectUri("microsoft")));
     }
 
     @PutMapping

@@ -20,4 +20,9 @@ public record OidcProperties(String callbackBaseUrl, String googleIssuer, String
         if (flowTtl == null) flowTtl = Duration.ofMinutes(10);
         if (passTtl == null) passTtl = Duration.ofSeconds(60);
     }
+
+    /** {@code <callbackBaseUrl sin barras finales>/sso/callback/{provider}}: el {@code redirect_uri} registrado en el proveedor. */
+    public String redirectUri(String provider) {
+        return callbackBaseUrl.replaceAll("/+$", "") + "/sso/callback/" + provider;
+    }
 }
