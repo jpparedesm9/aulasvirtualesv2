@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.auth.internal.sso;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
@@ -26,6 +27,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 
@@ -34,8 +36,8 @@ class SsoAccountResolverTest extends AbstractIntegrationTest {
 
     @Autowired TestFixtures fixtures;
     @Autowired SsoAccountResolver resolver;
-    @Autowired UserAccounts accounts;
-    @Autowired ExternalIdentityRepository links;
+    @MockitoSpyBean UserAccounts accounts;
+    @MockitoSpyBean ExternalIdentityRepository links;
     @Autowired ApplicationEvents events;
     @MockitoBean UserSlotGuard slots;
 
@@ -256,5 +258,81 @@ class SsoAccountResolverTest extends AbstractIntegrationTest {
         UserAccount after = in(t, () -> accounts.findById(maria.id()).orElseThrow());
         assertThat(after.locked()).isTrue();
         assertThat(after.lastLoginAt()).isNotNull();
+    }
+
+    @Test
+    void sameSubjectRaceIsRetryableNotLinkedElsewhere() {
+        var t = fixtures.provision("sso-r13");
+        UserAccount maria = register(t, "maria@colegio.edu.ec");
+        in(t, () -> links.saveAndFlush(new ExternalIdentity(maria.id(), "google", "g-13", "maria@colegio.edu.ec")));
+        // la lectura previa no ve el vínculo que otro ingreso de la misma persona acaba de crear
+        doReturn(java.util.Optional.empty()).when(links).findByProviderAndSubject("google", "g-13");
+        doReturn(java.util.Optional.empty()).when(links).findByUserIdAndProvider(maria.id(), "google");
+
+        expectFailure(t, google("g-13", "maria@colegio.edu.ec", null), ANYONE, "failed");
+    }
+
+    @Test
+    void otherSubjectRaceForSameAccountIsLinkedElsewhere() {
+        var t = fixtures.provision("sso-r14");
+        UserAccount maria = register(t, "maria@colegio.edu.ec");
+        in(t, () -> links.saveAndFlush(new ExternalIdentity(maria.id(), "google", "g-14a", "maria@colegio.edu.ec")));
+        doReturn(java.util.Optional.empty()).when(links).findByUserIdAndProvider(maria.id(), "google");
+
+        expectFailure(t, google("g-14b", "maria@colegio.edu.ec", null), ANYONE, "linked_elsewhere");
+        assertThat(in(t, () -> links.findByUserId(maria.id()))).extracting(ExternalIdentity::getSubject).containsExactly("g-14a");
+    }
+
+    @Test
+    void linkConflictWhileCreatingRollsBackTheNewAccount() {
+        var t = fixtures.provision("sso-r15");
+        UserAccount juan = register(t, "juan@colegio.edu.ec");
+        in(t, () -> links.saveAndFlush(new ExternalIdentity(juan.id(), "google", "g-15", "juan@colegio.edu.ec")));
+        doReturn(java.util.Optional.empty()).when(links).findByProviderAndSubject("google", "g-15");
+
+        expectFailure(t, google("g-15", "nueva@gmail.com", null), ANYONE, "failed");
+
+        assertThat(in(t, () -> accounts.findByEmail("nueva@gmail.com"))).isEmpty();      // la cuenta recién creada se deshizo
+        assertThat(in(t, () -> links.findByUserId(juan.id()))).hasSize(1);
+    }
+
+    @Test
+    void accountCreatedConcurrentlyByEmailIsFailedAndLeavesNoLink() {
+        var t = fixtures.provision("sso-r16");
+        UserAccount ana = register(t, "ana@gmail.com");
+        doReturn(java.util.Optional.empty()).when(accounts).findByEmail("ana@gmail.com");
+
+        expectFailure(t, google("g-16", "ana@gmail.com", null), ANYONE, "failed");
+
+        assertThat(in(t, () -> links.findByUserId(ana.id()))).isEmpty();
+    }
+
+    @Test
+    void sameEmailAndSubjectInTwoTenantsStayIsolated() {
+        var a = fixtures.provision("sso-r17a");
+        var b = fixtures.provision("sso-r17b");
+        UserAccount inA = register(a, "maria@colegio.edu.ec");
+        UserAccount inB = register(b, "maria@colegio.edu.ec");
+        VerifiedIdentity same = google("g-17", "maria@colegio.edu.ec", null);
+
+        assertThat(resolver.resolve(a.tenantId(), same, ANYONE)).isEqualTo(inA.id());
+        assertThat(in(b, () -> links.findByProviderAndSubject("google", "g-17"))).isEmpty();   // B no ve el vínculo de A
+        assertThat(linksOf(b, inB.id())).isEmpty();
+
+        assertThat(resolver.resolve(b.tenantId(), same, ANYONE)).isEqualTo(inB.id());
+        assertThat(in(a, () -> links.findByProviderAndSubject("google", "g-17"))).get().extracting(ExternalIdentity::getUserId).isEqualTo(inA.id());
+        assertThat(in(b, () -> links.findByProviderAndSubject("google", "g-17"))).get().extracting(ExternalIdentity::getUserId).isEqualTo(inB.id());
+        assertThat(linksOf(a, inA.id())).hasSize(1);
+        assertThat(linksOf(b, inB.id())).hasSize(1);
+    }
+
+    @Test
+    void linkedIdentityWhoseEmailLeftTheDeclaredDomainsIsRefused() {
+        var t = fixtures.provision("sso-r18");
+        UserAccount maria = register(t, "maria@colegio.edu.ec");
+        resolver.resolve(t.tenantId(), google("g-18", "maria@colegio.edu.ec", "colegio.edu.ec"), DOMAINS);
+
+        expectFailure(t, google("g-18", "maria@gmail.com", null), DOMAINS, "domain_not_allowed");
+        assertThat(linksOf(t, maria.id())).hasSize(1);
     }
 }

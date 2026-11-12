@@ -53,7 +53,7 @@ public class SsoAccountResolver {
             requireActive(account);
             userId = account.id();
         } else {
-            Optional<UserAccount> byEmail = accounts.findByLogin(id.email());
+            Optional<UserAccount> byEmail = accounts.findByEmail(id.email());
             if (byEmail.isPresent()) {
                 UserAccount account = byEmail.get();
                 requireActive(account);
@@ -79,8 +79,8 @@ public class SsoAccountResolver {
     }
 
     private static void requireActive(UserAccount account) {
-        if (account.status() == UserStatusView.SUSPENDED) throw new SsoFailure("suspended");
-        if (account.status() == UserStatusView.PENDING) throw new SsoFailure("pending");
+        if (account.status() == UserStatusView.ACTIVE) return;
+        throw new SsoFailure(account.status() == UserStatusView.PENDING ? "pending" : "suspended");   // cualquier otro estado: cerrado
     }
 
     private UserAccount create(VerifiedIdentity id) {
@@ -98,7 +98,19 @@ public class SsoAccountResolver {
         try {
             return links.saveAndFlush(new ExternalIdentity(userId, id.provider(), id.subject(), id.email()));
         } catch (DataIntegrityViolationException e) {
+            // (proveedor, identificador): otro ingreso de la misma persona ganó la carrera, reintentar sirve; (cuenta, proveedor): la
+            // cuenta ya tiene otra identidad de este proveedor
+            if (violates(e, "user_external_identity_subject_uq")) throw SsoFailure.failed("concurrent link of the same identity");
             throw new SsoFailure("linked_elsewhere");
         }
+    }
+
+    private static boolean violates(Throwable e, String constraint) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof org.hibernate.exception.ConstraintViolationException c && constraint.equals(c.getConstraintName())) return true;
+            if (t.getMessage() != null && t.getMessage().contains(constraint)) return true;
+            if (t.getCause() == t) break;
+        }
+        return false;
     }
 }

@@ -158,6 +158,12 @@ public class UserAccountService implements UserAccounts {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<UserAccount> findByEmail(String email) {
+        return email == null ? Optional.empty() : users.findByEmailIgnoreCase(email.trim()).map(this::toView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<UserAccount> findById(UUID id) {
         return users.findById(id).map(this::toView);
     }

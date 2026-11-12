@@ -30,6 +30,8 @@ public interface UserAccounts {
     /** Borra la cuenta solo si sigue PENDING (alta abandonada). Bloquea la fila; {@code true} si la borró. */
     boolean deleteIfPending(UUID id);
     Optional<UserAccount> findByLogin(String emailOrUsername);
+    /** Búsqueda solo por correo (sin distinguir mayúsculas) en la institución actual; no cae al usuario como {@link #findByLogin}. */
+    Optional<UserAccount> findByEmail(String email);
     Optional<UserAccount> findById(UUID id);
     Page<UserAccount> list(Pageable pageable);
     List<UserAccount> findAllById(Collection<UUID> ids);
