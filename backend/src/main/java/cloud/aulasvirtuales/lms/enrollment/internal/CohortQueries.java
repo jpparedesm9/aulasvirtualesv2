@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.enrollment.internal;
 import cloud.aulasvirtuales.lms.enrollment.CohortRef;
 import cloud.aulasvirtuales.lms.enrollment.Cohorts;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +51,15 @@ class CohortQueries implements Cohorts {
     public Set<UUID> cohortIdsOf(UUID userId) {
         return new LinkedHashSet<>(jdbc.sql("SELECT cohort_id FROM cohort_member WHERE user_id = :user")
                 .param("user", userId).query(UUID.class).list());
+    }
+
+    @Override
+    public Map<UUID, Set<UUID>> cohortIdsByUser(Collection<UUID> userIds) {
+        if (userIds.isEmpty()) return Map.of();
+        Map<UUID, Set<UUID>> out = new HashMap<>();
+        jdbc.sql("SELECT user_id, cohort_id FROM cohort_member WHERE user_id IN (:users)").param("users", List.copyOf(userIds))
+                .query(rs -> { out.computeIfAbsent(rs.getObject("user_id", UUID.class), k -> new LinkedHashSet<>()).add(rs.getObject("cohort_id", UUID.class)); });
+        return out;
     }
 
     @Override

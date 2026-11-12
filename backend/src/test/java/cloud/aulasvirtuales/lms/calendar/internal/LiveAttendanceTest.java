@@ -1,11 +1,19 @@
 package cloud.aulasvirtuales.lms.calendar.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.calendar.LiveAttendance;
 import cloud.aulasvirtuales.lms.calendar.LiveAttendance.Attendance;
+import cloud.aulasvirtuales.lms.enrollment.Cohorts;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
+import cloud.aulasvirtuales.lms.enrollment.Enrollments;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -29,6 +37,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 /**
@@ -44,7 +53,10 @@ class LiveAttendanceTest extends AbstractIntegrationTest {
     @Autowired LiveAttendance liveAttendance;
     @Autowired RecordingService recordings;
     @Autowired EventStore events;
+    @Autowired Enrollments enrollments;
     @MockitoBean CalendarClock clock;
+    @MockitoSpyBean Cohorts cohorts;
+    @MockitoSpyBean CourseGroups courseGroups;
     final FakeRealtimeKit rtk = FakeRealtimeKit.get();
     TestFixtures.ProvisionedTenant t; TenantApi api; String admin, courseId, groupA, groupB, cohort;
     UUID rootId, studentA, studentB;
@@ -148,6 +160,50 @@ class LiveAttendanceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void endedOrSuspendedEnrolmentsStillCount() {
+        UUID wide = meetingEvent("Todo el curso", "");
+        UUID forB = meetingEvent("Paralelo B", audience(null, groupB));
+        when(clock.now()).thenReturn(STARTED);
+        assertThat(api.post(api.login("alumnob", "ClaveUser123"), "/api/tenant/events/" + wide + "/meeting/join", "")).hasStatusOk();
+        UUID wideMeeting = meetingIdOf(wide);
+        recordings.onMeetingStarted(wideMeeting);
+        start(forB, STARTED);
+        // B: en el paralelo B y con la matrícula suspendida después de entrar; C: matrícula cuya ventana ya terminó (sin paralelo)
+        assertThat(api.patch(admin, course() + "/enrollments/" + enrolmentIdOf(studentB), "{\"suspended\":true}")).hasStatusOk();
+        UUID studentC = UUID.fromString(api.createUser(admin, "alumnoc"));
+        assertThat(api.post(admin, course() + "/enrollments", ("{\"userIds\":[\"%s\"],\"roleCode\":\"student\","
+                + "\"startsAt\":\"2025-09-01T00:00:00Z\",\"endsAt\":\"2026-01-01T00:00:00Z\"}").formatted(studentC))).hasStatus(201);
+        superuser(j -> j.update("INSERT INTO event_meeting_join (tenant_id, event_id, meeting_id, user_id) VALUES (?, ?, ?, ?)",
+                t.tenantId(), wide, wideMeeting, studentC));
+        UUID course = UUID.fromString(courseId);
+        assertThat(as(() -> enrollments.isEnrolled(studentB, course))).isFalse();
+        assertThat(as(() -> enrollments.isEnrolled(studentC, course))).isFalse();
+
+        Map<UUID, Attendance> out = attendance(studentA, studentB, studentC);
+        assertThat(out.get(studentA)).isEqualTo(new Attendance(1, 0));
+        assertThat(out.get(studentB)).isEqualTo(new Attendance(2, 1));
+        assertThat(out.get(studentC)).isEqualTo(new Attendance(1, 1));
+        assertThat(out.get(studentC).reaches(80)).isTrue();
+        assertThat(out.get(studentB).reaches(80)).isFalse();
+    }
+
+    @Test
+    void membershipsAreReadInBatch() {
+        start(meetingEvent("Paralelo B", audience(null, groupB)), STARTED);
+        start(meetingEvent("Cohorte", audience(cohort, null)), STARTED);
+        start(meetingEvent("Todo el curso", ""), STARTED);
+        clearInvocations(cohorts, courseGroups);
+
+        Map<UUID, Attendance> out = attendance(studentA, studentB, UUID.randomUUID());
+        assertThat(out.get(studentA).held()).isEqualTo(1);
+        assertThat(out.get(studentB).held()).isEqualTo(3);
+        verify(cohorts, times(1)).cohortIdsByUser(any());
+        verify(courseGroups, times(1)).groupsByUser(any(), any());
+        verify(cohorts, never()).cohortIdsOf(any());
+        verify(courseGroups, never()).seesGroup(any(), any(), any());
+    }
+
+    @Test
     void heldAtIsKeptAfterEnd() {
         UUID eventId = meetingEvent("Clase", "");
         UUID meetingId = start(eventId, STARTED);
@@ -221,6 +277,11 @@ class LiveAttendanceTest extends AbstractIntegrationTest {
     private <T> T as(java.util.function.Supplier<T> action) { return TenantContext.runAs(t.tenantId(), action); }
 
     private UUID meetingIdOf(UUID eventId) { return query(j -> j.queryForObject("SELECT meeting_id FROM event WHERE id = ?", UUID.class, eventId)); }
+
+    private UUID enrolmentIdOf(UUID userId) {
+        return query(j -> j.queryForObject("SELECT id FROM enrollment WHERE user_id = ? AND course_id = ?", UUID.class, userId,
+                UUID.fromString(courseId)));
+    }
 
     private Instant heldAt(UUID eventId) {
         Timestamp ts = query(j -> j.queryForObject("SELECT meeting_held_at FROM event WHERE id = ?", Timestamp.class, eventId));

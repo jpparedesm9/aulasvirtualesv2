@@ -17,6 +17,8 @@ public interface Cohorts {
     List<CohortRef> withAnyMember(Collection<UUID> userIds);
     /** Ids de las cohortes de las que el usuario es miembro. */
     Set<UUID> cohortIdsOf(UUID userId);
+    /** Cohortes de cada uno de esos usuarios, en UNA consulta (quien no es de ninguna no aparece); sin usuarios devuelve vacío sin consultar. */
+    Map<UUID, Set<UUID>> cohortIdsByUser(Collection<UUID> userIds);
     /** Ids de los miembros de la cohorte. */
     List<UUID> memberIds(UUID cohortId);
     /** Nombre de cada cohorte pedida, en UNA consulta; sin ids devuelve vacío sin consultar. */
