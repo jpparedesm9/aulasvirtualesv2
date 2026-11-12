@@ -165,6 +165,29 @@ class CertificateParticipantsFlowTest extends CertificateFlowSupport {
         assertThat(endorse(assistant, true, studentId)).hasStatusOk().bodyJson().extractingPath("$.changed").isEqualTo(1);
     }
 
+    /** Ruling 14: un estudiante de otro paralelo que además es «Profesor» del curso no se cuela como «personal». */
+    @Test
+    void restrictedTeacherDoesNotSeeAStudentOfAnotherGroupWhoIsAlsoStaff() {
+        String b1 = api.createUser(admin, "alumnob");
+        enrolStudent(b1);
+        String cohort = TenantApi.json(api.post(admin, "/api/tenant/cohorts", "{\"name\":\"Docentes\"}"), "$.id");
+        assertThat(api.post(admin, "/api/tenant/cohorts/" + cohort + "/members", "{\"userIds\":[\"%s\"]}".formatted(b1))).hasStatusOk();
+        assertThat(api.post(admin, base() + "/enrol-methods", "{\"type\":\"COHORT\",\"cohortId\":\"%s\",\"roleCode\":\"teacher\"}".formatted(cohort)))
+                .hasStatus(201);
+        group("A", studentId, assistantId);
+        group("B", b1);
+        assertThat(api.put(admin, base() + "/groups/mode", "{\"mode\":\"SEPARATE\"}")).hasStatusOk();
+        assertThat(configure(teacher, settings(true, false, null, 70, true))).hasStatusOk();
+
+        assertThat(names(participants(assistant, ""))).containsExactly("Usuario alumna");
+        assertThat(names(participants(assistant, "?state=all"))).containsExactly("Usuario alumna");
+        assertThat(endorse(assistant, true, b1)).hasStatus(404).bodyJson().extractingPath("$.code").isEqualTo("NOT_FOUND");
+        assertThat(endorse(assistant, true, studentId, b1)).hasStatus(404);
+        // sin restricción sí sale (es estudiante del curso) y se puede marcar
+        assertThat(names(participants(teacher, ""))).containsExactly("Usuario alumna", "Usuario alumnob");
+        assertThat(endorse(teacher, true, b1)).hasStatusOk().bodyJson().extractingPath("$.changed").isEqualTo(1);
+    }
+
     @Test
     void endorseAndRetractInBulk() {
         String betoId = api.createUser(admin, "beto");

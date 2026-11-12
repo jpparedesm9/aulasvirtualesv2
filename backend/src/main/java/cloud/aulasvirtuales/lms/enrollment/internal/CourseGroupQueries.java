@@ -107,6 +107,25 @@ class CourseGroupQueries implements CourseGroups {
     }
 
     @Override
+    public Set<UUID> visibleStudents(UUID viewerId, UUID courseId, Collection<UUID> userIds) {
+        if (userIds.isEmpty()) return Set.of();
+        List<String> studentRoles = rolesOf("STUDENT");
+        if (studentRoles.isEmpty()) return Set.of();
+        CourseView c = courses.require(courseId);
+        boolean restricted = isRestricted(viewerId, c);
+        // cualquier estado de matrícula (sin «effective»); con restricción, solo quien comparte paralelo: sin excepción de personal
+        JdbcClient.StatementSpec spec = jdbc.sql("""
+                SELECT DISTINCT e.user_id FROM enrollment e
+                WHERE e.course_id = :course AND e.role_code IN (:roles) AND e.user_id IN (:users)""" + (restricted ? sharesAGroup("e.user_id") : ""))
+                .param("course", c.id()).param("roles", studentRoles).param("users", List.copyOf(userIds));
+        if (restricted) spec = spec.param("viewer", viewerId);
+        Set<UUID> found = new java.util.HashSet<>(spec.query(UUID.class).list());
+        Set<UUID> out = new LinkedHashSet<>();
+        for (UUID u : userIds) if (found.contains(u)) out.add(u);   // en el orden pedido
+        return out;
+    }
+
+    @Override
     public boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId) {
         CourseView c = courses.require(courseId);
         return seesGroup(viewerId, c, groupId, isRestricted(viewerId, c));

@@ -39,6 +39,13 @@ public interface CourseGroups {
      * que no es de estudiante). Resuelve la restricción una vez y responde con un número fijo de consultas, no una por persona.
      */
     Set<UUID> visiblePeople(UUID viewerId, UUID courseId, Collection<UUID> userIds);
+    /**
+     * Solo estudiantes: de estas personas, las que son estudiantes del curso (rol de arquetipo STUDENT, en cualquier estado de matrícula)
+     * y quien mira ve. Sin restricción, todos los pedidos que sean estudiantes del curso; con restricción, los que comparten algún
+     * paralelo con quien mira. A diferencia de {@link #visiblePeople}, sin la excepción del personal (Ruling 14): un estudiante de otro
+     * paralelo que además tiene una matrícula de docente no se ve. Un número fijo de consultas, no una por persona.
+     */
+    Set<UUID> visibleStudents(UUID viewerId, UUID courseId, Collection<UUID> userIds);
     /** ¿Ve quien mira este paralelo? Miembro, docente no restringido, o restringido que lo tiene asignado. */
     boolean seesGroup(UUID viewerId, UUID courseId, UUID groupId);
     /**

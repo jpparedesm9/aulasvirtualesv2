@@ -153,6 +153,22 @@ class AssetImporter {
         return register(id, key, r, expected);
     }
 
+    /** Bytes que genera el servidor: mismas reglas que una importación, más el tope {@code maxBytes} y que el contenido sea del tipo declarado. */
+    Asset fromBytes(byte[] content, ImportRequest r, long maxBytes) {
+        validate(r);
+        if (content == null || content.length == 0 || content.length > maxBytes) throw new DomainException(ErrorCode.ASSET_INVALID, "size");
+        if (!AssetTypePolicy.contentMatches(r.contentType(), content)) throw new DomainException(ErrorCode.ASSET_INVALID, "content");
+        UUID id = UUID.randomUUID();
+        String key = canonicalKey(id, r);
+        try {
+            storage.putStream(key, r.contentType(), new java.io.ByteArrayInputStream(content), content.length);
+        } catch (RuntimeException e) {
+            deleteDestinationQuietly(key);
+            throw e;
+        }
+        return register(id, key, r, content.length);
+    }
+
     /** HEAD del destino (tamaño y etag reales) y, solo entonces, la fila {@code READY}. */
     private Asset register(UUID id, String key, ImportRequest r, long expectedSize) {
         try {

@@ -39,8 +39,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Casos de uso del certificado de un curso con sus permisos. Leer la configuración: {@code certificate:issue} o {@code course:update} en
  * el curso; cambiarla: {@code course:update} y el curso escribible (spec frente C §10). «Tu certificado»: solo un estudiante del curso,
  * con cualquier estado de matrícula. Lista de participantes y visto bueno: {@code certificate:issue} en el curso, también con el periodo
- * cerrado (spec §10); un docente restringido a sus paralelos solo ve y marca a los estudiantes que {@link CourseGroups#visiblePeople}
- * le devuelve.
+ * cerrado (spec §10); un docente restringido a sus paralelos solo ve y marca a los estudiantes que {@link CourseGroups#visibleStudents}
+ * le devuelve (sin la excepción de «personal»: Ruling 14).
  */
 @Service
 public class CertificateService {
@@ -178,7 +178,7 @@ public class CertificateService {
 
         boolean restricted = groups.isRestricted(me, courseId);
         Map<UUID, String> enrolment = enrollments.studentEnrolmentStates(courseId, now);
-        Set<UUID> visible = restricted ? groups.visiblePeople(me, courseId, enrolment.keySet()) : enrolment.keySet();
+        Set<UUID> visible = restricted ? groups.visibleStudents(me, courseId, enrolment.keySet()) : enrolment.keySet();
         Map<UUID, List<GroupRef>> groupsOf = groups.groupsByUser(courseId, visible);
         List<UUID> asked = visible.stream().filter(u -> inGroup(groupsOf.getOrDefault(u, List.of()), groupFilter)).toList();
         if (asked.isEmpty()) return new ParticipantsView(restricted, List.of());
@@ -224,7 +224,7 @@ public class CertificateService {
         requireIssue(me, course);
         Set<UUID> asked = new LinkedHashSet<>(userIds);
         if (!new HashSet<>(enrollments.studentIdsAnyState(courseId)).containsAll(asked)) throw new DomainException(ErrorCode.NOT_FOUND);
-        if (groups.isRestricted(me, courseId) && !groups.visiblePeople(me, courseId, asked).containsAll(asked)) {
+        if (groups.isRestricted(me, courseId) && !groups.visibleStudents(me, courseId, asked).containsAll(asked)) {
             throw new DomainException(ErrorCode.NOT_FOUND);
         }
         return endorsed ? endorsements.endorse(courseId, asked, me) : endorsements.retract(courseId, asked);

@@ -37,6 +37,10 @@ final class AssetTypePolicy {
     static final Set<String> ASSIGNMENT_SUBMISSION = COURSE_MATERIAL.stream().filter(t -> !t.equals("image/svg+xml"))
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
+    /** PDF de un certificado emitido: lo genera el servidor, solo PDF y como mucho {@link #CERTIFICATE_MAX_BYTES}. */
+    static final Set<String> CERTIFICATE = Set.of("application/pdf");
+    static final long CERTIFICATE_MAX_BYTES = 5L * 1024 * 1024;
+
     /** Tipos que el navegador puede mostrar sin ejecutar nada. SVG y HTML quedan fuera: siempre `attachment`. */
     static final Set<String> INLINE_SAFE = Set.of("application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp",
             "text/plain", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/webm", "video/mp4", "video/webm");
@@ -58,8 +62,17 @@ final class AssetTypePolicy {
             case SITE_IMAGE, EVENT_COVER -> SITE_IMAGE;
             case FORUM_ATTACHMENT -> FORUM_ATTACHMENT;
             case ASSIGNMENT_SUBMISSION -> ASSIGNMENT_SUBMISSION;
+            case CERTIFICATE -> CERTIFICATE;
         };
         return !t.isEmpty() && allowed.contains(t);
+    }
+
+    private static final byte[] PDF_MAGIC = {'%', 'P', 'D', 'F', '-'};
+
+    /** ¿Los bytes son del tipo declarado? Solo se comprueba el PDF (su cabecera {@code %PDF-}); el resto de tipos se acepta tal cual. */
+    static boolean contentMatches(String contentType, byte[] content) {
+        if (!"application/pdf".equals(normalize(contentType))) return true;
+        return content.length >= PDF_MAGIC.length && java.util.Arrays.equals(content, 0, PDF_MAGIC.length, PDF_MAGIC, 0, PDF_MAGIC.length);
     }
 
     static boolean isInlineSafe(String contentType) {

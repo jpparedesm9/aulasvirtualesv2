@@ -63,6 +63,7 @@ public class AssetService implements Assets {
     public UploadTicket requestUpload(UploadRequest r, UUID ownerUserId) {
         StorageProperties props = config.current();
         AssetPurpose purpose = r.purposeOrDefault();
+        if (purpose == AssetPurpose.CERTIFICATE) throw new DomainException(ErrorCode.ASSET_INVALID, "purpose");   // solo lo genera el servidor (store)
         if (!AssetTypePolicy.allows(purpose, r.contentType())) throw new DomainException(ErrorCode.ASSET_INVALID, r.contentType());
         long max = maxBytes(purpose, props);
         if (r.sizeBytes() > max) throw new DomainException(ErrorCode.ASSET_INVALID, "size > " + max);
@@ -79,13 +80,14 @@ public class AssetService implements Assets {
         return new UploadTicket(id, url, uploadHeaders(r.contentType(), props.conditionalPut()), Instant.now().plus(UPLOAD_TTL));
     }
 
-    /** Material y vídeo de curso comparten el tope técnico de un PUT (S3_MATERIAL_MAX_UPLOAD_BYTES); la marca tiene el suyo. */
+    /** Material y vídeo de curso comparten el tope técnico de un PUT (S3_MATERIAL_MAX_UPLOAD_BYTES); la marca tiene el suyo; el certificado, 5 MB. */
     private long maxBytes(AssetPurpose purpose, StorageProperties props) {
         return switch (purpose) {
             case BRANDING -> props.maxUploadBytes();
             case SITE_IMAGE, EVENT_COVER -> Math.min(AssetTypePolicy.SITE_IMAGE_MAX_BYTES, material.maxUploadBytes());
             case FORUM_ATTACHMENT -> Math.min(forum.maxAttachmentBytes(), material.maxUploadBytes());
             case ASSIGNMENT_SUBMISSION -> Math.min(assignment.maxUploadBytes(), material.maxUploadBytes());
+            case CERTIFICATE -> AssetTypePolicy.CERTIFICATE_MAX_BYTES;
             default -> material.maxUploadBytes();
         };
     }
@@ -128,6 +130,22 @@ public class AssetService implements Assets {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AssetView importFromUrl(java.net.URI url, ImportRequest request) {
         return view(importer.fromUrl(url, request));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public AssetView store(byte[] content, ImportRequest request) {
+        long max = request == null || request.purpose() == null ? 0 : maxBytes(request.purpose(), config.current());
+        return view(importer.fromBytes(content, request, max));
+    }
+
+    /** La fila se lee en una transacción corta; el GET al almacenamiento va fuera de ella. */
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public java.io.InputStream open(UUID assetId) {
+        String key = tx.execute(status -> assets.findById(assetId).filter(a -> a.getStatus() == Asset.Status.READY)
+                .map(Asset::getStorageKey).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
+        return storage.read(key);
     }
 
     @Override

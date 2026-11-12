@@ -102,6 +102,7 @@ public class InMemoryObjectStorage implements ObjectStorage {
         serverSideCopies++;
         put(dstKey, contentType, b.clone());
     }
+    @Override public InputStream read(String key) { return getObject(MAIN_BUCKET, key); }
     @Override public InputStream getObject(String bucket, String key) {
         byte[] b = MAIN_BUCKET.equals(bucket) ? objects.get(key) : others.get(bucket + "/" + key);
         if (b == null) throw new IllegalStateException("no such key " + key);

@@ -62,11 +62,15 @@ class ItemProgressStore {
     }
 
     @Transactional
-    void markCompleted(UUID userId, UUID itemId, Instant at, String by) {
-        jdbc.sql("""
-                UPDATE item_progress SET completed_at = COALESCE(completed_at, :at), completed_by = COALESCE(completed_by, :by), updated_at = now()
-                 WHERE user_id = :user AND item_id = :item""")
-                .param("at", Timestamp.from(at)).param("by", by).param("user", userId).param("item", itemId).update();
+    /**
+     * Marca el ítem como completado si aún no lo estaba; ¿hubo transición? Un ya completado no cambia (ni su fecha ni quién lo completó).
+     * Dos llamadas simultáneas: la segunda espera el bloqueo de la fila, vuelve a evaluar la condición y no cambia nada.
+     */
+    boolean markCompleted(UUID userId, UUID itemId, Instant at, String by) {
+        return jdbc.sql("""
+                UPDATE item_progress SET completed_at = :at, completed_by = :by, updated_at = now()
+                 WHERE user_id = :user AND item_id = :item AND completed_at IS NULL""")
+                .param("at", Timestamp.from(at)).param("by", by).param("user", userId).param("item", itemId).update() > 0;
     }
 
     @Transactional

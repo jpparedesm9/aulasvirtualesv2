@@ -63,6 +63,16 @@ public interface Assets {
      * llamante solo pasa URLs que su proveedor autenticó. Un fallo no deja objeto ni fila.
      */
     AssetView importFromUrl(java.net.URI url, ImportRequest request);
+    /**
+     * Guarda bytes que genera el propio servidor (el PDF de un certificado) como asset {@code READY} con la clave canónica
+     * {@code t/<tenant>/<pub|prv>/<año>/<assetId>}. Mismas reglas que una importación (tipo admitido por el propósito, privado salvo
+     * marca/portadas) y además el tope del propósito y que el contenido sea del tipo declarado (un PDF empieza por {@code %PDF-}); si no,
+     * 422 sin crear nada. Como las importaciones, el objeto se escribe fuera de transacción y la fila se inserta en una transacción propia
+     * al final: si quien llama revierte la suya, el asset queda (lo borra él o la búsqueda de huérfanos de su propósito).
+     */
+    AssetView store(byte[] content, ImportRequest request);
+    /** Bytes de un asset {@code READY} de la institución actual (el llamante cierra el flujo); 404 si no existe o no está {@code READY}. */
+    java.io.InputStream open(UUID assetId);
     /** ¿Existe el bucket y hay acceso a él? Falso ante cualquier error (probador de conexión). */
     default boolean bucketReachable(String bucket) { return bucketReachable(bucket, null, null); }
     /** Como {@link #bucketReachable(String)} con las credenciales dadas (en blanco = las del backend). */

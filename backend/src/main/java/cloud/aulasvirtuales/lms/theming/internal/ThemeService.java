@@ -5,12 +5,14 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.theming.ResolvedTheme;
+import cloud.aulasvirtuales.lms.theming.ThemeAssets;
 import cloud.aulasvirtuales.lms.theming.internal.domain.TenantTheme;
 import cloud.aulasvirtuales.lms.theming.internal.domain.Theme;
 import cloud.aulasvirtuales.lms.theming.internal.repo.TenantThemeRepository;
 import cloud.aulasvirtuales.lms.theming.internal.repo.ThemeRepository;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -20,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-public class ThemeService {
+public class ThemeService implements ThemeAssets {
 
     public static final String DEFAULT_THEME = "aulas";
 
@@ -70,6 +72,12 @@ public class ThemeService {
     public List<ThemeSummary> catalog(boolean onlyEnabled) {
         return (onlyEnabled ? themes.findByEnabledTrueOrderBySortOrder() : themes.findAllByOrderBySortOrder()).stream()
                 .map(t -> new ThemeSummary(t.getCode(), t.getName(), t.getDescription(), t.getTokens(), t.isEnabled())).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> logoAssetId() {
+        return Optional.ofNullable(current().logoAssetId());
     }
 
     @Transactional(readOnly = true)

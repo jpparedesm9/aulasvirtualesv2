@@ -107,6 +107,12 @@ public class S3ObjectStorage implements ObjectStorage {
     }
 
     @Override
+    public InputStream read(String key) {
+        S3Clients.Holder h = clients.requireConfigured();
+        return getObject(h.props().bucket(), key);
+    }
+
+    @Override
     public Optional<ObjectMeta> headObject(String bucket, String key) {
         S3Clients.Holder h = clients.requireConfigured();
         try {

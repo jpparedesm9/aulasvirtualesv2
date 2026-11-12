@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.calendar.internal;
 
+import cloud.aulasvirtuales.lms.calendar.MeetingJoined;
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient;
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient.AddParticipant;
 import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient.CreateMeeting;
@@ -20,6 +21,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -49,14 +51,14 @@ public class MeetingService {
     private final EventService events; private final EventAccess access; private final EventStore store; private final Materials materials;
     private final RealtimeKitConfigProvider config; private final RealtimeKitClient client; private final UserAccounts users;
     private final CalendarClock clock; private final TransactionTemplate tx; private final RealtimeKitProperties props;
-    private final Entitlements entitlements;
+    private final Entitlements entitlements; private final ApplicationEventPublisher publisher;
 
     MeetingService(EventService events, EventAccess access, EventStore store, Materials materials, RealtimeKitConfigProvider config,
                    RealtimeKitClient client, UserAccounts users, CalendarClock clock, PlatformTransactionManager txm,
-                   RealtimeKitProperties props, Entitlements entitlements) {
+                   RealtimeKitProperties props, Entitlements entitlements, ApplicationEventPublisher publisher) {
         this.events = events; this.access = access; this.store = store; this.materials = materials; this.config = config;
         this.client = client; this.users = users; this.clock = clock; this.entitlements = entitlements;
-        this.tx = new TransactionTemplate(txm); this.props = props;
+        this.tx = new TransactionTemplate(txm); this.props = props; this.publisher = publisher;
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -78,6 +80,8 @@ public class MeetingService {
                     host ? cfg.presetHost() : cfg.presetParticipant(), closes));
             // para medir minutos × participantes al terminar (ADR-0101) y la asistencia del certificado (por evento, spec frente C §4.2)
             store.recordJoin(TenantContext.require(), eventId, meetingId, userId);
+            // un acto de la persona en un evento de curso (certificado: asistencia); sin transacción envolvente, el oyente abre la suya
+            if (e.courseId() != null) publisher.publishEvent(new MeetingJoined(eventId, e.courseId(), userId));
             log.info("Entrada a la reunión del evento {} (usuario {}, rol {})", eventId, userId, host ? "HOST" : "PARTICIPANT");
             return new MeetingJoin(token, host ? "HOST" : "PARTICIPANT", closes, e.title(), entitlements.recordingAllowed(TenantContext.require()));
         } catch (RealtimeKitException ex) {

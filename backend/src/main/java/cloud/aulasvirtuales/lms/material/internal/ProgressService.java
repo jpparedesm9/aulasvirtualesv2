@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.material.ItemCompleted;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.ProgressRecorder;
 import cloud.aulasvirtuales.lms.material.internal.ProgressViews.Counts;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,9 +48,11 @@ public class ProgressService implements ProgressRecorder {
     private final Permissions permissions;
     private final Videos videos;
     private final ItemProgressStore store;
+    private final ApplicationEventPublisher events;
 
     public ProgressService(CourseItemRepository items, CourseSectionRepository sections, MaterialAccess access, Enrollments enrollments,
-                           CourseGroups groups, Permissions permissions, Videos videos, ItemProgressStore store) {
+                           CourseGroups groups, Permissions permissions, Videos videos, ItemProgressStore store,
+                           ApplicationEventPublisher events) {
         this.items = items;
         this.sections = sections;
         this.access = access;
@@ -57,6 +61,7 @@ public class ProgressService implements ProgressRecorder {
         this.permissions = permissions;
         this.videos = videos;
         this.store = store;
+        this.events = events;
     }
 
     // ------------------------------------------------------------------ escritura
@@ -74,6 +79,7 @@ public class ProgressService implements ProgressRecorder {
         boolean done = row.completedAt() == null && known != null && ProgressPolicy.reachesThreshold(watched, known);
         int pos = ProgressPolicy.clampPosition(position, known);
         store.save(me, itemId, watched, pos, known, done ? now : null, done ? "AUTO" : null, now);
+        if (done) completed(courseId, itemId, me);   // la fila está bloqueada: «done» ya es la transición
         return new ItemState(itemId, row.completedAt() != null || done, pos);
     }
 
@@ -82,7 +88,7 @@ public class ProgressService implements ProgressRecorder {
         UUID me = learner(courseId);
         liveItem(courseId, itemId);
         store.ensure(me, itemId, courseId);
-        store.markCompleted(me, itemId, Instant.now(), "MANUAL");
+        if (store.markCompleted(me, itemId, Instant.now(), "MANUAL")) completed(courseId, itemId, me);
         return new ItemState(itemId, true, store.find(me, itemId).orElseThrow().lastPosition());
     }
 
@@ -100,7 +106,12 @@ public class ProgressService implements ProgressRecorder {
     @Transactional
     public void activityParticipated(UUID userId, UUID courseId, UUID itemId) {
         store.ensure(userId, itemId, courseId);
-        store.markCompleted(userId, itemId, Instant.now(), "AUTO");
+        if (store.markCompleted(userId, itemId, Instant.now(), "AUTO")) completed(courseId, itemId, userId);
+    }
+
+    /** Solo al pasar de no completado a completado, en la transacción del acto (los oyentes son síncronos). */
+    private void completed(UUID courseId, UUID itemId, UUID userId) {
+        events.publishEvent(new ItemCompleted(courseId, itemId, userId));
     }
 
     // ------------------------------------------------------------------ lectura

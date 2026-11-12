@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.UploadRequest;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import cloud.aulasvirtuales.lms.theming.ThemeAssets;
 import cloud.aulasvirtuales.lms.theming.internal.repo.ThemeRepository;
 import cloud.aulasvirtuales.lms.theming.internal.repo.TenantThemeRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -40,6 +41,8 @@ class ThemeFlowTest extends AbstractIntegrationTest {
     @Autowired ThemeRepository themes;
     @Autowired ThemeContrastValidator contrast;
     @Autowired PlatformTransactionManager txManager;
+    @Autowired ThemeAssets themeAssets;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     TestFixtures.ProvisionedTenant t;
     String admin;
@@ -242,6 +245,28 @@ class ThemeFlowTest extends AbstractIntegrationTest {
         } finally {
             platformToggle("sunset", true);
         }
+    }
+
+    @Test
+    void themeAssetsGivesTheLogoOfTheCurrentInstitution() {
+        TestFixtures.ProvisionedTenant other = fixtures.provision("thm");
+        assertThat(TenantContext.runAs(t.tenantId(), () -> themeAssets.logoAssetId())).isEmpty();
+        UUID logo = UUID.randomUUID();
+        TransactionTemplate tx = new TransactionTemplate(txManager);
+        TenantContext.runAs(t.tenantId(), () -> tx.executeWithoutResult(s -> {
+            tenantThemes.deleteAll();
+            tenantThemes.flush();
+            jdbc.update("""
+                    INSERT INTO asset (id, tenant_id, storage_key, content_type, size_bytes, original_filename, visibility, status, purpose)
+                    VALUES (?, ?, ?, 'image/png', 3, 'logo.png', 'PUBLIC', 'READY', 'BRANDING')""",
+                    logo, t.tenantId(), "t/" + t.tenantId() + "/pub/2026/" + logo);
+            var row = new cloud.aulasvirtuales.lms.theming.internal.domain.TenantTheme("aulas");
+            row.update("aulas", java.util.Map.of(), logo, null, "");
+            tenantThemes.save(row);
+        }));
+
+        assertThat(TenantContext.runAs(t.tenantId(), () -> themeAssets.logoAssetId())).contains(logo);
+        assertThat(TenantContext.runAs(other.tenantId(), () -> themeAssets.logoAssetId())).isEmpty();
     }
 
     /** Deja la fila de la institución con unos overrides dados sin pasar por {@code ThemeService} (simula datos anteriores a la regla). */
