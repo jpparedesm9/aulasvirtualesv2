@@ -9,7 +9,12 @@ export function isAllowedPath(path: string): boolean {
 
 /** IP real del cliente según el proxy delante: Caddy añade la IP real al final de XFF; Cloudflare da cf-connecting-ip. */
 export function clientIp(req: Request, headerName: string): string {
-  const raw = req.headers.get(headerName);
+  return clientIpFrom(req.headers, headerName);
+}
+
+/** {@link clientIp} sobre las cabeceras de la petición (p. ej. las de `headers()` en un Server Component). */
+export function clientIpFrom(headers: Pick<Headers, 'get'>, headerName: string): string {
+  const raw = headers.get(headerName);
   if (!raw) return '';
   const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
   return headerName === 'x-forwarded-for' ? (parts.at(-1) ?? '') : (parts[0] ?? '');

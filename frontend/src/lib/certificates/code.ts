@@ -16,3 +16,12 @@ export function normalizeCode(typed: string): string | null {
 export const verifyHref = (code: string) => `/verificar/${encodeURIComponent(code)}`;
 /** PDF de un certificado vigente por código: sin sesión, en la institución del host. */
 export const publicPdfHref = (code: string) => `/api/public/certificates/${encodeURIComponent(code)}/pdf`;
+
+/**
+ * ¿Es la verificación pública (`/verificar` o `/verificar/<código>`, con o sin consulta)? Ruta tal como la pide el navegador
+ * (`x-pathname`). Esas páginas funcionan aunque la institución esté suspendida (spec frente C §10): no pasan por la puerta del tenant.
+ */
+export function isVerificationPath(pathname: string): boolean {
+  const path = pathname.split(/[?#]/, 1)[0] ?? '';
+  return path === '/verificar' || path.startsWith('/verificar/');
+}

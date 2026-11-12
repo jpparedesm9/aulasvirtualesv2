@@ -24,8 +24,16 @@ describe('/verificar', () => {
   it('no se indexa', async () => {
     expect(await generateMetadata()).toMatchObject({ title: 'Verificación de certificado', robots: { index: false, follow: false } });
   });
-  it('sin institución en el host: 404', async () => {
+  it('con la marca de la institución', async () => {
+    mocks.getTheme.mockResolvedValue({ logoUrl: 'https://cdn.test/logo.png' });
+    render(await VerifyPage());
+    expect(screen.getByText('Instituto Demo')).toBeInTheDocument();
+  });
+  it('institución suspendida (sin tenant ni tema): el formulario sigue, con la marca neutra de la plataforma (spec §10)', async () => {
     mocks.getTenant.mockResolvedValue(null);
-    await expect(VerifyPage()).rejects.toThrow('NEXT_NOT_FOUND');
+    mocks.getTheme.mockRejectedValue(new Error('theme lookup failed: 404'));
+    render(await VerifyPage());
+    expect(screen.getByText('Aulas Virtuales')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Código de verificación/)).toBeInTheDocument();
   });
 });

@@ -1,8 +1,8 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expectAccessible } from './a11y';
-import { expect, login, test, type Tenant } from './fixtures';
+import { apiBaseUrl, expect, login, test, type Tenant } from './fixtures';
 import { addSections, buildCourseFixture, type SectionsFixture } from './support/course-fixtures';
-import { call, hydrated, hydratedControl, loginAs, unique, visitor } from './support/site-helpers';
+import { call, hydrated, hydratedControl, loginAs, revalidate, unique, visitor } from './support/site-helpers';
 
 /**
  * Certificados del curso (entrega 1), de punta a punta: el profesor activa la participación con visto bueno, la estudiante ve qué le falta,
@@ -50,6 +50,26 @@ async function expectPdfRenders(page: Page): Promise<void> {
     }).catch((e: unknown) => ({ error: String(e) }));
     return JSON.stringify(state);
   }, { timeout: 20_000, message: 'el visor de PDF de Chromium no pintó la vista previa (¿bloqueado por object-src?)' }).toMatch(/"embed":"application\/(x-google-chrome-pdf|pdf)","blocked":false/);
+}
+
+const PLATFORM_EMAIL = process.env.E2E_PLATFORM_EMAIL;
+const PLATFORM_PASSWORD = process.env.E2E_PLATFORM_PASSWORD;
+
+/** API de la consola de plataforma como el superadministrador (host del backend = plataforma), como en material-video-service.spec.ts. */
+async function platform(method: string, path: string): Promise<void> {
+  const auth = await fetch(`${apiBaseUrl}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ login: PLATFORM_EMAIL, password: PLATFORM_PASSWORD }) });
+  if (!auth.ok) throw new Error(`login de plataforma → ${auth.status}`);
+  const { accessToken } = (await auth.json()) as { accessToken: string };
+  const res = await fetch(`${apiBaseUrl}${path}`, { method, headers: { authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${await res.text()}`);
+}
+
+/** Id de la institución por la API pública del tenant (como maintenance.spec.ts). */
+async function tenantId(tenant: Tenant): Promise<string> {
+  const res = await fetch(`${apiBaseUrl}/api/public/tenant`, { headers: { 'X-Forwarded-Host': tenant.host, 'X-Proxy-Token': process.env.BFF_PROXY_TOKEN ?? 'dev-proxy-token' } });
+  if (!res.ok) throw new Error(`tenant → ${res.status} ${await res.text()}`);
+  return ((await res.json()) as { id: string }).id;
 }
 
 async function certificatesPage(page: Page, host: string, courseId: string): Promise<void> {
@@ -253,5 +273,34 @@ test.describe('certificados del curso', () => {
     await expect(teacher.getByText(/^Terminada: 1 de 1/)).toBeVisible({ timeout: 90_000 });
     await expect(teacher.getByRole('row', { name: new RegExp(`Persona ${fx.studentBUsername}`) }).getByText(/^Emitido /)).toBeVisible();
     await expectAccessible(teacher);
+
+    // 9. Con la institución suspendida la verificación pública sigue funcionando (spec §10): el formulario, el certificado vigente de la B y su PDF;
+    //    el resto de la institución, no. Se invalida la caché del tenant del BFF para que la página no se apoye en la institución activa de antes.
+    if (!PLATFORM_EMAIL || !PLATFORM_PASSWORD) {
+      test.info().annotations.push({ type: 'institución suspendida', description: 'E2E_PLATFORM_EMAIL / E2E_PLATFORM_PASSWORD no definidas: no se comprobó la verificación con la institución suspendida' });
+      return;
+    }
+    const codeB = (await call<{ participationCertificate?: { code: string } | null }>(studentB, 'GET', `tenant/courses/${fx.courseId}/certificate/me`))
+      .participationCertificate?.code ?? '';
+    expect(codeB).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    const id = await tenantId(tenant);
+    await platform('POST', `/api/platform/tenants/${id}/suspend`);
+    try {
+      await revalidate(admin);
+      const login404 = await guest.goto(`http://${tenant.host}/login`);
+      expect(login404?.status()).toBe(404);
+      await guest.goto(`http://${tenant.host}/verificar/${codeB}`);
+      await expect(guest.getByText('Certificado válido')).toBeVisible();
+      await expect(guest.getByText(codeB, { exact: true })).toBeVisible();
+      await expectAccessible(guest);
+      const pdfB = await guest.request.get(`http://${tenant.host}/api/public/certificates/${codeB}/pdf`);
+      expect(pdfB.status()).toBe(200);
+      expect((await pdfB.body()).subarray(0, 5).toString()).toBe('%PDF-');
+      await guest.goto(`http://${tenant.host}/verificar`);
+      await expect(guest.getByRole('heading', { level: 1, name: 'Verificar un certificado' })).toBeVisible();
+    } finally {
+      await platform('POST', `/api/platform/tenants/${id}/activate`);
+      await revalidate(admin);
+    }
   });
 });

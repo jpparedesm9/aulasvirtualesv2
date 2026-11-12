@@ -6,7 +6,8 @@ import { Link } from '@/components/ui';
 import { KeyValue } from '@/components/ui/key-value';
 import { normalizeCode, publicPdfHref } from '@/lib/certificates/code';
 import { formatDay } from '@/lib/certificates/dates';
-import { fetchVerification } from '@/lib/certificates/verify-server';
+import { verificationBrand } from '@/lib/certificates/verify-brand';
+import { fetchVerification, RATE_LIMITED } from '@/lib/certificates/verify-server';
 import { tenantRequest } from '@/lib/tenant/request';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,7 +17,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Verificación pública de un certificado (spec frente C §7): datos de la foto, leídos en el servidor sin caché. Vigente o revocado (con
- * su fecha); la cédula solo si viene (enmascarada) y el PDF solo si es vigente. Un código inexistente da el 404.
+ * su fecha); la cédula solo si viene (enmascarada) y el PDF solo si es vigente. Un código inexistente da el 404; demasiadas consultas
+ * desde la IP del visitante, un aviso. La marca sale de la verificación: funciona con la institución suspendida (§10).
  */
 export default async function VerificationPage({ params }: { params: Promise<{ codigo: string }> }) {
   const code = normalizeCode((await params).codigo);
@@ -26,6 +28,15 @@ export default async function VerificationPage({ params }: { params: Promise<{ c
   const v = await fetchVerification(host, code);
   if (!v) notFound();
   const [t, locale] = await Promise.all([getTranslations('certificates.verify'), getLocale()]);
+  if (v === RATE_LIMITED) {
+    // El límite por IP del backend (30/min): un aviso con noindex (los metadatos de la página), no la página de error.
+    return (
+      <AuthLayout brand={await verificationBrand(host)} title={t('rateLimitedTitle')} subtitle={t('rateLimitedBody')}
+        footer={<Link href="/verificar">{t('tryAgain')}</Link>}>
+        <></>
+      </AuthLayout>
+    );
+  }
   // Todas son fechas de calendario del servidor (emisión y revocación: el día impreso en el PDF): sin conversión de zona.
   const day = (d: string) => formatDay(d, locale, 'long');
   const valid = v.status === 'VALID';

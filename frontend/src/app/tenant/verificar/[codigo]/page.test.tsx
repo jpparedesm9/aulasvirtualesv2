@@ -9,7 +9,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('next/navigation', async (orig) => ({ ...(await orig<typeof import('next/navigation')>()), notFound: () => { throw new Error('NEXT_NOT_FOUND'); }, useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }) }));
 const mocks = vi.hoisted(() => ({ fetchVerification: vi.fn(), getTenant: vi.fn(), getTheme: vi.fn() }));
 vi.mock('@/lib/tenant/server', () => ({ getTenant: mocks.getTenant, getTheme: mocks.getTheme }));
-vi.mock('@/lib/certificates/verify-server', () => ({ fetchVerification: mocks.fetchVerification }));
+vi.mock('@/lib/certificates/verify-server', () => ({ fetchVerification: mocks.fetchVerification, RATE_LIMITED: 'rate-limited' }));
 vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost', kind: 'tenant', nonce: 'n' }) }));
 vi.mock('next-intl/server', () => ({
   getTranslations: async (namespace: string) => createTranslator({ locale: 'es', messages: es, namespace } as never),
@@ -87,5 +87,42 @@ describe('/verificar/[codigo]', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('No encontramos ese certificado');
     expect(screen.getByRole('link', { name: 'Verificar otro código' })).toHaveAttribute('href', '/verificar');
     await expectNoA11yViolations(container);
+  });
+
+  it('institución suspendida: la marca sale de la verificación, sin consultar tenant ni tema (spec §10)', async () => {
+    mocks.getTenant.mockResolvedValue(null);
+    mocks.getTheme.mockRejectedValue(new Error('theme lookup failed: 404'));
+    mocks.fetchVerification.mockResolvedValue(verification({ institution: { name: 'Instituto Suspendido', logoUrl: null } }));
+    render(await page());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Certificado válido');
+    expect(screen.getAllByText('Instituto Suspendido').length).toBeGreaterThan(0);
+    expect(mocks.getTenant).not.toHaveBeenCalled();
+    expect(mocks.getTheme).not.toHaveBeenCalled();
+  });
+
+  it('demasiadas consultas (429): lo dice y deja volver a intentarlo, en vez de la página de error', async () => {
+    mocks.fetchVerification.mockResolvedValue('rate-limited');
+    const { container } = render(await page());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Demasiadas consultas');
+    expect(screen.getByText('Inténtalo de nuevo en un minuto.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Verificar otro código' })).toHaveAttribute('href', '/verificar');
+    expect(screen.queryByRole('link', { name: 'Ver PDF' })).not.toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('demasiadas consultas con la institución suspendida: marca neutra, sin lanzar', async () => {
+    mocks.getTenant.mockResolvedValue(null);
+    mocks.getTheme.mockRejectedValue(new Error('theme lookup failed: 404'));
+    mocks.fetchVerification.mockResolvedValue('rate-limited');
+    render(await page());
+    expect(screen.getByText('Aulas Virtuales')).toBeInTheDocument();
+  });
+
+  it('la pantalla 404 con la institución suspendida no lanza: marca neutra de la plataforma', async () => {
+    mocks.getTenant.mockResolvedValue(null);
+    mocks.getTheme.mockRejectedValue(new Error('theme lookup failed: 404'));
+    render(await NotFoundCertificate());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('No encontramos ese certificado');
+    expect(screen.getByText('Aulas Virtuales')).toBeInTheDocument();
   });
 });

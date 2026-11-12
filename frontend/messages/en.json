@@ -4336,7 +4336,9 @@
       "issuedAt": "Issued",
       "codeLabel": "Code",
       "institution": "Institution",
-      "viewPdf": "View PDF"
+      "viewPdf": "View PDF",
+      "rateLimitedTitle": "Too many lookups",
+      "rateLimitedBody": "Please try again in a minute."
     },
     "mine": {
       "title": "Your certificate",

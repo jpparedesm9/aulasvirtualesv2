@@ -4336,7 +4336,9 @@
       "issuedAt": "Emitido",
       "codeLabel": "Código",
       "institution": "Institución",
-      "viewPdf": "Ver PDF"
+      "viewPdf": "Ver PDF",
+      "rateLimitedTitle": "Demasiadas consultas",
+      "rateLimitedBody": "Inténtalo de nuevo en un minuto."
     },
     "mine": {
       "title": "Tu certificado",

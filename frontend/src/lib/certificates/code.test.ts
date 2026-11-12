@@ -1,4 +1,4 @@
-import { normalizeCode, publicPdfHref, verifyHref } from './code';
+import { isVerificationPath, normalizeCode, publicPdfHref, verifyHref } from './code';
 
 describe('normalizeCode', () => {
   it('recorta, pasa a mayúsculas y da formato XXXX-XXXX-XXXX', () => {
@@ -23,5 +23,14 @@ describe('enlaces', () => {
   it('codifican el código', () => {
     expect(verifyHref('A B')).toBe('/verificar/A%20B');
     expect(publicPdfHref('ABCD-1234-EF56')).toBe('/api/public/certificates/ABCD-1234-EF56/pdf');
+  });
+});
+
+describe('isVerificationPath', () => {
+  it.each(['/verificar', '/verificar/', '/verificar/ABCD-1234-EF56', '/verificar?codigo=x', '/verificar/ABCD-1234-EF56?a=1'])('%s es la verificación pública', (p) => {
+    expect(isVerificationPath(p)).toBe(true);
+  });
+  it.each(['/verificarX', '/verificar-x', '/login', '/', '', '/admin/verificar', '//verificar'])('%s no lo es', (p) => {
+    expect(isVerificationPath(p)).toBe(false);
   });
 });
