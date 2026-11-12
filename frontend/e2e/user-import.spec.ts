@@ -65,10 +65,10 @@ test('un administrador importa usuarios por CSV con vista previa, informe y bien
   const plantilla = await descargar(page, dialog.getByRole('button', { name: 'Descargar plantilla' }));
   expect(plantilla.suggestedFilename()).toBe('plantilla-usuarios.csv');
   const [cabecera, ejemplo] = (await texto(plantilla)).split('\r\n');
-  expect(cabecera).toBe('﻿correo;nombre;usuario;rol;cohorte;curso;rol_curso;paralelo;idioma');
+  expect(cabecera).toBe('﻿correo;nombre;usuario;rol;cohorte;curso;rol_curso;paralelo;idioma;cedula');
   expect(ejemplo).toContain('ana.perez@ejemplo.edu');
 
-  // Columnas: correo;nombre;usuario;rol;cohorte;curso;rol_curso;paralelo;idioma. Líneas 2…11 del archivo.
+  // Columnas: correo;nombre;usuario;rol;cohorte;curso;rol_curso;paralelo;idioma;cedula. Líneas 2…11 del archivo.
   const filas = [
     `${correo('ana')};Ana Importada;;;COH-${TAG};MAT${TAG};student;${paralelo};es`, // 2: nueva, cohorte + curso + paralelo
     `${correo('ana')};Ana Importada;;;;LEN${TAG};;;`, // 3: la misma persona, segundo curso

@@ -5,7 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
-- (nada)
+- backend: certificados de curso, entrega 1 (ADR-0111, **V51 `course_certificate`, `certificate_endorsement`, `additive`**; en la rama `claude/platform-requirements-strategy-5d89e4`, sin fusionar ni desplegar; **no se despliega sola: sale con la entrega 2**): módulo nuevo `certificate` que calcula al vuelo, por estudiante, si cumple la participación y la aprobación (ítems obligatorios, asistencia mínima a sesiones en vivo, nota mínima ponderada, visto bueno); `GET`/`PUT /api/tenant/courses/{id}/certificate`, `…/me`, `…/participants`, `PUT …/endorsements`, `PUT /items/{id}/required-for-certificate`, `hours`/`clearHours` en el curso y `nationalId` en el usuario (y columna `cedula`/`document` en la carga masiva); capacidades nuevas `certificate:issue` (administrador, Profesor, Profesor sin edición) y `certificate:manage` (administrador); `event.meeting_held_at` y asistencia por evento. **★ Todos los ítems existentes quedan obligatorios**; la asistencia solo cuenta sesiones desde el despliegue; `event_meeting_join` sigue fuera del respaldo (restaurar deja la asistencia en 0). Ver `docs/deploy.md` §42.
+- frontend: pantalla «Certificados» en `/courses/{id}/certificates` (configuración, tabla de participantes con filtros, visto bueno en bloque y exportar CSV), recuadro «Tu certificado» de la estudiante (carga diferida), «Obligatorio para el certificado» en el menú del ítem, «Duración (horas)» en los Ajustes del curso y «Cédula o documento» en el detalle del usuario. E2E `certificates.spec.ts` y las pantallas nuevas en la suite de 320 px.
 
 ## v2.2.0 (2026-11-11)
 

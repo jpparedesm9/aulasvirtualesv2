@@ -52,6 +52,8 @@ test.beforeAll(async ({ browser, tenant }) => {
   // Dos paralelos con miembros y el modo «Separados»: la tabla apilada, los radios del modo y el aviso de docentes sin paralelo se pintan de verdad.
   fixture = await addSections(page, browser, tenant, await buildCourseFixture(page, browser, tenant, 'MOV320'), 'MOV320');
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/groups/mode`, { mode: 'SEPARATE' });
+  // Certificado de participación con visto bueno: la pantalla de certificados y el recuadro de la estudiante se pintan con datos.
+  await call(page, 'PUT', `tenant/courses/${fixture.courseId}/certificate`, { participation: true, approval: false, minAttendancePercent: null, minGradePercent: 70, requireEndorsement: true });
   const tag = unique('P320').toUpperCase();
   const closed = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: `CER${tag}`, fullName: `Curso cerrado ${tag} con un nombre bastante largo para probar el ajuste` });
   const section = await call<{ id: string }>(page, 'POST', `tenant/courses/${closed.id}/sections`, { title: 'Unidad del periodo cerrado con un título largo' });
@@ -111,6 +113,12 @@ const nuncaHanEntradoListos = (c: () => SectionsFixture): Listo => async (page) 
   await expect(page.getByText(largo.email, { exact: true })).toBeVisible();
 };
 
+/** Certificados del curso con datos reales: la configuración y la tabla apilada con la estudiante del paralelo A. */
+const certificadosListos: Listo = async (page) => {
+  await expect(page.getByRole('checkbox', { name: 'Certificado de participación' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Participantes' })).toBeVisible();
+};
+
 const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['inicio', () => '/'],
   ['catálogo de cursos', () => '/courses'],
@@ -121,6 +129,7 @@ const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['ficha: Acerca de', () => `/courses/${c().courseId}?tab=overview`],
   ['ficha: Métodos de matrícula', () => `/courses/${c().courseId}?tab=methods`],
   ['paralelos del curso', () => `/courses/${c().courseId}/groups`, paralelosListos(() => c().groupAName, 'gestion')],
+  ['certificados del curso', () => `/courses/${c().courseId}/certificates`, certificadosListos],
   ['ficha: Ajustes', () => `/courses/${c().courseId}?tab=settings`],
   ['página de unidad', () => `/courses/${c().courseId}/units/${c().sectionId}`],
   ['aula: enlace', () => `/courses/${c().courseId}/learn?item=${c().linkId}`],
@@ -157,6 +166,8 @@ test('la vista de la estudiante (rejilla, unidad y aula) cabe en 320 px', async 
   await page.goto(`http://${tenant.host}/courses/${fixture.courseId}`);
   // Rejilla → página de la unidad → fila del ítem → aula; ninguna desborda ni tiene violaciones.
   await expect(page.getByRole('heading', { name: 'Mis unidades de estudio' })).toBeVisible();
+  // El recuadro «Tu certificado» (carga diferida) también tiene que caber y ser accesible.
+  await expect(page.getByRole('region', { name: 'Tu certificado' }).getByText(/^Te falta completar:/)).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await expectAccessible(page);
   await page.getByRole('link', { name: /Unidad 1 con un título largo/ }).click();
@@ -177,6 +188,7 @@ test.describe('con la sesión del profesor', () => {
     ['ficha: Participantes', () => `/courses/${fixture.courseId}?tab=participants`],
     ['ficha: Métodos de matrícula', () => `/courses/${fixture.courseId}?tab=methods`],
     ['paralelos del curso', () => `/courses/${fixture.courseId}/groups`, paralelosListos(() => fixture.groupAName, 'gestion')],
+    ['certificados del curso', () => `/courses/${fixture.courseId}/certificates`, certificadosListos],
     ['aula: tarea', () => `/courses/${fixture.courseId}/learn?item=${fixture.assignmentId}`],
     ['panel de entregas', () => `/courses/${fixture.courseId}/assignments/${fixture.assignmentId}`],
   ];
