@@ -28,6 +28,13 @@ describe('buildCsp', () => {
     expect(buildCsp('n', origins, { selfFraming: true })).toContain("frame-ancestors 'self';");
     expect(buildCsp('n', origins, { selfFraming: true })).not.toContain("frame-ancestors 'none'");
   });
+  it('allows blob: frames only when asked (certificate template preview)', () => {
+    const origins = { imgOrigins: [], connectOrigins: [] };
+    expect(buildCsp('n', origins, { blobFrames: true })).toContain("frame-src 'self' blob: https://www.youtube-nocookie.com https://player.mediadelivery.net;");
+    expect(buildCsp('n', origins, { blobFrames: true })).toContain("object-src 'none'");
+    expect(buildCsp('n', origins)).not.toContain('blob:');
+    expect(buildCsp('n', origins, { blobFrames: false })).not.toContain('blob:');
+  });
   it('ignores empty origins', () => {
     expect(buildCsp('n', { imgOrigins: [''], connectOrigins: [] })).toContain("img-src 'self' data: https://i.ytimg.com;");
   });

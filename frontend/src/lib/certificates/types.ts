@@ -35,3 +35,34 @@ export interface MyCertificateStatus {
   requireEndorsement: boolean; endorsed: boolean;
 }
 export type MyCertificate = { enabled: false } | MyCertificateStatus;
+
+/** Administración de la institución (`certificate:manage`): plantillas y lista de lo emitido. */
+export type TemplateStyle = 'CLASSIC' | 'MODERN' | 'SOBER' | 'BAND';
+export const TEMPLATE_STYLES: readonly TemplateStyle[] = ['CLASSIC', 'MODERN', 'SOBER', 'BAND'];
+/** Tope de firmas por plantilla (el servidor rechaza más). */
+export const MAX_SIGNATURES = 3;
+export type CertificateKind = 'PARTICIPATION' | 'APPROVAL';
+
+export interface TemplateSignatureView { assetId: string | null; url: string | null; name: string; role: string }
+/** `usedBy`: cursos que la usan (los que la eligieron y, si es la por defecto, los activos sin elección). */
+export interface TemplateView {
+  id: string; name: string; style: TemplateStyle; accentColor: string; logoAssetId: string | null; logoUrl: string | null;
+  signatures: TemplateSignatureView[]; showHours: boolean; showDates: boolean; showGrade: boolean; showPeriod: boolean; showNationalId: boolean;
+  footerText: string | null; isDefault: boolean; usedBy: number;
+}
+export interface TemplateSignatureInput { assetId: string | null; name: string; role: string }
+/** Todo se envía siempre: un campo ausente se restablece en el servidor. */
+export interface TemplateInput {
+  name: string; style: TemplateStyle; accentColor: string; logoAssetId: string | null; signatures: TemplateSignatureInput[];
+  showHours: boolean; showDates: boolean; showGrade: boolean; showPeriod: boolean; showNationalId: boolean; footerText: string | null; isDefault: boolean;
+}
+
+export type IssuedStatus = 'VALID' | 'REVOKED';
+export interface IssuedItem {
+  id: string; code: string; type: CertificateKind; status: IssuedStatus; participantName: string; courseName: string;
+  issuedAt: string; manual: boolean; revokedAt: string | null;
+}
+export interface IssuedPage { items: IssuedItem[]; total: number }
+/** `from`/`to`: días `yyyy-MM-dd` inclusivos; `page` desde 0. Vacío = sin filtro. */
+export interface IssuedFilter { q: string; status: '' | IssuedStatus; from: string; to: string; page: number }
+export const ISSUED_PAGE_SIZE = 25;

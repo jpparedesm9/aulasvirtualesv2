@@ -1,5 +1,5 @@
-import { participantsCsv } from './csv';
-import type { ParticipantRow } from './types';
+import { issuedCsv, participantsCsv } from './csv';
+import type { IssuedItem, ParticipantRow } from './types';
 
 const row = (over: Partial<ParticipantRow>): ParticipantRow => ({
   userId: 'u1', displayName: 'Ana', username: 'ana', groups: [], enrolmentStatus: 'ACTIVE', requiredDone: 1, requiredTotal: 2,
@@ -15,5 +15,24 @@ describe('participantsCsv', () => {
   it('entrecomilla «;» y comillas, y neutraliza fórmulas', () => {
     const text = participantsCsv([row({ displayName: 'Pérez; "Ana"', username: '@ana', groups: [{ id: 'g', name: 'A' }, { id: 'h', name: 'B' }] })], () => 'x');
     expect(text).toContain('\r\n"Pérez; ""Ana""";\'@ana;A | B;');
+  });
+});
+
+describe('issuedCsv', () => {
+  const item = (over: Partial<IssuedItem>): IssuedItem => ({
+    id: 'c1', code: 'ABCD-EFGH-JKLM', type: 'PARTICIPATION', status: 'VALID', participantName: 'Ana', courseName: 'Matemática', issuedAt: '2026-03-01T10:00:00Z',
+    manual: false, revokedAt: null, ...over,
+  });
+  const labels = { type: (t: IssuedItem['type']) => (t === 'APPROVAL' ? 'Aprobación' : 'Participación'), status: (s: IssuedItem['status']) => (s === 'VALID' ? 'Vigente' : 'Revocado'), yes: 'si', no: 'no' };
+
+  it('lleva BOM, «;», cabecera fija y fechas ISO', () => {
+    const text = issuedCsv([item({}), item({ code: 'ZZZZ', manual: true, status: 'REVOKED', revokedAt: '2026-03-02T00:00:00Z' })], labels);
+    expect(text.startsWith('﻿codigo;participante;curso;tipo;emitido;manual;estado;revocado\r\n')).toBe(true);
+    expect(text).toContain('\r\nABCD-EFGH-JKLM;Ana;Matemática;Participación;2026-03-01T10:00:00Z;no;Vigente;\r\n');
+    expect(text).toContain('\r\nZZZZ;Ana;Matemática;Participación;2026-03-01T10:00:00Z;si;Revocado;2026-03-02T00:00:00Z\r\n');
+  });
+  it('entrecomilla «;» y neutraliza fórmulas en nombres y cursos', () => {
+    const text = issuedCsv([item({ participantName: '=HYPERLINK("x")', courseName: 'Álgebra; 1' })], labels);
+    expect(text).toContain(';"\'=HYPERLINK(""x"")";"Álgebra; 1";');
   });
 });

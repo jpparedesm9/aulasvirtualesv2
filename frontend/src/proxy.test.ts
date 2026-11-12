@@ -408,6 +408,16 @@ describe('proxy app modes', () => {
     });
   });
 
+  describe('certificate template preview (/admin/certificates)', () => {
+    const cookie = () => `av_at=${jwt(future())}; av_kind=USER`;
+    const csp = async (path: string) => (await proxy(tenantReq(path, cookie()))).headers.get('content-security-policy') ?? '';
+
+    it('lets the page frame blob: URLs (the preview PDF) only under /admin/certificates', async () => {
+      expect(await csp('/admin/certificates')).toContain("frame-src 'self' blob:");
+      for (const p of ['/admin/periods', '/admin/certificates-x', '/courses/c1', '/profile']) expect(await csp(p)).not.toContain('blob:');
+    });
+  });
+
   describe('meetings (/meet/*)', () => {
     const cookie = () => `av_at=${jwt(future())}; av_kind=USER`;
     const REALTIME = 'https://*.realtime.example wss://*.realtime.example';

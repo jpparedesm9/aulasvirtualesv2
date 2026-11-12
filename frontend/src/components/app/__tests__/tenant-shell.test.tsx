@@ -111,6 +111,16 @@ describe('TenantShell withdrawals entry', () => {
   });
 });
 
+describe('TenantShell certificates entry', () => {
+  it('shows «Certificados» only with certificate:manage and links to /admin/certificates', () => {
+    const { unmount } = render(shell(me(['period:manage', 'certificate:issue'])));
+    expect(linkNames()).not.toContain('Certificados');
+    unmount();
+    render(shell(me(['certificate:manage'])));
+    expect(screen.getByRole('link', { name: 'Certificados', hidden: true })).toHaveAttribute('href', '/admin/certificates');
+  });
+});
+
 describe('TenantShell collapsible admin menu', () => {
   const adminCaps = ['tenant:settings:manage', 'tenant:domains:manage', 'users:view', 'cohort:view', 'tenant:theme:manage', 'category:manage'];
   const sidebar = () => within(screen.getAllByTestId('sidebar')[0]!);

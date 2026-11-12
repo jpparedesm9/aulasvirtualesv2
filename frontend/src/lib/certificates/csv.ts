@@ -1,5 +1,5 @@
 import { saveBlob } from '@/lib/user-import/api';
-import type { EnrolmentStatus, ParticipantRow } from './types';
+import type { EnrolmentStatus, IssuedItem, ParticipantRow } from './types';
 
 const HEADER = ['nombre', 'usuario', 'paralelo', 'matricula', 'obligatorios', 'asistencia', 'nota', 'visto_bueno', 'participacion', 'aprobacion'];
 
@@ -23,4 +23,21 @@ export function participantsCsv(rows: ParticipantRow[], enrolment: (status: Enro
 
 export function downloadParticipantsCsv(rows: ParticipantRow[], enrolment: (status: EnrolmentStatus) => string, filename: string): void {
   saveBlob(new Blob([participantsCsv(rows, enrolment)], { type: 'text/csv;charset=utf-8' }), filename);
+}
+
+const ISSUED_HEADER = ['codigo', 'participante', 'curso', 'tipo', 'emitido', 'manual', 'estado', 'revocado'];
+
+/**
+ * Lo emitido (la página que se está viendo) como CSV, con las mismas reglas que la lista de participantes. Las fechas van en ISO para
+ * que sean ordenables; `labels` traduce el tipo y el estado y da el «sí»/«no» de «manual».
+ */
+export function issuedCsv(rows: IssuedItem[], labels: { type: (t: IssuedItem['type']) => string; status: (s: IssuedItem['status']) => string; yes: string; no: string }): string {
+  const lines = rows.map((r) => [
+    r.code, r.participantName, r.courseName, labels.type(r.type), r.issuedAt, r.manual ? labels.yes : labels.no, labels.status(r.status), r.revokedAt ?? '',
+  ].map(cell).join(';'));
+  return `\uFEFF${[ISSUED_HEADER.join(';'), ...lines].join('\r\n')}\r\n`;
+}
+
+export function downloadIssuedCsv(rows: IssuedItem[], labels: Parameters<typeof issuedCsv>[1], filename: string): void {
+  saveBlob(new Blob([issuedCsv(rows, labels)], { type: 'text/csv;charset=utf-8' }), filename);
 }

@@ -68,7 +68,9 @@ export function proxy(request: NextRequest) {
   const realtimeOrigins = inMeeting ? (process.env.REALTIMEKIT_ORIGINS ?? '').split(/[\s,]+/).filter(realtimeSource) : [];
   // La vista previa del editor de tema (/design?preview=1) la incrusta la propia app en un iframe del mismo origen; el resto sigue sin poder enmarcarse.
   const selfFraming = kind === 'tenant' && url.pathname === '/design' && requestHeaders.get('x-preview') === '1';
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: videoService, ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming });
+  // La vista previa de las plantillas de certificado muestra el PDF en un <iframe> con una URL `blob:`: solo esa pantalla puede enmarcar `blob:`.
+  const blobFrames = kind === 'tenant' && url.pathname === '/admin/certificates';
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: videoService, ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
 
