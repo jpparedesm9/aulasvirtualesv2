@@ -39,7 +39,7 @@ export function LinkedAccounts({ userId }: { userId?: string }) {
                 <li key={l.provider} className="flex flex-col gap-4 rounded-lg border border-border-subtle p-6 sm:flex-row sm:items-center sm:justify-between">
                   <div className="grid min-w-0 gap-1">
                     <p className="text-sm font-medium text-fg-primary">{name(l.provider)}</p>
-                    <p className="break-words text-sm text-fg-default">{l.emailAtLink}</p>
+                    <p className="text-sm text-fg-default [overflow-wrap:anywhere]">{l.emailAtLink}</p>
                     <p className="text-xs text-fg-muted">{t('linkedOn')} {date(l.linkedAt)} · {l.lastUsedAt ? <>{t('lastUsed')} {date(l.lastUsedAt)}</> : t('neverUsed')}</p>
                   </div>
                   <Button variant="secondary" size="sm" aria-label={t('removeLabel', { provider: name(l.provider) })} onClick={() => setRemoving(l)}>{t('remove')}</Button>
@@ -57,7 +57,7 @@ export function LinkedAccounts({ userId }: { userId?: string }) {
         {removing ? (
           <AlertDialogContent tone="danger" title={t('confirmTitle', { provider: name(removing.provider) })} confirmLabel={t('confirm')} cancelLabel={tc('cancel')}
             description={<>
-              <p>{t('confirmEmail', { email: removing.emailAtLink })}</p>
+              <p className="[overflow-wrap:anywhere]">{t('confirmEmail', { email: removing.emailAtLink })}</p>
               <p className="mt-3">{t(userId ? 'confirmBodyAdmin' : 'confirmBodyMine', { provider: name(removing.provider) })}</p>
             </>}
             onConfirm={async () => { await remove.mutateAsync(removing.provider); toast({ title: t('removed'), tone: 'success' }); setRemoving(null); }}
