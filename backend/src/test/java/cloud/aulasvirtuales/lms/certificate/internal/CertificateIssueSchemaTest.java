@@ -86,6 +86,17 @@ class CertificateIssueSchemaTest extends AbstractIntegrationTest {
         }
     }
 
+    /** V53: la cola guarda cuándo reintentar y el certificado tiene un índice por curso y persona para todos los estados. */
+    @Test
+    void retryColumnAndCourseUserIndexExist() {
+        JdbcTemplate j = ownerJdbc();
+        assertThat(j.queryForObject("""
+                SELECT data_type FROM information_schema.columns WHERE table_name = 'certificate_check' AND column_name = 'retry_at'""",
+                String.class)).isEqualTo("timestamp with time zone");
+        assertThat(j.queryForObject("SELECT indexdef FROM pg_indexes WHERE indexname = 'certificate_course_user_idx'", String.class))
+                .contains("(course_id, user_id)").doesNotContain("WHERE");
+    }
+
     @Test
     void certificatePurposeIsAllowed() {
         var t = fixtures.provision("certpurp");

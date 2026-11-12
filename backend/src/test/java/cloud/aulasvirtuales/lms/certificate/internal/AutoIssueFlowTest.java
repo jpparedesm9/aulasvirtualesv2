@@ -3,9 +3,14 @@ package cloud.aulasvirtuales.lms.certificate.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.calendar.MeetingJoined;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.storage.Assets;
@@ -18,6 +23,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
@@ -307,26 +313,99 @@ class AutoIssueFlowTest extends CertificateFlowSupport {
                 .hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("REVOKED");
     }
 
+    int attempts() { return sql(j -> j.queryForObject("SELECT attempts FROM certificate_check", Integer.class)); }
+
+    void at(Instant now) { doReturn(now).when(clock).now(); }
+
+    void storeFails() { doThrow(new IllegalStateException("almacén caído")).when(assets).store(any(byte[].class), any(ImportRequest.class)); }
+
+    /** Un fallo no se reintenta en la vuelta siguiente: la fila espera 30 s, luego 1 min, 2 min… (Ruling 14). */
     @Test
-    void failedRenderRetriesThenGivesUp() {
+    void aFailedIssueWaitsBeforeRetrying() {
         String reading = link("Lectura");
         assertThat(configure(teacher, settings(true, false, null, 70, false))).hasStatusOk();
         complete(student, reading);
-        doThrow(new IllegalStateException("almacén caído")).when(assets).store(any(byte[].class), any(ImportRequest.class));
+        Instant t0 = Instant.now();
+        at(t0);
+        storeFails();
 
-        for (int run = 1; run <= 4; run++) {
-            process();
-            int attempt = run;
-            assertThat(this.<Integer>sql(j -> j.queryForObject("SELECT attempts FROM certificate_check", Integer.class))).isEqualTo(attempt);
-        }
         process();
+        assertThat(attempts()).isEqualTo(1);
+        process();   // la vuelta siguiente, en el mismo instante: la fila espera
+        at(t0.plusSeconds(29));
+        process();
+        assertThat(attempts()).isEqualTo(1);
+        at(t0.plusSeconds(31));
+        process();
+        assertThat(attempts()).isEqualTo(2);
+        at(t0.plusSeconds(31 + 59));   // ahora espera un minuto
+        process();
+        assertThat(attempts()).isEqualTo(2);
+        at(t0.plusSeconds(31 + 61));
+        process();
+        assertThat(attempts()).isEqualTo(3);
+        assertThat(queued()).isEqualTo(1);
+        assertThat(allCertificates()).isZero();
+    }
+
+    /** Un corte del almacén de tres minutos no le cuesta el certificado a nadie: al volver, la fila pendiente se emite. */
+    @Test
+    void aThreeMinuteOutageIsSurvived() {
+        String reading = link("Lectura");
+        assertThat(configure(teacher, settings(true, false, null, 70, false))).hasStatusOk();
+        complete(student, reading);
+        Instant t0 = Instant.now();
+        storeFails();
+        for (int second = 0; second < 180; second += 10) {   // el planificador da una vuelta cada 10 s durante el corte
+            at(t0.plusSeconds(second));
+            process();
+        }
+        assertThat(queued()).isEqualTo(1);
+        assertThat(attempts()).isBetween(2, 4);
+
+        doCallRealMethod().when(assets).store(any(byte[].class), any(ImportRequest.class));
+        for (int second = 180; second <= 600 && queued() > 0; second += 10) {
+            at(t0.plusSeconds(second));
+            process();
+        }
+        assertThat(queued()).isZero();
+        assertThat(certificates(studentId)).singleElement().satisfies(c -> assertThat(c).containsEntry("status", "VALID"));
+    }
+
+    /** Solo se abandona tras 24 h de fallos, con un ERROR que nombra institución, curso y persona; sin PDF ni aviso sueltos. */
+    @Test
+    void givesUpOnlyAfterTheRetryBudget() {
+        String reading = link("Lectura");
+        assertThat(configure(teacher, settings(true, false, null, 70, false))).hasStatusOk();
+        complete(student, reading);
+        Instant t0 = Instant.now();
+        storeFails();
+        for (int hour = 0; hour <= 23; hour++) {   // la espera nunca pasa de una hora: cada vuelta encuentra la fila lista
+            at(t0.plus(hour, ChronoUnit.HOURS).plusSeconds(hour));
+            process();
+        }
+        assertThat(queued()).isEqualTo(1);
+        assertThat(attempts()).isGreaterThanOrEqualTo(24);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(CertificateJobs.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            at(t0.plus(24, ChronoUnit.HOURS).plusSeconds(60));
+            process();
+        } finally {
+            logger.detachAppender(appender);
+        }
         assertThat(queued()).isZero();
         assertThat(allCertificates()).isZero();
         assertThat(notices()).isZero();
         assertThat(this.<Long>sql(j -> j.queryForObject("SELECT count(*) FROM asset WHERE purpose = 'CERTIFICATE'", Long.class))).isZero();
+        assertThat(appender.list).filteredOn(e -> e.getLevel() == Level.ERROR).singleElement()
+                .satisfies(e -> assertThat(e.getFormattedMessage()).contains(t.tenantId().toString(), courseId, studentId));
     }
 
-    /** Un acto nuevo renueva la fila pendiente: vuelve a tener todos sus intentos. */
+    /** Un acto nuevo renueva la fila pendiente: vuelve a tener todos sus intentos y se revisa ya, sin esperar. */
     @Test
     void aNewActRenewsAPendingCheck() {
         String reading = link("Lectura");
@@ -334,13 +413,21 @@ class AutoIssueFlowTest extends CertificateFlowSupport {
         required(optional, false);
         assertThat(configure(teacher, settings(true, false, null, 70, false))).hasStatusOk();
         complete(student, reading);
-        doThrow(new IllegalStateException("almacén caído")).when(assets).store(any(byte[].class), any(ImportRequest.class));
+        Instant t0 = Instant.now();
+        at(t0);
+        storeFails();
         process();
+        at(t0.plusSeconds(31));
         process();
-        assertThat(this.<Integer>sql(j -> j.queryForObject("SELECT attempts FROM certificate_check", Integer.class))).isEqualTo(2);
+        assertThat(attempts()).isEqualTo(2);
 
         complete(student, optional);
-        assertThat(this.<Integer>sql(j -> j.queryForObject("SELECT attempts FROM certificate_check", Integer.class))).isZero();
+        assertThat(attempts()).isZero();
+        assertThat(this.<Boolean>sql(j -> j.queryForObject("SELECT retry_at IS NULL FROM certificate_check", Boolean.class))).isTrue();
+        doCallRealMethod().when(assets).store(any(byte[].class), any(ImportRequest.class));
+        process();
+        assertThat(queued()).isZero();
+        assertThat(allCertificates()).isEqualTo(1);
     }
 
     /**

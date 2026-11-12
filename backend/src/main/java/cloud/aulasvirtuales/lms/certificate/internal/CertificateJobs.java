@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.assignment.CourseGrades;
 import cloud.aulasvirtuales.lms.assignment.CourseGrades.ClosedAssignment;
 import cloud.aulasvirtuales.lms.certificate.internal.CertificateEvaluator.ParticipantStatus;
 import cloud.aulasvirtuales.lms.certificate.internal.CheckQueue.Check;
+import cloud.aulasvirtuales.lms.certificate.internal.CheckQueue.Pending;
 import cloud.aulasvirtuales.lms.certificate.internal.IssuedStore.Issued;
 import cloud.aulasvirtuales.lms.certificate.internal.OrderStore.Kind;
 import cloud.aulasvirtuales.lms.certificate.internal.OrderStore.Order;
@@ -12,6 +13,8 @@ import cloud.aulasvirtuales.lms.material.CourseCompletion;
 import cloud.aulasvirtuales.lms.material.CourseCompletion.RequiredItem;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -44,8 +47,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class CertificateJobs {
 
-    /** A los cinco intentos fallidos se abandona la fila de la cola (con un WARN). */
-    static final int MAX_ATTEMPTS = 5;
+    /** Espera tras el primer fallo de la cola; se duplica en cada fallo siguiente hasta {@link #MAX_RETRY_DELAY}. */
+    static final Duration FIRST_RETRY_DELAY = Duration.ofSeconds(30);
+    static final Duration MAX_RETRY_DELAY = Duration.ofHours(1);
+    /**
+     * Tiempo desde el último acto de la persona durante el que se sigue reintentando (un corte del almacén o una rotación de
+     * credenciales no le cuestan el certificado); pasado, la fila se abandona con un ERROR.
+     */
+    static final Duration RETRY_BUDGET = Duration.ofHours(24);
 
     private static final Logger log = LoggerFactory.getLogger(CertificateJobs.class);
 
@@ -127,13 +136,14 @@ public class CertificateJobs {
      * Re-evalúa hasta {@code max} personas de la cola, de la más antigua a la más nueva, cada una en su transacción con su fila
      * bloqueada ({@code FOR UPDATE SKIP LOCKED}): emite cada tipo que cumple y del que no tiene ningún certificado en el curso,
      * vigente ni revocado, y borra la fila; quien ya no es estudiante del curso, o un curso sin tipos activos, solo se borra. Si emitir
-     * falla, un intento más y la fila se queda (a los {@value #MAX_ATTEMPTS}, se borra con un WARN). Devuelve cuántos emitió.
+     * falla, un intento más y la fila espera antes del siguiente ({@link #retryDelay}); pasado {@link #RETRY_BUDGET} desde que se encoló,
+     * se borra con un ERROR. Solo toma las filas cuya espera se cumplió. Devuelve cuántos emitió.
      */
     @Transactional
     public int processChecks(int max) {
         if (!locked()) return 0;
         Map<UUID, List<UUID>> byCourse = new LinkedHashMap<>();
-        for (Check c : queue.oldest(max)) byCourse.computeIfAbsent(c.courseId(), k -> new ArrayList<>()).add(c.userId());
+        for (Check c : queue.due(clock.now(), max)) byCourse.computeIfAbsent(c.courseId(), k -> new ArrayList<>()).add(c.userId());
         int count = 0;
         for (Map.Entry<UUID, List<UUID>> course : byCourse.entrySet()) {
             UUID courseId = course.getKey();
@@ -150,8 +160,8 @@ public class CertificateJobs {
     /** Una persona de la cola, en la transacción propia que retiene su fila hasta borrarla (un acto concurrente espera y la recrea). */
     private int check(CertificateConfig config, Set<UUID> students, UUID user) {
         UUID courseId = config.courseId();
-        Optional<Integer> attempts = queue.lock(courseId, user);
-        if (attempts.isEmpty()) return 0;
+        Optional<Pending> pending = queue.lock(courseId, user);
+        if (pending.isEmpty()) return 0;
         if (!config.enabled() || !students.contains(user)) {
             queue.delete(courseId, user);
             return 0;
@@ -164,15 +174,27 @@ public class CertificateJobs {
             queue.delete(courseId, user);
             return n;
         } catch (RuntimeException e) {
-            if (attempts.get() + 1 >= MAX_ATTEMPTS) {
+            Instant now = clock.now();
+            int attempts = pending.get().attempts() + 1;
+            if (!now.isBefore(pending.get().enqueuedAt().plus(RETRY_BUDGET))) {
                 queue.delete(courseId, user);
-                log.warn("Emisión automática abandonada tras {} intentos (curso {}, persona {}): {}", MAX_ATTEMPTS, courseId, user, e.toString());
+                log.error("Emisión automática abandonada tras {} intentos en {} (institución {}, curso {}, persona {}): {}",
+                        attempts, RETRY_BUDGET, TenantContext.require(), courseId, user, e.toString());
             } else {
-                queue.failed(courseId, user);
-                log.info("Emisión automática fallida (curso {}, persona {}); se reintentará: {}", courseId, user, e.toString());
+                Duration delay = retryDelay(pending.get().attempts());
+                queue.failed(courseId, user, now.plus(delay));
+                log.warn("Emisión automática fallida (institución {}, curso {}, persona {}, intento {}); se reintentará en {}: {}",
+                        TenantContext.require(), courseId, user, attempts, delay, e.toString());
             }
             return 0;
         }
+    }
+
+    /** Espera tras un fallo cuando ya hubo {@code previousFailures}: 30 s, 1 min, 2 min, 4 min… hasta una hora. */
+    static Duration retryDelay(int previousFailures) {
+        int doublings = Math.min(previousFailures, 16);   // 30 s · 2^16 ya pasa de la hora: sin desbordar
+        Duration delay = FIRST_RETRY_DELAY.multipliedBy(1L << doublings);
+        return delay.compareTo(MAX_RETRY_DELAY) > 0 ? MAX_RETRY_DELAY : delay;
     }
 
     /**
