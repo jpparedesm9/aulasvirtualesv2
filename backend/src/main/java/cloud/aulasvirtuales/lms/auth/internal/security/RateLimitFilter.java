@@ -80,6 +80,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/auth/refresh", props.refreshPerMinute()),
                 Map.entry("/api/public/registrations", props.registrationsPerMinute()),
                 Map.entry("/api/auth/password-reset/request", props.passwordResetPerMinute()),
+                // Ingreso con Google y Microsoft: holgado (un aula entera tras una sola IP pulsa a la vez); el flujo ya es de un solo uso
+                Map.entry("/api/auth/sso/start", props.ssoStartPerMinute()),
+                Map.entry("/api/public/sso/callback", props.ssoCallbackPerMinute()),
+                Map.entry("/api/auth/sso/exchange", props.ssoExchangePerMinute()),
                 Map.entry("/api/platform/settings/storage/test", 10),
                 Map.entry("/api/platform/settings/storage/prepare", 10),
                 Map.entry("/api/platform/settings/bunny/test", 10),

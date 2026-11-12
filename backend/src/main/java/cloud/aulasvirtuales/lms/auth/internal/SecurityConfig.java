@@ -33,6 +33,8 @@ public class SecurityConfig {
                             "/actuator/health/**", "/actuator/info", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     a.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh",
                             "/api/auth/password-reset/request", "/api/auth/password-reset/confirm").permitAll();
+                    // Ingreso con Google y Microsoft (inicio y canje en la institución; el regreso central cae en /api/public/**).
+                    a.requestMatchers(HttpMethod.POST, "/api/auth/sso/start", "/api/auth/sso/exchange").permitAll();
                     // Webhook de Bunny: público; se autentica por HMAC del cuerpo (BunnyWebhookController).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/bunny-stream").permitAll();
                     // Webhook del servicio de vídeo: público; se autentica por HMAC de los bytes crudos (VideoServiceWebhookController).
@@ -66,6 +68,8 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/auth/login"),
                 paths.matcher(HttpMethod.POST, "/api/auth/refresh"),
                 paths.matcher(HttpMethod.POST, "/api/auth/password-reset/**"),
+                paths.matcher(HttpMethod.POST, "/api/auth/sso/start"),
+                paths.matcher(HttpMethod.POST, "/api/auth/sso/exchange"),
                 paths.matcher("/api/public/**"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/bunny-stream"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/video-service"),

@@ -12,10 +12,13 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * {@code calendarFeedPerMinute}: GET (y HEAD) {@code /api/public/calendar/feed/*} (feed de suscripción al calendario) por IP y minuto.
  * {@code certificateVerifyPerMinute}: GET (y HEAD) {@code /api/public/certificates/*} (verificación pública de certificados y su PDF) por IP
  * y minuto.
+ * {@code ssoStartPerMinute}, {@code ssoCallbackPerMinute}, {@code ssoExchangePerMinute}: POST {@code /api/auth/sso/start},
+ * {@code /api/public/sso/callback} y {@code /api/auth/sso/exchange} (ingreso con Google y Microsoft) por IP y minuto.
  */
 @ConfigurationProperties("app.rate-limit")
 public record RateLimitProperties(int loginPerMinute, int refreshPerMinute, int registrationsPerMinute, int passwordResetPerMinute,
                                 int videoUploadsPerMinute, @DefaultValue("300") int publicSitePerMinute, @DefaultValue("10") int checkoutPerMinute,
                                 @DefaultValue("5") int membershipJoinPerMinute, @DefaultValue("30") int membershipPublicPerMinute,
                                 @DefaultValue("10") int withdrawalRequestPerMinute, @DefaultValue("60") int calendarFeedPerMinute,
-                                @DefaultValue("30") int certificateVerifyPerMinute) { }
+                                @DefaultValue("30") int certificateVerifyPerMinute, @DefaultValue("60") int ssoStartPerMinute,
+                                @DefaultValue("60") int ssoCallbackPerMinute, @DefaultValue("60") int ssoExchangePerMinute) { }

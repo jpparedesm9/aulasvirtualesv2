@@ -220,6 +220,10 @@ app:
     calendar-feed-per-minute: 60
     # GET /api/public/certificates/* (verificación pública de certificados y su PDF) por IP y minuto: que nadie recorra códigos
     certificate-verify-per-minute: 30
+    # POST /api/auth/sso/start, /api/public/sso/callback y /api/auth/sso/exchange (ingreso con Google y Microsoft) por IP y minuto
+    sso-start-per-minute: 60
+    sso-callback-per-minute: 60
+    sso-exchange-per-minute: 60
   platform:
     # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}
