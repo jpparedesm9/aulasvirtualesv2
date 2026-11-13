@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -130,6 +131,21 @@ class StructureStore {
                 VALUES (?, ?, ?, NULL, 'ROOT', ?, 'SUM', 0) ON CONFLICT DO NOTHING""", rootId, TenantContext.require(), courseId, name) == 1;
         jdbc.queryForObject("SELECT id FROM gradebook_category WHERE course_id = ? AND kind = 'ROOT' FOR UPDATE", UUID.class, courseId);
         return created;
+    }
+
+    /**
+     * Bloquea la raíz del curso en modo compartido, si existe: los escritores de celdas no se estorban entre sí y esperan a un cambio de
+     * estructura (que la toma {@code FOR UPDATE}). Si el curso aún no tiene libro no bloquea nada.
+     */
+    void shareRoot(UUID courseId) {
+        jdbc.queryForList("SELECT id FROM gradebook_category WHERE course_id = ? AND kind = 'ROOT' FOR SHARE", UUID.class, courseId);
+    }
+
+    /** La fila del ítem bloqueada en modo compartido y leída de nuevo (máximo y etiquetas vigentes), o vacío si ya no existe. */
+    Optional<Itm> itemForShare(UUID id) {
+        return jdbc.query("""
+                SELECT id, category_id, source, activity_item_id, name, max_points, labels::text, weight, published, position
+                  FROM gradebook_item WHERE id = ? FOR SHARE""", this::item, id).stream().findFirst();
     }
 
     record RootSettings(UUID rootId, Integer scale, BigDecimal passing, long version) { }
