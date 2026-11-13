@@ -66,9 +66,12 @@ public class GradebookReader implements CourseGradebook {
     public record GridCategory(UUID id, UUID parentId, int depth, String kind, String name, String method, BigDecimal weight, BigDecimal weightsSum,
                                String status) { }
 
-    /** {@code ref}: la tarea o la fila del ítem; es la clave de las celdas de cada fila. */
+    /**
+     * {@code ref}: la tarea o la fila del ítem; es la clave de las celdas de cada fila. {@code addedAfterClose}: tarea que llegó por su
+     * fecha a un bloque ya cerrado; la foto manda y no cuenta en él hasta reabrirlo y volver a cerrarlo (Ruling 24).
+     */
     public record GridColumn(UUID ref, UUID itemId, UUID activityItemId, String source, String name, UUID categoryId, BigDecimal maxPoints,
-                             List<String> labels, BigDecimal weight, boolean published, Boolean live, boolean virtual) { }
+                             List<String> labels, BigDecimal weight, boolean published, Boolean live, boolean virtual, boolean addedAfterClose) { }
 
     public record GridWarning(UUID categoryId, String reason, BigDecimal sum) { }
 
@@ -214,7 +217,7 @@ public class GradebookReader implements CourseGradebook {
 
     private static List<GridColumn> gridColumns(CourseBook book) {
         return book.columns().stream().map(c -> new GridColumn(c.ref(), c.rowId(), c.activityItemId(), c.source(), c.name(), c.categoryId(), c.maxPoints(),
-                c.labels(), c.weight(), c.published(), c.live(), c.virtual())).toList();
+                c.labels(), c.weight(), c.published(), c.live(), c.virtual(), c.addedAfterClose())).toList();
     }
 
     // ---- «Mis notas»

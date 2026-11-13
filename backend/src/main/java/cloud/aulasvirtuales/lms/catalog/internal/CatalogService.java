@@ -363,6 +363,12 @@ public class CatalogService implements Courses {
 
     @Override
     @Transactional(readOnly = true)
+    public List<UUID> idsOfPeriod(UUID periodId) {
+        return courses.findIdsByPeriodId(periodId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public boolean isReadOnly(UUID courseId) {
         return courses.findById(courseId).map(this::isReadOnly).orElse(false);
     }

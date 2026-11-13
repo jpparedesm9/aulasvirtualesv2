@@ -22,6 +22,8 @@ public interface Courses {
     /** ¿Está el curso oculto estructuralmente (no visible o bajo una categoría oculta)? No mira permisos; {@code false} si no existe. */
     boolean isHidden(UUID courseId);
     List<CourseView> findAll(Collection<UUID> courseIds);
+    /** Ids de los cursos del periodo académico (ninguno si no existe), por nombre. No comprueba permisos. */
+    List<UUID> idsOfPeriod(UUID periodId);
     /** Cursos que ve un visitante: visibles y sin categoría ancestro oculta, por nombre. No comprueba permisos (institución del contexto). */
     List<CourseView> visibleCourses();
     /** ¿Es el curso de solo lectura (su periodo está cerrado)? {@code false} si no existe o no tiene periodo. */

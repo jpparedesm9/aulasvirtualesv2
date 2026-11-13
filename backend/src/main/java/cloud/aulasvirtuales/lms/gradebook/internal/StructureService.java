@@ -166,8 +166,9 @@ public class StructureService {
         if (methodChanged && method.equals("PERCENT")) {
             for (Itm i : m.itemsOf(c)) store.setItemWeight(i.id(), i.isQualitative() ? null : ZERO);
             for (Cat k : m.childCategories(c)) store.setCategoryWeight(k.id(), ZERO);
-            // las tareas sin fila se quedan en 0 % sin asignar; lo demás necesita su reparto en la misma petición
-            boolean realChildren = !m.childCategories(c).isEmpty() || m.itemsOf(c).stream().anyMatch(i -> !i.isQualitative());
+            // las tareas (sin fila, o con la fila que les dejó un cierre) se quedan en 0 % sin asignar; lo demás necesita su reparto en la
+            // misma petición
+            boolean realChildren = !m.childCategories(c).isEmpty() || m.itemsOf(c).stream().anyMatch(i -> !i.isQualitative() && !i.isActivity());
             if (realChildren && in.weights() == null) throw invalid("weights", "weights_must_sum_100", Map.of("sum", ZERO));
         }
         if (method.equals("PERCENT") && in.weights() != null) applyWeights(m, c, m.percentChildren(c), in.weights());
@@ -389,15 +390,16 @@ public class StructureService {
         if (w == null || w.signum() == 0) return;
         List<Object> remaining = new ArrayList<>(m.percentChildren(source));
         remaining.removeIf(o -> (o instanceof Cat k && k.id().equals(leavingId)) || (o instanceof Itm i && i.id().equals(leavingId)));
-        boolean onlyVirtual = remaining.stream().allMatch(o -> o instanceof ActivityColumn);
-        if (newWeights != null && !(onlyVirtual && newWeights.isEmpty())) {
+        boolean onlyTasks = remaining.stream().allMatch(StructureService::unweightedTask);
+        if (newWeights != null && !(onlyTasks && newWeights.isEmpty())) {
             applyWeights(m, source, remaining, newWeights);
             return;
         }
         BigDecimal sum = BigDecimal.ZERO;
         for (Object o : remaining) sum = sum.add(o instanceof Cat k && k.weight() != null ? k.weight() : o instanceof Itm i && i.weight() != null ? i.weight() : BigDecimal.ZERO);
-        // sin hijos, o solo con tareas sin fila (0 % sin asignar, como al pasar a PERCENT), el padre queda sin nada que sumar
-        if (remaining.stream().anyMatch(o -> !(o instanceof ActivityColumn))) throw invalid("weights", "weights_must_sum_100", Map.of("sum", sum.setScale(2)));
+        // sin hijos, o solo con tareas con 0 % sin asignar (sin fila o fijadas al cerrar, como al pasar a PERCENT), el padre queda sin
+        // nada que sumar
+        if (remaining.stream().anyMatch(o -> !unweightedTask(o))) throw invalid("weights", "weights_must_sum_100", Map.of("sum", sum.setScale(2)));
     }
 
     private void applyWeights(Model m, Cat parent, List<Object> childList, List<WeightInput> entries) {
@@ -417,7 +419,7 @@ public class StructureService {
             if (given.put(w.id(), w.weight().setScale(2)) != null) throw invalid(at + ".id", "duplicate");
         }
         for (Map.Entry<UUID, Object> e : children.entrySet()) {
-            if (!given.containsKey(e.getKey()) && !(e.getValue() instanceof ActivityColumn)) throw invalid("weights", "missing_child");
+            if (!given.containsKey(e.getKey()) && !unweightedTask(e.getValue())) throw invalid("weights", "missing_child");
         }
         if (!children.isEmpty()) {
             BigDecimal sum = given.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
@@ -440,6 +442,14 @@ public class StructureService {
                 store.insertItem(m.course.id(), new Itm(UUID.randomUUID(), parent.id(), "ACTIVITY", col.itemId(), cut(col.title()), null, null, w, true, next++));
             }
         }
+    }
+
+    /**
+     * Tarea con 0 % «sin porcentaje»: sin fila, o con la fila que le dejó un cierre (o un movimiento) y aún sin porcentaje. Como en la
+     * lectura (Ruling 20), no es un hijo con porcentaje: puede faltar en un reparto (se queda en 0 %) y un padre solo con ellas no suma.
+     */
+    private static boolean unweightedTask(Object child) {
+        return child instanceof ActivityColumn || (child instanceof Itm i && i.isActivity() && (i.weight() == null || i.weight().signum() == 0));
     }
 
     private static void checkVersion(Cat c, Long version) {
@@ -509,6 +519,15 @@ public class StructureService {
         if (!permissions.has(currentUser(), Capabilities.COURSE_UPDATE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         course.requireWritable();
         return load(course, true);
+    }
+
+    /**
+     * Como {@link #begin} sin mirar permisos (quien llama ya lo hizo: el cierre por periodo pide otra capacidad): curso editable (409),
+     * raíz creada (con la plantilla, la primera vez) y bloqueada {@code FOR UPDATE}, y el libro con las tareas vistas a la hora {@code now}.
+     */
+    Model lockForWrite(CourseView course, Instant now) {
+        course.requireWritable();
+        return load(course, true, activities.columns(course.id(), now));
     }
 
     private Model reload(Model m) { return load(m.course, false); }

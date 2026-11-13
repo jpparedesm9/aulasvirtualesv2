@@ -49,12 +49,17 @@ final class CourseBook {
 
     /**
      * Una columna. {@code ref}: id de la tarea o de la fila del ítem; {@code weight}: porcentaje bajo un padre {@code PERCENT} (nulo si
-     * no o si es cualitativo); {@code forStudents}: entra en la vista oficial (manual/cualitativo publicado o tarea visible).
+     * no o si es cualitativo); {@code forStudents}: entra en la vista oficial (manual/cualitativo publicado o tarea visible); {@code
+     * addedAfterClose}: tarea sin fila colocada por su fecha en un bloque cerrado (o bajo uno): al cerrar se fijan todas las tareas del
+     * bloque, así que llegó después del cierre; no está en la foto ni cuenta hasta reabrir y volver a cerrar (Ruling 24).
      */
     record Column(UUID ref, UUID rowId, UUID activityItemId, String source, String name, UUID categoryId, BigDecimal maxPoints,
-                  List<String> labels, BigDecimal weight, boolean published, Boolean live, boolean virtual, boolean forStudents) {
+                  List<String> labels, BigDecimal weight, boolean published, Boolean live, boolean virtual, boolean forStudents,
+                  boolean addedAfterClose) {
         boolean isActivity() { return "ACTIVITY".equals(source); }
         boolean counts() { return !"QUALITATIVE".equals(source); }
+        /** Tarea con 0 % bajo un padre {@code PERCENT} (sin fila, o fijada al cerrar): «sin porcentaje», no un hijo con porcentaje. */
+        boolean unweightedTask() { return isActivity() && weight != null && weight.signum() == 0; }
     }
 
     /** Un padre {@code PERCENT} cuyos porcentajes no suman 100.00 (p. ej. tras borrarse una tarea con porcentaje). */
@@ -99,17 +104,21 @@ final class CourseBook {
             if (i.isActivity() && col == null) continue;      // la tarea ya no existe: su fila no tiene columna
             BigDecimal w = c.isPercent() && !i.isQualitative() ? (i.weight() == null ? ZERO : i.weight()) : null;
             own.add(col != null
-                    ? new Column(col.itemId(), i.id(), col.itemId(), "ACTIVITY", col.title(), c.id(), col.maxPoints(), null, w, true, col.live(), false, col.live())
-                    : new Column(i.id(), i.id(), null, i.source(), i.name(), c.id(), i.maxPoints(), i.labels(), w, i.published(), null, false, i.published()));
+                    ? new Column(col.itemId(), i.id(), col.itemId(), "ACTIVITY", col.title(), c.id(), col.maxPoints(), null, w, true, col.live(), false, col.live(),
+                            false)
+                    : new Column(i.id(), i.id(), null, i.source(), i.name(), c.id(), i.maxPoints(), i.labels(), w, i.published(), null, false, i.published(),
+                            false));
         }
+        boolean closed = inClosed(c);
         for (ActivityColumn col : m.virtualIn(c)) {
             own.add(new Column(col.itemId(), null, col.itemId(), "ACTIVITY", col.title(), c.id(), col.maxPoints(), null, c.isPercent() ? ZERO : null, true,
-                    col.live(), true, col.live()));
+                    col.live(), true, col.live(), closed));
         }
         columnsOf.put(c.id(), own);
         columns.addAll(own);
-        // Ruling 20: las tareas sin fila (0 % sin asignar) no cuentan como hijos con porcentaje; un padre solo con ellas no avisa
-        if (c.isPercent() && (!kids.isEmpty() || own.stream().anyMatch(col -> col.counts() && !col.virtual()))) {
+        // Ruling 20: las tareas con 0 % (sin fila, o fijadas al cerrar un bloque) no cuentan como hijos con porcentaje; un padre solo con
+        // ellas no avisa (así un bloque de solo tareas se puede reabrir y volver a cerrar)
+        if (c.isPercent() && (!kids.isEmpty() || own.stream().anyMatch(col -> col.counts() && !col.unweightedTask()))) {
             BigDecimal sum = weightsSum(c);
             if (sum.compareTo(HUNDRED) != 0) warnings.add(new Warning(c.id(), "weights_must_sum_100", sum));
         }
@@ -144,6 +153,14 @@ final class CourseBook {
 
     Set<UUID> closedCategoryIds() { return categories.stream().filter(Cat::isClosed).map(Cat::id).collect(Collectors.toSet()); }
 
+    /** ¿Está cerrada {@code c} o alguna de sus antecesoras? */
+    boolean inClosed(Cat c) {
+        for (Cat k = c; k != null; k = k.parentId() == null ? null : byId.get(k.parentId())) {
+            if (k.isClosed()) return true;
+        }
+        return false;
+    }
+
     int depth(Cat c) {
         int d = 0;
         for (Cat k = c; k.parentId() != null; k = byId.get(k.parentId())) d++;
@@ -158,10 +175,22 @@ final class CourseBook {
      * @param snapshots fotos de la persona por categoría cerrada
      */
     Person compute(Map<UUID, ActivityCell> activity, Map<UUID, BookCell> book, Map<UUID, Snapshot> snapshots) {
+        return compute(activity, book, snapshots, Set.of());
+    }
+
+    /**
+     * Como {@link #compute(Map, Map, Map)}, como quedaría al cerrar las categorías {@code closing}: en ellas cada celda viva pendiente de un
+     * ítem que cuenta (tarea sin entrega, también sin fecha, o manual vacía) vale 0 ({@code MISSED}). Solo cambia el cálculo: nada se
+     * escribe en la tarea. Las celdas que ya vienen de una foto, las exoneradas y las cualitativas no cambian.
+     */
+    Person compute(Map<UUID, ActivityCell> activity, Map<UUID, BookCell> book, Map<UUID, Snapshot> snapshots, Set<UUID> closing) {
         Map<UUID, CellOut> cells = new LinkedHashMap<>();
         for (Column col : columns) {
             CellOut live = live(col, col.isActivity() ? activity.get(col.activityItemId()) : null, book.get(col.ref()));
             Snapshot s = frozenBy(col.categoryId(), snapshots);
+            if (s == null && closing.contains(col.categoryId()) && col.counts() && "PENDING".equals(live.state())) {
+                live = new CellOut("MISSED", null, null, null, live.feedback(), false, null, false, live.version());
+            }
             cells.put(col.ref(), s == null ? live : frozen(col, s.cells().get(col.ref()), live));
         }
         return new Person(cells, evaluate(View.OFFICIAL, cells, snapshots), evaluate(View.PREVIEW, cells, snapshots));
