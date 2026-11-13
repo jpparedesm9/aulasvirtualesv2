@@ -46,6 +46,7 @@ public class GradingSchemeController {
     @GetMapping("/scheme")
     public GradingScheme scheme() { return schemes.current(); }
 
+    /** Reemplazo completo: lo que no se envía vuelve a su valor por defecto (las bandas, a ninguna). */
     @PutMapping("/scheme")
     public GradingScheme saveScheme(@RequestBody SchemeBody body) {
         GradingScheme scheme = SchemeValidator.validate(body.scale(), body.passing(), body.courseMayOverride(), body.bands());

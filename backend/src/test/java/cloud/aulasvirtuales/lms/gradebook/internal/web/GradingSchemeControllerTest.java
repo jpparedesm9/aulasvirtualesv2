@@ -107,12 +107,6 @@ class GradingSchemeControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void theGenericSettingsEndpointRejectsAMalformedGradingSection() {
-        assertThat(api.put(admin, "/api/tenant/settings", "{\"settings\":{\"grading\":{\"scale\":\"diez\"}}}")).hasStatus(422);
-        assertThat(api.put(admin, "/api/tenant/settings", "{\"settings\":{\"grading\":{\"unknown\":1}}}")).hasStatus(422);
-    }
-
-    @Test
     void emptyTemplateByDefault() {
         var r = api.get(admin, TEMPLATE);
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.editable").isEqualTo(true);
@@ -201,5 +195,45 @@ class GradingSchemeControllerTest extends AbstractIntegrationTest {
         assertThat(api.put(student, SCHEME, "{\"scale\":10}")).hasStatus(403);
         assertThat(api.get(student, TEMPLATE)).hasStatus(403);
         assertThat(api.put(student, TEMPLATE, template())).hasStatus(403);
+    }
+
+    @Test
+    void genericSettingsUpdateNeverTouchesTheStoredScheme() {
+        assertThat(api.put(admin, SCHEME, "{\"scale\":100,\"passing\":60}")).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/settings", "{\"settings\":{\"password\":{\"minLength\":9}}}")).hasStatusOk();
+        assertThat(api.get(admin, SCHEME)).bodyJson().extractingPath("$.scale").isEqualTo(100);
+        assertThat(api.put(admin, "/api/tenant/settings",
+                "{\"settings\":{\"password\":{\"minLength\":9},\"grading\":{\"scale\":10,\"passing\":1}}}")).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/settings", "{\"settings\":{\"grading\":\"basura\"}}")).hasStatusOk();
+        var r = api.get(admin, SCHEME);
+        assertThat(r).bodyJson().extractingPath("$.scale").isEqualTo(100);
+        assertThat(r).bodyJson().extractingPath("$.passing").isEqualTo(60.0);
+    }
+
+    @Test
+    void schemePutIsAFullReplaceSoOldBandsOutOfTheNewScaleAreRejected() {
+        assertThat(api.put(admin, SCHEME, "{\"scale\":10,\"bands\":[{\"from\":0,\"to\":10,\"label\":\"Todo\"}]}")).hasStatusOk();
+        assertInvalid(api.put(admin, SCHEME, "{\"scale\":100,\"bands\":[{\"from\":0,\"to\":10,\"label\":\"Todo\"}]}"), "bands[0].to");
+        assertThat(api.get(admin, SCHEME)).bodyJson().extractingPath("$.scale").isEqualTo(10);
+    }
+
+    @Test
+    void concurrentWritesToDifferentSettingsSectionsBothSurvive() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            int minLength = 8 + round;
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            var go = new java.util.concurrent.CountDownLatch(1);
+            var a = pool.submit(() -> { go.await(); return api.put(admin, SCHEME, "{\"scale\":100,\"passing\":65}"); });
+            var b = pool.submit(() -> { go.await();
+                return api.put(admin, "/api/tenant/settings", "{\"settings\":{\"password\":{\"minLength\":" + minLength + "}}}"); });
+            go.countDown();
+            assertThat(a.get()).hasStatusOk();
+            assertThat(b.get()).hasStatusOk();
+            pool.shutdown();
+            var s = api.get(admin, "/api/tenant/settings");
+            assertThat(s).bodyJson().extractingPath("$.settings.password.minLength").isEqualTo(minLength);
+            assertThat(s).bodyJson().extractingPath("$.settings.grading.scale").isEqualTo(100);
+            api.put(admin, SCHEME, "{\"scale\":10}");
+        }
     }
 }

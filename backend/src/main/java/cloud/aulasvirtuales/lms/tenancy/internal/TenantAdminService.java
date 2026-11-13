@@ -43,7 +43,7 @@ public class TenantAdminService implements TenantSettingsSections {
     }
 
     public TenantInfo updateSettings(String name, String defaultLocale, List<String> supportedLocales, Map<String, Object> settings) {
-        Tenant t = tenants.findById(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
+        Tenant t = tenants.findForUpdate(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
 
         List<String> effectiveSupported = t.getSupportedLocales();
         if (supportedLocales != null) {
@@ -57,12 +57,19 @@ public class TenantAdminService implements TenantSettingsSections {
         }
         String effectiveDefault = defaultLocale != null ? defaultLocale : t.getDefaultLocale();
         if (!effectiveSupported.contains(effectiveDefault)) throw new DomainException(ErrorCode.VALIDATION);
-        if (settings != null) validateSettings(settings);
+        // «grading» solo se escribe por su endpoint (con sus reglas): el formulario genérico puede traer una copia vieja, así que se ignora
+        Map<String, Object> effectiveSettings = null;
+        if (settings != null) {
+            effectiveSettings = new HashMap<>(settings);
+            effectiveSettings.remove("grading");
+            validateSettings(effectiveSettings);
+            if (t.getSettings().get("grading") != null) effectiveSettings.put("grading", t.getSettings().get("grading"));
+        }
 
         if (name != null && !name.isBlank()) t.rename(name.trim());
         t.setSupportedLocales(effectiveSupported);
         t.setDefaultLocale(effectiveDefault);
-        if (settings != null) t.setSettings(settings);
+        if (effectiveSettings != null) t.setSettings(effectiveSettings);
         tenants.flush();
         resolver.evictAfterCommit(t.getId());
         return resolver.toInfo(t);   // estado aún sin confirmar: no pasa por la caché
@@ -70,7 +77,7 @@ public class TenantAdminService implements TenantSettingsSections {
 
     @Override
     public void put(String section, Map<String, Object> value) {
-        Tenant t = tenants.findById(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
+        Tenant t = tenants.findForUpdate(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
         Map<String, Object> merged = new HashMap<>(t.getSettings());
         merged.put(section, value);
         validateSettings(merged);

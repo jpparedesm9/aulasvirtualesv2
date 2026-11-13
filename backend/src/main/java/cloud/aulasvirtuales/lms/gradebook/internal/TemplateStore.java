@@ -20,6 +20,8 @@ import tools.jackson.databind.ObjectMapper;
 @Component("gradebookTemplateStore")
 public class TemplateStore {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TemplateStore.class);
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
 
@@ -62,7 +64,9 @@ public class TemplateStore {
         try {
             return json.readValue(payload, new TypeReference<List<Node>>() { });
         } catch (JacksonException e) {
-            return List.of();   // payload ilegible: como si no hubiera plantilla (nunca se aplica una a medias)
+            // Fallar y no devolver vacío: el siguiente guardado regeneraría todos los ids estables y rompería el cierre por periodo.
+            log.error("Plantilla del calificador ilegible para la institución {}", TenantContext.require(), e);
+            throw new IllegalStateException("gradebook_template.payload ilegible", e);
         }
     }
 }
