@@ -47,6 +47,9 @@ let periodos: { closedName: string; activeName: string; closedCourseId: string }
 let largo: { username: string; email: string; displayName: string };
 /** Un certificado emitido a mano a la estudiante del paralelo A (la emisión de una persona es inmediata): da datos reales a las pantallas de certificados. */
 let emitido: { code: string };
+/** El libro del curso del fixture: un trimestre de nombre largo (de la plantilla de la institución) con una nota manual publicada y calificada a la estudiante A. */
+const TRIMESTRE = 'Primer trimestre del año lectivo con un nombre largo';
+const NOTA_MANUAL = 'Exposición oral con un nombre bastante largo';
 
 test.beforeAll(async ({ browser, tenant }) => {
   test.setTimeout(120_000);
@@ -78,6 +81,26 @@ test.beforeAll(async ({ browser, tenant }) => {
     displayName: `Persona con usuario largo ${tagLargo}`,
   };
   await call(page, 'POST', 'tenant/users', { ...largo, password: USER_PASSWORD, locale: 'es', sendWelcome: false });
+  // Calificador: la plantilla de la institución (un trimestre con dos categorías) aplicada al curso del fixture, una nota manual publicada
+  // en el trimestre y calificada a la estudiante A, y dos equivalencias: la cuadrícula, la estructura, «Mis notas» y «Calificación» con datos.
+  const hoy = Date.now();
+  const dia = (d: number) => new Date(hoy + d * 86_400_000).toISOString().slice(0, 10);
+  await call(page, 'PUT', 'tenant/grading/scheme', { scale: 10, passing: null, courseMayOverride: true, bands: [
+    { from: 0, to: 6.99, label: 'Próximo a alcanzar los aprendizajes' }, { from: 7, to: 10, label: 'Domina los aprendizajes requeridos' },
+  ] });
+  await call(page, 'PUT', 'tenant/grading/template', { editable: true, nodes: [{
+    id: null, kind: 'BLOCK', name: TRIMESTRE, method: 'PERCENT', weight: 100, startsOn: dia(-30), endsOn: dia(60), children: [
+      { id: null, kind: 'CATEGORY', name: 'Evaluación formativa', method: 'SUM', weight: 70, startsOn: null, endsOn: null, children: [] },
+      { id: null, kind: 'CATEGORY', name: 'Evaluación sumativa', method: 'SUM', weight: 30, startsOn: null, endsOn: null, children: [] },
+    ],
+  }] });
+  const libro = await call<{ root: { categories: { name: string; categories: { id: string; name: string; items: { id: string | null; name: string }[] }[] }[] } }>(
+    page, 'POST', `tenant/courses/${fixture.courseId}/gradebook/structure/template/apply`);
+  const formativa = libro.root.categories[0]!.categories.find((c) => c.name === 'Evaluación formativa')!;
+  const conItem = await call<typeof libro>(page, 'POST', `tenant/courses/${fixture.courseId}/gradebook/structure/items`, { categoryId: formativa.id, source: 'MANUAL', name: NOTA_MANUAL, maxPoints: 10 });
+  const itemId = conItem.root.categories[0]!.categories.find((c) => c.id === formativa.id)!.items.find((i) => i.name === NOTA_MANUAL)!.id!;
+  await call(page, 'PUT', `tenant/courses/${fixture.courseId}/gradebook/structure/items/${itemId}/publication`, { published: true });
+  await call(page, 'PUT', `tenant/courses/${fixture.courseId}/gradebook/cells`, { itemId, userId: fixture.studentAId, points: 8.5, version: 0 });
   await ctx.close();
 });
 
@@ -131,6 +154,33 @@ const certificadosAdminListos: Listo = async (page) => {
   await expect(page.getByRole('button', { name: 'Nueva plantilla' })).toBeVisible();
 };
 
+/** «Calificación» de la institución con datos: el esquema con sus equivalencias y la plantilla con el trimestre y sus dos categorías. */
+const calificacionLista: Listo = async (page) => {
+  await expect(page.getByRole('group', { name: 'Rango 2' })).toBeVisible();
+  await expect(page.getByRole('list', { name: `Categorías de ${TRIMESTRE}` }).getByRole('listitem')).toHaveCount(2);
+};
+
+/** Cuadrícula del curso con datos: la nota manual de la estudiante A y el grupo del trimestre en la cabecera. */
+const cuadriculaLista: Listo = async (page) => {
+  const grid = page.getByRole('grid', { name: 'Calificaciones' });
+  await expect(grid.getByRole('columnheader', { name: new RegExp(`^${TRIMESTRE}`) }).first()).toBeVisible();
+  await expect(grid.getByRole('row', { name: new RegExp(`Persona ${fixture.studentUsername}`) })).toContainText('8,50');
+};
+
+/** Pestaña «Estructura» del libro: el árbol con el trimestre, sus categorías y la nota manual (la pestaña se abre aquí). */
+const estructuraLista: Listo = async (page) => {
+  const tab = page.getByRole('tab', { name: 'Estructura' });
+  await hydratedControl(tab);
+  await tab.click();
+  await expect(page.getByRole('list', { name: 'Contenido de «Evaluación formativa»' }).getByText(NOTA_MANUAL)).toBeVisible();
+};
+
+/** «Mis notas» de la estudiante A en el curso: la nota publicada y su equivalencia. */
+const misNotasListas: Listo = async (page) => {
+  await expect(page.getByRole('heading', { level: 1, name: 'Mis notas' })).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: new RegExp(NOTA_MANUAL) })).toBeVisible();
+};
+
 const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['inicio', () => '/'],
   ['catálogo de cursos', () => '/courses'],
@@ -144,6 +194,7 @@ const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['certificados del curso', () => `/courses/${c().courseId}/certificates`, certificadosListos],
   ['ficha: Ajustes', () => `/courses/${c().courseId}?tab=settings`],
   ['admin: certificados', () => '/admin/certificates', certificadosAdminListos],
+  ['admin: calificación', () => '/admin/grading', calificacionLista],
   ['página de unidad', () => `/courses/${c().courseId}/units/${c().sectionId}`],
   ['aula: enlace', () => `/courses/${c().courseId}/learn?item=${c().linkId}`],
   ['aula: vídeo', () => `/courses/${c().courseId}/learn?item=${c().videoId}`],
@@ -203,6 +254,16 @@ test('«Mis certificados» de la estudiante a 320 px: sin desbordamiento y acces
   });
 });
 
+test('«Mis notas» de la estudiante (del curso y de todos sus cursos) a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+  await loginAs(page, tenant, fixture.studentUsername);
+  await page.waitForURL(`http://${tenant.host}/`);
+  await comprobar(page, tenant.host, `/courses/${fixture.courseId}/grades`, misNotasListas);
+  await comprobar(page, tenant.host, '/profile/grades', async (p) => {
+    await expect(p.getByRole('heading', { level: 1, name: 'Mis notas' })).toBeVisible();
+    await expect(p.getByText('8,50').first()).toBeVisible();
+  });
+});
+
 test('la verificación pública de un certificado a 320 px (visitante): sin desbordamiento y accesible', async ({ browser, tenant }) => {
   const ctx = await browser.newContext({ viewport: { width: 320, height: 640 } });
   try {
@@ -240,6 +301,8 @@ test.describe('con la sesión del profesor', () => {
     ['certificados del curso', () => `/courses/${fixture.courseId}/certificates`, certificadosListos],
     ['aula: tarea', () => `/courses/${fixture.courseId}/learn?item=${fixture.assignmentId}`],
     ['panel de entregas', () => `/courses/${fixture.courseId}/assignments/${fixture.assignmentId}`],
+    ['calificaciones: cuadrícula', () => `/courses/${fixture.courseId}/grades`, cuadriculaLista],
+    ['calificaciones: estructura', () => `/courses/${fixture.courseId}/grades`, estructuraLista],
   ];
   test.beforeEach(async ({ page, tenant }) => {
     await loginAs(page, tenant, fixture.teacherUsername);

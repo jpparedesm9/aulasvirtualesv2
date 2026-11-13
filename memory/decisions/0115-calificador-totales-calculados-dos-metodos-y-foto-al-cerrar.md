@@ -28,4 +28,5 @@ Los clientes de la plataforma usan Moodle; Aulas Virtuales se presenta como la a
 ## Consecuencias
 - Reemplaza la propuesta [[0005-evaluacion-proyeccion]] (el libro no es una proyección asíncrona: lee las fuentes y calcula al momento).
 - ★ Con el libro por defecto, la nota de los certificados incluye todas las tareas del curso, no solo las obligatorias.
+- ★ Con la aprobación activa, **una tarea sin fecha y no obligatoria deja la nota «al día», no definitiva**: nunca se cierra, así que quien no la entregó la tiene pendiente. Personas que hoy figuran «Cumple» en la aprobación pueden pasar a «En curso» tras desplegar, hasta que entreguen, se las exonere en el libro o la tarea reciba una fecha. Consulta previa y aviso a las instituciones en `docs/deploy.md` §45.
 - Quedan para después: examen supletorio, importar desde Moodle, XLSX y libretas PDF.

@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-12
+actualizado: 2026-11-13
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -924,3 +924,15 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **`getByRole('alert')` choca con el anunciador de rutas de Next** (`#__next-route-announcer__`, `role="alert"`) en cuanto una página tiene también un aviso propio: usar `locator('[role=alert][data-tone]')`.
 - **El mismo fallo de fijación (pinning) volvió por una caché:** `Cache.get(clave, función)` de Caffeine ejecuta la función dentro del `compute` de un `ConcurrentHashMap`, que toma un monitor `synchronized`. Una descarga de red ahí dentro, con hilos virtuales en JDK 21, fija el portador; los que esperan el mismo monitor fijan el suyo, y con tantos ingresos como núcleos el backend entero se para (también el ingreso con contraseña). Regla: **nunca E/S dentro de `compute`/`computeIfAbsent`/`Cache.get(k, f)`**; una sola descarga con un `CompletableFuture` que los demás esperan con `get(plazo)` (no fija) y servir lo último bueno si falla. La prueba que lo destapa: más hilos virtuales que núcleos contra un proveedor colgado y otro hilo virtual que debe correr mientras tanto. Nimbus 10.9.1 ya lo hace bien en el JWKS (`ReentrantLock` con `tryLock(plazo)`); el monitor de `RateLimitedJWKSetSource` solo cuenta.
 - **Los borradores legales los lee el proveedor al verificar la marca:** hay que revisarlos y rellenar el contacto antes de registrar las aplicaciones; una afirmación inexacta («no recibimos tu foto» cuando el permiso `profile` la envía) se corrige en la revisión, no después.
+
+## 2026-11-13 — Frente E, entrega 1: calificador ([[0115-calificador-totales-calculados-dos-metodos-y-foto-al-cerrar]])
+- **Tras cerrar, la foto es la fuente de verdad, no el cálculo vivo.** La cuadrícula, «Mis notas», los certificados y la exportación leen la foto del bloque; lo que cambia después (una tarea calificada o devuelta, una fecha que cae en el bloque) se marca y solo entra al reabrir y volver a cerrar. Cerrar también fija las tareas del bloque (crea su fila) para que una fecha editada no saque una columna de un bloque cerrado, y la foto guarda qué columnas veía el estudiante al cerrar (Ruling 29).
+- **La versión de una celda nunca retrocede.** Borrar la fila al vaciar una celda devolvía la versión a 0 y una pestaña vieja que «vio la celda vacía» podía pisar una nota escrita después (ABA). Se conserva la fila vacía con su versión creciente; el cálculo y los «¿tiene notas?» la ignoran (Ruling 21 revisado).
+- **Un solo orden de bloqueo: raíz → ítems (ordenados por id) → celdas.** Escribir una celda toma la raíz compartida antes del ítem; la importación, todos los ítems ordenados tras la raíz; la estructura y el cierre, la raíz exclusiva. Tomar la raíz después de un ítem es un interbloqueo esperando a ocurrir.
+- **Leer un CSV debe costar lineal en su tamaño.** Una comprobación `isBlank()` del búfer en cada comilla volvía cuadrático el troceo: 2 MiB costaban ~40 s de CPU. Un indicador que se reinicia en cada separador y un tope a las líneas de una celda entre comillas sin cerrar (la fila queda en error y la lectura sigue) lo dejan lineal.
+- **Una acción sobre muchos cursos va con una transacción por curso** (`TransactionTemplate` con `REQUIRES_NEW`): un curso con entregas sin calificar o porcentajes incompletos no deshace los ya cerrados, y el informe dice qué pasó en cada uno.
+- **Regenerar un documento emitido no recalcula sus datos:** la nota impresa sale de la foto guardada al emitir; solo una emisión nueva usa la nota del momento (Ruling 33). Sin nota impresa al emitir, tampoco la hay al regenerar.
+- **Un `sr-only` dentro de un contenedor con `overflow-x: auto` que no es `relative` ensancha la página:** el elemento absoluto toma como contenedor a un ancestro posicionado de fuera y escapa del recorte. La cuadrícula medía 1164 px a 320 px por un «sin nota». `relative` en el contenedor con desplazamiento.
+- **Una insignia o un botón con `whitespace-nowrap` y texto del usuario desborda a 320 px** (una equivalencia de 40 caracteres, «Añadir categoría en {bloque largo}»): dejar partir líneas o llevar el nombre al nombre accesible. Para encontrar al culpable, medir el `min-content` de cada elemento (`width: min-content`) y quedarse con los más profundos que pasan del ancho.
+- **axe en una e2e larga:** los avisos de Radix no se van mientras el puntero está sobre su zona (el clic en «Crear» de un diálogo lo deja ahí) y se apilan sobre los menús; y con la barra superior fija, tras desplazarse, un botón medio tapado da `target-size`. Antes de axe: apartar el puntero, esperar a que se vayan los avisos y volver arriba.
+

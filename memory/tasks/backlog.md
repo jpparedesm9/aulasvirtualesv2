@@ -1,7 +1,7 @@
 ---
 tipo: backlog
-actualizado: 2026-11-12
-tags: [tarea, backlog, frente-d, sso]
+actualizado: 2026-11-13
+tags: [tarea, backlog, frente-e, calificador, frente-d, sso]
 ---
 
 # Backlog
@@ -1168,7 +1168,7 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
   - [ ] **El inicio sin sesión escribe una fila `sso_flow`** (revisión final M5): `GET /bff/sso/start/*` la crea sin autenticación. Acotado por 60/min por IP, vida de 10 min y purga cada 5 min: una red de bots grande solo haría crecer la tabla un rato. Aceptable; vigilar el tamaño de `sso_flow` si aparece abuso.
   - [ ] **Un regreso central puede tardar ~30 s** (revisión final M6): descubrimiento, tokens y JWKS tienen 10 s cada uno (`OidcClient.doExchange`, conforme a spec §10 «10 s por llamada»), y `postAuth` del BFF no tiene tiempo límite. Valorar un presupuesto total por regreso y un tiempo límite en el BFF.
   - [ ] **Lista de comprobación de la subida de Spring Boot:** la versión explícita de `nimbus-jose-jwt` 10.9.1 (`backend/pom.xml`) podría **bajar** la que pida el servidor de recursos de Spring Security tras la subida; revisarla (o cambiarla por la regla `requireUpperBoundDeps` del enforcer). Revisar también que la caché de JWKS de Nimbus siga sin descargar dentro de un `synchronized` (en 10.9.1 usa `ReentrantLock`; ver [[aprendizajes]]).
-- [ ] **Frente E:** calificador mínimo (cerrar [[0005-evaluacion-proyeccion]]), SCORM 1.2, SCORM 2004, LTI 1.3 como plataforma con AGS, LRS mínimo de xAPI.
+- [ ] **Frente E:** ~~calificador mínimo (cerrar [[0005-evaluacion-proyeccion]])~~ (entrega 1 hecha en la rama, 2026-11-13: [[0115-calificador-totales-calculados-dos-metodos-y-foto-al-cerrar]], `docs/deploy.md` §45; ver «Frente E: calificador» abajo), **E2 cuestionarios (siguiente)**, E3 SCORM 1.2 y 2004, E4 LTI 1.3 como plataforma con AGS, E5 LRS mínimo de xAPI. Todas escriben sus notas en el calificador por el puerto `GradeSources`.
 - [ ] **Decidir con el usuario:** paralelo como cohorte tipada (recomendado) o grupos dentro del curso; ~~aplicaciones de Google y Microsoft de la plataforma o credenciales de cada institución~~ (decidido el 2026-11-12: de la plataforma); certificados: si el administrador sube su arte y coloca los datos encima o arma el certificado entero en la plataforma, y qué cuenta como culminado.
 - [ ] **Pedir al servicio de vídeo un tope de calidad** en la página embebida (p. ej. un parámetro de altura máxima): hoy solo acepta `start`, `autoplay` y `progress`. Permitiría que el modo de bajo consumo fuerce la calidad baja.
 - [ ] **Subtítulos, residuo menor** (el usuario los da por cumplidos, 2026-11-10: los ofrece el servicio de vídeo): las grabaciones de reuniones se publican como vídeo S3 sin pista y los vídeos S3 directos o de Bunny tampoco la llevan. `NativeVideo` ya acepta `tracks` y nadie se los pasa.
@@ -1245,3 +1245,21 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
 - [ ] **Marca compacta del modo de ahorro (revisión final, menor):** bajo `sm` es un punto sin rótulo visible; añadir `title` al `Badge` en `components/app/data-saver.tsx`.
 - [ ] **Tras fijar el contacto de accesibilidad:** comprobar en el Worker que `AbortSignal.timeout` existe (lo usa `lib/accessibility/contact.ts`; sin verificar en un Worker desplegado) y que `Save-Data` llega a Next a través de Cloudflare.
 - [ ] **Menores de código diferidos por las revisiones (frente A):** `aria-describedby` de `TableRowToggle` apunta a nada si el llamador pone su propio `id` o no hay celda principal; `mailto:` sin codificar en `/accesibilidad` (hoy lo protege la regex del backend); `PlatformAccessibilityController` inyecta otro controlador; el contacto es un ajuste global que la e2e pone y quita por prueba (carrera con trabajadores en paralelo); `common.showMore` duplica `videoKnowledge.showMore`; pruebas que solo afirman clases; el guion del recorrido de teclado no quedó en el repositorio (repetir la pasada exige reescribirlo); las anclas de `SiteRenderer` en la portada con sesión caerían a 140 px por hash.
+
+## Frente E: calificador — siguientes y menores diferidos (2026-11-13, [[0115-calificador-totales-calculados-dos-metodos-y-foto-al-cerrar]])
+Entrega 1 hecha en la rama (V55, `docs/deploy.md` §45); no fusionada ni desplegada. Spec `docs/superpowers/specs/2026-11-12-frente-e-calificador-diseno.md` §13.
+- [ ] **E2 cuestionarios (siguiente entrega del frente E):** spec y plan propios; sus notas entran al libro por `GradeSources` como las tareas.
+- [ ] **Examen supletorio/remedial:** reglas de reemplazo de la nota final (fuera de E1 a propósito).
+- [ ] **Importar el libro desde una copia de seguridad de Moodle** (estructura, ítems y notas).
+- [ ] **Exportar XLSX nativo y libretas en PDF por estudiante** (hoy CSV con BOM, que Excel abre).
+- [ ] **Métodos de cálculo adicionales si un cliente los pide:** mediana, media simple, «descartar las más bajas», crédito extra (hoy solo «Suma de puntos» y «Porcentajes»).
+- [ ] **Antes de desplegar:** correr la consulta de §45 en producción (cursos con aprobación y tareas no obligatorias sin fecha) y avisar a esas instituciones; humos con sesión de §45.
+- [ ] **Menores diferidos de las tareas 1–13** (detalle en `.superpowers/sdd/2026-11-12-frente-e-entrega-1-calificador/progress.md`, líneas «minor (deferred)»; la revisión final decide cuáles se corrigen):
+  - [ ] Datos: `course_id` de ítems y celdas no ligado por restricción al curso de su categoría o ítem; mínima y equivalencias guardadas como `double` en `tenant.settings`; la mínima propia de un curso no se recomprueba si la institución cambia de escala.
+  - [ ] Cálculo: tolerancia 1e-5 en las pruebas de Moodle (comparar exacto); `CellValue` acepta puntos negativos; un porcentaje bajo un padre «Suma de puntos» se ignora en silencio; un ítem como raíz no se rechaza; `Node` sin pruebas de validación.
+  - [ ] Concurrencia y pruebas: prueba determinista del bloqueo del esquema; «plantilla aplicada una sola vez» sin prueba concurrente; interbloqueo raro entre mover en la estructura y un borrado masivo de material; `waitingOnACellInsert` mira esperas de toda la base; sin prueba de subida troceada sin `Content-Length`.
+  - [ ] Rendimiento: sin prueba que cuente consultas de la cuadrícula y `/me/grades`; `Instant.now()` directo en `GradebookReader`; «Emitir a todos» y la regeneración en bloque leen el libro por persona.
+  - [ ] Producto: activar la aprobación aún exige una tarea obligatoria (`CERTIFICATE_NO_GRADED_ITEMS`); el historial de un ítem borrado no se abre (`?ref=` 404); aviso espurio `ambiguous_column` con un ítem llamado «Nombre»; un ítem exonerado en un bloque abierto dice «Aún no cuenta» en «Mis notas».
+  - [ ] Frontend: diálogos de la cuadrícula y de la estructura no diferidos por separado; controles de la cabecera fuera del «roving tabindex»; la pestaña elegida no va en la URL; `GRADEBOOK_OVERRIDE_FORBIDDEN` sin aviso si falla la relectura; editor de plantilla sin tope de 20 hermanos y `too_many` sin texto; nombres repetidos «Quitar sin nombre»; `/profile/grades` importa todo `my-grades-view`; la cabecera del curso depende de `/api/tenant/course-roles` (un `isStudent` en `/access` sería más firme).
+- [ ] **De la e2e de la Tarea 14:** `components/ui/table.tsx` envuelve la tabla en un contenedor con desplazamiento que no es `relative`, como la cuadrícula antes de `46be53bc`: un `sr-only` dentro de una tabla ancha puede ensanchar la página a 320 px (hoy ninguna pantalla medida lo hace). Y con la barra superior fija, tras desplazarse, axe marca `target-size` en el menú del nodo raíz de la estructura (queda medio tapado): la e2e mide desde arriba; valorar `scroll-margin-top` o un margen bajo la barra.
+
