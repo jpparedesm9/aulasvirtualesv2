@@ -35,6 +35,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -43,8 +44,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Cliente OIDC de Google y Microsoft (spec §5): arma la URL de autorización (code + PKCE S256, state, nonce,
  * {@code prompt=select_account}), canjea el {@code code} en el endpoint de tokens y valida el ID token (firma RS256 con el JWKS
  * del proveedor, {@code iss}, {@code aud}, {@code exp}/{@code iat} con tolerancia corta y {@code nonce}). Descubrimiento y JWKS
- * en caché una hora; cada llamada (cabeceras y cuerpo) en el plazo total de {@code app.sso.timeout} y sin seguir redirecciones
- * ({@link OidcHttp}). Nunca registra tokens,
+ * en caché una hora (y, si el proveedor no responde al renovarlos, los últimos buenos hasta 24 h); cada llamada (cabeceras y
+ * cuerpo) en el plazo total de {@code app.sso.timeout} y sin seguir redirecciones ({@link OidcHttp}). Nunca registra tokens,
  * {@code code}, secretos ni correos.
  */
 @Component
@@ -56,6 +57,13 @@ public class OidcClient {
     static final Duration CLOCK_SKEW = Duration.ofSeconds(60);
     /** Vida de las claves publicadas en caché (Global Constraints). Una clave desconocida fuerza una recarga (con límite de frecuencia). */
     static final Duration JWKS_TTL = Duration.ofHours(1);
+    /**
+     * Si el proveedor no responde al renovar las claves, las últimas descargadas se siguen usando hasta esta edad (igual que el
+     * descubrimiento): una caída del proveedor justo al vencer la hora no debe tumbar todos los ingresos.
+     */
+    static final Duration JWKS_MAX_AGE_ON_FAILURE = Duration.ofHours(24);
+    /** Mínimo entre dos descargas forzadas del JWKS por una clave desconocida (el valor por defecto de Nimbus). */
+    private static final Duration JWKS_RATE_LIMIT = Duration.ofSeconds(30);
     /** Único algoritmo aceptado: Google y Microsoft firman los ID tokens con RS256. Nunca {@code none} ni HMAC. */
     private static final JWSAlgorithm ALGORITHM = JWSAlgorithm.RS256;
     private static final String SCOPE = "openid email profile";
@@ -69,14 +77,22 @@ public class OidcClient {
     private final OidcDiscovery discovery;
     private final SsoProviders providers;
     private final OidcHttp http;
+    private final Duration jwksTtl;
     private final JsonMapper json = JsonMapper.builder().build();
     private final ConcurrentMap<String, JWKSource<SecurityContext>> keySources = new ConcurrentHashMap<>();
 
+    @Autowired
     public OidcClient(OidcProperties props, OidcDiscovery discovery, SsoProviders providers) {
+        this(props, discovery, providers, JWKS_TTL);
+    }
+
+    /** {@code jwksTtl}: vida de las claves en caché; solo los tests la acortan. */
+    OidcClient(OidcProperties props, OidcDiscovery discovery, SsoProviders providers, Duration jwksTtl) {
         this.props = props;
         this.discovery = discovery;
         this.providers = providers;
         this.http = new OidcHttp(props.timeout());
+        this.jwksTtl = jwksTtl;
     }
 
     /**
@@ -214,10 +230,19 @@ public class OidcClient {
         return Set.of(trimSlash(props.microsoftAuthority()) + "/" + tid + "/v2.0");
     }
 
+    /**
+     * Fuente de claves de Nimbus por {@code jwks_uri}. {@code computeIfAbsent} solo construye la fuente (sin red). La descarga va
+     * fuera de todo {@code synchronized}: la caché de Nimbus 10.9.1 ({@code CachingJWKSetSource}) usa un {@code ReentrantLock}, que
+     * no fija el hilo portador de un hilo virtual, y los que esperan se rinden en {@code app.sso.timeout}; el monitor de
+     * {@code RateLimitedJWKSetSource} solo cuenta peticiones y lo suelta antes de descargar. Con {@code outageTolerant}, si la
+     * renovación falla se siguen usando las últimas claves buenas ({@link #JWKS_MAX_AGE_ON_FAILURE}).
+     */
     private JWKSource<SecurityContext> keySource(String jwksUri) {
         return keySources.computeIfAbsent(jwksUri, uri -> JWKSourceBuilder.<SecurityContext>create(toUrl(uri), this::retrieveKeys)
-                .cache(JWKS_TTL.toMillis(), props.timeout().toMillis())
+                .cache(jwksTtl.toMillis(), props.timeout().toMillis())
                 .refreshAheadCache(false)
+                .rateLimited(Math.min(JWKS_RATE_LIMIT.toMillis(), jwksTtl.toMillis() / 2))
+                .outageTolerant(JWKS_MAX_AGE_ON_FAILURE.toMillis())
                 .build());
     }
 

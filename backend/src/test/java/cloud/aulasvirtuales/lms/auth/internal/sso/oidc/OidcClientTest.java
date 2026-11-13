@@ -308,6 +308,26 @@ class OidcClientTest {
     }
 
     @Test
+    void cachedKeysKeepWorkingWhenTheirRefreshFails() throws Exception {
+        OidcProperties props = new OidcProperties(null, fake.baseUrl(), fake.baseUrl(), Duration.ofMillis(500), null, null, null, null);
+        OidcClient shortLived = new OidcClient(props, new OidcDiscovery(props), providers, Duration.ofSeconds(1));
+        String first = code();
+        fake.tokenFor(first, fake.sign(google("n").build()));
+        shortLived.exchange("google", first, "v", "n");
+        assertThat(fake.hits(FakeOidc.GOOGLE_JWKS_PATH)).isEqualTo(1);
+
+        // vencen las claves en caché y el JWKS del proveedor se cuelga: el ingreso sigue con las últimas claves buenas
+        Thread.sleep(1_100);
+        fake.stallBody(FakeOidc.GOOGLE_JWKS_PATH, Duration.ofSeconds(5));
+        String second = code();
+        fake.tokenFor(second, fake.sign(google("n").build()));
+        long start = System.nanoTime();
+        assertThat(shortLived.exchange("google", second, "v", "n").subject()).isEqualTo("110169484474386276334");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(3));
+        assertThat(fake.hits(FakeOidc.GOOGLE_JWKS_PATH)).isEqualTo(2);
+    }
+
+    @Test
     void microsoftTokenWithoutTenantIsFailed() {
         String code = code();
         fake.tokenFor(code, fake.sign(microsoft(TENANT, "n").claim("tid", null).build()));
