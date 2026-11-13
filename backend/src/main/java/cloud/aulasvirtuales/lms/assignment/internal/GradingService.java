@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.assignment.internal;
 
 import cloud.aulasvirtuales.lms.assignment.AssignmentGraded;
+import cloud.aulasvirtuales.lms.assignment.AssignmentReturned;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentStore.Config;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.FileDownload;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.SubmissionDetail;
@@ -149,7 +150,10 @@ public class GradingService {
         return views.of(submissions.find(itemId, userId).orElseThrow());
     }
 
-    /** Devuelve la entrega: quita nota, comentario y calificador para que el estudiante pueda reemplazarla. Idempotente; no avisa. */
+    /**
+     * Devuelve la entrega: quita nota, comentario y calificador para que el estudiante pueda reemplazarla. Idempotente; no avisa.
+     * Publica {@link AssignmentReturned} solo si había nota que quitar.
+     */
     @Transactional
     public SubmissionView returnSubmission(UUID courseId, UUID itemId, UUID userId) {
         AssignmentAccess.Ctx ctx = access.requireGrade(courseId, itemId);
@@ -159,7 +163,10 @@ public class GradingService {
         if (!configs.lockItemKeyShare(itemId)) throw notFound();
         configs.findByItemForShare(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(GradingService::notFound);
         SubmissionStore.Row current = submissions.findForUpdate(itemId, userId).orElseThrow(GradingService::notFound);
-        if (current.gradedAt() != null) submissions.clearGrade(current.id());
+        if (current.gradedAt() != null) {
+            submissions.clearGrade(current.id());
+            events.publishEvent(new AssignmentReturned(courseId, itemId, userId, clock.now()));
+        }
         return views.of(submissions.find(itemId, userId).orElseThrow());
     }
 
