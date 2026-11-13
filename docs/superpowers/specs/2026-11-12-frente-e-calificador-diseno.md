@@ -1,6 +1,6 @@
 # Frente E, entrega 1: el calificador — diseño
 
-Estado: **borrador para aprobación del usuario** (2026-11-12; revisado tras la revisión del constructor: las decisiones marcadas «del diseñador» resuelven sus 9 preguntas, por delegación del usuario). Hoja de ruta: [ADR-0105](../../../memory/decisions/0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero.md). Investigación: `docs/superpowers/specs/2026-11-12-frente-e-calificador-investigacion-moodle.md`. Cierra la propuesta [[0005-evaluacion-proyeccion]].
+Estado: **aprobada por el usuario el 2026-11-12** (tras la revisión del constructor; las decisiones marcadas «del diseñador» resuelven sus 9 preguntas, por delegación del usuario). Decisión en [[0115-calificador-totales-calculados-dos-metodos-y-foto-al-cerrar]]. Hoja de ruta: [ADR-0105](../../../memory/decisions/0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero.md). Investigación: `docs/superpowers/specs/2026-11-12-frente-e-calificador-investigacion-moodle.md`. Cierra la propuesta [[0005-evaluacion-proyeccion]].
 
 ## 1. Intención
 

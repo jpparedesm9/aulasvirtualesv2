@@ -1,6 +1,6 @@
 ---
 tipo: adr
-estado: propuesta
+estado: reemplazada
 fecha: 2026-10-06
 tags: [decision, moodle, arquitectura]
 ---
@@ -17,3 +17,6 @@ Actividades emiten eventos de calificación; el gradebook los consume y recalcul
 Auditabilidad y recálculo reproducible; coste: más tablas y consistencia eventual.
 
 Relacionado: [[moodle-sintesis-nueva-plataforma]] · [[moodle-00-mapa]] · [[decisions/README|ADR]]
+
+> [!note] Reemplazada (2026-11-12)
+> El calificador real lo decide [[0115-calificador-totales-calculados-dos-metodos-y-foto-al-cerrar]]: celdas guardadas y totales calculados al pedirlos, no una proyección asíncrona.
