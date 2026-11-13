@@ -38,7 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Trabajos del certificado por institución (bajo el {@code TenantContext}, sin usuario): barrido de cierres de tareas, cola de
+ * Trabajos del certificado por institución (bajo el {@code TenantContext}, sin usuario): barrido de cierres de actividades, cola de
  * re-evaluación y órdenes en bloque. Cada uno toma el bloqueo asesor {@code certificate-jobs:<institución>} de su transacción, como
  * {@code MaterialJobs}: la instancia que no lo obtiene omite la vuelta.
  * <p>
@@ -94,10 +94,17 @@ public class CertificateJobs {
     }
 
     /**
-     * Encola a los estudiantes sin entrega de las tareas vivas, de cursos con la aprobación activa, cuyo cierre (corte o, si no hay,
-     * entrega) cayó en {@code (closed_until, now]}; luego {@code closed_until = now}. Todas las tareas vivas, obligatorias o no: todas
-     * cuentan en la nota oficial del calificador (★ spec frente E §10) y vencer una sin entregar la resuelve con 0. El primer uso solo fija
-     * {@code closed_until = now}: los cierres anteriores no cuentan. Devuelve cuántas filas encoló.
+     * Revisa los cierres de actividades calificables vivas (tareas y cuestionarios), de cursos con la aprobación activa, que cayeron en
+     * {@code (closed_until, now]}; luego {@code closed_until = now}. Según el cierre ({@link Closed}):
+     * <ul>
+     *   <li>general con {@code everyone} (el de un cuestionario): encola a todos los estudiantes del curso, también a quien ya rindió,
+     *       porque su nota acaba de volverse visible;</li>
+     *   <li>por persona ({@code userId}, la excepción de un cuestionario): encola solo a esa persona, si es estudiante del curso;</li>
+     *   <li>si no (el de una tarea: corte o, si no hay, entrega): encola a los estudiantes sin entrega.</li>
+     * </ul>
+     * Todas las actividades vivas, obligatorias o no: todas cuentan en la nota oficial del calificador (★ spec frente E §10) y
+     * vencer una sin entregar la resuelve con 0. Cada persona se encola una sola vez por curso y vuelta, aunque le toquen varios
+     * cierres. El primer uso solo fija {@code closed_until = now}: los cierres anteriores no cuentan. Devuelve cuántas filas encoló.
      */
     @Transactional
     public int sweepClosedAssignments(Instant now) {
@@ -108,27 +115,36 @@ public class CertificateJobs {
             return 0;
         }
         if (!now.isAfter(since.get())) return 0;
-        Map<UUID, Set<UUID>> closedByCourse = new LinkedHashMap<>();
+        Map<UUID, List<Closed>> closedByCourse = new LinkedHashMap<>();
         for (Closed a : activities.closedBetween(since.get(), now)) {
-            closedByCourse.computeIfAbsent(a.courseId(), c -> new LinkedHashSet<>()).add(a.itemId());
+            closedByCourse.computeIfAbsent(a.courseId(), c -> new ArrayList<>()).add(a);
         }
         int enqueued = 0;
-        for (Map.Entry<UUID, Set<UUID>> course : closedByCourse.entrySet()) {
+        for (Map.Entry<UUID, List<Closed>> course : closedByCourse.entrySet()) {
             UUID courseId = course.getKey();
             if (!configs.find(courseId).map(CertificateConfig::approval).orElse(false)) continue;
             Set<UUID> live = activities.columns(courseId, now).stream().filter(ActivityColumn::live).map(ActivityColumn::itemId)
                     .collect(Collectors.toSet());
-            List<UUID> items = course.getValue().stream().filter(live::contains).toList();
-            if (items.isEmpty()) continue;
-            Set<UUID> withoutSubmission = new HashSet<>();
-            // una consulta para todo el curso: sin entrega ni nota = cerrada sin entrega (o cerrándose justo ahora)
-            activities.cells(courseId, enrollments.studentIdsAnyState(courseId), now).forEach((user, cells) -> {
-                for (UUID item : items) {
-                    ActivityCell cell = cells.get(item);
-                    if (cell != null && (cell.state() == State.MISSED || cell.state() == State.PENDING)) withoutSubmission.add(user);
-                }
-            });
-            enqueued += queue.enqueue(courseId, withoutSubmission);
+            List<Closed> closings = course.getValue().stream().filter(a -> live.contains(a.itemId())).toList();
+            if (closings.isEmpty()) continue;
+            Set<UUID> students = new LinkedHashSet<>(enrollments.studentIdsAnyState(courseId));
+            Set<UUID> toCheck = new HashSet<>();
+            Set<UUID> withoutSubmissionItems = new LinkedHashSet<>();
+            for (Closed a : closings) {
+                if (a.everyone()) toCheck.addAll(students);
+                else if (a.userId() == null) withoutSubmissionItems.add(a.itemId());
+                else if (students.contains(a.userId())) toCheck.add(a.userId());
+            }
+            if (!withoutSubmissionItems.isEmpty()) {
+                // una consulta para todo el curso: sin entrega ni nota = cerrada sin entrega (o cerrándose justo ahora)
+                activities.cells(courseId, students, now).forEach((user, cells) -> {
+                    for (UUID item : withoutSubmissionItems) {
+                        ActivityCell cell = cells.get(item);
+                        if (cell != null && (cell.state() == State.MISSED || cell.state() == State.PENDING)) toCheck.add(user);
+                    }
+                });
+            }
+            enqueued += queue.enqueue(courseId, toCheck);
         }
         queue.closeUntil(now);
         return enqueued;

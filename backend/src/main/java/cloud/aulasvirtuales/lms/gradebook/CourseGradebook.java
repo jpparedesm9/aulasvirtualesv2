@@ -26,20 +26,20 @@ public interface CourseGradebook {
     /** Nota oficial de cada persona pedida (todas aparecen en el mapa). 404 si el curso no existe en la institución actual. */
     Map<UUID, OfficialGrade> official(UUID courseId, Collection<UUID> userIds, Instant now);
 
-    /** Tareas (ids de ítem del curso) en las que la persona está exonerada en el libro. */
+    /** Actividades calificables (ids de ítem del curso: tareas y cuestionarios) en las que la persona está exonerada en el libro. */
     Set<UUID> exemptActivityItems(UUID courseId, UUID userId);
 
     /**
-     * {@link #exemptActivityItems(UUID, UUID)} de varias personas en una consulta: {@code userId → tareas}; quien no tiene ninguna
+     * {@link #exemptActivityItems(UUID, UUID)} de varias personas en una consulta: {@code userId → actividades}; quien no tiene ninguna
      * exoneración no aparece.
      */
     Map<UUID, Set<UUID>> exemptActivityItems(UUID courseId, Collection<UUID> userIds);
 
     /**
-     * Tareas (ids de ítem del curso) que el cierre del curso dejó «cerradas sin entrega» para cada persona: las celdas {@code MISSED} de
-     * la foto de la raíz, solo mientras el curso (la raíz del libro) está cerrado (Ruling 43: el cierre del curso es definitivo, la foto
-     * manda). La foto de un bloque sola no cuenta (Ruling 34) y con el curso reabierto el mapa está vacío. Quien no tiene ninguna no
-     * aparece.
+     * Actividades calificables (ids de ítem del curso) que el cierre del curso dejó «cerradas sin entrega» para cada persona: las celdas
+     * {@code MISSED} de la foto de la raíz, solo mientras el curso (la raíz del libro) está cerrado (Ruling 43: el cierre del curso es
+     * definitivo, la foto manda). La foto de un bloque sola no cuenta (Ruling 34) y con el curso reabierto el mapa está vacío. Quien no
+     * tiene ninguna no aparece.
      */
     Map<UUID, Set<UUID>> missedAtCourseClose(UUID courseId, Collection<UUID> userIds);
 

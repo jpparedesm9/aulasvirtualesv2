@@ -9,7 +9,6 @@ import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.State;
 import cloud.aulasvirtuales.lms.grading.ActivityGrades;
 import cloud.aulasvirtuales.lms.material.CourseCompletion;
 import cloud.aulasvirtuales.lms.material.CourseCompletion.RequiredItem;
-import cloud.aulasvirtuales.lms.material.ItemKind;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -24,10 +23,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Reúne en lote lo que hace falta para decidir (ítems obligatorios vivos y completados, tareas exoneradas en el libro, tareas cerradas
- * sin entrega en la tarea o en la foto del curso cerrado, asistencia, nota oficial del calificador y vistos buenos) y aplica
- * {@link CertificateRules}. Una llamada a cada puerta por evaluación, sea cual sea el número de participantes. No comprueba permisos ni
- * quién es elegible: quien llama pasa solo a los estudiantes del curso. No necesita usuario autenticado, sí el {@code TenantContext}.
+ * Reúne en lote lo que hace falta para decidir (ítems obligatorios vivos y completados, actividades calificables, tarea o cuestionario,
+ * exoneradas en el libro o cerradas sin entrega en su módulo o en la foto del curso cerrado, asistencia, nota oficial del calificador y
+ * vistos buenos) y aplica {@link CertificateRules}. Una llamada a cada puerta por evaluación, sea cual sea el número de participantes.
+ * No comprueba permisos ni quién es elegible: quien llama pasa solo a los estudiantes del curso. No necesita usuario autenticado, sí el
+ * {@code TenantContext}.
  */
 @Component
 class CertificateEvaluator {
@@ -36,10 +36,10 @@ class CertificateEvaluator {
     static final int MAX_PENDING = 20;
 
     /**
-     * Estado de un participante. {@code requiredDone}/{@code pending}: obligatorios completados (una tarea exonerada en el libro cuenta
-     * como completada) y sin completar (los de la participación: una tarea cerrada sin entrega sigue pendiente aunque la aprobación la dé
-     * por resuelta), en el orden del curso (como mucho {@link #MAX_PENDING}); {@code grade}: la nota oficial, nula si el curso no tiene la
-     * aprobación activa.
+     * Estado de un participante. {@code requiredDone}/{@code pending}: obligatorios completados (una actividad calificable exonerada en el
+     * libro cuenta como completada) y sin completar (los de la participación: una tarea o un cuestionario cerrados sin entrega siguen
+     * pendientes aunque la aprobación los dé por resueltos), en el orden del curso (como mucho {@link #MAX_PENDING}); {@code grade}: la
+     * nota oficial, nula si el curso no tiene la aprobación activa.
      */
     record ParticipantStatus(UUID userId, int requiredDone, int requiredTotal, List<RequiredItem> pending,
                              LiveAttendance.Attendance attendance, Grade grade, boolean endorsed,
@@ -68,13 +68,13 @@ class CertificateEvaluator {
         UUID courseId = c.courseId();
         List<RequiredItem> required = completion.requiredLiveItems(courseId, now);
         Map<UUID, Set<UUID>> completed = completion.completedItems(courseId, users);
-        boolean requiredTasks = required.stream().anyMatch(i -> i.kind() == ItemKind.ASSIGNMENT);
-        Map<UUID, Set<UUID>> exempt = requiredTasks ? gradebook.exemptActivityItems(courseId, users) : Map.of();
-        // estado de cada tarea por persona: solo hace falta para la aprobación (cerrada sin entrega = resuelta, ADR-0112)
-        Map<UUID, Map<UUID, ActivityCell>> cells = requiredTasks && c.approval() ? activities.cells(courseId, users, now) : Map.of();
-        // con el curso cerrado manda su foto: una tarea que dejó sin entrega también está resuelta (Ruling 43); la de un bloque, no
+        boolean requiredGradable = required.stream().anyMatch(i -> i.kind().isGradable());
+        Map<UUID, Set<UUID>> exempt = requiredGradable ? gradebook.exemptActivityItems(courseId, users) : Map.of();
+        // estado de cada actividad calificable por persona: solo hace falta para la aprobación (cerrada sin entrega = resuelta, ADR-0112)
+        Map<UUID, Map<UUID, ActivityCell>> cells = requiredGradable && c.approval() ? activities.cells(courseId, users, now) : Map.of();
+        // con el curso cerrado manda su foto: una actividad que dejó sin entrega también está resuelta (Ruling 43); la de un bloque, no
         // (Ruling 34)
-        Map<UUID, Set<UUID>> missedAtClose = requiredTasks && c.approval() ? gradebook.missedAtCourseClose(courseId, users) : Map.of();
+        Map<UUID, Set<UUID>> missedAtClose = requiredGradable && c.approval() ? gradebook.missedAtCourseClose(courseId, users) : Map.of();
         Map<UUID, LiveAttendance.Attendance> attended = attendance.attendance(courseId, users);
         Map<UUID, CourseGradebook.OfficialGrade> graded = c.approval() ? gradebook.official(courseId, users, now) : Map.of();
         Set<UUID> endorsed = endorsements.endorsedUserIds(courseId);
@@ -94,9 +94,10 @@ class CertificateEvaluator {
                     requiredDone++;
                     continue;
                 }
-                ActivityCell cell = item.kind() == ItemKind.ASSIGNMENT ? mine.get(item.itemId()) : null;
+                boolean gradable = item.kind().isGradable();
+                ActivityCell cell = gradable ? mine.get(item.itemId()) : null;
                 boolean missed = cell != null && cell.state() == State.MISSED;
-                if (missed || (item.kind() == ItemKind.ASSIGNMENT && frozenMissed.contains(item.itemId()))) missedClosed++;
+                if (missed || (gradable && frozenMissed.contains(item.itemId()))) missedClosed++;
                 if (pending.size() < MAX_PENDING) pending.add(item);
             }
             Inputs in = new Inputs(requiredDone, required.size(), missedClosed, attended.get(u), grade, endorsed.contains(u));

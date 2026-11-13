@@ -12,8 +12,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Cada {@code app.certificate.process-delay}, institución por institución: barre los cierres de tareas, re-evalúa la cola y avanza las
- * órdenes en bloque ({@link CertificateJobs}). Apagado con {@code app.scheduling.enabled=false}.
+ * Cada {@code app.certificate.process-delay}, institución por institución: barre los cierres de actividades, re-evalúa la cola y
+ * avanza las órdenes en bloque ({@link CertificateJobs}). Apagado con {@code app.scheduling.enabled=false}.
  */
 @Component
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)

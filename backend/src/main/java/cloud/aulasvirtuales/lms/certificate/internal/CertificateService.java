@@ -14,7 +14,6 @@ import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.material.CourseCompletion;
 import cloud.aulasvirtuales.lms.material.CourseCompletion.RequiredItem;
-import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -49,7 +48,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class CertificateService {
 
     /**
-     * Configuración para la pantalla de gestión; {@code requiredItems}/{@code requiredAssignments}: obligatorios vivos ahora;
+     * Configuración para la pantalla de gestión; {@code requiredItems}/{@code requiredAssignments}: obligatorios vivos ahora (todos / las
+     * actividades calificables, tarea o cuestionario: el nombre del campo se conserva por compatibilidad del contrato);
      * {@code minGradePercent}: la guardada o, si el curso nunca configuró su certificado, la nota mínima del curso (spec frente E §10).
      */
     public record CertificateSettings(boolean participation, boolean approval, Integer minAttendancePercent, int minGradePercent,
@@ -175,7 +175,7 @@ public class CertificateService {
         }
         if (in.templateId() != null && templates.find(in.templateId()).isEmpty()) throw new DomainException(ErrorCode.VALIDATION);
         List<RequiredItem> required = completion.requiredLiveItems(courseId, clock.now());
-        if (in.approval() && required.stream().noneMatch(i -> i.kind() == ItemKind.ASSIGNMENT)) {
+        if (in.approval() && required.stream().noneMatch(i -> i.kind().isGradable())) {
             throw new DomainException(ErrorCode.CERTIFICATE_NO_GRADED_ITEMS);
         }
         CertificateConfig config = new CertificateConfig(courseId, in.participation(), in.approval(), in.minAttendancePercent(),
@@ -308,9 +308,9 @@ public class CertificateService {
     private UUID templateOf(UUID courseId) { return templates.courseTemplateId(courseId).orElse(null); }
 
     private static CertificateSettings view(CertificateConfig c, UUID templateId, List<RequiredItem> required, boolean canConfigure) {
-        int assignments = (int) required.stream().filter(i -> i.kind() == ItemKind.ASSIGNMENT).count();
+        int gradable = (int) required.stream().filter(i -> i.kind().isGradable()).count();
         return new CertificateSettings(c.participation(), c.approval(), c.minAttendancePercent(), c.minGradePercent(),
-                c.requireEndorsement(), required.size(), assignments, canConfigure, templateId);
+                c.requireEndorsement(), required.size(), gradable, canConfigure, templateId);
     }
 
     private static boolean percent(int value) { return value >= 1 && value <= 100; }

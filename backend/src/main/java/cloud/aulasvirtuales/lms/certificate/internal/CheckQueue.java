@@ -93,7 +93,7 @@ class CheckQueue {
                 .param("retry", Timestamp.from(retryAt)).param("course", courseId).param("user", userId).update();
     }
 
-    /** Hasta dónde se barrieron los cierres de tareas, bloqueando la fila; vacío si nunca se barrió. */
+    /** Hasta dónde se barrieron los cierres de actividades, bloqueando la fila; vacío si nunca se barrió. */
     @Transactional
     Optional<Instant> closedUntil() {
         return jdbc.sql("SELECT closed_until FROM certificate_sweep FOR UPDATE").query(Timestamp.class).optional().map(Timestamp::toInstant);
