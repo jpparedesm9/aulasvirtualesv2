@@ -6,7 +6,7 @@ import { Badge, Button, Table, TableBody, TableCell, TableEmpty, TableHead, Tabl
 import { periodErrorMessage } from '@/lib/periods/errors';
 import { usePeriods, useSetPeriodStatus } from '@/lib/periods/hooks';
 import type { PeriodDto, PeriodStatus } from '@/lib/periods/types';
-import { LazyClosePeriodDialog, LazyDeletePeriodDialog, LazyPeriodDialog } from './lazy';
+import { LazyCloseBlockInPeriodDialog, LazyClosePeriodDialog, LazyDeletePeriodDialog, LazyPeriodDialog } from './lazy';
 
 const TONE: Record<PeriodStatus, 'info' | 'success' | 'neutral'> = { PLANNED: 'info', ACTIVE: 'success', CLOSED: 'neutral' };
 
@@ -24,6 +24,8 @@ export function PeriodsView({ initial }: { initial: PeriodDto[] }) {
   const [editing, setEditing] = useState<PeriodDto | null>(null);
   const [closing, setClosing] = useState<PeriodDto | null>(null);
   const [deleting, setDeleting] = useState<PeriodDto | null>(null);
+  // «Cerrar un bloque en todos los cursos» (calificador): la página ya exige `period:manage`, que es lo que pide la acción.
+  const [closingBlock, setClosingBlock] = useState<PeriodDto | null>(null);
 
   const openDialog = (p: PeriodDto | null) => { setEditing(p); setDialogMounted(true); setDialogOpen(true); };
   const date = (iso: string) => format.dateTime(new Date(`${iso}T00:00:00Z`), { dateStyle: 'medium', timeZone: 'UTC' });
@@ -54,6 +56,7 @@ export function PeriodsView({ initial }: { initial: PeriodDto[] }) {
                   <Button size="sm" variant="secondary" aria-label={`${tc('edit')} ${p.name}`} onClick={() => openDialog(p)}>{tc('edit')}</Button>
                   {p.status === 'PLANNED' ? <Button size="sm" variant="secondary" aria-label={`${t('activate')} ${p.name}`} loading={setStatus.isPending && setStatus.variables?.id === p.id} onClick={() => change(p, 'ACTIVE')}>{t('activate')}</Button> : null}
                   {p.status === 'ACTIVE' ? <Button size="sm" variant="secondary" aria-label={`${t('close')} ${p.name}`} onClick={() => setClosing(p)}>{t('close')}</Button> : null}
+                  {p.status === 'ACTIVE' ? <Button size="sm" variant="secondary" aria-label={t('closeBlock.actionOf', { name: p.name })} onClick={() => setClosingBlock(p)}>{t('closeBlock.action')}</Button> : null}
                   {p.status === 'CLOSED' ? <Button size="sm" variant="secondary" aria-label={`${t('reopen')} ${p.name}`} loading={setStatus.isPending && setStatus.variables?.id === p.id} onClick={() => change(p, 'ACTIVE')}>{t('reopen')}</Button> : null}
                   {p.courseCount === 0 ? <Button size="sm" variant="secondary" aria-label={`${tc('delete')} ${p.name}`} onClick={() => setDeleting(p)}>{tc('delete')}</Button> : null}
                 </div>
@@ -65,6 +68,7 @@ export function PeriodsView({ initial }: { initial: PeriodDto[] }) {
       {dialogMounted ? <LazyPeriodDialog key={editing?.id ?? 'new'} open={dialogOpen} onOpenChange={setDialogOpen} period={editing} /> : null}
       {closing ? <LazyClosePeriodDialog period={closing} onClose={() => setClosing(null)} /> : null}
       {deleting ? <LazyDeletePeriodDialog period={deleting} onClose={() => setDeleting(null)} /> : null}
+      {closingBlock ? <LazyCloseBlockInPeriodDialog period={closingBlock} onClose={() => setClosingBlock(null)} /> : null}
     </>
   );
 }

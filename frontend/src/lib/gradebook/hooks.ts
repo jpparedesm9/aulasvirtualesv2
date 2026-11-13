@@ -1,9 +1,10 @@
 'use client';
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { gradebookApi, structureApi } from './api';
+import { gradebookApi, gradingApi, myGradesApi, structureApi } from './api';
 import type {
-  CellValue, ClosePreview, CloseResult, CourseSettings, CourseSettingsInput, ExemptInput, GradeInput, GridCell, GridFilter, GridView, HistoryEntry, ImportResult, StructureView,
+  CellValue, ClosePreview, CloseResult, CourseSettings, CourseSettingsInput, ExemptInput, GradeInput, GradingScheme, GradingSchemeInput, GradingTemplate, GridCell, GridFilter,
+  GridView, HistoryEntry, ImportResult, MyCourseGrade, MyGrades, PeriodCloseResult, StructureView,
 } from './types';
 
 /** De aquí cuelga todo lo del libro de un curso (invalidarla vuelve a leer la cuadrícula, la estructura y las vistas previas). */
@@ -119,4 +120,34 @@ export function useReopenCategory(courseId: string) {
 
 export function useImportGrades(courseId: string) {
   return useMutation<ImportResult, Error, { file: Blob; apply: boolean }>({ mutationFn: ({ file, apply }) => (apply ? gradebookApi.importApply(courseId, file) : gradebookApi.importPreview(courseId, file)) });
+}
+
+/** «Mis notas» de un curso; `initial`: lo que ya leyó la página en el servidor. */
+export function useMyGrades(courseId: string, initial?: MyGrades) {
+  return useQuery<MyGrades>({ queryKey: [...gradebookKey(courseId), 'me'], queryFn: () => myGradesApi.course(courseId), initialData: initial });
+}
+
+export function useMyCoursesGrades() {
+  return useQuery<MyCourseGrade[]>({ queryKey: ['gradebook', 'me'], queryFn: myGradesApi.all });
+}
+
+export const gradingTemplateKey = ['grading', 'template'] as const;
+
+/** El esquema se lee en el servidor con la página; guardar devuelve el normalizado. */
+export function useSaveGradingScheme() {
+  return useMutation<GradingScheme, Error, GradingSchemeInput>({ mutationFn: gradingApi.saveScheme });
+}
+
+export function useGradingTemplate({ initial, enabled = true }: { initial?: GradingTemplate; enabled?: boolean } = {}) {
+  return useQuery<GradingTemplate>({ queryKey: gradingTemplateKey, queryFn: gradingApi.template, initialData: initial, enabled });
+}
+
+/** La respuesta trae los ids asignados a los nodos nuevos: se pone en caché tal cual. */
+export function useSaveGradingTemplate() {
+  const qc = useQueryClient();
+  return useMutation<GradingTemplate, Error, GradingTemplate>({ mutationFn: gradingApi.saveTemplate, onSuccess: (saved) => qc.setQueryData(gradingTemplateKey, saved) });
+}
+
+export function useCloseBlockInPeriod() {
+  return useMutation<PeriodCloseResult, Error, { periodId: string; templateBlockId: string }>({ mutationFn: ({ periodId, templateBlockId }) => gradingApi.closeBlockInPeriod(periodId, templateBlockId) });
 }

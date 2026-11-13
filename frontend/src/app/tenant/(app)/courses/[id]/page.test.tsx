@@ -19,6 +19,7 @@ vi.mock('@/lib/auth/server', () => ({
   serverApi: async (path: string) => {
     if (path.endsWith('/access')) return { canUpdate: false };
     if (path === '/api/tenant/me/courses') return [{ course: { id: 'c1' }, roles: ['student'] }];
+    if (path === '/api/tenant/course-roles') return [{ code: 'student', name: 'Estudiante', archetype: 'STUDENT' }, { code: 'teacher', name: 'Docente', archetype: 'TEACHER' }];
     return [];
   },
 }));
@@ -52,7 +53,8 @@ describe('/courses/[id] carga en paralelo', () => {
     session('UTC');
     mocks.getTimeZone.mockResolvedValue('UTC');
     const result = await props();
-    expect(result).toMatchObject({ course: { id: 'c1' }, caps: { canUpdate: false }, myRoles: ['student'], space: null });
+    // `isStudent`: algún rol del curso es de arquetipo estudiante (enlace «Mis notas» en la cabecera)
+    expect(result).toMatchObject({ course: { id: 'c1' }, caps: { canUpdate: false }, myRoles: ['student'], isStudent: true, space: null });
     // Un solo `requireSession` con cargador: nada se pide después de /me.
     expect(mocks.requireSession).toHaveBeenCalledTimes(1);
     expect(typeof mocks.requireSession.mock.calls[0]?.[1]).toBe('function');

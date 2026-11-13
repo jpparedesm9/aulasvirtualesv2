@@ -186,8 +186,15 @@ describe('CourseView Gestionar menu', () => {
     }
   });
 
-  it('el estudiante no ve el enlace a «Calificaciones»', () => {
-    show(caps({}), ['student']);
+  it('el estudiante no ve el enlace a «Calificaciones» sino a «Mis notas», en la misma ruta', () => {
+    render(<CourseView course={course} caps={caps({})} categories={[]} selfOptions={[]} myRoles={['student']} isStudent space={space()} timezone="America/Guayaquil" />);
+    expect(screen.queryByRole('link', { name: 'Calificaciones' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Mis notas' })).toHaveAttribute('href', '/courses/c1/grades');
+  });
+
+  it('quien no es estudiante ni califica no ve ningún enlace a las notas', () => {
+    show(caps({}), ['observer']);
+    expect(screen.queryByRole('link', { name: 'Mis notas' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Calificaciones' })).toBeNull();
   });
 

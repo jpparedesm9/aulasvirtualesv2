@@ -1,6 +1,6 @@
 import type { CourseAccess } from '@/lib/api/types';
 import { renderWithProviders as render, screen } from '@/test/render';
-import { course } from './fixtures';
+import { course, myGrades } from './fixtures';
 import GradesPage from './page';
 
 vi.mock('server-only', () => ({}));
@@ -15,10 +15,12 @@ vi.mock('./lazy', () => ({
     <p>libro:{courseId}:{String(canGrade)}:{String(canViewAll)}:{String(canUpdate)}</p>,
   LazyStructurePanel: ({ courseId, canManage, standalone }: { courseId: string; canManage: boolean; standalone: boolean }) =>
     <p>estructura:{courseId}:{String(canManage)}:{String(standalone)}</p>,
+  LazyMyGradesView: ({ courseId, initial }: { courseId: string; initial: { official: { value: number } } }) => <p>mis notas:{courseId}:{initial.official.value}</p>,
 }));
 
 const params = { params: Promise.resolve({ id: 'c1' }) };
-const respond = (access: Partial<CourseAccess> | null, c: unknown = course()) => m.serverApiOrNull.mockImplementation(async (path: string) => (path.endsWith('/access') ? access : c));
+const respond = (access: Partial<CourseAccess> | null, c: unknown = course(), mine: unknown = null) =>
+  m.serverApiOrNull.mockImplementation(async (path: string) => (path.endsWith('/access') ? access : path.endsWith('/gradebook/me') ? mine : c));
 
 beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockResolvedValue({ access: 'tok', me: { capabilities: [] } }); });
 
@@ -51,8 +53,17 @@ describe('grades page', () => {
     expect(screen.getByText('estructura:c1:false:true')).toBeInTheDocument();
   });
 
-  it('el resto (p. ej. un estudiante, hasta que llegue «Mis notas») ve el acceso denegado', async () => {
-    respond({ canGrade: false, canViewAllGrades: false, canUpdate: false });
+  it('el estudiante ve «Mis notas» en esta misma ruta, con lo que ya leyó el servidor', async () => {
+    respond({ canGrade: false, canViewAllGrades: false, canUpdate: false }, course(), myGrades());
+    render(await GradesPage(params));
+    expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/gradebook/me', 'tok');
+    expect(screen.getByText('mis notas:c1:8.25')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Ruta de navegación' })).toHaveTextContent('Mis notas');
+    expect(screen.queryByText(/^libro:/)).not.toBeInTheDocument();
+  });
+
+  it('quien no es estudiante ni califica (el servidor niega «Mis notas») ve el acceso denegado', async () => {
+    respond({ canGrade: false, canViewAllGrades: false, canUpdate: false }, course(), null);
     await expect(GradesPage(params)).rejects.toThrow('NEXT_REDIRECT:/forbidden');
   });
 

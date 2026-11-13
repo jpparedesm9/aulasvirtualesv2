@@ -29,7 +29,7 @@ type Manage = 'methods' | 'settings';
  * Con el periodo cerrado (`readOnly`) el servidor ya rebaja `CourseAccess` (sin ajustes ni acciones de escritura); aquí se añade el aviso y
  * «Gestionar» pierde también los métodos de matrícula (no se pueden cambiar), pero conserva el enlace a los paralelos, que se consultan.
  */
-export function CourseView({ course: initial, caps, categories, selfOptions, myRoles, space, timezone }: { course: CourseDto; caps: CourseAccess; categories: CategoryDto[]; selfOptions: SelfOption[]; myRoles: string[]; /** `null`: el usuario no puede ver la comunidad de este curso (no hay pestaña). */ space: SpaceInfo | null; /** Zona del usuario leída en el servidor (`UTC` si el perfil no tiene): el calendario pinta las horas en ella desde el primer render. */ timezone: string }) {
+export function CourseView({ course: initial, caps, categories, selfOptions, myRoles, isStudent = false, space, timezone }: { course: CourseDto; caps: CourseAccess; categories: CategoryDto[]; selfOptions: SelfOption[]; myRoles: string[]; /** Algún rol del usuario en el curso es de arquetipo estudiante: «Mis notas» en la cabecera. */ isStudent?: boolean; /** `null`: el usuario no puede ver la comunidad de este curso (no hay pestaña). */ space: SpaceInfo | null; /** Zona del usuario leída en el servidor (`UTC` si el perfil no tiene): el calendario pinta las horas en ella desde el primer render. */ timezone: string }) {
   const t = useTranslations('courses');
   const tc = useTranslations('common');
   const tn = useTranslations('nav');
@@ -43,6 +43,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   const showCertificates = caps.canIssueCertificates || caps.canUpdate;
   // «Calificaciones»: calificar, ver todas las notas o administrar el libro (estructura, publicar, cerrar). Lecturas: no bajan con el periodo.
   const showGrades = caps.canGrade || caps.canViewAllGrades || caps.canUpdate;
+  // El estudiante tiene «Mis notas» en la misma ruta (la página decide qué vista ve cada uno).
   const gradesHref = `/courses/${encodeURIComponent(initial.id)}/grades`;
   // Ver el contenido es una lectura: no baja con el periodo cerrado (`canViewAsEditor`), aunque editarlo sí (`canUpdate`).
   const showContent = caps.canViewAsEditor || myRoles.length > 0;
@@ -69,7 +70,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
         breadcrumbs={<Breadcrumbs items={[{ label: tn('courses'), href: '/courses' }, { label: course.shortName }]} ariaLabel={tc('breadcrumbs')} />}
         title={<span className="inline-flex flex-wrap items-center gap-4">{course.fullName}{course.visible ? null : <Badge tone="warning">{t('hidden')}</Badge>}</span>}
         description={course.shortName}
-        actions={showGrades ? <AppLink href={gradesHref} className={buttonVariants({ variant: 'secondary' })}>{tgb('title')}</AppLink> : undefined} />
+        actions={showGrades || isStudent ? <AppLink href={gradesHref} className={buttonVariants({ variant: 'secondary' })}>{showGrades ? tgb('title') : tgb('mine.title')}</AppLink> : undefined} />
       {readOnly ? <ReadOnlyNotice className="mb-7" /> : null}
       {/* En «Calendario» no hay columna derecha: la tarjeta del curso le quitaba ancho a la vista y al minicalendario. */}
       <div className={wide ? 'grid gap-7' : 'grid gap-7 xl:grid-cols-[minmax(0,1fr)_var(--rail-width)] xl:items-start'}>

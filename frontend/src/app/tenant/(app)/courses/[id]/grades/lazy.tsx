@@ -9,3 +9,6 @@ export const LazyGradebookView = dynamic(() => import('./gradebook-view').then((
 
 /** El editor de la estructura, para quien solo administra el curso (sin cuadrícula): se monta al cargar, así que cuenta en el presupuesto. */
 export const LazyStructurePanel = dynamic(() => import('./structure-panel').then((m) => m.StructurePanel), { loading });
+
+/** «Mis notas» del estudiante en la misma ruta: su propio chunk, sin la cuadrícula ni la estructura del docente. */
+export const LazyMyGradesView = dynamic(() => import('./my-grades-view').then((m) => m.MyGradesView), { loading });

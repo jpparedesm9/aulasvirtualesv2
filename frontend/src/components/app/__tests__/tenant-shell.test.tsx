@@ -111,6 +111,16 @@ describe('TenantShell withdrawals entry', () => {
   });
 });
 
+describe('TenantShell grading entry', () => {
+  it('shows «Calificación» only with tenant:settings:manage and links to /admin/grading', () => {
+    const { unmount } = render(shell(me(['period:manage', 'certificate:manage', 'grades:viewall'])));
+    expect(linkNames()).not.toContain('Calificación');
+    unmount();
+    render(shell(me(['tenant:settings:manage'])));
+    expect(screen.getByRole('link', { name: 'Calificación', hidden: true })).toHaveAttribute('href', '/admin/grading');
+  });
+});
+
 describe('TenantShell certificates entry', () => {
   it('shows «Certificados» only with certificate:manage and links to /admin/certificates', () => {
     const { unmount } = render(shell(me(['period:manage', 'certificate:issue'])));

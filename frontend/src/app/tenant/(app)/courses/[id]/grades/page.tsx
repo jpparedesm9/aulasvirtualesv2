@@ -1,14 +1,15 @@
 import { notFound, redirect } from 'next/navigation';
 import type { CourseAccess, CourseDto } from '@/lib/api/types';
 import { requireSession, serverApiOrNull } from '@/lib/auth/server';
+import type { MyGrades } from '@/lib/gradebook/types';
 import { CourseBreadcrumbs } from '../course-breadcrumbs';
-import { LazyGradebookView, LazyStructurePanel } from './lazy';
+import { LazyGradebookView, LazyMyGradesView, LazyStructurePanel } from './lazy';
 
 /**
  * «Calificaciones» del curso. La cuadrícula es para quien califica (`assignment:grade`) o ve todas las notas (`grades:viewall`); si además
  * administra el libro (`course:update`) tiene la estructura en otra pestaña. Quien solo administra el curso no puede leer la cuadrícula:
- * ve directamente el editor de la estructura. «Mis notas» del estudiante, en esta misma ruta, llega con la Tarea 13: hasta entonces el
- * resto recibe la pantalla de acceso denegado.
+ * ve directamente el editor de la estructura. El resto ve «Mis notas» en esta misma ruta si es estudiante del curso (lo decide el
+ * servidor: 403 si no lo es, y entonces la pantalla de acceso denegado); su primera lectura viaja con la página.
  */
 export default async function GradesPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,7 +20,16 @@ export default async function GradesPage({ params }: { params: Promise<{ id: str
     serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access),
   ]);
   if (!course || !caps) notFound();
-  if (!(caps.canGrade || caps.canViewAllGrades || caps.canUpdate)) redirect('/forbidden');
+  if (!(caps.canGrade || caps.canViewAllGrades || caps.canUpdate)) {
+    const mine = await serverApiOrNull<MyGrades>(`/api/tenant/courses/${enc}/gradebook/me`, access);
+    if (!mine) redirect('/forbidden');
+    return (
+      <div className="mx-auto w-full max-w-5xl px-5 py-8">
+        <CourseBreadcrumbs courseId={id} course={course} trail={[{ msg: 'gradebook.mine.title' }]} />
+        <LazyMyGradesView courseId={id} initial={mine} />
+      </div>
+    );
+  }
   return (
     <div className="mx-auto w-full max-w-7xl px-5 py-8">
       <CourseBreadcrumbs courseId={id} course={course} trail={[{ msg: 'gradebook.title' }]} />

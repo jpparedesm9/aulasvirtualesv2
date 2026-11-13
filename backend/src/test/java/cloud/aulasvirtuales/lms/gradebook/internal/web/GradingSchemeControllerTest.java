@@ -5,11 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class GradingSchemeControllerTest extends AbstractIntegrationTest {
 
@@ -18,14 +23,16 @@ class GradingSchemeControllerTest extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired DataSource dataSource;
 
+    TestFixtures.ProvisionedTenant tenant;
     TenantApi api;
     String admin;
     String student;
 
     @BeforeEach
     void setUp() {
-        TestFixtures.ProvisionedTenant tenant = fixtures.provision("grading-cfg");
+        tenant = fixtures.provision("grading-cfg");
         api = new TenantApi(mvc, tenant.host());
         admin = api.login(tenant.adminEmail(), tenant.adminPassword());
         api.createUser(admin, "alumnonotas");
@@ -195,6 +202,32 @@ class GradingSchemeControllerTest extends AbstractIntegrationTest {
         assertThat(api.put(student, SCHEME, "{\"scale\":10}")).hasStatus(403);
         assertThat(api.get(student, TEMPLATE)).hasStatus(403);
         assertThat(api.put(student, TEMPLATE, template())).hasStatus(403);
+    }
+
+    /**
+     * Quien cierra un bloque en todos los cursos de un periodo ({@code period:manage}) elige el bloque de la plantilla: puede leerla
+     * aunque no administre los ajustes de la institución; cambiarla y el esquema siguen pidiendo {@code tenant:settings:manage}.
+     */
+    @Test
+    void aPeriodManagerReadsTheTemplateButCannotChangeIt() {
+        assertThat(api.put(admin, TEMPLATE, template(node(null, "BLOCK", "T1", "SUM", "100", "")))).hasStatusOk();
+        UUID managerId = UUID.fromString(api.createUser(admin, "periodos"));
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenant.tenantId().toString());
+            UUID role = UUID.randomUUID();
+            jdbc.update("INSERT INTO role (id, tenant_id, code, name) VALUES (?, ?, 'periodos', 'Periodos')", role, tenant.tenantId());
+            jdbc.update("INSERT INTO role_capability (id, tenant_id, role_id, capability_code, node_id, permission) "
+                    + "SELECT gen_random_uuid(), ?, ?, 'period:manage', id, 1 FROM scope_node WHERE level = 10", tenant.tenantId(), role);
+            jdbc.update("INSERT INTO role_assignment (id, tenant_id, user_id, role_id, node_id) "
+                    + "SELECT gen_random_uuid(), ?, ?, ?, id FROM scope_node WHERE level = 10", tenant.tenantId(), managerId, role);
+        });
+        String manager = api.login("periodos", "ClaveUser123");
+
+        assertThat(api.get(manager, TEMPLATE)).hasStatusOk().bodyJson().extractingPath("$.nodes[0].name").isEqualTo("T1");
+        assertThat(api.put(manager, TEMPLATE, template())).hasStatus(403);
+        assertThat(api.get(manager, SCHEME)).hasStatus(403);
+        assertThat(api.put(manager, SCHEME, "{\"scale\":10}")).hasStatus(403);
     }
 
     @Test

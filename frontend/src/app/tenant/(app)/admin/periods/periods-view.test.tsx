@@ -1,3 +1,4 @@
+import type { GradingTemplate, PeriodCloseResult } from '@/lib/gradebook/types';
 import type { PeriodDto } from '@/lib/periods/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { expectStackedLabels } from '@/test/stacked-table';
@@ -51,7 +52,7 @@ describe('PeriodsView', () => {
   it('ofrece las acciones según el estado y Eliminar solo sin cursos', () => {
     render(<PeriodsView initial={list} />);
     expect(buttons('Semestre 2027-1')).toEqual(['Editar', 'Activar']);
-    expect(buttons('Año lectivo 2026')).toEqual(['Editar', 'Cerrar']);
+    expect(buttons('Año lectivo 2026')).toEqual(['Editar', 'Cerrar', 'Cerrar un bloque']);
     expect(buttons('Año lectivo 2025')).toEqual(['Editar', 'Reabrir']);
     expect(buttons('Convocatoria vacía')).toEqual(['Editar', 'Activar', 'Eliminar']);
   });
@@ -173,7 +174,7 @@ describe('PeriodsView', () => {
 
   it('cerrar pide confirmación con el número de cursos que quedan en solo lectura', async () => {
     render(<PeriodsView initial={list} />);
-    await userEvent.click(within(row('Año lectivo 2026')).getByRole('button', { name: /^Cerrar/ }));
+    await userEvent.click(within(row('Año lectivo 2026')).getByRole('button', { name: 'Cerrar Año lectivo 2026' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText(/3 cursos quedarán en solo lectura/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
@@ -184,11 +185,11 @@ describe('PeriodsView', () => {
   it('la confirmación de cierre distingue 0 y 1 curso', async () => {
     list = [period({ id: 'a', name: 'Cero', status: 'ACTIVE', courseCount: 0 }), period({ id: 'b', name: 'Uno', status: 'ACTIVE', courseCount: 1 })];
     render(<PeriodsView initial={list} />);
-    await userEvent.click(within(row('Cero')).getByRole('button', { name: /^Cerrar/ }));
+    await userEvent.click(within(row('Cero')).getByRole('button', { name: 'Cerrar Cero' }));
     expect(within(await screen.findByRole('alertdialog')).getByText(/Ningún curso quedará en solo lectura/)).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    await userEvent.click(within(row('Uno')).getByRole('button', { name: /^Cerrar/ }));
+    await userEvent.click(within(row('Uno')).getByRole('button', { name: 'Cerrar Uno' }));
     expect(within(await screen.findByRole('alertdialog')).getByText(/1 curso quedará en solo lectura/)).toBeInTheDocument();
   });
 
@@ -203,5 +204,85 @@ describe('PeriodsView', () => {
     await userEvent.click(within(row('Convocatoria vacía')).getByRole('button', { name: /^Eliminar/ }));
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')?.url).toBe('/bff/tenant/periods/p4'));
+  });
+});
+
+describe('PeriodsView: cerrar un bloque en todos los cursos del periodo', () => {
+  const template: GradingTemplate = { editable: true, nodes: [
+    { id: 't1', kind: 'BLOCK', name: 'Trimestre 1', method: 'SUM', weight: 50, startsOn: '2026-09-01', endsOn: '2026-11-30', children: [] },
+    { id: 'k1', kind: 'CATEGORY', name: 'Proyectos', method: 'SUM', weight: 0, startsOn: null, endsOn: null, children: [] },
+    { id: 't2', kind: 'BLOCK', name: 'Trimestre 2', method: 'SUM', weight: 50, startsOn: '2026-12-01', endsOn: '2027-02-28', children: [] },
+  ] };
+  const report: PeriodCloseResult = {
+    closed: ['c1'], alreadyClosed: ['c2'], missingBlock: ['c3'],
+    blocked: [
+      { courseId: 'c4', code: 'GRADEBOOK_UNGRADED_SUBMISSIONS', ungraded: [{ userId: 'u1', name: 'Ana Pérez', activityItemId: 'a1', title: 'Ensayo' }], weights: [] },
+      { courseId: 'c5', code: 'GRADEBOOK_WEIGHTS_INCOMPLETE', ungraded: [], weights: [{ categoryId: 'k1', name: 'Formativa', sum: 90 }] },
+      { courseId: 'c6', code: 'INTERNAL_ERROR', ungraded: [], weights: [] },
+    ],
+    courses: ['Matemática 1A', 'Lengua 1A', 'Arte 1A', 'Historia 1A', 'Física 1A', 'Química 1A'].map((fullName, i) => ({ id: `c${i + 1}`, shortName: `C${i + 1}`, fullName })),
+  };
+  let tpl: GradingTemplate;
+  let answer: () => Response;
+  beforeEach(() => {
+    calls = []; tpl = template; answer = () => Response.json(report);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const method = String(init?.method ?? 'GET');
+      calls.push({ method, url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (String(url).endsWith('/grading/template')) return Response.json(tpl);
+      if (method === 'GET') return Response.json(list);
+      return answer();
+    });
+  });
+  const open = async () => {
+    render(<PeriodsView initial={list} />);
+    await userEvent.click(within(row('Año lectivo 2026')).getByRole('button', { name: 'Cerrar un bloque en todos los cursos de Año lectivo 2026' }));
+    return screen.findByRole('dialog', { name: 'Cerrar un bloque en todos los cursos' });
+  };
+  const section = (dialog: HTMLElement, name: string) => within(dialog).getByRole('region', { name });
+
+  it('solo los periodos activos lo ofrecen', () => {
+    render(<PeriodsView initial={list} />);
+    for (const name of ['Semestre 2027-1', 'Año lectivo 2025', 'Convocatoria vacía']) expect(buttons(name)).not.toContain('Cerrar un bloque');
+  });
+
+  it('elige un bloque de la plantilla (por su identificador) y lista cerrados, ya cerrados, sin el bloque y bloqueados con su motivo', async () => {
+    const dialog = await open();
+    const radios = await within(dialog).findAllByRole('radio');
+    expect(radios.map((r) => r.closest('label')?.textContent)).toEqual([expect.stringContaining('Trimestre 1'), expect.stringContaining('Trimestre 2')]);
+    expect(dialog).toHaveTextContent('Identificador t1');
+    const confirm = within(dialog).getByRole('button', { name: 'Cerrar en todos los cursos' });
+    expect(confirm).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Trimestre 1/ }));
+    await userEvent.click(confirm);
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toEqual({ method: 'POST', url: '/bff/tenant/grading/periods/p2/close-block', body: { templateBlockId: 't1' } }));
+    expect(section(dialog, 'Cerrados (1)')).toHaveTextContent('Matemática 1A');
+    expect(section(dialog, 'Ya estaban cerrados (1)')).toHaveTextContent('Lengua 1A');
+    expect(section(dialog, 'Sin ese bloque (1)')).toHaveTextContent('Arte 1A');
+    const blocked = section(dialog, 'No se pudieron cerrar (3)');
+    expect(blocked).toHaveTextContent('Historia 1A');
+    expect(blocked).toHaveTextContent('Hay entregas sin calificar:');
+    expect(blocked).toHaveTextContent('Ana Pérez — Ensayo');
+    expect(blocked).toHaveTextContent('Física 1A');
+    expect(blocked).toHaveTextContent('Formativa: 90 %');
+    expect(blocked).toHaveTextContent('Química 1A');
+    expect(blocked).toHaveTextContent('Falló algo inesperado: el curso quedó como estaba. Vuelve a intentarlo.');
+    await expectNoA11yViolations(dialog);
+  });
+
+  it('un periodo cerrado mientras tanto (409 COURSE_READ_ONLY) se explica y no hay informe', async () => {
+    answer = () => Response.json({ status: 409, code: 'COURSE_READ_ONLY', title: 'x' }, { status: 409, headers: { 'content-type': 'application/problem+json' } });
+    const dialog = await open();
+    await userEvent.click(await within(dialog).findByRole('radio', { name: /Trimestre 2/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar en todos los cursos' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('El periodo está cerrado: sus cursos son de solo lectura y no hay nada que cerrar.');
+    expect(within(dialog).queryByRole('region', { name: /Cerrados/ })).not.toBeInTheDocument();
+  });
+
+  it('sin bloques en la plantilla lo dice y no deja cerrar', async () => {
+    tpl = { editable: true, nodes: [] };
+    const dialog = await open();
+    expect(await within(dialog).findByText('La plantilla de la institución no tiene bloques de evaluación: créalos en «Calificación».')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Cerrar en todos los cursos' })).toBeDisabled();
   });
 });

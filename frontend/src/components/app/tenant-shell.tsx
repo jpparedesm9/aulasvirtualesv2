@@ -1,5 +1,5 @@
 'use client';
-import { Award, BookOpen, Banknote, Building2, CalendarDays, CreditCard, FolderTree, DatabaseBackup, Globe, Home, LayoutTemplate, LogIn, Palette, Settings, Shapes, ShieldCheck, UserPlus, Users, UsersRound, Wallet, Wrench } from 'lucide-react';
+import { Award, BookOpen, Banknote, Building2, CalendarDays, CreditCard, FolderTree, DatabaseBackup, Globe, GraduationCap, Home, LayoutTemplate, LogIn, Palette, Settings, Shapes, ShieldCheck, UserPlus, Users, UsersRound, Wallet, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -66,6 +66,8 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   if (can(me, 'category:manage')) courses.push({ href: '/admin/categories', label: t('categories'), icon: FolderTree });
   if (can(me, 'period:manage')) courses.push({ href: '/admin/periods', label: t('periods'), icon: CalendarDays });
   if (can(me, 'certificate:manage')) courses.push({ href: '/admin/certificates', label: t('certificates'), icon: Award });
+  // Esquema y plantilla de calificación de la institución.
+  if (can(me, 'tenant:settings:manage')) courses.push({ href: '/admin/grading', label: t('grading'), icon: GraduationCap });
   const appearance: NavItemDef[] = [];
   if (can(me, 'tenant:theme:manage')) appearance.push({ href: '/admin/theme', label: t('theme'), icon: Palette });
   if (can(me, 'tenant:site:manage')) appearance.push({ href: '/admin/site', label: t('site'), icon: LayoutTemplate });

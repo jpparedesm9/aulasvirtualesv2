@@ -1,5 +1,5 @@
 import type { CourseDto } from '@/lib/api/types';
-import type { CourseSettings, Grade, GridCell, GridColumn, GridRow, GridView, StructureCategory, StructureItem, StructureView } from '@/lib/gradebook/types';
+import type { CourseSettings, Grade, GridCell, GridColumn, GridRow, GridView, MyCategory, MyGrades, MyItem, StructureCategory, StructureItem, StructureView } from '@/lib/gradebook/types';
 
 /** Datos de prueba de la cuadrícula: «Trimestre 1» abierto (tarea, manual oculto, cualitativo) y «Trimestre 2» cerrado. */
 export const course = (over: Partial<CourseDto> = {}): CourseDto => ({ id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false, ...over });
@@ -92,4 +92,49 @@ export const tree = ({ locked = false }: { locked?: boolean } = {}): StructureVi
 
 export const settings = (over: Partial<CourseSettings> = {}): CourseSettings => ({
   scale: null, passing: null, effectiveScale: 10, effectivePassing: 7, institutionScale: 10, institutionPassing: 7, courseMayOverride: true, version: 7, ...over,
+});
+
+export const myItem = (over: Partial<MyItem> & Pick<MyItem, 'ref' | 'name' | 'source'>): MyItem => ({
+  maxPoints: over.source === 'QUALITATIVE' ? null : 10, labels: null, weight: null, effectiveWeight: null, state: 'GRADED', points: null, label: null,
+  exemptReason: null, feedback: null, closed: false, ...over,
+});
+export const myCategory = (over: Partial<MyCategory> & Pick<MyCategory, 'id' | 'kind' | 'name'>): MyCategory => ({
+  method: 'SUM', weight: null, effectiveWeight: null, closed: false, total: null, categories: [], items: [], ...over,
+});
+
+/**
+ * «Mis notas»: raíz «Porcentajes» con «Trimestre 1» (60 %, Porcentajes: «Formativa» 70 % —Ensayo y Examen a partes iguales— y «Sumativa»
+ * 30 % con una prueba sin entrega, más «Actitud» cualitativa), «Trimestre 2» cerrado (40 %: «Lección», que ya no se publica pero se veía
+ * al cerrar, y «Proyecto» exonerado; dentro de un bloque cerrado los ítems no traen peso efectivo) y una tarea suelta al 0 %.
+ */
+export const myGrades = (over: Partial<MyGrades> = {}): MyGrades => ({
+  courseId: 'c1', shortName: 'MAT', fullName: 'Matemática', scale: 10, passing: 7, ungradedSubmissions: 0,
+  official: grade(8.25, { label: 'Bueno', pending: 2 }),
+  root: myCategory({
+    id: 'root', kind: 'ROOT', name: 'Matemática', method: 'PERCENT', effectiveWeight: 100, total: grade(8.25),
+    categories: [
+      myCategory({
+        id: 'b1', kind: 'BLOCK', name: 'Trimestre 1', method: 'PERCENT', weight: 60, effectiveWeight: 60, total: grade(8.5),
+        categories: [
+          myCategory({ id: 'k1', kind: 'CATEGORY', name: 'Formativa', weight: 70, effectiveWeight: 70, total: grade(8.5), items: [
+            myItem({ ref: 'a1', name: 'Ensayo', source: 'ACTIVITY', points: 9, effectiveWeight: 50, feedback: 'Buen trabajo' }),
+            myItem({ ref: 'm1', name: 'Examen', source: 'MANUAL', points: 8, effectiveWeight: 50 }),
+          ] }),
+          myCategory({ id: 'k2', kind: 'CATEGORY', name: 'Sumativa', weight: 30, effectiveWeight: 30, total: grade(0), items: [
+            myItem({ ref: 'm3', name: 'Prueba', source: 'MANUAL', state: 'MISSED', effectiveWeight: 100 }),
+          ] }),
+        ],
+        items: [myItem({ ref: 'q1', name: 'Actitud', source: 'QUALITATIVE', labels: ['A', 'B', 'C'], label: 'B' })],
+      }),
+      myCategory({
+        id: 'b2', kind: 'BLOCK', name: 'Trimestre 2', weight: 40, effectiveWeight: 40, closed: true, total: grade(7, { definitive: true }),
+        items: [
+          myItem({ ref: 'm2', name: 'Lección', source: 'MANUAL', points: 7, closed: true }),
+          myItem({ ref: 'a2', name: 'Proyecto', source: 'ACTIVITY', state: 'EXEMPT', exemptReason: 'Viaje', closed: true }),
+        ],
+      }),
+    ],
+    items: [myItem({ ref: 'a3', name: 'Proyecto final', source: 'ACTIVITY', state: 'PENDING', weight: 0, effectiveWeight: 0 })],
+  }),
+  ...over,
 });

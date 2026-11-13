@@ -125,3 +125,48 @@ export interface ImportWarning { position: number; column: string; reason: strin
 export interface ImportCell { itemId: string; column: string; value: string; outcome: 'CHANGE' | 'SAME' | 'ERROR' | 'SKIPPED'; problem: string | null }
 export interface ImportRow { line: number; person: string | null; userId: string | null; name: string | null; outcome: 'ERROR' | 'CHANGES' | 'UNCHANGED'; problems: string[]; cells: ImportCell[] }
 export interface ImportResult { applied: boolean; warnings: ImportWarning[]; rows: ImportRow[]; summary: { rows: number; errorRows: number; changedRows: number; changedCells: number } }
+
+/**
+ * «Mis notas»: un ítem publicado (o, dentro de un bloque cerrado, visible al cerrar; Ruling 29). `weight`: su porcentaje bajo un padre
+ * PERCENT; `effectiveWeight`: lo que vale de verdad en su padre tras repartir lo que aún no cuenta (en %, nulo dentro de un bloque cerrado);
+ * `state`: PENDING, SUBMITTED (por calificar), GRADED, MISSED (cerrada sin entrega: vale 0) o EXEMPT; `feedback`: comentario de la tarea.
+ */
+export interface MyItem {
+  ref: string; source: ItemSource; name: string; maxPoints: number | null; labels: string[] | null; weight: number | null; effectiveWeight: number | null;
+  state: CellState; points: number | null; label: string | null; exemptReason: string | null; feedback: string | null; closed: boolean;
+}
+
+/** Una categoría de «Mis notas»: `effectiveWeight` en su padre (en %; el de la foto dentro de un bloque cerrado); `total` nulo si no hay cálculo. */
+export interface MyCategory {
+  id: string; kind: CategoryKind; name: string; method: Method; weight: number | null; effectiveWeight: number | null; closed: boolean;
+  total: Grade | null; categories: MyCategory[]; items: MyItem[];
+}
+
+/** «Mis notas» de un curso: la nota oficial (solo lo publicado) en la escala efectiva del curso. */
+export interface MyGrades {
+  courseId: string; shortName: string; fullName: string; scale: number; passing: number; official: Grade; ungradedSubmissions: number; root: MyCategory;
+}
+
+/** Un curso de la lista «Mis notas» (todos los cursos en los que la persona es estudiante). */
+export interface MyCourseGrade { courseId: string; shortName: string; fullName: string; scale: number; passing: number; official: Grade; ungradedSubmissions: number }
+
+/** Equivalencia cualitativa: rango cerrado de 2 decimales (Ruling 6). */
+export interface Band { from: number; to: number; label: string }
+
+/** Esquema de calificación de la institución. */
+export interface GradingScheme { scale: number; passing: number; courseMayOverride: boolean; bands: Band[] }
+/** `passing` nulo = la de la escala (7 o 70). */
+export interface GradingSchemeInput { scale: number; passing: number | null; courseMayOverride: boolean; bands: Band[] }
+
+/** Un nodo de la plantilla: `id` estable (lo usa el cierre por periodo); nulo en uno nuevo (el servidor lo asigna). Fechas ISO. */
+export interface TemplateNode {
+  id: string | null; kind: 'BLOCK' | 'CATEGORY'; name: string; method: Method; weight: number; startsOn: string | null; endsOn: string | null; children: TemplateNode[];
+}
+/** `editable`: los docentes pueden cambiar la estructura de la plantilla (si no, solo añadir ítems). */
+export interface GradingTemplate { editable: boolean; nodes: TemplateNode[] }
+
+/** Un curso que no se pudo cerrar: `code` GRADEBOOK_UNGRADED_SUBMISSIONS, GRADEBOOK_WEIGHTS_INCOMPLETE, otro del dominio o INTERNAL_ERROR. */
+export interface BlockedCourse { courseId: string; code: string; ungraded: Ungraded[]; weights: WeightProblem[] }
+export interface CourseRef { id: string; shortName: string; fullName: string }
+/** Informe del cierre de un bloque en todos los cursos de un periodo; `courses` nombra a cada curso del periodo. */
+export interface PeriodCloseResult { closed: string[]; alreadyClosed: string[]; missingBlock: string[]; blocked: BlockedCourse[]; courses: CourseRef[] }

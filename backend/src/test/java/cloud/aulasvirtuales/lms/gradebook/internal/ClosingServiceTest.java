@@ -572,6 +572,10 @@ class ClosingServiceTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<List<String>>json(r, "$.blocked[*].courseId")).containsExactly(blocked);
         assertThat(TenantApi.<List<String>>json(r, "$.blocked[0].ungraded[*].userId")).containsExactly(studentId);
         assertThat(TenantApi.<List<String>>json(r, "$.blocked[0].ungraded[*].activityItemId")).containsExactly(task);
+        // el informe nombra cada curso del periodo (la pantalla no tiene otra forma de leer sus nombres)
+        assertThat(TenantApi.<List<String>>json(r, "$.courses[*].id")).containsExactlyInAnyOrder(missing, ok, blocked);
+        assertThat(TenantApi.<List<String>>json(r, "$.courses[?(@.id=='" + blocked + "')].fullName")).containsExactly("Bloqueado");
+        assertThat(TenantApi.<List<String>>json(r, "$.courses[?(@.id=='" + ok + "')].shortName")).containsExactly("OK1");
         // cada curso en su transacción: el bloqueado no deshace el cerrado
         assertThat(count("gradebook_category WHERE course_id = '" + ok + "' AND template_block_id = '" + tplT1 + "' AND status = 'CLOSED'")).isEqualTo(1);
         assertThat(count("gradebook_category WHERE course_id = '" + blocked + "' AND template_block_id = '" + tplT1 + "' AND status = 'OPEN'")).isEqualTo(1);

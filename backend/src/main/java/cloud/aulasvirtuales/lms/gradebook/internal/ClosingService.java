@@ -109,11 +109,15 @@ public class ClosingService {
      */
     public record BlockedCourse(UUID courseId, String code, List<Ungraded> ungraded, List<WeightProblem> weights) { }
 
+    /** Un curso del informe del cierre por periodo, para nombrarlo. */
+    public record CourseRef(UUID id, String shortName, String fullName) { }
+
     /**
      * Informe del cierre por periodo: cursos cerrados ahora, los que ya lo tenían cerrado (el bloque o el curso entero), los que no tienen un
-     * bloque salido de ese bloque de la plantilla y los que no se pudieron cerrar.
+     * bloque salido de ese bloque de la plantilla y los que no se pudieron cerrar; {@code courses} nombra a todos los cursos del periodo.
      */
-    public record PeriodCloseResult(List<UUID> closed, List<UUID> alreadyClosed, List<UUID> missingBlock, List<BlockedCourse> blocked) { }
+    public record PeriodCloseResult(List<UUID> closed, List<UUID> alreadyClosed, List<UUID> missingBlock, List<BlockedCourse> blocked,
+                                    List<CourseRef> courses) { }
 
     /** Lo necesario para cerrar {@code target}: el libro, las personas con sus datos y su cálculo en vivo, y lo que impide cerrar. */
     private record Plan(Model model, CourseBook book, Cat target, Set<UUID> scope, List<Column> columns, List<UUID> users,
@@ -257,7 +261,8 @@ public class ClosingService {
         List<UUID> already = new ArrayList<>();
         List<UUID> missing = new ArrayList<>();
         List<BlockedCourse> blocked = new ArrayList<>();
-        for (UUID courseId : courses.idsOfPeriod(periodId)) {
+        List<UUID> ids = courses.idsOfPeriod(periodId);
+        for (UUID courseId : ids) {
             CourseOutcome o;
             try {
                 o = perCourse.execute(s -> closeInCourse(courseId, templateBlockId, me));
@@ -274,7 +279,8 @@ public class ClosingService {
                 case BLOCKED -> blocked.add(o.blocked());
             }
         }
-        return new PeriodCloseResult(closed, already, missing, blocked);
+        List<CourseRef> names = courses.findAll(ids).stream().map(c -> new CourseRef(c.id(), c.shortName(), c.fullName())).toList();
+        return new PeriodCloseResult(closed, already, missing, blocked, names);
     }
 
     private CourseOutcome closeInCourse(UUID courseId, UUID templateBlockId, UUID me) {

@@ -54,7 +54,9 @@ public class GradingSchemeController {
         return scheme;
     }
 
+    /** También con {@code period:manage}: el cierre de un bloque en todos los cursos de un periodo elige uno de sus bloques. */
     @GetMapping("/template")
+    @PreAuthorize("@perm.has('tenant:settings:manage') or @perm.has('period:manage')")
     public Template template() { return templates.current(); }
 
     @PutMapping("/template")

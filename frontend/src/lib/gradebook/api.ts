@@ -2,8 +2,9 @@ import { api, apiFetch } from '@/lib/api/client';
 import { parseProblem } from '@/lib/api/problem';
 import { redirectToLogin, refreshOnce } from '@/lib/auth/client';
 import type {
-  CategoryInput, CategoryMove, CategoryUpdate, CellValue, ClosePreview, CloseResult, CourseSettings, CourseSettingsInput, ExemptInput, ExportView, GradeInput, GridFilter,
-  GridView, HistoryEntry, ImportResult, ItemInput, ItemMove, ItemUpdate, Leave, StructureView, WeightInput,
+  CategoryInput, CategoryMove, CategoryUpdate, CellValue, ClosePreview, CloseResult, CourseSettings, CourseSettingsInput, ExemptInput, ExportView, GradeInput, GradingScheme,
+  GradingSchemeInput, GradingTemplate, GridFilter, GridView, HistoryEntry, ImportResult, ItemInput, ItemMove, ItemUpdate, Leave, MyCourseGrade, MyGrades, PeriodCloseResult,
+  StructureView, WeightInput,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -75,3 +76,19 @@ export const structureApi = {
 
 /** Enlace de descarga del CSV (por el BFF, con la sesión por cookie): el navegador lo baja sin pasar por memoria de la página. */
 export const exportCsvUrl = (courseId: string, view: ExportView, group: string | null) => `/bff/${base(courseId)}/export.csv${query({ view, group })}`;
+
+/** «Mis notas» del estudiante: un curso o todos en los que es estudiante. */
+export const myGradesApi = {
+  course: (courseId: string) => api.get<MyGrades>(`${base(courseId)}/me`),
+  all: () => api.get<MyCourseGrade[]>('tenant/me/grades'),
+};
+
+/** Esquema y plantilla de la institución (`tenant:settings:manage`; leer la plantilla también con `period:manage`) y el cierre por periodo. */
+export const gradingApi = {
+  /** Reemplazo completo: lo que no se manda vuelve a su valor por defecto. */
+  saveScheme: (input: GradingSchemeInput) => api.put<GradingScheme>('tenant/grading/scheme', input),
+  template: () => api.get<GradingTemplate>('tenant/grading/template'),
+  saveTemplate: (input: GradingTemplate) => api.put<GradingTemplate>('tenant/grading/template', input),
+  /** Cierra en cada curso del periodo el bloque salido de `templateBlockId` (`period:manage`). */
+  closeBlockInPeriod: (periodId: string, templateBlockId: string) => api.post<PeriodCloseResult>(`tenant/grading/periods/${enc(periodId)}/close-block`, { templateBlockId }),
+};
