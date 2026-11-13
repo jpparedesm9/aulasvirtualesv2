@@ -2,7 +2,7 @@ import type { GroupDto } from '@/lib/groups/types';
 import type { GridView } from '@/lib/gradebook/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
-import { COL, course, grid, problem, structure } from './fixtures';
+import { COL, course, grid, problem, settings, structure, tree } from './fixtures';
 import { GradebookView } from './gradebook-view';
 
 interface Call { method: string; url: string; body: unknown }
@@ -480,6 +480,25 @@ describe('GradebookView', () => {
     const error = screen.getByRole('alert');
     expect(error).toHaveTextContent('Los porcentajes de «Matemática» suman 90 %: deben sumar 100 %.');
     expect(screen.getByText(/«Trimestre 1» no tiene porcentajes asignados/).closest('[role="status"]')).not.toBeNull();
+  });
+
+  it('quien también administra el curso abre la estructura en otra pestaña', async () => {
+    mockApi(grid(), ({ url }) => (url.endsWith('/gradebook/structure') ? Response.json(tree()) : url.endsWith('/gradebook/settings') ? Response.json(settings()) : undefined));
+    show();
+    await ready();
+    const tabs = screen.getByRole('tablist', { name: 'Vistas del libro' });
+    await userEvent.click(within(tabs).getByRole('tab', { name: 'Estructura' }));
+    expect(await screen.findByRole('list', { name: 'Estructura del libro' })).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    await userEvent.click(within(tabs).getByRole('tab', { name: 'Notas' }));
+    expect(await screen.findByRole('grid', { name: 'Calificaciones' })).toBeInTheDocument();
+  });
+
+  it('sin course:update no hay pestaña de estructura', async () => {
+    mockApi();
+    show({ canUpdate: false });
+    await ready();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 
   it('no tiene violaciones de axe', async () => {

@@ -1,7 +1,10 @@
-import { api } from '@/lib/api/client';
+import { api, apiFetch } from '@/lib/api/client';
 import { parseProblem } from '@/lib/api/problem';
 import { redirectToLogin, refreshOnce } from '@/lib/auth/client';
-import type { CellValue, ClosePreview, CloseResult, ExemptInput, ExportView, GradeInput, GridFilter, GridView, HistoryEntry, ImportResult, StructureView } from './types';
+import type {
+  CategoryInput, CategoryMove, CategoryUpdate, CellValue, ClosePreview, CloseResult, CourseSettings, CourseSettingsInput, ExemptInput, ExportView, GradeInput, GridFilter,
+  GridView, HistoryEntry, ImportResult, ItemInput, ItemMove, ItemUpdate, Leave, StructureView, WeightInput,
+} from './types';
 
 const enc = encodeURIComponent;
 const base = (courseId: string) => `tenant/courses/${enc(courseId)}/gradebook`;
@@ -47,6 +50,27 @@ export const gradebookApi = {
   importPreview: (courseId: string, file: Blob) => postCsv<ImportResult>(`${base(courseId)}/import/preview`, file),
   /** Aplica las filas sin problemas. */
   importApply: (courseId: string, file: Blob) => postCsv<ImportResult>(`${base(courseId)}/import`, file),
+};
+
+const tree = (courseId: string) => `${base(courseId)}/structure`;
+
+/** Escrituras de la estructura: cada una devuelve la estructura completa ya actualizada. */
+export const structureApi = {
+  createCategory: (courseId: string, input: CategoryInput) => api.post<StructureView>(`${tree(courseId)}/categories`, input),
+  updateCategory: (courseId: string, id: string, input: CategoryUpdate) => api.put<StructureView>(`${tree(courseId)}/categories/${enc(id)}`, input),
+  moveCategory: (courseId: string, id: string, input: CategoryMove) => api.put<StructureView>(`${tree(courseId)}/categories/${enc(id)}/move`, input),
+  deleteCategory: (courseId: string, id: string, leave: Leave) => apiFetch<StructureView>(`${tree(courseId)}/categories/${enc(id)}`, { method: 'DELETE', body: leave }),
+  createItem: (courseId: string, input: ItemInput) => api.post<StructureView>(`${tree(courseId)}/items`, input),
+  updateItem: (courseId: string, id: string, input: ItemUpdate) => api.put<StructureView>(`${tree(courseId)}/items/${enc(id)}`, input),
+  /** `id`: la fila del ítem o, para una tarea sin fila, la tarea. */
+  moveItem: (courseId: string, id: string, input: ItemMove) => api.put<StructureView>(`${tree(courseId)}/items/${enc(id)}/move`, input),
+  deleteItem: (courseId: string, id: string, leave: Leave) => apiFetch<StructureView>(`${tree(courseId)}/items/${enc(id)}`, { method: 'DELETE', body: leave }),
+  publish: (courseId: string, id: string, published: boolean) => api.put<StructureView>(`${tree(courseId)}/items/${enc(id)}/publication`, { published }),
+  weights: (courseId: string, parentId: string, weights: WeightInput[]) => api.put<StructureView>(`${tree(courseId)}/weights`, { parentId, weights }),
+  applyTemplate: (courseId: string) => api.post<StructureView>(`${tree(courseId)}/template/apply`),
+  settings: (courseId: string) => api.get<CourseSettings>(`${base(courseId)}/settings`),
+  /** Reemplaza las dos: `null` = hereda de la institución (por eso se mandan siempre ambas). */
+  saveSettings: (courseId: string, input: CourseSettingsInput) => api.put<CourseSettings>(`${base(courseId)}/settings`, input),
 };
 
 /** Enlace de descarga del CSV (por el BFF, con la sesión por cookie): el navegador lo baja sin pasar por memoria de la página. */

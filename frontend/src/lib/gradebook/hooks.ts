@@ -1,8 +1,10 @@
 'use client';
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { gradebookApi } from './api';
-import type { CellValue, ClosePreview, CloseResult, ExemptInput, GradeInput, GridCell, GridFilter, GridView, HistoryEntry, ImportResult, StructureView } from './types';
+import { gradebookApi, structureApi } from './api';
+import type {
+  CellValue, ClosePreview, CloseResult, CourseSettings, CourseSettingsInput, ExemptInput, GradeInput, GridCell, GridFilter, GridView, HistoryEntry, ImportResult, StructureView,
+} from './types';
 
 /** De aquí cuelga todo lo del libro de un curso (invalidarla vuelve a leer la cuadrícula, la estructura y las vistas previas). */
 export const gradebookKey = (courseId: string) => ['gradebook', courseId] as const;
@@ -63,8 +65,44 @@ export function usePublishItem(courseId: string) {
   return useMutation<unknown, Error, { itemId: string; published: boolean }>({ mutationFn: ({ itemId, published }) => gradebookApi.publish(courseId, itemId, published), onSuccess: invalidate });
 }
 
+export const gradebookStructureKey = (courseId: string) => [...gradebookKey(courseId), 'structure'] as const;
+
 export function useGradebookStructure(courseId: string) {
-  return useQuery<StructureView>({ queryKey: [...gradebookKey(courseId), 'structure'], queryFn: () => gradebookApi.structure(courseId) });
+  return useQuery<StructureView>({ queryKey: gradebookStructureKey(courseId), queryFn: () => gradebookApi.structure(courseId) });
+}
+
+/**
+ * Una escritura de la estructura (`write` llama a `structureApi`). La respuesta es la estructura nueva: se pone en caché tal cual (con las
+ * versiones nuevas, para que la siguiente escritura no choque consigo misma) y se vuelve a leer el resto del libro (cuadrícula, ajustes del
+ * curso: la versión de la raíz puede haber cambiado).
+ */
+export function useStructureWrite(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation<StructureView, Error, () => Promise<StructureView>>({
+    mutationFn: (write) => write(),
+    onSuccess: (view) => {
+      qc.setQueryData(gradebookStructureKey(courseId), view);
+      void qc.invalidateQueries({ queryKey: gradebookKey(courseId), predicate: (q) => q.queryKey[2] !== 'structure' });
+    },
+  });
+}
+
+export const courseSettingsKey = (courseId: string) => [...gradebookKey(courseId), 'settings'] as const;
+
+export function useCourseSettings(courseId: string) {
+  return useQuery<CourseSettings>({ queryKey: courseSettingsKey(courseId), queryFn: () => structureApi.settings(courseId) });
+}
+
+/** Guardar la escala y la nota mínima cambia la versión de la raíz: se vuelve a leer todo el libro (también la estructura). */
+export function useSaveCourseSettings(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation<CourseSettings, Error, CourseSettingsInput>({
+    mutationFn: (input) => structureApi.saveSettings(courseId, input),
+    onSuccess: (saved) => {
+      qc.setQueryData(courseSettingsKey(courseId), saved);
+      void qc.invalidateQueries({ queryKey: gradebookKey(courseId), predicate: (q) => q.queryKey[2] !== 'settings' });
+    },
+  });
 }
 
 export function useClosePreview(courseId: string, categoryId: string | null, { enabled = true }: { enabled?: boolean } = {}) {

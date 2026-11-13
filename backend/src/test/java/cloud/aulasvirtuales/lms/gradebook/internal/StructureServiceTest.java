@@ -756,6 +756,8 @@ class StructureServiceTest extends AbstractIntegrationTest {
         assertThat(r).bodyJson().extractingPath("$.effectiveScale").isEqualTo(10);
         assertThat(r).bodyJson().extractingPath("$.effectivePassing").isEqualTo(7.0);
         assertThat(r).bodyJson().extractingPath("$.courseMayOverride").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.institutionScale").isEqualTo(10);
+        assertThat(r).bodyJson().extractingPath("$.institutionPassing").isEqualTo(7.0);
         assertThat(api.get(student, base() + "/gradebook/settings")).hasStatus(403);
     }
 
@@ -768,6 +770,9 @@ class StructureServiceTest extends AbstractIntegrationTest {
         assertThat(both).bodyJson().extractingPath("$.effectiveScale").isEqualTo(100);
         assertThat(both).bodyJson().extractingPath("$.effectivePassing").isEqualTo(60.0);
         assertThat(both).bodyJson().extractingPath("$.version").isEqualTo(1);
+        // lo que se hereda se sigue viendo aunque el curso tenga su propio ajuste
+        assertThat(both).bodyJson().extractingPath("$.institutionScale").isEqualTo(10);
+        assertThat(both).bodyJson().extractingPath("$.institutionPassing").isEqualTo(7.0);
         GradingScheme eff = TenantContext.runAs(t.tenantId(), () -> settingsService.effectiveScheme(UUID.fromString(courseId)));
         assertThat(eff.scale()).isEqualTo(100);
         assertThat(eff.passing()).isEqualByComparingTo("60");

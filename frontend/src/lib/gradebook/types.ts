@@ -74,9 +74,50 @@ export interface WeightProblem { categoryId: string; name: string; sum: number |
 export interface ClosePreview { categoryId: string | null; students: number; zeroCells: ZeroCell[]; ungraded: Ungraded[]; weights: WeightProblem[]; unweighted: WeightProblem[] }
 export interface CloseResult { categoryId: string | null; status: CategoryStatus; version: number; snapshots: number; missedCells: number; pinnedTasks: number }
 
-/** Lo mínimo de la estructura que necesita la cuadrícula: la versión de cada categoría para cerrar y reabrir. */
-export interface StructureCategory { id: string; kind: CategoryKind; version: number; categories: StructureCategory[] }
+export type Method = 'SUM' | 'PERCENT';
+
+/**
+ * Un ítem de la estructura. `id`: la fila del ítem (nula en una tarea que aún no la tiene: su lugar sale de su fecha, `virtual`);
+ * `activityItemId`: la tarea. `weight`: porcentaje bajo un padre PERCENT (nulo si no, y en los cualitativos); `unweighted`: 0 % por
+ * asignar («sin porcentaje»). `live`: solo tareas, visible para estudiantes.
+ */
+export interface StructureItem {
+  id: string | null; source: ItemSource; activityItemId: string | null; name: string; maxPoints: number | null; labels: string[] | null;
+  weight: number | null; unweighted: boolean; published: boolean; virtual: boolean; live: boolean | null; position: number | null;
+}
+
+/**
+ * Una categoría (la raíz, un bloque o una categoría). `weight`: su porcentaje bajo un padre PERCENT; `weightsSum`: la suma de los de sus
+ * hijos (solo PERCENT); `locked`: rama de una plantilla fija de la institución; `version`: va en toda escritura (Ruling 14). Fechas ISO.
+ */
+export interface StructureCategory {
+  id: string; kind: CategoryKind; name: string; method: Method; weight: number | null; unweighted: boolean; weightsSum: number | null;
+  position: number; startsOn: string | null; endsOn: string | null; templateBlockId: string | null; locked: boolean; status: CategoryStatus;
+  version: number; categories: StructureCategory[]; items: StructureItem[];
+}
 export interface StructureView { root: StructureCategory }
+
+/** Un porcentaje de un hijo de un padre PERCENT: la categoría, la fila del ítem o, para una tarea sin fila, la tarea. */
+export interface WeightInput { id: string; weight: number }
+
+export interface CategoryInput { parentId: string | null; kind: 'BLOCK' | 'CATEGORY'; name: string; method: Method; startsOn: string | null; endsOn: string | null }
+export interface CategoryUpdate { name: string; method: Method; startsOn: string | null; endsOn: string | null; weights?: WeightInput[]; version: number }
+export interface CategoryMove { parentId: string; version: number; sourceWeights?: WeightInput[] }
+export interface ItemInput { categoryId: string; source: 'MANUAL' | 'QUALITATIVE'; name: string; maxPoints?: number; labels?: string[] }
+export interface ItemUpdate { name: string; maxPoints?: number; labels?: string[] }
+export interface ItemMove { categoryId: string; sourceWeights?: WeightInput[] }
+/** Cuerpo de los borrados: la versión de la categoría y el reparto nuevo del padre si el borrado lo deja sin sumar 100. */
+export interface Leave { version?: number; weights?: WeightInput[] }
+
+/**
+ * Escala y nota mínima del curso: `scale`/`passing` son las del curso (nulo = hereda); `effective*` lo que rige; `institution*` lo que se
+ * hereda; `version`: la de la raíz del libro.
+ */
+export interface CourseSettings {
+  scale: number | null; passing: number | null; effectiveScale: number; effectivePassing: number; institutionScale: number; institutionPassing: number;
+  courseMayOverride: boolean; version: number;
+}
+export interface CourseSettingsInput { scale: number | null; passing: number | null; version: number }
 
 export type ExportView = 'official' | 'full';
 

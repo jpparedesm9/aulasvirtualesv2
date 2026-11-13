@@ -13,6 +13,8 @@ vi.mock('@/lib/auth/server', () => ({
 vi.mock('./lazy', () => ({
   LazyGradebookView: ({ courseId, canGrade, canViewAll, canUpdate }: { courseId: string; canGrade: boolean; canViewAll: boolean; canUpdate: boolean }) =>
     <p>libro:{courseId}:{String(canGrade)}:{String(canViewAll)}:{String(canUpdate)}</p>,
+  LazyStructurePanel: ({ courseId, canManage, standalone }: { courseId: string; canManage: boolean; standalone: boolean }) =>
+    <p>estructura:{courseId}:{String(canManage)}:{String(standalone)}</p>,
 }));
 
 const params = { params: Promise.resolve({ id: 'c1' }) };
@@ -34,6 +36,19 @@ describe('grades page', () => {
     respond({ canGrade: false, canViewAllGrades: true, canUpdate: false });
     render(await GradesPage(params));
     expect(screen.getByText('libro:c1:false:true:false')).toBeInTheDocument();
+  });
+
+  it('quien solo administra el curso (course:update) ve el editor de la estructura, no el error de la cuadrícula', async () => {
+    respond({ canGrade: false, canViewAllGrades: false, canUpdate: true });
+    render(await GradesPage(params));
+    expect(screen.getByText('estructura:c1:true:true')).toBeInTheDocument();
+    expect(screen.queryByText(/^libro:/)).not.toBeInTheDocument();
+  });
+
+  it('en un curso de solo lectura el editor de la estructura solo se lee', async () => {
+    respond({ canGrade: false, canViewAllGrades: false, canUpdate: true }, course({ readOnly: true }));
+    render(await GradesPage(params));
+    expect(screen.getByText('estructura:c1:false:true')).toBeInTheDocument();
   });
 
   it('el resto (p. ej. un estudiante, hasta que llegue «Mis notas») ve el acceso denegado', async () => {

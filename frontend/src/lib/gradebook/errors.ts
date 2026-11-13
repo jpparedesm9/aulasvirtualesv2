@@ -1,7 +1,7 @@
 import { isApiError } from '@/lib/api/problem';
 
 /** Un error de validación del libro: `errors:[{field, reason, …}]` (p. ej. `max` en `above_max`). */
-export interface FieldProblem { field: string; reason: string; max?: number }
+export interface FieldProblem { field: string; reason: string; max?: number; sum?: number }
 
 /** Las propiedades del problema (RFC 9457) que manda el dominio: `current`, `ungraded`, `weights`, `reason`, `errors`… */
 export function problemOf(e: unknown): Record<string, unknown> | null {
@@ -13,7 +13,10 @@ export function fieldProblems(e: unknown): FieldProblem[] {
   return Array.isArray(errors) ? (errors as FieldProblem[]).filter((x) => x && typeof x.reason === 'string') : [];
 }
 
-const KNOWN = new Set(['GRADEBOOK_CONFLICT', 'GRADEBOOK_BLOCK_CLOSED', 'GRADEBOOK_BLOCK_OPEN', 'GRADEBOOK_UNGRADED_SUBMISSIONS', 'GRADEBOOK_WEIGHTS_INCOMPLETE', 'COURSE_READ_ONLY', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION']);
+const KNOWN = new Set([
+  'GRADEBOOK_CONFLICT', 'GRADEBOOK_BLOCK_CLOSED', 'GRADEBOOK_BLOCK_OPEN', 'GRADEBOOK_UNGRADED_SUBMISSIONS', 'GRADEBOOK_WEIGHTS_INCOMPLETE', 'GRADEBOOK_TEMPLATE_LOCKED',
+  'GRADEBOOK_TEMPLATE_NOT_APPLICABLE', 'GRADEBOOK_CATEGORY_IN_USE', 'GRADEBOOK_OVERRIDE_FORBIDDEN', 'COURSE_READ_ONLY', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION',
+]);
 const FILE_REASONS = new Set(['too-large', 'no-header', 'too-many-rows', 'not-utf8', 'no-person-column', 'too-many-columns', 'no-valid-rows']);
 
 /** Clave del mensaje bajo `gradebook` (`errors.*`, o `fileErrors.*` para un archivo ilegible); `errors.generic` si no se conoce. */
@@ -36,3 +39,27 @@ export const isTransient = (e: unknown) => !isApiError(e) || e.status >= 500;
 /** Errores tras los que una escritura no tiene sentido repetirla tal cual (la celda ya no se puede escribir). */
 const FINAL = new Set(['GRADEBOOK_BLOCK_CLOSED', 'COURSE_READ_ONLY', 'FORBIDDEN', 'NOT_FOUND']);
 export const isFinal = (e: unknown) => isApiError(e) && FINAL.has(e.code);
+
+/** Motivos de un 422 de la estructura o de los ajustes con mensaje propio (`gradebook.structure.fieldErrors.*`); el resto, `invalid`. */
+const STRUCTURE_REASONS = new Set([
+  'required', 'overlaps_block', 'before_start', 'not_allowed', 'sum_has_categories', 'block_only_under_root', 'too_deep', 'cycle', 'below_existing_grades',
+  'label_in_use', 'invalid_count', 'duplicate', 'weights_must_sum_100', 'missing_child', 'not_a_child', 'not_applicable', 'empty', 'out_of_scale',
+  'activity_read_only', 'activity_always_published',
+]);
+export const structureErrorKey = (reason: string) => `structure.fieldErrors.${STRUCTURE_REASONS.has(reason) ? reason : 'invalid'}`;
+
+/** El campo de un error sin su índice: `labels[2]` → `labels`, `weights[0].weight` → `weights`. */
+export const baseField = (field: string) => field.replace(/\[.*$/, '');
+
+/** Los errores de un 422 por campo (sin índice): el primero de cada campo. */
+export function problemsByField(e: unknown): Record<string, FieldProblem> {
+  const out: Record<string, FieldProblem> = {};
+  for (const p of fieldProblems(e)) {
+    const k = baseField(String(p.field ?? ''));
+    if (!(k in out)) out[k] = p;
+  }
+  return out;
+}
+
+/** Un conflicto de versión: otra persona cambió la categoría (Ruling 14). */
+export const isConflict = (e: unknown) => isApiError(e) && e.code === 'GRADEBOOK_CONFLICT';

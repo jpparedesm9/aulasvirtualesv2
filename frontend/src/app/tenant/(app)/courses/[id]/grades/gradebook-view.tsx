@@ -1,9 +1,9 @@
 'use client';
 import { ChevronDown, Download, Upload } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ReadOnlyNotice } from '@/components/app/read-only-notice';
-import { Alert, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Field, Input, Pagination, Skeleton } from '@/components/ui';
+import { Alert, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Field, Input, Pagination, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import type { CourseDto } from '@/lib/api/types';
 import { isApiError } from '@/lib/api/problem';
 import { exportCsvUrl } from '@/lib/gradebook/api';
@@ -20,6 +20,9 @@ import { ExemptDialog } from './exempt-dialog';
 import { closedIn, GradeGrid, type CellRef, type CommitOutcome } from './grade-grid';
 import { GradebookImportDialog } from './import-dialog';
 
+/** El editor de la estructura solo se baja al abrir su pestaña (no cuenta en lo que la ruta necesita para quedar usable). */
+const StructurePanel = lazy(() => import('./structure-panel').then((m) => ({ default: m.StructurePanel })));
+
 type Dialog =
   | { kind: 'exempt' | 'history'; userId: string; ref: string }
   | { kind: 'close'; category: GridCategory | null; mode: 'close' | 'reopen' }
@@ -31,7 +34,7 @@ interface Conflict { target: CellRef; mine: CellInput; current: CellValue }
  * «Calificaciones» del curso (spec frente E §8): cuadrícula con filtro por paralelo, búsqueda y páginas de 50; edición con teclado de las
  * notas manuales y cualitativas (siempre con la versión que se vio: un 409 muestra el valor actual y deja sobrescribir sobre la vigente);
  * exonerar, historial, publicar u ocultar, cerrar y reabrir con vista previa; exportar e importar CSV. Quien solo tiene `grades:viewall`
- * lee y exporta (también la vista completa) sin editar.
+ * lee y exporta (también la vista completa) sin editar. Con `course:update`, una segunda pestaña abre el editor de la estructura.
  */
 export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdate }: { courseId: string; course: CourseDto; canGrade: boolean; canViewAll: boolean; canUpdate: boolean }) {
   const t = useTranslations('gradebook');
@@ -53,6 +56,7 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
   const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [overwriting, setOverwriting] = useState(false);
+  const [tab, setTab] = useState<'grid' | 'structure'>('grid');
 
   const show = (v: { points?: number | null; label?: string | null }) => (v.label ? v.label : v.points !== null && v.points !== undefined ? formatPoints(v.points, locale) : NO_GRADE);
   const resolve = (userId: string, ref: string): CellRef | null => {
@@ -122,13 +126,8 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
   const dialogTarget = dialog && (dialog.kind === 'exempt' || dialog.kind === 'history') ? resolve(dialog.userId, dialog.ref) : null;
   const closeDialog = (o: boolean) => { if (!o) setDialog(null); };
 
-  return (
-    <div className="grid gap-7">
-      <header className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('title')}</h1>
-        <p className="text-sm text-fg-muted">{course.fullName}{data ? ` · ${t('scaleOf', { scale: data.scale, passing: formatPoints(data.passing, locale) })}` : null}</p>
-      </header>
-      {course.readOnly ? <ReadOnlyNotice /> : null}
+  const gridBody = (
+    <>
       {!canEdit && canViewAll && !course.readOnly ? <Alert tone="info">{t('viewOnly')}</Alert> : null}
 
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
@@ -206,6 +205,31 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
       {dialog?.kind === 'history' && dialogTarget ? <CellHistoryDialog courseId={courseId} row={dialogTarget.row} column={dialogTarget.column} open onOpenChange={closeDialog} /> : null}
       {dialog?.kind === 'close' ? <CloseBlockDialog courseId={courseId} category={dialog.category} mode={dialog.mode} open onOpenChange={closeDialog} onDone={() => void invalidate()} /> : null}
       {dialog?.kind === 'import' ? <GradebookImportDialog courseId={courseId} open onOpenChange={closeDialog} onDone={() => void invalidate()} /> : null}
+    </>
+  );
+
+  return (
+    <div className="grid gap-7">
+      <header className="grid gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('title')}</h1>
+        <p className="text-sm text-fg-muted">{course.fullName}{data ? ` · ${t('scaleOf', { scale: data.scale, passing: formatPoints(data.passing, locale) })}` : null}</p>
+      </header>
+      {course.readOnly ? <ReadOnlyNotice /> : null}
+      {canUpdate ? (
+        // Quien también administra el curso abre la estructura del libro en otra pestaña (su código se baja solo al abrirla).
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'grid' | 'structure')}>
+          <TabsList aria-label={t('views')}>
+            <TabsTrigger value="grid">{t('tabGrid')}</TabsTrigger>
+            <TabsTrigger value="structure">{t('tabStructure')}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="grid" className="grid gap-7">{gridBody}</TabsContent>
+          <TabsContent value="structure">
+            <Suspense fallback={<div className="grid gap-4" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-40" /></div>}>
+              <StructurePanel courseId={courseId} course={course} canManage={canManage} />
+            </Suspense>
+          </TabsContent>
+        </Tabs>
+      ) : gridBody}
     </div>
   );
 }

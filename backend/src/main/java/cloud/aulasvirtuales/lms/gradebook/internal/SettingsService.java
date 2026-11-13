@@ -28,9 +28,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SettingsService {
 
-    /** {@code scale} y {@code passing}: el ajuste del curso (nulo = hereda); {@code effective*}: lo que rige; {@code version}: la de la raíz. */
-    public record SettingsView(Integer scale, BigDecimal passing, int effectiveScale, BigDecimal effectivePassing, boolean courseMayOverride,
-                               long version) { }
+    /**
+     * {@code scale} y {@code passing}: el ajuste del curso (nulo = hereda); {@code effective*}: lo que rige; {@code institution*}: lo que se
+     * hereda (para mostrarlo junto al ajuste, aunque el curso tenga uno propio); {@code version}: la de la raíz.
+     */
+    public record SettingsView(Integer scale, BigDecimal passing, int effectiveScale, BigDecimal effectivePassing, int institutionScale,
+                               BigDecimal institutionPassing, boolean courseMayOverride, long version) { }
 
     public record SettingsInput(Integer scale, BigDecimal passing, Long version) { }
 
@@ -110,6 +113,6 @@ public class SettingsService {
     private static SettingsView view(GradingScheme institution, RootSettings own) {
         GradingScheme effective = combine(institution, own);
         return new SettingsView(own == null ? null : own.scale(), own == null ? null : own.passing(), effective.scale(), effective.passing(),
-                institution.courseMayOverride(), own == null ? 0 : own.version());
+                institution.scale(), institution.passing(), institution.courseMayOverride(), own == null ? 0 : own.version());
     }
 }

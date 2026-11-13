@@ -1,5 +1,5 @@
 import type { CourseDto } from '@/lib/api/types';
-import type { Grade, GridCell, GridColumn, GridRow, GridView } from '@/lib/gradebook/types';
+import type { CourseSettings, Grade, GridCell, GridColumn, GridRow, GridView, StructureCategory, StructureItem, StructureView } from '@/lib/gradebook/types';
 
 /** Datos de prueba de la cuadrícula: «Trimestre 1» abierto (tarea, manual oculto, cualitativo) y «Trimestre 2» cerrado. */
 export const course = (over: Partial<CourseDto> = {}): CourseDto => ({ id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false, ...over });
@@ -51,3 +51,45 @@ export const COL = { essay: 0, exam: 1, attitude: 2, totalB1: 3, lesson: 4, proj
 export const structure = { root: { id: 'root', kind: 'ROOT', version: 7, categories: [{ id: 'b1', kind: 'BLOCK', version: 4, categories: [] }, { id: 'b2', kind: 'BLOCK', version: 5, categories: [] }] } };
 
 export const problem = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify({ status, ...body }), { status, headers: { 'content-type': 'application/problem+json' } });
+
+const cat = (over: Partial<StructureCategory> & Pick<StructureCategory, 'id' | 'kind' | 'name'>): StructureCategory => ({
+  method: 'SUM', weight: null, unweighted: false, weightsSum: null, position: 0, startsOn: null, endsOn: null, templateBlockId: null, locked: false,
+  status: 'OPEN', version: 1, categories: [], items: [], ...over,
+});
+const sitem = (over: Partial<StructureItem> & Pick<StructureItem, 'source' | 'name'>): StructureItem => ({
+  id: null, activityItemId: null, maxPoints: 10, labels: null, weight: null, unweighted: false, published: over.source === 'ACTIVITY', virtual: false, live: null, position: 0, ...over,
+});
+
+/**
+ * Estructura de prueba: raíz «Porcentajes» con «Trimestre 1» (Porcentajes, 60 %: «Formativa» 70 % y «Sumativa» 30 %, ambas «Suma de
+ * puntos», y «Actitud» cualitativa), «Trimestre 2» (Suma de puntos, 40 %, cerrado) y una tarea sin fila al 0 % en la raíz.
+ * `locked`: «Trimestre 1» viene de una plantilla fija.
+ */
+export const tree = ({ locked = false }: { locked?: boolean } = {}): StructureView => ({
+  root: cat({
+    id: 'root', kind: 'ROOT', name: 'Matemática', method: 'PERCENT', weightsSum: 100, version: 7,
+    categories: [
+      cat({
+        id: 'b1', kind: 'BLOCK', name: 'Trimestre 1', method: 'PERCENT', weight: 60, weightsSum: 100, startsOn: '2026-01-01', endsOn: '2026-03-31', version: 4,
+        locked, templateBlockId: locked ? 't1' : null,
+        categories: [
+          cat({ id: 'k1', kind: 'CATEGORY', name: 'Formativa', weight: 70, version: 2, items: [
+            sitem({ id: 'm1', source: 'MANUAL', name: 'Examen' }),
+            sitem({ activityItemId: 'a1', source: 'ACTIVITY', name: 'Ensayo', virtual: true, live: true }),
+          ] }),
+          cat({ id: 'k2', kind: 'CATEGORY', name: 'Sumativa', weight: 30, version: 3, position: 1 }),
+        ],
+        items: [sitem({ id: 'q1', source: 'QUALITATIVE', name: 'Actitud', maxPoints: null, labels: ['A', 'B', 'C'] })],
+      }),
+      cat({
+        id: 'b2', kind: 'BLOCK', name: 'Trimestre 2', weight: 40, startsOn: '2026-04-01', endsOn: '2026-06-30', status: 'CLOSED', version: 5, position: 1,
+        items: [sitem({ id: 'm2', source: 'MANUAL', name: 'Lección', published: true })],
+      }),
+    ],
+    items: [sitem({ activityItemId: 'a3', source: 'ACTIVITY', name: 'Proyecto final', weight: 0, unweighted: true, virtual: true, live: false })],
+  }),
+});
+
+export const settings = (over: Partial<CourseSettings> = {}): CourseSettings => ({
+  scale: null, passing: null, effectiveScale: 10, effectivePassing: 7, institutionScale: 10, institutionPassing: 7, courseMayOverride: true, version: 7, ...over,
+});

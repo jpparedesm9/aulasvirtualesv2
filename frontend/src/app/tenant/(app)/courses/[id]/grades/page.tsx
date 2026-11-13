@@ -2,11 +2,12 @@ import { notFound, redirect } from 'next/navigation';
 import type { CourseAccess, CourseDto } from '@/lib/api/types';
 import { requireSession, serverApiOrNull } from '@/lib/auth/server';
 import { CourseBreadcrumbs } from '../course-breadcrumbs';
-import { LazyGradebookView } from './lazy';
+import { LazyGradebookView, LazyStructurePanel } from './lazy';
 
 /**
- * «Calificaciones» del curso. La cuadrícula es para quien califica (`assignment:grade`), quien ve todas las notas (`grades:viewall`) o
- * quien administra el libro (`course:update`). «Mis notas» del estudiante, en esta misma ruta, llega con la Tarea 13: hasta entonces el
+ * «Calificaciones» del curso. La cuadrícula es para quien califica (`assignment:grade`) o ve todas las notas (`grades:viewall`); si además
+ * administra el libro (`course:update`) tiene la estructura en otra pestaña. Quien solo administra el curso no puede leer la cuadrícula:
+ * ve directamente el editor de la estructura. «Mis notas» del estudiante, en esta misma ruta, llega con la Tarea 13: hasta entonces el
  * resto recibe la pantalla de acceso denegado.
  */
 export default async function GradesPage({ params }: { params: Promise<{ id: string }> }) {
@@ -22,7 +23,9 @@ export default async function GradesPage({ params }: { params: Promise<{ id: str
   return (
     <div className="mx-auto w-full max-w-7xl px-5 py-8">
       <CourseBreadcrumbs courseId={id} course={course} trail={[{ msg: 'gradebook.title' }]} />
-      <LazyGradebookView courseId={id} course={course} canGrade={caps.canGrade} canViewAll={caps.canViewAllGrades} canUpdate={caps.canUpdate} />
+      {caps.canGrade || caps.canViewAllGrades
+        ? <LazyGradebookView courseId={id} course={course} canGrade={caps.canGrade} canViewAll={caps.canViewAllGrades} canUpdate={caps.canUpdate} />
+        : <LazyStructurePanel courseId={id} course={course} canManage={caps.canUpdate && !course.readOnly} standalone />}
     </div>
   );
 }
