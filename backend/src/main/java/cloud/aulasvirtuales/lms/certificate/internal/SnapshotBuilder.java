@@ -1,6 +1,5 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
-import cloud.aulasvirtuales.lms.assignment.CourseGrades;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.catalog.PeriodRef;
@@ -106,13 +105,16 @@ class SnapshotBuilder {
         return new Built(render, json.writeValueAsString(printed));
     }
 
-    /** La nota con la que se imprime la aprobación: solo si todas las tareas obligatorias están resueltas (si no, no se imprime). */
+    /**
+     * La nota con la que se imprime la aprobación: la oficial del calificador, solo si es definitiva y existe (si no, no se imprime). El
+     * certificado nunca imprime una nota que el estudiante no ve (spec frente E §5).
+     */
     private Integer gradePercent(UUID courseId, UUID userId) {
         CertificateConfig c = configs.find(courseId).orElseGet(() -> CertificateConfig.disabled(courseId));
         CertificateConfig withGrade = new CertificateConfig(courseId, c.participation(), true, c.minAttendancePercent(), c.minGradePercent(),
                 c.requireEndorsement());
-        CourseGrades.Grade grade = evaluator.evaluate(withGrade, List.of(userId), clock.now()).get(userId).grade();
-        return grade == null || !grade.resolved() ? null : grade.percent();
+        CertificateRules.Grade grade = evaluator.evaluate(withGrade, List.of(userId), clock.now()).get(userId).grade();
+        return grade == null || !grade.definitive() ? null : grade.percent();
     }
 
     private static String name(UserAccount a) {

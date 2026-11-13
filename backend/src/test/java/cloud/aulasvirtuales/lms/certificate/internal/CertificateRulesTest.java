@@ -2,15 +2,20 @@ package cloud.aulasvirtuales.lms.certificate.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cloud.aulasvirtuales.lms.assignment.CourseGrades.Grade;
 import cloud.aulasvirtuales.lms.calendar.LiveAttendance.Attendance;
+import cloud.aulasvirtuales.lms.certificate.internal.CertificateRules.Grade;
 import cloud.aulasvirtuales.lms.certificate.internal.CertificateRules.Inputs;
+import cloud.aulasvirtuales.lms.gradebook.CourseGradebook.OfficialGrade;
 import java.math.BigDecimal;
-import java.util.Set;
+import java.math.MathContext;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** Las reglas del certificado (spec frente C §4.1–§4.3), sin base de datos. */
+/**
+ * Las reglas del certificado (spec frente C §4.1–§4.3, frente E §10), sin base de datos. La nota es la oficial del calificador: {@code
+ * grade(earned, possible, ungraded, awaiting)} arma la de un libro «Suma de puntos» (definitiva sin pendientes; las entregas sin
+ * calificar son pendientes).
+ */
 class CertificateRulesTest {
 
     static final UUID COURSE = UUID.randomUUID();
@@ -18,7 +23,10 @@ class CertificateRulesTest {
     static final Grade GOOD = grade("8", "10", 0, 0);
 
     static Grade grade(String earned, String possible, int ungraded, int awaiting) {
-        return new Grade(new BigDecimal(earned), new BigDecimal(possible), ungraded, awaiting, Set.of());
+        BigDecimal p = new BigDecimal(possible);
+        BigDecimal ratio = p.signum() == 0 ? null : new BigDecimal(earned).divide(p, MathContext.DECIMAL128);
+        int pending = ungraded + awaiting;
+        return Grade.of(new OfficialGrade(ratio, pending == 0, pending, ungraded));
     }
 
     static CertificateConfig participation() { return new CertificateConfig(COURSE, true, false, null, 70, false); }
@@ -97,6 +105,34 @@ class CertificateRulesTest {
         assertThat(CertificateRules.approval(approval(), done(grade("0", "0", 0, 0)))).isEqualTo(Outcome.IN_PROGRESS);
     }
 
+    /** «Sin nota» definitiva (nada cuenta: todo exonerado o sin ítems publicados) no es un 0 %: ni «no alcanza» ni con porcentaje. */
+    @Test
+    void aDefinitiveGradeWithoutAnyRatioIsNotZero() {
+        Grade none = Grade.of(new OfficialGrade(null, true, 0, 0));
+        assertThat(CertificateRules.approval(approval(), done(none))).isEqualTo(Outcome.IN_PROGRESS);
+        assertThat(none.percent()).isNull();
+        assertThat(none.reaches(1)).isFalse();
+        // un 0 de verdad sí es «no alcanza»
+        assertThat(CertificateRules.approval(approval(), done(grade("0", "10", 0, 0)))).isEqualTo(Outcome.NOT_REACHED);
+    }
+
+    @Test
+    void theGradeShowsWhatIsStillPending() {
+        Grade g = Grade.of(new OfficialGrade(new BigDecimal("0.62499"), false, 3, 1));
+        assertThat(g.percent()).isEqualTo(62);                     // truncado, solo para mostrar
+        assertThat(g.reaches(62)).isTrue();
+        assertThat(g.reaches(63)).isFalse();
+        assertThat(g.ungraded()).isEqualTo(1);
+        assertThat(g.awaitingSubmission()).isEqualTo(2);
+        assertThat(Grade.of(new OfficialGrade(new BigDecimal("1.1"), true, 0, 0)).percent()).isEqualTo(110);   // puntos extra
+    }
+
+    @Test
+    void aGradeThatIsNotDefinitiveIsInProgressEvenAboveTheMinimum() {
+        Grade open = Grade.of(new OfficialGrade(new BigDecimal("0.9"), false, 1, 0));
+        assertThat(CertificateRules.approval(approval(), done(open))).isEqualTo(Outcome.IN_PROGRESS);
+    }
+
     @Test
     void approvalJustBelowTheMinimum() {
         assertThat(CertificateRules.approval(approval(), done(grade("69.99", "100", 0, 0)))).isEqualTo(Outcome.NOT_REACHED);
@@ -122,7 +158,8 @@ class CertificateRulesTest {
         assertThat(CertificateRules.approval(both, in)).isEqualTo(Outcome.QUALIFIED);
     }
 
-    // ---- tarea obligatoria cerrada sin entrega (Ruling 11): resuelta con 0 para la aprobación, pendiente para la participación
+    // ---- tarea obligatoria no completada: para la aprobación la resuelve la nota (cerrada sin entrega = 0, Ruling 11); para la
+    // ---- participación sigue pendiente
 
     /** 2 de 3 obligatorios completados; el que falta es una tarea cerrada sin entrega (1 punto, ya sumado a {@code possible}). */
     static Inputs missedOne(Grade g, boolean endorsed) { return new Inputs(2, 3, 1, NO_SESSIONS, g, endorsed); }
@@ -152,8 +189,14 @@ class CertificateRulesTest {
     }
 
     @Test
+    void anUnsubmittedOpenRequiredTaskKeepsTheApprovalInProgress() {
+        // la tarea que falta sigue abierta: la nota no es definitiva
+        assertThat(CertificateRules.approval(approval(), missedOne(grade("10", "10", 0, 1), false))).isEqualTo(Outcome.IN_PROGRESS);
+    }
+
+    @Test
     void closedUnsubmittedAssignmentDoesNotCoverOtherMissingItems() {
-        // 1 de 3 completados y solo uno de los dos que faltan es una tarea cerrada sin entrega
+        // 1 de 3 completados y solo uno de los dos que faltan es una tarea
         assertThat(CertificateRules.approval(approval(), new Inputs(1, 3, 1, NO_SESSIONS, grade("10", "11", 0, 0), false)))
                 .isEqualTo(Outcome.IN_PROGRESS);
     }

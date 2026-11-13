@@ -3,10 +3,10 @@ package cloud.aulasvirtuales.lms.certificate.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
-import cloud.aulasvirtuales.lms.assignment.CourseGrades;
 import cloud.aulasvirtuales.lms.calendar.LiveAttendance;
 import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.gradebook.CourseGradebook;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.material.CourseCompletion;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -29,7 +29,7 @@ abstract class CertificateFlowSupport extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @MockitoSpyBean CertificateClock clock;
     @MockitoSpyBean CourseCompletion completionPort;
-    @MockitoSpyBean CourseGrades gradesPort;
+    @MockitoSpyBean CourseGradebook gradesPort;
     @MockitoSpyBean LiveAttendance attendancePort;
     @MockitoSpyBean CourseGroups groupsPort;
     @MockitoSpyBean Enrollments enrollmentsPort;

@@ -28,4 +28,16 @@ public interface CourseGradebook {
 
     /** Tareas (ids de ítem del curso) en las que la persona está exonerada en el libro. */
     Set<UUID> exemptActivityItems(UUID courseId, UUID userId);
+
+    /**
+     * {@link #exemptActivityItems(UUID, UUID)} de varias personas en una consulta: {@code userId → tareas}; quien no tiene ninguna
+     * exoneración no aparece.
+     */
+    Map<UUID, Set<UUID>> exemptActivityItems(UUID courseId, Collection<UUID> userIds);
+
+    /**
+     * Nota mínima del curso como porcentaje de su escala (la que rige: la de la institución o la del curso si la cambió), exacta:
+     * {@code 7.00} sobre 10 ⇒ {@code 70}. Puede pasar de 100 si una nota mínima guardada quedó por encima de una escala cambiada después.
+     */
+    BigDecimal passingPercent(UUID courseId);
 }

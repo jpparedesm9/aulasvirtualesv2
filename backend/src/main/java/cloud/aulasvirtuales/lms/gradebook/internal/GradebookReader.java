@@ -317,6 +317,19 @@ public class GradebookReader implements CourseGradebook {
         return store.exemptActivities(courseId, userId);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, Set<UUID>> exemptActivityItems(UUID courseId, Collection<UUID> userIds) {
+        return store.exemptActivities(courseId, userIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BigDecimal passingPercent(UUID courseId) {
+        GradingScheme scheme = settings.effectiveScheme(courseId);
+        return scheme.passing().multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(scheme.scale()));
+    }
+
     // ---- comunes
 
     private Loaded load(CourseBook book, UUID courseId, List<UUID> users, Instant now) {

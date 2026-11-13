@@ -12,8 +12,11 @@ record CertificateConfig(UUID courseId, boolean participation, boolean approval,
     static final int DEFAULT_MIN_GRADE = 70;
 
     /** Un curso que nunca se configuró: ningún tipo activo y los valores por defecto de la tabla. */
-    static CertificateConfig disabled(UUID courseId) {
-        return new CertificateConfig(courseId, false, false, null, DEFAULT_MIN_GRADE, false);
+    static CertificateConfig disabled(UUID courseId) { return disabled(courseId, DEFAULT_MIN_GRADE); }
+
+    /** Como {@link #disabled(UUID)}, con la nota mínima propuesta (la del curso, para la pantalla de gestión). */
+    static CertificateConfig disabled(UUID courseId, int minGradePercent) {
+        return new CertificateConfig(courseId, false, false, null, minGradePercent, false);
     }
 
     boolean enabled() { return participation || approval; }

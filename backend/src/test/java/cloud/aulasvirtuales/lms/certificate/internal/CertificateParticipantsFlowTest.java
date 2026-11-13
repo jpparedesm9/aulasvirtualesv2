@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -308,7 +309,8 @@ class CertificateParticipantsFlowTest extends CertificateFlowSupport {
         verify(completionPort, times(1)).requiredLiveItems(any(), any());
         verify(completionPort, times(1)).completedItems(any(), argThat(ids -> ids.size() == 300));
         verify(attendancePort, times(1)).attendance(any(), argThat(ids -> ids.size() == 300));
-        verify(gradesPort, times(1)).grades(anyCollection(), argThat(ids -> ids.size() == 300), any());
+        verify(gradesPort, times(1)).official(any(), argThat(ids -> ids.size() == 300), any());
+        verify(gradesPort, times(1)).exemptActivityItems(any(), argThat((Collection<UUID> ids) -> ids.size() == 300));
         verify(accountsPort, times(1)).findAllById(anyCollection());
     }
 }

@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -100,9 +101,19 @@ class GradebookReadStore {
 
     /** Tareas en las que la persona está exonerada en el libro del curso. */
     Set<UUID> exemptActivities(UUID courseId, UUID userId) {
-        return new HashSet<>(jdbc.queryForList("""
-                SELECT activity_item_id FROM gradebook_cell
-                 WHERE course_id = ? AND user_id = ? AND activity_item_id IS NOT NULL AND exempt""", UUID.class, courseId, userId));
+        return exemptActivities(courseId, List.of(userId)).getOrDefault(userId, new HashSet<>());
+    }
+
+    /** {@code userId → tareas} en las que cada una de estas personas está exonerada en el libro del curso (solo quienes tienen alguna). */
+    Map<UUID, Set<UUID>> exemptActivities(UUID courseId, Collection<UUID> userIds) {
+        Map<UUID, Set<UUID>> out = new HashMap<>();
+        if (userIds.isEmpty()) return out;
+        jdbc.query("""
+                SELECT user_id, activity_item_id FROM gradebook_cell
+                 WHERE course_id = ? AND user_id = ANY (CAST(? AS uuid[])) AND activity_item_id IS NOT NULL AND exempt""",
+                rs -> { out.computeIfAbsent(rs.getObject(1, UUID.class), k -> new HashSet<>()).add(rs.getObject(2, UUID.class)); },
+                courseId, pg(userIds));
+        return out;
     }
 
     private Snapshot parse(UUID category, String cellsJson, String totalsJson) {

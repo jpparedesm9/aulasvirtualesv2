@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.certificate.internal.EndorsementStore.Endorsemen
 import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
 import cloud.aulasvirtuales.lms.enrollment.GroupRef;
+import cloud.aulasvirtuales.lms.gradebook.CourseGradebook;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.material.CourseCompletion;
@@ -17,6 +18,8 @@ import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.Collator;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,7 +48,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CertificateService {
 
-    /** Configuración para la pantalla de gestión; {@code requiredItems}/{@code requiredAssignments}: obligatorios vivos ahora. */
+    /**
+     * Configuración para la pantalla de gestión; {@code requiredItems}/{@code requiredAssignments}: obligatorios vivos ahora;
+     * {@code minGradePercent}: la guardada o, si el curso nunca configuró su certificado, la nota mínima del curso (spec frente E §10).
+     */
     public record CertificateSettings(boolean participation, boolean approval, Integer minAttendancePercent, int minGradePercent,
                                       boolean requireEndorsement, int requiredItems, int requiredAssignments, boolean canConfigure,
                                       UUID templateId) { }
@@ -72,6 +78,10 @@ public class CertificateService {
 
     public record AttendanceView(int held, int attended, Integer percent, Integer minPercent) { }
 
+    /**
+     * La nota oficial del calificador. {@code percent}: entero truncado, nulo sin nota; {@code ungraded}: entregas sin calificar que
+     * cuentan; {@code awaitingSubmission}: el resto de lo pendiente (tareas sin entregar, celdas manuales publicadas vacías).
+     */
     public record GradeView(Integer percent, int minPercent, int ungraded, int awaitingSubmission) { }
 
     /** Lista de participantes; {@code restricted}: quien mira solo ve a los de sus paralelos. */
@@ -110,11 +120,12 @@ public class CertificateService {
     private final TemplateStore templates;
     private final IssuedStore issued;
     private final CertificateTriggers triggers;
+    private final CourseGradebook gradebook;
 
     CertificateService(Courses courses, Permissions permissions, Enrollments enrollments, CourseCompletion completion,
                        CertificateConfigStore configs, CertificateEvaluator evaluator, CertificateClock clock, CourseGroups groups,
                        UserAccounts accounts, EndorsementStore endorsements, TemplateStore templates, IssuedStore issued,
-                       CertificateTriggers triggers) {
+                       CertificateTriggers triggers, CourseGradebook gradebook) {
         this.courses = courses;
         this.permissions = permissions;
         this.enrollments = enrollments;
@@ -128,6 +139,7 @@ public class CertificateService {
         this.templates = templates;
         this.issued = issued;
         this.triggers = triggers;
+        this.gradebook = gradebook;
     }
 
     @Transactional(readOnly = true)
@@ -136,7 +148,18 @@ public class CertificateService {
         UUID me = currentUser();
         boolean editor = permissions.has(me, Capabilities.COURSE_UPDATE, course.nodeId());
         if (!editor && !permissions.has(me, Capabilities.CERTIFICATE_ISSUE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
-        return view(config(courseId), templateOf(courseId), completion.requiredLiveItems(courseId, clock.now()), editor && !course.readOnly());
+        CertificateConfig config = configs.find(courseId)
+                .orElseGet(() -> CertificateConfig.disabled(courseId, defaultMinGrade(gradebook.passingPercent(courseId))));
+        return view(config, templateOf(courseId), completion.requiredLiveItems(courseId, clock.now()), editor && !course.readOnly());
+    }
+
+    /**
+     * La nota mínima del curso como mínimo del certificado: hacia arriba al entero (el certificado nunca pide menos que el curso; 65,5 %
+     * ⇒ 66) y dentro de 1..100.
+     */
+    static int defaultMinGrade(BigDecimal coursePassingPercent) {
+        int rounded = coursePassingPercent.setScale(0, RoundingMode.CEILING).min(BigDecimal.valueOf(100)).intValueExact();
+        return Math.max(1, rounded);
     }
 
     /** Permiso (403), luego periodo cerrado (409), luego valores (422). */

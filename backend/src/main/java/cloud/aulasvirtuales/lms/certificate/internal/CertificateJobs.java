@@ -1,5 +1,9 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
+import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource;
+import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityCell;
+import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityColumn;
+import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.State;
 import cloud.aulasvirtuales.lms.assignment.CourseGrades;
 import cloud.aulasvirtuales.lms.assignment.CourseGrades.ClosedAssignment;
 import cloud.aulasvirtuales.lms.certificate.internal.CertificateEvaluator.ParticipantStatus;
@@ -9,8 +13,6 @@ import cloud.aulasvirtuales.lms.certificate.internal.IssuedStore.Issued;
 import cloud.aulasvirtuales.lms.certificate.internal.OrderStore.Kind;
 import cloud.aulasvirtuales.lms.certificate.internal.OrderStore.Order;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
-import cloud.aulasvirtuales.lms.material.CourseCompletion;
-import cloud.aulasvirtuales.lms.material.CourseCompletion.RequiredItem;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -66,8 +68,8 @@ public class CertificateJobs {
     private final IssuanceService issuance;
     private final IssuedStore issued;
     private final Enrollments enrollments;
-    private final CourseCompletion completion;
     private final CourseGrades grades;
+    private final AssignmentGradeSource activities;
     private final CertificateClock clock;
     /** Transacción corta y propia (una persona de la cola, el avance de una orden). */
     private final TransactionTemplate own;
@@ -75,8 +77,8 @@ public class CertificateJobs {
     private final TransactionTemplate outside;
 
     CertificateJobs(JdbcTemplate jdbc, CheckQueue queue, OrderStore orders, CertificateConfigStore configs, CertificateEvaluator evaluator,
-                    IssuanceService issuance, IssuedStore issued, Enrollments enrollments, CourseCompletion completion, CourseGrades grades,
-                    CertificateClock clock, PlatformTransactionManager txm) {
+                    IssuanceService issuance, IssuedStore issued, Enrollments enrollments, CourseGrades grades,
+                    AssignmentGradeSource activities, CertificateClock clock, PlatformTransactionManager txm) {
         this.jdbc = jdbc;
         this.queue = queue;
         this.orders = orders;
@@ -85,8 +87,8 @@ public class CertificateJobs {
         this.issuance = issuance;
         this.issued = issued;
         this.enrollments = enrollments;
-        this.completion = completion;
         this.grades = grades;
+        this.activities = activities;
         this.clock = clock;
         this.own = new TransactionTemplate(txm);
         this.own.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -95,8 +97,9 @@ public class CertificateJobs {
     }
 
     /**
-     * Encola a los estudiantes sin entrega de las tareas obligatorias vivas, de cursos con la aprobación activa, cuyo cierre (corte o,
-     * si no hay, entrega) cayó en {@code (closed_until, now]}; luego {@code closed_until = now}. El primer uso solo fija
+     * Encola a los estudiantes sin entrega de las tareas vivas, de cursos con la aprobación activa, cuyo cierre (corte o, si no hay,
+     * entrega) cayó en {@code (closed_until, now]}; luego {@code closed_until = now}. Todas las tareas vivas, obligatorias o no: todas
+     * cuentan en la nota oficial del calificador (★ spec frente E §10) y vencer una sin entregar la resuelve con 0. El primer uso solo fija
      * {@code closed_until = now}: los cierres anteriores no cuentan. Devuelve cuántas filas encoló.
      */
     @Transactional
@@ -116,16 +119,18 @@ public class CertificateJobs {
         for (Map.Entry<UUID, Set<UUID>> course : closedByCourse.entrySet()) {
             UUID courseId = course.getKey();
             if (!configs.find(courseId).map(CertificateConfig::approval).orElse(false)) continue;
-            Set<UUID> required = completion.requiredLiveItems(courseId, now).stream().map(RequiredItem::itemId).collect(Collectors.toSet());
-            List<UUID> items = course.getValue().stream().filter(required::contains).toList();
-            List<UUID> students = items.isEmpty() ? List.of() : enrollments.studentIdsAnyState(courseId);
+            Set<UUID> live = activities.columns(courseId, now).stream().filter(ActivityColumn::live).map(ActivityColumn::itemId)
+                    .collect(Collectors.toSet());
+            List<UUID> items = course.getValue().stream().filter(live::contains).toList();
+            if (items.isEmpty()) continue;
             Set<UUID> withoutSubmission = new HashSet<>();
-            for (UUID item : items) {
-                // una tarea a la vez: sin entrega ni nota = cerrada sin entrega (o cerrándose justo ahora)
-                grades.grades(List.of(item), students, now).forEach((user, g) -> {
-                    if (g.missedClosed().contains(item) || g.awaitingSubmission() > 0) withoutSubmission.add(user);
-                });
-            }
+            // una consulta para todo el curso: sin entrega ni nota = cerrada sin entrega (o cerrándose justo ahora)
+            activities.cells(courseId, enrollments.studentIdsAnyState(courseId), now).forEach((user, cells) -> {
+                for (UUID item : items) {
+                    ActivityCell cell = cells.get(item);
+                    if (cell != null && (cell.state() == State.MISSED || cell.state() == State.PENDING)) withoutSubmission.add(user);
+                }
+            });
             enqueued += queue.enqueue(courseId, withoutSubmission);
         }
         queue.closeUntil(now);
