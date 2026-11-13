@@ -45,6 +45,8 @@ public final class Capabilities {
     public static final String CERTIFICATE_ISSUE = "certificate:issue";
     /** Administrar los certificados de toda la institución. */
     public static final String CERTIFICATE_MANAGE = "certificate:manage";
+    /** Ver el libro de notas de todos los cursos de la institución (solo lectura). */
+    public static final String GRADES_VIEWALL = "grades:viewall";
     // portada y mantenimiento
     public static final String TENANT_SITE_MANAGE = "tenant:site:manage";
     public static final String TENANT_MAINTENANCE_MANAGE = "tenant:maintenance:manage";
@@ -64,5 +66,6 @@ public final class Capabilities {
             TENANT_SITE_MANAGE, TENANT_MAINTENANCE_MANAGE, TENANT_MAINTENANCE_BYPASS,
             FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, FORUM_REOPEN, BILLING_MANAGE, MEMBERSHIP_MANAGE,
             WITHDRAWAL_MANAGE, EVENT_MANAGE, ASSIGNMENT_GRADE, GROUP_MANAGE, GROUP_ACCESS_ALL,
-            PERIOD_MANAGE, CERTIFICATE_ISSUE, CERTIFICATE_MANAGE);
+            PERIOD_MANAGE, CERTIFICATE_ISSUE, CERTIFICATE_MANAGE,
+            GRADES_VIEWALL);
 }

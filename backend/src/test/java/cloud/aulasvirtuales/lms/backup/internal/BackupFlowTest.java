@@ -574,6 +574,50 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(restoredEvent).isEqualTo(event);
     }
 
+    @Test
+    void gradebookTravelsWithTheBackup() {
+        World w = populate();
+        UUID course = UUID.fromString(w.courseId()), student = UUID.fromString(w.studentId());
+        // el id de la categoría es menor que el de su bloque: el orden del volcado debe ser por nivel, no por id
+        UUID root = new UUID(0, 3), block = new UUID(0, 2), category = new UUID(0, 1), item = UUID.randomUUID(), cell = UUID.randomUUID();
+        tenantSql(j -> {
+            j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, NULL, 'ROOT', 'Curso')", root, t.tenantId(), course);
+            j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'BLOCK', 'Parcial 1')", block, t.tenantId(), course, root);
+            j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'CATEGORY', 'Deberes')", category, t.tenantId(), course, block);
+            j.update("INSERT INTO gradebook_item(id, tenant_id, course_id, category_id, source, name, max_points) VALUES (?, ?, ?, ?, 'MANUAL', 'Lección', 10)", item, t.tenantId(), course, category);
+            j.update("INSERT INTO gradebook_cell(id, tenant_id, item_id, course_id, user_id, points) VALUES (?, ?, ?, ?, ?, 8.5)", cell, t.tenantId(), item, course, student);
+            j.update("INSERT INTO gradebook_cell_history(id, tenant_id, course_id, user_id, ref, after, source) VALUES (?, ?, ?, ?, ?, '{\"points\":8.5}'::jsonb, 'MANUAL')", UUID.randomUUID(), t.tenantId(), course, student, cell);
+            j.update("INSERT INTO gradebook_snapshot(id, tenant_id, category_id, user_id, cells, totals) VALUES (?, ?, ?, ?, '[]'::jsonb, '{\"total\":8.5}'::jsonb)", UUID.randomUUID(), t.tenantId(), block, student);
+            j.update("INSERT INTO gradebook_template(tenant_id, payload) VALUES (?, '{\"scale\":10}'::jsonb)", t.tenantId());
+            return null;
+        });
+
+        String id = backup(false);
+        tenantSql(j -> {
+            j.update("DELETE FROM gradebook_template");
+            j.update("DELETE FROM gradebook_snapshot");
+            j.update("DELETE FROM gradebook_cell_history");
+            j.update("DELETE FROM gradebook_cell");
+            j.update("DELETE FROM gradebook_item");
+            j.update("DELETE FROM gradebook_category");
+            return null;
+        });
+        restore(id);
+
+        List<String> names = tenantSql(j -> j.queryForList("SELECT name FROM gradebook_category ORDER BY name", String.class));
+        assertThat(names).containsExactly("Curso", "Deberes", "Parcial 1");
+        UUID parent = tenantSql(j -> j.queryForObject("SELECT parent_id FROM gradebook_category WHERE id = ?", UUID.class, category));
+        assertThat(parent).isEqualTo(block);
+        java.math.BigDecimal points = tenantSql(j -> j.queryForObject("SELECT points FROM gradebook_cell WHERE id = ?", java.math.BigDecimal.class, cell));
+        assertThat(points).isEqualByComparingTo("8.5");
+        Integer history = tenantSql(j -> j.queryForObject("SELECT count(*) FROM gradebook_cell_history", Integer.class));
+        assertThat(history).isEqualTo(1);
+        String total = tenantSql(j -> j.queryForObject("SELECT totals->>'total' FROM gradebook_snapshot", String.class));
+        assertThat(total).isEqualTo("8.5");
+        String scale = tenantSql(j -> j.queryForObject("SELECT payload->>'scale' FROM gradebook_template", String.class));
+        assertThat(scale).isEqualTo("10");
+    }
+
     private <T> T tenantSql(java.util.function.Function<JdbcTemplate, T> work) {
         JdbcTemplate raw = new JdbcTemplate(dataSource);
         return new TransactionTemplate(new JdbcTransactionManager(dataSource)).execute(s -> {

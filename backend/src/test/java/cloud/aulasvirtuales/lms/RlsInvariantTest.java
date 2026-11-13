@@ -32,6 +32,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "event", "event_series", "event_attendance", "calendar_feed", "event_recording", "event_meeting_join", "course_group", "course_group_member", "academic_period",
             "course_certificate", "certificate_endorsement",
             "certificate_template", "certificate", "certificate_check", "certificate_order", "certificate_sweep",
+            "gradebook_category", "gradebook_item", "gradebook_cell", "gradebook_cell_history", "gradebook_snapshot", "gradebook_template",
             "user_import_job", "user_import_row", "welcome_queue",
             "user_external_identity"));
 
