@@ -4,11 +4,13 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
+import cloud.aulasvirtuales.lms.tenancy.TenantSettingsSections;
 import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
 import cloud.aulasvirtuales.lms.tenancy.TenantStatusChanged;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
 import cloud.aulasvirtuales.lms.tenancy.internal.resolve.TenantResolver;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,9 +26,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @Service
 @Transactional
-public class TenantAdminService {
+public class TenantAdminService implements TenantSettingsSections {
 
     private static final Set<String> ALLOWED_SETTINGS = Set.of("password", "lockout");
+    private static final Set<String> GRADING_KEYS = Set.of("scale", "passing", "courseMayOverride", "bands");
     private static final Set<String> LOCALES = Set.of("es", "en");
 
     private final TenantRepository tenants;
@@ -65,18 +68,51 @@ public class TenantAdminService {
         return resolver.toInfo(t);   // estado aún sin confirmar: no pasa por la caché
     }
 
-    /** Cada sección permitida es un objeto plano cuyos valores son números o booleanos. */
+    @Override
+    public void put(String section, Map<String, Object> value) {
+        Tenant t = tenants.findById(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
+        Map<String, Object> merged = new HashMap<>(t.getSettings());
+        merged.put(section, value);
+        validateSettings(merged);
+        t.setSettings(merged);
+        tenants.flush();
+        resolver.evictAfterCommit(t.getId());
+    }
+
+    /**
+     * Cada sección permitida es un objeto plano cuyos valores son números o booleanos; {@code grading} es la excepción: su forma
+     * (escala, mínima, permiso a los cursos y bandas con etiqueta) se comprueba aquí y las reglas de negocio las aplica el calificador.
+     */
     private static void validateSettings(Map<String, Object> settings) {
         for (Map.Entry<String, Object> section : settings.entrySet()) {
-            if (!ALLOWED_SETTINGS.contains(section.getKey()) || !(section.getValue() instanceof Map<?, ?> values)) {
-                throw new DomainException(ErrorCode.VALIDATION);
+            if (!(section.getValue() instanceof Map<?, ?> values)) throw new DomainException(ErrorCode.VALIDATION);
+            if ("grading".equals(section.getKey())) {
+                validateGrading(values);
+                continue;
             }
+            if (!ALLOWED_SETTINGS.contains(section.getKey())) throw new DomainException(ErrorCode.VALIDATION);
             for (Map.Entry<?, ?> v : values.entrySet()) {
                 if (!(v.getKey() instanceof String) || !(v.getValue() instanceof Number || v.getValue() instanceof Boolean)) {
                     throw new DomainException(ErrorCode.VALIDATION);
                 }
             }
         }
+    }
+
+    private static void validateGrading(Map<?, ?> g) {
+        for (Map.Entry<?, ?> e : g.entrySet()) {
+            boolean ok = e.getKey() instanceof String k && GRADING_KEYS.contains(k) && switch (k) {
+                case "scale", "passing" -> e.getValue() instanceof Number;
+                case "courseMayOverride" -> e.getValue() instanceof Boolean;
+                default -> e.getValue() instanceof List<?> bands && bands.stream().allMatch(TenantAdminService::isBand);
+            };
+            if (!ok) throw new DomainException(ErrorCode.VALIDATION);
+        }
+    }
+
+    private static boolean isBand(Object o) {
+        return o instanceof Map<?, ?> b && b.size() == 3 && b.get("from") instanceof Number && b.get("to") instanceof Number
+                && b.get("label") instanceof String;
     }
 
     @Transactional(readOnly = true)
