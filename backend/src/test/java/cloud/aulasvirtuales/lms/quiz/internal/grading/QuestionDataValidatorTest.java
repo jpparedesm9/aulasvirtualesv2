@@ -159,4 +159,35 @@ class QuestionDataValidatorTest {
         assertThat(fields(QuestionType.ESSAY, new QuestionData.Essay(10, 50, "x".repeat(5001)))).containsExactly("data.graderInfoMd");
         assertThat(fields(QuestionType.ESSAY, new QuestionData.Essay(10, 10, "guía"))).isEmpty();
     }
+
+    @Test
+    void numericalValueAndToleranceMagnitudeAreBounded() {
+        var huge = new QuestionData.Numerical(List.of(new QuestionData.Numerical.NumAnswer(new BigDecimal("1E+999999999"), d("0"), d("1"), null)));
+        assertThat(fields(QuestionType.NUMERICAL, huge)).containsExactly("data.answers[0].value");
+        var hugeTol = new QuestionData.Numerical(List.of(new QuestionData.Numerical.NumAnswer(d("1"), new BigDecimal("1E-999999999"), d("1"), null)));
+        assertThat(fields(QuestionType.NUMERICAL, hugeTol)).containsExactly("data.answers[0].tolerance");
+        var longDigits = new QuestionData.Numerical(List.of(new QuestionData.Numerical.NumAnswer(new BigDecimal("1".repeat(31)), d("0"), d("1"), null)));
+        assertThat(fields(QuestionType.NUMERICAL, longDigits)).containsExactly("data.answers[0].value");
+        var ok = new QuestionData.Numerical(List.of(new QuestionData.Numerical.NumAnswer(new BigDecimal("1E+20"), d("0.00001"), d("1"), null)));
+        assertThat(fields(QuestionType.NUMERICAL, ok)).isEmpty();
+    }
+
+    @Test
+    void nullElementsAreFieldErrorsNotExceptions() {
+        assertThat(fields(QuestionType.SINGLE_CHOICE, new QuestionData.Choice(java.util.Arrays.asList(opt("a", "A", "1"), null), false)))
+                .contains("data.options[1]");
+        assertThat(fields(QuestionType.SHORT_ANSWER, new QuestionData.ShortAnswer(java.util.Arrays.asList(null, null), false, false)))
+                .contains("data.answers[0]");
+        assertThat(fields(QuestionType.NUMERICAL, new QuestionData.Numerical(java.util.Arrays.asList((QuestionData.Numerical.NumAnswer) null))))
+                .contains("data.answers[0]");
+        assertThat(fields(QuestionType.MATCHING, new QuestionData.Matching(java.util.Arrays.asList(pair("1"), null), List.of())))
+                .contains("data.pairs[1]");
+        assertThat(fields(QuestionType.ORDERING, new QuestionData.Ordering(java.util.Arrays.asList(new QuestionData.Ordering.OrderItem("a", "A"), null))))
+                .contains("data.items[1]");
+    }
+
+    @Test
+    void trueFalseRequiresCorrect() {
+        assertThat(fields(QuestionType.TRUE_FALSE, new QuestionData.TrueFalse(null, null, null))).containsExactly("data.correct");
+    }
 }

@@ -35,6 +35,7 @@ public final class QuestionDataValidator {
         switch (data) {
             case QuestionData.Choice c -> choice(type, c, errors);
             case QuestionData.TrueFalse t -> {
+                if (t.correct() == null) errors.add(new FieldError("data.correct", "required"));
                 feedback("data.feedbackTrueMd", t.feedbackTrueMd(), errors);
                 feedback("data.feedbackFalseMd", t.feedbackFalseMd(), errors);
             }
@@ -60,6 +61,10 @@ public final class QuestionDataValidator {
         for (int i = 0; i < options.size(); i++) {
             QuestionData.Choice.Option o = options.get(i);
             String base = "data.options[" + i + "]";
+            if (o == null) {
+                errors.add(new FieldError(base, "required"));
+                continue;
+            }
             id(base + ".id", o.id(), ids, errors);
             text(base + ".text", o.text(), errors);
             feedback(base + ".feedbackMd", o.feedbackMd(), errors);
@@ -86,6 +91,10 @@ public final class QuestionDataValidator {
         for (int i = 0; i < answers.size(); i++) {
             QuestionData.ShortAnswer.Accepted a = answers.get(i);
             String base = "data.answers[" + i + "]";
+            if (a == null) {
+                errors.add(new FieldError(base, "required"));
+                continue;
+            }
             text(base + ".text", a.text(), errors);
             feedback(base + ".feedbackMd", a.feedbackMd(), errors);
             if (fraction(base + ".fraction", a.fraction(), errors) && a.fraction() != null && a.fraction().compareTo(BigDecimal.ONE) == 0) hasOne = true;
@@ -103,8 +112,14 @@ public final class QuestionDataValidator {
         for (int i = 0; i < answers.size(); i++) {
             QuestionData.Numerical.NumAnswer a = answers.get(i);
             String base = "data.answers[" + i + "]";
+            if (a == null) {
+                errors.add(new FieldError(base, "required"));
+                continue;
+            }
             if (a.value() == null) errors.add(new FieldError(base + ".value", "required"));
+            else if (!NumberParse.withinBounds(a.value())) errors.add(new FieldError(base + ".value", "magnitude"));
             if (a.tolerance() != null && a.tolerance().signum() < 0) errors.add(new FieldError(base + ".tolerance", "negative"));
+            else if (a.tolerance() != null && !NumberParse.withinBounds(a.tolerance())) errors.add(new FieldError(base + ".tolerance", "magnitude"));
             feedback(base + ".feedbackMd", a.feedbackMd(), errors);
             if (fraction(base + ".fraction", a.fraction(), errors) && a.fraction() != null && a.fraction().compareTo(BigDecimal.ONE) == 0) hasOne = true;
         }
@@ -119,9 +134,14 @@ public final class QuestionDataValidator {
             Set<String> ids = new HashSet<>();
             for (int i = 0; i < pairs.size(); i++) {
                 String base = "data.pairs[" + i + "]";
-                id(base + ".id", pairs.get(i).id(), ids, errors);
-                text(base + ".prompt", pairs.get(i).prompt(), errors);
-                text(base + ".answer", pairs.get(i).answer(), errors);
+                QuestionData.Matching.Pair p = pairs.get(i);
+                if (p == null) {
+                    errors.add(new FieldError(base, "required"));
+                    continue;
+                }
+                id(base + ".id", p.id(), ids, errors);
+                text(base + ".prompt", p.prompt(), errors);
+                text(base + ".answer", p.answer(), errors);
             }
         }
         List<String> distractors = data.distractors();
@@ -138,8 +158,13 @@ public final class QuestionDataValidator {
         }
         Set<String> ids = new HashSet<>();
         for (int i = 0; i < items.size(); i++) {
-            id("data.items[" + i + "].id", items.get(i).id(), ids, errors);
-            text("data.items[" + i + "].text", items.get(i).text(), errors);
+            QuestionData.Ordering.OrderItem item = items.get(i);
+            if (item == null) {
+                errors.add(new FieldError("data.items[" + i + "]", "required"));
+                continue;
+            }
+            id("data.items[" + i + "].id", item.id(), ids, errors);
+            text("data.items[" + i + "].text", item.text(), errors);
         }
     }
 

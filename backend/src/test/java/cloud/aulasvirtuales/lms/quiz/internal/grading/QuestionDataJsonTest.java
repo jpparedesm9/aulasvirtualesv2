@@ -51,4 +51,10 @@ class QuestionDataJsonTest {
             assertThat(mapper.readValue(json, Response.class)).isEqualTo(response);
         }
     }
+
+    @Test
+    void trueFalseWithoutCorrectDeserializesAsNull() throws Exception {
+        QuestionData data = mapper.readValue("{\"type\":\"trueFalse\"}", QuestionData.class);
+        assertThat(((QuestionData.TrueFalse) data).correct()).isNull();
+    }
 }

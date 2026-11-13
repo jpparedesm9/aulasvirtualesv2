@@ -27,7 +27,7 @@ public sealed interface QuestionData {
         public record Option(String id, String text, BigDecimal fraction, String feedbackMd) {}
     }
 
-    record TrueFalse(boolean correct, String feedbackTrueMd, String feedbackFalseMd) implements QuestionData {}
+    record TrueFalse(Boolean correct, String feedbackTrueMd, String feedbackFalseMd) implements QuestionData {}
 
     record ShortAnswer(List<Accepted> answers, boolean caseSensitive, boolean ignoreAccents) implements QuestionData {
         public record Accepted(String text, BigDecimal fraction, String feedbackMd) {}

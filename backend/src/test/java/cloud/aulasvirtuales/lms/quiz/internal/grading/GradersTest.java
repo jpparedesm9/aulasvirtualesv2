@@ -182,4 +182,27 @@ class GradersTest {
                 new QuestionData.Ordering.OrderItem("a", "A"), new QuestionData.Ordering.OrderItem("b", "B"))), null))
                 .isEqualByComparingTo("0");
     }
+
+    @Test
+    void wildcardMatchingIsLinearOnPathologicalInput() {
+        var data = shortAnswer(false, false, "*a*a*a*a*a*a*b");
+        var response = new Response.Text("a".repeat(10_000));
+        org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(1), () ->
+                assertThat(grade(QuestionType.SHORT_ANSWER, data, response)).isEqualByComparingTo("0"));
+        assertThat(grade(QuestionType.SHORT_ANSWER, data, new Response.Text("xaxaxaxaxaxaxb"))).isEqualByComparingTo("1");
+        assertThat(grade(QuestionType.SHORT_ANSWER, shortAnswer(false, false, "ab*ba"), new Response.Text("aba"))).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void numericalInputBeyondBoundsGradesZero() {
+        var data = numerical("0", "0");
+        assertThat(grade(QuestionType.NUMERICAL, data, new Response.Text("9".repeat(10_000)))).isEqualByComparingTo("0");
+        assertThat(grade(QuestionType.NUMERICAL, data, new Response.Text("0." + "0".repeat(25) + "1"))).isEqualByComparingTo("0");
+        assertThat(grade(QuestionType.NUMERICAL, data, new Response.Text("1e999999"))).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void trueFalseWithoutCorrectGradesZero() {
+        assertThat(grade(QuestionType.TRUE_FALSE, new QuestionData.TrueFalse(null, null, null), new Response.Bool(false))).isEqualByComparingTo("0");
+    }
 }

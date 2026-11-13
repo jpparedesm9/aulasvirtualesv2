@@ -71,7 +71,7 @@ public final class Graders {
     }
 
     private static BigDecimal trueFalse(QuestionData.TrueFalse data, Response response) {
-        if (response instanceof Response.Bool b && b.value() != null && b.value() == data.correct()) return BigDecimal.ONE;
+        if (response instanceof Response.Bool b && b.value() != null && b.value().equals(data.correct())) return BigDecimal.ONE;
         return BigDecimal.ZERO;
     }
 
