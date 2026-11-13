@@ -1,0 +1,281 @@
+package cloud.aulasvirtuales.lms.quiz.internal;
+
+import cloud.aulasvirtuales.lms.quiz.internal.grading.QuestionData;
+import cloud.aulasvirtuales.lms.quiz.internal.grading.QuestionType;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Los intentos ({@code quiz_attempt}) y la foto de sus preguntas ({@code quiz_attempt_question}); RLS forzada. Cada método corre en
+ * la transacción en curso. La identidad de una pregunta del intento es su {@code position} (y {@code question_id}/{@code question_version});
+ * nada lee {@code slot_id}, que el PUT de la estructura deja en NULL en los intentos de vista previa.
+ */
+@Component
+class AttemptStore {
+
+    /** Un intento. {@code deadlineAt} nula: sin límite de tiempo ni cierre. {@code rawPoints}/{@code rawMax}: al enviarlo. */
+    record Attempt(UUID id, UUID itemId, UUID courseId, UUID userId, int number, String state, boolean preview, Instant startedAt,
+                   Instant deadlineAt, Instant submittedAt, BigDecimal rawPoints, BigDecimal rawMax) {
+
+        static final String IN_PROGRESS = "IN_PROGRESS";
+        static final String NEEDS_GRADING = "NEEDS_GRADING";
+        static final String GRADED = "GRADED";
+
+        boolean inProgress() { return IN_PROGRESS.equals(state); }
+
+        /** Pasó su hora límite: ya no admite respuestas y se envía con lo guardado. */
+        boolean overdue(Instant now) { return deadlineAt != null && now.isAfter(deadlineAt); }
+    }
+
+    /**
+     * La foto de una pregunta tal como se mostró, con su clave ({@code data} completo). {@code images}: ids de assets, la forma que leen
+     * {@code BankStore.imageReferenced} y {@code QuizStore.deleteAttempts} ({@code snapshot -> 'images'}).
+     */
+    record Snapshot(QuestionType type, String name, String textMd, List<UUID> images, String generalFeedbackMd, QuestionData data) { }
+
+    /**
+     * El orden del intento: {@code order}, los ids de las opciones (opción múltiple), de los elementos (ordenar) o de los pares (sus
+     * enunciados, en emparejar); {@code answers}, las respuestas de emparejar barajadas (sin el par).
+     */
+    record OptionOrder(List<String> order, List<String> answers) { }
+
+    /** Una pregunta del intento con la respuesta guardada (JSON de {@code Response}, o nula) y, al enviarlo, su corrección. */
+    record QuestionRow(UUID id, int position, int page, UUID questionId, int questionVersion, Snapshot snapshot, OptionOrder optionOrder,
+                       BigDecimal pointsMax, String response, int seq, boolean flagged, BigDecimal fraction, BigDecimal points,
+                       String comment) { }
+
+    /** Pregunta para la foto de un intento nuevo. */
+    record NewQuestion(int position, int page, UUID slotId, UUID questionId, int version, Snapshot snapshot, OptionOrder optionOrder,
+                       BigDecimal pointsMax) { }
+
+    /** Una pregunta del banco con su versión, para la foto. */
+    record BankQuestion(UUID id, int version, Snapshot snapshot) { }
+
+    private static final String SELECT = """
+            SELECT id, item_id, course_id, user_id, number, state, preview, started_at, deadline_at, submitted_at, raw_points, raw_max
+              FROM quiz_attempt""";
+
+    private static final String SELECT_QUESTION = """
+            SELECT id, position, page, question_id, question_version, snapshot, option_order, points_max, response, seq, flagged,
+                   fraction, points, comment
+              FROM quiz_attempt_question""";
+
+    private final JdbcTemplate template;
+    private final JdbcClient jdbc;
+    private final ObjectMapper json;
+
+    AttemptStore(JdbcTemplate template, ObjectMapper json) {
+        this.template = template;
+        this.jdbc = JdbcClient.create(template);
+        this.json = json;
+    }
+
+    // ------------------------------------------------------------------ bloqueos
+
+    /** {@code FOR KEY SHARE} del ítem, primero de todo (el borrado del ítem toma {@code FOR UPDATE}); falso si ya no existe. */
+    @Transactional
+    boolean lockItemKeyShare(UUID itemId) {
+        return !jdbc.sql("SELECT 1 FROM course_item WHERE id = :item FOR KEY SHARE").param("item", itemId).query(Integer.class).list().isEmpty();
+    }
+
+    /** Serializa los inicios de una misma persona en un cuestionario (doble clic, dos pestañas): nunca dos intentos en curso. */
+    @Transactional
+    void lockPerson(UUID itemId, UUID userId) {
+        template.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (ResultSetExtractor<Void>) rs -> null,
+                "quiz-attempt:" + itemId + ":" + userId);
+    }
+
+    // ------------------------------------------------------------------ intentos
+
+    @Transactional(readOnly = true)
+    Optional<Attempt> find(UUID id) {
+        return jdbc.sql(SELECT + " WHERE id = :id").param("id", id).query(this::attempt).optional();
+    }
+
+    /** Como {@link #find} y bloquea el intento: respuestas, marcas y envío del mismo intento se serializan. */
+    @Transactional
+    Optional<Attempt> findForUpdate(UUID id) {
+        return jdbc.sql(SELECT + " WHERE id = :id FOR UPDATE").param("id", id).query(this::attempt).optional();
+    }
+
+    /** El intento en curso de la persona (como mucho uno: {@code quiz_attempt_open_uq}), bloqueado. */
+    @Transactional
+    Optional<Attempt> inProgressForUpdate(UUID itemId, UUID userId) {
+        return jdbc.sql(SELECT + " WHERE item_id = :item AND user_id = :user AND state = 'IN_PROGRESS' FOR UPDATE")
+                .param("item", itemId).param("user", userId).query(this::attempt).optional();
+    }
+
+    /** Los intentos de la persona, reales o de vista previa, por número. */
+    @Transactional(readOnly = true)
+    List<Attempt> attemptsOf(UUID itemId, UUID userId, boolean preview) {
+        return jdbc.sql(SELECT + " WHERE item_id = :item AND user_id = :user AND preview = :preview ORDER BY number")
+                .param("item", itemId).param("user", userId).param("preview", preview).query(this::attempt).list();
+    }
+
+    @Transactional(readOnly = true)
+    int nextNumber(UUID itemId, UUID userId, boolean preview) {
+        return jdbc.sql("SELECT coalesce(max(number), 0) + 1 FROM quiz_attempt WHERE item_id = :item AND user_id = :user AND preview = :preview")
+                .param("item", itemId).param("user", userId).param("preview", preview).query(Integer.class).single();
+    }
+
+    /** Cuántas veces salió cada pregunta en los intentos anteriores de la persona en este cuestionario. */
+    @Transactional(readOnly = true)
+    Map<UUID, Integer> seenCounts(UUID itemId, UUID userId) {
+        Map<UUID, Integer> out = new HashMap<>();
+        jdbc.sql("""
+                SELECT aq.question_id, count(*) AS n FROM quiz_attempt a JOIN quiz_attempt_question aq ON aq.attempt_id = a.id
+                 WHERE a.item_id = :item AND a.user_id = :user GROUP BY aq.question_id""")
+                .param("item", itemId).param("user", userId)
+                .query(rs -> { out.put(rs.getObject("question_id", UUID.class), rs.getInt("n")); });
+        return out;
+    }
+
+    /** Las candidatas del azar de cada categoría ({@link QuizStore#RANDOM_CANDIDATE}), en un orden estable. */
+    @Transactional(readOnly = true)
+    Map<UUID, List<UUID>> randomCandidates(UUID itemId, Collection<UUID> categoryIds) {
+        Map<UUID, List<UUID>> out = new LinkedHashMap<>();
+        if (categoryIds.isEmpty()) return out;
+        jdbc.sql("SELECT q.category_id, q.id FROM quiz_question q WHERE q.category_id IN (:categories) AND " + QuizStore.RANDOM_CANDIDATE
+                        + " ORDER BY q.id")
+                .param("categories", List.copyOf(categoryIds)).param("item", itemId)
+                .query(rs -> {
+                    out.computeIfAbsent(rs.getObject("category_id", UUID.class), k -> new java.util.ArrayList<>())
+                            .add(rs.getObject("id", UUID.class));
+                });
+        return out;
+    }
+
+    /** Las preguntas del banco (archivadas o no: una fija archivada sigue en el cuestionario), con su versión vigente. */
+    @Transactional(readOnly = true)
+    Map<UUID, BankQuestion> bankQuestions(Collection<UUID> ids) {
+        Map<UUID, BankQuestion> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        jdbc.sql("SELECT id, type, name, text_md, images, general_feedback_md, data, version FROM quiz_question WHERE id IN (:ids)")
+                .param("ids", List.copyOf(ids))
+                .query(rs -> {
+                    UUID id = rs.getObject("id", UUID.class);
+                    List<UUID> images = List.of(json.readValue(rs.getString("images"), UUID[].class));
+                    Snapshot s = new Snapshot(QuestionType.valueOf(rs.getString("type")), rs.getString("name"), rs.getString("text_md"),
+                            images, rs.getString("general_feedback_md"), json.readValue(rs.getString("data"), QuestionData.class));
+                    out.put(id, new BankQuestion(id, rs.getInt("version"), s));
+                });
+        return out;
+    }
+
+    @Transactional
+    void insert(Attempt a, List<NewQuestion> questions) {
+        UUID tenant = TenantContext.require();
+        jdbc.sql("""
+                INSERT INTO quiz_attempt (id, tenant_id, item_id, course_id, user_id, number, state, preview, started_at, deadline_at)
+                VALUES (:id, :tenant, :item, :course, :user, :number, 'IN_PROGRESS', :preview, :started, :deadline)""")
+                .param("id", a.id()).param("tenant", tenant).param("item", a.itemId()).param("course", a.courseId())
+                .param("user", a.userId()).param("number", a.number()).param("preview", a.preview())
+                .param("started", odt(a.startedAt())).param("deadline", odt(a.deadlineAt())).update();
+        for (NewQuestion q : questions) {
+            jdbc.sql("""
+                    INSERT INTO quiz_attempt_question (id, tenant_id, attempt_id, position, page, slot_id, question_id, question_version,
+                                                       snapshot, option_order, points_max)
+                    VALUES (:id, :tenant, :attempt, :position, :page, :slot, :question, :version, CAST(:snapshot AS jsonb),
+                            CAST(:order AS jsonb), :points)""")
+                    .param("id", UUID.randomUUID()).param("tenant", tenant).param("attempt", a.id()).param("position", q.position())
+                    .param("page", q.page()).param("slot", q.slotId()).param("question", q.questionId()).param("version", q.version())
+                    .param("snapshot", json.writeValueAsString(q.snapshot()))
+                    .param("order", q.optionOrder() == null ? null : json.writeValueAsString(q.optionOrder()))
+                    .param("points", q.pointsMax()).update();
+        }
+    }
+
+    /** Lo deja enviado: estado ({@code NEEDS_GRADING} o {@code GRADED}), hora y puntos. */
+    @Transactional
+    void finish(UUID attemptId, String state, Instant submittedAt, BigDecimal rawPoints, BigDecimal rawMax) {
+        jdbc.sql("""
+                UPDATE quiz_attempt SET state = :state, submitted_at = :at, raw_points = :points, raw_max = :max
+                 WHERE id = :id AND state = 'IN_PROGRESS'""")
+                .param("state", state).param("at", odt(submittedAt)).param("points", rawPoints).param("max", rawMax)
+                .param("id", attemptId).update();
+    }
+
+    // ------------------------------------------------------------------ preguntas del intento
+
+    @Transactional(readOnly = true)
+    List<QuestionRow> questions(UUID attemptId) {
+        return jdbc.sql(SELECT_QUESTION + " WHERE attempt_id = :attempt ORDER BY position").param("attempt", attemptId)
+                .query(this::question).list();
+    }
+
+    @Transactional(readOnly = true)
+    Optional<QuestionRow> question(UUID attemptId, int position) {
+        return jdbc.sql(SELECT_QUESTION + " WHERE attempt_id = :attempt AND position = :position")
+                .param("attempt", attemptId).param("position", position).query(this::question).optional();
+    }
+
+    /**
+     * Guarda la respuesta solo si {@code seq} es mayor que la guardada (la comparación la hace la base, así dos escrituras con la misma
+     * secuencia no ganan las dos); falso si la guardada es igual o más nueva.
+     */
+    @Transactional
+    boolean saveAnswer(UUID attemptId, int position, String responseJson, int seq, Instant at) {
+        return jdbc.sql("""
+                UPDATE quiz_attempt_question SET response = CAST(:response AS jsonb), seq = :seq, saved_at = :at
+                 WHERE attempt_id = :attempt AND position = :position AND seq < :seq""")
+                .param("response", responseJson).param("seq", seq).param("at", odt(at)).param("attempt", attemptId)
+                .param("position", position).update() > 0;
+    }
+
+    /** Marca o desmarca la pregunta para revisar; falso si no existe esa posición. */
+    @Transactional
+    boolean setFlag(UUID attemptId, int position, boolean flagged) {
+        return jdbc.sql("UPDATE quiz_attempt_question SET flagged = :flagged WHERE attempt_id = :attempt AND position = :position")
+                .param("flagged", flagged).param("attempt", attemptId).param("position", position).update() > 0;
+    }
+
+    /** La corrección automática al enviar: fracción y puntos (nulos si la pregunta se califica a mano o no puntúa). */
+    @Transactional
+    void grade(UUID questionRowId, BigDecimal fraction, BigDecimal points) {
+        jdbc.sql("UPDATE quiz_attempt_question SET fraction = :fraction, points = :points WHERE id = :id")
+                .param("fraction", fraction).param("points", points).param("id", questionRowId).update();
+    }
+
+    // ------------------------------------------------------------------ mapeo
+
+    private Attempt attempt(ResultSet rs, int n) throws SQLException {
+        return new Attempt(rs.getObject("id", UUID.class), rs.getObject("item_id", UUID.class), rs.getObject("course_id", UUID.class),
+                rs.getObject("user_id", UUID.class), rs.getInt("number"), rs.getString("state"), rs.getBoolean("preview"),
+                instant(rs, "started_at"), instant(rs, "deadline_at"), instant(rs, "submitted_at"), rs.getBigDecimal("raw_points"),
+                rs.getBigDecimal("raw_max"));
+    }
+
+    private QuestionRow question(ResultSet rs, int n) throws SQLException {
+        String order = rs.getString("option_order");
+        return new QuestionRow(rs.getObject("id", UUID.class), rs.getInt("position"), rs.getInt("page"),
+                rs.getObject("question_id", UUID.class), rs.getInt("question_version"),
+                json.readValue(rs.getString("snapshot"), Snapshot.class), order == null ? null : json.readValue(order, OptionOrder.class),
+                rs.getBigDecimal("points_max"), rs.getString("response"), rs.getInt("seq"), rs.getBoolean("flagged"),
+                rs.getBigDecimal("fraction"), rs.getBigDecimal("points"), rs.getString("comment"));
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime v = rs.getObject(column, OffsetDateTime.class);
+        return v == null ? null : v.toInstant();
+    }
+
+    private static OffsetDateTime odt(Instant i) { return i == null ? null : i.atOffset(ZoneOffset.UTC); }
+}

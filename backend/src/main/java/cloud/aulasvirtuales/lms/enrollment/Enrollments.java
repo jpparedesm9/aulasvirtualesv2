@@ -9,6 +9,8 @@ import java.util.UUID;
 public interface Enrollments {
     /** ¿Tiene el usuario una matrícula vigente (activa y dentro de su ventana) en el curso? */
     boolean isEnrolled(UUID userId, UUID courseId);
+    /** ¿Tiene el usuario una matrícula vigente en el curso con un rol de arquetipo estudiante? (p. ej. quien puede rendir un cuestionario) */
+    boolean isEnrolledStudent(UUID userId, UUID courseId);
     /** Cursos en los que el usuario tiene una matrícula vigente. */
     List<UUID> courseIdsOf(UUID userId);
     /** Usuarios con una matrícula vigente en el curso (sin repetidos). */

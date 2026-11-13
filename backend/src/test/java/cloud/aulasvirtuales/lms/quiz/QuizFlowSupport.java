@@ -172,6 +172,29 @@ public abstract class QuizFlowSupport extends AbstractIntegrationTest {
         return out.get();
     }
 
+    /** Pregunta del banco con un {@code data} cualquiera (JSON); {@code categoryId} nulo = la categoría por omisión. Devuelve su id. */
+    protected String question(String course, String type, String name, String dataJson, String categoryId) {
+        String category = categoryId == null ? "" : ",\"categoryId\":\"" + categoryId + "\"";
+        var r = api.post(teacher, bank(course) + "/questions", """
+                {"type":"%s","name":"%s","textMd":"Enunciado de %s","generalFeedbackMd":"General de %s","data":%s%s}"""
+                .formatted(type, name, name, name, dataJson, category));
+        assertThat(r).as(TenantApi.body(r)).hasStatus(201);
+        return TenantApi.json(r, "$.id");
+    }
+
+    /** Reemplaza la estructura del cuestionario (lista JSON de casillas) como la docente. */
+    protected void structure(String itemId, String slotsJson) {
+        var r = api.put(teacher, quiz(itemId) + "/structure", slotsJson);
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+    }
+
+    /** Publica el cuestionario y su sección: lo ven los estudiantes. */
+    protected void publish(String itemId) {
+        String section = tenantQuery(String.class, "SELECT section_id::text FROM course_item WHERE id = ?::uuid", itemId);
+        assertThat(api.put(teacher, "/api/tenant/sections/" + section + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        assertThat(api.put(teacher, "/api/tenant/items/" + itemId + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+    }
+
     /** Intento ya enviado de la alumna (vista previa o real); devuelve su id. */
     protected UUID attempt(UUID item, String course, int number, boolean preview) {
         UUID id = UUID.randomUUID();

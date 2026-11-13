@@ -65,13 +65,33 @@ public class QuizAccess {
         return require(courseId, Capabilities.ASSIGNMENT_GRADE);
     }
 
-    /** ¿Puede rendir? Matrícula vigente en el curso y sin {@code course:update} ni {@code assignment:grade} (el personal no rinde). */
+    /**
+     * ¿Puede rendir? Matrícula vigente de estudiante (rol de arquetipo STUDENT) en el curso y sin {@code course:update} ni
+     * {@code assignment:grade} (el personal no rinde: usa la vista previa).
+     */
     boolean canAttempt(UUID courseId, UUID userId) {
         Optional<CourseView> course = courses.find(courseId);
-        if (course.isEmpty()) return false;
-        long node = course.get().nodeId();
-        return enrollments.isEnrolled(userId, courseId) && !permissions.has(userId, Capabilities.COURSE_UPDATE, node)
+        return course.isPresent() && canAttempt(course.get(), userId);
+    }
+
+    private boolean canAttempt(CourseView course, UUID userId) {
+        long node = course.nodeId();
+        return enrollments.isEnrolledStudent(userId, course.id()) && !permissions.has(userId, Capabilities.COURSE_UPDATE, node)
                 && !permissions.has(userId, Capabilities.ASSIGNMENT_GRADE, node);
+    }
+
+    /** Quien rinde (spec §7, comprobación 1): el curso (404 si no existe) y {@link #canAttempt}; si no, 403. */
+    Ctx requireAttempter(UUID courseId) {
+        CourseView course = courses.find(courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        UUID me = AuthenticatedPrincipal.current().userId();
+        if (!canAttempt(course, me)) throw new DomainException(ErrorCode.FORBIDDEN);
+        return new Ctx(course, me);
+    }
+
+    /** El curso (404 si no existe) y quien pregunta, sin más permisos: para sus propios intentos, que se comprueban por dueño. */
+    Ctx requireCourse(UUID courseId) {
+        CourseView course = courses.find(courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        return new Ctx(course, AuthenticatedPrincipal.current().userId());
     }
 
     /** ¿Tiene {@code userId} {@code course:update} en el nodo de un curso? (p. ej. los cursos de los que se puede copiar). */

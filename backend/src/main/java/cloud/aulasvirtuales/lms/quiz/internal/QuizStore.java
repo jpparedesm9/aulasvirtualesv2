@@ -99,6 +99,15 @@ public class QuizStore {
         return jdbc.sql(SELECT + " WHERE a.item_id = :item FOR UPDATE OF a").param("item", itemId).query(this::map).optional();
     }
 
+    /**
+     * Como {@link #find} con la configuración en modo compartido: empezar un intento (después del {@code FOR KEY SHARE} del ítem)
+     * espera a una edición en curso de la configuración o de la estructura, sin serializarse con los demás inicios.
+     */
+    @Transactional
+    Optional<Config> findForShare(UUID itemId) {
+        return jdbc.sql(SELECT + " WHERE a.item_id = :item FOR SHARE OF a").param("item", itemId).query(this::map).optional();
+    }
+
     @Transactional
     void update(Config c) {
         jdbc.sql("""

@@ -25,6 +25,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
     Optional<Enrollment> findByIdAndCourseId(UUID id, UUID courseId);
     boolean existsByCourseIdAndUserIdAndEffectiveTrue(UUID courseId, UUID userId);
     boolean existsByCourseIdAndUserIdAndRoleCodeIn(UUID courseId, UUID userId, Collection<String> roleCodes);
+    boolean existsByCourseIdAndUserIdAndEffectiveTrueAndRoleCodeIn(UUID courseId, UUID userId, Collection<String> roleCodes);
     long countByMethodId(UUID methodId);
     List<Enrollment> findByCourseIdAndUserId(UUID courseId, UUID userId);
     List<Enrollment> findByCourseIdAndUserIdIn(UUID courseId, Collection<UUID> userIds);
