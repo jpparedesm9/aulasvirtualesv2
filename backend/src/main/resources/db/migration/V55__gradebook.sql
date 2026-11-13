@@ -42,7 +42,10 @@ CREATE TABLE gradebook_item (
   weight           numeric(5,2) CHECK (weight IS NULL OR (weight >= 0 AND weight <= 100)),
   published        boolean NOT NULL DEFAULT false,
   position         int NOT NULL DEFAULT 0,
-  UNIQUE (course_id, activity_item_id)
+  UNIQUE (course_id, activity_item_id),
+  CHECK ((source = 'ACTIVITY') = (activity_item_id IS NOT NULL)),
+  CHECK (source <> 'MANUAL' OR max_points IS NOT NULL),
+  CHECK (source <> 'QUALITATIVE' OR labels IS NOT NULL)
 );
 CREATE INDEX gradebook_item_category_idx ON gradebook_item(category_id, position);
 
@@ -60,7 +63,8 @@ CREATE TABLE gradebook_cell (
   updated_by       uuid REFERENCES app_user(id) ON DELETE SET NULL,
   updated_at       timestamptz NOT NULL DEFAULT now(),
   version          bigint NOT NULL DEFAULT 0,
-  CHECK ((item_id IS NULL) <> (activity_item_id IS NULL))
+  CHECK ((item_id IS NULL) <> (activity_item_id IS NULL)),
+  CHECK (NOT exempt OR exempt_reason IS NOT NULL)
 );
 CREATE UNIQUE INDEX gradebook_cell_item_idx ON gradebook_cell(item_id, user_id) WHERE item_id IS NOT NULL;
 CREATE UNIQUE INDEX gradebook_cell_activity_idx ON gradebook_cell(activity_item_id, user_id) WHERE activity_item_id IS NOT NULL;
@@ -77,7 +81,9 @@ CREATE TABLE gradebook_cell_history (
   after     jsonb,
   reason    text CHECK (reason IS NULL OR char_length(reason) <= 500),
   actor_id  uuid REFERENCES app_user(id) ON DELETE SET NULL,
-  source    text NOT NULL,
+  -- origen del cambio: GRID (edición en la grilla), IMPORT (CSV), CLOSE y REOPEN (cierre/reapertura de bloque), EXEMPT
+  -- (exoneración), ACTIVITY (nota de una tarea), SYSTEM (recálculos y migraciones)
+  source    text NOT NULL CHECK (source IN ('GRID', 'IMPORT', 'CLOSE', 'REOPEN', 'EXEMPT', 'ACTIVITY', 'SYSTEM')),
   at        timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX gradebook_cell_history_user_idx ON gradebook_cell_history(course_id, user_id, at);

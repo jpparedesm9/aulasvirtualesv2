@@ -38,14 +38,63 @@ class GradebookSchemaTest extends AbstractIntegrationTest {
                 "gradebook_snapshot", "gradebook_template");
     }
 
+    /** Vuelve a ejecutar el bloque DO de V55 (el mismo texto del archivo) sobre una institución que ya existía antes de la migración. */
     @Test
-    void existingTenantsGetGradesViewallForManagersOnly() {
+    void theMigrationGrantsGradesViewallToManagerRolesOfExistingTenants() throws Exception {
         var t = fixtures.provision("gradev");
         JdbcTemplate j = ownerJdbc();
+        j.update("DELETE FROM role_capability WHERE tenant_id = ? AND capability_code = 'grades:viewall'", t.tenantId());
+        String sql = new String(new org.springframework.core.io.ClassPathResource("db/migration/V55__gradebook.sql")
+                .getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        j.execute(sql.substring(sql.indexOf("DO $$")));
         List<String> granted = j.queryForList("""
-                SELECT r.code || ' ' || rc.capability_code FROM role_capability rc JOIN role r ON r.id = rc.role_id
+                SELECT r.code || ' ' || coalesce(r.archetype, '-') FROM role_capability rc JOIN role r ON r.id = rc.role_id
                 WHERE rc.tenant_id = ? AND rc.capability_code = 'grades:viewall' ORDER BY 1""", String.class, t.tenantId());
-        assertThat(granted).containsExactly("admin grades:viewall");
+        assertThat(granted).containsExactly("admin MANAGER");
+        j.update("DELETE FROM tenant WHERE id = ?", t.tenantId());
+    }
+
+    @Test
+    void itemShapeIsEnforcedBySource() {
+        var t = fixtures.provision("gradeb3");
+        JdbcTemplate j = ownerJdbc();
+        UUID course = course(t);
+        UUID root = insertRoot(j, t, course);
+        UUID activity = UUID.randomUUID();
+        String sql = "INSERT INTO gradebook_item(id, tenant_id, course_id, category_id, source, activity_item_id, name, max_points, labels) "
+                + "VALUES (?, ?, ?, ?, ?, ?, 'X', ?, ?::jsonb)";
+        // ACTIVITY sin actividad; MANUAL con actividad; MANUAL sin máximo; QUALITATIVE sin etiquetas
+        assertThatThrownBy(() -> j.update(sql, UUID.randomUUID(), t.tenantId(), course, root, "ACTIVITY", null, null, null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> j.update(sql, UUID.randomUUID(), t.tenantId(), course, root, "MANUAL", activity, 10, null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> j.update(sql, UUID.randomUUID(), t.tenantId(), course, root, "MANUAL", null, null, null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> j.update(sql, UUID.randomUUID(), t.tenantId(), course, root, "QUALITATIVE", null, null, null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(j.update(sql, UUID.randomUUID(), t.tenantId(), course, root, "MANUAL", null, 10, null)).isEqualTo(1);
+        assertThat(j.update(sql, UUID.randomUUID(), t.tenantId(), course, root, "QUALITATIVE", null, null, "[\"A\",\"B\"]")).isEqualTo(1);
+        j.update("DELETE FROM tenant WHERE id = ?", t.tenantId());
+    }
+
+    @Test
+    void exemptionNeedsAReasonAndHistorySourceIsOneOfTheKnownOrigins() {
+        var t = fixtures.provision("gradeb4");
+        JdbcTemplate j = ownerJdbc();
+        UUID course = course(t);
+        UUID root = insertRoot(j, t, course);
+        UUID item = UUID.randomUUID();
+        j.update("INSERT INTO gradebook_item(id, tenant_id, course_id, category_id, source, name, max_points) VALUES (?, ?, ?, ?, 'MANUAL', 'L', 10)",
+                item, t.tenantId(), course, root);
+        UUID user = j.queryForObject("SELECT id FROM app_user WHERE tenant_id = ? LIMIT 1", UUID.class, t.tenantId());
+        String cell = "INSERT INTO gradebook_cell(id, tenant_id, item_id, course_id, user_id, exempt, exempt_reason) VALUES (?, ?, ?, ?, ?, true, ?)";
+        assertThatThrownBy(() -> j.update(cell, UUID.randomUUID(), t.tenantId(), item, course, user, null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(j.update(cell, UUID.randomUUID(), t.tenantId(), item, course, user, "Convalidada")).isEqualTo(1);
+        String hist = "INSERT INTO gradebook_cell_history(id, tenant_id, course_id, user_id, ref, source) VALUES (?, ?, ?, ?, ?, ?)";
+        assertThatThrownBy(() -> j.update(hist, UUID.randomUUID(), t.tenantId(), course, user, item, "OTHER"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(j.update(hist, UUID.randomUUID(), t.tenantId(), course, user, item, "GRID")).isEqualTo(1);
         j.update("DELETE FROM tenant WHERE id = ?", t.tenantId());
     }
 

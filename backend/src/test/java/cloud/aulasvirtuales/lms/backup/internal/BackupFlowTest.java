@@ -579,14 +579,17 @@ class BackupFlowTest extends AbstractIntegrationTest {
         World w = populate();
         UUID course = UUID.fromString(w.courseId()), student = UUID.fromString(w.studentId());
         // el id de la categoría es menor que el de su bloque: el orden del volcado debe ser por nivel, no por id
-        UUID root = new UUID(0, 3), block = new UUID(0, 2), category = new UUID(0, 1), item = UUID.randomUUID(), cell = UUID.randomUUID();
+        UUID root = new UUID(0, 5), block = new UUID(0, 4), category = new UUID(0, 3), top = new UUID(0, 2), sub = new UUID(0, 1), item = UUID.randomUUID(), cell = UUID.randomUUID();
         tenantSql(j -> {
             j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, NULL, 'ROOT', 'Curso')", root, t.tenantId(), course);
             j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'BLOCK', 'Parcial 1')", block, t.tenantId(), course, root);
             j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'CATEGORY', 'Deberes')", category, t.tenantId(), course, block);
+            // categoría directa bajo la raíz (id mayor) con una hija (id menor): la hija no puede restaurarse antes
+            j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'CATEGORY', 'Tareas')", top, t.tenantId(), course, root);
+            j.update("INSERT INTO gradebook_category(id, tenant_id, course_id, parent_id, kind, name) VALUES (?, ?, ?, ?, 'CATEGORY', 'Extra')", sub, t.tenantId(), course, top);
             j.update("INSERT INTO gradebook_item(id, tenant_id, course_id, category_id, source, name, max_points) VALUES (?, ?, ?, ?, 'MANUAL', 'Lección', 10)", item, t.tenantId(), course, category);
             j.update("INSERT INTO gradebook_cell(id, tenant_id, item_id, course_id, user_id, points) VALUES (?, ?, ?, ?, ?, 8.5)", cell, t.tenantId(), item, course, student);
-            j.update("INSERT INTO gradebook_cell_history(id, tenant_id, course_id, user_id, ref, after, source) VALUES (?, ?, ?, ?, ?, '{\"points\":8.5}'::jsonb, 'MANUAL')", UUID.randomUUID(), t.tenantId(), course, student, cell);
+            j.update("INSERT INTO gradebook_cell_history(id, tenant_id, course_id, user_id, ref, after, source) VALUES (?, ?, ?, ?, ?, '{\"points\":8.5}'::jsonb, 'GRID')", UUID.randomUUID(), t.tenantId(), course, student, cell);
             j.update("INSERT INTO gradebook_snapshot(id, tenant_id, category_id, user_id, cells, totals) VALUES (?, ?, ?, ?, '[]'::jsonb, '{\"total\":8.5}'::jsonb)", UUID.randomUUID(), t.tenantId(), block, student);
             j.update("INSERT INTO gradebook_template(tenant_id, payload) VALUES (?, '{\"scale\":10}'::jsonb)", t.tenantId());
             return null;
@@ -605,9 +608,11 @@ class BackupFlowTest extends AbstractIntegrationTest {
         restore(id);
 
         List<String> names = tenantSql(j -> j.queryForList("SELECT name FROM gradebook_category ORDER BY name", String.class));
-        assertThat(names).containsExactly("Curso", "Deberes", "Parcial 1");
+        assertThat(names).containsExactly("Curso", "Deberes", "Extra", "Parcial 1", "Tareas");
         UUID parent = tenantSql(j -> j.queryForObject("SELECT parent_id FROM gradebook_category WHERE id = ?", UUID.class, category));
         assertThat(parent).isEqualTo(block);
+        UUID subParent = tenantSql(j -> j.queryForObject("SELECT parent_id FROM gradebook_category WHERE id = ?", UUID.class, sub));
+        assertThat(subParent).isEqualTo(top);
         java.math.BigDecimal points = tenantSql(j -> j.queryForObject("SELECT points FROM gradebook_cell WHERE id = ?", java.math.BigDecimal.class, cell));
         assertThat(points).isEqualByComparingTo("8.5");
         Integer history = tenantSql(j -> j.queryForObject("SELECT count(*) FROM gradebook_cell_history", Integer.class));
