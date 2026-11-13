@@ -6,7 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -20,6 +22,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 @Component
 class StructureStore {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(StructureStore.class);
 
     record Cat(UUID id, UUID parentId, String kind, String name, String method, BigDecimal weight, int position, LocalDate startsOn,
                LocalDate endsOn, UUID templateBlockId, String status, long version) {
@@ -86,11 +90,46 @@ class StructureStore {
     // ---- escritura
 
     /** Crea la raíz del curso si no existe (la primera escritura) y la bloquea para serializar los cambios del árbol. */
-    void lockRoot(UUID courseId, UUID rootId, String name) {
-        jdbc.update("""
+    boolean lockRoot(UUID courseId, UUID rootId, String name) {
+        boolean created = jdbc.update("""
                 INSERT INTO gradebook_category (id, tenant_id, course_id, parent_id, kind, name, method, position)
-                VALUES (?, ?, ?, NULL, 'ROOT', ?, 'SUM', 0) ON CONFLICT DO NOTHING""", rootId, TenantContext.require(), courseId, name);
+                VALUES (?, ?, ?, NULL, 'ROOT', ?, 'SUM', 0) ON CONFLICT DO NOTHING""", rootId, TenantContext.require(), courseId, name) == 1;
         jdbc.queryForObject("SELECT id FROM gradebook_category WHERE course_id = ? AND kind = 'ROOT' FOR UPDATE", UUID.class, courseId);
+        return created;
+    }
+
+    boolean rootExists(UUID courseId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM gradebook_category WHERE course_id = ? AND kind = 'ROOT')", Boolean.class, courseId));
+    }
+
+    /** Bloquea las filas de estos ítems: un escritor de celdas que las validó antes de un cambio no se cuela entre la comprobación y el cambio. */
+    void lockItems(Collection<UUID> ids) {
+        if (ids.isEmpty()) return;
+        jdbc.queryForList("SELECT id FROM gradebook_item WHERE id = ANY (CAST(? AS uuid[])) FOR UPDATE", UUID.class, pg(ids));
+    }
+
+    record CellRow(UUID userId, BigDecimal points, String label, boolean exempt, String exemptReason) { }
+
+    List<CellRow> cellsOf(UUID itemId) {
+        return jdbc.query("SELECT user_id, points, label, exempt, exempt_reason FROM gradebook_cell WHERE item_id = ?",
+                (rs, n) -> new CellRow(rs.getObject(1, UUID.class), rs.getBigDecimal(2), rs.getString(3), rs.getBoolean(4), rs.getString(5)), itemId);
+    }
+
+    /** Borra el ítem (sus celdas caen en cascada) dejando en el historial el valor que tenía cada celda. */
+    void deleteItem(UUID courseId, Itm item, UUID actorId) {
+        for (CellRow c : cellsOf(item.id())) {
+            Map<String, Object> before = new LinkedHashMap<>();
+            before.put("item", item.name());
+            before.put("points", c.points());
+            before.put("label", c.label());
+            before.put("exempt", c.exempt());
+            before.put("exemptReason", c.exemptReason());
+            jdbc.update("""
+                    INSERT INTO gradebook_cell_history (id, tenant_id, course_id, user_id, ref, before, after, reason, actor_id, source)
+                    VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), NULL, 'item_deleted', ?, 'SYSTEM')""", UUID.randomUUID(), TenantContext.require(), courseId,
+                    c.userId(), item.id(), json.writeValueAsString(before), actorId);
+        }
+        jdbc.update("DELETE FROM gradebook_item WHERE id = ?", item.id());
     }
 
     void insertCategory(UUID courseId, Cat c) {
@@ -111,7 +150,7 @@ class StructureStore {
     }
 
     void setCategoryPosition(UUID id, int position) {
-        jdbc.update("UPDATE gradebook_category SET position = ? WHERE id = ? AND position <> ?", position, id, position);
+        jdbc.update("UPDATE gradebook_category SET position = ?, version = version + 1 WHERE id = ? AND position <> ?", position, id, position);
     }
 
     void setCategoryWeight(UUID id, BigDecimal weight) {
@@ -185,6 +224,7 @@ class StructureStore {
         try {
             return json.readValue(raw, new TypeReference<List<String>>() { });
         } catch (JacksonException e) {
+            log.warn("etiquetas ilegibles en gradebook_item: {}", e.getMessage());
             return List.of();
         }
     }

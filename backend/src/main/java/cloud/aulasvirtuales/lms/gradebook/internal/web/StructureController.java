@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.CategoryInpu
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.CategoryMove;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.CategoryUpdate;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.ItemInput;
+import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.Leave;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.ItemMove;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.ItemUpdate;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.StructureView;
@@ -57,8 +58,8 @@ public class StructureController {
     }
 
     @DeleteMapping("/categories/{id}")
-    public ResponseEntity<StructureView> deleteCategory(@PathVariable UUID courseId, @PathVariable UUID id) {
-        return noStore(HttpStatus.OK, structure.deleteCategory(courseId, id));
+    public ResponseEntity<StructureView> deleteCategory(@PathVariable UUID courseId, @PathVariable UUID id, @RequestBody(required = false) Leave body) {
+        return noStore(HttpStatus.OK, structure.deleteCategory(courseId, id, body));
     }
 
     @PostMapping("/items")
@@ -69,6 +70,11 @@ public class StructureController {
     @PutMapping("/items/{id}")
     public ResponseEntity<StructureView> updateItem(@PathVariable UUID courseId, @PathVariable UUID id, @RequestBody ItemUpdate body) {
         return noStore(HttpStatus.OK, structure.updateItem(courseId, id, body));
+    }
+
+    @DeleteMapping("/items/{id}")
+    public ResponseEntity<StructureView> deleteItem(@PathVariable UUID courseId, @PathVariable UUID id, @RequestBody(required = false) Leave body) {
+        return noStore(HttpStatus.OK, structure.deleteItem(courseId, id, body));
     }
 
     /** {@code id}: la fila del ítem o, para una tarea que aún no la tiene, la propia tarea. */

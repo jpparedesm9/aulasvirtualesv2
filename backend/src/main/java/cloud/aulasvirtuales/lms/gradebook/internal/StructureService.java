@@ -17,7 +17,7 @@ import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -66,15 +67,19 @@ public class StructureService {
 
     public record CategoryInput(UUID parentId, String kind, String name, String method, LocalDate startsOn, LocalDate endsOn) { }
 
-    public record CategoryUpdate(String name, String method, LocalDate startsOn, LocalDate endsOn, List<WeightInput> weights) { }
+    public record CategoryUpdate(String name, String method, LocalDate startsOn, LocalDate endsOn, List<WeightInput> weights, Long version) { }
 
-    public record CategoryMove(UUID parentId, Integer position) { }
+    /** {@code sourceWeights}: el reparto nuevo del padre de origen cuando se lleva un hijo con porcentaje. */
+    public record CategoryMove(UUID parentId, Integer position, Long version, List<WeightInput> sourceWeights) { }
+
+    /** Cuerpo opcional de los borrados: {@code version} de la categoría y el reparto nuevo del padre si el borrado lo deja sin sumar 100. */
+    public record Leave(Long version, List<WeightInput> weights) { }
 
     public record ItemInput(UUID categoryId, String source, String name, BigDecimal maxPoints, List<String> labels) { }
 
     public record ItemUpdate(String name, BigDecimal maxPoints, List<String> labels) { }
 
-    public record ItemMove(UUID categoryId, Integer position) { }
+    public record ItemMove(UUID categoryId, Integer position, List<WeightInput> sourceWeights) { }
 
     public record WeightInput(UUID id, BigDecimal weight) { }
 
@@ -85,9 +90,11 @@ public class StructureService {
     private final AssignmentGradeSource activities;
     private final StructureStore store;
     private final TemplateStore templates;
+    private final ZoneId zone;
 
     public StructureService(Courses courses, Permissions permissions, AssignmentGradeSource activities, StructureStore store,
-                            TemplateStore templates) {
+                            TemplateStore templates, GradebookProperties properties) {
+        this.zone = properties.zoneId();
         this.courses = courses;
         this.permissions = permissions;
         this.activities = activities;
@@ -97,8 +104,11 @@ public class StructureService {
 
     // ---- lectura
 
-    /** Quien edita el curso, califica (tareas) o ve todas las notas puede ver la estructura; 403 al resto. */
-    @Transactional(readOnly = true)
+    /**
+     * Quien edita el curso, califica (tareas) o ve todas las notas puede ver la estructura; 403 al resto. La primera vez que se toca el
+     * libro de un curso se crea su raíz (con la plantilla de la institución, si la hay), de modo que leer también puede escribir.
+     */
+    @Transactional
     public StructureView structure(UUID courseId) {
         CourseView course = courses.require(courseId);
         UUID me = currentUser();
@@ -125,6 +135,7 @@ public class StructureService {
         String name = name(in.name());
         String method = method(in.method(), "SUM");
         checkDates(in.startsOn(), in.endsOn());
+        if (kind.equals("BLOCK")) checkNoOverlap(m, null, in.startsOn(), in.endsOn());
         store.insertCategory(m.course.id(), new Cat(UUID.randomUUID(), parent.id(), kind, name, method, parent.isPercent() ? ZERO : null,
                 m.childCategories(parent).size(), in.startsOn(), in.endsOn(), null, "OPEN", 0));
         return view(reload(m));
@@ -134,6 +145,7 @@ public class StructureService {
     public StructureView updateCategory(UUID courseId, UUID id, CategoryUpdate in) {
         Model m = begin(courseId);
         Cat c = m.cat(id);
+        checkVersion(c, in.version());
         String name = name(in.name());
         String method = method(in.method(), null);
         if (c.isRoot() && (in.startsOn() != null || in.endsOn() != null)) throw invalid("startsOn", "not_allowed");
@@ -141,7 +153,9 @@ public class StructureService {
         if (m.inClosed(c)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
         boolean renamed = !name.equals(c.name());
         boolean methodChanged = !method.equals(c.method());
-        if (m.locked(c) && (renamed || methodChanged)) throw new DomainException(ErrorCode.GRADEBOOK_TEMPLATE_LOCKED);
+        boolean datesChanged = !Objects.equals(in.startsOn(), c.startsOn()) || !Objects.equals(in.endsOn(), c.endsOn());
+        if (m.locked(c) && (renamed || methodChanged || datesChanged)) throw new DomainException(ErrorCode.GRADEBOOK_TEMPLATE_LOCKED);
+        if (c.kind().equals("BLOCK")) checkNoOverlap(m, c, in.startsOn(), in.endsOn());
         if (methodChanged && method.equals("SUM")) {
             if (!m.childCategories(c).isEmpty()) throw invalid("method", "sum_has_categories");
             for (Itm i : m.itemsOf(c)) store.setItemWeight(i.id(), null);
@@ -150,9 +164,11 @@ public class StructureService {
         if (methodChanged && method.equals("PERCENT")) {
             for (Itm i : m.itemsOf(c)) store.setItemWeight(i.id(), i.isQualitative() ? null : ZERO);
             for (Cat k : m.childCategories(c)) store.setCategoryWeight(k.id(), ZERO);
-            if (!m.percentChildren(c).isEmpty() && in.weights() == null) throw invalid("weights", "weights_must_sum_100", Map.of("sum", ZERO));
+            // las tareas sin fila se quedan en 0 % sin asignar; lo demás necesita su reparto en la misma petición
+            boolean realChildren = !m.childCategories(c).isEmpty() || m.itemsOf(c).stream().anyMatch(i -> !i.isQualitative());
+            if (realChildren && in.weights() == null) throw invalid("weights", "weights_must_sum_100", Map.of("sum", ZERO));
         }
-        if (method.equals("PERCENT") && in.weights() != null) applyWeights(m, c, in.weights());
+        if (method.equals("PERCENT") && in.weights() != null) applyWeights(m, c, m.percentChildren(c), in.weights());
         return view(reload(m));
     }
 
@@ -161,6 +177,7 @@ public class StructureService {
         Model m = begin(courseId);
         Cat c = m.cat(id);
         if (c.isRoot()) throw invalid("id", "root_not_movable");
+        checkVersion(c, mv.version());
         Cat target = mv.parentId() == null ? m.root : m.cat(mv.parentId());
         if (target.id().equals(c.id()) || m.subtree(c).contains(target.id())) throw invalid("parentId", "cycle");
         if (c.kind().equals("BLOCK") && !target.isRoot()) throw invalid("parentId", "block_only_under_root");
@@ -171,6 +188,7 @@ public class StructureService {
         }
         if (m.inClosed(c) || m.inClosed(target)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
         if (!sameParent && (m.locked(c) || m.lockedForAdd(target))) throw new DomainException(ErrorCode.GRADEBOOK_TEMPLATE_LOCKED);
+        if (!sameParent) release(m, m.cat(c.parentId()), c, mv.sourceWeights());
         List<Cat> siblings = new ArrayList<>(m.childCategories(target));
         siblings.removeIf(s -> s.id().equals(c.id()));
         int at = clamp(mv.position(), siblings.size());
@@ -184,22 +202,21 @@ public class StructureService {
     }
 
     @Transactional
-    public StructureView deleteCategory(UUID courseId, UUID id) {
+    public StructureView deleteCategory(UUID courseId, UUID id, Leave leave) {
         Model m = begin(courseId);
         Cat c = m.cat(id);
         if (c.isRoot()) throw invalid("id", "root_not_deletable");
+        checkVersion(c, leave == null ? null : leave.version());
         if (m.locked(c)) throw new DomainException(ErrorCode.GRADEBOOK_TEMPLATE_LOCKED);
         Set<UUID> subtree = m.subtree(c);
         if (m.cats.stream().anyMatch(k -> subtree.contains(k.id()) && k.isClosed())) throw new DomainException(ErrorCode.GRADEBOOK_CATEGORY_IN_USE);
         if (m.closedAbove(c)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
-        List<Itm> inside = m.items.stream().filter(i -> subtree.contains(i.categoryId())).toList();
+        // las celdas de las tareas (exoneraciones) cuelgan del ítem del curso y sobreviven: solo cuentan las de ítems manuales y cualitativos
         Set<UUID> itemIds = new HashSet<>();
-        Set<UUID> activityIds = new HashSet<>();
-        for (Itm i : inside) {
-            itemIds.add(i.id());
-            if (i.activityItemId() != null) activityIds.add(i.activityItemId());
-        }
-        if (store.hasCells(itemIds, activityIds) || store.hasSnapshots(subtree)) throw new DomainException(ErrorCode.GRADEBOOK_CATEGORY_IN_USE);
+        for (Itm i : m.items) if (subtree.contains(i.categoryId()) && !i.isActivity()) itemIds.add(i.id());
+        store.lockItems(itemIds);
+        if (store.hasCells(itemIds, Set.of()) || store.hasSnapshots(subtree)) throw new DomainException(ErrorCode.GRADEBOOK_CATEGORY_IN_USE);
+        release(m, m.cat(c.parentId()), c, leave == null ? null : leave.weights());
         store.deleteCategories(List.of(c.id()));        // la cascada se lleva el subárbol y sus ítems; las tareas vuelven a su sitio virtual
         return view(reload(m));
     }
@@ -211,7 +228,7 @@ public class StructureService {
         Cat parent = in.parentId() == null ? m.root : m.cat(in.parentId());
         if (!parent.isPercent()) throw invalid("parentId", "not_percent");
         if (m.inClosed(parent)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
-        applyWeights(m, parent, in.weights() == null ? List.of() : in.weights());
+        applyWeights(m, parent, m.percentChildren(parent), in.weights() == null ? List.of() : in.weights());
         return view(reload(m));
     }
 
@@ -244,6 +261,7 @@ public class StructureService {
         if (m.inClosed(parent)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
         BigDecimal max = i.maxPoints();
         List<String> labels = i.labels();
+        store.lockItems(List.of(i.id()));       // una escritura de celdas que ya validó contra el valor viejo espera a este cambio
         if (i.isQualitative()) {
             labels = labels(in.labels());
             Set<String> kept = new HashSet<>(labels);
@@ -266,10 +284,9 @@ public class StructureService {
         if (row.isEmpty() && virtual.isEmpty()) throw new DomainException(ErrorCode.NOT_FOUND);
         Cat target = mv.categoryId() == null ? m.root : m.cat(mv.categoryId());
         if (m.inClosed(target)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
-        if (row.isPresent()) {
-            Cat from = m.cat(row.get().categoryId());
-            if (m.inClosed(from)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
-        }
+        Cat from = row.isPresent() ? m.cat(row.get().categoryId()) : m.placementOf(virtual.get());
+        if (m.inClosed(from)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
+        if (row.isPresent() && !from.id().equals(target.id())) release(m, from, row.get(), mv.sourceWeights());
         UUID itemId = row.map(Itm::id).orElseGet(UUID::randomUUID);
         List<Itm> siblings = new ArrayList<>(m.itemsOf(target));
         siblings.removeIf(s -> s.id().equals(itemId));
@@ -293,7 +310,25 @@ public class StructureService {
         return view(reload(m));
     }
 
-    /** Solo ítems {@code MANUAL} y {@code QUALITATIVE}: los de actividad están siempre publicados. */
+    /** Borra un ítem manual o cualitativo con sus celdas; el historial recuerda lo que tenía cada una. Las tareas no se borran aquí. */
+    @Transactional
+    public StructureView deleteItem(UUID courseId, UUID id, Leave leave) {
+        Model m = begin(courseId);
+        Itm i = m.row(id).orElse(null);
+        if (i == null) {
+            if (m.virtual(id).isPresent()) throw invalid("source", "activity_read_only");
+            throw new DomainException(ErrorCode.NOT_FOUND);
+        }
+        if (i.isActivity()) throw invalid("source", "activity_read_only");
+        Cat parent = m.cat(i.categoryId());
+        if (m.inClosed(parent)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
+        store.lockItems(List.of(i.id()));
+        release(m, parent, i, leave == null ? null : leave.weights());
+        store.deleteItem(m.course.id(), i, currentUser());
+        return view(reload(m));
+    }
+
+    /** Solo ítems {@code MANUAL} y {@code QUALITATIVE}: los de actividad están siempre publicados. Un bloque cerrado no cambia. */
     @Transactional
     public StructureView setPublished(UUID courseId, UUID id, Boolean published) {
         Model m = begin(courseId);
@@ -304,6 +339,7 @@ public class StructureService {
             throw new DomainException(ErrorCode.NOT_FOUND);
         }
         if (i.isActivity()) throw invalid("source", "activity_always_published");
+        if (m.inClosed(m.cat(i.categoryId()))) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
         store.setPublished(i.id(), published);
         return view(reload(m));
     }
@@ -339,9 +375,30 @@ public class StructureService {
 
     // ---- reglas compartidas
 
-    private void applyWeights(Model m, Cat parent, List<WeightInput> entries) {
+    /**
+     * Un hijo con porcentaje que sale de un padre {@code PERCENT} (porque se mueve a otro padre o se borra) dejaría a los demás sumando
+     * menos de 100.00: se rechaza (422 con la suma resultante) salvo que la petición traiga el reparto nuevo del padre de origen. Un
+     * hijo con 0.00 sale libremente.
+     */
+    private void release(Model m, Cat source, Object leaving, List<WeightInput> newWeights) {
+        if (!source.isPercent()) return;
+        UUID leavingId = leaving instanceof Cat k ? k.id() : ((Itm) leaving).id();
+        BigDecimal w = leaving instanceof Cat k ? k.weight() : ((Itm) leaving).weight();
+        if (w == null || w.signum() == 0) return;
+        List<Object> remaining = new ArrayList<>(m.percentChildren(source));
+        remaining.removeIf(o -> (o instanceof Cat k && k.id().equals(leavingId)) || (o instanceof Itm i && i.id().equals(leavingId)));
+        if (newWeights != null) {
+            applyWeights(m, source, remaining, newWeights);
+            return;
+        }
+        BigDecimal sum = BigDecimal.ZERO;
+        for (Object o : remaining) sum = sum.add(o instanceof Cat k && k.weight() != null ? k.weight() : o instanceof Itm i && i.weight() != null ? i.weight() : BigDecimal.ZERO);
+        if (!remaining.isEmpty()) throw invalid("weights", "weights_must_sum_100", Map.of("sum", sum.setScale(2)));
+    }
+
+    private void applyWeights(Model m, Cat parent, List<Object> childList, List<WeightInput> entries) {
         Map<UUID, Object> children = new LinkedHashMap<>();       // id → Cat | Itm | ActivityColumn
-        for (Object o : m.percentChildren(parent)) {
+        for (Object o : childList) {
             children.put(o instanceof Cat k ? k.id() : o instanceof Itm i ? i.id() : ((ActivityColumn) o).itemId(), o);
         }
         Map<UUID, BigDecimal> given = new LinkedHashMap<>();
@@ -378,6 +435,19 @@ public class StructureService {
                 ActivityColumn col = (ActivityColumn) e.getValue();
                 store.insertItem(m.course.id(), new Itm(UUID.randomUUID(), parent.id(), "ACTIVITY", col.itemId(), cut(col.title()), null, null, w, true, next++));
             }
+        }
+    }
+
+    private static void checkVersion(Cat c, Long version) {
+        if (version != null && version != c.version()) throw new DomainException(ErrorCode.GRADEBOOK_CONFLICT);
+    }
+
+    /** Dos bloques hermanos no pueden tener fechas que se solapen (cada tarea cae en un solo bloque). Solo cuentan los que tienen ambas. */
+    private static void checkNoOverlap(Model m, Cat self, LocalDate startsOn, LocalDate endsOn) {
+        if (startsOn == null || endsOn == null) return;
+        for (Cat o : m.childCategories(m.root)) {
+            if (!o.kind().equals("BLOCK") || (self != null && o.id().equals(self.id())) || o.startsOn() == null || o.endsOn() == null) continue;
+            if (!startsOn.isAfter(o.endsOn()) && !o.startsOn().isAfter(endsOn)) throw invalid("startsOn", "overlaps_block");
         }
     }
 
@@ -439,17 +509,24 @@ public class StructureService {
 
     private Model reload(Model m) { return load(m.course, false); }
 
+    /**
+     * Carga el libro del curso. Las escrituras bloquean la raíz antes de leer; una lectura solo la toca la primera vez (cuando no existe
+     * todavía), y quien la crea le aplica la plantilla de la institución, si hay una.
+     */
     private Model load(CourseView course, boolean forWrite) {
         UUID rootId = UUID.nameUUIDFromBytes(("gradebook-root:" + course.id()).getBytes(StandardCharsets.UTF_8));
-        String rootName = cut(course.fullName());
-        if (forWrite) store.lockRoot(course.id(), rootId, rootName);
-        List<Cat> cats = new ArrayList<>(store.categories(course.id()));
-        Cat root = cats.stream().filter(Cat::isRoot).findFirst().orElse(null);
-        if (root == null) {
-            root = new Cat(rootId, null, "ROOT", rootName, "SUM", null, 0, null, null, null, "OPEN", 0);
-            cats.add(root);
+        if (forWrite || !store.rootExists(course.id())) {
+            if (store.lockRoot(course.id(), rootId, cut(course.fullName()))) {
+                Template tpl = templates.current();
+                if (!tpl.nodes().isEmpty()) {
+                    store.setRootMethod(rootId, "PERCENT");
+                    insertNodes(course.id(), rootId, tpl.nodes());
+                }
+            }
         }
-        return new Model(course, root, cats, store.items(course.id()), activities.columns(course.id()), templates.current().editable());
+        List<Cat> cats = new ArrayList<>(store.categories(course.id()));
+        Cat root = cats.stream().filter(Cat::isRoot).findFirst().orElseThrow();
+        return new Model(course, root, cats, store.items(course.id()), activities.columns(course.id()), templates.current().editable(), zone);
     }
 
     // ---- vista del árbol
@@ -501,10 +578,12 @@ public class StructureService {
         final List<Itm> items;
         final Map<UUID, ActivityColumn> columns = new LinkedHashMap<>();
         final boolean templateEditable;
+        private final ZoneId zone;
         private final Map<UUID, Cat> byId = new HashMap<>();
         private final Map<UUID, List<ActivityColumn>> virtualByCategory = new HashMap<>();
 
-        Model(CourseView course, Cat root, List<Cat> cats, List<Itm> items, List<ActivityColumn> cols, boolean templateEditable) {
+        Model(CourseView course, Cat root, List<Cat> cats, List<Itm> items, List<ActivityColumn> cols, boolean templateEditable, ZoneId zone) {
+            this.zone = zone;
             this.course = course;
             this.root = root;
             this.cats = cats;
@@ -520,9 +599,9 @@ public class StructureService {
         }
 
         /** El bloque de la raíz cuyas fechas (ambas puestas, extremos incluidos) contienen la entrega de la tarea; si no, la raíz. */
-        private Cat placementOf(ActivityColumn col) {
+        Cat placementOf(ActivityColumn col) {
             if (col.dueAt() == null) return root;
-            LocalDate due = col.dueAt().atZone(ZoneOffset.UTC).toLocalDate();
+            LocalDate due = col.dueAt().atZone(zone).toLocalDate();
             return childCategories(root).stream()
                     .filter(b -> b.kind().equals("BLOCK") && b.startsOn() != null && b.endsOn() != null && !due.isBefore(b.startsOn()) && !due.isAfter(b.endsOn()))
                     .findFirst().orElse(root);

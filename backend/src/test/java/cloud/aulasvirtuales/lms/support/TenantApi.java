@@ -48,6 +48,11 @@ public class TenantApi {
         return mvc.delete().uri(uri).header("Host", host).header("Authorization", "Bearer " + token).exchange();
     }
 
+    public MvcTestResult deleteJson(String token, String uri, String json) {
+        return mvc.delete().uri(uri).header("Host", host).header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+    }
+
     public static <T> T json(MvcTestResult r, String path) {
         return JsonPath.read(body(r), path);
     }

@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.gradebook.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.material.ItemDeleted;
+import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Instant;
@@ -25,6 +27,8 @@ class StructureServiceTest extends AbstractIntegrationTest {
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
     @Autowired javax.sql.DataSource dataSource;
+    @Autowired org.springframework.context.ApplicationEventPublisher events;
+    @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -53,14 +57,30 @@ class StructureServiceTest extends AbstractIntegrationTest {
     // ---- por defecto y colocación virtual
 
     @Test
-    void defaultStructureIsASumRootWithoutChildrenAndReadingWritesNothing() {
+    void withoutATemplateTheFirstReadCreatesTheDefaultSumRoot() {
         MvcTestResult r = api.get(teacher, structure());
         assertThat(r).hasStatusOk();
         assertThat(r).bodyJson().extractingPath("$.root.kind").isEqualTo("ROOT");
         assertThat(r).bodyJson().extractingPath("$.root.method").isEqualTo("SUM");
         assertThat(r).bodyJson().extractingPath("$.root.categories").asList().isEmpty();
         assertThat(r).bodyJson().extractingPath("$.root.items").asList().isEmpty();
-        assertThat(count("gradebook_category")).isZero();
+        assertThat(count("gradebook_category")).isEqualTo(1);
+        api.get(teacher, structure());
+        assertThat(count("gradebook_category")).isEqualTo(1);
+    }
+
+    @Test
+    void theFirstReadAppliesTheInstitutionTemplateOnlyOnce() {
+        saveTemplate(true, "[" + tnode(null, "BLOCK", "Trimestre 1", "SUM", "60", null, null) + "," + tnode(null, "BLOCK", "Trimestre 2", "SUM", "40", null, null) + "]");
+        MvcTestResult r = api.get(assistant, structure());       // quien lee primero la materializa, sea quien sea
+        assertThat(r).bodyJson().extractingPath("$.root.method").isEqualTo("PERCENT");
+        assertThat(r).bodyJson().extractingPath("$.root.categories.length()").isEqualTo(2);
+        assertThat(r).bodyJson().extractingPath("$.root.categories[1].weight").isEqualTo(40.0);
+        api.get(teacher, structure());
+        assertThat(count("gradebook_category WHERE kind = 'BLOCK'")).isEqualTo(2);
+        // cambiar la plantilla después no toca un libro que ya existe
+        saveTemplate(true, "[" + tnode(null, "BLOCK", "Otro", "SUM", "100", null, null) + "]");
+        assertThat(api.get(teacher, structure())).bodyJson().extractingPath("$.root.categories[0].name").isEqualTo("Trimestre 1");
     }
 
     @Test
@@ -257,8 +277,9 @@ class StructureServiceTest extends AbstractIntegrationTest {
 
     // ---- borrado
 
+    /** La cascada de V55 ya se lleva estas filas al borrar la tarea; la prueba del oyente está en {@link #theListenerClearsOnlyAssignments}. */
     @Test
-    void deletingAnAssignmentCleansItsRowAndCells() {
+    void deletingAnAssignmentLeavesNoRowsOrCells() {
         String a = assignment("Ensayo", 10, null);
         assertThat(api.put(teacher, structure() + "/items/" + a + "/move", "{\"categoryId\":null}")).hasStatusOk();
         sql("INSERT INTO gradebook_cell(id, tenant_id, activity_item_id, course_id, user_id, exempt, exempt_reason) VALUES ('"
@@ -369,7 +390,7 @@ class StructureServiceTest extends AbstractIntegrationTest {
         String m = item(null, "Examen", 10);
         MvcTestResult r = api.post(teacher, structure() + "/template/apply", "{}");
         assertThat(r).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_TEMPLATE_NOT_APPLICABLE");
-        assertThat(count("gradebook_category WHERE kind <> 'ROOT'")).isZero();
+        assertThat(count("gradebook_category WHERE kind <> 'ROOT'")).isEqualTo(1);     // el bloque de la plantilla, intacto
         assertThat(m).isNotBlank();
     }
 
@@ -394,8 +415,8 @@ class StructureServiceTest extends AbstractIntegrationTest {
         assertLocked(api.post(teacher, structure() + "/categories", cat(t1, "CATEGORY", "Extra", "SUM")));
         assertLocked(api.delete(teacher, structure() + "/categories/" + tareas));
         assertLocked(api.put(teacher, structure() + "/categories/" + tareas + "/move", "{\"parentId\":null}"));
-        // las fechas y los ítems sí
-        assertThat(api.put(teacher, structure() + "/categories/" + t2, "{\"name\":\"Trimestre 2\",\"method\":\"SUM\",\"startsOn\":\"2026-05-01\"}")).hasStatusOk();
+        // las fechas también son de la plantilla; los ítems no
+        assertLocked(api.put(teacher, structure() + "/categories/" + t2, "{\"name\":\"Trimestre 2\",\"method\":\"SUM\",\"startsOn\":\"2026-05-01\"}"));
         assertThat(api.post(teacher, structure() + "/items", manual(tareas, "Cuaderno", 10))).hasStatus(201);
     }
 
@@ -457,6 +478,249 @@ class StructureServiceTest extends AbstractIntegrationTest {
                 .bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_BLOCK_CLOSED");
     }
 
+    // ---- ronda de correcciones: porcentajes que salen, bloques cerrados, versiones, zona, borrado de ítems
+
+    @Test
+    void deletingAWeightedCategoryFromAPercentParentNeedsTheNewWeights() {
+        setRootMethod("PERCENT");
+        String x = category(null, "Tareas", "SUM");
+        String y = category(null, "Exámenes", "SUM");
+        assertThat(weights(null, w(x, "40.00"), w(y, "60.00"))).hasStatusOk();
+
+        MvcTestResult refused = api.delete(teacher, structure() + "/categories/" + x);
+        assertThat(refused).hasStatus(422).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("weights_must_sum_100");
+        assertThat(refused).bodyJson().extractingPath("$.errors[0].sum").isEqualTo(60.0);
+        assertThat(count("gradebook_category WHERE id = '" + x + "'")).isEqualTo(1);
+
+        // el reparto nuevo debe sumar 100
+        assertThat(api.deleteJson(teacher, structure() + "/categories/" + x, "{\"weights\":[" + w(y, "99.99") + "]}")).hasStatus(422);
+        MvcTestResult ok = api.deleteJson(teacher, structure() + "/categories/" + x, "{\"weights\":[" + w(y, "100.00") + "]}");
+        assertThat(ok).hasStatusOk();
+        assertThat(ok).bodyJson().extractingPath("$.root.categories.length()").isEqualTo(1);
+        assertThat(ok).bodyJson().extractingPath("$.root.categories[0].weight").isEqualTo(100.0);
+    }
+
+    @Test
+    void aZeroPercentChildLeavesAPercentParentFreely() {
+        setRootMethod("PERCENT");
+        String x = category(null, "Tareas", "SUM");
+        String y = category(null, "Exámenes", "SUM");
+        assertThat(weights(null, w(x, "0.00"), w(y, "100.00"))).hasStatusOk();
+        assertThat(api.delete(teacher, structure() + "/categories/" + x)).hasStatusOk();
+    }
+
+    @Test
+    void movingAWeightedCategoryOutOfAPercentParentNeedsTheNewWeights() {
+        setRootMethod("PERCENT");
+        String blk = block("Bloque", null, null);
+        setMethod(blk, "BLOCK", "Bloque", "PERCENT");
+        String x = category(null, "Tareas", "SUM");
+        String y = category(null, "Exámenes", "SUM");
+        assertThat(weights(null, w(blk, "20.00"), w(x, "30.00"), w(y, "50.00"))).hasStatusOk();
+
+        MvcTestResult refused = api.put(teacher, structure() + "/categories/" + x + "/move", "{\"parentId\":\"%s\"}".formatted(blk));
+        assertThat(refused).hasStatus(422).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("weights_must_sum_100");
+        assertThat(refused).bodyJson().extractingPath("$.errors[0].sum").isEqualTo(70.0);
+        assertThat(count("gradebook_category WHERE id = '" + x + "' AND parent_id = '" + rootId() + "'")).isEqualTo(1);
+
+        MvcTestResult ok = api.put(teacher, structure() + "/categories/" + x + "/move",
+                "{\"parentId\":\"%s\",\"sourceWeights\":[%s,%s]}".formatted(blk, w(blk, "40.00"), w(y, "60.00")));
+        assertThat(ok).hasStatusOk();
+        assertThat(ids(ok, "$.root.categories[?(@.id=='" + blk + "')].categories[*].id")).containsExactly(x);
+        assertThat(ok).bodyJson().extractingPath("$.root.categories[?(@.id=='" + blk + "')].weight").asList().containsExactly(40.0);
+        assertThat(ok).bodyJson().extractingPath("$..categories[?(@.id=='" + x + "')].weight").asList().containsExactly(0.0);
+    }
+
+    @Test
+    void movingAndDeletingAWeightedItemOutOfAPercentCategoryNeedsTheNewWeights() {
+        setRootMethod("PERCENT");
+        String p = block("Origen", null, null);
+        String q = block("Destino", null, null);
+        setMethod(p, "BLOCK", "Origen", "PERCENT");
+        String i1 = item(p, "Uno", 10);
+        String i2 = item(p, "Dos", 10);
+        assertThat(weights(p, w(i1, "30.00"), w(i2, "70.00"))).hasStatusOk();
+
+        assertThat(api.put(teacher, structure() + "/items/" + i1 + "/move", "{\"categoryId\":\"%s\"}".formatted(q))).hasStatus(422)
+                .bodyJson().extractingPath("$.errors[0].reason").isEqualTo("weights_must_sum_100");
+        MvcTestResult refusedDelete = api.delete(teacher, structure() + "/items/" + i1);
+        assertThat(refusedDelete).hasStatus(422).bodyJson().extractingPath("$.errors[0].sum").isEqualTo(70.0);
+        assertThat(count("gradebook_item WHERE id = '" + i1 + "' AND category_id = '" + p + "'")).isEqualTo(1);
+
+        assertThat(api.put(teacher, structure() + "/items/" + i1 + "/move",
+                "{\"categoryId\":\"%s\",\"sourceWeights\":[%s]}".formatted(q, w(i2, "100.00")))).hasStatusOk();
+        assertThat(api.deleteJson(teacher, structure() + "/items/" + i2, "{\"weights\":[]}")).hasStatusOk();   // ya no queda ningún hermano
+    }
+
+    @Test
+    void deletingAManualItemRemovesItsCellsAndLeavesAHistoryRow() {
+        String m = item(null, "Cuaderno", 10);
+        sql("INSERT INTO gradebook_cell(id, tenant_id, item_id, course_id, user_id, points) VALUES ('" + UUID.randomUUID() + "', '"
+                + t.tenantId() + "', '" + m + "', '" + courseId + "', '" + studentId + "', 8)");
+        MvcTestResult r = api.delete(teacher, structure() + "/items/" + m);
+        assertThat(r).hasStatusOk();
+        assertThat(r).bodyJson().extractingPath("$.root.items").asList().isEmpty();
+        assertThat(count("gradebook_cell WHERE course_id = '" + courseId + "'")).isZero();
+        assertThat(count("gradebook_cell_history WHERE ref = '" + m + "' AND user_id = '" + studentId + "' AND source = 'SYSTEM' AND after IS NULL AND before IS NOT NULL")).isEqualTo(1);
+        assertThat(api.delete(teacher, structure() + "/items/" + m)).hasStatus(404);
+    }
+
+    @Test
+    void itemDeletionHonoursActivitiesClosedBlocksAndPermissions() {
+        setRootMethod("PERCENT");
+        String a = assignment("Ensayo", 10, null);
+        assertThat(api.delete(teacher, structure() + "/items/" + a)).hasStatus(422);
+        String blk = block("Cerrado", null, null);
+        String m = item(blk, "Dentro", 10);
+        sql("UPDATE gradebook_category SET status = 'CLOSED', closed_at = now() WHERE id = '" + blk + "'");
+        assertThat(api.delete(teacher, structure() + "/items/" + m)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_BLOCK_CLOSED");
+        assertThat(api.delete(assistant, structure() + "/items/" + m)).hasStatus(403);
+    }
+
+    @Test
+    void aVirtualTaskInAClosedBlockCannotBeMovedOut() {
+        block("Trimestre 1", "2026-01-01", "2026-03-31");
+        String blk = ids(api.get(teacher, structure()), "$.root.categories[0].id").get(0);
+        String inside = assignment("De febrero", 10, Instant.parse("2026-02-10T12:00:00Z"));
+        sql("UPDATE gradebook_category SET status = 'CLOSED', closed_at = now() WHERE id = '" + blk + "'");
+        MvcTestResult r = api.put(teacher, structure() + "/items/" + inside + "/move", "{\"categoryId\":null}");
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_BLOCK_CLOSED");
+        assertThat(count("gradebook_item")).isZero();
+    }
+
+    @Test
+    void duePlacementUsesThePlatformZoneNotUtc() {
+        String t1 = block("Trimestre 1", "2026-01-01", "2026-03-31");
+        block("Trimestre 2", "2026-04-01", "2026-06-30");
+        // 23:30 del 31 de marzo en Guayaquil (UTC-5) = 04:30 del 1 de abril en UTC
+        String late = assignment("A última hora", 10, Instant.parse("2026-04-01T04:30:00Z"));
+        assertThat(ids(api.get(teacher, structure()), "$.root.categories[?(@.id=='" + t1 + "')].items[*].activityItemId")).containsExactly(late);
+    }
+
+    @Test
+    void switchingToPercentWithOnlyVirtualTasksKeepsThemAtZero() {
+        assignment("Ensayo", 10, null);
+        assignment("Informe", 10, null);
+        setRootMethod("PERCENT");
+        MvcTestResult r = api.get(teacher, structure());
+        assertThat(r).bodyJson().extractingPath("$.root.method").isEqualTo("PERCENT");
+        assertThat(r).bodyJson().extractingPath("$.root.items[0].unweighted").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.root.items[1].weight").isEqualTo(0.0);
+        assertThat(count("gradebook_item")).isZero();
+    }
+
+    @Test
+    void siblingBlocksCannotOverlapInDates() {
+        block("T1", "2026-01-01", "2026-03-31");
+        MvcTestResult clash = api.post(teacher, structure() + "/categories",
+                "{\"parentId\":null,\"kind\":\"BLOCK\",\"name\":\"Choque\",\"method\":\"SUM\",\"startsOn\":\"2026-03-31\",\"endsOn\":\"2026-05-01\"}");
+        assertThat(clash).hasStatus(422).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("overlaps_block");
+        String t2 = block("T2", "2026-04-01", "2026-06-30");
+        MvcTestResult moved = api.put(teacher, structure() + "/categories/" + t2, "{\"name\":\"T2\",\"method\":\"SUM\",\"startsOn\":\"2026-03-01\",\"endsOn\":\"2026-06-30\"}");
+        assertThat(moved).hasStatus(422).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("overlaps_block");
+        assertThat(api.put(teacher, structure() + "/categories/" + t2, "{\"name\":\"T2\",\"method\":\"SUM\",\"startsOn\":\"2026-04-02\",\"endsOn\":\"2026-06-30\"}")).hasStatusOk();
+    }
+
+    @Test
+    void publishingInAClosedBlockIsA409() {
+        String blk = block("Cerrado", null, null);
+        String m = item(blk, "Dentro", 10);
+        sql("UPDATE gradebook_category SET status = 'CLOSED', closed_at = now() WHERE id = '" + blk + "'");
+        assertThat(api.put(teacher, structure() + "/items/" + m + "/publication", "{\"published\":true}")).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_BLOCK_CLOSED");
+    }
+
+    @Test
+    void categoryWritesBumpTheVersionAndAStaleVersionIsAConflict() {
+        setRootMethod("PERCENT");
+        String blk = block("Bloque", null, null);
+        long v0 = version(blk);
+        MvcTestResult first = api.put(teacher, structure() + "/categories/" + blk,
+                "{\"name\":\"Bloque 1\",\"method\":\"SUM\",\"version\":%d}".formatted(v0));
+        assertThat(first).hasStatusOk();
+        assertThat(first).bodyJson().extractingPath("$.root.categories[0].version").isEqualTo((int) v0 + 1);
+        MvcTestResult stale = api.put(teacher, structure() + "/categories/" + blk, "{\"name\":\"Otro\",\"method\":\"SUM\",\"version\":%d}".formatted(v0));
+        assertThat(stale).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_CONFLICT");
+        assertThat(api.put(teacher, structure() + "/categories/" + blk + "/move", "{\"parentId\":null,\"version\":%d}".formatted(v0))).hasStatus(409);
+        assertThat(api.deleteJson(teacher, structure() + "/categories/" + blk, "{\"version\":%d}".formatted(v0))).hasStatus(409);
+        assertThat(api.get(teacher, structure())).bodyJson().extractingPath("$.root.categories[0].name").isEqualTo("Bloque 1");
+        // reordenar y repartir también suben la versión
+        String other = block("Otro bloque", null, null);
+        long before = version(blk);
+        assertThat(api.put(teacher, structure() + "/categories/" + other + "/move", "{\"parentId\":null,\"position\":0}")).hasStatusOk();
+        long after = version(blk);
+        assertThat(after).isGreaterThan(before);
+    }
+
+    @Test
+    void anItemCannotDropBelowAGradeOrLoseALabelInUse() {
+        String m = item(null, "Examen", 10);
+        sql("INSERT INTO gradebook_cell(id, tenant_id, item_id, course_id, user_id, points) VALUES ('" + UUID.randomUUID() + "', '"
+                + t.tenantId() + "', '" + m + "', '" + courseId + "', '" + studentId + "', 8)");
+        MvcTestResult low = api.put(teacher, structure() + "/items/" + m, "{\"name\":\"Examen\",\"maxPoints\":5}");
+        assertThat(low).hasStatus(422).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("below_existing_grades");
+        assertThat(api.put(teacher, structure() + "/items/" + m, "{\"name\":\"Examen\",\"maxPoints\":8}")).hasStatusOk();
+
+        MvcTestResult q = api.post(teacher, structure() + "/items", qualitative(null, "Conducta", "A", "B", "C"));
+        String qid = ids(q, "$..items[?(@.name=='Conducta')].id").get(0);
+        sql("INSERT INTO gradebook_cell(id, tenant_id, item_id, course_id, user_id, label) VALUES ('" + UUID.randomUUID() + "', '"
+                + t.tenantId() + "', '" + qid + "', '" + courseId + "', '" + studentId + "', 'A')");
+        MvcTestResult dropped = api.put(teacher, structure() + "/items/" + qid, "{\"name\":\"Conducta\",\"labels\":[\"B\",\"C\"]}");
+        assertThat(dropped).hasStatus(422).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("label_in_use");
+        assertThat(api.put(teacher, structure() + "/items/" + qid, "{\"name\":\"Conducta\",\"labels\":[\"A\",\"C\",\"D\"]}")).hasStatusOk();
+    }
+
+    @Test
+    void aGradesViewAllOnlyRoleReadsButDoesNotWrite() {
+        UUID viewerId = UUID.fromString(api.createUser(admin, "lector"));
+        tenantSql(jdbc -> {
+            UUID role = UUID.randomUUID();
+            jdbc.update("INSERT INTO role (id, tenant_id, code, name) VALUES (?, ?, 'solo_notas', 'Solo notas')", role, t.tenantId());
+            jdbc.update("INSERT INTO role_capability (id, tenant_id, role_id, capability_code, node_id, permission) "
+                    + "SELECT gen_random_uuid(), ?, ?, 'grades:viewall', node_id, 1 FROM course WHERE id = ?::uuid", t.tenantId(), role, courseId);
+            jdbc.update("INSERT INTO role_assignment (id, tenant_id, user_id, role_id, node_id) "
+                    + "SELECT gen_random_uuid(), ?, ?, ?, node_id FROM course WHERE id = ?::uuid", t.tenantId(), viewerId, role, courseId);
+        });
+        String viewer = api.login("lector", "ClaveUser123");
+        assertThat(api.get(viewer, structure())).hasStatusOk();
+        assertThat(api.post(viewer, structure() + "/items", manual(null, "No", 10))).hasStatus(403);
+    }
+
+    @Test
+    void twoConcurrentFirstWritesShareOneRoot() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var go = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<Integer>> calls = new java.util.ArrayList<>();
+            for (String name : List.of("Uno", "Dos")) {
+                calls.add(pool.submit(() -> {
+                    go.await();
+                    return api.post(teacher, structure() + "/items", manual(null, name, 10)).getResponse().getStatus();
+                }));
+            }
+            go.countDown();
+            for (var f : calls) assertThat(f.get(60, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(201);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(count("gradebook_category WHERE kind = 'ROOT'")).isEqualTo(1);
+        assertThat(count("gradebook_item")).isEqualTo(2);
+    }
+
+    @Test
+    void theListenerClearsOnlyAssignments() {
+        String a = assignment("Ensayo", 10, null);
+        assertThat(api.put(teacher, structure() + "/items/" + a + "/move", "{\"categoryId\":null}")).hasStatusOk();
+        sql("INSERT INTO gradebook_cell(id, tenant_id, activity_item_id, course_id, user_id, exempt, exempt_reason) VALUES ('"
+                + UUID.randomUUID() + "', '" + t.tenantId() + "', '" + a + "', '" + courseId + "', '" + studentId + "', true, 'Motivo')");
+        // el ítem del curso sigue ahí (no hay cascada): solo el evento puede limpiar
+        publish(new ItemDeleted(UUID.fromString(courseId), UUID.fromString(a), ItemKind.FORUM));
+        assertThat(count("gradebook_item WHERE activity_item_id = '" + a + "'")).isEqualTo(1);
+        publish(new ItemDeleted(UUID.fromString(courseId), UUID.fromString(a), ItemKind.ASSIGNMENT));
+        assertThat(count("gradebook_item WHERE activity_item_id = '" + a + "'")).isZero();
+        assertThat(count("gradebook_cell WHERE activity_item_id = '" + a + "'")).isZero();
+    }
+
     // ---- ayudas
 
     String base() { return "/api/tenant/courses/" + courseId; }
@@ -509,6 +773,11 @@ class StructureServiceTest extends AbstractIntegrationTest {
     /** La raíz tiene id desde la primera lectura, aunque su fila se cree con la primera escritura. */
     String rootId() { return TenantApi.json(api.get(teacher, structure()), "$.root.id"); }
 
+    long version(String categoryId) {
+        Object v = TenantApi.json(api.get(teacher, structure()), "$..categories[?(@.id=='" + categoryId + "')].version");
+        return ((Number) ((List<?>) v).get(0)).longValue();
+    }
+
     String rootMethod() { return TenantApi.json(api.get(teacher, structure()), "$.root.method"); }
 
     static String manual(String categoryId, String name, Number max) {
@@ -559,6 +828,12 @@ class StructureServiceTest extends AbstractIntegrationTest {
         int[] n = new int[1];
         tenantSql(j -> n[0] = j.queryForObject("SELECT count(*) FROM " + fromAndWhere, Integer.class));
         return n[0];
+    }
+
+    /** Publica el evento en el contexto de la institución y dentro de una transacción, como lo hace el borrado de un ítem. */
+    void publish(Object event) {
+        cloud.aulasvirtuales.lms.shared.tenant.TenantContext.runAs(t.tenantId(), () -> new org.springframework.transaction.support.TransactionTemplate(txManager)
+                .execute(st -> { events.publishEvent(event); return null; }));
     }
 
     void sql(String statement) { tenantSql(j -> j.execute(statement)); }

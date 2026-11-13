@@ -116,6 +116,7 @@ public enum ErrorCode {
     GRADEBOOK_TEMPLATE_LOCKED(HttpStatus.CONFLICT, "error.gradebook.template-locked"),
     GRADEBOOK_TEMPLATE_NOT_APPLICABLE(HttpStatus.CONFLICT, "error.gradebook.template-not-applicable"),
     GRADEBOOK_CATEGORY_IN_USE(HttpStatus.CONFLICT, "error.gradebook.category-in-use"),
+    GRADEBOOK_CONFLICT(HttpStatus.CONFLICT, "error.gradebook.conflict"),
     GRADEBOOK_BLOCK_CLOSED(HttpStatus.CONFLICT, "error.gradebook.block-closed"),
     PERIOD_NAME_TAKEN(HttpStatus.CONFLICT, "error.period.name-taken"),
     PERIOD_CLOSED(HttpStatus.CONFLICT, "error.period.closed"),
