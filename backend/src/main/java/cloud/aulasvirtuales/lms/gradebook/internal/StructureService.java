@@ -16,6 +16,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -510,11 +511,45 @@ public class StructureService {
     private Model reload(Model m) { return load(m.course, false); }
 
     /**
+     * El libro de un curso para leer notas ({@link GradebookReader}), sin mirar permisos, con las tareas vistas a la hora {@code now}.
+     * Con {@code materialize} se comporta como la lectura de la estructura (la primera vez crea la raíz y aplica la plantilla); sin él
+     * nunca escribe: si el curso aún no tiene libro, lo arma en memoria igual que lo crearía la primera lectura (sirve dentro de una
+     * transacción de solo lectura).
+     */
+    Model readModel(CourseView course, Instant now, boolean materialize) {
+        if (materialize || store.rootExists(course.id())) return load(course, false, activities.columns(course.id(), now));
+        Template tpl = templates.current();
+        List<Cat> cats = new ArrayList<>();
+        UUID rootId = rootIdOf(course);
+        cats.add(new Cat(rootId, null, "ROOT", cut(course.fullName()), tpl.nodes().isEmpty() ? "SUM" : "PERCENT", null, 0, null, null, null, "OPEN", 0));
+        addInMemory(course.id(), rootId, tpl.nodes(), cats);
+        return new Model(course, cats.get(0), cats, List.of(), activities.columns(course.id(), now), tpl.editable(), zone);
+    }
+
+    private static void addInMemory(UUID courseId, UUID parentId, List<Node> nodes, List<Cat> out) {
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            UUID id = n.id() == null ? UUID.randomUUID() : UUID.nameUUIDFromBytes(("gradebook-template:" + courseId + ":" + n.id()).getBytes(StandardCharsets.UTF_8));
+            out.add(new Cat(id, parentId, n.kind(), n.name(), n.method(), n.weight(), i, n.startsOn(), n.endsOn(), n.id(), "OPEN", 0));
+            addInMemory(courseId, id, n.children() == null ? List.of() : n.children(), out);
+        }
+    }
+
+    private static UUID rootIdOf(CourseView course) {
+        return UUID.nameUUIDFromBytes(("gradebook-root:" + course.id()).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
      * Carga el libro del curso. Las escrituras bloquean la raíz antes de leer; una lectura solo la toca la primera vez (cuando no existe
      * todavía), y quien la crea le aplica la plantilla de la institución, si hay una.
      */
     private Model load(CourseView course, boolean forWrite) {
-        UUID rootId = UUID.nameUUIDFromBytes(("gradebook-root:" + course.id()).getBytes(StandardCharsets.UTF_8));
+        return load(course, forWrite, null);
+    }
+
+    /** {@code columns}: las tareas ya leídas a una hora dada, o {@code null} para leerlas ahora con el reloj de las tareas. */
+    private Model load(CourseView course, boolean forWrite, List<ActivityColumn> columns) {
+        UUID rootId = rootIdOf(course);
         if (forWrite || !store.rootExists(course.id())) {
             if (store.lockRoot(course.id(), rootId, cut(course.fullName()))) {
                 Template tpl = templates.current();
@@ -526,7 +561,8 @@ public class StructureService {
         }
         List<Cat> cats = new ArrayList<>(store.categories(course.id()));
         Cat root = cats.stream().filter(Cat::isRoot).findFirst().orElseThrow();
-        return new Model(course, root, cats, store.items(course.id()), activities.columns(course.id()), templates.current().editable(), zone);
+        return new Model(course, root, cats, store.items(course.id()), columns != null ? columns : activities.columns(course.id()),
+                templates.current().editable(), zone);
     }
 
     // ---- vista del árbol
@@ -570,8 +606,8 @@ public class StructureService {
         return new ItemView(i.id(), i.source(), null, i.name(), i.maxPoints(), i.labels(), weight, unweighted, i.published(), false, null, i.position());
     }
 
-    /** El libro cargado: categorías, ítems y tareas del curso, con las consultas de forma que usan las reglas. */
-    private static final class Model {
+    /** El libro cargado: categorías, ítems y tareas del curso, con las consultas de forma que usan las reglas (y la lectura de notas). */
+    static final class Model {
         final CourseView course;
         final Cat root;
         final List<Cat> cats;

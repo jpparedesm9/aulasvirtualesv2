@@ -1,0 +1,122 @@
+package cloud.aulasvirtuales.lms.gradebook.internal;
+
+import cloud.aulasvirtuales.lms.gradebook.internal.CourseBook.BookCell;
+import cloud.aulasvirtuales.lms.gradebook.internal.CourseBook.Res;
+import cloud.aulasvirtuales.lms.gradebook.internal.CourseBook.SnapCell;
+import cloud.aulasvirtuales.lms.gradebook.internal.CourseBook.SnapTotal;
+import cloud.aulasvirtuales.lms.gradebook.internal.CourseBook.Snapshot;
+import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Lecturas en lote de la cuadrícula: las celdas guardadas en el libro ({@code gradebook_cell}) y las fotos de cierre
+ * ({@code gradebook_snapshot}) de un grupo de personas, una consulta cada una.
+ *
+ * <p>Formato de una foto (lo escribe el cierre, Tarea 8), por bloque cerrado y persona:
+ * <pre>
+ * cells:  { "&lt;ref&gt;": { "state": "GRADED|MISSED|EXEMPT|PENDING", "points": "8.50", "max": "10.00", "label": null, "exemptReason": null } }
+ * totals: { "&lt;categoryId&gt;": { "official": { "ratio": "0.85", "definitive": true, "pending": 0 }, "preview": { … } } }
+ * </pre>
+ * {@code ref} es el id de la tarea (ítem del curso) para las de actividad y el id de la fila para las manuales y cualitativas; {@code
+ * totals} trae el bloque cerrado y cada categoría bajo él; {@code ratio} nulo = sin nota. Los números pueden ir como texto o como número.
+ * Si hay varias fotos de un bloque para una persona manda la más reciente.
+ */
+@Component
+class GradebookReadStore {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GradebookReadStore.class);
+
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
+
+    GradebookReadStore(JdbcTemplate jdbc, ObjectMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    /** {@code userId → ref → celda} del libro (manuales, cualitativas y exoneraciones de tareas) de estas personas en el curso. */
+    Map<UUID, Map<UUID, BookCell>> cells(UUID courseId, Collection<UUID> userIds) {
+        Map<UUID, Map<UUID, BookCell>> out = new HashMap<>();
+        if (userIds.isEmpty()) return out;
+        jdbc.query("""
+                SELECT coalesce(item_id, activity_item_id), user_id, points, label, exempt, exempt_reason, version
+                  FROM gradebook_cell WHERE course_id = ? AND user_id = ANY (CAST(? AS uuid[]))""", rs -> {
+            out.computeIfAbsent(rs.getObject(2, UUID.class), k -> new HashMap<>()).put(rs.getObject(1, UUID.class),
+                    new BookCell(rs.getBigDecimal(3), rs.getString(4), rs.getBoolean(5), rs.getString(6), rs.getLong(7)));
+        }, courseId, pg(userIds));
+        return out;
+    }
+
+    /** {@code userId → categoryId → foto} de las categorías cerradas pedidas (la más reciente de cada una). */
+    Map<UUID, Map<UUID, Snapshot>> snapshots(Collection<UUID> categoryIds, Collection<UUID> userIds) {
+        Map<UUID, Map<UUID, Snapshot>> out = new HashMap<>();
+        if (categoryIds.isEmpty() || userIds.isEmpty()) return out;
+        jdbc.query("""
+                SELECT DISTINCT ON (category_id, user_id) category_id, user_id, cells::text, totals::text
+                  FROM gradebook_snapshot
+                 WHERE category_id = ANY (CAST(? AS uuid[])) AND user_id = ANY (CAST(? AS uuid[]))
+                 ORDER BY category_id, user_id, taken_at DESC, id""", rs -> {
+            UUID category = rs.getObject(1, UUID.class);
+            Snapshot s = parse(category, rs.getString(3), rs.getString(4));
+            if (s != null) out.computeIfAbsent(rs.getObject(2, UUID.class), k -> new HashMap<>()).put(category, s);
+        }, pg(categoryIds), pg(userIds));
+        return out;
+    }
+
+    /** Tareas en las que la persona está exonerada en el libro del curso. */
+    Set<UUID> exemptActivities(UUID courseId, UUID userId) {
+        return new HashSet<>(jdbc.queryForList("""
+                SELECT activity_item_id FROM gradebook_cell
+                 WHERE course_id = ? AND user_id = ? AND activity_item_id IS NOT NULL AND exempt""", UUID.class, courseId, userId));
+    }
+
+    private Snapshot parse(UUID category, String cellsJson, String totalsJson) {
+        try {
+            Map<UUID, SnapCell> cells = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonNode> e : json.readTree(cellsJson).properties()) {
+                JsonNode c = e.getValue();
+                cells.put(UUID.fromString(e.getKey()), new SnapCell(text(c.get("state")), dec(c.get("points")), dec(c.get("max")), text(c.get("label")),
+                        text(c.get("exemptReason"))));
+            }
+            Map<UUID, SnapTotal> totals = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonNode> e : json.readTree(totalsJson).properties()) {
+                totals.put(UUID.fromString(e.getKey()), new SnapTotal(res(e.getValue().get("official")), res(e.getValue().get("preview"))));
+            }
+            return new Snapshot(cells, totals);
+        } catch (JacksonException | IllegalArgumentException e) {
+            // una foto ilegible no tumba la lectura: esa persona se calcula en vivo y queda en el registro
+            log.warn("foto de cierre ilegible (categoría {}): {}", category, e.getMessage());
+            return null;
+        }
+    }
+
+    private static Res res(JsonNode n) {
+        if (n == null || n.isNull() || n.isMissingNode()) return null;
+        JsonNode d = n.get("definitive");
+        JsonNode p = n.get("pending");
+        return new Res(dec(n.get("ratio")), d == null || d.isNull() || d.asBoolean(), p == null || p.isNull() ? 0 : p.asInt(), null);
+    }
+
+    private static BigDecimal dec(JsonNode n) {
+        if (n == null || n.isNull() || n.isMissingNode()) return null;
+        return n.isNumber() ? n.decimalValue() : new BigDecimal(n.asString());
+    }
+
+    private static String text(JsonNode n) {
+        return n == null || n.isNull() || n.isMissingNode() ? null : n.asString();
+    }
+
+    private static String pg(Collection<UUID> ids) { return ids.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}")); }
+}

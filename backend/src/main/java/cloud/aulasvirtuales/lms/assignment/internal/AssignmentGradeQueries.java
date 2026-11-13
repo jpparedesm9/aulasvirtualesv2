@@ -42,6 +42,12 @@ class AssignmentGradeQueries implements AssignmentGradeSource {
     @Override
     @Transactional(readOnly = true)
     public List<ActivityColumn> columns(UUID courseId) {
+        return columns(courseId, clock.now());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ActivityColumn> columns(UUID courseId, Instant now) {
         return jdbc.sql("""
                 SELECT i.id, i.title, a.max_points, a.due_at, a.cutoff_at, %s AS live
                   FROM course_item i
@@ -49,7 +55,7 @@ class AssignmentGradeQueries implements AssignmentGradeSource {
                   JOIN assignment_activity a ON a.item_id = i.id
                  WHERE i.course_id = :course
                  ORDER BY s.position, i.position, i.id""".formatted(LIVE))
-                .param("course", courseId).param("now", Timestamp.from(clock.now()))
+                .param("course", courseId).param("now", Timestamp.from(now))
                 .query((rs, n) -> new ActivityColumn(rs.getObject("id", UUID.class), rs.getString("title"), rs.getBigDecimal("max_points"),
                         instant(rs.getObject("due_at", OffsetDateTime.class)), instant(rs.getObject("cutoff_at", OffsetDateTime.class)),
                         rs.getBoolean("live")))

@@ -637,6 +637,13 @@ public class EnrollmentService implements Enrollments {
 
     @Override
     @Transactional(readOnly = true)
+    public List<UUID> studentCourseIdsAnyState(UUID userId) {
+        List<String> studentRoles = studentRoleCodes();
+        return studentRoles.isEmpty() ? List.of() : enrollments.findCourseIdsByUserIdAndRoleCodeIn(userId, studentRoles);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public boolean isStudentAnyState(UUID userId, UUID courseId) {
         List<String> studentRoles = studentRoleCodes();
         return !studentRoles.isEmpty() && enrollments.existsByCourseIdAndUserIdAndRoleCodeIn(courseId, userId, studentRoles);

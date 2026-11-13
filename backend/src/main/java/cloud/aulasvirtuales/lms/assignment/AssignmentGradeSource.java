@@ -25,8 +25,11 @@ public interface AssignmentGradeSource {
     /** {@code points}, {@code feedback} y {@code gradedAt} solo existen en {@link State#GRADED}. */
     record ActivityCell(State state, BigDecimal points, String feedback, Instant gradedAt) { }
 
-    /** Todas las tareas del curso (vivas o no) en su orden: posición de la sección y luego del ítem. */
+    /** Todas las tareas del curso (vivas o no) en su orden: posición de la sección y luego del ítem; {@code live} a la hora actual. */
     List<ActivityColumn> columns(UUID courseId);
+
+    /** Como {@link #columns(UUID)}, con {@code live} decidido a la hora {@code now} (la misma que se pasa a {@link #cells}). */
+    List<ActivityColumn> columns(UUID courseId, Instant now);
 
     /**
      * Celda de cada persona en cada tarea del curso, en una sola consulta: {@code userId → itemId → celda}. Todo usuario pedido
