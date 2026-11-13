@@ -1,0 +1,507 @@
+package cloud.aulasvirtuales.lms.quiz.internal.importing;
+
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * El HTML de Moodle al Markdown restringido de la plataforma (el de {@code frontend/src/lib/site/markdown.tsx}): párrafos, saltos de
+ * línea, {@code **negrita**}, {@code *cursiva*}, listas con {@code -} y enlaces {@code http(s)}. Cada {@code <img>} de
+ * {@code @@PLUGINFILE@@} se recoge por su nombre para guardarla como imagen de la pregunta. El resto de etiquetas queda como su texto
+ * (y la conversión se marca {@code simplified}); {@code script} y {@code style} se descartan con su contenido. Las entidades HTML se
+ * decodifican. Analizador tolerante escrito a mano, lineal y sin dependencias: un {@code <} que no abre una etiqueta es texto.
+ */
+public final class HtmlToMarkdown {
+
+    /** Markdown resultante, nombres de las imágenes {@code @@PLUGINFILE@@} en orden (sin repetir) y si algo se perdió. */
+    public record Result(String markdown, List<String> images, boolean simplified) { }
+
+    private static final String PLUGINFILE = "@@PLUGINFILE@@/";
+    private static final int MAX_HREF = 2000;
+    /** Tope de marcadores abiertos a la vez: más allá se pierde el formato (y la conversión sigue siendo lineal). */
+    private static final int MAX_OPEN = 64;
+
+    /** Etiquetas que se convierten (o que no aportan formato) sin marcar la pregunta como simplificada. */
+    private static final Set<String> KNOWN = Set.of("p", "br", "strong", "b", "em", "i", "ul", "ol", "li", "a", "img", "div", "span",
+            "html", "body");
+    private static final Set<String> BLOCKS = Set.of("p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "table",
+            "thead", "tbody", "tfoot", "tr", "hr", "section", "article", "header", "footer", "figure", "figcaption", "address", "dl",
+            "dt", "dd", "center", "fieldset", "form", "details", "summary", "caption", "main", "nav", "aside");
+    private static final Set<String> CELLS = Set.of("td", "th");
+    /** Su contenido no es texto: se descarta entero. */
+    private static final Set<String> RAW = Set.of("script", "style", "head", "title", "textarea", "noscript", "template");
+
+    private HtmlToMarkdown() { }
+
+    /** Enunciado o retroalimentación en HTML a Markdown. */
+    public static Result convert(String html) {
+        return new Converter(false).run(html == null ? "" : html);
+    }
+
+    /** Texto plano de una opción (sin formato ni imágenes): perder formato o imágenes la marca {@code simplified}. */
+    public static Result plain(String html) {
+        return new Converter(true).run(html == null ? "" : html);
+    }
+
+    /**
+     * Según el formato de origen de Moodle: {@code markdown} y {@code plain_text}/{@code plain} se toman tal cual (recortados);
+     * {@code moodle_auto_format}/{@code moodle} convierte antes los saltos de línea en {@code <br>}; el resto se trata como HTML.
+     */
+    public static Result fromFormat(String text, String format) {
+        String raw = text == null ? "" : text;
+        String f = format == null ? "" : format.strip().toLowerCase(Locale.ROOT);
+        return switch (f) {
+            case "markdown", "plain_text", "plain" -> new Result(raw.strip(), List.of(), false);
+            case "moodle_auto_format", "moodle" -> convert(raw.replace("\r\n", "\n").replace('\r', '\n').replace("\n", "<br>"));
+            default -> convert(raw);
+        };
+    }
+
+    /** Opción en el formato de origen: los formatos de texto se toman tal cual (con los espacios juntados); el resto, {@link #plain}. */
+    public static Result plainFromFormat(String text, String format) {
+        String f = format == null ? "" : format.strip().toLowerCase(Locale.ROOT);
+        if (f.equals("markdown") || f.equals("plain_text") || f.equals("plain")) {
+            return new Result(collapse(text == null ? "" : text).strip(), List.of(), false);
+        }
+        return plain(text);
+    }
+
+    // ------------------------------------------------------------------ conversión
+
+    private static final class Converter {
+
+        /** Un marcador abierto ({@code **}, {@code *} o {@code [}) en el bloque {@code generation}, en la posición {@code pos}. */
+        private record Open(String tag, String marker, int generation, int pos, String href) { }
+
+        private final boolean plain;
+        private final List<String> blocks = new ArrayList<>();
+        private final List<String> items = new ArrayList<>();
+        private final List<String> images = new ArrayList<>();
+        private final Deque<Open> open = new ArrayDeque<>();
+        private StringBuilder cur = new StringBuilder();
+        private int generation;
+        private int listDepth;
+        private boolean simplified;
+
+        Converter(boolean plain) { this.plain = plain; }
+
+        Result run(String html) {
+            int i = 0;
+            int n = html.length();
+            while (i < n) {
+                char c = html.charAt(i);
+                if (c != '<') {
+                    int next = html.indexOf('<', i);
+                    if (next < 0) next = n;
+                    text(html.substring(i, next));
+                    i = next;
+                    continue;
+                }
+                if (html.startsWith("<!--", i)) {
+                    int end = html.indexOf("-->", i + 4);
+                    i = end < 0 ? n : end + 3;
+                    continue;
+                }
+                char d = i + 1 < n ? html.charAt(i + 1) : 0;
+                if (d == '!' || d == '?') {
+                    int end = html.indexOf('>', i);
+                    i = end < 0 ? n : end + 1;
+                    continue;
+                }
+                boolean closing = d == '/';
+                int nameStart = closing ? i + 2 : i + 1;
+                if (nameStart >= n || !Character.isLetter(html.charAt(nameStart))) {
+                    text("<");
+                    i++;
+                    continue;
+                }
+                int end = tagEnd(html, nameStart);
+                if (end < 0) {
+                    text("<");
+                    i++;
+                    continue;
+                }
+                int nameEnd = nameStart;
+                while (nameEnd < end && (Character.isLetterOrDigit(html.charAt(nameEnd)) || html.charAt(nameEnd) == '-'
+                        || html.charAt(nameEnd) == ':')) nameEnd++;
+                String name = html.substring(nameStart, nameEnd).toLowerCase(Locale.ROOT);
+                String rest = html.substring(nameEnd, end);
+                i = end + 1;
+                if (closing) {
+                    close(name);
+                } else if (RAW.contains(name)) {
+                    simplified = true;
+                    int stop = indexOfIgnoreCase(html, "</" + name, i);
+                    if (stop < 0) {
+                        i = n;
+                    } else {
+                        int gt = html.indexOf('>', stop);
+                        i = gt < 0 ? n : gt + 1;
+                    }
+                } else {
+                    open(name, attributes(rest));
+                }
+            }
+            flushItem();
+            flushBlock();
+            if (!items.isEmpty()) flushList();
+            String out = plain ? collapse(String.join(" ", blocks)).strip() : String.join("\n\n", blocks);
+            return new Result(out, List.copyOf(images), simplified);
+        }
+
+        // ------------------------------------------------------------ eventos
+
+        private void text(String raw) {
+            String t = collapse(decodeEntities(raw));
+            if (t.isEmpty()) return;
+            if (t.charAt(0) == ' ' && (cur.isEmpty() || endsWithSpace(cur))) t = t.substring(1);
+            cur.append(t);
+        }
+
+        private void open(String name, Map<String, String> attrs) {
+            if (!KNOWN.contains(name)) simplified = true;
+            switch (name) {
+                case "br" -> {
+                    if (plain) space();
+                    else cur.append('\n');
+                }
+                case "strong", "b" -> marker(name, "**");
+                case "em", "i" -> marker(name, "*");
+                case "ul", "ol" -> {
+                    if (listDepth == 0) flushBlock();
+                    else {
+                        flushItem();
+                        simplified = true;   // listas anidadas: se aplanan
+                    }
+                    listDepth++;
+                }
+                case "li" -> {
+                    if (listDepth == 0) {
+                        flushBlock();
+                        listDepth++;     // un <li> suelto abre su propia lista
+                        simplified = true;
+                    }
+                    flushItem();
+                }
+                case "a" -> link(attrs.get("href"));
+                case "img" -> image(attrs.get("src"));
+                default -> {
+                    if (BLOCKS.contains(name)) block();
+                    else if (CELLS.contains(name)) space();
+                }
+            }
+        }
+
+        private void close(String name) {
+            switch (name) {
+                case "strong", "b", "em", "i", "a" -> closeMarker(name);
+                case "li" -> flushItem();
+                case "ul", "ol" -> {
+                    if (listDepth == 0) return;
+                    flushItem();
+                    listDepth--;
+                    if (listDepth == 0) flushList();
+                }
+                default -> {
+                    if (BLOCKS.contains(name)) block();
+                    else if (CELLS.contains(name)) space();
+                }
+            }
+        }
+
+        /** Dentro de una lista un bloque es un espacio (p. ej. {@code <li><p>x</p></li>}); fuera, cierra el párrafo. */
+        private void block() {
+            if (listDepth > 0) space();
+            else flushBlock();
+        }
+
+        private void space() {
+            if (!cur.isEmpty() && !endsWithSpace(cur)) cur.append(' ');
+        }
+
+        private void marker(String tag, String marker) {
+            if (plain || open.size() >= MAX_OPEN) {
+                simplified = true;
+                return;
+            }
+            open.push(new Open(tag, marker, generation, cur.length(), null));
+            cur.append(marker);
+        }
+
+        private void link(String rawHref) {
+            String href = safeHref(rawHref);
+            if (open.size() >= MAX_OPEN) {
+                simplified = true;
+                return;
+            }
+            if (href == null || plain) {
+                simplified = true;
+                open.push(new Open("a", "", generation, cur.length(), null));
+                return;
+            }
+            open.push(new Open("a", "[", generation, cur.length(), href));
+            cur.append('[');
+        }
+
+        /** Cierra el marcador abierto más reciente de esa etiqueta; los que quedaron abiertos dentro se descartan. */
+        private void closeMarker(String tag) {
+            if (open.stream().noneMatch(o -> o.tag().equals(tag))) return;
+            while (!open.isEmpty()) {
+                Open o = open.pop();
+                boolean match = o.tag().equals(tag);
+                if (!match) {
+                    dropOpener(o);
+                    continue;
+                }
+                if (o.generation() != generation || o.marker().isEmpty()) return;
+                String inner = cur.substring(o.pos() + o.marker().length());
+                if (inner.isBlank()) {
+                    cur.delete(o.pos(), o.pos() + o.marker().length());
+                    return;
+                }
+                if (o.href() != null) cur.append("](").append(o.href()).append(')');
+                else cur.append(o.marker());
+                return;
+            }
+        }
+
+        private void dropOpener(Open o) {
+            if (o.generation() == generation && !o.marker().isEmpty()) {
+                cur.delete(o.pos(), o.pos() + o.marker().length());
+                simplified = true;
+            }
+        }
+
+        private void image(String rawSrc) {
+            String src = rawSrc == null ? "" : rawSrc.strip();
+            if (plain || !src.startsWith(PLUGINFILE)) {
+                simplified = true;
+                return;
+            }
+            String file = src.substring(PLUGINFILE.length());
+            int q = file.indexOf('?');
+            if (q >= 0) file = file.substring(0, q);
+            try {
+                file = URLDecoder.decode(file.replace("+", "%2B"), StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException e) {
+                simplified = true;
+                return;
+            }
+            if (file.isBlank()) {
+                simplified = true;
+                return;
+            }
+            if (!images.contains(file)) images.add(file);
+        }
+
+        // ------------------------------------------------------------ bloques
+
+        /** Cierra el párrafo en curso; los marcadores que quedaron abiertos en él se quitan. */
+        private void flushBlock() {
+            while (!open.isEmpty() && open.peek().generation() == generation) dropOpener(open.pop());
+            String paragraph = tidy(cur.toString());
+            if (!paragraph.isEmpty()) blocks.add(paragraph);
+            cur = new StringBuilder();
+            generation++;
+        }
+
+        private void flushItem() {
+            if (listDepth == 0) return;
+            while (!open.isEmpty() && open.peek().generation() == generation) dropOpener(open.pop());
+            String item = collapse(cur.toString().replace('\n', ' ')).strip();
+            if (!item.isEmpty()) items.add(item);
+            cur = new StringBuilder();
+            generation++;
+        }
+
+        private void flushList() {
+            if (items.isEmpty()) return;
+            if (plain) blocks.add(String.join(" ", items));
+            else blocks.add("- " + String.join("\n- ", items));
+            items.clear();
+        }
+
+        /** Cada línea recortada, sin líneas en blanco al principio ni al final. */
+        private static String tidy(String paragraph) {
+            List<String> lines = new ArrayList<>();
+            for (String line : paragraph.split("\n", -1)) lines.add(line.strip());
+            while (!lines.isEmpty() && lines.getFirst().isEmpty()) lines.removeFirst();
+            while (!lines.isEmpty() && lines.getLast().isEmpty()) lines.removeLast();
+            return String.join("\n", lines);
+        }
+    }
+
+    // ------------------------------------------------------------------ utilidades
+
+    /**
+     * Posición del {@code >} que cierra la etiqueta (respetando comillas en los atributos), o -1 si antes aparece otro {@code <} (también
+     * dentro de comillas): así cada carácter se recorre un número acotado de veces y el análisis sigue siendo lineal.
+     */
+    private static int tagEnd(String html, int from) {
+        char quote = 0;
+        for (int j = from; j < html.length(); j++) {
+            char c = html.charAt(j);
+            if (c == '<') return -1;
+            if (quote != 0) {
+                if (c == quote) quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '>') {
+                return j;
+            }
+        }
+        return -1;
+    }
+
+    /** Atributos de una etiqueta ({@code nombre="valor"}, {@code 'valor'} o sin comillas), en minúsculas y con entidades decodificadas. */
+    private static Map<String, String> attributes(String raw) {
+        Map<String, String> attrs = new LinkedHashMap<>();
+        int i = 0;
+        int n = raw.length();
+        while (i < n) {
+            while (i < n && (Character.isWhitespace(raw.charAt(i)) || raw.charAt(i) == '/')) i++;
+            int start = i;
+            while (i < n && !Character.isWhitespace(raw.charAt(i)) && raw.charAt(i) != '=' && raw.charAt(i) != '/') i++;
+            if (start == i) {
+                i++;
+                continue;
+            }
+            String name = raw.substring(start, i).toLowerCase(Locale.ROOT);
+            while (i < n && Character.isWhitespace(raw.charAt(i))) i++;
+            String value = "";
+            if (i < n && raw.charAt(i) == '=') {
+                i++;
+                while (i < n && Character.isWhitespace(raw.charAt(i))) i++;
+                if (i < n && (raw.charAt(i) == '"' || raw.charAt(i) == '\'')) {
+                    char q = raw.charAt(i++);
+                    int close = raw.indexOf(q, i);
+                    if (close < 0) close = n;
+                    value = raw.substring(i, close);
+                    i = Math.min(n, close + 1);
+                } else {
+                    int s = i;
+                    while (i < n && !Character.isWhitespace(raw.charAt(i))) i++;
+                    value = raw.substring(s, i);
+                }
+            }
+            attrs.putIfAbsent(name, decodeEntities(value));
+        }
+        return attrs;
+    }
+
+    /** Solo {@code http(s)}, sin caracteres de control y con espacios y paréntesis codificados (el Markdown usa {@code (...)}). */
+    private static String safeHref(String raw) {
+        if (raw == null) return null;
+        String href = raw.strip();
+        String lower = href.toLowerCase(Locale.ROOT);
+        if (!(lower.startsWith("http://") || lower.startsWith("https://")) || href.length() > MAX_HREF) return null;
+        for (int j = 0; j < href.length(); j++) if (Character.isISOControl(href.charAt(j))) return null;
+        return href.replace(" ", "%20").replace("(", "%28").replace(")", "%29");
+    }
+
+    private static int indexOfIgnoreCase(String s, String needle, int from) {
+        int n = needle.length();
+        for (int j = from; j + n <= s.length(); j++) if (s.regionMatches(true, j, needle, 0, n)) return j;
+        return -1;
+    }
+
+    private static boolean endsWithSpace(StringBuilder sb) {
+        char last = sb.charAt(sb.length() - 1);
+        return last == ' ' || last == '\n';
+    }
+
+    /** Espacios en blanco (incluido el de no separación) juntados en uno, como los muestra HTML. */
+    static String collapse(String s) {
+        StringBuilder out = new StringBuilder(s.length());
+        boolean space = false;
+        for (int j = 0; j < s.length(); j++) {
+            char c = s.charAt(j);
+            if (Character.isWhitespace(c) || c == ' ' || c == ' ' || c == ' ') {
+                space = true;
+            } else {
+                if (space) out.append(' ');
+                space = false;
+                out.append(c);
+            }
+        }
+        if (space) out.append(' ');
+        return out.toString();
+    }
+
+    // ------------------------------------------------------------------ entidades
+
+    /** Decodifica entidades con nombre (las de Latin-1 y las tipográficas, griegas y matemáticas comunes) y numéricas. */
+    static String decodeEntities(String s) {
+        int amp = s.indexOf('&');
+        if (amp < 0) return s;
+        StringBuilder out = new StringBuilder(s.length());
+        int i = 0;
+        while (amp >= 0) {
+            out.append(s, i, amp);
+            int semi = s.indexOf(';', amp + 1);
+            String decoded = semi > amp + 1 && semi - amp <= 33 ? entity(s.substring(amp + 1, semi)) : null;
+            if (decoded == null) {
+                out.append('&');
+                i = amp + 1;
+            } else {
+                out.append(decoded);
+                i = semi + 1;
+            }
+            amp = s.indexOf('&', i);
+        }
+        out.append(s, i, s.length());
+        return out.toString();
+    }
+
+    private static String entity(String name) {
+        if (name.startsWith("#")) {
+            try {
+                int cp = name.length() > 1 && (name.charAt(1) == 'x' || name.charAt(1) == 'X')
+                        ? Integer.parseInt(name.substring(2), 16) : Integer.parseInt(name.substring(1));
+                if (cp <= 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return null;
+                return new String(Character.toChars(cp));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        Integer cp = ENTITIES.get(name);
+        return cp == null ? null : new String(Character.toChars(cp));
+    }
+
+    private static final Map<String, Integer> ENTITIES = new HashMap<>();
+
+    static {
+        String[] latin1 = ("nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute "
+                + "micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil "
+                + "Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute "
+                + "Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute "
+                + "icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml").split(" ");
+        for (int k = 0; k < latin1.length; k++) ENTITIES.put(latin1[k], 160 + k);
+        String[] greekUpper = "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda Mu Nu Xi Omicron Pi Rho".split(" ");
+        for (int k = 0; k < greekUpper.length; k++) ENTITIES.put(greekUpper[k], 913 + k);
+        String[] greekUpper2 = "Sigma Tau Upsilon Phi Chi Psi Omega".split(" ");
+        for (int k = 0; k < greekUpper2.length; k++) ENTITIES.put(greekUpper2[k], 931 + k);
+        String[] greekLower = ("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigmaf sigma tau "
+                + "upsilon phi chi psi omega").split(" ");
+        for (int k = 0; k < greekLower.length; k++) ENTITIES.put(greekLower[k], 945 + k);
+        Object[] other = {"quot", 34, "amp", 38, "apos", 39, "lt", 60, "gt", 62, "OElig", 338, "oelig", 339, "Scaron", 352,
+            "scaron", 353, "Yuml", 376, "fnof", 402, "circ", 710, "tilde", 732, "thetasym", 977, "piv", 982, "ensp", 8194,
+            "emsp", 8195, "thinsp", 8201, "zwnj", 8204, "zwj", 8205, "lrm", 8206, "rlm", 8207, "ndash", 8211, "mdash", 8212,
+            "lsquo", 8216, "rsquo", 8217, "sbquo", 8218, "ldquo", 8220, "rdquo", 8221, "bdquo", 8222, "dagger", 8224,
+            "Dagger", 8225, "bull", 8226, "hellip", 8230, "permil", 8240, "prime", 8242, "Prime", 8243, "lsaquo", 8249,
+            "rsaquo", 8250, "euro", 8364, "trade", 8482, "larr", 8592, "uarr", 8593, "rarr", 8594, "darr", 8595, "harr", 8596,
+            "rArr", 8658, "hArr", 8660, "forall", 8704, "part", 8706, "exist", 8707, "empty", 8709, "nabla", 8711, "isin", 8712,
+            "notin", 8713, "ni", 8715, "prod", 8719, "sum", 8721, "minus", 8722, "radic", 8730, "infin", 8734, "and", 8743,
+            "or", 8744, "cap", 8745, "cup", 8746, "int", 8747, "there4", 8756, "sim", 8764, "asymp", 8776, "ne", 8800,
+            "equiv", 8801, "le", 8804, "ge", 8805, "sub", 8834, "sup", 8835, "sube", 8838, "supe", 8839};
+        for (int k = 0; k < other.length; k += 2) ENTITIES.put((String) other[k], (Integer) other[k + 1]);
+    }
+}

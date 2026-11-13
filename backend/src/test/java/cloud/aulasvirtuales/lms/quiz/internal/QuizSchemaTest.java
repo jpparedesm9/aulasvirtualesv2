@@ -87,11 +87,11 @@ class QuizSchemaTest extends AbstractIntegrationTest {
     @Test
     void theNewTablesHaveForcedRls() {
         List<String> forced = j.queryForList("""
-                SELECT relname FROM pg_class WHERE relname IN ('quiz_question_category', 'quiz_question', 'quiz_activity', 'quiz_slot',
+                SELECT relname FROM pg_class WHERE relname IN ('quiz_question_category', 'quiz_question', 'quiz_import', 'quiz_activity', 'quiz_slot',
                   'quiz_override', 'quiz_attempt', 'quiz_attempt_question', 'quiz_grade_history')
                   AND relkind = 'r' AND relrowsecurity AND relforcerowsecurity ORDER BY 1""", String.class);
-        assertThat(forced).containsExactly("quiz_activity", "quiz_attempt", "quiz_attempt_question", "quiz_grade_history", "quiz_override",
-                "quiz_question", "quiz_question_category", "quiz_slot");
+        assertThat(forced).containsExactly("quiz_activity", "quiz_attempt", "quiz_attempt_question", "quiz_grade_history", "quiz_import",
+                "quiz_override", "quiz_question", "quiz_question_category", "quiz_slot");
     }
 
     @Test

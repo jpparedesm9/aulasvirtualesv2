@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<quiz>
+<!-- question: 0  -->
+  <question type="category">
+    <category>
+      <text>$course$/top/Unidad 1/Fracciones</text>
+    </category>
+    <info format="moodle_auto_format">
+      <text></text>
+    </info>
+  </question>
+
+<!-- question: 101  -->
+  <question type="multichoice">
+    <name>
+      <text>Mitad de ocho</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>¿Cuánto es <strong>la mitad</strong> de 8?</p><p><img src="@@PLUGINFILE@@/figura%20uno.png" alt="figura" width="40" height="40"></p>]]></text>
+      <file name="figura uno.png" path="/" encoding="base64">iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==</file>
+    </questiontext>
+    <generalfeedback format="html">
+      <text><![CDATA[<p>La mitad es dividir para <em>dos</em>.</p>]]></text>
+    </generalfeedback>
+    <defaultgrade>2.5000000</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <idnumber></idnumber>
+    <single>true</single>
+    <shuffleanswers>true</shuffleanswers>
+    <answernumbering>abc</answernumbering>
+    <correctfeedback format="html">
+      <text>Respuesta correcta</text>
+    </correctfeedback>
+    <answer fraction="100" format="html">
+      <text><![CDATA[<p>4</p>]]></text>
+      <feedback format="html">
+        <text><![CDATA[<p>¡Bien!</p>]]></text>
+      </feedback>
+    </answer>
+    <answer fraction="0" format="html">
+      <text><![CDATA[<p>16</p>]]></text>
+      <feedback format="html">
+        <text></text>
+      </feedback>
+    </answer>
+  </question>
+
+<!-- question: 102  -->
+  <question type="multichoice">
+    <name>
+      <text>Múltiplos de tres</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>Marca los múltiplos de 3.</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>1.0000000</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <single>false</single>
+    <shuffleanswers>0</shuffleanswers>
+    <answer fraction="33.33333" format="html"><text>3</text><feedback format="html"><text></text></feedback></answer>
+    <answer fraction="33.33333" format="html"><text>6</text><feedback format="html"><text></text></feedback></answer>
+    <answer fraction="33.33333" format="html"><text>9</text><feedback format="html"><text></text></feedback></answer>
+    <answer fraction="-100" format="html"><text>10</text><feedback format="html"><text>No es múltiplo</text></feedback></answer>
+  </question>
+
+<!-- question: 103  -->
+  <question type="truefalse">
+    <name>
+      <text>Capital del Ecuador</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>Quito es la capital del Ecuador.</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>1.0000000</defaultgrade>
+    <penalty>1.0000000</penalty>
+    <hidden>0</hidden>
+    <answer fraction="100" format="moodle_auto_format">
+      <text>true</text>
+      <feedback format="html"><text>Correcto</text></feedback>
+    </answer>
+    <answer fraction="0" format="moodle_auto_format">
+      <text>false</text>
+      <feedback format="html"><text>Revisa el mapa</text></feedback>
+    </answer>
+  </question>
+
+<!-- question: 104  -->
+  <question type="shortanswer">
+    <name>
+      <text>Capital escrita</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>Escribe la capital del Ecuador.</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>1.0000000</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <usecase>1</usecase>
+    <answer fraction="100" format="moodle_auto_format">
+      <text>Quito</text>
+      <feedback format="html"><text>Exacto</text></feedback>
+    </answer>
+    <answer fraction="50" format="moodle_auto_format">
+      <text>San Francisco de Quito</text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+  </question>
+
+<!-- question: 105  -->
+  <question type="numerical">
+    <name>
+      <text>Pi</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>¿Cuánto vale π con dos decimales?</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>1.0000000</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <answer fraction="100" format="moodle_auto_format">
+      <text>3.14</text>
+      <feedback format="html"><text>Bien</text></feedback>
+      <tolerance>0.01</tolerance>
+    </answer>
+    <unitgradingtype>0</unitgradingtype>
+    <unitpenalty>0.1000000</unitpenalty>
+    <showunits>3</showunits>
+    <unitsleft>0</unitsleft>
+  </question>
+
+<!-- question: 106  -->
+  <question type="numerical">
+    <name>
+      <text>Distancia</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>¿Cuántos metros hay en un kilómetro?</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>1.0000000</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <answer fraction="100" format="moodle_auto_format">
+      <text>1000</text>
+      <feedback format="html"><text></text></feedback>
+      <tolerance>0</tolerance>
+    </answer>
+    <units>
+      <unit>
+        <multiplier>1</multiplier>
+        <unit_name>m</unit_name>
+      </unit>
+    </units>
+    <unitgradingtype>1</unitgradingtype>
+    <showunits>0</showunits>
+  </question>
+
+<!-- question: 107  -->
+  <question type="matching">
+    <name>
+      <text>Países y capitales</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>Empareja cada país con su capital.</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>3.0000000</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <shuffleanswers>true</shuffleanswers>
+    <subquestion format="html">
+      <text><![CDATA[<p>Ecuador</p>]]></text>
+      <answer><text>Quito</text></answer>
+    </subquestion>
+    <subquestion format="html">
+      <text><![CDATA[<p>Perú</p>]]></text>
+      <answer><text>Lima</text></answer>
+    </subquestion>
+    <subquestion format="html">
+      <text></text>
+      <answer><text>Bogotá</text></answer>
+    </subquestion>
+  </question>
+
+<!-- question: 108  -->
+  <question type="ordering">
+    <name>
+      <text>Ordenar números</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>Ordena de menor a mayor.</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>1.0000000</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <layouttype>VERTICAL</layouttype>
+    <selecttype>ALL</selecttype>
+    <selectcount>0</selectcount>
+    <gradingtype>ABSOLUTE_POSITION</gradingtype>
+    <answer fraction="1.0000000" format="moodle_auto_format"><text>uno</text></answer>
+    <answer fraction="2.0000000" format="moodle_auto_format"><text>dos</text></answer>
+    <answer fraction="3.0000000" format="moodle_auto_format"><text>tres</text></answer>
+  </question>
+
+<!-- question: 109  -->
+  <question type="essay">
+    <name>
+      <text>Fotosíntesis</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>Explica la fotosíntesis.</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>10.0000000</defaultgrade>
+    <penalty>0.0000000</penalty>
+    <hidden>0</hidden>
+    <responseformat>editor</responseformat>
+    <responserequired>1</responserequired>
+    <responsefieldlines>15</responsefieldlines>
+    <minwordlimit>10</minwordlimit>
+    <maxwordlimit>500</maxwordlimit>
+    <attachments>1</attachments>
+    <attachmentsrequired>0</attachmentsrequired>
+    <graderinfo format="html">
+      <text><![CDATA[<p>Menciona la <strong>luz</strong>.</p>]]></text>
+    </graderinfo>
+    <responsetemplate format="html">
+      <text></text>
+    </responsetemplate>
+  </question>
+
+<!-- question: 0  -->
+  <question type="category">
+    <category>
+      <text>$course$/top/Unidad 2</text>
+    </category>
+  </question>
+
+<!-- question: 110  -->
+  <question type="description">
+    <name>
+      <text>Instrucciones</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>Lee con atención:</p><ul><li>uno</li><li>dos</li></ul>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>0.0000000</defaultgrade>
+    <penalty>0.0000000</penalty>
+    <hidden>0</hidden>
+  </question>
+
+</quiz>

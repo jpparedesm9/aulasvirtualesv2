@@ -97,6 +97,21 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
         return response;
     }
 
+    /**
+     * Un archivo multipart por encima de {@code spring.servlet.multipart.max-file-size} (10 MiB; hoy solo la importación de preguntas
+     * recibe multipart): el mismo 422 {@code IMPORT_FILE_INVALID} ({@code upload-too-large}) que da el servicio, no un 413.
+     */
+    @Override
+    protected ResponseEntity<Object> handleMaxUploadSizeExceededException(
+            org.springframework.web.multipart.MaxUploadSizeExceededException ex, HttpHeaders headers, HttpStatusCode status,
+            WebRequest request) {
+        DomainException tooLarge = new DomainException(ErrorCode.IMPORT_FILE_INVALID,
+                new org.springframework.context.support.DefaultMessageSourceResolvable(new String[]{"import.file.upload-too-large"},
+                        "upload-too-large")).withProperty("reason", "upload-too-large");
+        ResponseEntity<ProblemDetail> r = handleDomain(tooLarge);
+        return ResponseEntity.status(r.getStatusCode()).headers(r.getHeaders()).body(r.getBody());
+    }
+
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {

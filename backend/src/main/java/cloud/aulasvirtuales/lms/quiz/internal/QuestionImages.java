@@ -35,11 +35,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * usa ninguna pregunta ni ninguna foto de intento se borra.
  */
 @Component
-class QuestionImages {
+public class QuestionImages {
 
     private static final Logger log = LoggerFactory.getLogger(QuestionImages.class);
 
-    static final int MAX = 5;
+    public static final int MAX = 5;
 
     /** Una imagen de la pregunta con su URL firmada (nula si el asset ya no está listo). */
     record ImageView(UUID assetId, String url) { }
@@ -141,8 +141,31 @@ class QuestionImages {
         }
     }
 
-    /** Borra (de mejor esfuerzo) assets recién copiados que no llegaron a ninguna pregunta. */
-    void discard(Collection<UUID> assetIds) {
+    /**
+     * Guarda imágenes que trae un archivo importado como assets {@code QUIZ_IMAGE} privados de {@code owner}, en el mismo orden. Como
+     * {@link #duplicate}: fuera de transacción, con la comprobación de la cuota antes de cada una, y si algo falla borra las ya
+     * guardadas y propaga el error (409 {@code QUOTA_EXCEEDED}, 422 {@code ASSET_INVALID}…).
+     */
+    public List<UUID> storeAll(List<NewImage> images, UUID owner) {
+        List<UUID> stored = new ArrayList<>();
+        try {
+            for (NewImage image : images) {
+                materials.checkFileUpload(image.bytes().length);
+                stored.add(assets.store(image.bytes(), new ImportRequest(image.filename(), image.contentType(), AssetPurpose.QUIZ_IMAGE,
+                        UploadRequest.Visibility.PRIVATE, owner)).id());
+            }
+            return stored;
+        } catch (RuntimeException e) {
+            discard(stored);
+            throw e;
+        }
+    }
+
+    /** Una imagen que llega en un archivo importado (Moodle XML), aún sin asset. */
+    public record NewImage(String filename, String contentType, byte[] bytes) { }
+
+    /** Borra (de mejor esfuerzo) assets recién copiados o importados que no llegaron a ninguna pregunta. */
+    public void discard(Collection<UUID> assetIds) {
         if (assetIds.isEmpty()) return;
         try {
             tx.executeWithoutResult(s -> assetIds.forEach(assets::delete));

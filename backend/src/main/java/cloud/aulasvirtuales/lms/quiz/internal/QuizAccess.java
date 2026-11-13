@@ -22,10 +22,10 @@ import org.springframework.stereotype.Component;
  * poder editar ni calificar. Las escrituras llaman además a {@link CourseView#requireWritable()} (409 {@code COURSE_READ_ONLY}).
  */
 @Component
-class QuizAccess {
+public class QuizAccess {
 
     /** Quién pregunta y el curso. */
-    record Ctx(CourseView course, UUID userId) { }
+    public record Ctx(CourseView course, UUID userId) { }
 
     private final Courses courses;
     private final Permissions permissions;
@@ -40,7 +40,7 @@ class QuizAccess {
     }
 
     /** {@code course:update} en el curso: banco de preguntas, configuración, excepciones y recalificar. */
-    Ctx requireEdit(UUID courseId) {
+    public Ctx requireEdit(UUID courseId) {
         return require(courseId, Capabilities.COURSE_UPDATE);
     }
 

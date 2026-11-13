@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<quiz>
+  <question type="category">
+    <category>
+      <text>$course$/top/Avanzadas</text>
+    </category>
+  </question>
+
+  <question type="calculated">
+    <name>
+      <text>Área calculada</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>¿Cuál es el área de un cuadrado de lado {a}?</p>]]></text>
+    </questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <synchronize>0</synchronize>
+    <single>0</single>
+    <answer fraction="100">
+      <text>{a}*{a}</text>
+      <tolerance>0.01</tolerance>
+      <tolerancetype>1</tolerancetype>
+      <correctanswerformat>1</correctanswerformat>
+      <correctanswerlength>2</correctanswerlength>
+    </answer>
+  </question>
+
+  <question type="multianswer">
+    <name>
+      <text>Cloze</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>La capital es {1:SHORTANSWER:=Quito}.</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+  </question>
+</quiz>

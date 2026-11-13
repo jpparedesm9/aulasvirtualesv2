@@ -1,7 +1,7 @@
 -- compat: additive
 -- Cuestionarios (frente E, entrega 2; spec docs/superpowers/specs/2026-11-13-frente-e-entrega-2-cuestionarios-diseno.md §12):
 -- banco de preguntas por curso, el cuestionario como actividad del curso, casillas, excepciones, intentos con foto de cada pregunta
--- e historial de calificación que solo crece. Tablas nuevas con RLS forzada y sin GRANT (default privileges, como V9+).
+-- e historial de calificación que solo crece; además, las importaciones pendientes de confirmar. Tablas nuevas con RLS forzada y sin GRANT (default privileges, como V9+).
 -- No hay backfill: no se toca ninguna fila existente. En la base solo se guarda la forma; los límites de longitud y de puntos
 -- (p. ej. puntaje > 0 de una casilla) los valida el servicio. Los puntajes admiten 0 porque una pregunta DESCRIPTION no puntúa.
 
@@ -58,6 +58,26 @@ CREATE INDEX quiz_question_bank_idx ON quiz_question(course_id, category_id) WHE
 ALTER TABLE quiz_question ENABLE ROW LEVEL SECURITY;
 ALTER TABLE quiz_question FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON quiz_question
+  USING (tenant_id = app_current_tenant()) WITH CHECK (tenant_id = app_current_tenant());
+
+-- ---------------------------------------------------------------- importación pendiente (Moodle XML o GIFT)
+-- El archivo de una vista previa hasta que su autor la confirma; vence a los 15 minutos (expires_at, reloj de la base). Una por persona
+-- y curso. En la base y no en memoria porque el backend corre con varias réplicas. Temporal: fuera del respaldo.
+CREATE TABLE quiz_import (
+  id         uuid PRIMARY KEY,
+  tenant_id  uuid NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+  course_id  uuid NOT NULL REFERENCES course(id) ON DELETE CASCADE,
+  user_id    uuid NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  format     text NOT NULL CHECK (format IN ('XML','GIFT')),
+  content    bytea NOT NULL CHECK (octet_length(content) <= 10485760),
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX quiz_import_expires_idx ON quiz_import(expires_at);
+CREATE INDEX quiz_import_owner_idx ON quiz_import(user_id, course_id);
+ALTER TABLE quiz_import ENABLE ROW LEVEL SECURITY;
+ALTER TABLE quiz_import FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON quiz_import
   USING (tenant_id = app_current_tenant()) WITH CHECK (tenant_id = app_current_tenant());
 
 -- ---------------------------------------------------------------- configuración del cuestionario (1:1 con el ítem)

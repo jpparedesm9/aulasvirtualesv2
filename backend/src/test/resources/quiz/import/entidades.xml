@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<quiz>
+  <question type="truefalse">
+    <name>
+      <text>El &#xD1;and&#250; corre</text>
+    </name>
+    <questiontext format="html">
+      <text><![CDATA[<p>El <b>Ñandú</b>&nbsp;es un ave de Sudam&eacute;rica &amp; corre m&aacute;s r&aacute;pido que el &laquo;emú&raquo;.</p>]]></text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>1</defaultgrade>
+    <answer fraction="0">
+      <text>true</text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="100">
+      <text>false</text>
+      <feedback format="html"><text><![CDATA[El &ntilde;and&uacute; no es el m&aacute;s r&aacute;pido.]]></text></feedback>
+    </answer>
+  </question>
+
+  <question type="shortanswer">
+    <name>
+      <text>Letra eñe</text>
+    </name>
+    <questiontext format="html">
+      <text>&lt;p&gt;¿Cómo se llama la letra &amp;ntilde;? Año&amp;nbsp;y&amp;nbsp;niño.&lt;/p&gt;</text>
+    </questiontext>
+    <generalfeedback format="html">
+      <text></text>
+    </generalfeedback>
+    <defaultgrade>1</defaultgrade>
+    <usecase>0</usecase>
+    <answer fraction="100">
+      <text>eñe</text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+  </question>
+</quiz>

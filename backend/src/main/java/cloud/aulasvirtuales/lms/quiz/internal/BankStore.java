@@ -25,13 +25,13 @@ import tools.jackson.databind.ObjectMapper;
  * quien llama compara el curso.
  */
 @Component
-class BankStore {
+public class BankStore {
 
     /** Categoría con el número de preguntas activas (no archivadas). */
-    record Category(UUID id, UUID courseId, String name, int position, int questionCount) { }
+    public record Category(UUID id, UUID courseId, String name, int position, int questionCount) { }
 
     /** Pregunta tal como se guarda; {@code images}: ids de los assets {@code QUIZ_IMAGE}, en orden. */
-    record Question(UUID id, UUID courseId, UUID categoryId, QuestionType type, String name, String textMd, List<UUID> images,
+    public record Question(UUID id, UUID courseId, UUID categoryId, QuestionType type, String name, String textMd, List<UUID> images,
                     BigDecimal defaultPoints, String generalFeedbackMd, QuestionData data, int version, Instant archivedAt,
                     String origin, Instant createdAt, Instant updatedAt) { }
 
@@ -68,7 +68,7 @@ class BankStore {
 
     /** Crea «General» si el curso no tiene ninguna categoría; concurrente sin duplicar (UNIQUE (course_id, name)). */
     @Transactional
-    void ensureGeneral(UUID courseId) {
+    public void ensureGeneral(UUID courseId) {
         jdbc.sql("""
                 INSERT INTO quiz_question_category (id, tenant_id, course_id, name, position)
                 SELECT :id, :tenant, :course, :name, 0
@@ -88,7 +88,7 @@ class BankStore {
     }
 
     @Transactional(readOnly = true)
-    Optional<Category> category(UUID id) {
+    public Optional<Category> category(UUID id) {
         return jdbc.sql("""
                 SELECT c.id, c.course_id, c.name, c.position,
                        (SELECT count(*) FROM quiz_question q WHERE q.category_id = c.id AND q.archived_at IS NULL) AS n
@@ -98,7 +98,7 @@ class BankStore {
 
     /** La categoría por omisión del curso: «General» o, si se renombró o borró, la primera. Vacía si el curso no tiene ninguna. */
     @Transactional(readOnly = true)
-    Optional<UUID> defaultCategory(UUID courseId) {
+    public Optional<UUID> defaultCategory(UUID courseId) {
         return jdbc.sql("""
                 SELECT id FROM quiz_question_category WHERE course_id = :course
                  ORDER BY (name = :general) DESC, position, name, id LIMIT 1""")
@@ -119,6 +119,24 @@ class BankStore {
                 VALUES (:id, :tenant, :course, :name,
                         (SELECT coalesce(max(position) + 1, 0) FROM quiz_question_category WHERE course_id = :course))""")
                 .param("id", id).param("tenant", TenantContext.require()).param("course", courseId).param("name", name).update();
+    }
+
+    /** La categoría del curso con ese nombre exacto (la importación reutiliza la que ya existe). */
+    @Transactional(readOnly = true)
+    public Optional<UUID> categoryByName(UUID courseId, String name) {
+        return jdbc.sql("SELECT id FROM quiz_question_category WHERE course_id = :course AND name = :name")
+                .param("course", courseId).param("name", name).query(UUID.class).optional();
+    }
+
+    /** Crea la categoría al final si el curso no tiene otra con ese nombre; concurrente sin duplicar. Devuelve si la creó. */
+    @Transactional
+    public boolean insertCategoryIfAbsent(UUID id, UUID courseId, String name) {
+        return jdbc.sql("""
+                INSERT INTO quiz_question_category (id, tenant_id, course_id, name, position)
+                VALUES (:id, :tenant, :course, :name,
+                        (SELECT coalesce(max(position) + 1, 0) FROM quiz_question_category WHERE course_id = :course))
+                ON CONFLICT (course_id, name) DO NOTHING""")
+                .param("id", id).param("tenant", TenantContext.require()).param("course", courseId).param("name", name).update() == 1;
     }
 
     @Transactional
@@ -164,7 +182,7 @@ class BankStore {
     // ------------------------------------------------------------------ preguntas
 
     @Transactional
-    void insertQuestion(Question q, UUID createdBy) {
+    public void insertQuestion(Question q, UUID createdBy) {
         jdbc.sql("""
                 INSERT INTO quiz_question (id, tenant_id, course_id, category_id, type, name, text_md, images, default_points,
                                            general_feedback_md, data, version, origin, created_by)

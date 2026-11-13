@@ -1,0 +1,9 @@
+﻿// Archivo guardado en UTF-8 con BOM: la primera línea empieza con la marca de orden de bytes.
+::Escapes\: uno::¿Es 2 \= 2? Usa \{llaves\}, \~ y \# sin miedo. {
+  =sí \= cierto #Correcto\: así es.
+  ~no \~ falso
+}
+
+::Enlace::Visita http://ejemplo.com/ruta // esto no es un comentario {T}
+
+::Año y niño::¿Cuántas eñes hay en «niño»? {#1}

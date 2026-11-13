@@ -332,13 +332,8 @@ public class BankService {
         if (editing && type != null && type != current.type()) errors.add(new FieldError("type", "immutable"));
 
         String name = spec.name() == null ? "" : spec.name().strip();
-        if (name.isEmpty() || name.length() > MAX_NAME) errors.add(new FieldError("name", "length"));
         String text = spec.textMd() == null ? "" : spec.textMd().strip();
-        if (text.isEmpty() || text.length() > MAX_TEXT) errors.add(new FieldError("textMd", "length"));
         String feedback = spec.generalFeedbackMd() == null || spec.generalFeedbackMd().isBlank() ? null : spec.generalFeedbackMd().strip();
-        if (feedback != null && feedback.length() > MAX_FEEDBACK) errors.add(new FieldError("generalFeedbackMd", "length"));
-
-        BigDecimal points = type == null ? null : points(type, spec.defaultPoints(), errors);
 
         QuestionData data = null;
         if (spec.data() == null || spec.data().isNull()) {
@@ -350,7 +345,8 @@ public class BankService {
                 errors.add(new FieldError("data", "invalid"));
             }
         }
-        if (type != null && data != null) errors.addAll(QuestionDataValidator.validate(type, data));
+        errors.addAll(contentErrors(type, name, text, feedback, spec.defaultPoints(), data));
+        BigDecimal points = spec.defaultPoints() == null ? defaultPoints(type) : spec.defaultPoints();
 
         List<UUID> imageIds = spec.images() == null ? List.of() : spec.images();
         images.validate(imageIds, current == null ? List.of() : current.images(), me, errors);
@@ -369,14 +365,31 @@ public class BankService {
                 null, null);
     }
 
-    /** DESCRIPTION no puntúa (0); el resto, en (0, 100] con a lo más dos decimales. Nulo: 0 o 1. */
-    private static BigDecimal points(QuestionType type, BigDecimal raw, List<FieldError> errors) {
-        boolean description = type == QuestionType.DESCRIPTION;
-        if (raw == null) return description ? BigDecimal.ZERO : BigDecimal.ONE;
-        boolean ok = description ? raw.signum() == 0
-                : raw.signum() > 0 && raw.compareTo(MAX_POINTS) <= 0 && raw.stripTrailingZeros().scale() <= 2;
-        if (!ok) errors.add(new FieldError("defaultPoints", "range"));
-        return raw;
+    /**
+     * Reglas del contenido de una pregunta, sin categoría ni imágenes: las mismas al crearla a mano y al importarla (Tarea 6). Recibe
+     * los textos ya recortados ({@code feedbackMd} nulo si está en blanco); {@code type} nulo omite el puntaje y el {@code data};
+     * {@code points} nulo es el valor por omisión ({@link #defaultPoints}), que siempre vale.
+     */
+    public static List<FieldError> contentErrors(QuestionType type, String name, String textMd, String feedbackMd, BigDecimal points,
+                                                 QuestionData data) {
+        List<FieldError> errors = new ArrayList<>();
+        if (name == null || name.isEmpty() || name.length() > MAX_NAME) errors.add(new FieldError("name", "length"));
+        if (textMd == null || textMd.isEmpty() || textMd.length() > MAX_TEXT) errors.add(new FieldError("textMd", "length"));
+        if (feedbackMd != null && feedbackMd.length() > MAX_FEEDBACK) errors.add(new FieldError("generalFeedbackMd", "length"));
+        if (type != null && points != null && !pointsValid(type, points)) errors.add(new FieldError("defaultPoints", "range"));
+        if (type != null && data != null) errors.addAll(QuestionDataValidator.validate(type, data));
+        return errors;
+    }
+
+    /** Puntaje por omisión: 0 en DESCRIPTION (no puntúa), 1 en el resto. */
+    public static BigDecimal defaultPoints(QuestionType type) {
+        return type == QuestionType.DESCRIPTION ? BigDecimal.ZERO : BigDecimal.ONE;
+    }
+
+    /** DESCRIPTION no puntúa (0); el resto, en (0, 100] con a lo más dos decimales. */
+    private static boolean pointsValid(QuestionType type, BigDecimal raw) {
+        if (type == QuestionType.DESCRIPTION) return raw.signum() == 0;
+        return raw.signum() > 0 && raw.compareTo(MAX_POINTS) <= 0 && raw.stripTrailingZeros().scale() <= 2;
     }
 
     private static String categoryName(String raw) {

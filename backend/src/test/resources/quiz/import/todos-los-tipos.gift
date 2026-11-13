@@ -1,0 +1,38 @@
+// Banco de ejemplo en GIFT: un ejemplo de cada tipo soportado.
+// Las líneas que empiezan con dos barras son comentarios.
+
+$CATEGORY: $course$/top/Unidad 1/Fracciones
+
+::Mitad de ocho::¿Cuánto es la mitad de 8? {
+  =4 #¡Bien!
+  ~16 #No: eso es el doble.
+  ~2
+}
+
+::Primos::¿Cuáles son números primos? {~%50%2 ~%50%3 ~%-100%4}
+
+::Capital::Quito es la capital del Ecuador. {T#Revisa el mapa#Correcto}
+
+::Capital escrita::¿Cuál es la capital del Ecuador? {=Quito =%50%San Francisco de Quito}
+
+::Pi::¿Cuánto vale π con dos decimales? {#3.14:0.01}
+
+::Emparejar::Empareja cada país con su capital. {
+  =Ecuador -> Quito
+  =Perú -> Lima
+  =Chile -> Santiago
+}
+
+::Ensayo::Explica la fotosíntesis. {}
+
+::Aviso::Lee con atención las preguntas siguientes.
+
+$CATEGORY: $course$/Unidad 2
+
+::Tercios::Marca los múltiplos de 3. {
+  ~%33.33333%3
+  ~%33.33333%6
+  ~%33.33333%9
+  ~%-100%10 #Diez no es múltiplo de tres.
+  ####Los múltiplos de 3 se dividen exactamente para 3.
+}
