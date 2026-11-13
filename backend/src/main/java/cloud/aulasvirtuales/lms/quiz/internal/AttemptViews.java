@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.quiz.internal;
 
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.Attempt;
+import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.OptionOrder.Key;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.QuestionRow;
 import cloud.aulasvirtuales.lms.quiz.internal.QuestionImages.ImageView;
 import cloud.aulasvirtuales.lms.quiz.internal.ReviewPolicy.Shown;
@@ -30,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class AttemptViews {
 
-    /** Opción, elemento o enunciado de emparejar, con su id estable. */
+    /** Opción, elemento, enunciado o respuesta de emparejar, con su clave opaca del intento ({@link AttemptKeys}), nunca el id del banco. */
     public record Option(String id, String text) { }
 
     /**
@@ -41,7 +42,7 @@ public class AttemptViews {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record QuestionView(int position, int page, QuestionType type, String textMd, List<ImageView> images, BigDecimal pointsMax,
-                        List<Option> options, List<String> answers, Integer minWords, Integer maxWords, Response response, int seq,
+                        List<Option> options, List<Option> answers, Integer minWords, Integer maxWords, Response response, int seq,
                         boolean flagged, BigDecimal points, String outcome, Response rightAnswer, String feedbackMd,
                         String generalFeedbackMd, String comment) { }
 
@@ -84,13 +85,14 @@ public class AttemptViews {
     private QuestionView question(QuestionRow r, Shown review, Map<UUID, ImageView> urls) {
         QuestionType type = r.snapshot().type();
         QuestionData data = r.snapshot().data();
-        Response response = r.response() == null ? null : json.readValue(r.response(), Response.class);
+        Response stored = r.response() == null ? null : json.readValue(r.response(), Response.class);
+        Response response = AttemptKeys.toShown(r.optionOrder(), stored);
         List<ImageView> imgs = r.snapshot().images().stream().map(urls::get).filter(java.util.Objects::nonNull).toList();
         List<Option> options = null;
-        List<String> answers = null;
+        List<Option> answers = null;
         Integer minWords = null;
         Integer maxWords = null;
-        List<String> order = r.optionOrder() == null ? List.of() : r.optionOrder().order();
+        List<Key> order = r.optionOrder() == null ? List.of() : r.optionOrder().order();
         switch (data) {
             case QuestionData.Choice c -> options = ordered(order, c.options().stream()
                     .collect(Collectors.toMap(QuestionData.Choice.Option::id, QuestionData.Choice.Option::text)));
@@ -99,7 +101,8 @@ public class AttemptViews {
             case QuestionData.Matching m -> {
                 options = ordered(order, m.pairs().stream()
                         .collect(Collectors.toMap(QuestionData.Matching.Pair::id, QuestionData.Matching.Pair::prompt)));
-                answers = r.optionOrder() == null ? List.of() : r.optionOrder().answers();
+                answers = r.optionOrder() == null || r.optionOrder().answers() == null ? List.of()
+                        : r.optionOrder().answers().stream().map(k -> new Option(k.key(), k.ref())).toList();
             }
             case QuestionData.Essay e -> {
                 minWords = e.minWords();
@@ -116,15 +119,15 @@ public class AttemptViews {
                 maxWords, response, r.seq(), r.flagged(),
                 marks ? r.points() : null,
                 correctness ? outcome(type, r.fraction()) : null,
-                right ? Solutions.rightAnswer(type, data) : null,
-                feedback ? Solutions.feedback(data, response) : null,
+                right ? AttemptKeys.toShown(r.optionOrder(), Solutions.rightAnswer(type, data)) : null,
+                feedback ? Solutions.feedback(data, stored) : null,
                 feedback ? r.snapshot().generalFeedbackMd() : null,
                 feedback ? r.comment() : null);
     }
 
-    /** Las opciones en el orden del intento; un id que ya no está en la foto se omite. */
-    private static List<Option> ordered(List<String> order, Map<String, String> textById) {
-        return order.stream().filter(textById::containsKey).map(id -> new Option(id, textById.get(id))).toList();
+    /** Las opciones en el orden del intento, con su clave; una que ya no está en la foto se omite. */
+    private static List<Option> ordered(List<Key> order, Map<String, String> textById) {
+        return order.stream().filter(k -> textById.containsKey(k.ref())).map(k -> new Option(k.key(), textById.get(k.ref()))).toList();
     }
 
     private static String outcome(QuestionType type, BigDecimal fraction) {

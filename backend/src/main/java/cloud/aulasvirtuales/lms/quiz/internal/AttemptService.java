@@ -9,7 +9,6 @@ import cloud.aulasvirtuales.lms.quiz.QuizGradeChanged;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.Attempt;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.BankQuestion;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.NewQuestion;
-import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.OptionOrder;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.QuestionRow;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptViews.AttemptView;
 import cloud.aulasvirtuales.lms.quiz.internal.QuizAccess.Ctx;
@@ -107,10 +106,12 @@ public class AttemptService {
 
     // ------------------------------------------------------------------ el estudiante
 
+    /** Antes de contestar envía el intento en curso si ya venció: nunca sale como {@code inProgressAttemptId} y cuenta en la nota. */
     public MeView me(UUID courseId, UUID itemId) {
+        Ctx ctx = access.requireAttempter(courseId);
+        requireVisible(courseId, itemId);
+        settleOverdue(itemId, ctx.userId());
         return tx.execute(s -> {
-            Ctx ctx = access.requireAttempter(courseId);
-            requireVisible(courseId, itemId);
             Config c = config(courseId, itemId);
             QuizRules.Override o = override(itemId, ctx.userId());
             Instant now = now();
@@ -177,15 +178,23 @@ public class AttemptService {
         Response given = response;
         QuestionRow stale = write(courseId, itemId, attemptId, (a, now) -> {
             QuestionRow q = store.question(a.id(), position).orElseThrow(QuizInput::notFound);
-            ResponseShape.problem(q.snapshot().type(), q.snapshot().data(), given)
+            Response bank;
+            try {
+                bank = AttemptKeys.toBank(q.optionOrder(), given);
+            } catch (IllegalArgumentException e) {
+                throw QuizInput.invalid("response", "invalid");
+            }
+            ResponseShape.problem(q.snapshot().type(), q.snapshot().data(), bank)
                     .ifPresent(reason -> { throw QuizInput.invalid("response", reason); });
-            String raw = given == null ? null : json.writeValueAsString(given);
+            String raw = bank == null ? null : json.writerFor(Response.class).writeValueAsString(bank);
             if (store.saveAnswer(a.id(), position, raw, seq, now)) return null;
             return store.question(a.id(), position).orElseThrow();
         });
         if (stale != null) {
+            Response current = stale.response() == null ? null
+                    : AttemptKeys.toShown(stale.optionOrder(), json.readValue(stale.response(), Response.class));
             throw new DomainException(ErrorCode.QUIZ_STALE_ANSWER).withProperty("seq", stale.seq())
-                    .withProperty("response", stale.response() == null ? null : json.readTree(stale.response()));
+                    .withProperty("response", current == null ? null : json.readTree(json.writerFor(Response.class).writeValueAsString(current)));
         }
     }
 
@@ -201,13 +210,17 @@ public class AttemptService {
         });
     }
 
-    /** Envía el intento con lo guardado y lo corrige; idempotente: uno ya enviado devuelve su revisión. */
+    /**
+     * Envía el intento con lo guardado y lo corrige; idempotente: uno ya enviado devuelve su revisión, también en un curso de solo
+     * lectura (reintentar no escribe nada).
+     */
     public AttemptView submit(UUID courseId, UUID itemId, UUID attemptId) {
         return tx.execute(s -> {
             Ctx ctx = access.requireCourse(courseId);
             Attempt a = owned(ctx, itemId, attemptId);
-            ctx.course().requireWritable();
             Instant now = now();
+            if (!a.inProgress()) return view(a, now);
+            ctx.course().requireWritable();
             return view(lockAndFinish(a, now), now);
         });
     }
@@ -220,10 +233,14 @@ public class AttemptService {
         if (!store.lockItemKeyShare(itemId)) throw QuizInput.notFound();
         Config c = quizzes.findForShare(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(QuizInput::notFound);
         store.lockPerson(itemId, me);
-        Optional<Attempt> open = store.inProgressForUpdate(itemId, me);
-        if (open.isPresent()) return new Started(open.get().id(), false);
-
         Instant now = now();
+        Optional<Attempt> open = store.inProgressForUpdate(itemId, me);
+        if (open.isPresent() && open.get().preview() == preview) return new Started(open.get().id(), false);
+        // Una vista previa nunca se vuelve intento real ni al revés (comparten «uno en curso por persona»): una vista previa olvidada
+        // (de cuando la persona era del personal) se envía y no cuenta; un intento real en curso no se toca desde la vista previa.
+        if (open.isPresent() && !open.get().preview()) throw new DomainException(ErrorCode.CONFLICT);
+        if (open.isPresent()) finish(open.get(), now);
+
         QuizRules.Override o = preview ? null : override(itemId, me);
         if (!preview) {
             if (QuizRules.window(c.settings(), o, now) != Window.OPEN) throw new DomainException(ErrorCode.QUIZ_NOT_OPEN);
@@ -299,40 +316,9 @@ public class AttemptService {
                 };
                 BankQuestion q = p.question();
                 out.add(new NewQuestion(position, page, p.slot().id(), q.id(), q.version(), q.snapshot(),
-                        optionOrder(q.snapshot().data(), c.shuffleOptions()), p.slot().points()));
+                        AttemptKeys.build(q.snapshot().data(), c.shuffleOptions(), random), p.slot().points()));
             }
         }
-        return out;
-    }
-
-    /**
-     * Opción múltiple: barajada si lo piden el cuestionario y la pregunta. Ordenar: siempre barajado y nunca en el orden correcto (que
-     * es la clave). Emparejar: los enunciados (barajados como las opciones) y las respuestas sueltas, siempre barajadas.
-     */
-    private OptionOrder optionOrder(QuestionData data, boolean shuffleOptions) {
-        return switch (data) {
-            case QuestionData.Choice ch -> new OptionOrder(shuffled(ch.options().stream().map(QuestionData.Choice.Option::id).toList(),
-                    shuffleOptions && ch.shuffle()), null);
-            case QuestionData.Ordering o -> {
-                List<String> correct = o.items().stream().map(QuestionData.Ordering.OrderItem::id).toList();
-                List<String> order = new ArrayList<>(shuffled(correct, true));
-                if (order.size() > 1 && order.equals(correct)) Collections.rotate(order, 1);
-                yield new OptionOrder(order, null);
-            }
-            case QuestionData.Matching m -> {
-                Set<String> answers = new LinkedHashSet<>();
-                m.pairs().forEach(p -> answers.add(p.answer()));
-                if (m.distractors() != null) answers.addAll(m.distractors());
-                yield new OptionOrder(shuffled(m.pairs().stream().map(QuestionData.Matching.Pair::id).toList(), shuffleOptions),
-                        shuffled(List.copyOf(answers), true));
-            }
-            default -> null;
-        };
-    }
-
-    private List<String> shuffled(List<String> ids, boolean shuffle) {
-        List<String> out = new ArrayList<>(ids);
-        if (shuffle) Collections.shuffle(out, random);
         return out;
     }
 

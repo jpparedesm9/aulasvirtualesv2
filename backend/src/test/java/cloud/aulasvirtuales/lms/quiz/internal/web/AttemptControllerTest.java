@@ -75,6 +75,13 @@ class AttemptControllerTest extends QuizFlowSupport {
         assertThat(r).as(TenantApi.body(r)).hasStatusOk();
     }
 
+    /** La clave opaca del intento de la opción con ese texto en la pregunta 0 (la opción múltiple). */
+    private String key(String token, String attemptId, String text) {
+        List<String> keys = TenantApi.json(view(token, attemptId), "$.questions[0].options[?(@.text=='" + text + "')].id");
+        assertThat(keys).hasSize(1);
+        return keys.getFirst();
+    }
+
     private static String chosen(String id) { return "{\"type\":\"chosen\",\"optionIds\":[\"" + id + "\"]}"; }
 
     private static void assertCode(MvcTestResult r, int status, String code) {
@@ -179,9 +186,10 @@ class AttemptControllerTest extends QuizFlowSupport {
         var p = api.post(teacher, base() + "/preview", "{}");
         assertThat(p).as(TenantApi.body(p)).hasStatus(201);
         String preview = TenantApi.json(p, "$.attemptId");
+        String a = key(teacher, preview, "Cuatro");
         assertThat(TenantApi.<Boolean>json(view(teacher, preview), "$.preview")).isTrue();
         assertThat(api.post(teacher, base() + "/preview", "{}")).hasStatus(200);
-        assertThat(answer(teacher, preview, 0, chosen("a"), 1)).hasStatus(204);
+        assertThat(answer(teacher, preview, 0, chosen(a), 1)).hasStatus(204);
         var done = submit(teacher, preview);
         assertThat(done).hasStatusOk();
         assertThat(TenantApi.<String>json(done, "$.state")).isEqualTo("GRADED");
@@ -213,6 +221,7 @@ class AttemptControllerTest extends QuizFlowSupport {
                 .map(id -> "{\"questionId\":\"" + id + "\"}").toList()) + "]");
 
         String id = started(student);
+        String a = key(student, id, "Cuatro");
         var r = view(student, id);
         assertThat(r).hasStatusOk();
         String body = TenantApi.body(r);
@@ -222,27 +231,58 @@ class AttemptControllerTest extends QuizFlowSupport {
         assertThat(TenantApi.<List<List<Integer>>>json(r, "$.pages")).containsExactly(List.of(0, 1, 2, 3, 4, 5, 6));
         assertThat(TenantApi.<List<String>>json(r, "$.questions[0].options[*].text")).containsExactlyInAnyOrder("Cuatro", "Cinco");
         assertThat(TenantApi.<String>json(r, "$.questions[0].textMd")).isEqualTo("Enunciado de Suma");
-        // emparejar: los enunciados con su id y las respuestas como lista suelta (con el distractor), sin el par
+        // emparejar: los enunciados y las respuestas sueltas (con el distractor), sin el par
         assertThat(TenantApi.<List<String>>json(r, "$.questions[3].options[*].text")).containsExactlyInAnyOrder("Ecuador", "Perú");
-        assertThat(TenantApi.<List<String>>json(r, "$.questions[3].answers")).containsExactlyInAnyOrder("Quito", "Lima", "Bogotá");
-        assertThat(body).doesNotContain("\"p1\":\"Quito\"");
+        assertThat(TenantApi.<List<String>>json(r, "$.questions[3].answers[*].text")).containsExactlyInAnyOrder("Quito", "Lima", "Bogotá");
         // ordenar: los elementos barajados, nunca en el orden correcto
-        assertThat(TenantApi.<List<String>>json(r, "$.questions[4].options[*].id")).containsExactlyInAnyOrder("i1", "i2", "i3")
-                .isNotEqualTo(List.of("i1", "i2", "i3"));
+        assertThat(TenantApi.<List<String>>json(r, "$.questions[4].options[*].text")).containsExactlyInAnyOrder("uno", "dos", "tres")
+                .isNotEqualTo(List.of("uno", "dos", "tres"));
         assertThat(TenantApi.<Object>json(r, "$.serverNow")).isNotNull();
 
+        // identificadores opacos del intento: ningún id del banco (los elige quien escribe y delatarían la clave)
+        List<String> keys = TenantApi.json(r, "$.questions[*].options[*].id");
+        keys.addAll(TenantApi.json(r, "$.questions[*].answers[*].id"));
+        assertThat(keys).hasSize(2 + 2 + 3 + 3).doesNotHaveDuplicates()
+                .doesNotContainAnyElementsOf(List.of("a", "b", "p1", "p2", "i1", "i2", "i3"));
+        assertThat(body).doesNotContain("\"i1\"", "\"i2\"", "\"p1\"", "\"p2\"", "\"a\"", "\"b\"");
+        // y otro intento del mismo cuestionario tiene otras
+        String preview = TenantApi.json(api.post(teacher, base() + "/preview", "{}"), "$.attemptId");
+        List<String> previewKeys = TenantApi.json(view(teacher, preview), "$.questions[*].options[*].id");
+        assertThat(previewKeys).doesNotContainAnyElementsOf(keys);
+
+        // las respuestas van con esas claves y se corrigen contra la clave del banco
+        String ecuador = TenantApi.<List<String>>json(r, "$.questions[3].options[?(@.text=='Ecuador')].id").getFirst();
+        String peru = TenantApi.<List<String>>json(r, "$.questions[3].options[?(@.text=='Perú')].id").getFirst();
+        String quito = TenantApi.<List<String>>json(r, "$.questions[3].answers[?(@.text=='Quito')].id").getFirst();
+        String lima = TenantApi.<List<String>>json(r, "$.questions[3].answers[?(@.text=='Lima')].id").getFirst();
+        assertThat(answer(student, id, 3, "{\"type\":\"matched\",\"pairIdToAnswer\":{\"%s\":\"%s\",\"%s\":\"%s\"}}"
+                .formatted(ecuador, quito, peru, lima), 1)).hasStatus(204);
+        List<String> ordered = List.of("uno", "dos", "tres").stream()
+                .map(t -> TenantApi.<List<String>>json(r, "$.questions[4].options[?(@.text=='" + t + "')].id").getFirst()).toList();
+        assertThat(answer(student, id, 4, "{\"type\":\"ordered\",\"itemIds\":[\"%s\",\"%s\",\"%s\"]}"
+                .formatted(ordered.get(0), ordered.get(1), ordered.get(2)), 1)).hasStatus(204);
+        assertThat(TenantApi.<String>json(view(student, id), "$.questions[3].response.pairIdToAnswer['" + ecuador + "']")).isEqualTo(quito);
+        // lo guardado queda en la forma del banco (la que corrige y recalifica)
+        assertThat(tenantQuery(String.class, "SELECT response ->> 'itemIds' FROM quiz_attempt_question WHERE attempt_id = ?::uuid AND position = 4", id))
+                .isEqualTo("[\"i1\", \"i2\", \"i3\"]");
+        // un id del banco no es una clave del intento
+        assertInvalid(answer(student, id, 0, chosen("a"), 2), "response", "invalid");
+
         // al enviar, por defecto solo la nota: sin retroalimentación ni respuesta correcta hasta el cierre
-        assertThat(answer(student, id, 0, chosen("a"), 1)).hasStatus(204);
+        assertThat(answer(student, id, 0, chosen(a), 1)).hasStatus(204);
         var done = submit(student, id);
         assertThat(done).hasStatusOk();
         assertThat(TenantApi.<String>json(done, "$.state")).isEqualTo("NEEDS_GRADING");
+        assertThat(tenantQuery(String.class, "SELECT string_agg(fraction::text, ',' ORDER BY position) FROM quiz_attempt_question WHERE attempt_id = ?::uuid AND position IN (3, 4)", id))
+                .isEqualTo("1.0000000,1.0000000");
         assertThat(TenantApi.body(done)).doesNotContain("Bien hecho", "rúbrica secreta", "\"rightAnswer\":{");
     }
 
     @Test
     void reviewFollowsTheOptionsBeforeAndAfterTheClose() {
         String id = started(student);
-        assertThat(answer(student, id, 0, chosen("a"), 1)).hasStatus(204);
+        String a = key(student, id, "Cuatro");
+        assertThat(answer(student, id, 0, chosen(a), 1)).hasStatus(204);
         var done = submit(student, id);
         assertThat(TenantApi.<Number>json(done, "$.grade").doubleValue()).isCloseTo(6.6666667, within(1e-6));
         assertThat(TenantApi.body(done)).doesNotContain("Bien hecho", "\"outcome\"");
@@ -254,7 +294,7 @@ class AttemptControllerTest extends QuizFlowSupport {
         assertThat(TenantApi.<String>json(later, "$.questions[0].feedbackMd")).isEqualTo("Bien hecho");
         assertThat(TenantApi.<String>json(later, "$.questions[0].generalFeedbackMd")).isEqualTo("General de Suma");
         assertThat(TenantApi.<String>json(later, "$.questions[0].outcome")).isEqualTo("correct");
-        assertThat(TenantApi.<List<String>>json(later, "$.questions[0].rightAnswer.optionIds")).containsExactly("a");
+        assertThat(TenantApi.<List<String>>json(later, "$.questions[0].rightAnswer.optionIds")).containsExactly(a);
         assertThat(TenantApi.<Boolean>json(later, "$.questions[1].rightAnswer.value")).isTrue();
         assertThat(TenantApi.<String>json(later, "$.questions[1].outcome")).isEqualTo("incorrect");
 
@@ -280,7 +320,8 @@ class AttemptControllerTest extends QuizFlowSupport {
         assertThat(api.get(outsider, base() + "/me")).hasStatus(403);
 
         String id = started(student);
-        assertThat(answer(student, id, 0, chosen("a"), 1)).hasStatus(204);
+        String a = key(student, id, "Cuatro");
+        assertThat(answer(student, id, 0, chosen(a), 1)).hasStatus(204);
         assertThat(answer(student, id, 1, "{\"type\":\"bool\",\"value\":true}", 1)).hasStatus(204);
         submit(student, id);
         var after = api.get(student, base() + "/me");
@@ -293,19 +334,21 @@ class AttemptControllerTest extends QuizFlowSupport {
     @Test
     void staleSeqIs409WithCurrent() {
         String id = started(student);
-        assertThat(answer(student, id, 0, chosen("a"), 1)).hasStatus(204);
-        var stale = answer(student, id, 0, chosen("b"), 1);
+        String a = key(student, id, "Cuatro");
+        String b = key(student, id, "Cinco");
+        assertThat(answer(student, id, 0, chosen(a), 1)).hasStatus(204);
+        var stale = answer(student, id, 0, chosen(b), 1);
         assertCode(stale, 409, "QUIZ_STALE_ANSWER");
         assertThat(TenantApi.<Integer>json(stale, "$.seq")).isEqualTo(1);
-        assertThat(TenantApi.<List<String>>json(stale, "$.response.optionIds")).containsExactly("a");
+        assertThat(TenantApi.<List<String>>json(stale, "$.response.optionIds")).containsExactly(a);
 
-        assertThat(answer(student, id, 0, chosen("b"), 3)).hasStatus(204);
-        var older = answer(student, id, 0, chosen("a"), 2);
+        assertThat(answer(student, id, 0, chosen(b), 3)).hasStatus(204);
+        var older = answer(student, id, 0, chosen(a), 2);
         assertCode(older, 409, "QUIZ_STALE_ANSWER");
         assertThat(TenantApi.<Integer>json(older, "$.seq")).isEqualTo(3);
 
         var r = view(student, id);
-        assertThat(TenantApi.<List<String>>json(r, "$.questions[0].response.optionIds")).containsExactly("b");
+        assertThat(TenantApi.<List<String>>json(r, "$.questions[0].response.optionIds")).containsExactly(b);
         assertThat(TenantApi.<Integer>json(r, "$.questions[0].seq")).isEqualTo(3);
 
         // borrar la respuesta también es una escritura con secuencia
@@ -316,15 +359,16 @@ class AttemptControllerTest extends QuizFlowSupport {
     @Test
     void answersAreValidated() {
         String id = started(student);
+        String a = key(student, id, "Cuatro");
         assertInvalid(answer(student, id, 0, "{\"type\":\"bool\",\"value\":true}", 1), "response", "invalid");
         assertInvalid(answer(student, id, 0, chosen("zzz"), 1), "response", "invalid");
         assertInvalid(answer(student, id, 0, "{\"type\":\"nada\"}", 1), "response", "invalid");
         assertInvalid(answer(student, id, 1, "{\"type\":\"bool\",\"value\":null}", 1), "response", "invalid");
-        assertInvalid(api.put(student, attempts() + "/" + id + "/answers/0", "{\"response\":" + chosen("a") + "}"), "seq", "required");
-        assertInvalid(answer(student, id, 0, chosen("a"), 0), "seq", "range");
-        assertCode(answer(student, id, 9, chosen("a"), 1), 404, "NOT_FOUND");
+        assertInvalid(api.put(student, attempts() + "/" + id + "/answers/0", "{\"response\":" + chosen(a) + "}"), "seq", "required");
+        assertInvalid(answer(student, id, 0, chosen(a), 0), "seq", "range");
+        assertCode(answer(student, id, 9, chosen(a), 1), 404, "NOT_FOUND");
         // nadie más toca el intento
-        assertCode(answer(outsider, id, 0, chosen("a"), 1), 404, "NOT_FOUND");
+        assertCode(answer(outsider, id, 0, chosen(a), 1), 404, "NOT_FOUND");
         assertCode(view(teacher, id), 404, "NOT_FOUND");
         assertCode(api.get(student, quiz(newQuiz(courseId, "Otro")) + "/attempts/" + id), 404, "NOT_FOUND");
     }
@@ -342,12 +386,14 @@ class AttemptControllerTest extends QuizFlowSupport {
     @Test
     void answerAfterDeadlineIsRefusedAndAttemptSubmitsWithSaved() {
         String id = started(student);
-        assertThat(answer(student, id, 0, chosen("a"), 1)).hasStatus(204);
+        String a = key(student, id, "Cuatro");
+        String b = key(student, id, "Cinco");
+        assertThat(answer(student, id, 0, chosen(a), 1)).hasStatus(204);
         expire(id);
-        assertCode(answer(student, id, 0, chosen("b"), 2), 409, "QUIZ_ATTEMPT_CLOSED");
+        assertCode(answer(student, id, 0, chosen(b), 2), 409, "QUIZ_ATTEMPT_CLOSED");
         assertThat(state(id)).isEqualTo("GRADED");
         var r = view(student, id);
-        assertThat(TenantApi.<List<String>>json(r, "$.questions[0].response.optionIds")).containsExactly("a");
+        assertThat(TenantApi.<List<String>>json(r, "$.questions[0].response.optionIds")).containsExactly(a);
         assertThat(TenantApi.<Number>json(r, "$.grade").doubleValue()).isCloseTo(6.6666667, within(1e-6));
         // el envío lleva la hora límite, no la de la respuesta rechazada
         assertThat(tenantQuery(Boolean.class, "SELECT submitted_at = deadline_at FROM quiz_attempt WHERE id = ?::uuid", id)).isTrue();
@@ -370,8 +416,9 @@ class AttemptControllerTest extends QuizFlowSupport {
     @Test
     void answerInAReadOnlyCourseIs409() {
         String id = started(student);
+        String a = key(student, id, "Cuatro");
         closeCoursePeriod();
-        assertCode(answer(student, id, 0, chosen("a"), 1), 409, "COURSE_READ_ONLY");
+        assertCode(answer(student, id, 0, chosen(a), 1), 409, "COURSE_READ_ONLY");
         assertCode(api.put(student, attempts() + "/" + id + "/flags/0", "{\"flagged\":true}"), 409, "COURSE_READ_ONLY");
         assertCode(submit(student, id), 409, "COURSE_READ_ONLY");
         // el intento queda en curso para el envío automático (Tarea 9); leerlo sigue funcionando
@@ -384,7 +431,9 @@ class AttemptControllerTest extends QuizFlowSupport {
     @Test
     void submitIsIdempotent() {
         String id = started(student);
-        assertThat(answer(student, id, 0, chosen("a"), 1)).hasStatus(204);
+        String a = key(student, id, "Cuatro");
+        String b = key(student, id, "Cinco");
+        assertThat(answer(student, id, 0, chosen(a), 1)).hasStatus(204);
         var first = submit(student, id);
         assertThat(first).hasStatusOk();
         assertThat(TenantApi.<String>json(first, "$.state")).isEqualTo("GRADED");
@@ -395,7 +444,7 @@ class AttemptControllerTest extends QuizFlowSupport {
         assertThat(TenantApi.<Number>json(second, "$.grade").doubleValue()).isCloseTo(6.6666667, within(1e-6));
         assertThat(events.stream(QuizAttemptSubmitted.class)).hasSize(1);
         assertThat(events.stream(QuizGradeChanged.class)).hasSize(1);
-        assertCode(answer(student, id, 0, chosen("b"), 2), 409, "QUIZ_ATTEMPT_CLOSED");
+        assertCode(answer(student, id, 0, chosen(b), 2), 409, "QUIZ_ATTEMPT_CLOSED");
         assertThat(tenantQuery(String.class, "SELECT points::text FROM quiz_attempt_question WHERE attempt_id = ?::uuid AND position = 0", id))
                 .isEqualTo("2.0000");
         assertThat(tenantQuery(String.class, "SELECT raw_points::text || '/' || raw_max::text FROM quiz_attempt WHERE id = ?::uuid", id))
@@ -444,6 +493,55 @@ class AttemptControllerTest extends QuizFlowSupport {
         assertThat(TenantApi.<Boolean>json(staff, "$.structureLocked")).isFalse();
         // la alumna sigue con su único intento
         assertThat(start(student, null)).hasStatus(201);
+    }
+
+    @Test
+    void retriedSubmitInAReadOnlyCourseReturnsTheReview() {
+        String id = started(student);
+        assertThat(submit(student, id)).hasStatusOk();
+        closeCoursePeriod();
+        var again = submit(student, id);
+        assertThat(again).hasStatusOk();
+        assertThat(TenantApi.<String>json(again, "$.state")).isEqualTo("GRADED");
+    }
+
+    @Test
+    void meSubmitsAnOverdueAttemptBeforeAnswering() {
+        String id = started(student);
+        String a = key(student, id, "Cuatro");
+        assertThat(answer(student, id, 0, chosen(a), 1)).hasStatus(204);
+        expire(id);
+        var me = api.get(student, base() + "/me");
+        assertThat(me).hasStatusOk();
+        assertThat(TenantApi.body(me)).doesNotContain("inProgressAttemptId");
+        assertThat(TenantApi.<String>json(me, "$.attempts[0].state")).isEqualTo("GRADED");
+        assertThat(TenantApi.<Number>json(me, "$.bestGrade").doubleValue()).isCloseTo(6.6666667, within(1e-6));
+        assertThat(state(id)).isEqualTo("GRADED");
+    }
+
+    /** Un intento en curso sembrado por SQL (sin preguntas), real o de vista previa. */
+    private String openAttempt(UUID userId, boolean preview) {
+        UUID id = UUID.randomUUID();
+        tenantSql(j -> j.update("""
+                INSERT INTO quiz_attempt(id, tenant_id, item_id, course_id, user_id, number, state, preview, started_at)
+                VALUES (?, ?, ?::uuid, ?::uuid, ?, 1, 'IN_PROGRESS', ?, now())""", id, t.tenantId(), quizId, courseId, userId, preview));
+        return id.toString();
+    }
+
+    @Test
+    void previewAndRealAttemptsNeverResumeIntoEachOther() {
+        // una vista previa olvidada (de cuando la persona era del personal) se envía y no cuenta: empieza un intento real
+        String stalePreview = openAttempt(studentId, true);
+        var started = start(student, null);
+        assertThat(started).hasStatus(201);
+        assertThat(TenantApi.<String>json(started, "$.attemptId")).isNotEqualTo(stalePreview);
+        assertThat(state(stalePreview)).isEqualTo("GRADED");
+        assertThat(events.stream(QuizAttemptSubmitted.class)).isEmpty();
+
+        // un intento real en curso no se vuelve vista previa ni se toca desde ella
+        String real = openAttempt(teacherId, false);
+        assertCode(api.post(teacher, base() + "/preview", "{}"), 409, "CONFLICT");
+        assertThat(state(real)).isEqualTo("IN_PROGRESS");
     }
 
     // ------------------------------------------------------------------ versión

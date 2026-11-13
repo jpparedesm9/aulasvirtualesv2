@@ -52,10 +52,14 @@ class AttemptStore {
     record Snapshot(QuestionType type, String name, String textMd, List<UUID> images, String generalFeedbackMd, QuestionData data) { }
 
     /**
-     * El orden del intento: {@code order}, los ids de las opciones (opción múltiple), de los elementos (ordenar) o de los pares (sus
-     * enunciados, en emparejar); {@code answers}, las respuestas de emparejar barajadas (sin el par).
+     * El orden del intento ({@link AttemptKeys}): {@code order}, las opciones (opción múltiple), los elementos (ordenar) o los pares (sus
+     * enunciados, en emparejar); {@code answers}, las respuestas de emparejar barajadas (sin el par). Cada una con su clave opaca del
+     * intento ({@code key}, lo único que ve el estudiante) y su referencia en la pregunta ({@code ref}: el id del banco, o el texto de
+     * la respuesta de emparejar).
      */
-    record OptionOrder(List<String> order, List<String> answers) { }
+    record OptionOrder(List<Key> order, List<Key> answers) {
+        record Key(String key, String ref) { }
+    }
 
     /** Una pregunta del intento con la respuesta guardada (JSON de {@code Response}, o nula) y, al enviarlo, su corrección. */
     record QuestionRow(UUID id, int position, int page, UUID questionId, int questionVersion, Snapshot snapshot, OptionOrder optionOrder,
