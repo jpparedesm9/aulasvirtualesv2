@@ -28,6 +28,14 @@ describe('CellHistoryDialog', () => {
     expect(items[1]).toHaveTextContent('— → 8,50');
   });
 
+  it('un cierre que deja la celda sin entrega muestra 0 y no «sin nota»', async () => {
+    show([{ id: 'h3', at: '2026-11-12T15:00:00Z', source: 'CLOSE', reason: null, actorId: 'x', actorName: 'Profe Uno',
+      before: { points: null, label: null, exempt: false, reason: null, state: 'PENDING' }, after: { points: null, label: null, exempt: false, reason: null, state: 'MISSED' } }]);
+    const items = await screen.findAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Cierre');
+    expect(items[0]).toHaveTextContent('— → 0,00 (Sin entrega)');
+  });
+
   it('sin cambios lo dice', async () => {
     show([]);
     expect(await screen.findByText('Esta celda no tiene cambios registrados.')).toBeInTheDocument();

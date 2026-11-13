@@ -2,6 +2,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Skeleton, Textarea, useToast } from '@/components/ui';
+import { isApiError } from '@/lib/api/problem';
 import { errorKey, fieldProblems, problemOf } from '@/lib/gradebook/errors';
 import { formatPercent } from '@/lib/gradebook/format';
 import { useCloseCategory, useClosePreview, useGradebookStructure, useReopenCategory } from '@/lib/gradebook/hooks';
@@ -32,7 +33,8 @@ function NamedList({ title, children }: { title: string; children: ReactNode }) 
 /**
  * Cerrar un bloque (o, con `category` nulo, las notas de todo el curso) con su vista previa: cuántas notas se guardan, las celdas que
  * contarán 0, y lo que impide cerrar (entregas sin calificar, porcentajes que no suman 100). Si el servidor rechaza el cierre se muestran
- * sus listas. Reabrir exige un motivo (1..500).
+ * sus listas. Reabrir exige un motivo (1..500). Los dos mandan la versión de la categoría y esperan a tenerla; si otra persona la cambió
+ * (409) se vuelve a leer la estructura (y la vista previa) y el siguiente intento va sobre la versión nueva.
  */
 export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange, onDone }: {
   courseId: string; category: GridCategory | null; mode: 'close' | 'reopen'; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void;
@@ -59,15 +61,25 @@ export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange,
   const blocked = ungraded.length > 0 || weights.length > 0;
 
   const finish = (msg: string) => { toast({ title: msg, tone: 'success' }); onDone(); onOpenChange(false); };
+  /** Otra persona cambió la categoría: se relee su versión (y lo que impide cerrar) para el siguiente intento. */
+  const conflicted = async (err: unknown) => {
+    if (!isApiError(err) || err.code !== 'GRADEBOOK_CONFLICT') return false;
+    setRefused(null);
+    setError(category ? t('blockConflict', { name: category.name }) : t('courseConflict'));
+    await Promise.all([structure.refetch(), closing ? preview.refetch() : null]);
+    return true;
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (version === undefined) return;               // nunca sin versión (Ruling 15)
     setError(null);
     if (closing) {
       try {
         await close.mutateAsync({ categoryId, version });
         finish(category ? t('closedDone', { name: category.name }) : t('closedCourseDone'));
       } catch (err) {
+        if (await conflicted(err)) return;
         const p = problemOf(err);
         const lists = { ungraded: (p?.ungraded as Ungraded[] | undefined) ?? [], weights: (p?.weights as WeightProblem[] | undefined) ?? [] };
         if (lists.ungraded.length > 0 || lists.weights.length > 0) setRefused(lists);
@@ -82,7 +94,9 @@ export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange,
       await reopen.mutateAsync({ categoryId, reason: text, version });
       finish(category ? t('reopenedDone', { name: category.name }) : t('reopenedCourseDone'));
     } catch (err) {
-      if (fieldProblems(err).some((p) => p.field === 'reason')) setInvalid(t('reasonRequired'));
+      if (await conflicted(err)) return;
+      const field = fieldProblems(err).find((p) => p.field === 'reason');
+      if (field) setInvalid(field.reason === 'too_long' ? t('reasonTooLong', { max: MAX_REASON }) : t('reasonRequired'));
       else setError(t(errorKey(err) as 'errors.generic'));
     }
   };
@@ -93,6 +107,7 @@ export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange,
       <DialogContent title={title} description={closing ? t('closeBody') : t('reopenBody')} closeLabel={tc('close')} size="lg">
         <form onSubmit={submit} noValidate className="grid gap-7">
           {error ? <Alert tone="danger">{error}</Alert> : null}
+          {structure.isError ? <Alert tone="danger">{t(errorKey(structure.error) as 'errors.generic')}</Alert> : null}
           {closing ? (
             preview.isPending ? <div className="grid gap-4" aria-hidden><Skeleton className="h-6 w-64" /><Skeleton className="h-20" /></div>
               : preview.isError ? <Alert tone="danger">{t(errorKey(preview.error) as 'errors.generic')}</Alert> : (
@@ -119,9 +134,9 @@ export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange,
           <DialogFooter className="mt-0">
             <Button variant="secondary" onClick={() => onOpenChange(false)}>{tc('cancel')}</Button>
             {closing ? (
-              <Button type="submit" loading={close.isPending} disabled={preview.isPending || preview.isError || blocked || structure.isPending}>{category ? t('closeBlock') : t('closeCourse')}</Button>
+              <Button type="submit" loading={close.isPending} disabled={preview.isPending || preview.isError || blocked || version === undefined}>{category ? t('closeBlock') : t('closeCourse')}</Button>
             ) : (
-              <Button type="submit" loading={reopen.isPending} disabled={structure.isPending}>{t('reopen')}</Button>
+              <Button type="submit" loading={reopen.isPending} disabled={version === undefined}>{t('reopen')}</Button>
             )}
           </DialogFooter>
         </form>

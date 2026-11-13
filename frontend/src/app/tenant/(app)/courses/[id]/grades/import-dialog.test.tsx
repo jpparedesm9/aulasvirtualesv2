@@ -10,6 +10,7 @@ const preview: ImportResult = {
   rows: [
     { line: 2, person: 'ana', userId: 'u1', name: 'Ana Pérez', outcome: 'CHANGES', problems: [], cells: [{ itemId: 'm1', column: 'Examen', value: '8.50', outcome: 'CHANGE', problem: null }] },
     { line: 3, person: 'zoe', userId: null, name: null, outcome: 'ERROR', problems: ['person_not_found'], cells: [{ itemId: 'm1', column: 'Examen', value: '9.00', outcome: 'SKIPPED', problem: null }] },
+    { line: 5, person: null, userId: null, name: null, outcome: 'ERROR', problems: ['parse_error'], cells: [] },
     { line: 4, person: 'beto', userId: 'u2', name: 'Beto Ríos', outcome: 'ERROR', problems: [], cells: [{ itemId: 'm1', column: 'Examen', value: '12', outcome: 'ERROR', problem: 'above_max' }] },
   ],
   summary: { rows: 3, errorRows: 2, changedRows: 1, changedCells: 1 },
@@ -47,7 +48,8 @@ describe('GradebookImportDialog', () => {
     const rows = within(table).getAllByRole('row');
     expect(rows[2]).toHaveTextContent('zoe');
     expect(rows[2]).toHaveTextContent('No es estudiante del curso o no la ves.');
-    expect(rows[3]).toHaveTextContent('Examen: «12» supera el máximo.');
+    expect(rows[3]).toHaveTextContent('La fila no se pudo leer (unas comillas sin cerrar).');
+    expect(rows[4]).toHaveTextContent('Examen: «12» supera el máximo.');
     // nada se aplicó todavía
     expect(calls.some((c) => c.url.endsWith('/gradebook/import'))).toBe(false);
   });

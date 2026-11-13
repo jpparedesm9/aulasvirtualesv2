@@ -27,5 +27,12 @@ export function errorKey(e: unknown): string {
 }
 
 /** Motivos de una celda con mensaje propio (`gradebook.cellErrors.*`); el resto se muestra como `invalid`. */
-const CELL_REASONS = new Set(['not_a_number', 'too_many_decimals', 'negative', 'above_max', 'not_a_label', 'not_allowed', 'activity_read_only', 'not_gradable']);
+const CELL_REASONS = new Set(['network', 'not_a_number', 'too_many_decimals', 'negative', 'above_max', 'not_a_label', 'not_allowed', 'activity_read_only', 'not_gradable']);
 export const cellErrorKey = (reason: string) => `cellErrors.${CELL_REASONS.has(reason) ? reason : 'invalid'}`;
+
+/** Un fallo de red o del servidor (5xx): lo escrito no se pierde, se puede volver a intentar. */
+export const isTransient = (e: unknown) => !isApiError(e) || e.status >= 500;
+
+/** Errores tras los que una escritura no tiene sentido repetirla tal cual (la celda ya no se puede escribir). */
+const FINAL = new Set(['GRADEBOOK_BLOCK_CLOSED', 'COURSE_READ_ONLY', 'FORBIDDEN', 'NOT_FOUND']);
+export const isFinal = (e: unknown) => isApiError(e) && FINAL.has(e.code);

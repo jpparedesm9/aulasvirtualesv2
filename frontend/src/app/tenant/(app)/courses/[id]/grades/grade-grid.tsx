@@ -1,7 +1,7 @@
 'use client';
 import { Eye, EyeOff, History, Lock, LockOpen } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, IconButton } from '@/components/ui';
 import { AppLink } from '@/components/ui/app-link';
 import { formatPercent, formatPoints, NO_GRADE } from '@/lib/gradebook/format';
@@ -78,8 +78,11 @@ export interface GradeGridProps {
  * Cuadrícula del docente: tabla semántica (`role="grid"`) con la primera columna fija y un solo punto de tabulación (roving tabindex).
  * Flechas, Inicio y Fin mueven el foco; Tab avanza dentro de la fila (al final sale de la cuadrícula); Intro edita una celda manual o
  * cualitativa y confirma; Esc cancela. Las tareas son de solo lectura (se califican en su pantalla, enlazada en la cabecera).
+ * Memorizada: con manejadores estables solo se vuelve a pintar cuando cambian los datos, los permisos o el ítem que se publica.
  */
-export function GradeGrid({ courseId, data, label, canEdit, canManage, publishing, onCommit, onSelect, onTogglePublish, onCloseCategory }: GradeGridProps) {
+export const GradeGrid = memo(GradeGridImpl);
+
+function GradeGridImpl({ courseId, data, label, canEdit, canManage, publishing, onCommit, onSelect, onTogglePublish, onCloseCategory }: GradeGridProps) {
   const t = useTranslations('gradebook');
   const locale = useLocale();
   const { cols, groups } = useMemo(() => gridLayout(data), [data]);

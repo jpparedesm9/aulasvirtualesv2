@@ -15,7 +15,8 @@ export function CellHistoryDialog({ courseId, row, column, open, onOpenChange }:
   const { data, isPending, isError, error } = useCellHistory(courseId, column.ref, row.userId);
   const show = (v: HistoryValue | null) => {
     if (!v) return NO_GRADE;
-    if (v.exempt) return t('exemptState');
+    if (v.exempt || v.state === 'EXEMPT') return t('exemptState');
+    if (v.state === 'MISSED') return `${formatPoints(v.points ?? 0, locale)} (${t('missed')})`;
     if (v.label) return v.label;
     return formatPoints(v.points, locale);
   };

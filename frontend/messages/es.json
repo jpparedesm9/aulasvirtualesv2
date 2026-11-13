@@ -4488,7 +4488,8 @@
       "not_allowed": "Esta celda no admite ese valor.",
       "activity_read_only": "Las tareas se califican en su pantalla.",
       "not_gradable": "Esta columna no se califica aquí.",
-      "invalid": "Valor no válido."
+      "invalid": "Valor no válido.",
+    "network": "No se pudo guardar: revisa la conexión y vuelve a intentarlo."
     },
     "search": "Buscar persona",
     "export": "Exportar CSV",
@@ -4517,6 +4518,9 @@
     "conflictBody": "Otra persona cambió la nota de {name} en «{item}». Ahora es {current}.",
     "conflictOverwrite": "Guardar {value} de todos modos",
     "conflictKeep": "Conservar el valor actual",
+    "exemptConflict": "Otra persona cambió esta celda: ahora es {current}. Si confirmas, se guarda sobre ese valor.",
+    "blockConflict": "«{name}» cambió mientras tanto: ya se cargó su estado actual. Revísalo y vuelve a intentarlo.",
+    "courseConflict": "Las notas del curso cambiaron mientras tanto: ya se cargó su estado actual. Revísalo y vuelve a intentarlo.",
     "exemptAction": "Exonerar",
     "unexempt": "Quitar la exoneración",
     "exemptTitle": "Exonerar a {name} en «{item}»",
@@ -4576,6 +4580,7 @@
     },
     "importRowProblems": {
       "person_required": "Falta el usuario o el correo.",
+    "parse_error": "La fila no se pudo leer (unas comillas sin cerrar).",
       "person_not_found": "No es estudiante del curso o no la ves.",
       "person_mismatch": "El usuario y el correo son de personas distintas.",
       "duplicate_person": "La persona aparece más de una vez."

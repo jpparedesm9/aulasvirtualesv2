@@ -1,13 +1,13 @@
 'use client';
 import { ChevronDown, Download, Upload } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ReadOnlyNotice } from '@/components/app/read-only-notice';
 import { Alert, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, Field, Input, Pagination, Skeleton } from '@/components/ui';
 import type { CourseDto } from '@/lib/api/types';
 import { isApiError } from '@/lib/api/problem';
 import { exportCsvUrl } from '@/lib/gradebook/api';
-import { errorKey, fieldProblems, problemOf } from '@/lib/gradebook/errors';
+import { errorKey, fieldProblems, isFinal, isTransient, problemOf } from '@/lib/gradebook/errors';
 import { formatPercent, formatPoints, NO_GRADE } from '@/lib/gradebook/format';
 import { useGradebookGrid, useGradeCell, useInvalidateGradebook, usePublishItem } from '@/lib/gradebook/hooks';
 import type { CellValue, ExportView, GridCategory, GridColumn } from '@/lib/gradebook/types';
@@ -38,8 +38,7 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
   const tc = useTranslations('common');
   const locale = useLocale();
   const [group, setGroup] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const q = useDebounced(query.trim());
+  const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
   const grid = useGradebookGrid(courseId, { group, q, page });
   const data = grid.data;
@@ -53,6 +52,7 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [overwriting, setOverwriting] = useState(false);
 
   const show = (v: { points?: number | null; label?: string | null }) => (v.label ? v.label : v.points !== null && v.points !== undefined ? formatPoints(v.points, locale) : NO_GRADE);
   const resolve = (userId: string, ref: string): CellRef | null => {
@@ -78,18 +78,38 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
       }
       const field = fieldProblems(e).find((p) => p.field === 'points' || p.field === 'label');
       if (field) return { reason: field.reason, max: field.max };
-      setNotice(t(errorKey(e) as 'errors.generic'));
-      void invalidate();
-      return 'dismissed';
+      // La celda ya no se puede escribir (bloque cerrado, solo lectura, sin permiso, ya no existe): se cierra el editor y se avisa.
+      if (isFinal(e)) { setNotice(t(errorKey(e) as 'errors.generic')); void invalidate(); return 'dismissed'; }
+      // Red o servidor caído (o un error inesperado): el editor sigue abierto con lo escrito para volver a intentarlo.
+      return { reason: isTransient(e) ? 'network' : 'invalid' };
     }
   };
-  const commit = (target: CellRef, value: CellInput) => write(target, value, target.row.cells[target.column.ref]?.version ?? 0);
+  /** Un doble clic no manda dos veces: el segundo chocaría con el primero. */
+  const overwritingRef = useRef(false);
+  const overwrite = async (c: Conflict) => {
+    if (overwritingRef.current) return;
+    overwritingRef.current = true;
+    setOverwriting(true);
+    const outcome = await write(c.target, c.mine, c.current.version);
+    overwritingRef.current = false;
+    setOverwriting(false);
+    if (typeof outcome === 'object') setNotice(outcome.reason === 'network' ? t('cellErrors.network') : t('cellErrors.invalid'));
+  };
   const keepCurrent = () => { setConflict(null); void invalidate(); };
 
   const togglePublish = (column: GridColumn) => {
     if (!column.itemId) return;
     publish.mutate({ itemId: column.itemId, published: !column.published }, { onError: (e) => setNotice(t(errorKey(e) as 'errors.generic')) });
   };
+
+  // La cuadrícula está memorizada: sus manejadores son estables y llaman a la versión más reciente de cada función (no se vuelve a pintar
+  // al escribir en la búsqueda ni cuando cambia solo la celda seleccionada).
+  const latest = useRef({ write, togglePublish });
+  useEffect(() => { latest.current = { write, togglePublish }; });
+  const commit = useCallback((target: CellRef, value: CellInput) => latest.current.write(target, value, target.row.cells[target.column.ref]?.version ?? 0), []);
+  const onSelect = useCallback((c: CellRef | null) => setSelected(c ? { userId: c.row.userId, ref: c.column.ref } : null), []);
+  const onTogglePublish = useCallback((column: GridColumn) => latest.current.togglePublish(column), []);
+  const onCloseCategory = useCallback((category: GridCategory, mode: 'close' | 'reopen') => setDialog({ kind: 'close', category, mode }), []);
 
   const root = data?.categories.find((c) => c.kind === 'ROOT') ?? null;
   const sel = selected ? resolve(selected.userId, selected.ref) : null;
@@ -113,9 +133,7 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
 
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-1 flex-col gap-5 sm:flex-row sm:items-end">
-          <Field htmlFor="gb-search" label={t('search')} className="w-full sm:w-72">
-            <Input id="gb-search" type="search" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} autoComplete="off" />
-          </Field>
+          <SearchBox label={t('search')} onChange={(v) => { setQ(v); setPage(0); }} />
           <GroupFilter courseId={courseId} value={group} onChange={(g) => { setGroup(g); setPage(0); }} />
         </div>
         <div className="flex flex-wrap gap-4">
@@ -147,7 +165,7 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
         <Alert tone="danger" title={t('conflictTitle')}
           action={(
             <div className="flex flex-wrap gap-3">
-              <Button size="sm" onClick={() => void write(conflict.target, conflict.mine, conflict.current.version)}>{t('conflictOverwrite', { value: show('points' in conflict.mine ? { points: conflict.mine.points } : { label: conflict.mine.label }) })}</Button>
+              <Button size="sm" loading={overwriting} onClick={() => void overwrite(conflict)}>{t('conflictOverwrite', { value: show('points' in conflict.mine ? { points: conflict.mine.points } : { label: conflict.mine.label }) })}</Button>
               <Button size="sm" variant="secondary" onClick={keepCurrent}>{t('conflictKeep')}</Button>
             </div>
           )}>
@@ -160,8 +178,7 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
           : data.rows.length === 0 ? <EmptyState title={q || group ? t('emptyFiltered') : t('empty')} />
             : (
               <GradeGrid courseId={courseId} data={data} label={t('title')} canEdit={canEdit} canManage={canManage} publishing={publish.isPending ? publish.variables?.itemId ?? null : null}
-                onCommit={commit} onSelect={(c) => setSelected(c ? { userId: c.row.userId, ref: c.column.ref } : null)} onTogglePublish={togglePublish}
-                onCloseCategory={(category, mode) => setDialog({ kind: 'close', category, mode })} />
+                onCommit={commit} onSelect={onSelect} onTogglePublish={onTogglePublish} onCloseCategory={onCloseCategory} />
             )}
 
       {sel ? (
@@ -190,5 +207,20 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
       {dialog?.kind === 'close' ? <CloseBlockDialog courseId={courseId} category={dialog.category} mode={dialog.mode} open onOpenChange={closeDialog} onDone={() => void invalidate()} /> : null}
       {dialog?.kind === 'import' ? <GradebookImportDialog courseId={courseId} open onOpenChange={closeDialog} onDone={() => void invalidate()} /> : null}
     </div>
+  );
+}
+
+/** La búsqueda guarda lo que se escribe aquí y solo sube el valor ya esperado (300 ms): escribir no vuelve a pintar la cuadrícula. */
+function SearchBox({ label, onChange }: { label: string; onChange: (q: string) => void }) {
+  const [text, setText] = useState('');
+  const q = useDebounced(text.trim());
+  const report = useRef(onChange);
+  useEffect(() => { report.current = onChange; });
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } report.current(q); }, [q]);
+  return (
+    <Field htmlFor="gb-search" label={label} className="w-full sm:w-72">
+      <Input id="gb-search" type="search" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" />
+    </Field>
   );
 }

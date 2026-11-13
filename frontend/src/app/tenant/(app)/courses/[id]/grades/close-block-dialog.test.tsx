@@ -1,14 +1,18 @@
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
-import { structure } from './fixtures';
+import { problem, structure } from './fixtures';
 import { CloseBlockDialog } from './close-block-dialog';
 
 const calls: Array<{ url: string; method: string; body: unknown }> = [];
-function mockApi(preview: unknown) {
+type Custom = (url: string, method: string) => Response | undefined;
+function mockApi(preview: unknown, custom: Custom = () => undefined) {
   calls.length = 0;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
-    calls.push({ url, method: String(init?.method ?? 'GET'), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const method = String(init?.method ?? 'GET');
+    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const res = custom(url, method);
+    if (res) return res;
     if (url.endsWith('/close-preview')) return Response.json(preview);
     if (url.endsWith('/structure')) return Response.json(structure);
     return Response.json({ categoryId: 'root', status: 'CLOSED', version: 8, snapshots: 2, missedCells: 1, pinnedTasks: 0 });
@@ -37,6 +41,71 @@ describe('CloseBlockDialog', () => {
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByRole('list', { name: 'Porcentajes que no suman 100 %' })).toHaveTextContent('Trimestre 1: 90 %');
     expect(within(dialog).getByRole('button', { name: 'Cerrar notas del curso' })).toBeDisabled();
+  });
+
+  it('un 409 de versión relee la estructura y el reintento va sobre la versión nueva', async () => {
+    let reads = 0;
+    let closes = 0;
+    mockApi(clean, (url, method) => {
+      if (url.endsWith('/structure')) { reads += 1; return Response.json(reads === 1 ? structure : { root: { ...structure.root, version: 11 } }); }
+      if (url.endsWith('/gradebook/close') && method === 'POST') { closes += 1; return closes === 1 ? problem(409, { code: 'GRADEBOOK_CONFLICT' }) : undefined; }
+      return undefined;
+    });
+    const onDone = vi.fn();
+    render(<CloseBlockDialog courseId="c1" category={null} mode="close" open onOpenChange={vi.fn()} onDone={onDone} />);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('list', { name: 'Contarán 0 al cerrar' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar notas del curso' }));
+    expect(await within(dialog).findByText(/Las notas del curso cambiaron mientras tanto/)).toBeInTheDocument();
+    await waitFor(() => expect(reads).toBe(2));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar notas del curso' }));
+    await waitFor(() => expect(calls.filter((c) => c.url.endsWith('/gradebook/close')).map((c) => c.body)).toEqual([{ version: 7 }, { version: 11 }]));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+  });
+
+  it('reabrir un bloque tras un 409 usa un mensaje del bloque y la versión nueva', async () => {
+    let reads = 0;
+    let reopens = 0;
+    mockApi(clean, (url, method) => {
+      if (url.endsWith('/structure')) { reads += 1; return Response.json(reads === 1 ? structure : { root: { ...structure.root, categories: [structure.root.categories[0], { ...structure.root.categories[1], version: 12 }] } }); }
+      if (url.endsWith('/blocks/b2/reopen') && method === 'POST') { reopens += 1; return reopens === 1 ? problem(409, { code: 'GRADEBOOK_CONFLICT' }) : undefined; }
+      return undefined;
+    });
+    const b2 = { id: 'b2', parentId: 'root', depth: 1, kind: 'BLOCK' as const, name: 'Trimestre 2', method: 'SUM' as const, weight: 50, weightsSum: null, status: 'CLOSED' as const };
+    render(<CloseBlockDialog courseId="c1" category={b2} mode="reopen" open onOpenChange={vi.fn()} onDone={vi.fn()} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Reabrir «Trimestre 2»' });
+    await userEvent.type(within(dialog).getByLabelText('Motivo'), 'Corrección');
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Reabrir' })).toBeEnabled());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reabrir' }));
+    expect(await within(dialog).findByText(/«Trimestre 2» cambió mientras tanto/)).toBeInTheDocument();
+    await waitFor(() => expect(reads).toBe(2));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reabrir' }));
+    await waitFor(() => expect(calls.filter((c) => c.url.endsWith('/blocks/b2/reopen')).map((c) => c.body)).toEqual([{ reason: 'Corrección', version: 5 }, { reason: 'Corrección', version: 12 }]));
+  });
+
+  it('sin la versión (la estructura no se pudo leer) no deja cerrar ni reabrir', async () => {
+    mockApi(clean, (url) => (url.endsWith('/structure') ? problem(500, { code: 'INTERNAL_ERROR' }) : undefined));
+    const { unmount } = render(<CloseBlockDialog courseId="c1" category={null} mode="close" open onOpenChange={vi.fn()} onDone={vi.fn()} />);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('list', { name: 'Contarán 0 al cerrar' });
+    expect(await within(dialog).findByText('No se pudo completar. Inténtalo de nuevo.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Cerrar notas del curso' })).toBeDisabled();
+    unmount();
+    render(<CloseBlockDialog courseId="c1" category={null} mode="reopen" open onOpenChange={vi.fn()} onDone={vi.fn()} />);
+    const again = await screen.findByRole('dialog');
+    await within(again).findByText('No se pudo completar. Inténtalo de nuevo.');
+    expect(within(again).getByRole('button', { name: 'Reabrir' })).toBeDisabled();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('reabrir muestra «demasiado largo» si el servidor lo dice', async () => {
+    mockApi(clean, (url) => (url.endsWith('/gradebook/reopen') ? problem(422, { code: 'VALIDATION', errors: [{ field: 'reason', reason: 'too_long' }] }) : undefined));
+    render(<CloseBlockDialog courseId="c1" category={null} mode="reopen" open onOpenChange={vi.fn()} onDone={vi.fn()} />);
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('Motivo'), 'x');
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Reabrir' })).toBeEnabled());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reabrir' }));
+    expect(await within(dialog).findByText('El motivo admite hasta 500 caracteres.')).toBeInTheDocument();
   });
 
   it('no tiene violaciones de axe (cerrar y reabrir)', async () => {

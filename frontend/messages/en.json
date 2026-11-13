@@ -4488,7 +4488,8 @@
       "not_allowed": "This cell does not accept that value.",
       "activity_read_only": "Assignments are graded on their own page.",
       "not_gradable": "This column is not graded here.",
-      "invalid": "Invalid value."
+      "invalid": "Invalid value.",
+    "network": "Could not save: check your connection and try again."
     },
     "search": "Search people",
     "export": "Export CSV",
@@ -4517,6 +4518,9 @@
     "conflictBody": "Someone else changed the grade of {name} in “{item}”. It is now {current}.",
     "conflictOverwrite": "Save {value} anyway",
     "conflictKeep": "Keep the current value",
+    "exemptConflict": "Someone else changed this cell: it is now {current}. If you confirm, it is saved over that value.",
+    "blockConflict": "“{name}” changed in the meantime: its current state is loaded. Review it and try again.",
+    "courseConflict": "The course grades changed in the meantime: their current state is loaded. Review them and try again.",
     "exemptAction": "Exempt",
     "unexempt": "Remove exemption",
     "exemptTitle": "Exempt {name} in “{item}”",
@@ -4576,6 +4580,7 @@
     },
     "importRowProblems": {
       "person_required": "The username or email is missing.",
+    "parse_error": "The row could not be read (an unclosed quote).",
       "person_not_found": "Not a student of the course, or not visible to you.",
       "person_mismatch": "The username and the email belong to different people.",
       "duplicate_person": "The person appears more than once."

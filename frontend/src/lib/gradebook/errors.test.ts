@@ -22,3 +22,16 @@ describe('gradebook errors', () => {
     expect(cellErrorKey('nuevo')).toBe('cellErrors.invalid');
   });
 });
+
+describe('gradebook transient/final errors', () => {
+  it('red y 5xx son transitorios; bloque cerrado, solo lectura, 403 y 404 son definitivos', async () => {
+    const { isTransient, isFinal } = await import('./errors');
+    expect(isTransient(new TypeError('Failed to fetch'))).toBe(true);
+    expect(isTransient(new ApiError(503, 'HTTP_503', ''))).toBe(true);
+    expect(isTransient(err('GRADEBOOK_BLOCK_CLOSED'))).toBe(false);
+    expect(isFinal(err('GRADEBOOK_BLOCK_CLOSED'))).toBe(true);
+    expect(isFinal(err('COURSE_READ_ONLY'))).toBe(true);
+    expect(isFinal(err('GRADEBOOK_CONFLICT'))).toBe(false);
+    expect(cellErrorKey('network')).toBe('cellErrors.network');
+  });
+});

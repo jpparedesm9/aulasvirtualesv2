@@ -9,7 +9,7 @@ interface Call { method: string; url: string; body: unknown }
 const calls: Call[] = [];
 let view: GridView;
 let groups: GroupDto[] = [];
-type Handler = (call: Call) => Response | undefined;
+type Handler = (call: Call) => Response | undefined | Promise<Response>;
 let handler: Handler = () => undefined;
 
 function mockApi(initial: GridView = grid(), h: Handler = () => undefined) {
@@ -22,7 +22,7 @@ function mockApi(initial: GridView = grid(), h: Handler = () => undefined) {
     const raw = init?.body;
     const call = { method, url, body: typeof raw === 'string' ? JSON.parse(raw) : raw };
     calls.push(call);
-    const custom = handler(call);
+    const custom = await handler(call);
     if (custom) return custom;
     if (url.endsWith('/groups')) return Response.json(groups);
     if (/\/gradebook(\?|$)/.test(url)) return Response.json(view);
@@ -154,6 +154,101 @@ describe('GradebookView', () => {
     await userEvent.click(within(alert).getByRole('button', { name: 'Conservar el valor actual' }));
     await waitFor(() => expect(calls.filter((c) => /\/gradebook(\?|$)/.test(c.url)).length).toBeGreaterThan(reads));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('un fallo de red deja el editor abierto con lo escrito para reintentar', async () => {
+    let fail = true;
+    mockApi(grid(), (c) => {
+      if (c.method === 'PUT' && c.url.endsWith('/gradebook/cells') && fail) { fail = false; return Promise.reject(new TypeError('Failed to fetch')); }
+      return undefined;
+    });
+    show();
+    await ready();
+    cellAt(0, COL.exam).focus();
+    await userEvent.keyboard('{Enter}');
+    const input = screen.getByRole('textbox', { name: 'Examen — Ana Pérez' });
+    await userEvent.clear(input);
+    await userEvent.type(input, '8,5{Enter}');
+    expect(await screen.findByText('No se pudo guardar: revisa la conexión y vuelve a intentarlo.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Examen — Ana Pérez' })).toHaveValue('8,5');
+    // reintentar con Intro escribe lo mismo
+    await userEvent.type(screen.getByRole('textbox', { name: 'Examen — Ana Pérez' }), '{Enter}');
+    await waitFor(() => expect(puts('/gradebook/cells')).toHaveLength(2));
+    expect(puts('/gradebook/cells')[1]!.body).toEqual({ itemId: 'm1', userId: 'u1', points: 8.5, version: 3 });
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  });
+
+  it('un 500 del servidor también conserva lo escrito', async () => {
+    mockApi(grid(), (c) => (c.method === 'PUT' && c.url.endsWith('/gradebook/cells') ? problem(500, { code: 'INTERNAL_ERROR' }) : undefined));
+    show();
+    await ready();
+    cellAt(0, COL.exam).focus();
+    await userEvent.keyboard('{Enter}');
+    const input = screen.getByRole('textbox', { name: 'Examen — Ana Pérez' });
+    await userEvent.clear(input);
+    await userEvent.type(input, '9{Enter}');
+    expect(await screen.findByText('No se pudo guardar: revisa la conexión y vuelve a intentarlo.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Examen — Ana Pérez' })).toHaveValue('9');
+  });
+
+  it('el bloque cerrado entre medias cierra el editor y avisa', async () => {
+    mockApi(grid(), (c) => (c.method === 'PUT' && c.url.endsWith('/gradebook/cells') ? problem(409, { code: 'GRADEBOOK_BLOCK_CLOSED' }) : undefined));
+    show();
+    await ready();
+    cellAt(0, COL.exam).focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Examen — Ana Pérez' }), '{Backspace}{Backspace}{Backspace}{Backspace}9{Enter}');
+    expect(await screen.findByText('El bloque está cerrado: reábrelo para cambiar sus notas.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('tras guardar, la celda en caché ya lleva la versión nueva (una segunda edición rápida no choca)', async () => {
+    let saved = false;
+    mockApi(grid(), (c) => {
+      if (c.method === 'PUT' && c.url.endsWith('/gradebook/cells')) { saved = true; return undefined; }
+      // la relectura tras guardar no llega todavía
+      if (saved && c.method === 'GET' && /\/gradebook(\?|$)/.test(c.url)) return new Promise<Response>(() => {});
+      return undefined;
+    });
+    show();
+    await ready();
+    cellAt(0, COL.exam).focus();
+    await userEvent.keyboard('{Enter}');
+    const input = screen.getByRole('textbox', { name: 'Examen — Ana Pérez' });
+    await userEvent.clear(input);
+    await userEvent.type(input, '8,5{Enter}');
+    await waitFor(() => expect(cellAt(0, COL.exam)).toHaveTextContent('8,50'));
+    cellAt(0, COL.exam).focus();
+    await userEvent.keyboard('{Enter}');
+    const again = screen.getByRole('textbox', { name: 'Examen — Ana Pérez' });
+    expect(again).toHaveValue('8,50');
+    await userEvent.clear(again);
+    await userEvent.type(again, '9{Enter}');
+    await waitFor(() => expect(puts('/gradebook/cells')).toHaveLength(2));
+    expect(puts('/gradebook/cells')[1]!.body).toEqual({ itemId: 'm1', userId: 'u1', points: 9, version: 4 });
+  });
+
+  it('«Guardar de todos modos» no manda dos veces con un doble clic', async () => {
+    let n = 0;
+    let release: (r: Response) => void = () => {};
+    mockApi(grid(), (c) => {
+      if (c.method !== 'PUT' || !c.url.endsWith('/gradebook/cells')) return undefined;
+      n += 1;
+      if (n === 1) return problem(409, { code: 'GRADEBOOK_CONFLICT', current: { ref: 'm1', userId: 'u1', points: 7, label: null, exempt: false, reason: null, version: 6 } });
+      return new Promise<Response>((res) => { release = res; });
+    });
+    show();
+    await ready();
+    cellAt(0, COL.exam).focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Examen — Ana Pérez' }), '{Backspace}{Backspace}{Backspace}{Backspace}8,5{Enter}');
+    const button = await within(await screen.findByRole('alert')).findByRole('button', { name: 'Guardar 8,50 de todos modos' });
+    await userEvent.dblClick(button);
+    await waitFor(() => expect(puts('/gradebook/cells')).toHaveLength(2));
+    expect(button).toBeDisabled();
+    release(Response.json({ ref: 'm1', userId: 'u1', points: 8.5, label: null, exempt: false, reason: null, version: 7 }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(puts('/gradebook/cells')).toHaveLength(2);
   });
 
   it('las tareas son de solo lectura y enlazan a su calificación', async () => {

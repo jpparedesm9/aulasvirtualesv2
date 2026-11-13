@@ -61,7 +61,8 @@ export interface ExemptInput extends CellTarget { exempt: boolean; reason?: stri
 /** Respuesta de una escritura de celda y `current` de un 409 GRADEBOOK_CONFLICT. */
 export interface CellValue { ref: string; userId: string; points: number | null; label: string | null; exempt: boolean; reason: string | null; version: number }
 
-export interface HistoryValue { points: number | null; label: string | null; exempt: boolean; reason: string | null }
+/** `state`: solo en los cambios de un cierre o reapertura (MISSED = cerrada sin entrega, vale 0). */
+export interface HistoryValue { points: number | null; label: string | null; exempt: boolean; reason: string | null; state?: CellState }
 export type HistorySource = 'GRID' | 'IMPORT' | 'CLOSE' | 'REOPEN' | 'EXEMPT' | 'ACTIVITY' | 'SYSTEM';
 export interface HistoryEntry { id: string; at: string; source: HistorySource; reason: string | null; actorId: string | null; actorName: string | null; before: HistoryValue | null; after: HistoryValue | null }
 
