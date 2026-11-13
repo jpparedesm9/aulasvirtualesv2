@@ -131,7 +131,7 @@ class GradebookReadStore {
                          ORDER BY s.user_id, s.taken_at DESC, s.id) s
                  CROSS JOIN LATERAL jsonb_each(s.cells) c
                  WHERE c.value ->> 'state' = 'MISSED'
-                   AND NOT EXISTS (SELECT 1 FROM gradebook_item i WHERE i.id::text = c.key)""", rs -> {
+                   AND NOT EXISTS (SELECT 1 FROM gradebook_item i WHERE i.id = CASE WHEN c.key ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN c.key::uuid END)""", rs -> {
             out.computeIfAbsent(rs.getObject(1, UUID.class), k -> new HashSet<>()).add(UUID.fromString(rs.getString(2)));
         }, courseId, pg(userIds));
         return out;
