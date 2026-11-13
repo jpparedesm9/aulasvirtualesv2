@@ -507,7 +507,7 @@ public class StructureService {
 
     private static int clamp(Integer position, int size) { return position == null ? size : Math.max(0, Math.min(position, size)); }
 
-    private static String cut(String s) { return s.length() <= MAX_NAME ? s : s.substring(0, MAX_NAME); }
+    static String cut(String s) { return s.length() <= MAX_NAME ? s : s.substring(0, MAX_NAME); }
 
     private static UUID currentUser() { return AuthenticatedPrincipal.current().userId(); }
 

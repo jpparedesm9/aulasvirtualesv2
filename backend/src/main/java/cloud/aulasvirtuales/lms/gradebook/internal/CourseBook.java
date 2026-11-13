@@ -36,8 +36,8 @@ final class CourseBook {
     /** Celda guardada en el libro (manual, cualitativa o exoneración de una tarea). */
     record BookCell(BigDecimal points, String label, boolean exempt, String exemptReason, long version) { }
 
-    /** Celda de una foto de cierre. */
-    record SnapCell(String state, BigDecimal points, BigDecimal max, String label, String exemptReason) { }
+    /** Celda de una foto de cierre. {@code forStudents}: la columna era visible para los estudiantes al cerrar (nulo en fotos sin el dato). */
+    record SnapCell(String state, BigDecimal points, BigDecimal max, String label, String exemptReason, Boolean forStudents) { }
 
     record SnapTotal(Res official, Res preview) { }
 
@@ -68,10 +68,17 @@ final class CourseBook {
     /**
      * Lo que se muestra de una celda. {@code state}: PENDING, SUBMITTED (entregada sin calificar), GRADED, MISSED o EXEMPT; {@code
      * closed}: está en un bloque cerrado con foto (los valores son los de la foto); {@code changedAfterClose}: la nota viva ya no es la de
-     * la foto; {@code version}: la de la fila del libro, si existe.
+     * la foto; {@code version}: la de la fila del libro, si existe; {@code forStudentsAtClose}: la columna era visible para los estudiantes al
+     * cerrar (de la foto; nulo si la celda no viene de una foto o la foto no lo dice); {@code outsidePhoto}: la celda está en un bloque
+     * cerrado con foto de la persona pero la columna no está en ella (llegó después del cierre: no cuenta y muestra el valor vivo).
      */
     record CellOut(String state, BigDecimal points, String label, String exemptReason, String feedback, boolean closed, BigDecimal maxAtClose,
-                   boolean changedAfterClose, Long version) { }
+                   boolean changedAfterClose, Long version, Boolean forStudentsAtClose, boolean outsidePhoto) {
+        CellOut(String state, BigDecimal points, String label, String exemptReason, String feedback, boolean closed, BigDecimal maxAtClose,
+                boolean changedAfterClose, Long version) {
+            this(state, points, label, exemptReason, feedback, closed, maxAtClose, changedAfterClose, version, null, false);
+        }
+    }
 
     /** Totales de una vista: raíz, cada categoría y cada ítem que entra, y las entregas sin calificar que pesan en la nota. */
     record Computed(Res root, Map<UUID, Res> categories, Map<UUID, Res> items, int ungradedSubmissions) { }
@@ -116,11 +123,16 @@ final class CourseBook {
         }
         columnsOf.put(c.id(), own);
         columns.addAll(own);
-        // Ruling 20: las tareas con 0 % (sin fila, o fijadas al cerrar un bloque) no cuentan como hijos con porcentaje; un padre solo con
-        // ellas no avisa (así un bloque de solo tareas se puede reabrir y volver a cerrar)
-        if (c.isPercent() && (!kids.isEmpty() || own.stream().anyMatch(col -> col.counts() && !col.unweightedTask()))) {
-            BigDecimal sum = weightsSum(c);
-            if (sum.compareTo(HUNDRED) != 0) warnings.add(new Warning(c.id(), "weights_must_sum_100", sum));
+        // Ruling 20/25: las tareas con 0 % (sin fila, o fijadas al cerrar un bloque) no cuentan como hijos con porcentaje; un padre solo con
+        // ellas no suma (así un bloque de solo tareas se puede reabrir y volver a cerrar). Ruling 28: si alguna tiene fila (fijada o movida),
+        // se avisa sin bloquear («unweighted»: queda sin nota; puede que perdiera su tarea con porcentaje); solo tareas sin fila, silencio.
+        if (c.isPercent()) {
+            if (!kids.isEmpty() || own.stream().anyMatch(col -> col.counts() && !col.unweightedTask())) {
+                BigDecimal sum = weightsSum(c);
+                if (sum.compareTo(HUNDRED) != 0) warnings.add(new Warning(c.id(), "weights_must_sum_100", sum));
+            } else if (own.stream().anyMatch(col -> col.unweightedTask() && !col.virtual())) {
+                warnings.add(new Warning(c.id(), "unweighted", weightsSum(c)));
+            }
         }
     }
 
@@ -159,6 +171,21 @@ final class CourseBook {
             if (k.isClosed()) return true;
         }
         return false;
+    }
+
+    /**
+     * ¿Pesa la columna en el total de {@code top}? La misma regla que el cálculo: cuenta (no es cualitativa), tiene máximo > 0, y ni ella
+     * ni ninguna categoría entre ella y {@code top} tiene 0 % bajo un padre {@code PERCENT} (Ruling 3).
+     */
+    boolean weighsIn(Column col, Cat top) {
+        if (!col.counts() || col.maxPoints() == null || col.maxPoints().signum() <= 0) return false;
+        if (col.weight() != null && col.weight().signum() == 0) return false;
+        for (Cat k = byId.get(col.categoryId()); k != null && !k.id().equals(top.id()); ) {
+            Cat parent = k.parentId() == null ? null : byId.get(k.parentId());
+            if (parent != null && parent.isPercent() && (k.weight() == null || k.weight().signum() == 0)) return false;
+            k = parent;
+        }
+        return true;
     }
 
     int depth(Cat c) {
@@ -221,10 +248,12 @@ final class CourseBook {
     private static CellOut frozen(Column col, SnapCell s, CellOut live) {
         if (s == null) {                // la columna llegó al bloque después del cierre: no está en la foto ni cuenta
             boolean something = "GRADED".equals(live.state()) || "EXEMPT".equals(live.state());
-            return new CellOut(live.state(), live.points(), live.label(), live.exemptReason(), live.feedback(), true, null, something, live.version());
+            return new CellOut(live.state(), live.points(), live.label(), live.exemptReason(), live.feedback(), true, null, something, live.version(),
+                    null, true);
         }
         String state = s.state() == null ? "PENDING" : s.state();
-        return new CellOut(state, s.points(), s.label(), s.exemptReason(), live.feedback(), true, s.max(), changed(s, state, live, col.maxPoints()), live.version());
+        return new CellOut(state, s.points(), s.label(), s.exemptReason(), live.feedback(), true, s.max(), changed(s, state, live, col.maxPoints()), live.version(),
+                s.forStudents(), false);
     }
 
     private static boolean changed(SnapCell s, String snapState, CellOut live, BigDecimal liveMax) {

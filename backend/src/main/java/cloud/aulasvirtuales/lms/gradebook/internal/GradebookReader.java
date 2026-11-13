@@ -243,8 +243,10 @@ public class GradebookReader implements CourseGradebook {
         List<MyCategory> kids = book.children(c).stream().map(k -> myCategory(book, k, c, person, scheme)).toList();
         List<MyItem> items = new ArrayList<>();
         for (Column col : book.columnsOf(c)) {
-            if (!col.forStudents()) continue;
             CellOut cell = person.cells().get(col.ref());
+            // dentro de un bloque cerrado, las columnas que veían los estudiantes al cerrar (Ruling 29); si no, las que ven ahora
+            boolean visible = cell.forStudentsAtClose() != null ? cell.forStudentsAtClose() : col.forStudents();
+            if (!visible) continue;
             Res ir = person.official().items().get(col.ref());
             items.add(new MyItem(col.ref(), col.source(), col.name(), col.maxPoints(), col.labels(), col.weight(), ir == null ? null : ir.effectiveWeight(),
                     cell.state(), cell.points(), cell.label(), cell.exemptReason(), cell.feedback(), cell.closed()));

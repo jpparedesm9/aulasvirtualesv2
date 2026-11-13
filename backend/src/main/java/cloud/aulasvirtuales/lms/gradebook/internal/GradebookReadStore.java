@@ -24,14 +24,20 @@ import tools.jackson.databind.ObjectMapper;
  * Lecturas en lote de la cuadrícula: las celdas guardadas en el libro ({@code gradebook_cell}) y las fotos de cierre
  * ({@code gradebook_snapshot}) de un grupo de personas, una consulta cada una.
  *
- * <p>Formato de una foto (lo escribe el cierre, Tarea 8), por bloque cerrado y persona:
+ * <p>Formato de una foto (lo escribe el cierre, {@link ClosingService}), por bloque cerrado (o la raíz, al cerrar el curso) y persona:
  * <pre>
- * cells:  { "&lt;ref&gt;": { "state": "GRADED|MISSED|EXEMPT|PENDING", "points": "8.50", "max": "10.00", "label": null, "exemptReason": null } }
- * totals: { "&lt;categoryId&gt;": { "official": { "ratio": "0.85", "definitive": true, "pending": 0 }, "preview": { … } } }
+ * cells:  { "&lt;ref&gt;": { "state": "GRADED|MISSED|EXEMPT|PENDING", "points": "8.50", "max": "10.00", "label": null, "exemptReason": null,
+ *                       "forStudents": true } }
+ * totals: { "&lt;categoryId&gt;": { "official": { "ratio": "0.85", "definitive": true, "pending": 0, "effectiveWeight": "50.00" },
+ *                              "preview": { … } } }
  * </pre>
  * {@code ref} es el id de la tarea (ítem del curso) para las de actividad y el id de la fila para las manuales y cualitativas; {@code
- * totals} trae el bloque cerrado y cada categoría bajo él; {@code ratio} nulo = sin nota. Los números pueden ir como texto o como número.
- * Si hay varias fotos de un bloque para una persona manda la más reciente.
+ * forStudents}: la columna era visible para los estudiantes al cerrar (publicada o tarea visible; Ruling 29: «Mis notas» lista dentro del
+ * bloque cerrado las columnas visibles al cerrar), ausente en fotos antiguas = se mira la visibilidad actual. {@code totals} trae el bloque
+ * cerrado y cada categoría bajo él; {@code ratio} nulo = sin nota; {@code effectiveWeight}: lo que valía en su padre al cerrar (porcentaje,
+ * opcional). Una columna que llegó a un bloque interior ya cerrado después de su cierre no está en la foto de ese bloque y tampoco se
+ * escribe en la del curso (no cuenta en ninguna). Los números pueden ir como texto o como número. Si hay varias fotos de un bloque para una
+ * persona manda la más reciente.
  */
 @Component
 class GradebookReadStore {
@@ -104,8 +110,9 @@ class GradebookReadStore {
             Map<UUID, SnapCell> cells = new LinkedHashMap<>();
             for (Map.Entry<String, JsonNode> e : json.readTree(cellsJson).properties()) {
                 JsonNode c = e.getValue();
+                JsonNode visible = c.get("forStudents");
                 cells.put(UUID.fromString(e.getKey()), new SnapCell(text(c.get("state")), dec(c.get("points")), dec(c.get("max")), text(c.get("label")),
-                        text(c.get("exemptReason"))));
+                        text(c.get("exemptReason")), visible == null || visible.isNull() ? null : visible.asBoolean()));
             }
             Map<UUID, SnapTotal> totals = new LinkedHashMap<>();
             for (Map.Entry<String, JsonNode> e : json.readTree(totalsJson).properties()) {
@@ -123,7 +130,7 @@ class GradebookReadStore {
         if (n == null || n.isNull() || n.isMissingNode()) return null;
         JsonNode d = n.get("definitive");
         JsonNode p = n.get("pending");
-        return new Res(dec(n.get("ratio")), d == null || d.isNull() || d.asBoolean(), p == null || p.isNull() ? 0 : p.asInt(), null);
+        return new Res(dec(n.get("ratio")), d == null || d.isNull() || d.asBoolean(), p == null || p.isNull() ? 0 : p.asInt(), dec(n.get("effectiveWeight")));
     }
 
     private static BigDecimal dec(JsonNode n) {

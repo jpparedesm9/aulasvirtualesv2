@@ -61,9 +61,11 @@ import tools.jackson.databind.ObjectMapper;
  * dejan fuera lo no publicado y lo que los estudiantes aún no ven, como la lectura (Ruling 16), y la vista previa lo incluye. Cerrar fija las
  * tareas del bloque (les crea su fila en él) para que un cambio de fecha no las saque; una tarea sin fila que después cae por su fecha en un
  * bloque cerrado queda marcada y fuera de la foto hasta reabrir y volver a cerrar (Ruling 24). No se cierra con entregas sin calificar ni
- * con un padre {@code PERCENT} del bloque cuyos porcentajes no suman 100 (409 con la lista). Cada celda de la foto deja una fila {@code
- * CLOSE} en su historial; reabrir (con motivo de 1 a 500 caracteres) deja una {@code REOPEN} por celda de la foto, borra las fotos y abre el
- * bloque. Cerrar el curso cierra la raíz: todo lo de debajo queda cerrado por ella (los bloques ya cerrados guardan su foto y su estado, y
+ * con un padre {@code PERCENT} del bloque cuyos porcentajes no suman 100 (409 con las dos listas); un padre {@code PERCENT} con tareas en
+ * 0 % y ningún hijo con porcentaje solo avisa ({@code unweighted}, Ruling 28) y se cierra «sin nota». Cada celda de la foto deja una fila
+ * {@code CLOSE} en su historial; reabrir (con motivo de 1 a 500 caracteres) deja una {@code REOPEN} por celda de la foto, borra las fotos y
+ * abre el bloque. Al cerrar o reabrir el curso, las celdas que siguen congeladas por un bloque interior cerrado no dejan historial (no
+ * cambian), y una columna que llegó a ese bloque después de su cierre no entra en la foto del curso (Minor 1). Cerrar el curso cierra la raíz: todo lo de debajo queda cerrado por ella (los bloques ya cerrados guardan su foto y su estado, y
  * reabrir el curso los deja como estaban) y la nota queda definitiva aunque no haya bloques.
  *
  * <p>Bloqueos: la raíz del libro {@code FOR UPDATE} (como los cambios de estructura; los escritores de celdas la toman compartida, así que
@@ -73,14 +75,14 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class ClosingService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ClosingService.class);
     private static final BigDecimal ZERO = new BigDecimal("0.00");
-    private static final int MAX_NAME = 120;
 
     public record CloseInput(Long version) { }
 
     public record ReopenInput(String reason, Long version) { }
 
-    /** Celda que contará 0 al cerrar. {@code ref}: la tarea o la fila del ítem. */
+    /** Celda que contará 0 al cerrar (pendiente de un ítem que pesa en el total del bloque). {@code ref}: la tarea o la fila del ítem. */
     public record ZeroCell(UUID userId, String name, UUID ref, String item) { }
 
     /** Entrega sin calificar que impide cerrar. */
@@ -89,15 +91,22 @@ public class ClosingService {
     /** Padre {@code PERCENT} cuyos porcentajes no suman 100.00 (Ruling 20: las tareas con 0 % no cuentan como hijos con porcentaje). */
     public record WeightProblem(UUID categoryId, String name, BigDecimal sum) { }
 
-    /** {@code students}: cuántas fotos se guardarían. */
-    public record ClosePreview(UUID categoryId, int students, List<ZeroCell> zeroCells, List<Ungraded> ungraded, List<WeightProblem> weights) { }
+    /**
+     * {@code students}: cuántas fotos se guardarían; {@code weights} y {@code ungraded} impiden cerrar; {@code unweighted}: padres {@code
+     * PERCENT} con tareas en 0 % y ningún hijo con porcentaje, que se cierran «sin nota» (aviso que no bloquea, Ruling 28).
+     */
+    public record ClosePreview(UUID categoryId, int students, List<ZeroCell> zeroCells, List<Ungraded> ungraded, List<WeightProblem> weights,
+                               List<WeightProblem> unweighted) { }
 
     /** {@code missedCells}: celdas pendientes que la foto guardó como 0; {@code pinnedTasks}: tareas fijadas al bloque. */
     public record CloseResult(UUID categoryId, String status, long version, int snapshots, int missedCells, int pinnedTasks) { }
 
     public record PeriodCloseInput(UUID templateBlockId) { }
 
-    /** {@code code}: por qué no se cerró ({@code GRADEBOOK_UNGRADED_SUBMISSIONS}, {@code GRADEBOOK_WEIGHTS_INCOMPLETE} u otro error). */
+    /**
+     * {@code code}: por qué no se cerró ({@code GRADEBOOK_WEIGHTS_INCOMPLETE}, {@code GRADEBOOK_UNGRADED_SUBMISSIONS}, otro error del dominio
+     * o {@code INTERNAL_ERROR} si falló algo inesperado; ese curso volvió atrás y el resto siguió).
+     */
     public record BlockedCourse(UUID courseId, String code, List<Ungraded> ungraded, List<WeightProblem> weights) { }
 
     /**
@@ -110,7 +119,7 @@ public class ClosingService {
     private record Plan(Model model, CourseBook book, Cat target, Set<UUID> scope, List<Column> columns, List<UUID> users,
                         Map<UUID, Map<UUID, ActivityCell>> activity, Map<UUID, Map<UUID, BookCell>> cells,
                         Map<UUID, Map<UUID, Snapshot>> snapshots, Map<UUID, Person> live, List<ZeroCell> zeroCells, List<Ungraded> ungraded,
-                        List<WeightProblem> weights) {
+                        List<WeightProblem> weights, List<WeightProblem> unweighted) {
         Person person(UUID u, Set<UUID> closing) {
             return book.compute(activity.getOrDefault(u, Map.of()), cells.getOrDefault(u, Map.of()), snapshots.getOrDefault(u, Map.of()), closing);
         }
@@ -165,13 +174,14 @@ public class ClosingService {
         Cat target = target(m, categoryId);
         if (m.inClosed(target)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
         Plan p = plan(m, target, now);
-        return new ClosePreview(target.id(), p.users().size(), p.zeroCells(), p.ungraded(), p.weights());
+        return new ClosePreview(target.id(), p.users().size(), p.zeroCells(), p.ungraded(), p.weights(), p.unweighted());
     }
 
     /**
      * Cierra un bloque ({@code categoryId}) o el curso ({@code null}). 403 sin {@code course:update}; 409 {@code COURSE_READ_ONLY}, {@code
      * GRADEBOOK_CONFLICT} (versión), {@code GRADEBOOK_BLOCK_CLOSED} (ya cerrado o bajo algo cerrado), {@code GRADEBOOK_WEIGHTS_INCOMPLETE}
-     * ({@code categories}) o {@code GRADEBOOK_UNGRADED_SUBMISSIONS} ({@code ungraded}); 422 si no es un bloque.
+     * o {@code GRADEBOOK_UNGRADED_SUBMISSIONS} (el primero que falle; el 409 trae las dos listas, {@code weights} y {@code ungraded}); 422 si
+     * no es un bloque.
      */
     @Transactional
     public CloseResult close(UUID courseId, UUID categoryId, CloseInput in) {
@@ -182,8 +192,8 @@ public class ClosingService {
         checkVersion(target, in == null ? null : in.version());
         if (m.inClosed(target)) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
         Plan p = lockAndPlan(m, target, now);
-        if (!p.weights().isEmpty()) throw new DomainException(ErrorCode.GRADEBOOK_WEIGHTS_INCOMPLETE).withProperty("categories", p.weights());
-        if (!p.ungraded().isEmpty()) throw new DomainException(ErrorCode.GRADEBOOK_UNGRADED_SUBMISSIONS).withProperty("ungraded", p.ungraded());
+        ErrorCode refused = refusal(p);
+        if (refused != null) throw new DomainException(refused).withProperty("weights", p.weights()).withProperty("ungraded", p.ungraded());
         return write(p, currentUser());
     }
 
@@ -195,7 +205,6 @@ public class ClosingService {
     @Transactional
     public CloseResult reopen(UUID courseId, UUID categoryId, ReopenInput in) {
         CourseView course = requireEditor(courseId);
-        course.requireWritable();
         String reason = reason(in == null ? null : in.reason());
         Instant now = Instant.now();
         Model m = structure.lockForWrite(course, now);
@@ -217,6 +226,7 @@ public class ClosingService {
             Person after = book.compute(activity.getOrDefault(u, Map.of()), cells.getOrDefault(u, Map.of()), others);
             for (Map.Entry<UUID, SnapCell> e : photo.cells().entrySet()) {
                 CellOut shown = after.cells().get(e.getKey());
+                if (shown != null && shown.closed()) continue;      // sigue congelada por un bloque interior cerrado: no cambia
                 history.add(new HistoryRow(u, e.getKey(), toJson(value(e.getValue())), shown == null ? null : toJson(value(shown))));
             }
         }
@@ -253,6 +263,9 @@ public class ClosingService {
                 o = perCourse.execute(s -> closeInCourse(courseId, templateBlockId, me));
             } catch (DomainException e) {             // la transacción de ese curso ya volvió atrás
                 o = new CourseOutcome(Outcome.BLOCKED, new BlockedCourse(courseId, e.code().name(), List.of(), List.of()));
+            } catch (RuntimeException e) {            // algo inesperado: ese curso vuelve atrás, se informa y los demás siguen
+                log.error("cierre por periodo {}: el curso {} no se pudo cerrar", periodId, courseId, e);
+                o = new CourseOutcome(Outcome.BLOCKED, new BlockedCourse(courseId, ErrorCode.INTERNAL_ERROR.name(), List.of(), List.of()));
             }
             switch (o.outcome()) {
                 case CLOSED -> closed.add(courseId);
@@ -272,15 +285,20 @@ public class ClosingService {
         if (block == null) return new CourseOutcome(Outcome.MISSING, null);
         if (m.inClosed(block)) return new CourseOutcome(Outcome.ALREADY_CLOSED, null);
         Plan p = lockAndPlan(m, block, now);
-        if (!p.weights().isEmpty() || !p.ungraded().isEmpty()) {
-            ErrorCode code = !p.weights().isEmpty() ? ErrorCode.GRADEBOOK_WEIGHTS_INCOMPLETE : ErrorCode.GRADEBOOK_UNGRADED_SUBMISSIONS;
-            return new CourseOutcome(Outcome.BLOCKED, new BlockedCourse(courseId, code.name(), p.ungraded(), p.weights()));
-        }
+        ErrorCode refused = refusal(p);
+        if (refused != null) return new CourseOutcome(Outcome.BLOCKED, new BlockedCourse(courseId, refused.name(), p.ungraded(), p.weights()));
         write(p, me);
         return new CourseOutcome(Outcome.CLOSED, null);
     }
 
     // ---- el cálculo
+
+    /** Lo que impide cerrar, el primero que falla: porcentajes y luego entregas sin calificar; {@code null} si nada. */
+    private static ErrorCode refusal(Plan p) {
+        if (!p.weights().isEmpty()) return ErrorCode.GRADEBOOK_WEIGHTS_INCOMPLETE;
+        if (!p.ungraded().isEmpty()) return ErrorCode.GRADEBOOK_UNGRADED_SUBMISSIONS;
+        return null;
+    }
 
     /** Bloquea las filas de los ítems del alcance (por id, después de la raíz) y arma el plan. */
     private Plan lockAndPlan(Model m, Cat target, Instant now) {
@@ -309,13 +327,18 @@ public class ClosingService {
                 CellOut c = p.cells().get(col.ref());
                 if (c.closed()) continue;                   // ya viene de la foto de un bloque cerrado
                 if (col.isActivity() && "SUBMITTED".equals(c.state())) ungraded.add(new Ungraded(u, names.get(u), col.activityItemId(), col.name()));
-                else if (col.counts() && "PENDING".equals(c.state())) zero.add(new ZeroCell(u, names.get(u), col.ref(), col.name()));
+                else if ("PENDING".equals(c.state()) && book.weighsIn(col, target)) zero.add(new ZeroCell(u, names.get(u), col.ref(), col.name()));
             }
         }
-        List<WeightProblem> weights = book.warnings().stream()
-                .filter(w -> scope.contains(w.categoryId()) && !m.inClosed(m.cat(w.categoryId())))
+        return new Plan(m, book, target, scope, columns, users, activity, cells, snapshots, live, zero, ungraded,
+                warnings(m, book, scope, "weights_must_sum_100"), warnings(m, book, scope, "unweighted"));
+    }
+
+    /** Avisos {@code reason} de las categorías del alcance que no están ya cerradas. */
+    private static List<WeightProblem> warnings(Model m, CourseBook book, Set<UUID> scope, String reason) {
+        return book.warnings().stream()
+                .filter(w -> reason.equals(w.reason()) && scope.contains(w.categoryId()) && !m.inClosed(m.cat(w.categoryId())))
                 .map(w -> new WeightProblem(w.categoryId(), m.cat(w.categoryId()).name(), w.sum())).toList();
-        return new Plan(m, book, target, scope, columns, users, activity, cells, snapshots, live, zero, ungraded, weights);
     }
 
     /** Guarda las fotos y su historial, fija las tareas y cierra. */
@@ -331,8 +354,11 @@ public class ClosingService {
             for (Column col : p.columns()) {
                 CellOut b = before.cells().get(col.ref());
                 CellOut a = after.cells().get(col.ref());
+                // llegó a un bloque interior ya cerrado después de su cierre: tampoco entra en esta foto (no cuenta en ninguna)
+                if (a.outsidePhoto()) continue;
                 cells.put(col.ref().toString(), snapCell(a, col));
-                if (!b.closed() && "MISSED".equals(a.state()) && !"MISSED".equals(b.state())) missed++;
+                if (b.closed()) continue;           // congelada por un bloque interior cerrado: su valor y su historial no cambian
+                if ("MISSED".equals(a.state()) && "PENDING".equals(b.state()) && p.book().weighsIn(col, p.target())) missed++;
                 history.add(new HistoryRow(u, col.ref(), toJson(value(b)), toJson(value(a))));
             }
             Map<String, Object> totals = new LinkedHashMap<>();
@@ -364,8 +390,7 @@ public class ClosingService {
             if (!scope.contains(c.id()) || m.inClosed(c)) continue;
             int next = m.itemsOf(c).size();
             for (ActivityColumn col : m.virtualIn(c)) {
-                String name = col.title().length() <= MAX_NAME ? col.title() : col.title().substring(0, MAX_NAME);
-                structureStore.insertItem(m.course.id(), new Itm(UUID.randomUUID(), c.id(), "ACTIVITY", col.itemId(), name, null, null,
+                structureStore.insertItem(m.course.id(), new Itm(UUID.randomUUID(), c.id(), "ACTIVITY", col.itemId(), StructureService.cut(col.title()), null, null,
                         c.isPercent() ? ZERO : null, true, next++));
                 pinned++;
             }
@@ -375,25 +400,31 @@ public class ClosingService {
 
     // ---- formato
 
-    /** Celda de la foto: {@code {state, points, max, label, exemptReason}} con los números como texto. */
+    /**
+     * Celda de la foto: {@code {state, points, max, label, exemptReason, forStudents}} con los números como texto; {@code forStudents}: la
+     * columna era visible para los estudiantes al cerrar (la de la foto interior si la celda ya venía de una).
+     */
     private static Map<String, Object> snapCell(CellOut c, Column col) {
         BigDecimal max = c.closed() && c.maxAtClose() != null ? c.maxAtClose() : col.maxPoints();
+        boolean visible = c.forStudentsAtClose() != null ? c.forStudentsAtClose() : col.forStudents();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("state", c.state());
         out.put("points", c.points() == null ? null : c.points().toPlainString());
         out.put("max", max == null ? null : max.toPlainString());
         out.put("label", c.label());
         out.put("exemptReason", c.exemptReason());
+        out.put("forStudents", visible);
         return out;
     }
 
-    /** Total de la foto: {@code {ratio, definitive, pending}}; {@code ratio} nulo = sin nota. */
+    /** Total de la foto: {@code {ratio, definitive, pending, effectiveWeight}}; {@code ratio} nulo = sin nota. */
     private static Map<String, Object> total(Res r) {
         if (r == null) return null;
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ratio", r.ratio() == null ? null : r.ratio().toPlainString());
         out.put("definitive", r.definitive());
         out.put("pending", r.pending());
+        out.put("effectiveWeight", r.effectiveWeight() == null ? null : r.effectiveWeight().toPlainString());
         return out;
     }
 

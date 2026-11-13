@@ -17,9 +17,11 @@ import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -45,6 +47,7 @@ class ClosingServiceTest extends AbstractIntegrationTest {
     @Autowired ApplicationEvents events;
     @Autowired PlatformTransactionManager txManager;
     @Autowired CourseGradebook gradebook;
+    @MockitoSpyBean ClosingStore closingStore;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -113,6 +116,7 @@ class ClosingServiceTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<List<String>>json(r, "$.ungraded[*].userId")).containsExactly(student2Id);
         assertThat(TenantApi.<List<String>>json(r, "$.ungraded[*].activityItemId")).containsExactly(task);
         assertThat(TenantApi.<List<String>>json(r, "$.ungraded[*].name")).containsExactly("Usuario alumno2");
+        assertThat(TenantApi.<List<Object>>json(r, "$.weights")).isEmpty();
         assertThat(status(t1)).isEqualTo("OPEN");
         assertThat(count("gradebook_snapshot")).isZero();
         assertThat(count("gradebook_item WHERE activity_item_id = '" + task + "'")).isZero();      // nada fijado: todo vuelve atrás
@@ -130,11 +134,15 @@ class ClosingServiceTest extends AbstractIntegrationTest {
         weights(t1, w(m1, "60.00"), w(m2, "40.00"));
         // la fila desaparece sin pasar por la estructura (como la cascada de una tarea borrada) y deja el 60 %
         sql("DELETE FROM gradebook_item WHERE id = '" + m2 + "'");
+        String task = assignment("Ensayo", 10, MARCH);
+        submit(student2, task);
 
         MvcTestResult r = close(t1);
         assertThat(r).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_WEIGHTS_INCOMPLETE");
-        assertThat(TenantApi.<List<String>>json(r, "$.categories[*].categoryId")).containsExactly(t1);
-        assertThat(TenantApi.<List<Object>>json(r, "$.categories[*].sum")).containsExactly(60.0);
+        assertThat(TenantApi.<List<String>>json(r, "$.weights[*].categoryId")).containsExactly(t1);
+        assertThat(TenantApi.<List<Object>>json(r, "$.weights[*].sum")).containsExactly(60.0);
+        // con las dos barreras a la vez, el 409 trae también las entregas sin calificar
+        assertThat(TenantApi.<List<String>>json(r, "$.ungraded[*].activityItemId")).containsExactly(task);
         assertThat(TenantApi.<List<String>>json(api.get(teacher, blocks(t1) + "/close-preview"), "$.weights[*].categoryId")).containsExactly(t1);
         assertThat(status(t1)).isEqualTo("OPEN");
     }
@@ -263,6 +271,15 @@ class ClosingServiceTest extends AbstractIntegrationTest {
         assertThat(snap(t1, studentId, "cells", q, "label")).isEqualTo("B");
         assertThat(snap(t1, student2Id, "cells", q, "state")).isEqualTo("PENDING");                 // un cualitativo vacío no vale 0
         assertThat(snap(t1, studentId, "cells", m1, "exemptReason")).isNull();
+        assertThat(snap(t1, studentId, "cells", m1, "forStudents")).isEqualTo("true");
+        assertThat(snap(t1, studentId, "cells", m2, "forStudents")).isEqualTo("false");
+        // Minor 7: cada total lleva lo que valía en su padre al cerrar
+        assertThat(new BigDecimal(snap(t1, studentId, "totals", c1, "preview", "effectiveWeight"))).isEqualByComparingTo("70");
+        assertThat(new BigDecimal(snap(t1, studentId, "totals", c1, "official", "effectiveWeight"))).isEqualByComparingTo("100");
+        MvcTestResult mine = api.get(student, me());
+        List<Object> shown = TenantApi.json(mine, "$.root.categories[0].categories[?(@.id=='" + c1 + "')].effectiveWeight");
+        assertThat(shown).hasSize(1);
+        assertThat(new BigDecimal(String.valueOf(shown.get(0)))).isEqualByComparingTo("100");
 
         MvcTestResult g = grid();
         assertThat(rowCategory(g, studentId, t1)).isEqualTo(8.0);
@@ -350,17 +367,27 @@ class ClosingServiceTest extends AbstractIntegrationTest {
         assignment("De agosto", 10, AUGUST);                  // el Trimestre 2 solo tiene una tarea sin fila
         String m = manual(t1, "Lección", 10);
         weights(t1, w(m, "100.00"));
-        assertThat(close(t1)).hasStatusOk();
+        // la tarea con 0 % no contará: solo la lección vacía de cada persona contará 0 (Minor 3)
+        MvcTestResult preview = api.get(teacher, blocks(t1) + "/close-preview");
+        assertThat(TenantApi.<List<String>>json(preview, "$.zeroCells[*].ref")).containsExactly(m, m);
+        assertThat(grid()).bodyJson().extractingPath("$.warnings").asList().isEmpty();      // solo tareas sin fila: silencio (Ruling 20)
+        MvcTestResult closed1 = close(t1);
+        assertThat(TenantApi.<Object>json(closed1, "$.missedCells")).isEqualTo(2);
         assertThat(close(t2)).hasStatusOk();
         assertThat(count("gradebook_item WHERE activity_item_id = '" + task + "' AND weight = 0")).isEqualTo(1);
-        assertThat(grid()).bodyJson().extractingPath("$.warnings").asList().isEmpty();
+        // Ruling 28: el Trimestre 2 tiene ahora una tarea con fila y ningún hijo con porcentaje: aviso «unweighted» que no bloquea
+        MvcTestResult g = grid();
+        assertThat(TenantApi.<List<String>>json(g, "$.warnings[*].categoryId")).containsExactly(t2);
+        assertThat(TenantApi.<List<String>>json(g, "$.warnings[*].reason")).containsExactly("unweighted");
 
         assertThat(reopen(t1, "Repartir")).hasStatusOk();
         assertThat(reopen(t2, "Repartir")).hasStatusOk();
-        assertThat(grid()).bodyJson().extractingPath("$.warnings").asList().isEmpty();
+        MvcTestResult p2 = api.get(teacher, blocks(t2) + "/close-preview");
+        assertThat(TenantApi.<List<String>>json(p2, "$.unweighted[*].categoryId")).containsExactly(t2);
+        assertThat(TenantApi.<List<Object>>json(p2, "$.weights")).isEmpty();
         weights(t1, w(m, "100.00"));                           // la tarea fijada puede faltar: se queda en 0 %
         assertThat(close(t1)).hasStatusOk();
-        assertThat(close(t2)).hasStatusOk();
+        assertThat(close(t2)).hasStatusOk();                    // se cierra «sin nota»
     }
 
     /** Ruling 24: una tarea sin fila cuya fecha la lleva a un bloque ya cerrado se marca y no entra en su total hasta reabrir y cerrar. */
@@ -391,7 +418,69 @@ class ClosingServiceTest extends AbstractIntegrationTest {
         assertThat(rowCategory(again, studentId, t1)).isEqualTo(5.0);             // (8 + 2) / 20
     }
 
+    /** Ruling 29: dentro de un bloque cerrado «Mis notas» lista las columnas que los estudiantes veían al cerrar. */
+    @Test
+    void myGradesInsideAClosedBlockListTheColumnsVisibleAtClose() {
+        String t1 = block("Trimestre 1", "SUM", "2099-01-01", "2099-06-30");
+        weights(null, w(t1, "100.00"));
+        String visible = assignment("Visible", 10, MARCH);
+        String hiddenLater = assignment("Se oculta", 10, MARCH);
+        String draft = draftAssignment("Borrador", MARCH);
+        submitAndGrade(student, visible, studentId, "8");
+        assertThat(close(t1)).hasStatusOk();
+        assertThat(snap(t1, studentId, "cells", draft, "forStudents")).isEqualTo("false");
+
+        assertThat(api.put(teacher, "/api/tenant/items/" + draft + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        assertThat(api.put(teacher, "/api/tenant/items/" + hiddenLater + "/publication", "{\"status\":\"DRAFT\"}")).hasStatusOk();
+        MvcTestResult mine = api.get(student, me());
+        assertThat(mine).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(mine, "$.root.categories[?(@.id=='" + t1 + "')].items[*].ref")).containsExactly(visible, hiddenLater);
+        assertThat(TenantApi.<Object>json(mine, "$.official.value")).isEqualTo(4.0);          // la foto: 8 / 20, sin el borrador
+    }
+
     // ---- cerrar el curso
+
+    /**
+     * Ruling 26 y Minors 1, 2, 6: cerrar el curso sobre un bloque ya cerrado copia su foto (sin repetir historial, sin la columna que llegó
+     * después a ese bloque), un bloque bajo el curso cerrado no se reabre, y reabrir el curso deja el bloque como estaba.
+     */
+    @Test
+    void closingTheCourseOverAClosedBlockKeepsTheBlockAndReopeningTheCourseRestoresIt() {
+        String t1 = block("Trimestre 1", "SUM", "2099-01-01", "2099-06-30");
+        String t2 = block("Trimestre 2", "SUM", "2099-07-01", "2099-12-31");
+        weights(null, w(t1, "50.00"), w(t2, "50.00"));
+        String task = assignment("Ensayo", 10, MARCH);
+        submitAndGrade(student, task, studentId, "8");
+        assertThat(close(t1)).hasStatusOk();
+        String late = assignment("Tardía", 10, Instant.parse("2099-03-20T12:00:00Z"));      // llega al Trimestre 1 ya cerrado
+        submit(student, late);                                                                  // entregada sin calificar: no bloquea
+        String m = manual(t2, "Lección", 10);
+        assertThat(grade(teacher, m, studentId, "6", 0)).hasStatusOk();
+        String root = TenantApi.json(api.get(teacher, structure()), "$.root.id");
+
+        MvcTestResult closed = api.post(teacher, base() + "/gradebook/close", "{}");
+        assertThat(closed).hasStatusOk();
+        assertThat(snap(root, studentId, "cells", task, "state")).isEqualTo("GRADED");         // la de la foto del Trimestre 1
+        assertThat(count("gradebook_snapshot WHERE category_id = '" + root + "' AND user_id = '" + studentId + "' AND cells -> '" + late + "' IS NOT NULL")).isZero();
+        assertThat(count("gradebook_snapshot WHERE category_id = '" + root + "' AND cells::text LIKE '%SUBMITTED%'")).isZero();
+        assertThat(sources(task, studentId)).containsExactly("CLOSE");                          // solo el cierre del bloque
+        assertThat(sources(m, studentId)).containsExactly("CLOSE", "GRID");
+        assertThat(rowValue(grid(), studentId, "preview")).isEqualTo(7.0);                      // (0.8 + 0.6) / 2 (la lección está oculta)
+
+        assertThat(reopen(t1, "Dentro del curso cerrado")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_BLOCK_CLOSED");
+
+        assertThat(api.post(teacher, base() + "/gradebook/reopen", "{\"reason\":\"Revisión\"}")).hasStatusOk();
+        assertThat(status(root)).isEqualTo("OPEN");
+        assertThat(status(t1)).isEqualTo("CLOSED");
+        assertThat(count("gradebook_snapshot WHERE category_id = '" + t1 + "'")).isEqualTo(2);
+        assertThat(count("gradebook_snapshot WHERE category_id = '" + root + "'")).isZero();
+        assertThat(sources(task, studentId)).containsExactly("CLOSE");
+        assertThat(sources(m, studentId)).containsExactly("REOPEN", "CLOSE", "GRID");
+        MvcTestResult g = grid();
+        assertThat(rowCategory(g, studentId, t1)).isEqualTo(8.0);
+        assertThat(cell(g, studentId, task, "closed")).isEqualTo(true);
+        assertThat(TenantApi.<List<Object>>json(g, "$.columns[?(@.ref=='" + late + "')].addedAfterClose")).containsExactly(true);
+    }
 
     @Test
     void closingTheCourseWithoutBlocksMakesTheGradeDefinitive() {
@@ -500,7 +589,54 @@ class ClosingServiceTest extends AbstractIntegrationTest {
                 .hasStatus(404);
     }
 
+    /** Un fallo inesperado en un curso vuelve atrás ese curso, se informa como INTERNAL_ERROR y los siguientes se cierran. */
+    @Test
+    void anUnexpectedFailureInOneCourseIsReportedAndTheNextCoursesStillClose() {
+        assertThat(api.put(admin, "/api/tenant/grading/template", "{\"editable\":true,\"nodes\":["
+                + "{\"kind\":\"BLOCK\",\"name\":\"T1\",\"method\":\"SUM\",\"weight\":100,\"startsOn\":\"2099-01-01\",\"endsOn\":\"2099-06-30\",\"children\":[]}]}"))
+                .hasStatusOk();
+        String tplT1 = TenantApi.json(api.get(admin, "/api/tenant/grading/template"), "$.nodes[0].id");
+        String failing = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"AFA1\",\"fullName\":\"A falla\"}"), "$.id");
+        String next = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"BCI1\",\"fullName\":\"B cierra\"}"), "$.id");
+        enrol(failing, studentId, "student");
+        enrol(next, studentId, "student");
+        String failingBlock = TenantApi.<List<String>>json(api.get(admin, "/api/tenant/courses/" + failing + "/gradebook/structure"),
+                "$.root.categories[?(@.templateBlockId=='" + tplT1 + "')].id").get(0);
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"Fallo\"}"), "$.id");
+        for (String c : List.of(failing, next)) {
+            assertThat(api.patch(admin, "/api/tenant/courses/" + c, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+        }
+        Mockito.doAnswer(inv -> {
+            if (UUID.fromString(failingBlock).equals(inv.getArgument(0))) throw new IllegalStateException("fallo simulado");
+            return inv.callRealMethod();
+        }).when(closingStore).markClosed(Mockito.any(), Mockito.any());
+
+        MvcTestResult r = api.post(admin, "/api/tenant/grading/periods/" + period + "/close-block", "{\"templateBlockId\":\"" + tplT1 + "\"}");
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(r, "$.closed")).containsExactly(next);
+        assertThat(TenantApi.<List<String>>json(r, "$.blocked[*].courseId")).containsExactly(failing);
+        assertThat(TenantApi.<List<String>>json(r, "$.blocked[*].code")).containsExactly("INTERNAL_ERROR");
+        assertThat(TenantApi.<List<Object>>json(r, "$.blocked[0].ungraded")).isEmpty();
+        assertThat(TenantApi.<List<Object>>json(r, "$.blocked[0].weights")).isEmpty();
+        // el curso que falló volvió atrás entero: sin fotos ni fijaciones, el bloque abierto
+        assertThat(status(failingBlock)).isEqualTo("OPEN");
+        assertThat(count("gradebook_snapshot WHERE category_id = '" + failingBlock + "'")).isZero();
+        assertThat(count("gradebook_category WHERE course_id = '" + next + "' AND template_block_id = '" + tplT1 + "' AND status = 'CLOSED'")).isEqualTo(1);
+    }
+
     // ---- ayudas
+
+    List<String> sources(String ref, String userId) {
+        return TenantApi.json(api.get(teacher, base() + "/gradebook/cells/history?ref=" + ref + "&userId=" + userId), "$[*].source");
+    }
+
+    String draftAssignment(String title, Instant dueAt) {
+        var r = api.post(teacher, base() + "/assignments/sections/" + sectionId,
+                ("{\"title\":\"%s\",\"instructions\":\"Escribe.\",\"acceptFiles\":false,\"acceptText\":true,\"acceptLink\":false,"
+                        + "\"maxPoints\":10,\"dueAt\":\"%s\"}").formatted(title, dueAt));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.itemId");
+    }
 
     String base() { return "/api/tenant/courses/" + courseId; }
 
