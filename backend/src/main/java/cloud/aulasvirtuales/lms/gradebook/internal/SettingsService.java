@@ -102,10 +102,17 @@ public class SettingsService {
         return view(institution, store.rootSettings(courseId));
     }
 
+    /**
+     * Una nota mínima propia por encima de la escala que rige no se aplica: se ignora y rige la que tocaría sin ella (la de la institución
+     * en su escala, o la de por defecto de la escala del curso). Pasa cuando el curso cambió solo la nota mínima y la institución bajó
+     * después su escala (de 100 a 10 con 60 guardado): nadie alcanzaría nunca la nota. No se recorta a la escala porque «10 sobre 10» no
+     * es lo que nadie eligió; el ajuste guardado se sigue mostrando ({@code SettingsView.passing}) para que el docente lo corrija.
+     */
     private static GradingScheme combine(GradingScheme institution, RootSettings own) {
         if (own == null || !institution.courseMayOverride() || (own.scale() == null && own.passing() == null)) return institution;
         int scale = own.scale() != null ? own.scale() : institution.scale();
-        BigDecimal passing = own.passing() != null ? own.passing()
+        boolean ownFits = own.passing() != null && own.passing().compareTo(BigDecimal.valueOf(scale)) <= 0;
+        BigDecimal passing = ownFits ? own.passing()
                 : scale == institution.scale() ? institution.passing() : GradingScheme.defaultPassing(scale);
         return new GradingScheme(scale, passing, institution.courseMayOverride(), scale == institution.scale() ? institution.bands() : List.of());
     }

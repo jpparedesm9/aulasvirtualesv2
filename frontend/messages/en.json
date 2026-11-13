@@ -4897,7 +4897,8 @@
         "empty": "The institution has no structure template.",
         "out_of_scale": "The passing grade is outside the scale.",
         "activity_read_only": "Assignments are edited on their own screen.",
-        "activity_always_published": "Assignments are always visible to students."
+        "activity_always_published": "Assignments are always visible to students.",
+        "percent_without_children": "Percentages need at least one category inside (otherwise its tasks would count 0 %): add one or use a sum of points."
       },
       "scale": {
         "title": "Course scale and passing grade",

@@ -130,6 +130,22 @@ describe('TemplateEditor', () => {
     expect(puts()).toHaveLength(0);
   });
 
+  it('un nodo con porcentajes necesita categorías (en el navegador y el 422 percent_without_children del servidor)', async () => {
+    mockApi(() => problem(422, { code: 'VALIDATION', errors: [{ field: 'nodes[1].children', reason: 'percent_without_children' }] }));
+    show();
+    await userEvent.selectOptions(field(t2(), 'Método'), 'PERCENT');
+    await save();
+    const rule = 'Con porcentajes hace falta al menos una categoría dentro (si no, sus tareas quedarían al 0 %): añade una o usa la suma de puntos.';
+    expect(t2()).toHaveTextContent(rule);
+    expect(screen.getByText('Revisa los datos marcados.')).toBeInTheDocument();
+    expect(puts()).toHaveLength(0);
+    // válido aquí, pero el servidor lo rechaza igual (otra pestaña): el motivo se muestra bajo su nodo
+    await userEvent.selectOptions(field(t2(), 'Método'), 'SUM');
+    await save();
+    await waitFor(() => expect(t2()).toHaveTextContent(rule));
+    expect(puts()).toHaveLength(1);
+  });
+
   it('estructura fija: manda editable false', async () => {
     mockApi();
     show();

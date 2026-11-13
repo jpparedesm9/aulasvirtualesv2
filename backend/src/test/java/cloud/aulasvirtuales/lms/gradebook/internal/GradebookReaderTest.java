@@ -369,6 +369,34 @@ class GradebookReaderTest extends AbstractIntegrationTest {
         assertThat(count("gradebook_category WHERE course_id = '" + fresh + "'")).isZero();
     }
 
+    // ---- Ruling 8 (revisado): una plantilla guardada después no cambia un curso que nunca abrió su libro
+
+    @Test
+    void aTemplateSavedLaterDoesNotChangeTheGradeOfAnUntouchedCourse() {
+        String a = assignment("Ensayo", 10, null);
+        String b = assignment("Informe", 10, Instant.parse("2099-02-01T12:00:00Z"));
+        submitAndGrade(student, a, studentId, "8");
+        submitAndGrade(student, b, studentId, "4");
+        assertThat(official(studentId).ratio()).isEqualByComparingTo("0.6");      // «Suma de puntos»: 12 de 20
+
+        // con la plantilla en memoria, el Informe caería en el Trimestre 1 (100 %) y el Ensayo quedaría al 0 %: 4 de 10
+        assertThat(api.put(admin, "/api/tenant/grading/template", "{\"editable\":true,\"nodes\":[{\"kind\":\"BLOCK\",\"name\":\"Trimestre 1\","
+                + "\"method\":\"SUM\",\"weight\":100,\"startsOn\":\"2099-01-01\",\"endsOn\":\"2099-06-30\",\"children\":[]}]}")).hasStatusOk();
+        assertThat(official(studentId).ratio()).isEqualByComparingTo("0.6");
+        assertThat(count("gradebook_category WHERE course_id = '" + courseId + "'")).isZero();
+        MvcTestResult mine = api.get(student, me());
+        assertThat(mine).hasStatusOk();
+        assertThat(TenantApi.<Object>json(mine, "$.official.value")).isEqualTo(6.0);
+        assertThat(TenantApi.<Object>json(mine, "$.root.method")).isEqualTo("SUM");
+        assertThat(TenantApi.<Object>json(api.get(student, "/api/tenant/me/grades"), "$[0].official.value")).isEqualTo(6.0);
+
+        // abrir la cuadrícula crea la raíz por defecto, no la plantilla
+        assertThat(rowValue(grid(teacher, ""), studentId, "official")).isEqualTo(6.0);
+        assertThat(count("gradebook_category WHERE course_id = '" + courseId + "' AND kind = 'ROOT' AND method = 'SUM'")).isEqualTo(1);
+        assertThat(count("gradebook_category WHERE course_id = '" + courseId + "' AND kind = 'BLOCK'")).isZero();
+        assertThat(official(studentId).ratio()).isEqualByComparingTo("0.6");
+    }
+
     // ---- rendimiento: 50 filas × 40 ítems
 
     @Test

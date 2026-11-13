@@ -72,18 +72,46 @@ class StructureServiceTest extends AbstractIntegrationTest {
         assertThat(count("gradebook_category")).isEqualTo(1);
     }
 
+    /** Ruling 8 (revisado): la plantilla se aplica al crear el curso, en la misma transacción, sin que nadie abra su libro. */
     @Test
-    void theFirstReadAppliesTheInstitutionTemplateOnlyOnce() {
+    void aCourseCreatedAfterTheTemplateGetsItWhenItIsCreated() {
         saveTemplate(true, "[" + tnode(null, "BLOCK", "Trimestre 1", "SUM", "60", null, null) + "," + tnode(null, "BLOCK", "Trimestre 2", "SUM", "40", null, null) + "]");
-        MvcTestResult r = api.get(assistant, structure());       // quien lee primero la materializa, sea quien sea
+        String stored = TenantApi.json(api.get(admin, "/api/tenant/grading/template"), "$.nodes[0].id");
+        String fresh = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"LIB2\",\"fullName\":\"Libro 2\"}"), "$.id");
+        assertThat(count("gradebook_category WHERE course_id = '" + fresh + "' AND kind = 'ROOT' AND method = 'PERCENT'")).isEqualTo(1);
+        assertThat(count("gradebook_category WHERE course_id = '" + fresh + "' AND kind = 'BLOCK'")).isEqualTo(2);
+        assertThat(count("gradebook_category WHERE course_id = '" + fresh + "' AND template_block_id = '" + stored + "'")).isEqualTo(1);
+        MvcTestResult r = api.get(admin, "/api/tenant/courses/" + fresh + "/gradebook/structure");
         assertThat(r).bodyJson().extractingPath("$.root.method").isEqualTo("PERCENT");
         assertThat(r).bodyJson().extractingPath("$.root.categories.length()").isEqualTo(2);
         assertThat(r).bodyJson().extractingPath("$.root.categories[1].weight").isEqualTo(40.0);
-        api.get(teacher, structure());
-        assertThat(count("gradebook_category WHERE kind = 'BLOCK'")).isEqualTo(2);
+        assertThat(r).bodyJson().extractingPath("$.root.categories[0].templateBlockId").isEqualTo(stored);
         // cambiar la plantilla después no toca un libro que ya existe
         saveTemplate(true, "[" + tnode(null, "BLOCK", "Otro", "SUM", "100", null, null) + "]");
-        assertThat(api.get(teacher, structure())).bodyJson().extractingPath("$.root.categories[0].name").isEqualTo("Trimestre 1");
+        assertThat(api.get(admin, "/api/tenant/courses/" + fresh + "/gradebook/structure")).bodyJson().extractingPath("$.root.categories[0].name")
+                .isEqualTo("Trimestre 1");
+    }
+
+    /**
+     * Ruling 8 (revisado): un curso que ya existía y nunca abrió su libro sigue con la raíz «Suma de puntos» sobre todas sus tareas (spec
+     * §5) aunque la institución guarde después una plantilla; «Aplicar la plantilla» sigue disponible para él.
+     */
+    @Test
+    void aTemplateSavedLaterLeavesAnUntouchedCourseOnTheDefaultSumAndItCanStillBeApplied() {
+        String a = assignment("Ensayo", 10, null);
+        saveTemplate(true, "[" + tnode(null, "BLOCK", "Trimestre 1", "SUM", "60", null, null) + "," + tnode(null, "BLOCK", "Trimestre 2", "SUM", "40", null, null) + "]");
+        assertThat(count("gradebook_category WHERE course_id = '" + courseId + "'")).isZero();
+        MvcTestResult r = api.get(assistant, structure());       // quien lee primero materializa la raíz por defecto, sea quien sea
+        assertThat(r).bodyJson().extractingPath("$.root.method").isEqualTo("SUM");
+        assertThat(r).bodyJson().extractingPath("$.root.categories").asList().isEmpty();
+        assertThat(ids(r, "$.root.items[*].activityItemId")).containsExactly(a);
+        assertThat(count("gradebook_category WHERE course_id = '" + courseId + "' AND kind = 'ROOT' AND method = 'SUM'")).isEqualTo(1);
+        assertThat(count("gradebook_category WHERE course_id = '" + courseId + "' AND kind = 'BLOCK'")).isZero();
+
+        MvcTestResult applied = api.post(teacher, structure() + "/template/apply", "{}");
+        assertThat(applied).hasStatusOk();
+        assertThat(applied).bodyJson().extractingPath("$.root.method").isEqualTo("PERCENT");
+        assertThat(applied).bodyJson().extractingPath("$.root.categories.length()").isEqualTo(2);
     }
 
     @Test
@@ -393,8 +421,9 @@ class StructureServiceTest extends AbstractIntegrationTest {
         String m = item(null, "Examen", 10);
         MvcTestResult r = api.post(teacher, structure() + "/template/apply", "{}");
         assertThat(r).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_TEMPLATE_NOT_APPLICABLE");
-        assertThat(count("gradebook_category WHERE kind <> 'ROOT'")).isEqualTo(1);     // el bloque de la plantilla, intacto
-        assertThat(m).isNotBlank();
+        // el curso existía antes que la plantilla (Ruling 8 revisado): sigue con su raíz por defecto y su ítem, sin aplicar nada a medias
+        assertThat(count("gradebook_category WHERE kind <> 'ROOT'")).isZero();
+        assertThat(count("gradebook_item WHERE id = '" + m + "'")).isEqualTo(1);
     }
 
     @Test
@@ -790,6 +819,26 @@ class StructureServiceTest extends AbstractIntegrationTest {
         MvcTestResult cleared = api.put(teacher, url, "{}");
         assertThat(cleared).hasStatusOk().bodyJson().extractingPath("$.scale").isNull();
         assertThat(cleared).bodyJson().extractingPath("$.effectivePassing").isEqualTo(7.0);
+    }
+
+    /**
+     * Una nota mínima propia que quedó por encima de la escala vigente (la institución pasó de 100 a 10) no rige: vuelve la de la
+     * institución. El ajuste guardado se sigue viendo para que el docente lo corrija.
+     */
+    @Test
+    void aCoursePassingGradeAboveTheEffectiveScaleFallsBackToTheInstitutions() {
+        assertThat(api.put(admin, "/api/tenant/grading/scheme", "{\"scale\":100,\"passing\":70,\"courseMayOverride\":true,\"bands\":[]}")).hasStatusOk();
+        String url = base() + "/gradebook/settings";
+        assertThat(api.put(teacher, url, "{\"passing\":60}")).hasStatusOk().bodyJson().extractingPath("$.effectivePassing").isEqualTo(60.0);
+        assertThat(api.put(admin, "/api/tenant/grading/scheme", "{\"scale\":10,\"passing\":6,\"courseMayOverride\":true,\"bands\":[]}")).hasStatusOk();
+
+        MvcTestResult r = api.get(teacher, url);
+        assertThat(r).bodyJson().extractingPath("$.passing").isEqualTo(60.0);
+        assertThat(r).bodyJson().extractingPath("$.effectiveScale").isEqualTo(10);
+        assertThat(r).bodyJson().extractingPath("$.effectivePassing").isEqualTo(6.0);
+        GradingScheme eff = TenantContext.runAs(t.tenantId(), () -> settingsService.effectiveScheme(UUID.fromString(courseId)));
+        assertThat(eff.scale()).isEqualTo(10);
+        assertThat(eff.passing()).isEqualByComparingTo("6");
     }
 
     @Test

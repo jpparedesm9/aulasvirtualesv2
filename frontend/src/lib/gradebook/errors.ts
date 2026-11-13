@@ -44,7 +44,7 @@ export const isFinal = (e: unknown) => isApiError(e) && FINAL.has(e.code);
 const STRUCTURE_REASONS = new Set([
   'required', 'overlaps_block', 'before_start', 'not_allowed', 'sum_has_categories', 'block_only_under_root', 'too_deep', 'cycle', 'below_existing_grades',
   'label_in_use', 'invalid_count', 'duplicate', 'weights_must_sum_100', 'missing_child', 'not_a_child', 'not_percent', 'root_not_movable', 'root_not_deletable', 'empty', 'out_of_scale',
-  'activity_read_only', 'activity_always_published',
+  'activity_read_only', 'activity_always_published', 'percent_without_children',
 ]);
 export const structureErrorKey = (reason: string) => `structure.fieldErrors.${STRUCTURE_REASONS.has(reason) ? reason : 'invalid'}`;
 

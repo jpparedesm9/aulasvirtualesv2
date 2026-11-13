@@ -29,4 +29,7 @@ Los clientes de la plataforma usan Moodle; Aulas Virtuales se presenta como la a
 - Reemplaza la propuesta [[0005-evaluacion-proyeccion]] (el libro no es una proyección asíncrona: lee las fuentes y calcula al momento).
 - ★ Con el libro por defecto, la nota de los certificados incluye todas las tareas del curso, no solo las obligatorias.
 - ★ Con la aprobación activa, **una tarea sin fecha y no obligatoria deja la nota «al día», no definitiva**: nunca se cierra, así que quien no la entregó la tiene pendiente. Personas que hoy figuran «Cumple» en la aprobación pueden pasar a «En curso» tras desplegar, hasta que entreguen, se las exonere en el libro o la tarea reciba una fecha. Consulta previa y aviso a las instituciones en `docs/deploy.md` §45.
+- La plantilla de la institución solo se aplica sola a los cursos creados después de guardarla (oyente de `CourseCreated`); un curso que ya existía sigue con «Suma de puntos» (spec §5), y su nota y sus certificados no cambian al guardar una plantilla; la aplica a mano con «Aplicar la plantilla» (Ruling 8 revisado).
+- Con el curso (la raíz) cerrado, una tarea obligatoria que la foto del curso dejó sin entrega cuenta como resuelta para la aprobación; la foto de un bloque sola no (Ruling 43).
+- Quien no tiene foto de un bloque cerrado (se matriculó después del cierre) sí se califica allí; quien la tiene sigue bloqueado con `GRADEBOOK_BLOCK_CLOSED` (Ruling 44).
 - Quedan para después: examen supletorio, importar desde Moodle, XLSX y libretas PDF.

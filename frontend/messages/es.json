@@ -4897,7 +4897,8 @@
         "empty": "La institución no tiene plantilla de estructura.",
         "out_of_scale": "La nota mínima está fuera de la escala.",
         "activity_read_only": "Las tareas se editan en su pantalla.",
-        "activity_always_published": "Las tareas siempre son visibles para los estudiantes."
+        "activity_always_published": "Las tareas siempre son visibles para los estudiantes.",
+        "percent_without_children": "Con porcentajes hace falta al menos una categoría dentro (si no, sus tareas quedarían al 0 %): añade una o usa la suma de puntos."
       },
       "scale": {
         "title": "Escala y nota mínima del curso",

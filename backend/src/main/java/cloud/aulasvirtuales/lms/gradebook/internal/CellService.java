@@ -44,7 +44,8 @@ import tools.jackson.databind.JsonNode;
  * {@code COURSE_READ_ONLY}) y que la persona sea estudiante del curso en cualquier estado de matrícula y la vea quien califica (404, como
  * al calificar una tarea). Los bloqueos van siempre en el mismo orden: raíz del libro compartida (un cambio de estructura la toma
  * exclusiva), fila del ítem compartida (máximo y etiquetas vigentes al validar) y la celda. Un bloque cerrado, o un antecesor cerrado del
- * lugar del ítem (también el de una tarea colocada por su fecha), responde 409 {@code GRADEBOOK_BLOCK_CLOSED}. La versión es optimista:
+ * lugar del ítem (también el de una tarea colocada por su fecha), responde 409 {@code GRADEBOOK_BLOCK_CLOSED} a quien tiene foto de él;
+ * quien no la tiene (se matriculó después del cierre) sí se califica allí (Ruling 44). La versión es optimista:
  * una celda que no existe tiene la 0; otra versión responde 409 {@code GRADEBOOK_CONFLICT} con el valor actual en {@code current}. Cada
  * cambio deja una fila de historial y publica {@link GradebookPersonChanged} en la misma transacción; una escritura que no cambia nada no
  * deja rastro ni sube la versión.
@@ -77,10 +78,12 @@ public class CellService {
     private final StructureService structure;
     private final StructureStore structureStore;
     private final CellStore store;
+    private final GradebookReadStore readStore;
     private final ApplicationEventPublisher events;
 
     public CellService(Courses courses, Permissions permissions, CourseGroups groups, Enrollments enrollments, UserAccounts accounts,
-                       StructureService structure, StructureStore structureStore, CellStore store, ApplicationEventPublisher events) {
+                       StructureService structure, StructureStore structureStore, CellStore store, GradebookReadStore readStore,
+                       ApplicationEventPublisher events) {
         this.courses = courses;
         this.permissions = permissions;
         this.groups = groups;
@@ -89,6 +92,7 @@ public class CellService {
         this.structure = structure;
         this.structureStore = structureStore;
         this.store = store;
+        this.readStore = readStore;
         this.events = events;
     }
 
@@ -103,7 +107,7 @@ public class CellService {
         Model m = lockBook(course);
         Target target = resolve(m, in.itemId(), in.activityItemId());
         if (target.activity()) throw invalid(idField, "activity_read_only");
-        requireOpen(m, target);
+        requireOpen(m, target, userId);
         Itm item = structureStore.itemForShare(target.row().id()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         BigDecimal points = null;
         String label = null;
@@ -158,7 +162,7 @@ public class CellService {
         UUID userId = requirePerson(course, in.userId(), true);
         Model m = lockBook(course);
         Target target = resolve(m, in.itemId(), in.activityItemId());
-        requireOpen(m, target);
+        requireOpen(m, target, userId);
         if (target.row() != null && structureStore.itemForShare(target.row().id()).isEmpty()) throw new DomainException(ErrorCode.NOT_FOUND);
         Optional<Row> current = store.lock(target.key(), userId);
         Value before = check(target.key(), userId, current, in.version());
@@ -218,7 +222,7 @@ public class CellService {
 
     /**
      * Raíz compartida y el libro leído después: la estructura no cambia hasta el final de la transacción. Si el curso aún no tiene libro,
-     * leerlo lo crea (la raíz, con la plantilla de la institución) como la primera lectura de la estructura, y la raíz queda tomada.
+     * leerlo lo crea (la raíz por defecto) como la primera lectura de la estructura, y la raíz queda tomada.
      */
     private Model lockBook(CourseView course) {
         structureStore.shareRoot(course.id());
@@ -246,8 +250,16 @@ public class CellService {
         return new Target(new Key(null, activityItemId), row.orElse(null), placement, true);
     }
 
-    private static void requireOpen(Model m, Target target) {
-        if (m.inClosed(target.placement())) throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
+    /**
+     * Un bloque cerrado (o bajo uno) no se escribe para quien tiene foto de él: la foto manda (409). Quien no tiene ninguna foto entre el
+     * lugar del ítem y la raíz se matriculó después del cierre: ese bloque se le calcula en vivo (Ruling 16) y sus celdas se escriben, o su
+     * nota nunca llegaría a ser definitiva (Ruling 44). Al cerrar otra vez (o cerrar el curso) entra en la foto y queda bloqueada.
+     */
+    private void requireOpen(Model m, Target target, UUID userId) {
+        if (!m.inClosed(target.placement())) return;
+        if (!readStore.snapshots(m.closedOnPath(target.placement()), List.of(userId)).isEmpty()) {
+            throw new DomainException(ErrorCode.GRADEBOOK_BLOCK_CLOSED);
+        }
     }
 
     /** El valor actual (vacío si no existe, versión 0) si la versión que trae el cliente es la vigente; si no, 409 con el valor actual. */

@@ -147,7 +147,7 @@ public class GradebookReader implements CourseGradebook {
      * (vigente, suspendida o vencida; Ruling 17). {@code assignment:grade} ve los que le dejan sus paralelos (regla de {@code
      * canSeePerson}); {@code grades:viewall} ve a todos sin calificar; el resto, 403. {@code group}: ausente, {@code none} o un paralelo (otra
      * cosa ⇒ 422); {@code q}: busca en nombre, usuario o correo sin distinguir mayúsculas ni acentos. Como la estructura, la primera lectura
-     * puede crear la raíz del libro (Ruling 8).
+     * puede crear la raíz por defecto del libro (Ruling 8 revisado).
      */
     @Transactional
     public GridView grid(UUID courseId, String group, String q, Integer page) {
@@ -187,7 +187,8 @@ public class GradebookReader implements CourseGradebook {
 
     /**
      * Todas las filas de la cuadrícula (la misma regla: cualquier estado de matrícula, paralelos de quien mira, {@code group}), por
-     * nombre, sin búsqueda ni páginas, para exportar. Los mismos permisos que {@link #grid}; como ella, puede crear la raíz (Ruling 8).
+     * nombre, sin búsqueda ni páginas, para exportar. Los mismos permisos que {@link #grid}; como ella, puede crear la raíz por defecto
+     * (Ruling 8 revisado).
      */
     @Transactional
     public Sheet sheet(UUID courseId, String group) {
@@ -351,6 +352,13 @@ public class GradebookReader implements CourseGradebook {
     @Transactional(readOnly = true)
     public Map<UUID, Set<UUID>> exemptActivityItems(UUID courseId, Collection<UUID> userIds) {
         return store.exemptActivities(courseId, userIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, Set<UUID>> missedAtCourseClose(UUID courseId, Collection<UUID> userIds) {
+        courses.require(courseId);
+        return store.missedInClosedRoot(courseId, List.copyOf(new LinkedHashSet<>(userIds)));
     }
 
     @Override

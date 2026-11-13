@@ -170,6 +170,18 @@ class GradingSchemeControllerTest extends AbstractIntegrationTest {
         assertInvalid(r, "nodes[0].children[0].children");
     }
 
+    /** Un nodo «Porcentajes» sin hijos dejaría cada tarea que cae en él al 0 % sin aviso: todo el bloque quedaría «sin nota». */
+    @Test
+    void aPercentNodeWithoutChildrenIsRejected() {
+        var top = api.put(admin, TEMPLATE, template(node(null, "BLOCK", "T1", "PERCENT", "100", "")));
+        assertInvalid(top, "nodes[0].children");
+        assertThat(top).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("percent_without_children");
+        var inner = api.put(admin, TEMPLATE, template(node(null, "BLOCK", "T1", "PERCENT", "100", node(null, "CATEGORY", "A", "PERCENT", "100", ""))));
+        assertInvalid(inner, "nodes[0].children[0].children");
+        assertThat(inner).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("percent_without_children");
+        assertThat(api.get(admin, TEMPLATE)).bodyJson().extractingPath("$.nodes").asList().isEmpty();
+    }
+
     @Test
     void aCategoryInsideASumNodeIsRejected() {
         var r = api.put(admin, TEMPLATE, template(node(null, "BLOCK", "T1", "SUM", "100",

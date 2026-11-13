@@ -423,6 +423,7 @@ class CellServiceTest extends AbstractIntegrationTest {
         String later = assignment("De agosto", 10, Instant.parse("2099-08-01T12:00:00Z"));
         assertThat(grade(teacher, inBlock, studentId, "7", 0)).hasStatusOk();
         sql("UPDATE gradebook_category SET status = 'CLOSED', closed_at = now() WHERE id = '" + t1 + "'");
+        photo(t1, studentId);                                                           // quien tiene foto del bloque (Ruling 44)
 
         closed(grade(teacher, inBlock, studentId, "9", 1));                             // un antecesor de su categoría está cerrado
         closed(exempt(teacher, "itemId", inBlock, studentId, true, "Viaje", 1));
@@ -431,8 +432,38 @@ class CellServiceTest extends AbstractIntegrationTest {
         assertThat(exempt(teacher, "activityItemId", later, studentId, true, "Viaje", 0)).hasStatusOk();
         // la raíz cerrada cierra todo
         sql("UPDATE gradebook_category SET status = 'CLOSED', closed_at = now() WHERE kind = 'ROOT' AND course_id = '" + courseId + "'");
+        photo(TenantApi.json(api.get(teacher, structure()), "$.root.id"), studentId);
         closed(grade(teacher, open, studentId, "8", 1));
         assertThat(count("gradebook_cell_history WHERE ref = '" + inBlock + "'")).isEqualTo(1);
+    }
+
+    /**
+     * Ruling 44: quien no tiene foto de un bloque cerrado (se matriculó después del cierre, Ruling 16) sí se califica y exonera allí, para
+     * que su nota pueda llegar a ser definitiva; quien tiene foto sigue bloqueado. Al cerrar el curso entra en la foto y queda bloqueada.
+     */
+    @Test
+    void aLateEnrolleeWithoutAPhotoOfAClosedBlockMayBeGradedThere() {
+        String t1 = block("Trimestre 1", "SUM", "2099-01-01", "2099-06-30");
+        weights(null, w(t1, "100.00"));
+        String m = manual(t1, "Lección", 10);
+        String task = assignment("De marzo", 10, Instant.parse("2099-03-01T12:00:00Z"));
+        assertThat(grade(teacher, m, studentId, "7", 0)).hasStatusOk();
+        assertThat(api.post(teacher, base() + "/gradebook/blocks/" + t1 + "/close", "{}")).hasStatusOk();
+        closed(grade(teacher, m, studentId, "9", 1));
+        closed(grade(teacher, m, student2Id, "9", 0));                                // su foto la dejó en 0
+        closed(exempt(teacher, "activityItemId", task, student2Id, true, "Viaje", 0));
+
+        String lateId = api.createUser(admin, "tardia");
+        enrol(lateId, "student");
+        events.clear();
+        assertThat(grade(teacher, m, lateId, "9", 0)).hasStatusOk();
+        assertThat(exempt(teacher, "activityItemId", task, lateId, true, "Viaje", 0)).hasStatusOk();
+        assertThat(events.stream(cloud.aulasvirtuales.lms.gradebook.GradebookPersonChanged.class)).hasSize(2);
+        assertThat(cell(grid(), lateId, m, "points")).isEqualTo(9.0);
+        assertThat(cell(grid(), lateId, m, "closed")).isEqualTo(false);              // sin foto: se calcula en vivo
+
+        assertThat(api.post(teacher, base() + "/gradebook/close", "{}")).hasStatusOk();
+        closed(grade(teacher, m, lateId, "8", 1));
     }
 
     // ---- permisos
@@ -637,6 +668,12 @@ class CellServiceTest extends AbstractIntegrationTest {
     }
 
     void sql(String statement) { tenantSql(j -> j.execute(statement)); }
+
+    /** Una foto (vacía) de la categoría cerrada para la persona, como la deja el cierre. */
+    void photo(String categoryId, String userId) {
+        sql("INSERT INTO gradebook_snapshot(id, tenant_id, category_id, user_id, cells, totals) VALUES ('" + UUID.randomUUID() + "', '" + t.tenantId()
+                + "', '" + categoryId + "', '" + userId + "', '{}', '{}')");
+    }
 
     void tenantSql(Consumer<JdbcTemplate> work) {
         new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(st -> {

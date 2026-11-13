@@ -326,18 +326,55 @@ class GradebookCsvTest extends AbstractIntegrationTest {
         String inBlock = manual(t1, "Lección", 10);
         String open = manual(t2, "Abierta", 10);
         assertThat(grade(inBlock, studentId, "7")).hasStatusOk();
-        sql("UPDATE gradebook_category SET status = 'CLOSED', closed_at = now() WHERE id = '" + t1 + "'");
+        assertThat(api.post(teacher, base() + "/gradebook/blocks/" + t1 + "/close", "{}")).hasStatusOk();     // alumno2 queda con 0 en la foto
+        // Ruling 44: quien se matriculó después del cierre no tiene foto del bloque y sí se importa allí
+        String lateId = api.createUser(admin, "tardia");
+        enrol(lateId, "student");
 
-        String csv = "usuario;Lección;Abierta\r\nalumna;7;9\r\nalumno2;8;9\r\n";
+        String csv = "usuario;Lección;Abierta\r\nalumna;7;9\r\nalumno2;8;9\r\ntardia;6;9\r\n";
         MvcTestResult preview = preview(teacher, csv);
-        assertThat(TenantApi.<List<Object>>json(preview, "$.rows[*].outcome")).containsExactly("CHANGES", "ERROR");
+        assertThat(TenantApi.<List<Object>>json(preview, "$.rows[*].outcome")).containsExactly("CHANGES", "ERROR", "CHANGES");
         assertThat(TenantApi.<List<Object>>json(preview, "$.rows[0].cells[*].outcome")).containsExactly("SAME", "CHANGE");
         assertThat(TenantApi.<List<Object>>json(preview, "$.rows[1].cells[?(@.itemId=='" + inBlock + "')].problem")).containsExactly("block_closed");
+        assertThat(TenantApi.<List<Object>>json(preview, "$.rows[2].cells[*].outcome")).containsExactly("CHANGE", "CHANGE");
 
         assertThat(apply(teacher, csv)).hasStatusOk();
         assertThat(cell(grid(), studentId, open, "points")).isEqualTo(9.0);
         assertThat(count("gradebook_cell WHERE user_id = '" + student2Id + "'")).isZero();
-        assertThat(count("gradebook_cell_history WHERE ref = '" + inBlock + "'")).isEqualTo(1);
+        assertThat(count("gradebook_cell_history WHERE ref = '" + inBlock + "' AND source = 'IMPORT'")).isEqualTo(1);
+        assertThat(cell(grid(), lateId, inBlock, "points")).isEqualTo(6.0);
+    }
+
+    /**
+     * Ruling 29 en la exportación oficial: dentro de un bloque cerrado las columnas son las que veían los estudiantes al cerrar, como en «Mis
+     * notas»; una tarea que era borrador al cerrar y se publica después no aparece, y una que se oculta después sigue con su valor.
+     */
+    @Test
+    void theOfficialExportOfAClosedBlockListsTheColumnsVisibleAtClose() {
+        String t1 = block("Trimestre 1", "SUM", "2099-01-01", "2099-06-30");
+        weights(null, w(t1, "100.00"));
+        Instant march = Instant.parse("2099-03-01T12:00:00Z");
+        String visible = assignment("Visible", 10, march);
+        String hiddenLater = assignment("Se oculta", 10, march);
+        var r0 = api.post(teacher, base() + "/assignments/sections/" + sectionId, "{\"title\":\"Borrador\",\"instructions\":\"Escribe.\","
+                + "\"acceptFiles\":false,\"acceptText\":true,\"acceptLink\":false,\"maxPoints\":10,\"dueAt\":\"" + march + "\"}");
+        assertThat(r0).hasStatus(201);
+        String draft = TenantApi.json(r0, "$.itemId");
+        assertThat(api.put(student, base() + "/assignments/" + visible + "/submission", "{\"text\":\"listo\",\"linkUrl\":null,\"assetIds\":[]}")).hasStatusOk();
+        assertThat(api.put(teacher, base() + "/assignments/" + visible + "/submissions/" + studentId + "/grade", "{\"points\":8}")).hasStatusOk();
+        assertThat(api.post(teacher, base() + "/gradebook/blocks/" + t1 + "/close", "{}")).hasStatusOk();
+
+        assertThat(api.put(teacher, "/api/tenant/items/" + draft + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        assertThat(api.put(teacher, "/api/tenant/items/" + hiddenLater + "/publication", "{\"status\":\"DRAFT\"}")).hasStatusOk();
+        List<String> official = lines(export(teacher, "official", null));
+        List<String> header = List.of(official.get(0).split(";"));
+        assertThat(header).contains("Visible", "Se oculta").doesNotContain("Borrador");
+        List<String> row = List.of(line(official, "alumna").split(";", -1));
+        assertThat(row.get(header.indexOf("Visible"))).isEqualTo("\"8,00\"");
+        assertThat(row.get(header.indexOf("Se oculta"))).isEqualTo("\"0,00\"");
+        assertThat(row.get(header.indexOf("Total del curso"))).isEqualTo("\"4,00\"");    // la foto: 8 / 20, sin el borrador
+        // la vista completa del docente sigue con todas
+        assertThat(lines(export(teacher, "full", null)).get(0)).contains("Borrador");
     }
 
     // ---- ronda de corrección 1

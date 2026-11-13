@@ -39,8 +39,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Estructura del libro de un curso (spec frente E §4-§7): el árbol raíz → bloques/categorías → categorías → ítems. Las tareas del curso
  * aparecen solas (colocación virtual por fecha de entrega) y solo ganan fila cuando el docente las mueve o les da un porcentaje. Un curso
- * sin libro devuelve la estructura por defecto (raíz {@code SUM} sin hijos, con un id determinista) sin escribir nada; la primera
- * escritura crea la raíz. Toda escritura exige {@code course:update} (403), un curso editable (409) y serializa los cambios del curso
+ * sin libro tiene la estructura por defecto (spec §5: raíz «Suma de puntos» sin hijos sobre todas sus tareas, con un id determinista):
+ * la primera vez que se toca se crea esa raíz, sin plantilla. La plantilla de la institución solo se aplica sola a los cursos creados
+ * después de guardarla ({@link #seedNewCourse}, al crearse el curso; Ruling 8 revisado); a un curso que ya existía, solo a petición
+ * ({@link #applyTemplate}). Toda escritura exige {@code course:update} (403), un curso editable (409) y serializa los cambios del curso
  * bloqueando su raíz.
  */
 @Service
@@ -108,7 +110,7 @@ public class StructureService {
 
     /**
      * Quien edita el curso, califica (tareas) o ve todas las notas puede ver la estructura; 403 al resto. La primera vez que se toca el
-     * libro de un curso se crea su raíz (con la plantilla de la institución, si la hay), de modo que leer también puede escribir.
+     * libro de un curso se crea su raíz por defecto («Suma de puntos», sin plantilla), de modo que leer también puede escribir.
      */
     @Transactional
     public StructureView structure(UUID courseId) {
@@ -367,6 +369,23 @@ public class StructureService {
         return view(reload(m));
     }
 
+    /**
+     * Un curso recién creado recibe la plantilla de la institución, si hay una (spec §7: «se aplica a los cursos nuevos»): su raíz pasa a
+     * {@code PERCENT} con los nodos de la plantilla. Lo llama {@link GradebookCourseSetup} al publicarse {@code CourseCreated}, dentro de
+     * la transacción que crea el curso. Sin plantilla no escribe nada: el curso queda con la estructura por defecto, que se crea al
+     * tocarlo.
+     */
+    @Transactional
+    void seedNewCourse(UUID courseId) {
+        Template tpl = templates.current();
+        if (tpl.nodes().isEmpty()) return;
+        CourseView course = courses.require(courseId);
+        UUID rootId = rootIdOf(course);
+        if (!store.lockRoot(course.id(), rootId, cut(course.fullName()))) return;     // ya tenía libro: no se toca
+        store.setRootMethod(rootId, "PERCENT");
+        insertNodes(course.id(), rootId, tpl.nodes());
+    }
+
     private void insertNodes(UUID courseId, UUID parentId, List<Node> nodes) {
         for (int i = 0; i < nodes.size(); i++) {
             Node n = nodes.get(i);
@@ -523,7 +542,8 @@ public class StructureService {
 
     /**
      * Como {@link #begin} sin mirar permisos (quien llama ya lo hizo: el cierre por periodo pide otra capacidad): curso editable (409),
-     * raíz creada (con la plantilla, la primera vez) y bloqueada {@code FOR UPDATE}, y el libro con las tareas vistas a la hora {@code now}.
+     * raíz creada (la de por defecto, la primera vez) y bloqueada {@code FOR UPDATE}, y el libro con las tareas vistas a la hora
+     * {@code now}.
      */
     Model lockForWrite(CourseView course, Instant now) {
         course.requireWritable();
@@ -534,8 +554,8 @@ public class StructureService {
 
     /**
      * El libro de un curso para leer notas ({@link GradebookReader}), sin mirar permisos, con las tareas vistas a la hora {@code now}.
-     * Con {@code materialize} se comporta como la lectura de la estructura (la primera vez crea la raíz y aplica la plantilla); sin él
-     * nunca escribe: si el curso aún no tiene libro, lo arma en memoria igual que lo crearía la primera lectura (sirve dentro de una
+     * Con {@code materialize} se comporta como la lectura de la estructura (la primera vez crea la raíz por defecto); sin él nunca
+     * escribe: si el curso aún no tiene libro, lo arma en memoria igual que lo crearía la primera lectura (sirve dentro de una
      * transacción de solo lectura).
      */
     Model readModel(CourseView course, Instant now, boolean materialize) {
@@ -545,7 +565,9 @@ public class StructureService {
 
     /**
      * Los libros de varios cursos para leer, sin escribir y con un número fijo de consultas (categorías, ítems, tareas y plantilla de
-     * todos a la vez). Un curso sin libro se arma en memoria como lo crearía su primera lectura (raíz por defecto con la plantilla).
+     * todos a la vez). Un curso sin libro se arma en memoria como lo crearía su primera lectura: la raíz por defecto («Suma de puntos»
+     * sobre todas sus tareas, spec §5), nunca la plantilla, que solo llega sola a los cursos nuevos (Ruling 8 revisado). Así guardar una
+     * plantilla no cambia la nota de ningún curso que ya existía.
      */
     Map<UUID, Model> readModels(Collection<CourseView> list, Instant now) {
         Map<UUID, Model> out = new LinkedHashMap<>();
@@ -564,21 +586,10 @@ public class StructureService {
                 continue;
             }
             List<Cat> mem = new ArrayList<>();
-            UUID rootId = rootIdOf(course);
-            mem.add(new Cat(rootId, null, "ROOT", cut(course.fullName()), tpl.nodes().isEmpty() ? "SUM" : "PERCENT", null, 0, null, null, null, "OPEN", 0));
-            addInMemory(course.id(), rootId, tpl.nodes(), mem);
+            mem.add(new Cat(rootIdOf(course), null, "ROOT", cut(course.fullName()), "SUM", null, 0, null, null, null, "OPEN", 0));
             out.put(course.id(), new Model(course, mem.get(0), mem, List.of(), cols, tpl.editable(), zone));
         }
         return out;
-    }
-
-    private static void addInMemory(UUID courseId, UUID parentId, List<Node> nodes, List<Cat> out) {
-        for (int i = 0; i < nodes.size(); i++) {
-            Node n = nodes.get(i);
-            UUID id = n.id() == null ? UUID.randomUUID() : UUID.nameUUIDFromBytes(("gradebook-template:" + courseId + ":" + n.id()).getBytes(StandardCharsets.UTF_8));
-            out.add(new Cat(id, parentId, n.kind(), n.name(), n.method(), n.weight(), i, n.startsOn(), n.endsOn(), n.id(), "OPEN", 0));
-            addInMemory(courseId, id, n.children() == null ? List.of() : n.children(), out);
-        }
     }
 
     private static UUID rootIdOf(CourseView course) {
@@ -587,7 +598,8 @@ public class StructureService {
 
     /**
      * Carga el libro del curso. Las escrituras bloquean la raíz antes de leer; una lectura solo la toca la primera vez (cuando no existe
-     * todavía), y quien la crea le aplica la plantilla de la institución, si hay una.
+     * todavía). La raíz que se crea así es la de por defecto («Suma de puntos», sin hijos): un curso que existía antes que la plantilla no
+     * la recibe al abrirse (Ruling 8 revisado; para eso está «Aplicar la plantilla»).
      */
     private Model load(CourseView course, boolean forWrite) {
         return load(course, forWrite, null);
@@ -595,16 +607,7 @@ public class StructureService {
 
     /** {@code columns}: las tareas ya leídas a una hora dada, o {@code null} para leerlas ahora con el reloj de las tareas. */
     private Model load(CourseView course, boolean forWrite, List<ActivityColumn> columns) {
-        UUID rootId = rootIdOf(course);
-        if (forWrite || !store.rootExists(course.id())) {
-            if (store.lockRoot(course.id(), rootId, cut(course.fullName()))) {
-                Template tpl = templates.current();
-                if (!tpl.nodes().isEmpty()) {
-                    store.setRootMethod(rootId, "PERCENT");
-                    insertNodes(course.id(), rootId, tpl.nodes());
-                }
-            }
-        }
+        if (forWrite || !store.rootExists(course.id())) store.lockRoot(course.id(), rootIdOf(course), cut(course.fullName()));
         List<Cat> cats = new ArrayList<>(store.categories(course.id()));
         Cat root = cats.stream().filter(Cat::isRoot).findFirst().orElseThrow();
         return new Model(course, root, cats, store.items(course.id()), columns != null ? columns : activities.columns(course.id()),
@@ -743,6 +746,13 @@ public class StructureService {
         }
 
         boolean inClosed(Cat c) { return c.isClosed() || closedAbove(c); }
+
+        /** Las categorías cerradas entre {@code c} (incluida) y la raíz: las que pueden tener la foto que manda sobre ella. */
+        Set<UUID> closedOnPath(Cat c) {
+            Set<UUID> out = new LinkedHashSet<>();
+            for (Cat k = c; k != null; k = k.parentId() == null ? null : byId.get(k.parentId())) if (k.isClosed()) out.add(k.id());
+            return out;
+        }
 
         /** ¿Está cerrado algún ancestro de {@code c} (sin contar a {@code c})? */
         boolean closedAbove(Cat c) {

@@ -12,8 +12,10 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Reglas de la plantilla: métodos {@code SUM} (sin categorías hijas) y {@code PERCENT} (hijos que suman exactamente 100.00), como mucho
- * dos niveles bajo la raíz, bloques solo en el primer nivel. Los nodos sin id (o con uno que no es de la plantilla guardada) reciben uno nuevo.
+ * Reglas de la plantilla: métodos {@code SUM} (sin categorías hijas) y {@code PERCENT} (con al menos una categoría hija, y los hijos suman
+ * exactamente 100.00), como mucho dos niveles bajo la raíz, bloques solo en el primer nivel. Un {@code PERCENT} sin hijos se rechaza
+ * ({@code percent_without_children}): cada tarea que cayera en él quedaría al 0 % sin aviso (Ruling 20) y el bloque entero «sin nota».
+ * Los nodos sin id (o con uno que no es de la plantilla guardada) reciben uno nuevo.
  */
 final class TemplateValidator {
     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
@@ -54,6 +56,8 @@ final class TemplateValidator {
             if (!kids.isEmpty()) {
                 if (depth >= 2) throw invalid(at + ".children", "too_deep");
                 if (method.equals("SUM")) throw invalid(at + ".children", "sum_has_categories");
+            } else if (method.equals("PERCENT")) {
+                throw invalid(at + ".children", "percent_without_children");
             }
             List<Node> normalizedKids = level(kids, at + ".children", depth + 1, known, used);
             if (!normalizedKids.isEmpty()) checkSum(normalizedKids, at + ".children");

@@ -24,9 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Reúne en lote lo que hace falta para decidir (ítems obligatorios vivos y completados, tareas exoneradas en el libro, tareas cerradas
- * sin entrega, asistencia, nota oficial del calificador y vistos buenos) y aplica {@link CertificateRules}. Una llamada a cada puerta
- * por evaluación, sea cual sea el número de participantes. No comprueba permisos ni quién es elegible: quien llama pasa solo a los
- * estudiantes del curso. No necesita usuario autenticado, sí el {@code TenantContext}.
+ * sin entrega en la tarea o en la foto del curso cerrado, asistencia, nota oficial del calificador y vistos buenos) y aplica
+ * {@link CertificateRules}. Una llamada a cada puerta por evaluación, sea cual sea el número de participantes. No comprueba permisos ni
+ * quién es elegible: quien llama pasa solo a los estudiantes del curso. No necesita usuario autenticado, sí el {@code TenantContext}.
  */
 @Component
 class CertificateEvaluator {
@@ -71,6 +71,9 @@ class CertificateEvaluator {
         Map<UUID, Set<UUID>> exempt = requiredTasks ? gradebook.exemptActivityItems(courseId, users) : Map.of();
         // estado de cada tarea por persona: solo hace falta para la aprobación (cerrada sin entrega = resuelta, ADR-0112)
         Map<UUID, Map<UUID, ActivityCell>> cells = requiredTasks && c.approval() ? activities.cells(courseId, users, now) : Map.of();
+        // con el curso cerrado manda su foto: una tarea que dejó sin entrega también está resuelta (Ruling 43); la de un bloque, no
+        // (Ruling 34)
+        Map<UUID, Set<UUID>> missedAtClose = requiredTasks && c.approval() ? gradebook.missedAtCourseClose(courseId, users) : Map.of();
         Map<UUID, LiveAttendance.Attendance> attended = attendance.attendance(courseId, users);
         Map<UUID, CourseGradebook.OfficialGrade> graded = c.approval() ? gradebook.official(courseId, users, now) : Map.of();
         Set<UUID> endorsed = endorsements.endorsedUserIds(courseId);
@@ -83,6 +86,7 @@ class CertificateEvaluator {
             Grade grade = official == null ? null : Grade.of(official);
             List<RequiredItem> pending = new ArrayList<>();
             Map<UUID, ActivityCell> mine = cells.getOrDefault(u, Map.of());
+            Set<UUID> frozenMissed = missedAtClose.getOrDefault(u, Set.of());
             int requiredDone = 0, missedClosed = 0;
             for (RequiredItem item : required) {
                 if (done.contains(item.itemId())) {
@@ -90,7 +94,8 @@ class CertificateEvaluator {
                     continue;
                 }
                 ActivityCell cell = item.kind() == ItemKind.ASSIGNMENT ? mine.get(item.itemId()) : null;
-                if (cell != null && cell.state() == AssignmentGradeSource.State.MISSED) missedClosed++;
+                boolean missed = cell != null && cell.state() == AssignmentGradeSource.State.MISSED;
+                if (missed || (item.kind() == ItemKind.ASSIGNMENT && frozenMissed.contains(item.itemId()))) missedClosed++;
                 if (pending.size() < MAX_PENDING) pending.add(item);
             }
             Inputs in = new Inputs(requiredDone, required.size(), missedClosed, attended.get(u), grade, endorsed.contains(u));

@@ -34,8 +34,9 @@ const nextKey = () => ++lastKey;
 
 /**
  * Reglas de la plantilla, como `TemplateValidator` y con sus mismas rutas: nombre de 1 a 100, porcentaje de 0 a 100 con 2 decimales, fin no
- * anterior al inicio, una suma de puntos sin categorías, los porcentajes de cada nivel suman exactamente 100,00 y los bloques hermanos con
- * las dos fechas no se cruzan (el error va al inicio del segundo).
+ * anterior al inicio, una suma de puntos sin categorías, unos porcentajes con al menos una (si no, sus tareas quedarían al 0 % sin aviso),
+ * los porcentajes de cada nivel suman exactamente 100,00 y los bloques hermanos con las dos fechas no se cruzan (el error va al inicio del
+ * segundo).
  */
 export function validateTemplate(nodes: NodeDraft[]): Problems {
   const out: Problems = {};
@@ -52,6 +53,8 @@ export function validateTemplate(nodes: NodeDraft[]): Problems {
         if (depth >= 2) out[`${at}.children`] = { reason: 'too_deep' };
         else if (n.method === 'SUM') out[`${at}.children`] = { reason: 'sum_has_categories' };
         else level(n.children, `${at}.children`, depth + 1);
+      } else if (n.method === 'PERCENT') {
+        out[`${at}.children`] = { reason: 'percent_without_children' };
       }
     });
     if (list.length > 0 && list.every((n) => centsOf(n) !== null) && levelSum(list) !== HUNDRED && !(path in out)) {

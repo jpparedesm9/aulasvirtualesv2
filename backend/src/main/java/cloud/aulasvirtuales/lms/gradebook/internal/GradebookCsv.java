@@ -57,10 +57,11 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>Exportar</b> ({@code assignment:grade} o {@code grades:viewall}): las mismas filas que la cuadrícula (cualquier estado de
  * matrícula, paralelos de quien mira, {@code group}), por nombre. Columnas: usuario, nombre, cédula (solo si alguna fila la tiene), cada
  * ítem en el orden del libro, el total de cada categoría, el total del curso y su equivalencia. {@code official} (por defecto) deja fuera
- * lo que el estudiante no ve y usa los totales oficiales; {@code full} es la vista previa del docente. Las celdas llevan los puntos del
- * ítem; los totales, el valor en la escala efectiva del curso; todo con 2 decimales (mitad hacia arriba) y coma decimal, como lo abre una
- * hoja de cálculo configurada en español (por eso el separador es {@code ;}). «Sin nota», pendiente, entregada sin calificar y exonerada
- * quedan vacías (nunca 0); cerrada sin entrega es 0. UTF-8 con BOM y defensa contra fórmulas ({@link CsvWriter}).
+ * lo que el estudiante no ve (dentro de un bloque cerrado, lo que no veía al cerrar: Ruling 29) y usa los totales oficiales; {@code full}
+ * es la vista previa del docente. Las celdas llevan los puntos del ítem; los totales, el valor en la escala efectiva del curso; todo con 2
+ * decimales (mitad hacia arriba) y coma decimal, como lo abre una hoja de cálculo configurada en español (por eso el separador es
+ * {@code ;}). «Sin nota», pendiente, entregada sin calificar y exonerada quedan vacías (nunca 0); cerrada sin entrega es 0. UTF-8 con BOM y
+ * defensa contra fórmulas ({@link CsvWriter}).
  *
  * <p><b>Importar</b> ({@code assignment:grade} y un curso editable): UTF-8 (con o sin BOM), como mucho {@value #MAX_BYTES} bytes y
  * {@value #MAX_ROWS} filas de datos (si no, 422 {@code IMPORT_FILE_INVALID} con su {@code reason}). El separador lo decide la cabecera
@@ -72,12 +73,14 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Reglas (Ruling 32): una celda en blanco no cambia nada (la importación nunca borra una nota); no hay versiones (gana la última
  * escritura); solo se escriben las celdas cuyo valor cambia, por {@link CellService#importCell} (historial {@code IMPORT} y evento por
- * cambio real). Una persona que no es estudiante del curso o que quien importa no ve por sus paralelos es un error de su fila, con el
- * mismo motivo en los dos casos (como el 404 de la cuadrícula: no se revela quién está en otro paralelo). Un valor que cambia una celda de
- * un bloque cerrado es un error de esa celda; el mismo valor que ya tiene (o que muestra su foto) no lo es. Como en la carga masiva de
- * usuarios, una fila con algún problema no se aplica entera y las demás sí; si ninguna fila es válida, 422 {@code no-valid-rows}. La vista
- * previa no escribe nada (transacción de solo lectura). Bloqueos: la raíz compartida, luego las filas de los ítems y luego las celdas por
- * (ítem, persona), los uuid en el orden de Postgres; entre importaciones y con la cuadrícula (que toma un solo ítem) el orden es el mismo.
+ * cambio real). Una persona que no es estudiante del curso o que quien importa no ve por sus paralelos es un error de su fila, con el mismo
+ * motivo en los dos casos (como el 404 de la cuadrícula: no se revela quién está en otro paralelo). Un valor que cambia una celda de un
+ * bloque cerrado es un error de esa celda si la persona tiene foto de él; el mismo valor que ya tiene (o que muestra su foto) no lo es.
+ * Quien no tiene foto (se matriculó después del cierre) se importa allí como en un bloque abierto, igual que en la cuadrícula (Ruling 44).
+ * Como en la carga masiva de usuarios, una fila con algún problema no se aplica entera y las demás sí; si ninguna fila es válida, 422
+ * {@code no-valid-rows}. La vista previa no escribe nada (transacción de solo lectura). Bloqueos: la raíz compartida, luego las filas de
+ * los ítems y luego las celdas por (ítem, persona), los uuid en el orden de Postgres; entre importaciones y con la cuadrícula (que toma un
+ * solo ítem) el orden es el mismo.
  *
  * <p>Un campo entre comillas puede seguir en las líneas siguientes (RFC 4180, con tope); una línea cuyas comillas no se cierran dentro
  * del tope es un error de esa fila ({@code parse_error}).
@@ -181,7 +184,7 @@ public class GradebookCsv {
         boolean official = view == null || view.isBlank() || "official".equals(view);
         if (!official && !"full".equals(view)) throw invalid("view", "invalid");
         CourseBook book = sheet.book();
-        List<Column> columns = book.columns().stream().filter(c -> !official || c.forStudents()).toList();
+        List<Column> columns = book.columns().stream().filter(c -> !official || shownToAnyone(c, sheet.rows())).toList();
         List<Cat> categories = book.categories().stream().filter(c -> !c.isRoot()).toList();
         boolean withId = sheet.rows().stream().anyMatch(r -> clean(r.account().nationalId()) != null);
 
@@ -196,7 +199,10 @@ public class GradebookCsv {
             Computed totals = official ? r.person().official() : r.person().preview();
             List<String> row = new ArrayList<>(List.of(r.account().username(), r.name()));
             if (withId) row.add(clean(r.account().nationalId()));
-            columns.forEach(c -> row.add(cellText(c, r.person().cells().get(c.ref()))));
+            for (Column c : columns) {
+                CellOut cell = r.person().cells().get(c.ref());
+                row.add(!official || sees(c, cell) ? cellText(c, cell) : null);
+            }
             categories.forEach(c -> row.add(number(GradebookReader.grade(totals.categories().get(c.id()), sheet.scheme()))));
             Grade course = GradebookReader.grade(totals.root(), sheet.scheme());
             row.add(number(course));
@@ -204,6 +210,21 @@ public class GradebookCsv {
             csv.row(row);
         }
         return new Export("calificaciones-" + slug(sheet.course().shortName()) + "-" + (official ? "official" : "full") + ".csv", csv.toBytes());
+    }
+
+    /**
+     * ¿Ve el estudiante esta columna en su celda? Dentro de un bloque cerrado con su foto, lo que veía al cerrar (Ruling 29, como «Mis
+     * notas»): una tarea que era borrador al cerrar no aparece aunque se publique después, y una que se oculta después sigue con su valor.
+     * Fuera de una foto, lo que ve ahora.
+     */
+    private static boolean sees(Column col, CellOut cell) {
+        return cell != null && cell.forStudentsAtClose() != null ? cell.forStudentsAtClose() : col.forStudents();
+    }
+
+    /** Una columna entra en la exportación oficial si alguna fila la ve (sin filas, si la ven ahora); quien no la ve la tiene vacía. */
+    private static boolean shownToAnyone(Column col, List<SheetRow> rows) {
+        if (rows.isEmpty()) return col.forStudents();
+        return rows.stream().anyMatch(r -> sees(col, r.person().cells().get(col.ref())));
     }
 
     /** Puntos de la celda; cerrada sin entrega es 0; pendiente, entregada sin calificar y exonerada, vacía. */
@@ -331,7 +352,9 @@ public class GradebookCsv {
                     String outcome = null;
                     if (problem == null && person != null) {
                         boolean same = same(live.get(item.id()), points, label);
-                        if (m.inClosed(m.cat(item.categoryId()))) {
+                        // un bloque cerrado solo bloquea a quien tiene foto de él (Ruling 44): sin foto la celda no sale cerrada
+                        CellOut frozen = shown.get(item.id());
+                        if (frozen != null && frozen.closed()) {
                             if (!same && !shows(shown.get(item.id()), points, label)) problem = "block_closed";
                             else outcome = "SAME";
                         } else {

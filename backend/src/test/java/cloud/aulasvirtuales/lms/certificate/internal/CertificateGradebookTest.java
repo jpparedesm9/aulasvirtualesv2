@@ -50,6 +50,27 @@ class CertificateGradebookTest extends CertificateFlowSupport {
                 {"approval":"NOT_REACHED","grade":{"percent":60}}""");
     }
 
+    // ---- Ruling 8 (revisado): una plantilla guardada después no cambia la nota de un curso que nunca abrió su libro (spec §5)
+
+    @Test
+    void aTemplateSavedLaterKeepsTheCertificateGradeOfAnUntouchedCourse() {
+        String essay = assignment("Ensayo");
+        String quiz = assignment("Quiz", 10, Instant.parse("2099-02-01T12:00:00Z"));
+        assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatusOk();
+        submitAndGrade(essay, 9);
+        submitAndGrade(quiz, 6);   // 15 de 20 = 75 %
+        assertThat(me()).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"approval":"QUALIFIED","grade":{"percent":75}}""");
+
+        // con la plantilla en memoria el Quiz caería en el Trimestre 1 (100 %) y el Ensayo quedaría al 0 %: 60 %, no alcanza
+        assertThat(api.put(admin, "/api/tenant/grading/template", "{\"editable\":true,\"nodes\":[{\"kind\":\"BLOCK\",\"name\":\"Trimestre 1\","
+                + "\"method\":\"SUM\",\"weight\":100,\"startsOn\":\"2099-01-01\",\"endsOn\":\"2099-06-30\",\"children\":[]}]}")).hasStatusOk();
+        assertThat(me()).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"approval":"QUALIFIED","grade":{"percent":75}}""");
+        assertThat(api.get(teacher, certificate() + "/participants")).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"rows":[{"userId":"%s","grade":{"percent":75},"approval":"QUALIFIED"}]}""".formatted(studentId));
+    }
+
     // ---- ★ una tarea que no es obligatoria también cuenta en la nota
 
     @Test
@@ -243,6 +264,36 @@ class CertificateGradebookTest extends CertificateFlowSupport {
         assertThat(api.get(student, base() + "/gradebook/me")).hasStatusOk().bodyJson().extractingPath("$.official.definitive").isEqualTo(true);
         assertThat(me()).hasStatusOk().bodyJson().isLenientlyEqualTo("""
                 {"approval":"IN_PROGRESS","requiredDone":1,"requiredTotal":2,"pending":[{"title":"Tardía"}],"grade":{"percent":90}}""");
+    }
+
+    /**
+     * Ruling 43: con el curso cerrado, una obligatoria que la foto de la raíz congeló sin entrega queda resuelta para la aprobación (el
+     * cierre del curso es definitivo) aunque siga abierta en la tarea; la foto de un bloque sola no la resuelve (Ruling 34).
+     */
+    @Test
+    void aRequiredTaskFrozenMissedByTheCourseCloseIsResolvedButNotByABlockClose() {
+        percentRoot();
+        String t1 = block("Trimestre 1", "2000-01-01", "2099-12-31");
+        assertThat(api.put(teacher, structure() + "/weights", "{\"parentId\":null,\"weights\":[{\"id\":\"%s\",\"weight\":100.00}]}"
+                .formatted(t1))).hasStatusOk();
+        String essay = assignment("Ensayo", 10, Instant.parse("2098-06-01T12:00:00Z"));
+        assignment("Quiz", 10, Instant.parse("2098-06-01T12:00:00Z"));          // obligatoria, abierta y sin entrega
+        assertThat(configure(teacher, settings(false, true, null, 40, false))).hasStatusOk();
+        submitAndGrade(essay, 9);
+        assertThat(me()).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"approval":"IN_PROGRESS","requiredDone":1,"requiredTotal":2,"pending":[{"title":"Quiz"}]}""");
+
+        assertThat(api.post(teacher, base() + "/gradebook/blocks/" + t1 + "/close", "{}")).hasStatusOk();   // el Quiz queda en 0 en la foto
+        assertThat(me()).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"approval":"IN_PROGRESS","requiredDone":1,"requiredTotal":2,"grade":{"percent":45}}""");
+
+        assertThat(api.post(teacher, base() + "/gradebook/close", "{}")).hasStatusOk();
+        assertThat(me()).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"approval":"QUALIFIED","requiredDone":1,"requiredTotal":2,"pending":[{"title":"Quiz"}],"grade":{"percent":45}}""");
+
+        // reabrir el curso devuelve la regla de la tarea
+        assertThat(api.post(teacher, base() + "/gradebook/reopen", "{\"reason\":\"Revisión\"}")).hasStatusOk();
+        assertThat(me()).hasStatusOk().bodyJson().extractingPath("$.approval").isEqualTo("IN_PROGRESS");
     }
 
     // ---- regenerar conserva la nota con la que se emitió (Ruling 33)

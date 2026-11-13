@@ -246,9 +246,9 @@ public class ClosingService {
     /**
      * Cierra en cada curso del periodo el bloque salido del bloque {@code templateBlockId} de la plantilla, cada curso en su propia
      * transacción (uno bloqueado no deshace los demás). Exige {@code period:manage} (403), no mira {@code course:update}. Un periodo
-     * cerrado responde 409 {@code COURSE_READ_ONLY}: todos sus cursos son de solo lectura y no habría nada que cerrar. Un curso que aún no
-     * tocó su libro recibe la plantilla al tocarlo (Ruling 8) y así puede tener el bloque. Un bloque ya cerrado (o en un curso cerrado) no se
-     * vuelve a fotografiar: se informa en {@code alreadyClosed}.
+     * cerrado responde 409 {@code COURSE_READ_ONLY}: todos sus cursos son de solo lectura y no habría nada que cerrar. Solo tienen el
+     * bloque los cursos creados después de la plantilla y los que la aplicaron a mano (Ruling 8 revisado); los demás se informan en
+     * {@code missingBlock}. Un bloque ya cerrado (o en un curso cerrado) no se vuelve a fotografiar: se informa en {@code alreadyClosed}.
      */
     public PeriodCloseResult closeBlockInPeriod(UUID periodId, PeriodCloseInput in) {
         UUID me = currentUser();

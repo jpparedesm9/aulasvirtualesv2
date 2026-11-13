@@ -116,6 +116,27 @@ class GradebookReadStore {
         return out;
     }
 
+    /**
+     * {@code userId → refs} de las celdas {@code MISSED} en la foto (la más reciente) de la raíz del curso, solo si la raíz está cerrada;
+     * sin las de ítems manuales y cualitativos (su ref es una fila de {@code gradebook_item}). Quien no tiene ninguna no aparece.
+     */
+    Map<UUID, Set<UUID>> missedInClosedRoot(UUID courseId, Collection<UUID> userIds) {
+        Map<UUID, Set<UUID>> out = new HashMap<>();
+        if (userIds.isEmpty()) return out;
+        jdbc.query("""
+                SELECT s.user_id, c.key
+                  FROM (SELECT DISTINCT ON (s.user_id) s.user_id, s.cells
+                          FROM gradebook_snapshot s JOIN gradebook_category g ON g.id = s.category_id
+                         WHERE g.course_id = ? AND g.kind = 'ROOT' AND g.status = 'CLOSED' AND s.user_id = ANY (CAST(? AS uuid[]))
+                         ORDER BY s.user_id, s.taken_at DESC, s.id) s
+                 CROSS JOIN LATERAL jsonb_each(s.cells) c
+                 WHERE c.value ->> 'state' = 'MISSED'
+                   AND NOT EXISTS (SELECT 1 FROM gradebook_item i WHERE i.id::text = c.key)""", rs -> {
+            out.computeIfAbsent(rs.getObject(1, UUID.class), k -> new HashSet<>()).add(UUID.fromString(rs.getString(2)));
+        }, courseId, pg(userIds));
+        return out;
+    }
+
     private Snapshot parse(UUID category, String cellsJson, String totalsJson) {
         try {
             Map<UUID, SnapCell> cells = new LinkedHashMap<>();

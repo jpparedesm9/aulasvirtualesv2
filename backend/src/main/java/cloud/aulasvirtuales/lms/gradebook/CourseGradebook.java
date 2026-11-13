@@ -36,8 +36,16 @@ public interface CourseGradebook {
     Map<UUID, Set<UUID>> exemptActivityItems(UUID courseId, Collection<UUID> userIds);
 
     /**
+     * Tareas (ids de ítem del curso) que el cierre del curso dejó «cerradas sin entrega» para cada persona: las celdas {@code MISSED} de
+     * la foto de la raíz, solo mientras el curso (la raíz del libro) está cerrado (Ruling 43: el cierre del curso es definitivo, la foto
+     * manda). La foto de un bloque sola no cuenta (Ruling 34) y con el curso reabierto el mapa está vacío. Quien no tiene ninguna no
+     * aparece.
+     */
+    Map<UUID, Set<UUID>> missedAtCourseClose(UUID courseId, Collection<UUID> userIds);
+
+    /**
      * Nota mínima del curso como porcentaje de su escala (la que rige: la de la institución o la del curso si la cambió), exacta:
-     * {@code 7.00} sobre 10 ⇒ {@code 70}. Puede pasar de 100 si una nota mínima guardada quedó por encima de una escala cambiada después.
+     * {@code 7.00} sobre 10 ⇒ {@code 70}. No pasa de 100: una nota mínima propia por encima de la escala vigente no rige.
      */
     BigDecimal passingPercent(UUID courseId);
 }

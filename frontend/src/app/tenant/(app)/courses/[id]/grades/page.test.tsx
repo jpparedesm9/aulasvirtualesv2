@@ -53,6 +53,20 @@ describe('grades page', () => {
     expect(screen.getByText('estructura:c1:false:true')).toBeInTheDocument();
   });
 
+  it('con el periodo cerrado quien solo administra el curso sigue viendo la estructura (de solo lectura), no el acceso denegado', async () => {
+    // `canUpdate` baja con el periodo cerrado; `canViewAsEditor` (el permiso real) no
+    respond({ canGrade: false, canViewAllGrades: false, canUpdate: false, canViewAsEditor: true, readOnly: true }, course({ readOnly: true }));
+    render(await GradesPage(params));
+    expect(screen.getByText('estructura:c1:false:true')).toBeInTheDocument();
+    expect(m.serverApiOrNull).not.toHaveBeenCalledWith('/api/tenant/courses/c1/gradebook/me', 'tok');
+  });
+
+  it('con el periodo cerrado quien califica y administra el curso conserva la pestaña de la estructura', async () => {
+    respond({ canGrade: true, canViewAllGrades: false, canUpdate: false, canViewAsEditor: true, readOnly: true }, course({ readOnly: true }));
+    render(await GradesPage(params));
+    expect(screen.getByText('libro:c1:true:false:true')).toBeInTheDocument();
+  });
+
   it('el estudiante ve «Mis notas» en esta misma ruta, con lo que ya leyó el servidor', async () => {
     respond({ canGrade: false, canViewAllGrades: false, canUpdate: false }, course(), myGrades());
     render(await GradesPage(params));
