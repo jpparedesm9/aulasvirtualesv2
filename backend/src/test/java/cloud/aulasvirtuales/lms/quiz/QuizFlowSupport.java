@@ -6,7 +6,10 @@ import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +21,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -111,6 +115,61 @@ public abstract class QuizFlowSupport extends AbstractIntegrationTest {
     protected void slot(UUID item, String questionId, int position) {
         tenantSql(j -> j.update("INSERT INTO quiz_slot(id, tenant_id, item_id, position, question_id) VALUES (?, ?, ?, ?, ?::uuid)",
                 UUID.randomUUID(), t.tenantId(), item, position, questionId));
+    }
+
+    protected String quizzes(String course) { return "/api/tenant/courses/" + course + "/quizzes"; }
+
+    protected String quiz(String itemId) { return quizzes(courseId) + "/" + itemId; }
+
+    /** Cuestionario nuevo por la API (la docente, en una sección nueva del curso); devuelve el id del ítem. */
+    protected String newQuiz(String course, String title) {
+        var r = api.post(teacher, quizzes(course) + "/sections/" + section(course), "{\"title\":\"%s\"}".formatted(title));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.itemId");
+    }
+
+    /** Pregunta del banco del curso (la docente); {@code categoryId} nulo = la categoría por omisión. Devuelve su id. */
+    protected String newQuestion(String course, String type, String name, String categoryId) {
+        String data = switch (type) {
+            case "TRUE_FALSE" -> "{\"type\":\"trueFalse\",\"correct\":true}";
+            case "DESCRIPTION" -> "{\"type\":\"description\"}";
+            case "ESSAY" -> "{\"type\":\"essay\"}";
+            default -> throw new IllegalArgumentException(type);
+        };
+        String category = categoryId == null ? "" : ",\"categoryId\":\"" + categoryId + "\"";
+        var r = api.post(teacher, bank(course) + "/questions", """
+                {"type":"%s","name":"%s","textMd":"Enunciado de %s","data":%s%s}""".formatted(type, name, name, data, category));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.id");
+    }
+
+    /** Categoría nueva del banco del curso; devuelve su id. */
+    protected String newCategory(String course, String name) {
+        var r = api.post(teacher, bank(course) + "/categories", "{\"name\":\"" + name + "\"}");
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.id");
+    }
+
+    /** Cierra el periodo del curso: queda de solo lectura. */
+    protected void closeCoursePeriod() {
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"Cierre\"}"), "$.id");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/periods/" + period + "/status", "{\"status\":\"CLOSED\"}")).hasStatusOk();
+    }
+
+    /** 422 {@code VALIDATION} con ese campo y motivo entre sus errores. */
+    protected static void assertInvalid(MvcTestResult r, String field, String reason) {
+        assertThat(r).hasStatus(422);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo("VALIDATION");
+        List<Map<String, String>> errors = TenantApi.json(r, "$.errors");
+        assertThat(errors).as(TenantApi.body(r)).contains(Map.of("field", field, "reason", reason));
+    }
+
+    /** Un único valor de una consulta SQL con el tenant fijado. */
+    protected <T> T tenantQuery(Class<T> type, String sql, Object... args) {
+        AtomicReference<T> out = new AtomicReference<>();
+        tenantSql(j -> out.set(j.queryForObject(sql, type, args)));
+        return out.get();
     }
 
     /** Intento ya enviado de la alumna (vista previa o real); devuelve su id. */

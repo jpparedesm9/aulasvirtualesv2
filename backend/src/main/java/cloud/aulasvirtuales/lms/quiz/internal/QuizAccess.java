@@ -44,6 +44,22 @@ public class QuizAccess {
         return require(courseId, Capabilities.COURSE_UPDATE);
     }
 
+    /** Personal del curso que ve la configuración: puede editarla ({@code course:update}) y/o calificar ({@code assignment:grade}). */
+    public record Staff(CourseView course, UUID userId, boolean canEdit, boolean canGrade) { }
+
+    /**
+     * El personal del curso: {@code course:update} o {@code assignment:grade}. Cualquier otra persona recibe 404, como si el curso no
+     * existiera (los estudiantes tienen su propia vista del cuestionario).
+     */
+    public Staff requireStaff(UUID courseId) {
+        CourseView course = courses.find(courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        UUID me = AuthenticatedPrincipal.current().userId();
+        boolean edit = permissions.has(me, Capabilities.COURSE_UPDATE, course.nodeId());
+        boolean grade = permissions.has(me, Capabilities.ASSIGNMENT_GRADE, course.nodeId());
+        if (!edit && !grade) throw new DomainException(ErrorCode.NOT_FOUND);
+        return new Staff(course, me, edit, grade);
+    }
+
     /** {@code assignment:grade} en el curso: informe, calificar a mano y CSV. */
     Ctx requireGrade(UUID courseId) {
         return require(courseId, Capabilities.ASSIGNMENT_GRADE);
@@ -66,6 +82,11 @@ public class QuizAccess {
     /** De estas personas, los estudiantes del curso que {@code viewer} puede ver ({@link CourseGroups#visibleStudents}). */
     Set<UUID> visibleStudents(UUID viewer, UUID courseId, Collection<UUID> userIds) {
         return groups.visibleStudents(viewer, courseId, userIds);
+    }
+
+    /** ¿Es un estudiante con matrícula vigente del curso que {@code viewer} puede ver ({@link CourseGroups#canSeeStudent})? */
+    boolean canSeeStudent(UUID viewer, UUID courseId, UUID studentId) {
+        return groups.canSeeStudent(viewer, courseId, studentId);
     }
 
     private Ctx require(UUID courseId, String capability) {
