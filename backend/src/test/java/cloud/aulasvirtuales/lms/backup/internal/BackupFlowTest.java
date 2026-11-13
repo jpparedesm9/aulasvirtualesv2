@@ -623,6 +623,58 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(scale).isEqualTo("10");
     }
 
+    @Test
+    void quizzesTravelWithTheBackup() {
+        World w = populate();
+        UUID course = UUID.fromString(w.courseId()), student = UUID.fromString(w.studentId());
+        UUID section = UUID.randomUUID(), item = UUID.randomUUID(), category = UUID.randomUUID(), question = UUID.randomUUID(), slot = UUID.randomUUID(),
+                attempt = UUID.randomUUID(), aq = UUID.randomUUID();
+        tenantSql(j -> {
+            j.update("INSERT INTO course_section(id, tenant_id, course_id, title, position) VALUES (?, ?, ?, 'S1', 0)", section, t.tenantId(), course);
+            j.update("INSERT INTO course_item(id, tenant_id, course_id, section_id, kind, title, position) VALUES (?, ?, ?, ?, 'QUIZ', 'Parcial', 0)", item, t.tenantId(), course, section);
+            j.update("INSERT INTO quiz_question_category(id, tenant_id, course_id, name) VALUES (?, ?, ?, 'General')", category, t.tenantId(), course);
+            j.update("INSERT INTO quiz_question(id, tenant_id, course_id, category_id, type, name, text_md, data) VALUES (?, ?, ?, ?, 'ESSAY', 'P1', 'Explica', '{\"words\":100}'::jsonb)", question, t.tenantId(), course, category);
+            j.update("INSERT INTO quiz_activity(item_id, tenant_id, max_points) VALUES (?, ?, 20)", item, t.tenantId());
+            j.update("INSERT INTO quiz_slot(id, tenant_id, item_id, position, question_id, points) VALUES (?, ?, ?, 0, ?, 2.5)", slot, t.tenantId(), item, question);
+            j.update("INSERT INTO quiz_override(id, tenant_id, item_id, user_id, max_attempts) VALUES (?, ?, ?, ?, 4)", UUID.randomUUID(), t.tenantId(), item, student);
+            j.update("INSERT INTO quiz_attempt(id, tenant_id, item_id, course_id, user_id, number, state, started_at, raw_points, raw_max) VALUES (?, ?, ?, ?, ?, 1, 'GRADED', now(), 1.2345, 2.5)", attempt, t.tenantId(), item, course, student);
+            j.update("INSERT INTO quiz_attempt_question(id, tenant_id, attempt_id, position, slot_id, question_id, question_version, snapshot, points_max, response, fraction, points) VALUES (?, ?, ?, 0, ?, ?, 1, '{\"text\":\"Explica\"}'::jsonb, 2.5, '{\"text\":\"así\"}'::jsonb, 0.4938, 1.2345)", aq, t.tenantId(), attempt, slot, question);
+            j.update("INSERT INTO quiz_grade_history(id, tenant_id, attempt_question_id, attempt_id, before, after, source, actor_id) VALUES (?, ?, ?, ?, NULL, '{\"points\":1.2345}'::jsonb, 'MANUAL', ?)", UUID.randomUUID(), t.tenantId(), aq, attempt, student);
+            return null;
+        });
+
+        String id = backup(false);
+        tenantSql(j -> {
+            j.update("DELETE FROM quiz_grade_history");
+            j.update("DELETE FROM quiz_attempt_question");
+            j.update("DELETE FROM quiz_attempt");
+            j.update("DELETE FROM quiz_override");
+            j.update("DELETE FROM quiz_slot");
+            j.update("DELETE FROM quiz_activity");
+            j.update("DELETE FROM quiz_question");
+            j.update("DELETE FROM quiz_question_category");
+            return null;
+        });
+        restore(id);
+
+        String categoryName = tenantSql(j -> j.queryForObject("SELECT name FROM quiz_question_category", String.class));
+        assertThat(categoryName).isEqualTo("General");
+        String words = tenantSql(j -> j.queryForObject("SELECT data->>'words' FROM quiz_question WHERE id = ?", String.class, question));
+        assertThat(words).isEqualTo("100");
+        java.math.BigDecimal quizMax = tenantSql(j -> j.queryForObject("SELECT max_points FROM quiz_activity WHERE item_id = ?", java.math.BigDecimal.class, item));
+        assertThat(quizMax).isEqualByComparingTo("20");
+        java.math.BigDecimal slotPoints = tenantSql(j -> j.queryForObject("SELECT points FROM quiz_slot WHERE id = ?", java.math.BigDecimal.class, slot));
+        assertThat(slotPoints).isEqualByComparingTo("2.5");
+        Integer overrideAttempts = tenantSql(j -> j.queryForObject("SELECT max_attempts FROM quiz_override", Integer.class));
+        assertThat(overrideAttempts).isEqualTo(4);
+        java.math.BigDecimal raw = tenantSql(j -> j.queryForObject("SELECT raw_points FROM quiz_attempt WHERE id = ?", java.math.BigDecimal.class, attempt));
+        assertThat(raw).isEqualByComparingTo("1.2345");
+        String answer = tenantSql(j -> j.queryForObject("SELECT response->>'text' FROM quiz_attempt_question WHERE id = ?", String.class, aq));
+        assertThat(answer).isEqualTo("así");
+        String after = tenantSql(j -> j.queryForObject("SELECT after->>'points' FROM quiz_grade_history", String.class));
+        assertThat(after).isEqualTo("1.2345");
+    }
+
     private <T> T tenantSql(java.util.function.Function<JdbcTemplate, T> work) {
         JdbcTemplate raw = new JdbcTemplate(dataSource);
         return new TransactionTemplate(new JdbcTransactionManager(dataSource)).execute(s -> {

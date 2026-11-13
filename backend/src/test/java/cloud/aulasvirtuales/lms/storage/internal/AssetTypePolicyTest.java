@@ -64,6 +64,16 @@ class AssetTypePolicyTest {
     }
 
     @Test
+    void quizImageAcceptsOnlyRasterImages() {
+        for (String ok : List.of("image/png", "image/jpeg", "image/webp", "image/gif", "image/avif")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.QUIZ_IMAGE, ok)).as(ok).isTrue();
+        }
+        for (String no : List.of("image/svg+xml", "application/pdf", "text/plain", "video/mp4", "")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.QUIZ_IMAGE, no)).as(no).isFalse();
+        }
+    }
+
+    @Test
     void forumAttachmentAcceptsOnlySafeImagesPdfAndPlainText() {
         for (String ok : List.of("image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain; charset=utf-8")) {
             assertThat(AssetTypePolicy.allows(AssetPurpose.FORUM_ATTACHMENT, ok)).as(ok).isTrue();

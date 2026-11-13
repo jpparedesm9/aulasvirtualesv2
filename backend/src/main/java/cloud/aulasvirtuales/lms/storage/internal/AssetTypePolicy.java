@@ -37,6 +37,9 @@ final class AssetTypePolicy {
     static final Set<String> ASSIGNMENT_SUBMISSION = COURSE_MATERIAL.stream().filter(t -> !t.equals("image/svg+xml"))
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
+    /** Imágenes de las preguntas de un cuestionario: solo raster, sin SVG (ejecuta contenido) ni otros tipos. */
+    static final Set<String> QUIZ_IMAGE = Set.of("image/jpeg", "image/png", "image/gif", "image/webp", "image/avif");
+
     /** PDF de un certificado emitido: lo genera el servidor, solo PDF y como mucho {@link #CERTIFICATE_MAX_BYTES}. */
     static final Set<String> CERTIFICATE = Set.of("application/pdf");
     static final long CERTIFICATE_MAX_BYTES = 5L * 1024 * 1024;
@@ -63,6 +66,7 @@ final class AssetTypePolicy {
             case FORUM_ATTACHMENT -> FORUM_ATTACHMENT;
             case ASSIGNMENT_SUBMISSION -> ASSIGNMENT_SUBMISSION;
             case CERTIFICATE -> CERTIFICATE;
+            case QUIZ_IMAGE -> QUIZ_IMAGE;
         };
         return !t.isEmpty() && allowed.contains(t);
     }
