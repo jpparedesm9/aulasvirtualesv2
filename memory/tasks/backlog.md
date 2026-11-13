@@ -1248,7 +1248,18 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
 
 ## Frente E: calificador — siguientes y menores diferidos (2026-11-13, [[0115-calificador-totales-calculados-dos-metodos-y-foto-al-cerrar]])
 Entrega 1 hecha en la rama (V55, `docs/deploy.md` §45); no fusionada ni desplegada. Spec `docs/superpowers/specs/2026-11-12-frente-e-calificador-diseno.md` §13.
-- [ ] **E2 cuestionarios (siguiente entrega del frente E):** spec y plan propios; sus notas entran al libro por `GradeSources` como las tareas.
+- [ ] **E2 cuestionarios:** spec y plan aprobados (2026-11-13), [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]], `docs/superpowers/plans/2026-11-13-frente-e-entrega-2-cuestionarios.md`. Falta ejecutarlo. El puerto común `grading` reemplaza la idea de `GradeSources`.
+- [ ] **Después de E2** (spec E2 §13):
+  - generación de preguntas con IA desde el material del docente;
+  - banco de preguntas de la institución; exportar a Moodle XML;
+  - modo práctica y refuerzo condicionado;
+  - tipos calculada, «cloze», arrastrar y con unidades; ensayo con adjuntos;
+  - LaTeX y un editor de texto con formato (tablas);
+  - excepciones por paralelo; retroalimentación global por rango;
+  - navegador seguro y restricción por IP;
+  - estadísticas avanzadas;
+  - aviso al docente de ensayos por calificar;
+  - ordenar arrastrando.
 - [ ] **Examen supletorio/remedial:** reglas de reemplazo de la nota final (fuera de E1 a propósito).
 - [ ] **Importar el libro desde una copia de seguridad de Moodle** (estructura, ítems y notas).
 - [ ] **Exportar XLSX nativo y libretas en PDF por estudiante** (hoy CSV con BOM, que Excel abre).
