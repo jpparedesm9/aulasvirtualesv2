@@ -1,0 +1,77 @@
+package cloud.aulasvirtuales.lms.quiz.internal;
+
+import cloud.aulasvirtuales.lms.access.Capabilities;
+import cloud.aulasvirtuales.lms.access.Permissions;
+import cloud.aulasvirtuales.lms.catalog.CourseView;
+import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
+import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import java.util.Collection;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+
+/**
+ * Autorización de los cuestionarios por curso; única fuente de la regla en este módulo, como {@code AssignmentAccess} para las
+ * tareas. Sin capacidades nuevas: el banco, configurar y recalificar piden {@code course:update}; el informe y calificar,
+ * {@code assignment:grade} (403 en ambos casos; curso inexistente o de otra institución, 404). Rendir exige matrícula vigente sin
+ * poder editar ni calificar. Las escrituras llaman además a {@link CourseView#requireWritable()} (409 {@code COURSE_READ_ONLY}).
+ */
+@Component
+class QuizAccess {
+
+    /** Quién pregunta y el curso. */
+    record Ctx(CourseView course, UUID userId) { }
+
+    private final Courses courses;
+    private final Permissions permissions;
+    private final Enrollments enrollments;
+    private final CourseGroups groups;
+
+    QuizAccess(Courses courses, Permissions permissions, Enrollments enrollments, CourseGroups groups) {
+        this.courses = courses;
+        this.permissions = permissions;
+        this.enrollments = enrollments;
+        this.groups = groups;
+    }
+
+    /** {@code course:update} en el curso: banco de preguntas, configuración, excepciones y recalificar. */
+    Ctx requireEdit(UUID courseId) {
+        return require(courseId, Capabilities.COURSE_UPDATE);
+    }
+
+    /** {@code assignment:grade} en el curso: informe, calificar a mano y CSV. */
+    Ctx requireGrade(UUID courseId) {
+        return require(courseId, Capabilities.ASSIGNMENT_GRADE);
+    }
+
+    /** ¿Puede rendir? Matrícula vigente en el curso y sin {@code course:update} ni {@code assignment:grade} (el personal no rinde). */
+    boolean canAttempt(UUID courseId, UUID userId) {
+        Optional<CourseView> course = courses.find(courseId);
+        if (course.isEmpty()) return false;
+        long node = course.get().nodeId();
+        return enrollments.isEnrolled(userId, courseId) && !permissions.has(userId, Capabilities.COURSE_UPDATE, node)
+                && !permissions.has(userId, Capabilities.ASSIGNMENT_GRADE, node);
+    }
+
+    /** ¿Tiene {@code userId} {@code course:update} en el nodo de un curso? (p. ej. los cursos de los que se puede copiar). */
+    boolean canEdit(UUID userId, long courseNodeId) {
+        return permissions.has(userId, Capabilities.COURSE_UPDATE, courseNodeId);
+    }
+
+    /** De estas personas, los estudiantes del curso que {@code viewer} puede ver ({@link CourseGroups#visibleStudents}). */
+    Set<UUID> visibleStudents(UUID viewer, UUID courseId, Collection<UUID> userIds) {
+        return groups.visibleStudents(viewer, courseId, userIds);
+    }
+
+    private Ctx require(UUID courseId, String capability) {
+        CourseView course = courses.find(courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        UUID me = AuthenticatedPrincipal.current().userId();
+        if (!permissions.has(me, capability, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
+        return new Ctx(course, me);
+    }
+}
