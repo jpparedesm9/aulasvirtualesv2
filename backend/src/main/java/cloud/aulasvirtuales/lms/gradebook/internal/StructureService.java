@@ -388,13 +388,15 @@ public class StructureService {
         if (w == null || w.signum() == 0) return;
         List<Object> remaining = new ArrayList<>(m.percentChildren(source));
         remaining.removeIf(o -> (o instanceof Cat k && k.id().equals(leavingId)) || (o instanceof Itm i && i.id().equals(leavingId)));
-        if (newWeights != null) {
+        boolean onlyVirtual = remaining.stream().allMatch(o -> o instanceof ActivityColumn);
+        if (newWeights != null && !(onlyVirtual && newWeights.isEmpty())) {
             applyWeights(m, source, remaining, newWeights);
             return;
         }
         BigDecimal sum = BigDecimal.ZERO;
         for (Object o : remaining) sum = sum.add(o instanceof Cat k && k.weight() != null ? k.weight() : o instanceof Itm i && i.weight() != null ? i.weight() : BigDecimal.ZERO);
-        if (!remaining.isEmpty()) throw invalid("weights", "weights_must_sum_100", Map.of("sum", sum.setScale(2)));
+        // sin hijos, o solo con tareas sin fila (0 % sin asignar, como al pasar a PERCENT), el padre queda sin nada que sumar
+        if (remaining.stream().anyMatch(o -> !(o instanceof ActivityColumn))) throw invalid("weights", "weights_must_sum_100", Map.of("sum", sum.setScale(2)));
     }
 
     private void applyWeights(Model m, Cat parent, List<Object> childList, List<WeightInput> entries) {
@@ -501,7 +503,7 @@ public class StructureService {
     // ---- carga
 
     /** Permiso (403), periodo cerrado (409) y árbol cargado con la raíz creada y bloqueada. */
-    private Model begin(UUID courseId) {
+    Model begin(UUID courseId) {
         CourseView course = courses.require(courseId);
         if (!permissions.has(currentUser(), Capabilities.COURSE_UPDATE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         course.requireWritable();

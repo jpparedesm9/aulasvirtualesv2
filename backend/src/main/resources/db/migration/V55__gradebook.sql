@@ -23,6 +23,11 @@ CREATE TABLE gradebook_category (
   closed_at         timestamptz,
   closed_by         uuid REFERENCES app_user(id) ON DELETE SET NULL,
   version           bigint NOT NULL DEFAULT 0,
+  -- ajuste del curso sobre el esquema de la institución (solo en la raíz; nulo = hereda)
+  scale             smallint CHECK (scale IN (10, 100)),
+  passing           numeric(5,2) CHECK (passing > 0),
+  CHECK (kind = 'ROOT' OR (scale IS NULL AND passing IS NULL)),
+  CHECK (scale IS NULL OR passing IS NULL OR passing <= scale),
   CHECK ((kind = 'ROOT') = (parent_id IS NULL)),
   CHECK (starts_on IS NULL OR ends_on IS NULL OR starts_on <= ends_on)
 );

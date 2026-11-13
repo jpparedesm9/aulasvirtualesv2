@@ -98,6 +98,19 @@ class StructureStore {
         return created;
     }
 
+    record RootSettings(UUID rootId, Integer scale, BigDecimal passing, long version) { }
+
+    /** El ajuste de escala y nota mínima del curso (en su raíz), o {@code null} si el curso aún no tiene libro. */
+    RootSettings rootSettings(UUID courseId) {
+        return jdbc.query("SELECT id, scale, passing, version FROM gradebook_category WHERE course_id = ? AND kind = 'ROOT'",
+                (rs, n) -> new RootSettings(rs.getObject(1, UUID.class), (Integer) rs.getObject(2), rs.getBigDecimal(3), rs.getLong(4)), courseId)
+                .stream().findFirst().orElse(null);
+    }
+
+    void updateRootSettings(UUID rootId, Integer scale, BigDecimal passing) {
+        jdbc.update("UPDATE gradebook_category SET scale = ?, passing = ?, version = version + 1 WHERE id = ?", scale, passing, rootId);
+    }
+
     boolean rootExists(UUID courseId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM gradebook_category WHERE course_id = ? AND kind = 'ROOT')", Boolean.class, courseId));
     }
@@ -105,7 +118,7 @@ class StructureStore {
     /** Bloquea las filas de estos ítems: un escritor de celdas que las validó antes de un cambio no se cuela entre la comprobación y el cambio. */
     void lockItems(Collection<UUID> ids) {
         if (ids.isEmpty()) return;
-        jdbc.queryForList("SELECT id FROM gradebook_item WHERE id = ANY (CAST(? AS uuid[])) FOR UPDATE", UUID.class, pg(ids));
+        jdbc.queryForList("SELECT id FROM gradebook_item WHERE id = ANY (CAST(? AS uuid[])) ORDER BY id FOR UPDATE", UUID.class, pg(ids));
     }
 
     record CellRow(UUID userId, BigDecimal points, String label, boolean exempt, String exemptReason) { }

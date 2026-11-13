@@ -3,7 +3,9 @@ package cloud.aulasvirtuales.lms.gradebook.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.gradebook.GradingScheme;
 import cloud.aulasvirtuales.lms.material.ItemDeleted;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
@@ -28,6 +30,7 @@ class StructureServiceTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @Autowired javax.sql.DataSource dataSource;
     @Autowired org.springframework.context.ApplicationEventPublisher events;
+    @Autowired SettingsService settingsService;
     @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
 
     TestFixtures.ProvisionedTenant t;
@@ -719,6 +722,94 @@ class StructureServiceTest extends AbstractIntegrationTest {
         publish(new ItemDeleted(UUID.fromString(courseId), UUID.fromString(a), ItemKind.ASSIGNMENT));
         assertThat(count("gradebook_item WHERE activity_item_id = '" + a + "'")).isZero();
         assertThat(count("gradebook_cell WHERE activity_item_id = '" + a + "'")).isZero();
+    }
+
+    // ---- ronda 2: plantilla sin solapes, salida del último hijo con porcentaje, ajuste del curso
+
+    @Test
+    void aTemplateWithOverlappingBlocksIsRejected() {
+        MvcTestResult r = api.put(admin, "/api/tenant/grading/template", "{\"editable\":true,\"nodes\":[" + tnode(null, "BLOCK", "T1", "SUM", "50", "2026-01-01", "2026-03-31")
+                + "," + tnode(null, "BLOCK", "T2", "SUM", "50", "2026-03-31", "2026-06-30") + "]}");
+        assertThat(r).hasStatus(422).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("overlaps_block");
+        assertThat(r).bodyJson().extractingPath("$.errors[0].field").isEqualTo("nodes[1].startsOn");
+        saveTemplate(true, "[" + tnode(null, "BLOCK", "T1", "SUM", "50", "2026-01-01", "2026-03-31") + "," + tnode(null, "BLOCK", "T2", "SUM", "50", "2026-04-01", "2026-06-30") + "]");
+    }
+
+    @Test
+    void theLastWeightedChildMayLeaveWhenOnlyVirtualTasksRemain() {
+        setRootMethod("PERCENT");
+        assignment("Ensayo", 10, null);
+        String x = category(null, "Tareas", "SUM");
+        assertThat(weights(null, w(x, "100.00"))).hasStatusOk();
+        MvcTestResult r = api.delete(teacher, structure() + "/categories/" + x);
+        assertThat(r).hasStatusOk();
+        assertThat(r).bodyJson().extractingPath("$.root.categories").asList().isEmpty();
+        assertThat(r).bodyJson().extractingPath("$.root.items[0].unweighted").isEqualTo(true);
+    }
+
+    @Test
+    void courseSettingsInheritByDefault() {
+        MvcTestResult r = api.get(teacher, base() + "/gradebook/settings");
+        assertThat(r).hasStatusOk();
+        assertThat(r).bodyJson().extractingPath("$.scale").isNull();
+        assertThat(r).bodyJson().extractingPath("$.passing").isNull();
+        assertThat(r).bodyJson().extractingPath("$.effectiveScale").isEqualTo(10);
+        assertThat(r).bodyJson().extractingPath("$.effectivePassing").isEqualTo(7.0);
+        assertThat(r).bodyJson().extractingPath("$.courseMayOverride").isEqualTo(true);
+        assertThat(api.get(student, base() + "/gradebook/settings")).hasStatus(403);
+    }
+
+    @Test
+    void aCourseOverridesScaleAndPassingAndCanGoBackToInheriting() {
+        assertThat(api.put(admin, "/api/tenant/grading/scheme", "{\"scale\":10,\"passing\":7,\"bands\":[{\"from\":0,\"to\":6.99,\"label\":\"Bajo\"},{\"from\":7,\"to\":10,\"label\":\"Alto\"}]}")).hasStatusOk();
+        String url = base() + "/gradebook/settings";
+        MvcTestResult both = api.put(teacher, url, "{\"scale\":100,\"passing\":60}");
+        assertThat(both).hasStatusOk();
+        assertThat(both).bodyJson().extractingPath("$.effectiveScale").isEqualTo(100);
+        assertThat(both).bodyJson().extractingPath("$.effectivePassing").isEqualTo(60.0);
+        assertThat(both).bodyJson().extractingPath("$.version").isEqualTo(1);
+        GradingScheme eff = TenantContext.runAs(t.tenantId(), () -> settingsService.effectiveScheme(UUID.fromString(courseId)));
+        assertThat(eff.scale()).isEqualTo(100);
+        assertThat(eff.passing()).isEqualByComparingTo("60");
+        assertThat(eff.bands()).isEmpty();       // las equivalencias de la institución son de otra escala
+
+        // solo la escala: la nota mínima por defecto de esa escala
+        assertThat(api.put(teacher, url, "{\"scale\":100}")).hasStatusOk().bodyJson().extractingPath("$.effectivePassing").isEqualTo(70.0);
+        // solo la nota mínima, en la escala de la institución
+        MvcTestResult onlyPassing = api.put(teacher, url, "{\"passing\":8.5}");
+        assertThat(onlyPassing).bodyJson().extractingPath("$.effectiveScale").isEqualTo(10);
+        assertThat(onlyPassing).bodyJson().extractingPath("$.effectivePassing").isEqualTo(8.5);
+        GradingScheme sameScale = TenantContext.runAs(t.tenantId(), () -> settingsService.effectiveScheme(UUID.fromString(courseId)));
+        assertThat(sameScale.bands()).hasSize(2);
+
+        MvcTestResult cleared = api.put(teacher, url, "{}");
+        assertThat(cleared).hasStatusOk().bodyJson().extractingPath("$.scale").isNull();
+        assertThat(cleared).bodyJson().extractingPath("$.effectivePassing").isEqualTo(7.0);
+    }
+
+    @Test
+    void courseSettingsAreValidatedAndVersioned() {
+        String url = base() + "/gradebook/settings";
+        assertThat(api.put(teacher, url, "{\"scale\":20}")).hasStatus(422).bodyJson().extractingPath("$.errors[0].field").isEqualTo("scale");
+        for (String bad : List.of("{\"passing\":0}", "{\"passing\":11}", "{\"passing\":7.123}", "{\"scale\":100,\"passing\":101}")) {
+            assertThat(api.put(teacher, url, bad)).as(bad).hasStatus(422).bodyJson().extractingPath("$.errors[0].field").isEqualTo("passing");
+        }
+        assertThat(api.put(teacher, url, "{\"scale\":100,\"passing\":100}")).hasStatusOk();
+        assertThat(api.put(teacher, url, "{\"passing\":5,\"version\":0}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_CONFLICT");
+        assertThat(api.put(assistant, url, "{\"passing\":5}")).hasStatus(403);
+        assertThat(count("gradebook_category WHERE scale IS NOT NULL")).isEqualTo(1);
+    }
+
+    @Test
+    void anInstitutionThatForbidsOverridesRefusesThemButStillAllowsClearing() {
+        String url = base() + "/gradebook/settings";
+        assertThat(api.put(teacher, url, "{\"scale\":100}")).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/grading/scheme", "{\"scale\":10,\"courseMayOverride\":false}")).hasStatusOk();
+        assertThat(api.put(teacher, url, "{\"passing\":5}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_OVERRIDE_FORBIDDEN");
+        // un ajuste anterior deja de regir
+        assertThat(api.get(teacher, url)).bodyJson().extractingPath("$.effectiveScale").isEqualTo(10);
+        assertThat(TenantContext.runAs(t.tenantId(), () -> settingsService.effectiveScheme(UUID.fromString(courseId))).scale()).isEqualTo(10);
+        assertThat(api.put(teacher, url, "{}")).hasStatusOk();
     }
 
     // ---- ayudas

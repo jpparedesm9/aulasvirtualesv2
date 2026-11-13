@@ -28,6 +28,7 @@ final class TemplateValidator {
         Set<UUID> used = new HashSet<>();
         List<Node> out = level(top, "nodes", 1, knownIds, used);
         checkSum(out, "nodes");
+        checkNoOverlap(out);
         return new Template(editable, out);
     }
 
@@ -59,6 +60,19 @@ final class TemplateValidator {
             out.add(new Node(idFor(n.id(), known, used), kind, name, method, n.weight().setScale(2), n.startsOn(), n.endsOn(), normalizedKids));
         }
         return out;
+    }
+
+    /** Los bloques hermanos no se solapan en fechas (cada tarea cae en un solo bloque); solo cuentan los que tienen ambas fechas. */
+    private static void checkNoOverlap(List<Node> top) {
+        for (int i = 0; i < top.size(); i++) {
+            Node a = top.get(i);
+            if (!"BLOCK".equals(a.kind()) || a.startsOn() == null || a.endsOn() == null) continue;
+            for (int j = i + 1; j < top.size(); j++) {
+                Node b = top.get(j);
+                if (!"BLOCK".equals(b.kind()) || b.startsOn() == null || b.endsOn() == null) continue;
+                if (!a.startsOn().isAfter(b.endsOn()) && !b.startsOn().isAfter(a.endsOn())) throw invalid("nodes[" + j + "].startsOn", "overlaps_block");
+            }
+        }
     }
 
     private static void checkSum(List<Node> siblings, String path) {
