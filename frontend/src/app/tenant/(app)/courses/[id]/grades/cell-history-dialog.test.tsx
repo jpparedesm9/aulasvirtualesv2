@@ -1,0 +1,41 @@
+import type { HistoryEntry } from '@/lib/gradebook/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, within } from '@/test/render';
+import { columns, rows } from './fixtures';
+import { CellHistoryDialog } from './cell-history-dialog';
+
+const entries: HistoryEntry[] = [
+  { id: 'h2', at: '2026-11-11T15:00:00Z', source: 'EXEMPT', reason: 'Viaje', actorId: 'x', actorName: 'Profe Uno', before: { points: 8, label: null, exempt: false, reason: null }, after: { points: 8, label: null, exempt: true, reason: 'Viaje' } },
+  { id: 'h1', at: '2026-11-10T15:00:00Z', source: 'IMPORT', reason: null, actorId: 'x', actorName: null, before: null, after: { points: 8.5, label: null, exempt: false, reason: null } },
+];
+const show = (list: HistoryEntry[] = entries) => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(list));
+  return render(<CellHistoryDialog courseId="c1" row={rows[0]!} column={columns[1]!} open onOpenChange={vi.fn()} />);
+};
+
+describe('CellHistoryDialog', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lista los cambios con origen, autor, antes y después y motivo', async () => {
+    show();
+    const dialog = await screen.findByRole('dialog', { name: 'Historial: Ana Pérez en «Examen»' });
+    const items = await within(dialog).findAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Exoneración');
+    expect(items[0]).toHaveTextContent('Profe Uno');
+    expect(items[0]).toHaveTextContent('8,00 → Exonerado');
+    expect(items[0]).toHaveTextContent('Motivo: Viaje');
+    expect(items[1]).toHaveTextContent('Importación');
+    expect(items[1]).toHaveTextContent('— → 8,50');
+  });
+
+  it('sin cambios lo dice', async () => {
+    show([]);
+    expect(await screen.findByText('Esta celda no tiene cambios registrados.')).toBeInTheDocument();
+  });
+
+  it('no tiene violaciones de axe', async () => {
+    show();
+    await screen.findAllByRole('listitem');
+    await expectNoA11yViolations(document.body);
+  });
+});

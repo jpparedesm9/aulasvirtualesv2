@@ -1,0 +1,53 @@
+import { api } from '@/lib/api/client';
+import { parseProblem } from '@/lib/api/problem';
+import { redirectToLogin, refreshOnce } from '@/lib/auth/client';
+import type { CellValue, ClosePreview, CloseResult, ExemptInput, ExportView, GradeInput, GridFilter, GridView, HistoryEntry, ImportResult, StructureView } from './types';
+
+const enc = encodeURIComponent;
+const base = (courseId: string) => `tenant/courses/${enc(courseId)}/gradebook`;
+/** Un bloque (`categoryId`) o, con `null`, las notas de todo el curso. */
+const scope = (courseId: string, categoryId: string | null) => (categoryId ? `${base(courseId)}/blocks/${enc(categoryId)}` : base(courseId));
+
+function query(params: Record<string, string | number | null | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== '' && v !== 0) q.set(k, String(v));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+/**
+ * El CSV va tal cual como `text/csv` (Ruling 36: es lo que se manda aunque el navegador lo etiquete de otra forma). `apiFetch` serializa
+ * el cuerpo como JSON, así que va aparte, con el mismo reintento único tras renovar la sesión.
+ */
+async function postCsv<T>(path: string, file: Blob): Promise<T> {
+  const send = () => fetch(`/bff/${path}`, { method: 'POST', body: file, credentials: 'same-origin', headers: { 'content-type': 'text/csv', accept: 'application/json, application/problem+json' } });
+  let res = await send();
+  if (res.status === 401) {
+    if (await refreshOnce()) res = await send();
+    else redirectToLogin();
+  }
+  if (!res.ok) throw await parseProblem(res);
+  return res.json() as Promise<T>;
+}
+
+/** Cliente del libro de calificaciones de un curso (a través del BFF: `/bff/tenant/courses/{courseId}/gradebook/…`). */
+export const gradebookApi = {
+  /** Páginas de 50 desde 0; `group`: un paralelo, `none` o null (todos). */
+  grid: (courseId: string, { group, q, page }: GridFilter) => api.get<GridView>(`${base(courseId)}${query({ group, q: q.trim(), page })}`),
+  /** Manual (`points`) o cualitativo (`label`), siempre con la versión que se vio. */
+  grade: (courseId: string, input: GradeInput) => api.put<CellValue>(`${base(courseId)}/cells`, input),
+  exempt: (courseId: string, input: ExemptInput) => api.put<CellValue>(`${base(courseId)}/cells/exempt`, input),
+  history: (courseId: string, ref: string, userId: string) => api.get<HistoryEntry[]>(`${base(courseId)}/cells/history${query({ ref, userId })}`),
+  publish: (courseId: string, itemId: string, published: boolean) => api.put<unknown>(`${base(courseId)}/structure/items/${enc(itemId)}/publication`, { published }),
+  structure: (courseId: string) => api.get<StructureView>(`${base(courseId)}/structure`),
+  closePreview: (courseId: string, categoryId: string | null) => api.get<ClosePreview>(`${scope(courseId, categoryId)}/close-preview`),
+  close: (courseId: string, categoryId: string | null, version?: number) => api.post<CloseResult>(`${scope(courseId, categoryId)}/close`, { version }),
+  reopen: (courseId: string, categoryId: string | null, reason: string, version?: number) => api.post<CloseResult>(`${scope(courseId, categoryId)}/reopen`, { reason, version }),
+  /** Lo que pasaría con cada fila y cada celda; no escribe nada. */
+  importPreview: (courseId: string, file: Blob) => postCsv<ImportResult>(`${base(courseId)}/import/preview`, file),
+  /** Aplica las filas sin problemas. */
+  importApply: (courseId: string, file: Blob) => postCsv<ImportResult>(`${base(courseId)}/import`, file),
+};
+
+/** Enlace de descarga del CSV (por el BFF, con la sesión por cookie): el navegador lo baja sin pasar por memoria de la página. */
+export const exportCsvUrl = (courseId: string, view: ExportView, group: string | null) => `/bff/${base(courseId)}/export.csv${query({ view, group })}`;

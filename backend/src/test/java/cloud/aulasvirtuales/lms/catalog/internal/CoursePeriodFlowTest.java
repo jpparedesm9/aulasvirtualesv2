@@ -232,6 +232,33 @@ class CoursePeriodFlowTest extends AbstractIntegrationTest {
         assertThat(studentAfter).bodyJson().extractingPath("$.canUpdate").isEqualTo(false);
     }
 
+    /**
+     * Calificar ({@code assignment:grade}) y ver todo el libro ({@code grades:viewall}) llegan en el acceso al curso para la entrada
+     * «Calificaciones»; son lecturas del libro (la cuadrícula) y, como emitir certificados, no bajan con el periodo cerrado: las celdas las
+     * bloquea el servidor con COURSE_READ_ONLY.
+     */
+    @Test
+    void courseAccessCarriesGradebookPermissionsAndKeepsThemWhileReadOnly() {
+        String teacher = enrolled("profe", "teacher");
+        String student = enrolled("alumno", "student");
+        String uri = "/api/tenant/courses/" + courseId + "/access";
+        var t1 = api.get(teacher, uri);
+        assertThat(t1).hasStatusOk().bodyJson().extractingPath("$.canGrade").isEqualTo(true);
+        assertThat(t1).bodyJson().extractingPath("$.canViewAllGrades").isEqualTo(false);
+        var s1 = api.get(student, uri);
+        assertThat(s1).hasStatusOk().bodyJson().extractingPath("$.canGrade").isEqualTo(false);
+        assertThat(s1).bodyJson().extractingPath("$.canViewAllGrades").isEqualTo(false);
+        // El administrador (arquetipo MANAGER) tiene grades:viewall.
+        var a1 = api.get(admin, uri);
+        assertThat(a1).hasStatusOk().bodyJson().extractingPath("$.canGrade").isEqualTo(true);
+        assertThat(a1).bodyJson().extractingPath("$.canViewAllGrades").isEqualTo(true);
+
+        closedCourse();
+        assertThat(api.get(teacher, uri)).hasStatusOk().bodyJson().extractingPath("$.canGrade").isEqualTo(true);
+        assertThat(api.get(admin, uri)).hasStatusOk().bodyJson().extractingPath("$.canViewAllGrades").isEqualTo(true);
+        assertThat(api.get(student, uri)).hasStatusOk().bodyJson().extractingPath("$.canGrade").isEqualTo(false);
+    }
+
     @Test
     void aPeriodWithCoursesCannotBeDeleted() {
         String p = period("Con cursos");

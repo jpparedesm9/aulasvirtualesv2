@@ -13,7 +13,7 @@ vi.mock('./community/lazy', () => ({ LazyWall: ({ courseId, initialSpace }: { co
 vi.mock('./calendar/lazy', () => ({ LazyCalendarTab: ({ courseId, canEdit, timezone }: { courseId: string; canEdit: boolean; timezone: string }) => <p>calendario:{courseId}:{String(canEdit)}:{timezone}</p> }));
 
 const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: 'Álgebra y funciones.', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false };
-const caps = (over: Partial<CourseAccess>): CourseAccess => ({ canUpdate: false, canDelete: false, canViewEnrolments: false, canManageEnrolments: false, canConfigureEnrolments: false, canManageGroups: false, canIssueCertificates: false, readOnly: false, canViewAsEditor: over.canUpdate ?? false, ...over });
+const caps = (over: Partial<CourseAccess>): CourseAccess => ({ canUpdate: false, canDelete: false, canViewEnrolments: false, canManageEnrolments: false, canConfigureEnrolments: false, canManageGroups: false, canIssueCertificates: false, canGrade: false, canViewAllGrades: false, readOnly: false, canViewAsEditor: over.canUpdate ?? false, ...over });
 const show = (c: CourseAccess, myRoles: string[], sp: SpaceInfo | null = space()) => render(<CourseView course={course} caps={c} categories={[]} selfOptions={[]} myRoles={myRoles} space={sp} timezone="America/Guayaquil" />);
 const tab = (name: string) => screen.getByRole('tab', { name });
 // Material sin secciones, progreso sin seguimiento, calendario vacío, y listas vacías para lo demás (métodos, automatrícula, participantes).
@@ -140,7 +140,7 @@ describe('CourseView Gestionar menu', () => {
     show(caps({ canUpdate: true, canViewEnrolments: true, canConfigureEnrolments: true }), []);
     await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Métodos de matrícula', 'Paralelos', 'Certificados', 'Ajustes']);
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Métodos de matrícula', 'Paralelos', 'Calificaciones', 'Certificados', 'Ajustes']);
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Ajustes' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Ajustes' })).toBeInTheDocument();
     expect(screen.getAllByRole('tab').every((t) => t.getAttribute('aria-selected') === 'false')).toBe(true);
@@ -174,6 +174,21 @@ describe('CourseView Gestionar menu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
     await screen.findByRole('menuitem', { name: 'Paralelos' });
     expect(screen.queryByRole('menuitem', { name: 'Certificados' })).toBeNull();
+  });
+
+  it('«Calificaciones» va en «Gestionar» y en la cabecera para quien califica, ve todas las notas o edita el curso', async () => {
+    for (const over of [{ canGrade: true }, { canViewAllGrades: true }, { canUpdate: true }]) {
+      const { unmount } = show(caps(over), []);
+      expect(screen.getByRole('link', { name: 'Calificaciones' })).toHaveAttribute('href', '/courses/c1/grades');
+      await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
+      expect(await screen.findByRole('menuitem', { name: 'Calificaciones' })).toHaveAttribute('href', '/courses/c1/grades');
+      unmount();
+    }
+  });
+
+  it('el estudiante no ve el enlace a «Calificaciones»', () => {
+    show(caps({}), ['student']);
+    expect(screen.queryByRole('link', { name: 'Calificaciones' })).toBeNull();
   });
 
   it('sin permiso para ver las matrículas no ofrece el enlace a los paralelos', () => {

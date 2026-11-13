@@ -1,0 +1,31 @@
+import { isApiError } from '@/lib/api/problem';
+
+/** Un error de validación del libro: `errors:[{field, reason, …}]` (p. ej. `max` en `above_max`). */
+export interface FieldProblem { field: string; reason: string; max?: number }
+
+/** Las propiedades del problema (RFC 9457) que manda el dominio: `current`, `ungraded`, `weights`, `reason`, `errors`… */
+export function problemOf(e: unknown): Record<string, unknown> | null {
+  return isApiError(e) && e.problem ? (e.problem as unknown as Record<string, unknown>) : null;
+}
+
+export function fieldProblems(e: unknown): FieldProblem[] {
+  const errors = problemOf(e)?.errors;
+  return Array.isArray(errors) ? (errors as FieldProblem[]).filter((x) => x && typeof x.reason === 'string') : [];
+}
+
+const KNOWN = new Set(['GRADEBOOK_CONFLICT', 'GRADEBOOK_BLOCK_CLOSED', 'GRADEBOOK_BLOCK_OPEN', 'GRADEBOOK_UNGRADED_SUBMISSIONS', 'GRADEBOOK_WEIGHTS_INCOMPLETE', 'COURSE_READ_ONLY', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION']);
+const FILE_REASONS = new Set(['too-large', 'no-header', 'too-many-rows', 'not-utf8', 'no-person-column', 'too-many-columns', 'no-valid-rows']);
+
+/** Clave del mensaje bajo `gradebook` (`errors.*`, o `fileErrors.*` para un archivo ilegible); `errors.generic` si no se conoce. */
+export function errorKey(e: unknown): string {
+  if (!isApiError(e)) return 'errors.generic';
+  if (e.code === 'IMPORT_FILE_INVALID') {
+    const reason = problemOf(e)?.reason;
+    return typeof reason === 'string' && FILE_REASONS.has(reason) ? `fileErrors.${reason}` : 'fileErrors.invalid';
+  }
+  return KNOWN.has(e.code) ? `errors.${e.code}` : 'errors.generic';
+}
+
+/** Motivos de una celda con mensaje propio (`gradebook.cellErrors.*`); el resto se muestra como `invalid`. */
+const CELL_REASONS = new Set(['not_a_number', 'too_many_decimals', 'negative', 'above_max', 'not_a_label', 'not_allowed', 'activity_read_only', 'not_gradable']);
+export const cellErrorKey = (reason: string) => `cellErrors.${CELL_REASONS.has(reason) ? reason : 'invalid'}`;

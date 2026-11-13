@@ -1,0 +1,50 @@
+import type { CourseAccess } from '@/lib/api/types';
+import { renderWithProviders as render, screen } from '@/test/render';
+import { course } from './fixtures';
+import GradesPage from './page';
+
+vi.mock('server-only', () => ({}));
+const m = vi.hoisted(() => ({ serverApiOrNull: vi.fn(), requireSession: vi.fn() }));
+vi.mock('next/navigation', () => ({ redirect: (u: string) => { throw new Error(`NEXT_REDIRECT:${u}`); }, notFound: () => { throw new Error('NEXT_NOT_FOUND'); } }));
+vi.mock('@/lib/auth/server', () => ({
+  requireSession: (...a: unknown[]) => m.requireSession(...a),
+  serverApiOrNull: (...a: unknown[]) => m.serverApiOrNull(...a),
+}));
+vi.mock('./lazy', () => ({
+  LazyGradebookView: ({ courseId, canGrade, canViewAll, canUpdate }: { courseId: string; canGrade: boolean; canViewAll: boolean; canUpdate: boolean }) =>
+    <p>libro:{courseId}:{String(canGrade)}:{String(canViewAll)}:{String(canUpdate)}</p>,
+}));
+
+const params = { params: Promise.resolve({ id: 'c1' }) };
+const respond = (access: Partial<CourseAccess> | null, c: unknown = course()) => m.serverApiOrNull.mockImplementation(async (path: string) => (path.endsWith('/access') ? access : c));
+
+beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockResolvedValue({ access: 'tok', me: { capabilities: [] } }); });
+
+describe('grades page', () => {
+  it('requiere sesión con retorno aquí y abre el libro a quien califica', async () => {
+    respond({ canGrade: true, canViewAllGrades: false, canUpdate: true });
+    render(await GradesPage(params));
+    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/grades');
+    expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/access', 'tok');
+    expect(screen.getByText('libro:c1:true:false:true')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Ruta de navegación' })).toHaveTextContent('Calificaciones');
+  });
+
+  it('quien solo ve todas las notas también entra', async () => {
+    respond({ canGrade: false, canViewAllGrades: true, canUpdate: false });
+    render(await GradesPage(params));
+    expect(screen.getByText('libro:c1:false:true:false')).toBeInTheDocument();
+  });
+
+  it('el resto (p. ej. un estudiante, hasta que llegue «Mis notas») ve el acceso denegado', async () => {
+    respond({ canGrade: false, canViewAllGrades: false, canUpdate: false });
+    await expect(GradesPage(params)).rejects.toThrow('NEXT_REDIRECT:/forbidden');
+  });
+
+  it('es un 404 si el curso o el acceso no se pueden leer', async () => {
+    respond({ canGrade: true }, null);
+    await expect(GradesPage(params)).rejects.toThrow('NEXT_NOT_FOUND');
+    respond(null);
+    await expect(GradesPage(params)).rejects.toThrow('NEXT_NOT_FOUND');
+  });
+});

@@ -222,14 +222,15 @@ public class CatalogService implements Courses {
 
     public record CourseAccess(boolean canUpdate, boolean canDelete, boolean canViewEnrolments, boolean canManageEnrolments,
                                boolean canConfigureEnrolments, boolean canManageGroups, boolean readOnly, boolean canViewAsEditor,
-                               boolean canIssueCertificates) { }
+                               boolean canIssueCertificates, boolean canGrade, boolean canViewAllGrades) { }
 
     /** Qué puede hacer el usuario actual sobre el curso (las capabilities se evalúan en el nodo del curso).
      * En un curso de solo lectura las escrituras valen {@code false}; ver matrículas no cambia. {@code canViewAsEditor}: tiene
      * {@code course:update} en el curso aunque el periodo esté cerrado; decide solo lecturas (ver el contenido y los borradores como
      * editor sin estar matriculado), no concede ninguna escritura. Sin periodo cerrado coincide con {@code canUpdate}.
      * {@code canIssueCertificates}: {@code certificate:issue} en el curso; no depende del periodo (el visto bueno y la emisión siguen con
-     * el periodo cerrado, spec frente C §10). */
+     * el periodo cerrado, spec frente C §10). {@code canGrade} ({@code assignment:grade}) y {@code canViewAllGrades} ({@code grades:viewall}):
+     * abren la cuadrícula del libro, que es una lectura, así que tampoco bajan con el periodo (las celdas responden COURSE_READ_ONLY). */
     @Transactional(readOnly = true)
     public CourseAccess accessOf(UUID id) {
         Course c = visibleCourse(id);
@@ -242,7 +243,8 @@ public class CatalogService implements Courses {
                 writable && permissions.has(me, Capabilities.COURSE_DELETE, n),
                 permissions.has(me, Capabilities.ENROL_VIEW, n), writable && permissions.has(me, Capabilities.ENROL_MANAGE, n),
                 writable && permissions.has(me, Capabilities.ENROL_CONFIG, n), writable && permissions.has(me, Capabilities.GROUP_MANAGE, n),
-                ro, editor, permissions.has(me, Capabilities.CERTIFICATE_ISSUE, n));
+                ro, editor, permissions.has(me, Capabilities.CERTIFICATE_ISSUE, n),
+                permissions.has(me, Capabilities.ASSIGNMENT_GRADE, n), permissions.has(me, Capabilities.GRADES_VIEWALL, n));
     }
 
     /** ¿Está cerrado el periodo del curso? Un curso sin periodo no hace ninguna consulta. */
