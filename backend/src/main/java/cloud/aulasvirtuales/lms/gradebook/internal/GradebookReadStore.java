@@ -59,6 +59,19 @@ class GradebookReadStore {
         return out;
     }
 
+    /** {@code courseId → ref → celda} del libro de UNA persona en varios cursos. */
+    Map<UUID, Map<UUID, BookCell>> cellsOfUser(UUID userId, Collection<UUID> courseIds) {
+        Map<UUID, Map<UUID, BookCell>> out = new HashMap<>();
+        if (courseIds.isEmpty()) return out;
+        jdbc.query("""
+                SELECT coalesce(item_id, activity_item_id), course_id, points, label, exempt, exempt_reason, version
+                  FROM gradebook_cell WHERE user_id = ? AND course_id = ANY (CAST(? AS uuid[]))""", rs -> {
+            out.computeIfAbsent(rs.getObject(2, UUID.class), k -> new HashMap<>()).put(rs.getObject(1, UUID.class),
+                    new BookCell(rs.getBigDecimal(3), rs.getString(4), rs.getBoolean(5), rs.getString(6), rs.getLong(7)));
+        }, userId, pg(courseIds));
+        return out;
+    }
+
     /** {@code userId → categoryId → foto} de las categorías cerradas pedidas (la más reciente de cada una). */
     Map<UUID, Map<UUID, Snapshot>> snapshots(Collection<UUID> categoryIds, Collection<UUID> userIds) {
         Map<UUID, Map<UUID, Snapshot>> out = new HashMap<>();

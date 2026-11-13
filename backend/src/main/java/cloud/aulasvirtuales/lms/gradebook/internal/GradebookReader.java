@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -75,8 +76,11 @@ public class GradebookReader implements CourseGradebook {
     public record CellView(String state, BigDecimal points, String label, String exemptReason, boolean closed, BigDecimal maxAtClose,
                            boolean changedAfterClose, Long version) { }
 
-    /** {@code categories}: totales de cada categoría salvo la raíz (que son {@code official} y {@code preview}). */
-    public record GridRow(UUID userId, String name, Map<UUID, CellView> cells, Map<UUID, Totals> categories, Grade official, Grade preview,
+    /**
+     * {@code enrolment}: ACTIVE, SUSPENDED o EXPIRED (se listan todos los estados, Ruling 17); {@code categories}: totales de cada
+     * categoría salvo la raíz (que son {@code official} y {@code preview}).
+     */
+    public record GridRow(UUID userId, String name, String enrolment, Map<UUID, CellView> cells, Map<UUID, Totals> categories, Grade official, Grade preview,
                           int ungradedSubmissions) { }
 
     public record GridView(int scale, BigDecimal passing, List<GridCategory> categories, List<GridColumn> columns, List<GridWarning> warnings,
@@ -112,10 +116,10 @@ public class GradebookReader implements CourseGradebook {
     private final StructureService structure;
     private final AssignmentGradeSource activities;
     private final GradebookReadStore store;
-    private final SchemeStore schemes;
+    private final SettingsService settings;
 
     public GradebookReader(Courses courses, Permissions permissions, CourseGroups groups, Enrollments enrollments, UserAccounts accounts,
-                           StructureService structure, AssignmentGradeSource activities, GradebookReadStore store, SchemeStore schemes) {
+                           StructureService structure, AssignmentGradeSource activities, GradebookReadStore store, SettingsService settings) {
         this.courses = courses;
         this.permissions = permissions;
         this.groups = groups;
@@ -124,14 +128,15 @@ public class GradebookReader implements CourseGradebook {
         this.structure = structure;
         this.activities = activities;
         this.store = store;
-        this.schemes = schemes;
+        this.settings = settings;
     }
 
     // ---- cuadrícula del docente
 
     /**
-     * Cuadrícula de 50 en 50 ({@code page} desde 0), ordenada por nombre. {@code assignment:grade} ve los estudiantes que le dejan sus
-     * paralelos; {@code grades:viewall} ve a todos sin calificar; el resto, 403. {@code group}: ausente, {@code none} o un paralelo (otra
+     * Cuadrícula de 50 en 50 ({@code page} desde 0), ordenada por nombre: los estudiantes del curso en cualquier estado de matrícula
+     * (vigente, suspendida o vencida; Ruling 17). {@code assignment:grade} ve los que le dejan sus paralelos (regla de {@code
+     * canSeePerson}); {@code grades:viewall} ve a todos sin calificar; el resto, 403. {@code group}: ausente, {@code none} o un paralelo (otra
      * cosa ⇒ 422); {@code q}: busca en nombre, usuario o correo sin distinguir mayúsculas ni acentos. Como la estructura, la primera lectura
      * puede crear la raíz del libro (Ruling 8).
      */
@@ -142,17 +147,17 @@ public class GradebookReader implements CourseGradebook {
         boolean viewAll = permissions.has(me, Capabilities.GRADES_VIEWALL, course.nodeId());
         if (!viewAll && !permissions.has(me, Capabilities.ASSIGNMENT_GRADE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         UUID wanted = CourseGroups.parseGroup(group);
-        List<UUID> ids = viewAll && groups.isRestricted(me, courseId) ? allStudents(courseId, wanted) : groups.visibleStudentIds(me, courseId, wanted);
-
-        List<Student> roster = roster(ids, q);
+        Instant now = Instant.now();
+        Map<UUID, String> enrolment = enrollments.studentEnrolmentStates(courseId, now);
+        Collection<UUID> visible = !viewAll && groups.isRestricted(me, courseId) ? groups.visibleStudents(me, courseId, enrolment.keySet()) : enrolment.keySet();
+        List<Student> roster = roster(inGroup(courseId, visible, wanted), q);
         int p = page == null ? 0 : Math.max(0, page);
         List<Student> slice = roster.subList(Math.min(roster.size(), p * PAGE_SIZE), Math.min(roster.size(), (p + 1) * PAGE_SIZE));
         List<UUID> sliceIds = slice.stream().map(Student::id).toList();
 
-        Instant now = Instant.now();
         CourseBook book = new CourseBook(structure.readModel(course, now, true));
         Loaded data = load(book, courseId, sliceIds, now);
-        GradingScheme scheme = schemes.current();
+        GradingScheme scheme = settings.effectiveScheme(courseId);
 
         List<GridRow> rows = new ArrayList<>();
         for (Student s : slice) {
@@ -165,17 +170,17 @@ public class GradebookReader implements CourseGradebook {
                 if (c.isRoot()) continue;
                 totals.put(c.id(), new Totals(grade(person.official().categories().get(c.id()), scheme), grade(person.preview().categories().get(c.id()), scheme)));
             }
-            rows.add(new GridRow(s.id(), s.name(), cells, totals, grade(person.official().root(), scheme), grade(person.preview().root(), scheme),
+            rows.add(new GridRow(s.id(), s.name(), enrolment.get(s.id()), cells, totals, grade(person.official().root(), scheme), grade(person.preview().root(), scheme),
                     person.preview().ungradedSubmissions()));
         }
         return new GridView(scheme.scale(), scheme.passing(), gridCategories(book), gridColumns(book),
                 book.warnings().stream().map(w -> new GridWarning(w.categoryId(), w.reason(), w.sum())).toList(), rows, p, PAGE_SIZE, roster.size());
     }
 
-    /** Todos los estudiantes con matrícula vigente (para quien tiene {@code grades:viewall} aunque sea docente de un paralelo). */
-    private List<UUID> allStudents(UUID courseId, UUID group) {
-        List<UUID> all = enrollments.enrolledStudentIds(courseId);
-        if (group == null) return all;
+    /** De estos estudiantes, los del paralelo pedido ({@code null} = todos, {@code NO_GROUP} = sin paralelo). */
+    private List<UUID> inGroup(UUID courseId, Collection<UUID> students, UUID group) {
+        List<UUID> all = List.copyOf(students);
+        if (group == null || all.isEmpty()) return all;
         Map<UUID, List<GroupRef>> of = groups.groupsByUser(courseId, all);
         return all.stream().filter(u -> {
             List<GroupRef> mine = of.getOrDefault(u, List.of());
@@ -202,14 +207,7 @@ public class GradebookReader implements CourseGradebook {
         for (Cat c : book.categories()) {
             Cat parent = c.parentId() == null ? null : byId.get(c.parentId());
             BigDecimal weight = parent != null && parent.isPercent() ? nz(c.weight()) : null;
-            BigDecimal sum = null;
-            if (c.isPercent()) {
-                sum = BigDecimal.ZERO;
-                for (Cat k : book.children(c)) sum = sum.add(nz(k.weight()));
-                for (Column col : book.columnsOf(c)) if (col.weight() != null) sum = sum.add(col.weight());
-                sum = sum.setScale(2);
-            }
-            out.add(new GridCategory(c.id(), c.parentId(), book.depth(c), c.kind(), c.name(), c.method(), weight, sum, c.status()));
+            out.add(new GridCategory(c.id(), c.parentId(), book.depth(c), c.kind(), c.name(), c.method(), weight, book.weightsSum(c), c.status()));
         }
         return out;
     }
@@ -231,7 +229,7 @@ public class GradebookReader implements CourseGradebook {
         Instant now = Instant.now();
         CourseBook book = new CourseBook(structure.readModel(course, now, false));
         Person person = load(book, courseId, List.of(me), now).person(book, me);
-        GradingScheme scheme = schemes.current();
+        GradingScheme scheme = settings.effectiveScheme(courseId);
         Computed official = person.official();
         return new MyGrades(course.id(), course.shortName(), course.fullName(), scheme.scale(), scheme.passing(), grade(official.root(), scheme),
                 official.ungradedSubmissions(), myCategory(book, book.root(), null, person, scheme));
@@ -253,19 +251,37 @@ public class GradebookReader implements CourseGradebook {
                 items);
     }
 
-    /** Los cursos en los que es estudiante (cualquier estado de matrícula, no ocultos para él), por nombre, con su nota oficial. */
+    /**
+     * Los cursos en los que es estudiante (cualquier estado de matrícula, no ocultos para él), por nombre, con su nota oficial en la escala
+     * de cada curso. Un número fijo de consultas sea cuál sea el número de cursos: cursos, ocultos, estructuras, tareas, celdas, fotos y
+     * esquemas se leen para todos a la vez y cada libro se calcula en memoria.
+     */
     @Transactional(readOnly = true)
     public List<MyCourseGrade> myCourses() {
         UUID me = currentUser();
-        GradingScheme scheme = schemes.current();
         Instant now = Instant.now();
-        List<CourseView> list = new ArrayList<>(courses.findAll(enrollments.studentCourseIdsAnyState(me)));
+        List<UUID> ids = enrollments.studentCourseIdsAnyState(me);
+        if (ids.isEmpty()) return List.of();
+        Set<UUID> hidden = courses.hiddenForAmong(ids, me);
+        List<CourseView> list = new ArrayList<>(courses.findAll(ids).stream().filter(c -> !hidden.contains(c.id())).toList());
         list.sort(Comparator.comparing((CourseView c) -> fold(c.fullName())).thenComparing(CourseView::id));
+        List<UUID> shown = list.stream().map(CourseView::id).toList();
+        Map<UUID, StructureService.Model> models = structure.readModels(list, now);
+        Map<UUID, CourseBook> books = new HashMap<>();
+        Set<UUID> closed = new HashSet<>();
+        for (CourseView c : list) {
+            CourseBook b = new CourseBook(models.get(c.id()));
+            books.put(c.id(), b);
+            closed.addAll(b.closedCategoryIds());
+        }
+        Map<UUID, Map<UUID, ActivityCell>> activity = activities.cellsOf(me, shown, now);
+        Map<UUID, Map<UUID, BookCell>> book = store.cellsOfUser(me, shown);
+        Map<UUID, Snapshot> photos = store.snapshots(closed, List.of(me)).getOrDefault(me, Map.of());
+        Map<UUID, GradingScheme> schemes = settings.effectiveSchemes(shown);
         List<MyCourseGrade> out = new ArrayList<>();
         for (CourseView c : list) {
-            if (courses.isHiddenFor(c.id(), me)) continue;
-            CourseBook book = new CourseBook(structure.readModel(c, now, false));
-            Computed official = load(book, c.id(), List.of(me), now).person(book, me).official();
+            Computed official = books.get(c.id()).compute(activity.getOrDefault(c.id(), Map.of()), book.getOrDefault(c.id(), Map.of()), photos).official();
+            GradingScheme scheme = schemes.get(c.id());
             out.add(new MyCourseGrade(c.id(), c.shortName(), c.fullName(), scheme.scale(), scheme.passing(), grade(official.root(), scheme),
                     official.ungradedSubmissions()));
         }
@@ -304,22 +320,29 @@ public class GradebookReader implements CourseGradebook {
                 store.snapshots(book.closedCategoryIds(), users));
     }
 
-    /** La nota en la escala: exacta para la nota mínima, a 2 decimales (mitad hacia arriba) para mostrar y buscar su equivalencia. */
+    /**
+     * La nota en la escala: a 2 decimales (mitad hacia arriba) para mostrar; la nota mínima y la equivalencia se deciden con el valor
+     * exacto, para que la etiqueta nunca contradiga a {@code passed} cerca de un límite.
+     */
     static Grade grade(Res r, GradingScheme scheme) {
         if (r == null) return null;
         if (r.ratio() == null) return new Grade(null, null, null, null, r.definitive(), r.pending());
         BigDecimal exact = r.ratio().multiply(BigDecimal.valueOf(scheme.scale()));
         BigDecimal value = exact.setScale(2, RoundingMode.HALF_UP);
-        return new Grade(r.ratio(), value, band(scheme, value), exact.compareTo(scheme.passing()) >= 0, r.definitive(), r.pending());
+        return new Grade(r.ratio(), value, band(scheme, exact), exact.compareTo(scheme.passing()) >= 0, r.definitive(), r.pending());
     }
 
-    /** La banda que contiene el valor mostrado; por encima de la escala (puntos extra), la más alta. */
-    private static String band(GradingScheme scheme, BigDecimal value) {
-        BigDecimal v = value.min(BigDecimal.valueOf(scheme.scale()));
-        for (GradingScheme.Band b : scheme.bands()) {
-            if (v.compareTo(b.from()) >= 0 && v.compareTo(b.to()) <= 0) return b.label();
+    /**
+     * La última banda cuyo {@code from} no pasa del valor exacto (topado a la escala: los puntos extra caen en la más alta). Las bandas
+     * cubren la escala sin huecos (Ruling 6), así que un valor entre el {@code to} de una y el {@code from} de la siguiente es de la primera.
+     */
+    private static String band(GradingScheme scheme, BigDecimal exact) {
+        BigDecimal v = exact.min(BigDecimal.valueOf(scheme.scale()));
+        String found = null;
+        for (GradingScheme.Band b : scheme.bands().stream().sorted(Comparator.comparing(GradingScheme.Band::from)).toList()) {
+            if (b.from().compareTo(v) <= 0) found = b.label();
         }
-        return null;
+        return found;
     }
 
     private static BigDecimal nz(BigDecimal w) { return w == null ? new BigDecimal("0.00") : w; }

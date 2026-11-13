@@ -108,13 +108,20 @@ final class CourseBook {
         }
         columnsOf.put(c.id(), own);
         columns.addAll(own);
-        if (c.isPercent() && (!kids.isEmpty() || own.stream().anyMatch(Column::counts))) {
-            BigDecimal sum = BigDecimal.ZERO;
-            for (Cat k : kids) sum = sum.add(k.weight() == null ? BigDecimal.ZERO : k.weight());
-            for (Column col : own) if (col.weight() != null) sum = sum.add(col.weight());
-            sum = sum.setScale(2);
+        // Ruling 20: las tareas sin fila (0 % sin asignar) no cuentan como hijos con porcentaje; un padre solo con ellas no avisa
+        if (c.isPercent() && (!kids.isEmpty() || own.stream().anyMatch(col -> col.counts() && !col.virtual()))) {
+            BigDecimal sum = weightsSum(c);
             if (sum.compareTo(HUNDRED) != 0) warnings.add(new Warning(c.id(), "weights_must_sum_100", sum));
         }
+    }
+
+    /** Suma de los porcentajes de los hijos de un padre {@code PERCENT} (categorías e ítems que cuentan), a 2 decimales; nula si no lo es. */
+    BigDecimal weightsSum(Cat c) {
+        if (!c.isPercent()) return null;
+        BigDecimal sum = BigDecimal.ZERO;
+        for (Cat k : children(c)) sum = sum.add(k.weight() == null ? BigDecimal.ZERO : k.weight());
+        for (Column col : columnsOf(c)) if (col.weight() != null) sum = sum.add(col.weight());
+        return sum.setScale(2);
     }
 
     // ---- forma

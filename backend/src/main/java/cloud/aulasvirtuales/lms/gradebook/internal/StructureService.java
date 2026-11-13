@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -519,13 +520,37 @@ public class StructureService {
      * transacción de solo lectura).
      */
     Model readModel(CourseView course, Instant now, boolean materialize) {
-        if (materialize || store.rootExists(course.id())) return load(course, false, activities.columns(course.id(), now));
+        if (materialize) return load(course, false, activities.columns(course.id(), now));
+        return readModels(List.of(course), now).get(course.id());
+    }
+
+    /**
+     * Los libros de varios cursos para leer, sin escribir y con un número fijo de consultas (categorías, ítems, tareas y plantilla de
+     * todos a la vez). Un curso sin libro se arma en memoria como lo crearía su primera lectura (raíz por defecto con la plantilla).
+     */
+    Map<UUID, Model> readModels(Collection<CourseView> list, Instant now) {
+        Map<UUID, Model> out = new LinkedHashMap<>();
+        if (list.isEmpty()) return out;
+        List<UUID> ids = list.stream().map(CourseView::id).toList();
+        Map<UUID, List<Cat>> cats = store.categories(ids);
+        Map<UUID, List<Itm>> items = store.items(ids);
+        Map<UUID, List<ActivityColumn>> columns = activities.columns(ids, now);
         Template tpl = templates.current();
-        List<Cat> cats = new ArrayList<>();
-        UUID rootId = rootIdOf(course);
-        cats.add(new Cat(rootId, null, "ROOT", cut(course.fullName()), tpl.nodes().isEmpty() ? "SUM" : "PERCENT", null, 0, null, null, null, "OPEN", 0));
-        addInMemory(course.id(), rootId, tpl.nodes(), cats);
-        return new Model(course, cats.get(0), cats, List.of(), activities.columns(course.id(), now), tpl.editable(), zone);
+        for (CourseView course : list) {
+            List<ActivityColumn> cols = columns.getOrDefault(course.id(), List.of());
+            List<Cat> own = cats.getOrDefault(course.id(), List.of());
+            Optional<Cat> root = own.stream().filter(Cat::isRoot).findFirst();
+            if (root.isPresent()) {
+                out.put(course.id(), new Model(course, root.get(), new ArrayList<>(own), items.getOrDefault(course.id(), List.of()), cols, tpl.editable(), zone));
+                continue;
+            }
+            List<Cat> mem = new ArrayList<>();
+            UUID rootId = rootIdOf(course);
+            mem.add(new Cat(rootId, null, "ROOT", cut(course.fullName()), tpl.nodes().isEmpty() ? "SUM" : "PERCENT", null, 0, null, null, null, "OPEN", 0));
+            addInMemory(course.id(), rootId, tpl.nodes(), mem);
+            out.put(course.id(), new Model(course, mem.get(0), mem, List.of(), cols, tpl.editable(), zone));
+        }
+        return out;
     }
 
     private static void addInMemory(UUID courseId, UUID parentId, List<Node> nodes, List<Cat> out) {

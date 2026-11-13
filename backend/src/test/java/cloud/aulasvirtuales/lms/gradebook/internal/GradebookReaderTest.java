@@ -152,20 +152,31 @@ class GradebookReaderTest extends AbstractIntegrationTest {
     // ---- Review Focus 5 y permisos de lectura
 
     @Test
-    void aRestrictedTeacherOnlySeesHerGroup() {
+    void aRestrictedTeacherOnlySeesHerGroupInAnyEnrolmentState() {
         String groupA = TenantApi.json(api.post(admin, base() + "/groups", "{\"name\":\"A\"}"), "$.id");
         String groupB = TenantApi.json(api.post(admin, base() + "/groups", "{\"name\":\"B\"}"), "$.id");
         String profeAId = api.createUser(admin, "profea");
+        String expiredId = api.createUser(admin, "vencida");
         enrol(profeAId, "assistant");
-        members(groupA, studentId, profeAId);
+        enrol(expiredId, "student");
+        members(groupA, studentId, profeAId, expiredId);
         members(groupB, student2Id);
         assertThat(api.put(admin, base() + "/groups/mode", "{\"mode\":\"SEPARATE\"}")).hasStatusOk();
         String profeA = api.login("profea", "ClaveUser123");
+        // Ruling 17: una matrícula vencida (A) y una suspendida (B) siguen en la cuadrícula, marcadas
+        sql("UPDATE enrollment SET ends_at = now() - interval '1 day' WHERE course_id = '" + courseId + "' AND user_id = '" + expiredId + "'");
+        suspend(student2Id);
 
-        assertThat(rowIds(grid(profeA, ""))).containsExactly(studentId);
+        MvcTestResult mine = grid(profeA, "");
+        assertThat(rowIds(mine)).containsExactlyInAnyOrder(studentId, expiredId);
+        assertThat(TenantApi.<List<Object>>json(mine, "$.rows[?(@.userId=='" + expiredId + "')].enrolment")).containsExactly("EXPIRED");
+        assertThat(TenantApi.<List<Object>>json(mine, "$.rows[?(@.userId=='" + studentId + "')].enrolment")).containsExactly("ACTIVE");
+        assertThat(rowIds(grid(profeA, "?group=" + groupA))).containsExactlyInAnyOrder(studentId, expiredId);
         assertThat(rowIds(grid(profeA, "?group=" + groupB))).isEmpty();
         assertThat(rowIds(grid(profeA, "?group=none"))).isEmpty();
-        assertThat(rowIds(grid(teacher, ""))).containsExactlyInAnyOrder(studentId, student2Id);
+        MvcTestResult all = grid(teacher, "");
+        assertThat(rowIds(all)).containsExactlyInAnyOrder(studentId, student2Id, expiredId);
+        assertThat(TenantApi.<List<Object>>json(all, "$.rows[?(@.userId=='" + student2Id + "')].enrolment")).containsExactly("SUSPENDED");
         assertThat(rowIds(grid(teacher, "?group=" + groupB))).containsExactly(student2Id);
         assertThat(api.get(teacher, grid() + "?group=nada")).hasStatus(422);
     }
@@ -235,12 +246,80 @@ class GradebookReaderTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<List<Object>>json(r, "$.rows[?(@.userId=='" + student2Id + "')].official.passed")).containsExactly(false);
     }
 
+    /** Riesgo d: la equivalencia sale del valor exacto, como {@code passed}: 69.996 se muestra 70.00 pero es «Inicial» y no aprueba. */
+    @Test
+    void theEquivalenceComesFromTheExactValueLikeThePassingGrade() {
+        assertThat(api.put(admin, "/api/tenant/grading/scheme", "{\"scale\":100,\"passing\":70,\"bands\":["
+                + "{\"from\":0,\"to\":69.99,\"label\":\"Inicial\"},{\"from\":70,\"to\":100,\"label\":\"Alcanza\"}]}")).hasStatusOk();
+        String m = manual(null, "Examen", 1000);
+        publish(m);
+        cellSql(m, studentId, "699.96");
+
+        MvcTestResult mine = api.get(student, me());
+        assertThat(TenantApi.<Object>json(mine, "$.official.value")).isEqualTo(70.0);
+        assertThat(TenantApi.<Object>json(mine, "$.official.label")).isEqualTo("Inicial");
+        assertThat(TenantApi.<Object>json(mine, "$.official.passed")).isEqualTo(false);
+    }
+
+    /** Ruling 18/19: la escala y la nota mínima propias del curso rigen en la cuadrícula, «Mis notas» y la lista; sin las bandas de otra escala. */
+    @Test
+    void theCourseOverrideOfScaleAndPassingGradeIsUsedEverywhere() {
+        assertThat(api.put(admin, "/api/tenant/grading/scheme", "{\"scale\":100,\"passing\":70,\"courseMayOverride\":true,\"bands\":["
+                + "{\"from\":0,\"to\":69.99,\"label\":\"Inicial\"},{\"from\":70,\"to\":100,\"label\":\"Alcanza\"}]}")).hasStatusOk();
+        String task = assignment("Ensayo", 10, null);
+        submitAndGrade(student, task, studentId, "6.5");
+        assertThat(TenantApi.<Object>json(api.get(student, me()), "$.official.value")).isEqualTo(65.0);
+        assertThat(api.put(teacher, base() + "/gradebook/settings", "{\"scale\":10,\"passing\":6}")).hasStatusOk();
+
+        MvcTestResult r = grid(teacher, "");
+        assertThat(TenantApi.<Object>json(r, "$.scale")).isEqualTo(10);
+        assertThat(TenantApi.<Object>json(r, "$.passing")).isEqualTo(6.0);
+        assertThat(rowValue(r, studentId, "official")).isEqualTo(6.5);
+        assertThat(TenantApi.<List<Object>>json(r, "$.rows[?(@.userId=='" + studentId + "')].official.label")).containsExactly((Object) null);
+        assertThat(TenantApi.<List<Object>>json(r, "$.rows[?(@.userId=='" + studentId + "')].official.passed")).containsExactly(true);
+        MvcTestResult mine = api.get(student, me());
+        assertThat(TenantApi.<Object>json(mine, "$.scale")).isEqualTo(10);
+        assertThat(TenantApi.<Object>json(mine, "$.official.value")).isEqualTo(6.5);
+        assertThat(TenantApi.<Object>json(mine, "$.official.label")).isNull();
+        MvcTestResult list = api.get(student, "/api/tenant/me/grades");
+        assertThat(TenantApi.<Object>json(list, "$[0].scale")).isEqualTo(10);
+        assertThat(TenantApi.<Object>json(list, "$[0].passing")).isEqualTo(6.0);
+        assertThat(TenantApi.<Object>json(list, "$[0].official.value")).isEqualTo(6.5);
+        assertThat(official(studentId).ratio()).isEqualByComparingTo("0.65");               // el puerto sigue en 0..1
+    }
+
+    /** Ruling 16: una tarea que los estudiantes aún no ven (borrador) no entra en la oficial, «Mis notas» ni el puerto; sí en la vista previa. */
+    @Test
+    void aTaskStudentsCannotSeeYetCountsOnlyInThePreview() {
+        String visible = assignment("Publicada", 10, null);
+        submitAndGrade(student, visible, studentId, "8");
+        var r0 = api.post(teacher, base() + "/assignments/sections/" + sectionId, "{\"title\":\"Borrador\",\"instructions\":\"Escribe.\","
+                + "\"acceptFiles\":false,\"acceptText\":true,\"acceptLink\":false,\"maxPoints\":10,\"dueAt\":null}");
+        assertThat(r0).hasStatus(201);
+        String draft = TenantApi.json(r0, "$.itemId");
+        sql("INSERT INTO assignment_submission (id, tenant_id, item_id, user_id, body_text, submitted_at, updated_at, points, graded_at) VALUES ('"
+                + UUID.randomUUID() + "', '" + t.tenantId() + "', '" + draft + "', '" + studentId + "', 'x', now(), now(), 2, now())");
+
+        MvcTestResult r = grid(teacher, "");
+        assertThat(rowValue(r, studentId, "official")).isEqualTo(8.0);
+        assertThat(rowValue(r, studentId, "preview")).isEqualTo(5.0);             // (8 + 2) / 20
+        assertThat(cell(r, studentId, draft, "points")).isEqualTo(2.0);
+        MvcTestResult mine = api.get(student, me());
+        assertThat(TenantApi.<Object>json(mine, "$.official.value")).isEqualTo(8.0);
+        assertThat(TenantApi.<List<String>>json(mine, "$.root.items[*].ref")).containsExactly(visible);
+        assertThat(official(studentId).ratio()).isEqualByComparingTo("0.8");
+    }
+
     // ---- CARRY: un padre PERCENT que ya no suma 100 se avisa y se sigue leyendo
 
     @Test
     void aPercentParentThatNoLongerSums100IsWarnedAndStillReads() {
         setRootMethod("PERCENT");
         String task = assignment("Ensayo", 10, null);
+        // Ruling 20: solo tareas sin fila (0 % sin asignar) no es «no suman 100»
+        MvcTestResult onlyVirtual = grid(teacher, "");
+        assertThat(onlyVirtual).bodyJson().extractingPath("$.warnings").asList().isEmpty();
+        assertThat(TenantApi.<Object>json(onlyVirtual, "$.categories[0].weightsSum")).isEqualTo(0.0);
         String m = manual(null, "Lección", 10);
         publish(m);
         weights(null, w(task, "60.00"), w(m, "40.00"));
@@ -254,6 +333,7 @@ class GradebookReaderTest extends AbstractIntegrationTest {
         assertThat(r).hasStatusOk();
         assertThat(TenantApi.<Object>json(r, "$.warnings[0].reason")).isEqualTo("weights_must_sum_100");
         assertThat(TenantApi.<Object>json(r, "$.warnings[0].sum")).isEqualTo(40.0);
+        assertThat(TenantApi.<Object>json(r, "$.categories[0].weightsSum")).isEqualTo(40.0);       // la misma suma que el aviso
         assertThat(TenantApi.<Object>json(r, "$.warnings[0].categoryId")).isEqualTo(rootId());
         assertThat(rowValue(r, studentId, "official")).isEqualTo(10.0);              // solo cuenta la lección: el reparto se reajusta
         assertThat(api.get(student, me())).hasStatusOk();
@@ -330,7 +410,6 @@ class GradebookReaderTest extends AbstractIntegrationTest {
             assertThat(grid(teacher, "")).hasStatusOk();
             best = Math.min(best, (System.nanoTime() - start) / 1_000_000);
         }
-        System.out.println("gradebook grid 50x40 best of 5: " + best + " ms");
         assertThat(best).isLessThan(300);      // objetivo de la spec; el mejor de 5 tras calentar deja margen en una máquina de CI cargada
     }
 
@@ -348,6 +427,12 @@ class GradebookReaderTest extends AbstractIntegrationTest {
 
     void enrol(String userId, String role) {
         assertThat(api.post(admin, base() + "/enrollments", "{\"userIds\":[\"%s\"],\"roleCode\":\"%s\"}".formatted(userId, role))).hasStatus(201);
+    }
+
+    void suspend(String userId) {
+        var participants = api.get(admin, base() + "/participants?size=200");
+        String enrolmentId = TenantApi.<List<String>>json(participants, "$.content[?(@.user.id=='%s')].enrollmentId".formatted(userId)).get(0);
+        assertThat(api.patch(admin, base() + "/enrollments/" + enrolmentId, "{\"suspended\":true}")).hasStatusOk();
     }
 
     void members(String group, String... userIds) {

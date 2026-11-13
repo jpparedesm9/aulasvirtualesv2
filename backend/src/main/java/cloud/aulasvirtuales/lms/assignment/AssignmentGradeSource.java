@@ -31,6 +31,15 @@ public interface AssignmentGradeSource {
     /** Como {@link #columns(UUID)}, con {@code live} decidido a la hora {@code now} (la misma que se pasa a {@link #cells}). */
     List<ActivityColumn> columns(UUID courseId, Instant now);
 
+    /** Las tareas de varios cursos a la hora {@code now}, en una consulta: {@code courseId → columnas} (solo los cursos con tareas). */
+    Map<UUID, List<ActivityColumn>> columns(Collection<UUID> courseIds, Instant now);
+
+    /**
+     * Celdas de UNA persona en las tareas de varios cursos, en una consulta: {@code courseId → itemId → celda} (para «Mis notas» de
+     * todos sus cursos). Misma regla de cierre que {@link #cells}.
+     */
+    Map<UUID, Map<UUID, ActivityCell>> cellsOf(UUID userId, Collection<UUID> courseIds, Instant now);
+
     /**
      * Celda de cada persona en cada tarea del curso, en una sola consulta: {@code userId → itemId → celda}. Todo usuario pedido
      * aparece en el mapa. Cierre = {@code cutoff_at} y, si falta, {@code due_at}; sin ninguno de los dos nunca es {@code MISSED}.

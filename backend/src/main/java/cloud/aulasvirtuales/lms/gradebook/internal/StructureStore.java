@@ -5,7 +5,9 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +60,38 @@ class StructureStore {
         return jdbc.query("""
                 SELECT id, category_id, source, activity_item_id, name, max_points, labels::text, weight, published, position
                   FROM gradebook_item WHERE course_id = ? ORDER BY position, name, id""", this::item, courseId);
+    }
+
+    /** Categorías de varios cursos en una consulta, por curso (mismo orden que {@link #categories(UUID)}). */
+    Map<UUID, List<Cat>> categories(Collection<UUID> courseIds) {
+        Map<UUID, List<Cat>> out = new HashMap<>();
+        if (courseIds.isEmpty()) return out;
+        jdbc.query("""
+                SELECT id, parent_id, kind, name, method, weight, position, starts_on, ends_on, template_block_id, status, version, course_id
+                  FROM gradebook_category WHERE course_id = ANY (CAST(? AS uuid[])) ORDER BY position, name, id""",
+                (ResultSet rs) -> { out.computeIfAbsent(rs.getObject(13, UUID.class), k -> new ArrayList<>()).add(cat(rs, 0)); }, pg(courseIds));
+        return out;
+    }
+
+    /** Ítems de varios cursos en una consulta, por curso (mismo orden que {@link #items(UUID)}). */
+    Map<UUID, List<Itm>> items(Collection<UUID> courseIds) {
+        Map<UUID, List<Itm>> out = new HashMap<>();
+        if (courseIds.isEmpty()) return out;
+        jdbc.query("""
+                SELECT id, category_id, source, activity_item_id, name, max_points, labels::text, weight, published, position, course_id
+                  FROM gradebook_item WHERE course_id = ANY (CAST(? AS uuid[])) ORDER BY position, name, id""",
+                (ResultSet rs) -> { out.computeIfAbsent(rs.getObject(11, UUID.class), k -> new ArrayList<>()).add(item(rs, 0)); }, pg(courseIds));
+        return out;
+    }
+
+    /** {@link #rootSettings(UUID)} de varios cursos en una consulta; los cursos sin libro no aparecen. */
+    Map<UUID, RootSettings> rootSettings(Collection<UUID> courseIds) {
+        Map<UUID, RootSettings> out = new HashMap<>();
+        if (courseIds.isEmpty()) return out;
+        jdbc.query("SELECT id, scale, passing, version, course_id FROM gradebook_category WHERE course_id = ANY (CAST(? AS uuid[])) AND kind = 'ROOT'",
+                (ResultSet rs) -> { out.put(rs.getObject(5, UUID.class), new RootSettings(rs.getObject(1, UUID.class), (Integer) rs.getObject(2),
+                        rs.getBigDecimal(3), rs.getLong(4))); }, pg(courseIds));
+        return out;
     }
 
     /** ¿Alguna celda de estos ítems (por ítem o por actividad)? */

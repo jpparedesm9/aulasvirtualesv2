@@ -17,6 +17,8 @@ public interface Courses {
     Optional<CourseView> findByRef(String ref);
     /** ¿Está el curso oculto para el usuario (curso o categoría ocultos y sin {@code course:viewhidden})? */
     boolean isHiddenFor(UUID courseId, UUID userId);
+    /** De estos cursos, los ocultos para el usuario (misma regla que {@link #isHiddenFor}), con un número fijo de consultas. */
+    Set<UUID> hiddenForAmong(Collection<UUID> courseIds, UUID userId);
     /** ¿Está el curso oculto estructuralmente (no visible o bajo una categoría oculta)? No mira permisos; {@code false} si no existe. */
     boolean isHidden(UUID courseId);
     List<CourseView> findAll(Collection<UUID> courseIds);

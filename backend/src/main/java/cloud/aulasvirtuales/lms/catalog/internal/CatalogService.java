@@ -333,6 +333,22 @@ public class CatalogService implements Courses {
         return isHiddenFor(course(courseId), userId);
     }
 
+    /** Los cursos y las categorías se leen una vez; el permiso de ver ocultos solo se mira en los que lo están. */
+    @Override
+    @Transactional(readOnly = true)
+    public Set<UUID> hiddenForAmong(Collection<UUID> courseIds, UUID userId) {
+        if (courseIds.isEmpty()) return Set.of();
+        List<Course> list = coursesByIds(courseIds);
+        Set<UUID> hiddenCategories = list.stream().anyMatch(c -> c.isVisible() && c.getCategoryId() != null)
+                ? hiddenCategoryIds(categories.findAllByOrderBySortOrderAscNameAsc()) : Set.of();
+        Set<UUID> out = new HashSet<>();
+        for (Course c : list) {
+            boolean structurally = !c.isVisible() || (c.getCategoryId() != null && hiddenCategories.contains(c.getCategoryId()));
+            if (structurally && !permissions.has(userId, Capabilities.COURSE_VIEW_HIDDEN, c.getNodeId())) out.add(c.getId());
+        }
+        return out;
+    }
+
     @Override
     @Transactional(readOnly = true)
     public boolean isHidden(UUID courseId) {

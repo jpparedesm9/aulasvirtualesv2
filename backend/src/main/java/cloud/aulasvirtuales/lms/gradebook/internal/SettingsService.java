@@ -12,7 +12,10 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +56,16 @@ public class SettingsService {
     @Transactional(readOnly = true)
     public GradingScheme effectiveScheme(UUID courseId) {
         return combine(schemes.current(), store.rootSettings(courseId));
+    }
+
+    /** {@link #effectiveScheme} de varios cursos: el esquema de la institución y las raíces se leen una vez. */
+    @Transactional(readOnly = true)
+    public Map<UUID, GradingScheme> effectiveSchemes(Collection<UUID> courseIds) {
+        GradingScheme institution = schemes.current();
+        Map<UUID, RootSettings> own = store.rootSettings(courseIds);
+        Map<UUID, GradingScheme> out = new HashMap<>();
+        for (UUID id : courseIds) out.put(id, combine(institution, own.get(id)));
+        return out;
     }
 
     @Transactional(readOnly = true)

@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -48,18 +49,50 @@ class AssignmentGradeQueries implements AssignmentGradeSource {
     @Override
     @Transactional(readOnly = true)
     public List<ActivityColumn> columns(UUID courseId, Instant now) {
-        return jdbc.sql("""
-                SELECT i.id, i.title, a.max_points, a.due_at, a.cutoff_at, %s AS live
+        return columns(List.of(courseId), now).getOrDefault(courseId, List.of());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, List<ActivityColumn>> columns(Collection<UUID> courseIds, Instant now) {
+        Map<UUID, List<ActivityColumn>> out = new LinkedHashMap<>();
+        if (courseIds.isEmpty()) return out;
+        jdbc.sql("""
+                SELECT i.course_id, i.id, i.title, a.max_points, a.due_at, a.cutoff_at, %s AS live
                   FROM course_item i
                   JOIN course_section s ON s.id = i.section_id
                   JOIN assignment_activity a ON a.item_id = i.id
-                 WHERE i.course_id = :course
-                 ORDER BY s.position, i.position, i.id""".formatted(LIVE))
-                .param("course", courseId).param("now", Timestamp.from(now))
-                .query((rs, n) -> new ActivityColumn(rs.getObject("id", UUID.class), rs.getString("title"), rs.getBigDecimal("max_points"),
-                        instant(rs.getObject("due_at", OffsetDateTime.class)), instant(rs.getObject("cutoff_at", OffsetDateTime.class)),
-                        rs.getBoolean("live")))
-                .list();
+                 WHERE i.course_id = ANY(CAST(:courses AS uuid[]))
+                 ORDER BY i.course_id, s.position, i.position, i.id""".formatted(LIVE))
+                .param("courses", courseIds.toArray(UUID[]::new)).param("now", Timestamp.from(now))
+                .query((java.sql.ResultSet rs) -> {
+                    out.computeIfAbsent(rs.getObject("course_id", UUID.class), k -> new ArrayList<>())
+                            .add(new ActivityColumn(rs.getObject("id", UUID.class), rs.getString("title"), rs.getBigDecimal("max_points"),
+                                    instant(rs.getObject("due_at", OffsetDateTime.class)), instant(rs.getObject("cutoff_at", OffsetDateTime.class)),
+                                    rs.getBoolean("live")));
+                });
+        return out;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, Map<UUID, ActivityCell>> cellsOf(UUID userId, Collection<UUID> courseIds, Instant now) {
+        Map<UUID, Map<UUID, ActivityCell>> out = new LinkedHashMap<>();
+        if (courseIds.isEmpty()) return out;
+        jdbc.sql("""
+                SELECT i.course_id, a.item_id, a.due_at, a.cutoff_at, sub.id IS NOT NULL AS submitted, sub.points, sub.feedback, sub.graded_at
+                  FROM assignment_activity a
+                  JOIN course_item i ON i.id = a.item_id
+                  LEFT JOIN assignment_submission sub ON sub.item_id = a.item_id AND sub.user_id = :user
+                 WHERE i.course_id = ANY(CAST(:courses AS uuid[]))""")
+                .param("user", userId).param("courses", courseIds.toArray(UUID[]::new))
+                .query((java.sql.ResultSet rs) -> {
+                    Row r = new Row(userId, rs.getObject("item_id", UUID.class), rs.getObject("due_at", OffsetDateTime.class),
+                            rs.getObject("cutoff_at", OffsetDateTime.class), rs.getBoolean("submitted"), rs.getBigDecimal("points"),
+                            rs.getString("feedback"), rs.getObject("graded_at", OffsetDateTime.class));
+                    out.computeIfAbsent(rs.getObject("course_id", UUID.class), k -> new HashMap<>()).put(r.itemId(), cell(r, now));
+                });
+        return out;
     }
 
     @Override
