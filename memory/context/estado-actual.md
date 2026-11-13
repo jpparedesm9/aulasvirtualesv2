@@ -8,6 +8,26 @@ tags: [contexto, estado, frente-e, calificador, libro-de-notas, frente-d, sso, g
 
 # Estado actual
 
+## Frente E, entrega 2: cuestionarios (2026-11-13) — DISEÑO Y PLAN APROBADOS, SIN CÓDIGO
+
+**Pedido por el usuario** («Sí, diseña E2»; «A tu recomenacion»; «si estamos mejorando moodle mucho mejor… estamos implementando para tener el primer uso y experiencia»; «Aprobado, haz el plan»).
+
+**Documentos:**
+- Spec: `docs/superpowers/specs/2026-11-13-frente-e-entrega-2-cuestionarios-diseno.md`.
+- ADR: [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]].
+- Plan de 15 tareas: `docs/superpowers/plans/2026-11-13-frente-e-entrega-2-cuestionarios.md`.
+
+**Qué se construirá:**
+- Banco de preguntas por curso, con importación de Moodle (XML y GIFT).
+- Ocho tipos de pregunta, más el texto informativo.
+- Intentos con foto de cada pregunta, tiempo controlado por el servidor y envío automático.
+- Excepciones por estudiante, revisión configurable, recalificación con vista previa e informe con porcentaje de acierto.
+- Un **puerto común de actividades**, el nuevo módulo `grading`, que reemplaza en el calificador y los certificados la dependencia directa de la tarea.
+
+**Decisión de planificación ★:** el enunciado de las preguntas usa Markdown restringido más imágenes, porque el editor de páginas no existe todavía.
+
+**Siguiente:** ejecutar el plan por subagentes cuando el usuario lo indique. Nada fusionado ni desplegado.
+
 ## Despliegue `v2.2.0` (2026-11-11 19:05 hora de Ecuador = 2026-11-12 00:05 UTC) — EN PRODUCCIÓN
 
 **Pedido por el usuario** («Merge a main, push a repositorio y despliegue en producción»). Lleva todo lo que `main` acumulaba desde `v2.1.0`: cancelación de suscripciones (§38, V45), respaldo ampliado (frente B, entrega 1, sin migración), paralelos (§39, V46–V48), periodo académico (§40, V49) y carga masiva de usuarios (§41, V50); las seis migraciones `additive`.
