@@ -12,10 +12,12 @@ import static cloud.aulasvirtuales.lms.quiz.internal.grading.QuestionType.TRUE_F
 import static cloud.aulasvirtuales.lms.quiz.internal.importing.GiftParserTest.fileInvalid;
 import static cloud.aulasvirtuales.lms.quiz.internal.importing.GiftParserTest.fixture;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import cloud.aulasvirtuales.lms.quiz.internal.grading.QuestionData;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -206,6 +208,37 @@ class MoodleXmlParserTest {
                 <!DOCTYPE quiz [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]>
                 <quiz><question type="description"><name><text>&b;</text></name><questiontext><text>x</text></questiontext></question></quiz>""";
         fileInvalid(() -> parse(bomb), "invalid-xml");
+    }
+
+    @Test
+    void sixthsFromMoodleImport() {
+        StringBuilder answers = new StringBuilder();
+        for (int i = 0; i < 6; i++) answers.append("<answer fraction=\"16.66667\"><text>o").append(i).append("</text></answer>");
+        answers.append("<answer fraction=\"-100\"><text>mal</text></answer>");
+        ImportedQuestion q = parse(quiz("""
+                <question type="multichoice"><name><text>Sextos</text></name>
+                <questiontext format="html"><text>Marca los seis</text></questiontext>
+                <single>false</single>%s</question>""".formatted(answers))).getFirst();
+        assertThat(q.skipReason()).isNull();
+        assertThat(q.type()).isEqualTo(MULTI_CHOICE);
+    }
+
+    @Test
+    void hugeOrDeepTreesAreRejectedQuickly() {
+        String broad = quiz("<a/>".repeat(2_500_000));
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> fileInvalid(() -> parse(broad), "too-complex"));
+        String junkInside = quiz("<question type=\"description\"><name><text>J</text></name><questiontext><text>x</text></questiontext>"
+                + "<junk>" + "<b/>".repeat(300_000) + "</junk></question>");
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> fileInvalid(() -> parse(junkInside), "too-complex"));
+        String deep = quiz("<a>".repeat(100_000) + "</a>".repeat(100_000));
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> fileInvalid(() -> parse(deep), "invalid-xml"));
+        StringBuilder answers = new StringBuilder();
+        for (int i = 0; i < 1000; i++) answers.append("<answer fraction=\"0\"><text>o").append(i).append("</text></answer>");
+        ImportedQuestion many = parse(quiz("""
+                <question type="multichoice"><name><text>Mil</text></name><questiontext><text>Elige</text></questiontext>
+                <answer fraction="100"><text>bien</text></answer>%s</question>""".formatted(answers))).getFirst();
+        assertThat(many.skipReason()).isEqualTo("invalid:data.options");
+        assertThat(((QuestionData.Choice) many.data()).options()).hasSize(MoodleXmlParser.MAX_ITEMS);
     }
 
     @Test

@@ -10,6 +10,7 @@ import static cloud.aulasvirtuales.lms.quiz.internal.grading.QuestionType.SINGLE
 import static cloud.aulasvirtuales.lms.quiz.internal.grading.QuestionType.TRUE_FALSE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import cloud.aulasvirtuales.lms.quiz.internal.grading.QuestionData;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -18,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -205,6 +207,36 @@ class GiftParserTest {
         assertThat(report.skipped()).containsExactly(new ImportReport.Skipped(1, "Sin correcta", "invalid:data.options"),
                 new ImportReport.Skipped(2, "Vacía", "empty"));
         assertThat(report.byType()).containsExactly(java.util.Map.entry(TRUE_FALSE, 1));
+    }
+
+    @Test
+    void anUnterminatedBraceIsSkippedNotAnError() {
+        List<ImportedQuestion> qs = parse("::Rota::Elige {=a ~b\n\n::Buena::Bien {T}");
+        assertThat(qs).extracting(ImportedQuestion::skipReason).containsExactly("invalid:data", null);
+        assertThat(qs.getFirst().name()).isEqualTo("Rota");
+    }
+
+    @Test
+    void aBackslashIsEscapedToo() {
+        ImportedQuestion q = one("::Ruta\\\\::C:\\\\temp\\\\\\= raíz {=sí}");
+        assertThat(q.name()).isEqualTo("Ruta\\");
+        assertThat(q.textMd()).isEqualTo("C:\\temp\\= raíz");
+    }
+
+    @Test
+    void sixthsFromMoodleImport() {
+        ImportedQuestion q = one("::Sextos::Marca los seis. {~%16.66667%a ~%16.66667%b ~%16.66667%c ~%16.66667%d ~%16.66667%e "
+                + "~%16.66667%f ~%-100%g}");
+        assertThat(q.skipReason()).isNull();
+        assertThat(q.type()).isEqualTo(MULTI_CHOICE);
+    }
+
+    @Test
+    void thousandsOfAnswersStayBounded() {
+        String gift = "::Muchas::Elige {=a" + " ~b".repeat(2_000_000) + "}";
+        ImportedQuestion q = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> one(gift));
+        assertThat(q.skipReason()).isEqualTo("invalid:data.options");
+        assertThat(((QuestionData.Choice) q.data()).options()).hasSize(GiftParser.MAX_ITEMS);
     }
 
     @Test

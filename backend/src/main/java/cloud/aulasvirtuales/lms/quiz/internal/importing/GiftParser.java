@@ -36,6 +36,7 @@ public final class GiftParser {
     private static final Pattern FORMAT = Pattern.compile("^\\[(html|moodle|plain|markdown)]", Pattern.CASE_INSENSITIVE);
     private static final Pattern WEIGHT = Pattern.compile("^%(-?\\d+(?:\\.\\d+)?)%");
     private static final String MISSING_WORD = "_____";
+    static final int MAX_ITEMS = 32;
 
     private GiftParser() { }
 
@@ -201,12 +202,15 @@ public final class GiftParser {
     /** Una respuesta del bloque: si empieza con {@code =}, su porcentaje, su texto y su retroalimentación. */
     private record Item(boolean correct, BigDecimal fraction, String text, String feedback) { }
 
-    /** Separa en respuestas que empiezan con {@code =} o {@code ~}; el texto antes de la primera se ignora. */
+    /**
+     * Separa en respuestas que empiezan con {@code =} o {@code ~}; el texto antes de la primera se ignora. Solo las primeras
+     * {@value #MAX_ITEMS} (el validador admite 20: con más, la pregunta se omite igual sin construir miles de opciones).
+     */
     private static List<Item> items(String a) {
         List<Item> out = new ArrayList<>();
         int i = 0;
         while (i < a.length() && a.charAt(i) != '=' && a.charAt(i) != '~') i++;
-        while (i < a.length()) {
+        while (i < a.length() && out.size() < MAX_ITEMS) {
             boolean correct = a.charAt(i) == '=';
             int j = i + 1;
             while (j < a.length() && a.charAt(j) != '=' && a.charAt(j) != '~') j++;

@@ -42,6 +42,10 @@ server:
   # none: las cabeceras X-Forwarded-* las interpreta solo TrustedProxyResolver (token del BFF o trusted-hops); ver docs/deploy.md §0.4.
   forward-headers-strategy: none
   shutdown: graceful
+  tomcat:
+    # Tomcat lee y descarta hasta esto de un cuerpo rechazado antes de cortar la conexión: un archivo algo mayor que el tope multipart
+    # (10 MiB) recibe así el 422 IMPORT_FILE_INVALID en vez de un reinicio de la conexión.
+    max-swallow-size: 12MB
 
 management:
   endpoints:

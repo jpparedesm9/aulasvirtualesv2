@@ -1,5 +1,7 @@
 package cloud.aulasvirtuales.lms.quiz.internal.importing;
 
+import cloud.aulasvirtuales.lms.quiz.internal.QuestionImages;
+import cloud.aulasvirtuales.lms.shared.markdown.SafeUrlPolicy;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -7,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -14,7 +17,7 @@ import java.util.Set;
 
 /**
  * El HTML de Moodle al Markdown restringido de la plataforma (el de {@code frontend/src/lib/site/markdown.tsx}): párrafos, saltos de
- * línea, {@code **negrita**}, {@code *cursiva*}, listas con {@code -} y enlaces {@code http(s)}. Cada {@code <img>} de
+ * línea, {@code **negrita**}, {@code *cursiva*}, listas con {@code -} y enlaces {@code https} que el frontend admite. Cada {@code <img>} de
  * {@code @@PLUGINFILE@@} se recoge por su nombre para guardarla como imagen de la pregunta. El resto de etiquetas queda como su texto
  * (y la conversión se marca {@code simplified}); {@code script} y {@code style} se descartan con su contenido. Las entidades HTML se
  * decodifican. Analizador tolerante escrito a mano, lineal y sin dependencias: un {@code <} que no abre una etiqueta es texto.
@@ -25,7 +28,10 @@ public final class HtmlToMarkdown {
     public record Result(String markdown, List<String> images, boolean simplified) { }
 
     private static final String PLUGINFILE = "@@PLUGINFILE@@/";
-    private static final int MAX_HREF = 2000;
+    /** Imágenes que se recogen: una más que las que admite la pregunta basta para saber que sobran (y marcarla simplificada). */
+    private static final int MAX_IMAGES = QuestionImages.MAX + 1;
+    /** Una entidad con nombre o numérica cabe en esto (entre {@code &} y {@code ;}): la búsqueda del {@code ;} no pasa de aquí. */
+    private static final int MAX_ENTITY = 32;
     /** Tope de marcadores abiertos a la vez: más allá se pierde el formato (y la conversión sigue siendo lineal). */
     private static final int MAX_OPEN = 64;
 
@@ -84,7 +90,7 @@ public final class HtmlToMarkdown {
         private final boolean plain;
         private final List<String> blocks = new ArrayList<>();
         private final List<String> items = new ArrayList<>();
-        private final List<String> images = new ArrayList<>();
+        private final Set<String> images = new LinkedHashSet<>();
         private final Deque<Open> open = new ArrayDeque<>();
         private StringBuilder cur = new StringBuilder();
         private int generation;
@@ -267,7 +273,12 @@ public final class HtmlToMarkdown {
                     cur.delete(o.pos(), o.pos() + o.marker().length());
                     return;
                 }
-                if (o.href() != null) cur.append("](").append(o.href()).append(')');
+                if (o.href() != null) {
+                    // un corchete del texto cerraría el enlace antes de tiempo (markdown.tsx salta los escapados)
+                    String label = inner.replace("[", "\\[").replace("]", "\\]");
+                    cur.setLength(o.pos() + 1);
+                    cur.append(label).append("](").append(o.href()).append(')');
+                }
                 else cur.append(o.marker());
                 return;
             }
@@ -299,7 +310,8 @@ public final class HtmlToMarkdown {
                 simplified = true;
                 return;
             }
-            if (!images.contains(file)) images.add(file);
+            if (images.size() < MAX_IMAGES) images.add(file);
+            else if (!images.contains(file)) simplified = true;
         }
 
         // ------------------------------------------------------------ bloques
@@ -397,14 +409,17 @@ public final class HtmlToMarkdown {
         return attrs;
     }
 
-    /** Solo {@code http(s)}, sin caracteres de control y con espacios y paréntesis codificados (el Markdown usa {@code (...)}). */
+    /**
+     * El destino de un enlace si el frontend lo mostrará como enlace: la regla de {@code safeMarkdownHref} ({@code safe-url.ts}),
+     * es decir {@link SafeUrlPolicy#isSafeUrl} sin {@code &} ni {@code \}, y además absoluto ({@code https://}: una ruta interna de
+     * Moodle no lleva a nada aquí). Los espacios y paréntesis se codifican antes (el Markdown usa {@code (...)}). Si no, nulo: queda
+     * el texto.
+     */
     private static String safeHref(String raw) {
         if (raw == null) return null;
-        String href = raw.strip();
-        String lower = href.toLowerCase(Locale.ROOT);
-        if (!(lower.startsWith("http://") || lower.startsWith("https://")) || href.length() > MAX_HREF) return null;
-        for (int j = 0; j < href.length(); j++) if (Character.isISOControl(href.charAt(j))) return null;
-        return href.replace(" ", "%20").replace("(", "%28").replace(")", "%29");
+        String href = raw.strip().replace(" ", "%20").replace("(", "%28").replace(")", "%29");
+        if (!href.regionMatches(true, 0, "https://", 0, 8) || href.indexOf('&') >= 0 || href.indexOf('\\') >= 0) return null;
+        return SafeUrlPolicy.isSafeUrl(href) ? href : null;
     }
 
     private static int indexOfIgnoreCase(String s, String needle, int from) {
@@ -446,8 +461,16 @@ public final class HtmlToMarkdown {
         int i = 0;
         while (amp >= 0) {
             out.append(s, i, amp);
-            int semi = s.indexOf(';', amp + 1);
-            String decoded = semi > amp + 1 && semi - amp <= 33 ? entity(s.substring(amp + 1, semi)) : null;
+            int semi = -1;
+            for (int j = amp + 1, end = Math.min(s.length(), amp + 2 + MAX_ENTITY); j < end; j++) {
+                char c = s.charAt(j);
+                if (c == ';') {
+                    semi = j;
+                    break;
+                }
+                if (c == '&') break;
+            }
+            String decoded = semi > amp + 1 ? entity(s.substring(amp + 1, semi)) : null;
             if (decoded == null) {
                 out.append('&');
                 i = amp + 1;

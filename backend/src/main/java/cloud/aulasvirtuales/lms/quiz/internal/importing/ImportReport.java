@@ -48,7 +48,7 @@ public record ImportReport(String token, String format, int total, Map<QuestionT
 
     /**
      * 422 {@code IMPORT_FILE_INVALID} con su motivo ({@code import.file.<motivo>}), como la importación CSV del calificador:
-     * {@code upload-too-large}, {@code too-many-questions}, {@code invalid-xml}, {@code quiz-not-utf8} o {@code no-questions}.
+     * {@code upload-too-large}, {@code too-many-questions}, {@code invalid-xml}, {@code too-complex}, {@code quiz-not-utf8} o {@code no-questions}.
      */
     static DomainException fileInvalid(String reason) {
         return new DomainException(ErrorCode.IMPORT_FILE_INVALID, new DefaultMessageSourceResolvable(new String[]{"import.file." + reason}, reason))

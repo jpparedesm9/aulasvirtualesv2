@@ -9,7 +9,11 @@ import java.util.Set;
 /** Valida el {@code data} de una pregunta contra los límites de la entrega; los campos se nombran {@code data.<ruta>}. */
 public final class QuestionDataValidator {
 
-    static final BigDecimal SUM_TOLERANCE = new BigDecimal("0.0000001");
+    /**
+     * Tolerancia de la suma de fracciones positivas de MULTI_CHOICE: los repartos de Moodle redondeados a 7 decimales se desvían de 1
+     * en varias unidades del último decimal (1/6 ×6 = 1.0000002; 1/7 ×7 = 0.9999997).
+     */
+    static final BigDecimal SUM_TOLERANCE = new BigDecimal("0.00001");
     private static final int FEEDBACK_MAX = 5000;
     private static final int TEXT_MAX = 1000;
     private static final int MAX_ANSWERS = 20;

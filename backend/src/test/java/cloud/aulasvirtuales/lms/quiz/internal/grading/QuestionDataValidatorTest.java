@@ -95,6 +95,20 @@ class QuestionDataValidatorTest {
     }
 
     @Test
+    void moodleSplitsInSixthsAndSeventhsAreAccepted() {
+        assertThat(fields(QuestionType.MULTI_CHOICE, split(6, "0.1666667"))).as("6 × 0.1666667 = 1.0000002").isEmpty();
+        assertThat(fields(QuestionType.MULTI_CHOICE, split(7, "0.1428571"))).as("7 × 0.1428571 = 0.9999997").isEmpty();
+        assertThat(fields(QuestionType.MULTI_CHOICE, split(2, "0.49"))).as("0.98 sigue siendo un error").containsExactly("data.options");
+    }
+
+    private static QuestionData.Choice split(int n, String each) {
+        List<QuestionData.Choice.Option> options = new ArrayList<>();
+        for (int i = 0; i < n; i++) options.add(opt("o" + i, "T" + i, each));
+        options.add(opt("w", "W", "-1"));
+        return new QuestionData.Choice(options, false);
+    }
+
+    @Test
     void trueFalseFeedbackIsAtMost5000Characters() {
         assertThat(fields(QuestionType.TRUE_FALSE, new QuestionData.TrueFalse(true, "x".repeat(5001), null))).containsExactly("data.feedbackTrueMd");
         assertThat(fields(QuestionType.TRUE_FALSE, new QuestionData.TrueFalse(true, null, "x".repeat(5001)))).containsExactly("data.feedbackFalseMd");
