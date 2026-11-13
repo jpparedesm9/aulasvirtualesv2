@@ -25,6 +25,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.text.Normalizer;
 import java.time.Instant;
@@ -327,7 +328,8 @@ public class GradebookReader implements CourseGradebook {
     @Transactional(readOnly = true)
     public BigDecimal passingPercent(UUID courseId) {
         GradingScheme scheme = settings.effectiveScheme(courseId);
-        return scheme.passing().multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(scheme.scale()));
+        // acotada: con escala 10 o 100 la división es exacta, pero una escala futura no exacta no puede lanzar ArithmeticException
+        return scheme.passing().multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(scheme.scale()), MathContext.DECIMAL64);
     }
 
     // ---- comunes

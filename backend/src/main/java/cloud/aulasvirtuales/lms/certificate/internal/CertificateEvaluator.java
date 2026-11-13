@@ -1,5 +1,7 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
+import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource;
+import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityCell;
 import cloud.aulasvirtuales.lms.calendar.LiveAttendance;
 import cloud.aulasvirtuales.lms.certificate.internal.CertificateRules.Grade;
 import cloud.aulasvirtuales.lms.certificate.internal.CertificateRules.Inputs;
@@ -21,10 +23,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Reúne en lote lo que hace falta para decidir (ítems obligatorios vivos y completados, tareas exoneradas en el libro, asistencia, nota
- * oficial del calificador y vistos buenos) y aplica {@link CertificateRules}. Una llamada a cada puerta por evaluación, sea cual sea el
- * número de participantes. No comprueba permisos ni quién es elegible: quien llama pasa solo a los estudiantes del curso. No necesita
- * usuario autenticado, sí el {@code TenantContext}.
+ * Reúne en lote lo que hace falta para decidir (ítems obligatorios vivos y completados, tareas exoneradas en el libro, tareas cerradas
+ * sin entrega, asistencia, nota oficial del calificador y vistos buenos) y aplica {@link CertificateRules}. Una llamada a cada puerta
+ * por evaluación, sea cual sea el número de participantes. No comprueba permisos ni quién es elegible: quien llama pasa solo a los
+ * estudiantes del curso. No necesita usuario autenticado, sí el {@code TenantContext}.
  */
 @Component
 class CertificateEvaluator {
@@ -44,12 +46,15 @@ class CertificateEvaluator {
 
     private final CourseCompletion completion;
     private final CourseGradebook gradebook;
+    private final AssignmentGradeSource activities;
     private final LiveAttendance attendance;
     private final EndorsementStore endorsements;
 
-    CertificateEvaluator(CourseCompletion completion, CourseGradebook gradebook, LiveAttendance attendance, EndorsementStore endorsements) {
+    CertificateEvaluator(CourseCompletion completion, CourseGradebook gradebook, AssignmentGradeSource activities, LiveAttendance attendance,
+                         EndorsementStore endorsements) {
         this.completion = completion;
         this.gradebook = gradebook;
+        this.activities = activities;
         this.attendance = attendance;
         this.endorsements = endorsements;
     }
@@ -64,6 +69,8 @@ class CertificateEvaluator {
         Map<UUID, Set<UUID>> completed = completion.completedItems(courseId, users);
         boolean requiredTasks = required.stream().anyMatch(i -> i.kind() == ItemKind.ASSIGNMENT);
         Map<UUID, Set<UUID>> exempt = requiredTasks ? gradebook.exemptActivityItems(courseId, users) : Map.of();
+        // estado de cada tarea por persona: solo hace falta para la aprobación (cerrada sin entrega = resuelta, ADR-0112)
+        Map<UUID, Map<UUID, ActivityCell>> cells = requiredTasks && c.approval() ? activities.cells(courseId, users, now) : Map.of();
         Map<UUID, LiveAttendance.Attendance> attended = attendance.attendance(courseId, users);
         Map<UUID, CourseGradebook.OfficialGrade> graded = c.approval() ? gradebook.official(courseId, users, now) : Map.of();
         Set<UUID> endorsed = endorsements.endorsedUserIds(courseId);
@@ -75,16 +82,18 @@ class CertificateEvaluator {
             CourseGradebook.OfficialGrade official = graded.get(u);
             Grade grade = official == null ? null : Grade.of(official);
             List<RequiredItem> pending = new ArrayList<>();
-            int requiredDone = 0, undoneTasks = 0;
+            Map<UUID, ActivityCell> mine = cells.getOrDefault(u, Map.of());
+            int requiredDone = 0, missedClosed = 0;
             for (RequiredItem item : required) {
                 if (done.contains(item.itemId())) {
                     requiredDone++;
                     continue;
                 }
-                if (item.kind() == ItemKind.ASSIGNMENT) undoneTasks++;
+                ActivityCell cell = item.kind() == ItemKind.ASSIGNMENT ? mine.get(item.itemId()) : null;
+                if (cell != null && cell.state() == AssignmentGradeSource.State.MISSED) missedClosed++;
                 if (pending.size() < MAX_PENDING) pending.add(item);
             }
-            Inputs in = new Inputs(requiredDone, required.size(), undoneTasks, attended.get(u), grade, endorsed.contains(u));
+            Inputs in = new Inputs(requiredDone, required.size(), missedClosed, attended.get(u), grade, endorsed.contains(u));
             out.put(u, new ParticipantStatus(u, requiredDone, required.size(), List.copyOf(pending), in.attendance(), in.grade(),
                     in.endorsed(), CertificateRules.participation(c, in), CertificateRules.approval(c, in)));
         }

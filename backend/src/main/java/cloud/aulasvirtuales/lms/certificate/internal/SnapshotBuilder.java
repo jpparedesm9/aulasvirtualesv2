@@ -19,6 +19,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -70,9 +71,23 @@ class SnapshotBuilder {
         this.zone = props.zoneId();
     }
 
-    /** 404 si el curso no existe o la persona no es una cuenta de la institución actual. */
+    /** Para una emisión nueva: la nota es la oficial de ahora. 404 si el curso no existe o la persona no es una cuenta de la institución. */
     @Transactional(readOnly = true)
     Facts facts(UUID courseId, UUID userId, CertificateType type) {
+        return facts(courseId, userId, type, () -> gradePercent(courseId, userId));
+    }
+
+    /**
+     * Para regenerar: los datos actuales salvo la nota, que es la impresa al emitir ({@code printedGrade}, de la foto guardada; nula si
+     * no se imprimió). Un certificado emitido no cambia de nota (spec frente E §10 ★, Ruling 33); una nota corregida se refleja
+     * revocando y volviendo a emitir.
+     */
+    @Transactional(readOnly = true)
+    Facts regenerationFacts(UUID courseId, UUID userId, CertificateType type, Integer printedGrade) {
+        return facts(courseId, userId, type, () -> printedGrade);
+    }
+
+    private Facts facts(UUID courseId, UUID userId, CertificateType type, Supplier<Integer> grade) {
         CourseView course = courses.require(courseId);
         UUID tenantId = TenantContext.require();
         UserAccount person = accounts.findById(userId).filter(u -> tenantId.equals(u.tenantId()))
@@ -81,7 +96,7 @@ class SnapshotBuilder {
         String period = course.periodId() == null ? null : periods.find(course.periodId()).map(PeriodRef::name).orElse(null);
         return new Facts(tenant.defaultLocale() == null ? "es" : tenant.defaultLocale(), tenant.name(), tenant.primaryHostname(),
                 name(person), blankToNull(person.nationalId()), course.fullName(), course.hours(),
-                course.startAt(), course.endAt(), period, type == CertificateType.APPROVAL ? gradePercent(courseId, userId) : null);
+                course.startAt(), course.endAt(), period, type == CertificateType.APPROVAL ? grade.get() : null);
     }
 
     /** Aplica la plantilla a los datos: lo que ella apaga no se imprime ni se guarda. */

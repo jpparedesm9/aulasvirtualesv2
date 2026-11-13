@@ -183,7 +183,7 @@ public class IssuanceService {
 
     /**
      * Rehace el PDF con la plantilla actual del curso y los datos actuales de la persona, con el mismo código y fecha de emisión (spec
-     * §6.3); borra el PDF anterior (la fila ya, el archivo tras confirmar). No avisa. 409 {@code CERTIFICATE_REVOKED} si está revocado;
+     * §6.3), y la nota con la que se emitió (Ruling 33: un certificado emitido no cambia de nota); borra el PDF anterior (la fila ya, el archivo tras confirmar). No avisa. 409 {@code CERTIFICATE_REVOKED} si está revocado;
      * 404 si no existe o su curso o su persona ya se borraron (no hay datos actuales con los que rehacerlo).
      */
     public IssuedRef regenerate(UUID certificateId, UUID actor) {
@@ -191,7 +191,7 @@ public class IssuanceService {
         if (c.revoked()) throw new DomainException(ErrorCode.CERTIFICATE_REVOKED);
         if (c.courseId() == null || c.userId() == null) throw new DomainException(ErrorCode.NOT_FOUND);
         ResolvedTemplate template = templates.forCourse(c.courseId());
-        Facts facts = snapshots.facts(c.courseId(), c.userId(), c.type());
+        Facts facts = snapshots.regenerationFacts(c.courseId(), c.userId(), c.type(), store.printedGrade(c.id()));
         Built built = snapshots.build(facts, template, c.type(), c.code(), c.issuedAt());
         UUID pdf = storePdf(built, c.code());
         Boolean replaced;

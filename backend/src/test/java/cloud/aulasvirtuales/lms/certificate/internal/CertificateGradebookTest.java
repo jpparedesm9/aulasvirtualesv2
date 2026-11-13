@@ -13,6 +13,7 @@ import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -23,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * todas las tareas del curso (★); una exoneración cuenta como completada para la participación; solo los cambios de nota de UNA persona
  * la encolan (ADR-0113), nunca publicar o cerrar; la nota mínima por defecto es la del curso.
  */
+@Import(TemplateFlowTest.MemoryStorage.class)
 class CertificateGradebookTest extends CertificateFlowSupport {
 
     @Autowired DataSource dataSource;
@@ -123,7 +125,7 @@ class CertificateGradebookTest extends CertificateFlowSupport {
     void aManualGradeForOnePersonEnqueuesOnlyThem() {
         String other = api.createUser(admin, "beto");
         enrol(other, "student", false);
-        assignment("Ensayo");
+        String essay = assignment("Ensayo");
         assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatusOk();
         String oral = manual("Oral", 10);
 
@@ -133,6 +135,10 @@ class CertificateGradebookTest extends CertificateFlowSupport {
         clearQueue();
         assertThat(exempt(oral, other)).hasStatusOk();   // exonerar también es un cambio de la persona
         assertThat(queuedUsers()).containsExactly(UUID.fromString(other));
+
+        clearQueue();
+        assertThat(exempt(essay, studentId)).hasStatusOk();   // también en la celda de una tarea
+        assertThat(queuedUsers()).containsExactly(UUID.fromString(studentId));
     }
 
     @Test
@@ -152,8 +158,118 @@ class CertificateGradebookTest extends CertificateFlowSupport {
 
         publish(oral);
         assertThat(api.post(teacher, base() + "/gradebook/blocks/" + block + "/close", "{}")).hasStatusOk();
+        assertThat(api.post(teacher, base() + "/gradebook/blocks/" + block + "/reopen", "{\"reason\":\"Revisión\"}")).hasStatusOk();
         assertThat(api.post(teacher, base() + "/gradebook/close", "{}")).hasStatusOk();
         assertThat(queuedUsers()).isEmpty();
+    }
+
+    /** Cerrar un bloque en todos los cursos de un periodo (acción de la institución) tampoco encola a nadie. */
+    @Test
+    void closingABlockAcrossAPeriodEnqueuesNobody() {
+        assertThat(api.put(admin, "/api/tenant/grading/template", "{\"editable\":true,\"nodes\":[{\"kind\":\"BLOCK\",\"name\":\"T1\","
+                + "\"method\":\"SUM\",\"weight\":100,\"startsOn\":\"2000-01-01\",\"endsOn\":\"2099-12-31\",\"children\":[]}]}")).hasStatusOk();
+        String template = TenantApi.json(api.get(admin, "/api/tenant/grading/template"), "$.nodes[0].id");
+        String course = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"CER2\",\"fullName\":\"Certificado 2\"}"), "$.id");
+        String other = "/api/tenant/courses/" + course;
+        assertThat(api.post(admin, other + "/enrollments", "{\"userIds\":[\"%s\"],\"roleCode\":\"student\"}".formatted(studentId))).hasStatus(201);
+        assertThat(api.put(admin, other + "/certificate", settings(true, false, null, 70, false))).hasStatusOk();
+        String block = TenantApi.<List<String>>json(api.get(admin, other + "/gradebook/structure"),
+                "$.root.categories[?(@.templateBlockId=='" + template + "')].id").get(0);
+        MvcTestResult item = api.post(admin, other + "/gradebook/structure/items",
+                "{\"categoryId\":\"%s\",\"source\":\"MANUAL\",\"name\":\"Oral\",\"maxPoints\":10}".formatted(block));
+        assertThat(item).hasStatus(201);
+        String oral = TenantApi.<List<String>>json(item, "$..items[?(@.name=='Oral')].id").get(0);
+        assertThat(api.put(admin, other + "/gradebook/cells", "{\"itemId\":\"%s\",\"userId\":\"%s\",\"points\":7,\"version\":0}"
+                .formatted(oral, studentId))).hasStatusOk();
+        assertThat(queuedUsers()).containsExactly(UUID.fromString(studentId));   // la cola funciona en ese curso
+        clearQueue();
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"2099\"}"), "$.id");
+        assertThat(api.patch(admin, other, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+
+        MvcTestResult r = api.post(admin, "/api/tenant/grading/periods/" + period + "/close-block", "{\"templateBlockId\":\"" + template + "\"}");
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(r, "$.closed")).containsExactly(course);
+        assertThat(queuedUsers()).isEmpty();
+    }
+
+    // ---- ADR-0112 por tarea: una obligatoria no completada solo queda resuelta si está cerrada sin entrega
+
+    /** A entregada sin calificar y B obligatoria abierta sin entrega: «en curso», no «calificando» (como antes del calificador). */
+    @Test
+    void anOpenRequiredTaskComesBeforeAwaitingGrading() {
+        String a = assignment("A");
+        assignment("B");
+        assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatusOk();
+        assertThat(api.put(student, base() + "/assignments/" + a + "/submission", "{\"text\":\"listo\",\"linkUrl\":null,\"assetIds\":[]}"))
+                .hasStatusOk();
+        assertThat(me()).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"approval":"IN_PROGRESS","requiredDone":1,"requiredTotal":2,"grade":{"ungraded":1}}""");
+    }
+
+    /** Ruling 3: una obligatoria abierta en un hijo al 0 % no cuenta ni deja pendiente la nota, pero sigue sin resolver para la aprobación. */
+    @Test
+    void anOpenRequiredTaskInAZeroPercentBlockKeepsTheApprovalInProgress() {
+        percentRoot();
+        String t1 = block("Trimestre 1", "2000-01-01", "2050-12-31");
+        String t2 = block("Trimestre 2", "2051-01-01", "2099-12-31");
+        assertThat(api.put(teacher, structure() + "/weights", "{\"parentId\":null,\"weights\":[{\"id\":\"%s\",\"weight\":100.00},{\"id\":\"%s\",\"weight\":0.00}]}"
+                .formatted(t1, t2))).hasStatusOk();
+        String essay = assignment("Ensayo", 10, Instant.parse("2049-06-01T12:00:00Z"));
+        assignment("Final", 10, Instant.parse("2098-06-01T12:00:00Z"));
+        assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatusOk();
+        submitAndGrade(essay, 9);
+
+        assertThat(api.get(student, base() + "/gradebook/me")).hasStatusOk().bodyJson().extractingPath("$.official.definitive").isEqualTo(true);
+        assertThat(me()).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"approval":"IN_PROGRESS","requiredDone":1,"requiredTotal":2,"pending":[{"title":"Final"}],"grade":{"percent":90}}""");
+    }
+
+    /** Ruling 24: una tarea que llega por su fecha a un bloque ya cerrado no cuenta hasta reabrirlo, pero obligatoria y abierta frena. */
+    @Test
+    void anOpenRequiredTaskAddedAfterTheCloseKeepsTheApprovalInProgress() {
+        percentRoot();
+        String t1 = block("Trimestre 1", "2000-01-01", "2099-12-31");
+        assertThat(api.put(teacher, structure() + "/weights", "{\"parentId\":null,\"weights\":[{\"id\":\"%s\",\"weight\":100.00}]}"
+                .formatted(t1))).hasStatusOk();
+        String essay = assignment("Ensayo", 10, Instant.parse("2049-06-01T12:00:00Z"));
+        assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatusOk();
+        submitAndGrade(essay, 9);
+        assertThat(api.post(teacher, base() + "/gradebook/blocks/" + t1 + "/close", "{}")).hasStatusOk();
+        assertThat(me()).hasStatusOk().bodyJson().extractingPath("$.approval").isEqualTo("QUALIFIED");
+
+        assignment("Tardía", 10, Instant.parse("2098-06-01T12:00:00Z"));
+        assertThat(api.get(teacher, base() + "/gradebook")).hasStatusOk().bodyJson()
+                .extractingPath("$.columns[?(@.name=='Tardía')].addedAfterClose").asArray().containsExactly(true);
+        assertThat(api.get(student, base() + "/gradebook/me")).hasStatusOk().bodyJson().extractingPath("$.official.definitive").isEqualTo(true);
+        assertThat(me()).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"approval":"IN_PROGRESS","requiredDone":1,"requiredTotal":2,"pending":[{"title":"Tardía"}],"grade":{"percent":90}}""");
+    }
+
+    // ---- regenerar conserva la nota con la que se emitió (Ruling 33)
+
+    @Test
+    void regeneratingKeepsTheGradeItWasIssuedWith() {
+        String essay = assignment("Ensayo");
+        assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatusOk();
+        submitAndGrade(essay, 9);
+        MvcTestResult issued = api.post(teacher, certificate() + "/issue", "{\"userId\":\"%s\",\"type\":\"APPROVAL\",\"note\":null}".formatted(studentId));
+        assertThat(issued).hasStatus(201);
+        String id = TenantApi.json(issued, "$.id");
+        assertThat(printedGrade(id)).isEqualTo(90);
+
+        // la nota cambia (y con ella la definición: un ítem manual publicado) y se regenera, sola y en bloque
+        grade(essay, 7);
+        String oral = manual("Oral", 10);
+        publish(oral);
+        assertThat(cell(oral, studentId, "1")).hasStatusOk();
+        assertThat(me()).hasStatusOk().bodyJson().extractingPath("$.grade.percent").isEqualTo(40);
+        assertThat(api.post(teacher, certificate() + "/certificates/" + id + "/regenerate", "{}")).hasStatusOk();
+        assertThat(printedGrade(id)).isEqualTo(90);
+        assertThat(api.post(teacher, certificate() + "/orders", "{\"kind\":\"REGENERATE\"}")).hasStatus(202);
+        TenantContext.runAs(t.tenantId(), () -> jobs.processOrders(50));
+        assertThat(this.<Boolean>sql(j -> j.queryForObject("SELECT regenerated_at IS NOT NULL FROM certificate WHERE id = ?::uuid", Boolean.class, id)))
+                .isTrue();
+        assertThat(printedGrade(id)).isEqualTo(90);
     }
 
     @Test
@@ -192,6 +308,16 @@ class CertificateGradebookTest extends CertificateFlowSupport {
 
     // ---- la nota mínima por defecto es la del curso; la guardada manda
 
+    /** Si la institución no deja cambiar la escala ni la nota mínima, rige la suya (el ajuste del curso deja de aplicarse, Ruling 19). */
+    @Test
+    void theDefaultMinimumGradeIsTheInstitutionsWhenCoursesMayNotOverride() {
+        assertThat(api.put(teacher, base() + "/gradebook/settings", "{\"scale\":10,\"passing\":6}")).hasStatusOk();
+        assertThat(minGrade()).isEqualTo(60);
+        assertThat(api.put(admin, "/api/tenant/grading/scheme", "{\"scale\":100,\"passing\":75,\"courseMayOverride\":false,\"bands\":[]}"))
+                .hasStatusOk();
+        assertThat(minGrade()).isEqualTo(75);
+    }
+
     @Test
     void theDefaultMinimumGradeIsTheCoursePassingGrade() {
         assertThat(minGrade()).isEqualTo(70);   // institución por defecto: 7 sobre 10
@@ -216,6 +342,22 @@ class CertificateGradebookTest extends CertificateFlowSupport {
     String structure() { return base() + "/gradebook/structure"; }
 
     String rootId() { return TenantApi.json(api.get(teacher, structure()), "$.root.id"); }
+
+    void percentRoot() {
+        assertThat(api.put(teacher, structure() + "/categories/" + rootId(), "{\"name\":\"Certificado 1\",\"method\":\"PERCENT\"}")).hasStatusOk();
+    }
+
+    String block(String name, String startsOn, String endsOn) {
+        MvcTestResult r = api.post(teacher, structure() + "/categories",
+                "{\"parentId\":null,\"kind\":\"BLOCK\",\"name\":\"%s\",\"method\":\"SUM\",\"startsOn\":\"%s\",\"endsOn\":\"%s\"}"
+                        .formatted(name, startsOn, endsOn));
+        assertThat(r).hasStatus(201);
+        return TenantApi.<List<String>>json(r, "$..categories[?(@.name=='" + name + "')].id").get(0);
+    }
+
+    Integer printedGrade(String certificateId) {
+        return sql(j -> j.queryForObject("SELECT (snapshot ->> 'gradePercent')::int FROM certificate WHERE id = ?::uuid", Integer.class, certificateId));
+    }
 
     void required(String itemId, boolean required) {
         assertThat(api.put(teacher, "/api/tenant/items/" + itemId + "/required-for-certificate", "{\"required\":%s}".formatted(required)))

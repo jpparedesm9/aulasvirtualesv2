@@ -86,6 +86,13 @@ class IssuedStore {
                 .param("id", id).query((rs, n) -> map(rs)).optional();
     }
 
+    /** La nota impresa en la foto guardada ({@code gradePercent}); nula si no se imprimió o el certificado no existe. */
+    @Transactional(readOnly = true)
+    Integer printedGrade(UUID id) {
+        return jdbc.sql("SELECT (snapshot ->> 'gradePercent')::int FROM certificate WHERE id = :id")
+                .param("id", id).query(Integer.class).optional().orElse(null);
+    }
+
     /** Como {@link #find} pero bloqueando la fila hasta el final de la transacción (regenerar: dos a la vez no pierden un PDF). */
     @Transactional
     Optional<Issued> lock(UUID id) {

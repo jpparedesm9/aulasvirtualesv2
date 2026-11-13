@@ -158,8 +158,7 @@ class CertificateRulesTest {
         assertThat(CertificateRules.approval(both, in)).isEqualTo(Outcome.QUALIFIED);
     }
 
-    // ---- tarea obligatoria no completada: para la aprobación la resuelve la nota (cerrada sin entrega = 0, Ruling 11); para la
-    // ---- participación sigue pendiente
+    // ---- tarea obligatoria cerrada sin entrega (Ruling 11): resuelta con 0 para la aprobación, pendiente para la participación
 
     /** 2 de 3 obligatorios completados; el que falta es una tarea cerrada sin entrega (1 punto, ya sumado a {@code possible}). */
     static Inputs missedOne(Grade g, boolean endorsed) { return new Inputs(2, 3, 1, NO_SESSIONS, g, endorsed); }
@@ -189,14 +188,23 @@ class CertificateRulesTest {
     }
 
     @Test
-    void anUnsubmittedOpenRequiredTaskKeepsTheApprovalInProgress() {
-        // la tarea que falta sigue abierta: la nota no es definitiva
-        assertThat(CertificateRules.approval(approval(), missedOne(grade("10", "10", 0, 1), false))).isEqualTo(Outcome.IN_PROGRESS);
+    void anOpenUnsubmittedRequiredTaskKeepsTheApprovalInProgressEvenWithADefinitiveGrade() {
+        // la tarea que falta sigue abierta y no cuenta en la nota (0 % bajo «Porcentajes» o llegada tras el cierre de su bloque): la
+        // nota es definitiva, pero la tarea obligatoria no está resuelta (ADR-0112: solo la cerrada sin entrega)
+        assertThat(CertificateRules.approval(approval(), new Inputs(2, 3, 0, NO_SESSIONS, grade("10", "10", 0, 0), false)))
+                .isEqualTo(Outcome.IN_PROGRESS);
+    }
+
+    @Test
+    void anUngradedSubmissionDoesNotHideAnOpenRequiredTask() {
+        // A entregada sin calificar (completada) y B abierta sin entrega: «en curso», no «calificando»
+        assertThat(CertificateRules.approval(approval(), new Inputs(1, 2, 0, NO_SESSIONS, grade("0", "0", 1, 1), false)))
+                .isEqualTo(Outcome.IN_PROGRESS);
     }
 
     @Test
     void closedUnsubmittedAssignmentDoesNotCoverOtherMissingItems() {
-        // 1 de 3 completados y solo uno de los dos que faltan es una tarea
+        // 1 de 3 completados y solo uno de los dos que faltan es una tarea cerrada sin entrega
         assertThat(CertificateRules.approval(approval(), new Inputs(1, 3, 1, NO_SESSIONS, grade("10", "11", 0, 0), false)))
                 .isEqualTo(Outcome.IN_PROGRESS);
     }

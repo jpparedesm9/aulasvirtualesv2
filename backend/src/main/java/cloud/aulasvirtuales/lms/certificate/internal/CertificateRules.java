@@ -8,10 +8,10 @@ import java.math.RoundingMode;
 /**
  * Decisión pura por participante (spec frente C §4.1–§4.3, frente E §10), sin base de datos. Los dos tipos son independientes: quien
  * aprueba cumple también la participación. Criterios comunes: todos los ítems obligatorios completados (una tarea exonerada en el libro
- * cuenta como completada) y la asistencia mínima (sin mínimo o sin sesiones celebradas, se cumple). La aprobación lee la nota oficial del
- * calificador (la de «Mis notas», sobre todas las tareas del curso y lo publicado, ADR-0115): las tareas obligatorias que la persona no
- * completó no la frenan por sí mismas, las resuelve la nota cuando es definitiva (una tarea cerrada sin entrega vale 0 y queda resuelta,
- * ADR-0112; para la participación sigue pendiente: quien no entregó no la completó).
+ * cuenta como completada) y la asistencia mínima (sin mínimo o sin sesiones celebradas, se cumple). Para la aprobación, una tarea
+ * obligatoria sin entrega con la fecha de cierre vencida cuenta como resuelta (vale 0 en la nota, ADR-0112); para la participación sigue
+ * pendiente: quien no entregó no la completó. La nota es la oficial del calificador (la de «Mis notas», sobre todas las tareas del curso
+ * y lo publicado, ADR-0115) y además tiene que ser definitiva.
  */
 final class CertificateRules {
 
@@ -39,11 +39,11 @@ final class CertificateRules {
     }
 
     /**
-     * Lo que se sabe del participante. {@code requiredDone}: obligatorios completados (o exonerados); {@code undoneTasks}: de los que no
-     * completó, cuántos son tareas (para la aprobación las resuelve la nota); {@code grade}: la nota oficial, nula si el curso no tiene la
-     * aprobación activa.
+     * Lo que se sabe del participante. {@code requiredDone}: obligatorios completados (o exonerados); {@code missedClosed}: de los que no
+     * completó, cuántos son tareas sin entrega con la fecha de cierre vencida; {@code grade}: la nota oficial, nula si el curso no tiene
+     * la aprobación activa.
      */
-    record Inputs(int requiredDone, int requiredTotal, int undoneTasks, Attendance attendance, Grade grade, boolean endorsed) { }
+    record Inputs(int requiredDone, int requiredTotal, int missedClosed, Attendance attendance, Grade grade, boolean endorsed) { }
 
     private CertificateRules() { }
 
@@ -59,7 +59,7 @@ final class CertificateRules {
      */
     static Outcome approval(CertificateConfig c, Inputs in) {
         if (!c.approval()) return Outcome.NOT_ENABLED;
-        if (!common(c, in, in.requiredDone() + in.undoneTasks())) return Outcome.IN_PROGRESS;
+        if (!common(c, in, in.requiredDone() + in.missedClosed())) return Outcome.IN_PROGRESS;
         Grade g = in.grade();
         if (g == null) return Outcome.IN_PROGRESS;
         if (g.ungraded() > 0) return Outcome.AWAITING_GRADING;
