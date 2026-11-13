@@ -3,12 +3,11 @@ package cloud.aulasvirtuales.lms.assignment.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityCell;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityColumn;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.State;
 import cloud.aulasvirtuales.lms.assignment.AssignmentReturned;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentStore.Config;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityCell;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityColumn;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.State;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -34,7 +33,7 @@ import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
-/** Puerto de notas de las tareas para el calificador: columnas en el orden del curso, celdas en lote y evento de devolución. */
+/** Las tareas como fuente de notas de actividades: columnas en el orden del curso, celdas en lote y evento de devolución. */
 @RecordApplicationEvents
 class AssignmentGradeSourceTest extends AbstractIntegrationTest {
 
@@ -42,7 +41,7 @@ class AssignmentGradeSourceTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @Autowired Materials materials;
     @Autowired AssignmentStore store;
-    @Autowired AssignmentGradeSource source;
+    @Autowired AssignmentGradeQueries source;
     @Autowired javax.sql.DataSource dataSource;
     @Autowired ApplicationEvents events;
     @MockitoSpyBean JdbcTemplate jdbcSpy;
@@ -81,7 +80,7 @@ class AssignmentGradeSourceTest extends AbstractIntegrationTest {
         UUID late = assignment(s2, "Tercera", "5", null, null);        // creada primero, pero su sección va después
         UUID a = assignment(s1, "Primera tarea", "10", yesterday, tomorrow);
         UUID b = assignment(s1, "Segunda tarea", "7.50", tomorrow, null);
-        List<ActivityColumn> cols = TenantContext.runAs(t.tenantId(), () -> source.columns(courseId));
+        List<ActivityColumn> cols = TenantContext.runAs(t.tenantId(), () -> source.columns(courseId, Instant.now()));
         assertThat(cols).extracting(ActivityColumn::itemId).containsExactly(a, b, late);
         assertThat(cols).extracting(ActivityColumn::title).containsExactly("Primera tarea", "Segunda tarea", "Tercera");
         ActivityColumn first = cols.get(0);
@@ -90,6 +89,13 @@ class AssignmentGradeSourceTest extends AbstractIntegrationTest {
         assertThat(first.cutoffAt()).isEqualTo(tomorrow);
         assertThat(cols.get(1).maxPoints()).isEqualByComparingTo("7.5");
         assertThat(cols.get(1).cutoffAt()).isNull();
+        // las tareas conservan la regla de E1: notas siempre visibles y nunca «abiertas» para el cierre del calificador
+        assertThat(source.kind()).isEqualTo(ItemKind.ASSIGNMENT);
+        assertThat(cols).extracting(ActivityColumn::kind).containsOnly(ItemKind.ASSIGNMENT);
+        assertThat(cols).extracting(ActivityColumn::marksVisible).containsOnly(true);
+        assertThat(cols).extracting(ActivityColumn::openUntil).containsOnlyNulls();
+        assertThat(cols.get(0).sectionPosition()).isEqualTo(cols.get(1).sectionPosition()).isLessThan(cols.get(2).sectionPosition());
+        assertThat(cols.get(0).position()).isLessThan(cols.get(1).position());
     }
 
     @Test
@@ -107,7 +113,7 @@ class AssignmentGradeSourceTest extends AbstractIntegrationTest {
         run("UPDATE course_item SET status = 'SCHEDULED', publish_at = now() - interval '1 hour' WHERE id = '" + scheduledPast + "'");
 
         Map<UUID, Boolean> live = new java.util.HashMap<>();
-        TenantContext.runAs(t.tenantId(), () -> source.columns(courseId)).forEach(c -> live.put(c.itemId(), c.live()));
+        TenantContext.runAs(t.tenantId(), () -> source.columns(courseId, Instant.now())).forEach(c -> live.put(c.itemId(), c.live()));
         assertThat(live).containsEntry(published, true).containsEntry(scheduledPast, true)
                 .containsEntry(draft, false).containsEntry(scheduledFuture, false).containsEntry(inDraftSection, false);
     }

@@ -6,4 +6,7 @@ public enum ItemKind {
 
     /** Actividad: sin página, archivo, enlace ni vídeo; su contenido vive en otro módulo. */
     public boolean isActivity() { return this == FORUM || this == ASSIGNMENT; }
+
+    /** Actividad con nota en el calificador (su módulo implementa {@code grading.ActivityGradeSource}). */
+    public boolean isGradable() { return this == ASSIGNMENT; }
 }

@@ -4,13 +4,13 @@ import static cloud.aulasvirtuales.lms.gradebook.internal.ValidationErrors.inval
 
 import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityColumn;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureStore.Cat;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureStore.Itm;
 import cloud.aulasvirtuales.lms.gradebook.internal.Template.Node;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityColumn;
+import cloud.aulasvirtuales.lms.grading.ActivityGrades;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -91,12 +91,12 @@ public class StructureService {
 
     private final Courses courses;
     private final Permissions permissions;
-    private final AssignmentGradeSource activities;
+    private final ActivityGrades activities;
     private final StructureStore store;
     private final TemplateStore templates;
     private final ZoneId zone;
 
-    public StructureService(Courses courses, Permissions permissions, AssignmentGradeSource activities, StructureStore store,
+    public StructureService(Courses courses, Permissions permissions, ActivityGrades activities, StructureStore store,
                             TemplateStore templates, GradebookProperties properties) {
         this.zone = properties.zoneId();
         this.courses = courses;
@@ -605,12 +605,12 @@ public class StructureService {
         return load(course, forWrite, null);
     }
 
-    /** {@code columns}: las tareas ya leídas a una hora dada, o {@code null} para leerlas ahora con el reloj de las tareas. */
+    /** {@code columns}: las actividades ya leídas a una hora dada, o {@code null} para leerlas ahora. */
     private Model load(CourseView course, boolean forWrite, List<ActivityColumn> columns) {
         if (forWrite || !store.rootExists(course.id())) store.lockRoot(course.id(), rootIdOf(course), cut(course.fullName()));
         List<Cat> cats = new ArrayList<>(store.categories(course.id()));
         Cat root = cats.stream().filter(Cat::isRoot).findFirst().orElseThrow();
-        return new Model(course, root, cats, store.items(course.id()), columns != null ? columns : activities.columns(course.id()),
+        return new Model(course, root, cats, store.items(course.id()), columns != null ? columns : activities.columns(course.id(), Instant.now()),
                 templates.current().editable(), zone);
     }
 

@@ -1,11 +1,5 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityCell;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityColumn;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.State;
-import cloud.aulasvirtuales.lms.assignment.CourseGrades;
-import cloud.aulasvirtuales.lms.assignment.CourseGrades.ClosedAssignment;
 import cloud.aulasvirtuales.lms.certificate.internal.CertificateEvaluator.ParticipantStatus;
 import cloud.aulasvirtuales.lms.certificate.internal.CheckQueue.Check;
 import cloud.aulasvirtuales.lms.certificate.internal.CheckQueue.Pending;
@@ -13,6 +7,11 @@ import cloud.aulasvirtuales.lms.certificate.internal.IssuedStore.Issued;
 import cloud.aulasvirtuales.lms.certificate.internal.OrderStore.Kind;
 import cloud.aulasvirtuales.lms.certificate.internal.OrderStore.Order;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityCell;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityColumn;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.Closed;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.State;
+import cloud.aulasvirtuales.lms.grading.ActivityGrades;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -68,8 +67,7 @@ public class CertificateJobs {
     private final IssuanceService issuance;
     private final IssuedStore issued;
     private final Enrollments enrollments;
-    private final CourseGrades grades;
-    private final AssignmentGradeSource activities;
+    private final ActivityGrades activities;
     private final CertificateClock clock;
     /** Transacción corta y propia (una persona de la cola, el avance de una orden). */
     private final TransactionTemplate own;
@@ -77,8 +75,8 @@ public class CertificateJobs {
     private final TransactionTemplate outside;
 
     CertificateJobs(JdbcTemplate jdbc, CheckQueue queue, OrderStore orders, CertificateConfigStore configs, CertificateEvaluator evaluator,
-                    IssuanceService issuance, IssuedStore issued, Enrollments enrollments, CourseGrades grades,
-                    AssignmentGradeSource activities, CertificateClock clock, PlatformTransactionManager txm) {
+                    IssuanceService issuance, IssuedStore issued, Enrollments enrollments,
+                    ActivityGrades activities, CertificateClock clock, PlatformTransactionManager txm) {
         this.jdbc = jdbc;
         this.queue = queue;
         this.orders = orders;
@@ -87,7 +85,6 @@ public class CertificateJobs {
         this.issuance = issuance;
         this.issued = issued;
         this.enrollments = enrollments;
-        this.grades = grades;
         this.activities = activities;
         this.clock = clock;
         this.own = new TransactionTemplate(txm);
@@ -112,7 +109,7 @@ public class CertificateJobs {
         }
         if (!now.isAfter(since.get())) return 0;
         Map<UUID, Set<UUID>> closedByCourse = new LinkedHashMap<>();
-        for (ClosedAssignment a : grades.closedBetween(since.get(), now)) {
+        for (Closed a : activities.closedBetween(since.get(), now)) {
             closedByCourse.computeIfAbsent(a.courseId(), c -> new LinkedHashSet<>()).add(a.itemId());
         }
         int enqueued = 0;

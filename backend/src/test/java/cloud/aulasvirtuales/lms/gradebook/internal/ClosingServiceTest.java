@@ -6,14 +6,21 @@ import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.gradebook.CourseGradebook;
 import cloud.aulasvirtuales.lms.gradebook.CourseGradebook.OfficialGrade;
 import cloud.aulasvirtuales.lms.gradebook.GradebookPersonChanged;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityColumn;
+import cloud.aulasvirtuales.lms.grading.ActivityGrades;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +55,7 @@ class ClosingServiceTest extends AbstractIntegrationTest {
     @Autowired PlatformTransactionManager txManager;
     @Autowired CourseGradebook gradebook;
     @MockitoSpyBean ClosingStore closingStore;
+    @MockitoSpyBean ActivityGrades activityGrades;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -145,6 +153,69 @@ class ClosingServiceTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<List<String>>json(r, "$.ungraded[*].activityItemId")).containsExactly(task);
         assertThat(TenantApi.<List<String>>json(api.get(teacher, blocks(t1) + "/close-preview"), "$.weights[*].categoryId")).containsExactly(t1);
         assertThat(status(t1)).isEqualTo("OPEN");
+    }
+
+    // ---- actividades todavía abiertas para alguien (cuestionarios: aquí una tarea con la columna cambiada, como la daría su fuente)
+
+    @Test
+    void refusesToCloseWithAnOpenActivity() {
+        String t1 = block("Trimestre 1", "SUM", "2099-01-01", "2099-06-30");
+        String t2 = block("Trimestre 2", "SUM", "2099-07-01", "2099-12-31");
+        weights(null, w(t1, "50.00"), w(t2, "50.00"));
+        String open = assignment("Cuestionario", 10, MARCH);
+        String later = assignment("De agosto", 10, AUGUST);                 // abierta también, pero en el otro bloque
+        Instant until = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        tweakColumns(c -> c.itemId().toString().equals(open) || c.itemId().toString().equals(later) ? withOpenUntil(c, until) : c);
+
+        MvcTestResult preview = api.get(teacher, blocks(t1) + "/close-preview");
+        assertThat(TenantApi.<List<String>>json(preview, "$.open[*].activityItemId")).containsExactly(open);
+        assertThat(TenantApi.<List<String>>json(preview, "$.open[*].title")).containsExactly("Cuestionario");
+
+        MvcTestResult r = close(t1);
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_OPEN_ACTIVITIES");
+        assertThat(TenantApi.<List<String>>json(r, "$.open[*].activityItemId")).containsExactly(open);
+        assertThat(TenantApi.<List<String>>json(r, "$.open[*].title")).containsExactly("Cuestionario");
+        assertThat(Instant.parse(TenantApi.<String>json(r, "$.open[0].until"))).isEqualTo(until);
+        assertThat(TenantApi.<List<Object>>json(r, "$.ungraded")).isEmpty();
+        assertThat(TenantApi.<List<Object>>json(r, "$.weights")).isEmpty();
+        assertThat(status(t1)).isEqualTo("OPEN");
+        assertThat(count("gradebook_snapshot")).isZero();
+        assertThat(count("gradebook_item WHERE activity_item_id = '" + open + "'")).isZero();
+
+        tweakColumns(UnaryOperator.identity());                                // ya cerró para todos: se cierra
+        assertThat(TenantApi.<List<Object>>json(api.get(teacher, blocks(t1) + "/close-preview"), "$.open")).isEmpty();
+        assertThat(close(t1)).hasStatusOk();
+    }
+
+    @Test
+    void hiddenMarksColumnIsOutOfTheOfficialViewAndTheSnapshotForStudents() {
+        String t1 = block("Trimestre 1", "SUM", "2099-01-01", "2099-06-30");
+        weights(null, w(t1, "100.00"));
+        String hidden = assignment("Cuestionario", 10, MARCH);
+        String m = manual(t1, "Lección", 10);
+        publish(m);
+        submitAndGrade(student, hidden, studentId, "8");
+        assertThat(grade(teacher, m, studentId, "6", 0)).hasStatusOk();
+        tweakColumns(c -> c.itemId().toString().equals(hidden) ? withHiddenMarks(c) : c);
+
+        MvcTestResult g = grid();
+        assertThat(TenantApi.<List<String>>json(g, "$.columns[?(@.ref=='" + hidden + "')].kind")).containsExactly("ASSIGNMENT");
+        assertThat(TenantApi.<List<Object>>json(g, "$.columns[?(@.ref=='" + hidden + "')].marksVisible")).containsExactly(false);
+        assertThat(TenantApi.<List<Object>>json(g, "$.columns[?(@.ref=='" + m + "')].marksVisible")).containsExactly(true);
+        assertThat(rowCategory(g, studentId, t1)).isEqualTo(6.0);                   // oficial: solo la lección
+        assertThat(TenantApi.<List<Object>>json(g, "$.rows[?(@.userId=='" + studentId + "')].categories['" + t1 + "'].preview.value"))
+                .containsExactly(7.0);                                                // el docente la ve: (8 + 6) / 20
+        MvcTestResult mine = api.get(student, me());
+        assertThat(TenantApi.<List<String>>json(mine, "$.root.categories[?(@.id=='" + t1 + "')].items[*].ref")).containsExactly(m);
+        assertThat(TenantApi.<Object>json(mine, "$.official.value")).isEqualTo(6.0);
+
+        assertThat(close(t1)).hasStatusOk();
+        assertThat(snap(t1, studentId, "cells", hidden, "forStudents")).isEqualTo("false");
+        assertThat(snap(t1, studentId, "cells", m, "forStudents")).isEqualTo("true");
+        assertThat(new BigDecimal(snap(t1, studentId, "totals", t1, "official", "ratio"))).isEqualByComparingTo("0.6");
+        assertThat(new BigDecimal(snap(t1, studentId, "totals", t1, "preview", "ratio"))).isEqualByComparingTo("0.7");
+        assertThat(rowCategory(grid(), studentId, t1)).isEqualTo(6.0);
+        assertThat(TenantApi.<Object>json(api.get(student, me()), "$.official.value")).isEqualTo(6.0);
     }
 
     // ---- la foto: pendientes → 0 solo en ella, manda en la lectura, fija las tareas y no publica nada
@@ -628,7 +699,57 @@ class ClosingServiceTest extends AbstractIntegrationTest {
         assertThat(count("gradebook_category WHERE course_id = '" + next + "' AND template_block_id = '" + tplT1 + "' AND status = 'CLOSED'")).isEqualTo(1);
     }
 
+    @Test
+    void periodCloseReportsCoursesWithOpenActivities() {
+        assertThat(api.put(admin, "/api/tenant/grading/template", "{\"editable\":true,\"nodes\":["
+                + "{\"kind\":\"BLOCK\",\"name\":\"T1\",\"method\":\"SUM\",\"weight\":100,\"startsOn\":\"2099-01-01\",\"endsOn\":\"2099-06-30\",\"children\":[]}]}"))
+                .hasStatusOk();
+        String tplT1 = TenantApi.json(api.get(admin, "/api/tenant/grading/template"), "$.nodes[0].id");
+        String course = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"CUE1\",\"fullName\":\"Con cuestionario\"}"), "$.id");
+        enrol(course, studentId, "student");
+        String open = assignmentIn(admin, course, section(admin, course), "Cuestionario", MARCH);
+        String period = TenantApi.json(api.post(admin, "/api/tenant/periods", "{\"name\":\"Abiertas\"}"), "$.id");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + course, "{\"periodId\":\"%s\"}".formatted(period))).hasStatusOk();
+        Instant until = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        tweakColumns(c -> c.itemId().toString().equals(open) ? withOpenUntil(c, until) : c);
+
+        MvcTestResult r = api.post(admin, "/api/tenant/grading/periods/" + period + "/close-block", "{\"templateBlockId\":\"" + tplT1 + "\"}");
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(r, "$.closed")).isEmpty();
+        assertThat(TenantApi.<List<String>>json(r, "$.blocked[*].courseId")).containsExactly(course);
+        assertThat(TenantApi.<List<String>>json(r, "$.blocked[*].code")).containsExactly("GRADEBOOK_OPEN_ACTIVITIES");
+        assertThat(TenantApi.<List<String>>json(r, "$.blocked[0].open[*].activityItemId")).containsExactly(open);
+        assertThat(TenantApi.<List<String>>json(r, "$.blocked[0].open[*].title")).containsExactly("Cuestionario");
+        assertThat(TenantApi.<List<Object>>json(r, "$.blocked[0].ungraded")).isEmpty();
+        assertThat(count("gradebook_category WHERE course_id = '" + course + "' AND template_block_id = '" + tplT1 + "' AND status = 'OPEN'")).isEqualTo(1);
+    }
+
     // ---- ayudas
+
+    /**
+     * Cambia las columnas de actividades que leen el cierre y la lectura (las dos sobrecargas de {@link ActivityGrades#columns}), como lo
+     * haría la fuente de otra actividad (un cuestionario abierto o con las notas ocultas hasta el cierre).
+     */
+    @SuppressWarnings("unchecked")
+    void tweakColumns(UnaryOperator<ActivityColumn> change) {
+        Mockito.doAnswer(inv -> ((List<ActivityColumn>) inv.callRealMethod()).stream().map(change).toList())
+                .when(activityGrades).columns(Mockito.any(UUID.class), Mockito.any(Instant.class));
+        Mockito.doAnswer(inv -> {
+            Map<UUID, List<ActivityColumn>> out = new LinkedHashMap<>();
+            ((Map<UUID, List<ActivityColumn>>) inv.callRealMethod()).forEach((k, v) -> out.put(k, v.stream().map(change).toList()));
+            return out;
+        }).when(activityGrades).columns(Mockito.<Collection<UUID>>any(), Mockito.any(Instant.class));
+    }
+
+    static ActivityColumn withOpenUntil(ActivityColumn c, Instant until) {
+        return new ActivityColumn(c.itemId(), c.kind(), c.title(), c.maxPoints(), c.dueAt(), c.cutoffAt(), c.live(), c.marksVisible(), until,
+                c.sectionPosition(), c.position());
+    }
+
+    static ActivityColumn withHiddenMarks(ActivityColumn c) {
+        return new ActivityColumn(c.itemId(), c.kind(), c.title(), c.maxPoints(), c.dueAt(), c.cutoffAt(), c.live(), false, c.openUntil(),
+                c.sectionPosition(), c.position());
+    }
 
     List<String> sources(String ref, String userId) {
         return TenantApi.json(api.get(teacher, base() + "/gradebook/cells/history?ref=" + ref + "&userId=" + userId), "$[*].source");

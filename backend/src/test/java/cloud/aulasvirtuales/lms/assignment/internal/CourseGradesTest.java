@@ -3,8 +3,8 @@ package cloud.aulasvirtuales.lms.assignment.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
-import cloud.aulasvirtuales.lms.assignment.CourseGrades;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentStore.Config;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.Closed;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -31,7 +31,7 @@ class CourseGradesTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @Autowired Materials materials;
     @Autowired AssignmentStore store;
-    @Autowired CourseGrades grades;
+    @Autowired AssignmentGradeQueries grades;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -71,13 +71,18 @@ class CourseGradesTest extends AbstractIntegrationTest {
         assertThat(closed(yesterday, now)).isEmpty();                                   // (after, …: el cierre justo en after ya se barrió
         assertThat(closed(yesterday.minusSeconds(1), yesterday)).containsExactly(a);   // …, upTo]
         assertThat(TenantContext.runAs(t.tenantId(), () -> grades.closedBetween(yesterday.minusSeconds(1), yesterday)))
-                .singleElement().satisfies(c -> assertThat(c.courseId()).isEqualTo(courseId));
+                .singleElement().satisfies(c -> {
+                    assertThat(c.courseId()).isEqualTo(courseId);
+                    assertThat(c.at()).isEqualTo(yesterday);
+                    assertThat(c.userId()).isNull();             // una tarea se cierra para todos a la vez
+                    assertThat(c.everyone()).isFalse();          // el barrido solo revisa a quien quedó sin entrega
+                });
     }
 
     // ---- ayudas
 
     private List<UUID> closed(Instant after, Instant upTo) {
-        return TenantContext.runAs(t.tenantId(), () -> grades.closedBetween(after, upTo)).stream().map(CourseGrades.ClosedAssignment::itemId).toList();
+        return TenantContext.runAs(t.tenantId(), () -> grades.closedBetween(after, upTo)).stream().map(Closed::itemId).toList();
     }
 
     private UUID assignment(String points, Instant due, Instant cutoff) {

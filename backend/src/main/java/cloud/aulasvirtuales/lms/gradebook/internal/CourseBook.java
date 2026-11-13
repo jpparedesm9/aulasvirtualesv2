@@ -1,7 +1,5 @@
 package cloud.aulasvirtuales.lms.gradebook.internal;
 
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityCell;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityColumn;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.Model;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureStore.Cat;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureStore.Itm;
@@ -9,6 +7,9 @@ import cloud.aulasvirtuales.lms.gradebook.internal.calc.CellValue;
 import cloud.aulasvirtuales.lms.gradebook.internal.calc.GradeCalculator;
 import cloud.aulasvirtuales.lms.gradebook.internal.calc.Node;
 import cloud.aulasvirtuales.lms.gradebook.internal.calc.Result;
+import cloud.aulasvirtuales.lms.material.ItemKind;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityCell;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityColumn;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,7 +24,7 @@ import java.util.stream.Collectors;
 /**
  * El libro de un curso dispuesto para calcular (spec frente E §5, §6): el árbol de la estructura con sus columnas (tareas con fila o
  * colocadas por fecha, ítems manuales y cualitativos) y, por persona, las celdas que se muestran y los totales en las dos vistas:
- * {@code OFFICIAL} (solo lo que ve el estudiante: ítems publicados y tareas visibles) y {@code PREVIEW} (todo). En un bloque cerrado con
+ * {@code OFFICIAL} (solo lo que ve el estudiante: ítems publicados y actividades visibles con notas visibles) y {@code PREVIEW} (todo). En un bloque cerrado con
  * foto de la persona manda la foto: sus celdas y totales salen de ella y el bloque entra en su padre con el total congelado. Sin E/S.
  */
 final class CourseBook {
@@ -49,13 +50,15 @@ final class CourseBook {
 
     /**
      * Una columna. {@code ref}: id de la tarea o de la fila del ítem; {@code weight}: porcentaje bajo un padre {@code PERCENT} (nulo si
-     * no o si es cualitativo); {@code forStudents}: entra en la vista oficial (manual/cualitativo publicado o tarea visible); {@code
-     * addedAfterClose}: tarea sin fila colocada por su fecha en un bloque cerrado (o bajo uno): al cerrar se fijan todas las tareas del
-     * bloque, así que llegó después del cierre; no está en la foto ni cuenta hasta reabrir y volver a cerrar (Ruling 24).
+     * no o si es cualitativo); {@code forStudents}: entra en la vista oficial (manual/cualitativo publicado, o actividad visible con sus
+     * notas visibles: {@code live && marksVisible}); {@code addedAfterClose}: tarea sin fila colocada por su fecha en un bloque cerrado (o
+     * bajo uno): al cerrar se fijan todas las tareas del bloque, así que llegó después del cierre; no está en la foto ni cuenta hasta reabrir
+     * y volver a cerrar (Ruling 24). {@code kind}: el tipo de la actividad (nulo en ítems del libro); {@code marksVisible}: los estudiantes ya
+     * pueden ver sus notas (siempre en ítems del libro y tareas).
      */
     record Column(UUID ref, UUID rowId, UUID activityItemId, String source, String name, UUID categoryId, BigDecimal maxPoints,
                   List<String> labels, BigDecimal weight, boolean published, Boolean live, boolean virtual, boolean forStudents,
-                  boolean addedAfterClose) {
+                  boolean addedAfterClose, ItemKind kind, boolean marksVisible) {
         boolean isActivity() { return "ACTIVITY".equals(source); }
         boolean counts() { return !"QUALITATIVE".equals(source); }
         /** Tarea con 0 % bajo un padre {@code PERCENT} (sin fila, o fijada al cerrar): «sin porcentaje», no un hijo con porcentaje. */
@@ -111,15 +114,15 @@ final class CourseBook {
             if (i.isActivity() && col == null) continue;      // la tarea ya no existe: su fila no tiene columna
             BigDecimal w = c.isPercent() && !i.isQualitative() ? (i.weight() == null ? ZERO : i.weight()) : null;
             own.add(col != null
-                    ? new Column(col.itemId(), i.id(), col.itemId(), "ACTIVITY", col.title(), c.id(), col.maxPoints(), null, w, true, col.live(), false, col.live(),
-                            false)
+                    ? new Column(col.itemId(), i.id(), col.itemId(), "ACTIVITY", col.title(), c.id(), col.maxPoints(), null, w, true, col.live(), false,
+                            forStudents(col), false, col.kind(), col.marksVisible())
                     : new Column(i.id(), i.id(), null, i.source(), i.name(), c.id(), i.maxPoints(), i.labels(), w, i.published(), null, false, i.published(),
-                            false));
+                            false, null, true));
         }
         boolean closed = inClosed(c);
         for (ActivityColumn col : m.virtualIn(c)) {
             own.add(new Column(col.itemId(), null, col.itemId(), "ACTIVITY", col.title(), c.id(), col.maxPoints(), null, c.isPercent() ? ZERO : null, true,
-                    col.live(), true, col.live(), closed));
+                    col.live(), true, forStudents(col), closed, col.kind(), col.marksVisible()));
         }
         columnsOf.put(c.id(), own);
         columns.addAll(own);
@@ -135,6 +138,9 @@ final class CourseBook {
             }
         }
     }
+
+    /** Una actividad entra en la vista oficial si los estudiantes la ven y ya pueden ver sus notas. */
+    private static boolean forStudents(ActivityColumn col) { return col.live() && col.marksVisible(); }
 
     /** Suma de los porcentajes de los hijos de un padre {@code PERCENT} (categorías e ítems que cuentan), a 2 decimales; nula si no lo es. */
     BigDecimal weightsSum(Cat c) {

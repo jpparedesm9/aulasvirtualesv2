@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.assignment.internal;
 
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource;
+import cloud.aulasvirtuales.lms.material.ItemKind;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -18,11 +19,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Columnas y celdas de las tareas de un curso para el calificador. Las celdas salen de una sola consulta (tareas × usuarios, el
- * mismo patrón que {@link CourseGradeQueries}); el estado se decide en Java con la misma regla de cierre.
+ * Las tareas como fuente de notas de actividades ({@link ActivityGradeSource}, tipo {@code ASSIGNMENT}). Las celdas salen de una sola
+ * consulta (tareas × usuarios); el estado se decide en Java. Cierre = {@code cutoff_at} y, si falta, {@code due_at}; sin ninguno de los
+ * dos una tarea nunca es {@code MISSED} ni se cierra. Las notas de una tarea siempre son visibles ({@code marksVisible}) y una tarea nunca
+ * está «abierta» para el cierre del calificador ({@code openUntil} nulo): conservan la regla de E1.
  */
 @Component
-class AssignmentGradeQueries implements AssignmentGradeSource {
+class AssignmentGradeQueries implements ActivityGradeSource {
 
     /** Misma regla que {@code material.Publication.live}, aplicada a la sección y al ítem. */
     private static final String LIVE = """
@@ -33,18 +36,11 @@ class AssignmentGradeQueries implements AssignmentGradeSource {
                        String feedback, OffsetDateTime gradedAt) { }
 
     private final JdbcClient jdbc;
-    private final AssignmentClock clock;
 
-    AssignmentGradeQueries(JdbcTemplate template, AssignmentClock clock) {
-        this.jdbc = JdbcClient.create(template);
-        this.clock = clock;
-    }
+    AssignmentGradeQueries(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
     @Override
-    @Transactional(readOnly = true)
-    public List<ActivityColumn> columns(UUID courseId) {
-        return columns(courseId, clock.now());
-    }
+    public ItemKind kind() { return ItemKind.ASSIGNMENT; }
 
     @Override
     @Transactional(readOnly = true)
@@ -58,7 +54,7 @@ class AssignmentGradeQueries implements AssignmentGradeSource {
         Map<UUID, List<ActivityColumn>> out = new LinkedHashMap<>();
         if (courseIds.isEmpty()) return out;
         jdbc.sql("""
-                SELECT i.course_id, i.id, i.title, a.max_points, a.due_at, a.cutoff_at, %s AS live
+                SELECT i.course_id, i.id, i.title, a.max_points, a.due_at, a.cutoff_at, %s AS live, s.position AS section_position, i.position
                   FROM course_item i
                   JOIN course_section s ON s.id = i.section_id
                   JOIN assignment_activity a ON a.item_id = i.id
@@ -67,9 +63,10 @@ class AssignmentGradeQueries implements AssignmentGradeSource {
                 .param("courses", courseIds.toArray(UUID[]::new)).param("now", Timestamp.from(now))
                 .query((java.sql.ResultSet rs) -> {
                     out.computeIfAbsent(rs.getObject("course_id", UUID.class), k -> new ArrayList<>())
-                            .add(new ActivityColumn(rs.getObject("id", UUID.class), rs.getString("title"), rs.getBigDecimal("max_points"),
-                                    instant(rs.getObject("due_at", OffsetDateTime.class)), instant(rs.getObject("cutoff_at", OffsetDateTime.class)),
-                                    rs.getBoolean("live")));
+                            .add(new ActivityColumn(rs.getObject("id", UUID.class), ItemKind.ASSIGNMENT, rs.getString("title"),
+                                    rs.getBigDecimal("max_points"), instant(rs.getObject("due_at", OffsetDateTime.class)),
+                                    instant(rs.getObject("cutoff_at", OffsetDateTime.class)), rs.getBoolean("live"), true, null,
+                                    rs.getInt("section_position"), rs.getInt("position")));
                 });
         return out;
     }
@@ -116,6 +113,21 @@ class AssignmentGradeQueries implements AssignmentGradeSource {
                 .list();
         for (Row r : rows) out.get(r.userId()).put(r.itemId(), cell(r, now));
         return out;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Closed> closedBetween(Instant after, Instant upTo) {
+        return jdbc.sql("""
+                SELECT i.course_id, a.item_id, COALESCE(a.cutoff_at, a.due_at) AS closes_at
+                  FROM assignment_activity a
+                  JOIN course_item i ON i.id = a.item_id
+                 WHERE COALESCE(a.cutoff_at, a.due_at) > :after AND COALESCE(a.cutoff_at, a.due_at) <= :upTo
+                 ORDER BY i.course_id, a.item_id""")
+                .param("after", Timestamp.from(after)).param("upTo", Timestamp.from(upTo))
+                .query((rs, n) -> new Closed(rs.getObject("course_id", UUID.class), rs.getObject("item_id", UUID.class), null, false,
+                        rs.getObject("closes_at", OffsetDateTime.class).toInstant()))
+                .list();
     }
 
     private static ActivityCell cell(Row r, Instant now) {

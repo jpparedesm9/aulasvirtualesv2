@@ -4,7 +4,6 @@ import static cloud.aulasvirtuales.lms.gradebook.internal.ValidationErrors.inval
 
 import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityColumn;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
@@ -17,6 +16,7 @@ import cloud.aulasvirtuales.lms.gradebook.internal.CellStore.Value;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureService.Model;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureStore.Cat;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureStore.Itm;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityColumn;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;

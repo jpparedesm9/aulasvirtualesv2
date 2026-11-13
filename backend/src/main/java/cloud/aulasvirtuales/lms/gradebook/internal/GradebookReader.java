@@ -2,8 +2,6 @@ package cloud.aulasvirtuales.lms.gradebook.internal;
 
 import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityCell;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
@@ -19,8 +17,11 @@ import cloud.aulasvirtuales.lms.gradebook.internal.CourseBook.Person;
 import cloud.aulasvirtuales.lms.gradebook.internal.CourseBook.Res;
 import cloud.aulasvirtuales.lms.gradebook.internal.CourseBook.Snapshot;
 import cloud.aulasvirtuales.lms.gradebook.internal.StructureStore.Cat;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityCell;
+import cloud.aulasvirtuales.lms.grading.ActivityGrades;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -69,10 +70,13 @@ public class GradebookReader implements CourseGradebook {
 
     /**
      * {@code ref}: la tarea o la fila del ítem; es la clave de las celdas de cada fila. {@code addedAfterClose}: tarea que llegó por su
-     * fecha a un bloque ya cerrado; la foto manda y no cuenta en él hasta reabrirlo y volver a cerrarlo (Ruling 24).
+     * fecha a un bloque ya cerrado; la foto manda y no cuenta en él hasta reabrirlo y volver a cerrarlo (Ruling 24). {@code kind}: el tipo
+     * de la actividad (nulo en ítems del libro); {@code marksVisible}: {@code false} si los estudiantes aún no ven sus notas (la columna queda
+     * fuera de la vista oficial).
      */
     public record GridColumn(UUID ref, UUID itemId, UUID activityItemId, String source, String name, UUID categoryId, BigDecimal maxPoints,
-                             List<String> labels, BigDecimal weight, boolean published, Boolean live, boolean virtual, boolean addedAfterClose) { }
+                             List<String> labels, BigDecimal weight, boolean published, Boolean live, boolean virtual, boolean addedAfterClose,
+                             ItemKind kind, boolean marksVisible) { }
 
     public record GridWarning(UUID categoryId, String reason, BigDecimal sum) { }
 
@@ -90,8 +94,9 @@ public class GradebookReader implements CourseGradebook {
     public record GridView(int scale, BigDecimal passing, List<GridCategory> categories, List<GridColumn> columns, List<GridWarning> warnings,
                            List<GridRow> rows, int page, int size, int totalRows) { }
 
+    /** {@code kind}: el tipo de la actividad (nulo en ítems del libro). */
     public record MyItem(UUID ref, String source, String name, BigDecimal maxPoints, List<String> labels, BigDecimal weight, BigDecimal effectiveWeight,
-                         String state, BigDecimal points, String label, String exemptReason, String feedback, boolean closed) { }
+                         String state, BigDecimal points, String label, String exemptReason, String feedback, boolean closed, ItemKind kind) { }
 
     /** {@code effectiveWeight}: lo que vale de verdad en su padre tras repartir lo que aún no cuenta («Trimestre 1 vale 33,33 %»). */
     public record MyCategory(UUID id, String kind, String name, String method, BigDecimal weight, BigDecimal effectiveWeight, boolean closed,
@@ -123,12 +128,12 @@ public class GradebookReader implements CourseGradebook {
     private final Enrollments enrollments;
     private final UserAccounts accounts;
     private final StructureService structure;
-    private final AssignmentGradeSource activities;
+    private final ActivityGrades activities;
     private final GradebookReadStore store;
     private final SettingsService settings;
 
     public GradebookReader(Courses courses, Permissions permissions, CourseGroups groups, Enrollments enrollments, UserAccounts accounts,
-                           StructureService structure, AssignmentGradeSource activities, GradebookReadStore store, SettingsService settings) {
+                           StructureService structure, ActivityGrades activities, GradebookReadStore store, SettingsService settings) {
         this.courses = courses;
         this.permissions = permissions;
         this.groups = groups;
@@ -248,7 +253,7 @@ public class GradebookReader implements CourseGradebook {
 
     private static List<GridColumn> gridColumns(CourseBook book) {
         return book.columns().stream().map(c -> new GridColumn(c.ref(), c.rowId(), c.activityItemId(), c.source(), c.name(), c.categoryId(), c.maxPoints(),
-                c.labels(), c.weight(), c.published(), c.live(), c.virtual(), c.addedAfterClose())).toList();
+                c.labels(), c.weight(), c.published(), c.live(), c.virtual(), c.addedAfterClose(), c.kind(), c.marksVisible())).toList();
     }
 
     // ---- «Mis notas»
@@ -280,7 +285,7 @@ public class GradebookReader implements CourseGradebook {
             if (!visible) continue;
             Res ir = person.official().items().get(col.ref());
             items.add(new MyItem(col.ref(), col.source(), col.name(), col.maxPoints(), col.labels(), col.weight(), ir == null ? null : ir.effectiveWeight(),
-                    cell.state(), cell.points(), cell.label(), cell.exemptReason(), cell.feedback(), cell.closed()));
+                    cell.state(), cell.points(), cell.label(), cell.exemptReason(), cell.feedback(), cell.closed(), col.kind()));
         }
         BigDecimal weight = parent != null && parent.isPercent() ? nz(c.weight()) : null;
         return new MyCategory(c.id(), c.kind(), c.name(), c.method(), weight, r == null ? null : r.effectiveWeight(), c.isClosed(), grade(r, scheme), kids,

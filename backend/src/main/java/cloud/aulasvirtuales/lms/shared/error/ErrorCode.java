@@ -122,6 +122,7 @@ public enum ErrorCode {
     GRADEBOOK_BLOCK_OPEN(HttpStatus.CONFLICT, "error.gradebook.block-open"),
     GRADEBOOK_UNGRADED_SUBMISSIONS(HttpStatus.CONFLICT, "error.gradebook.ungraded-submissions"),
     GRADEBOOK_WEIGHTS_INCOMPLETE(HttpStatus.CONFLICT, "error.gradebook.weights-incomplete"),
+    GRADEBOOK_OPEN_ACTIVITIES(HttpStatus.CONFLICT, "error.gradebook.open-activities"),
     PERIOD_NAME_TAKEN(HttpStatus.CONFLICT, "error.period.name-taken"),
     PERIOD_CLOSED(HttpStatus.CONFLICT, "error.period.closed"),
     PERIOD_IN_USE(HttpStatus.CONFLICT, "error.period.in-use"),

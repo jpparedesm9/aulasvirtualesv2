@@ -1,11 +1,12 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource;
-import cloud.aulasvirtuales.lms.assignment.AssignmentGradeSource.ActivityCell;
 import cloud.aulasvirtuales.lms.calendar.LiveAttendance;
 import cloud.aulasvirtuales.lms.certificate.internal.CertificateRules.Grade;
 import cloud.aulasvirtuales.lms.certificate.internal.CertificateRules.Inputs;
 import cloud.aulasvirtuales.lms.gradebook.CourseGradebook;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityCell;
+import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.State;
+import cloud.aulasvirtuales.lms.grading.ActivityGrades;
 import cloud.aulasvirtuales.lms.material.CourseCompletion;
 import cloud.aulasvirtuales.lms.material.CourseCompletion.RequiredItem;
 import cloud.aulasvirtuales.lms.material.ItemKind;
@@ -46,11 +47,11 @@ class CertificateEvaluator {
 
     private final CourseCompletion completion;
     private final CourseGradebook gradebook;
-    private final AssignmentGradeSource activities;
+    private final ActivityGrades activities;
     private final LiveAttendance attendance;
     private final EndorsementStore endorsements;
 
-    CertificateEvaluator(CourseCompletion completion, CourseGradebook gradebook, AssignmentGradeSource activities, LiveAttendance attendance,
+    CertificateEvaluator(CourseCompletion completion, CourseGradebook gradebook, ActivityGrades activities, LiveAttendance attendance,
                          EndorsementStore endorsements) {
         this.completion = completion;
         this.gradebook = gradebook;
@@ -94,7 +95,7 @@ class CertificateEvaluator {
                     continue;
                 }
                 ActivityCell cell = item.kind() == ItemKind.ASSIGNMENT ? mine.get(item.itemId()) : null;
-                boolean missed = cell != null && cell.state() == AssignmentGradeSource.State.MISSED;
+                boolean missed = cell != null && cell.state() == State.MISSED;
                 if (missed || (item.kind() == ItemKind.ASSIGNMENT && frozenMissed.contains(item.itemId()))) missedClosed++;
                 if (pending.size() < MAX_PENDING) pending.add(item);
             }
