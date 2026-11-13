@@ -9,8 +9,10 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -294,6 +296,23 @@ public class BankStore {
                 SELECT EXISTS (SELECT 1 FROM quiz_question WHERE images @> jsonb_build_array(CAST(:asset AS text)))
                     OR EXISTS (SELECT 1 FROM quiz_attempt_question WHERE snapshot -> 'images' @> jsonb_build_array(CAST(:asset AS text)))""")
                 .param("asset", assetId.toString()).query(Boolean.class).single();
+    }
+
+    /**
+     * De {@code assetIds}, las que usa alguna pregunta o alguna foto de intento: la misma regla que {@link #imageReferenced}, para muchas
+     * imágenes en una consulta (el barrido diario de imágenes huérfanas).
+     */
+    @Transactional(readOnly = true)
+    Set<UUID> referencedImages(Collection<UUID> assetIds) {
+        if (assetIds.isEmpty()) return Set.of();
+        return new HashSet<>(jdbc.sql("""
+                SELECT DISTINCT CAST(img AS uuid) FROM (
+                    SELECT jsonb_array_elements_text(images) AS img FROM quiz_question WHERE jsonb_typeof(images) = 'array'
+                    UNION ALL
+                    SELECT jsonb_array_elements_text(snapshot -> 'images') FROM quiz_attempt_question
+                     WHERE jsonb_typeof(snapshot -> 'images') = 'array') r
+                 WHERE img = ANY(CAST(:ids AS text[]))""")
+                .param("ids", assetIds.stream().map(UUID::toString).toArray(String[]::new)).query(UUID.class).list());
     }
 
     // ------------------------------------------------------------------ cursos

@@ -116,6 +116,13 @@ app:
     reminder-lead: PT24H
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
+  quiz:
+    # Cuestionarios: cada tick el envío automático de los intentos vencidos (y de los de cursos de solo lectura), el recordatorio
+    # 24 h antes del cierre y el borrado de vistas previas (24 h) e importaciones vencidas; a diario, las imágenes que nadie usa.
+    tick: PT1M
+    initial-delay: PT1M
+    cleanup-delay: PT24H
+    cleanup-initial-delay: PT10M
   calendar:
     # Calendario: cadencia del recordatorio de eventos, primera pasada y antelación (24 h antes del inicio).
     tick: ${CALENDAR_TICK:PT15M}

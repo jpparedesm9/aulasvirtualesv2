@@ -11,10 +11,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -215,6 +217,45 @@ class AttemptStore {
                  WHERE id = :id AND state = 'IN_PROGRESS'""")
                 .param("state", state).param("at", odt(submittedAt)).param("points", rawPoints).param("max", rawMax)
                 .param("id", attemptId).update();
+    }
+
+    // ------------------------------------------------------------------ tareas periódicas
+
+    /** Intentos en curso (reales o de vista previa) cuya hora límite ya llegó, por el índice de la hora límite. */
+    @Transactional(readOnly = true)
+    List<UUID> overdueIds(Instant now) {
+        return jdbc.sql("SELECT id FROM quiz_attempt WHERE state = 'IN_PROGRESS' AND deadline_at <= :now ORDER BY deadline_at, id")
+                .param("now", odt(now)).query(UUID.class).list();
+    }
+
+    /** Los cursos con algún intento en curso. */
+    @Transactional(readOnly = true)
+    List<UUID> coursesInProgress() {
+        return jdbc.sql("SELECT DISTINCT course_id FROM quiz_attempt WHERE state = 'IN_PROGRESS'").query(UUID.class).list();
+    }
+
+    /** Los intentos en curso de esos cursos. */
+    @Transactional(readOnly = true)
+    List<UUID> inProgressIn(Collection<UUID> courseIds) {
+        if (courseIds.isEmpty()) return List.of();
+        return jdbc.sql("SELECT id FROM quiz_attempt WHERE state = 'IN_PROGRESS' AND course_id = ANY(CAST(:courses AS uuid[])) ORDER BY id")
+                .param("courses", courseIds.toArray(UUID[]::new)).query(UUID.class).list();
+    }
+
+    /** Quienes tienen algún intento real enviado (por calificar o calificado) en el cuestionario. */
+    @Transactional(readOnly = true)
+    Set<UUID> submitterIds(UUID itemId) {
+        return new HashSet<>(jdbc.sql("SELECT DISTINCT user_id FROM quiz_attempt WHERE item_id = :item AND NOT preview AND state <> 'IN_PROGRESS'")
+                .param("item", itemId).query(UUID.class).list());
+    }
+
+    /**
+     * Borra los intentos de vista previa empezados antes de {@code before} (con sus preguntas, en cascada) y devuelve cuántos. Las
+     * imágenes que solo guardaban sus fotos las recoge el barrido diario de imágenes.
+     */
+    @Transactional
+    int deletePreviewsStartedBefore(Instant before) {
+        return jdbc.sql("DELETE FROM quiz_attempt WHERE preview AND started_at < :before").param("before", odt(before)).update();
     }
 
     // ------------------------------------------------------------------ preguntas del intento

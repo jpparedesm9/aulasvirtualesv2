@@ -333,6 +333,22 @@ public class AttemptService {
         });
     }
 
+    /**
+     * El envío automático de la tarea periódica ({@link QuizJobs}), en su propia transacción: bloquea ítem e intento y, si sigue en
+     * curso, lo envía con lo guardado como {@link #finish} (la hora límite como hora de envío si venció; una vista previa sin eventos).
+     * Sin permisos ni {@code requireWritable}: así se envían también los intentos de un curso de solo lectura (spec §7). Devuelve si
+     * lo envió (falso si ya no existe o ya se envió: idempotente).
+     */
+    boolean submitBySystem(UUID attemptId, Instant now) {
+        return Boolean.TRUE.equals(tx.execute(s -> {
+            Optional<Attempt> found = store.find(attemptId);
+            if (found.isEmpty() || !store.lockItemKeyShare(found.get().itemId())) return false;
+            Optional<Attempt> locked = store.findForUpdate(attemptId).filter(Attempt::inProgress);
+            locked.ifPresent(a -> finish(a, now));
+            return locked.isPresent();
+        }));
+    }
+
     /** Bloquea (ítem y luego intento) y, si sigue en curso, lo envía; devuelve el intento como queda. */
     private Attempt lockAndFinish(Attempt a, Instant now) {
         if (!store.lockItemKeyShare(a.itemId())) throw QuizInput.notFound();

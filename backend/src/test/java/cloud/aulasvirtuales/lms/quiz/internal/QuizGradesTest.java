@@ -35,6 +35,19 @@ class QuizGradesTest {
     }
 
     @Test
+    void changingMaxPointsRescalesEveryMethod() {
+        BigDecimal twenty = new BigDecimal("20.00");
+        for (GradeMethod m : GradeMethod.values()) {
+            BigDecimal onTen = QuizGrades.grade(m, THREE, TEN).orElseThrow();
+            assertThat(QuizGrades.grade(m, THREE, twenty)).as(m.name())
+                    .hasValueSatisfying(g -> assertThat(g).isEqualByComparingTo(onTen.multiply(BigDecimal.TWO)));
+        }
+        // 1 de 3 sobre 7,5 puntos, con los decimales exactos (solo se redondea al mostrar)
+        assertThat(QuizGrades.grade(GradeMethod.LAST, List.of(a(1, "1", "3")), new BigDecimal("7.50")))
+                .hasValueSatisfying(g -> assertThat(g).isEqualByComparingTo("2.5"));
+    }
+
+    @Test
     void withoutGradedAttemptsThereIsNoGrade() {
         for (GradeMethod m : GradeMethod.values()) assertThat(QuizGrades.grade(m, List.of(), TEN)).isEmpty();
     }

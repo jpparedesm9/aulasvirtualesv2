@@ -194,9 +194,10 @@ class QuizSchemaTest extends AbstractIntegrationTest {
                 UUID.randomUUID(), tenant, aq, attempt);
         assertThatThrownBy(() -> j.update("UPDATE quiz_grade_history SET source = 'OTHER'")).isInstanceOf(DataIntegrityViolationException.class);
         j.update("DELETE FROM course_item WHERE id = ?", quiz);
+        // por institución: esta conexión no pasa por la RLS y ve las filas que dejan otras pruebas
         for (String t : new String[] {"quiz_activity", "quiz_attempt", "quiz_attempt_question", "quiz_grade_history"}) {
-            assertThat(j.queryForObject("SELECT count(*) FROM " + t, Integer.class)).as(t).isZero();
+            assertThat(j.queryForObject("SELECT count(*) FROM " + t + " WHERE tenant_id = ?", Integer.class, tenant)).as(t).isZero();
         }
-        assertThat(j.queryForObject("SELECT count(*) FROM quiz_question", Integer.class)).isEqualTo(1);
+        assertThat(j.queryForObject("SELECT count(*) FROM quiz_question WHERE tenant_id = ?", Integer.class, tenant)).isEqualTo(1);
     }
 }

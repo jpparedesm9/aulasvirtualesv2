@@ -24,7 +24,8 @@ import java.util.stream.Collectors;
 /**
  * El libro de un curso dispuesto para calcular (spec frente E §5, §6): el árbol de la estructura con sus columnas (tareas con fila o
  * colocadas por fecha, ítems manuales y cualitativos) y, por persona, las celdas que se muestran y los totales en las dos vistas:
- * {@code OFFICIAL} (solo lo que ve el estudiante: ítems publicados y actividades visibles con notas visibles) y {@code PREVIEW} (todo). En un bloque cerrado con
+ * {@code OFFICIAL} (solo lo que ve el estudiante: ítems publicados y actividades visibles con notas visibles; una actividad visible con
+ * notas aún ocultas no cuenta pero deja la nota sin ser definitiva) y {@code PREVIEW} (todo). En un bloque cerrado con
  * foto de la persona manda la foto: sus celdas y totales salen de ella y el bloque entra en su padre con el total congelado. Sin E/S.
  */
 final class CourseBook {
@@ -141,6 +142,13 @@ final class CourseBook {
 
     /** Una actividad entra en la vista oficial si los estudiantes la ven y ya pueden ver sus notas. */
     private static boolean forStudents(ActivityColumn col) { return col.live() && col.marksVisible(); }
+
+    /**
+     * Actividad que los estudiantes ven pero cuyas notas aún no (un cuestionario con «nota después del cierre», antes del cierre general):
+     * fuera de la nota oficial, pero la deja sin ser definitiva, como una celda pendiente de cada persona (Ruling de la Tarea 2 de E2: el
+     * certificado no aprueba con una nota que cambiará al mostrarse). Las tareas nunca: sus notas siempre son visibles.
+     */
+    private static boolean marksHidden(Column col) { return col.isActivity() && Boolean.TRUE.equals(col.live()) && !col.marksVisible(); }
 
     /** Suma de los porcentajes de los hijos de un padre {@code PERCENT} (categorías e ítems que cuentan), a 2 decimales; nula si no lo es. */
     BigDecimal weightsSum(Cat c) {
@@ -297,6 +305,7 @@ final class CourseBook {
             cats.put(k, new Res(photo.ratio(), photo.definitive(), photo.pending(), n == null ? null : n.effectiveWeight()));
         }
         for (Column col : columns) {
+            if (view == View.OFFICIAL && !col.forStudents()) continue;  // una columna de notas ocultas solo está para «pendiente»
             Result.NodeResult n = r.of(col.ref().toString());
             if (n != null) items.put(col.ref(), res(n));          // las de una foto no están en el árbol
         }
@@ -324,10 +333,13 @@ final class CourseBook {
             }
         }
         for (Column col : columnsOf(c)) {
-            if (!col.counts() || (view == View.OFFICIAL && !col.forStudents())) continue;
-            if (col.maxPoints() == null || col.maxPoints().signum() <= 0) continue;
-            CellOut out = cells.get(col.ref());
+            if (!col.counts() || col.maxPoints() == null || col.maxPoints().signum() <= 0) continue;
             BigDecimal w = percent ? (col.weight() == null ? ZERO : col.weight()) : null;
+            if (view == View.OFFICIAL && !col.forStudents()) {
+                if (marksHidden(col)) kids.add(Node.item(col.ref().toString(), w, CellValue.pending(col.maxPoints())));
+                continue;
+            }
+            CellOut out = cells.get(col.ref());
             kids.add(Node.item(col.ref().toString(), w, value(out, col.maxPoints())));
             if ("SUBMITTED".equals(out.state()) && matters && (w == null || w.signum() > 0)) ungraded[0]++;
         }

@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -113,13 +114,43 @@ public class QuizStore {
         jdbc.sql("""
                 UPDATE quiz_activity SET open_at = :open, close_at = :close, time_limit_minutes = :limit, max_attempts = :attempts,
                        grade_method = :method, max_points = :points, password = :password, shuffle_questions = :shuffleQuestions,
-                       shuffle_options = :shuffleOptions, paging = :paging, review = CAST(:review AS jsonb), updated_at = now()
+                       shuffle_options = :shuffleOptions, paging = :paging, review = CAST(:review AS jsonb), updated_at = now(),
+                       reminder_sent_at = CASE WHEN close_at IS DISTINCT FROM :close THEN NULL ELSE reminder_sent_at END
                  WHERE item_id = :item""")
                 .param("open", odt(c.openAt())).param("close", odt(c.closeAt())).param("limit", c.timeLimitMinutes())
                 .param("attempts", c.maxAttempts()).param("method", c.gradeMethod()).param("points", c.maxPoints())
                 .param("password", c.password()).param("shuffleQuestions", c.shuffleQuestions())
                 .param("shuffleOptions", c.shuffleOptions()).param("paging", c.paging())
                 .param("review", json.writeValueAsString(c.review())).param("item", c.itemId()).update();
+    }
+
+    // ------------------------------------------------------------------ calendario y recordatorio
+
+    /** Cuestionarios del curso que cierran en {@code [from, to)}, por cierre. */
+    @Transactional(readOnly = true)
+    List<Config> closingBetween(UUID courseId, Instant from, Instant to) {
+        return jdbc.sql(SELECT + " WHERE i.course_id = :course AND a.close_at >= :from AND a.close_at < :to ORDER BY a.close_at, a.item_id")
+                .param("course", courseId).param("from", odt(from)).param("to", odt(to)).query(this::map).list();
+    }
+
+    /** Cuestionarios de la institución que cierran dentro de {@code lead} y sin recordatorio enviado. */
+    @Transactional(readOnly = true)
+    List<Config> reminderCandidates(Instant now, Duration lead) {
+        return jdbc.sql(SELECT + " WHERE a.reminder_sent_at IS NULL AND a.close_at IS NOT NULL AND a.close_at > :now AND a.close_at <= :limit"
+                        + " ORDER BY a.close_at, a.item_id")
+                .param("now", odt(now)).param("limit", odt(now.plus(lead))).query(this::map).list();
+    }
+
+    /**
+     * Marca el recordatorio como enviado; solo quien lo consigue (una fila) debe avisar. La actualización condicional bloquea la fila:
+     * dos pasadas simultáneas (varias réplicas) no avisan dos veces. Cambiar el cierre lo vuelve a armar ({@link #update}).
+     */
+    @Transactional
+    boolean claimReminder(UUID itemId, Instant now, Duration lead) {
+        return jdbc.sql("""
+                UPDATE quiz_activity SET reminder_sent_at = :now
+                 WHERE item_id = :item AND reminder_sent_at IS NULL AND close_at IS NOT NULL AND close_at > :now AND close_at <= :limit""")
+                .param("now", odt(now)).param("limit", odt(now.plus(lead))).param("item", itemId).update() == 1;
     }
 
     /** Intentos reales (no de vista previa) del cuestionario; con uno ya, la estructura queda bloqueada. */

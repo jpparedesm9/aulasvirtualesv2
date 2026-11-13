@@ -34,6 +34,12 @@ class ImportStore {
                 .param("user", userId).param("course", courseId).update();
     }
 
+    /** Quita las vencidas de la institución; devuelve cuántas. */
+    @Transactional
+    int purgeExpired() {
+        return jdbc.sql("DELETE FROM quiz_import WHERE expires_at <= now()").update();
+    }
+
     @Transactional
     UUID insert(UUID courseId, UUID userId, String format, byte[] content) {
         UUID id = UUID.randomUUID();

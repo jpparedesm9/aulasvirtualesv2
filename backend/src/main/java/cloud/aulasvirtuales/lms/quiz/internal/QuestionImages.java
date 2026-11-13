@@ -21,7 +21,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -176,13 +175,17 @@ public class QuestionImages {
 
     /**
      * En la transacción en curso: borra las imágenes que ya no usa ninguna pregunta ni ninguna foto de intento (la fila ya, el
-     * objeto de S3 tras el commit).
+     * objeto de S3 tras el commit), y devuelve cuántas.
      */
-    void deleteUnreferenced(Collection<UUID> assetIds) {
-        Set<UUID> candidates = new LinkedHashSet<>(assetIds);
-        for (UUID id : candidates) {
-            if (!store.imageReferenced(id) && assets.find(id).filter(QuestionImages::isQuizImage).isPresent()) assets.delete(id);
+    int deleteUnreferenced(Collection<UUID> assetIds) {
+        int deleted = 0;
+        for (UUID id : new LinkedHashSet<>(assetIds)) {
+            if (!store.imageReferenced(id) && assets.find(id).filter(QuestionImages::isQuizImage).isPresent()) {
+                assets.delete(id);
+                deleted++;
+            }
         }
+        return deleted;
     }
 
     private static boolean isQuizImage(AssetView a) { return AssetPurpose.QUIZ_IMAGE.name().equals(a.purpose()); }

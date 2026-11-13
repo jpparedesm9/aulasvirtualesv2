@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -70,6 +71,14 @@ public class ImportService {
             return pending.insert(courseId, me, format, bytes);
         });
         return report.withToken(token.toString());
+    }
+
+    /**
+     * Borra las importaciones vencidas de la institución del contexto (reloj de la base) y devuelve cuántas; la tarea periódica del
+     * cuestionario la llama para que el archivo de una vista previa abandonada no se quede en la base.
+     */
+    public int purgeExpired() {
+        return Optional.ofNullable(tx.execute(s -> pending.purgeExpired())).orElse(0);
     }
 
     /**

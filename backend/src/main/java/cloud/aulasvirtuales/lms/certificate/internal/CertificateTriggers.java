@@ -6,6 +6,8 @@ import cloud.aulasvirtuales.lms.assignment.AssignmentSubmitted;
 import cloud.aulasvirtuales.lms.calendar.MeetingJoined;
 import cloud.aulasvirtuales.lms.gradebook.GradebookPersonChanged;
 import cloud.aulasvirtuales.lms.material.ItemCompleted;
+import cloud.aulasvirtuales.lms.quiz.QuizAttemptSubmitted;
+import cloud.aulasvirtuales.lms.quiz.QuizGradeChanged;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -20,10 +22,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Los actos sobre la persona que pueden hacerla cumplir (spec frente C §4.6, frente E §10) la encolan para re-evaluarla: completar un
- * ítem, entregar, ser calificada o que le devuelvan una tarea calificada, un cambio de su nota en el libro (celda manual escrita,
- * corregida o vaciada, exoneración puesta o quitada), entrar a una sesión en vivo y recibir el visto bueno (este lo llama
- * {@link CertificateService#endorse} directamente). El cierre vencido de una tarea lo encola el barrido de {@link CertificateJobs}. Nada
+ * Los actos sobre la persona que pueden hacerla cumplir (spec frente C §4.6, frente E §10, E2 §9) la encolan para re-evaluarla: completar
+ * un ítem, entregar, ser calificada o que le devuelvan una tarea calificada, enviar un intento de cuestionario o que cambie su nota en él,
+ * un cambio de su nota en el libro (celda manual escrita, corregida o vaciada, exoneración puesta o quitada), entrar a una sesión en vivo
+ * y recibir el visto bueno (este lo llama {@link CertificateService#endorse} directamente). El cierre vencido de una tarea o de un
+ * cuestionario lo encola el barrido de {@link CertificateJobs}. Nada
  * más encola: ningún cambio del personal sobre todo el curso (publicar un ítem, cerrar un bloque o el curso, cambiar la estructura;
  * ADR-0113): el libro no publica nada para esos.
  * <p>
@@ -63,6 +66,14 @@ class CertificateTriggers {
     /** Le quitaron la nota a una entrega: su nota oficial cambia (vuelve a «calificando»). */
     @EventListener
     void onReturned(AssignmentReturned e) { inAct("AssignmentReturned", e.courseId(), List.of(e.userId())); }
+
+    /** Envió un intento real de un cuestionario (el primero completa el ítem: participación). */
+    @EventListener
+    void onQuizSubmitted(QuizAttemptSubmitted e) { inAct("QuizAttemptSubmitted", e.courseId(), List.of(e.userId())); }
+
+    /** Su nota en un cuestionario pudo cambiar (intento corregido al enviar, ensayo calificado o recalificación). */
+    @EventListener
+    void onQuizGraded(QuizGradeChanged e) { inAct("QuizGradeChanged", e.courseId(), List.of(e.userId())); }
 
     /** Cambió la nota de esta persona en el libro; solo de ella (el libro nunca lo publica por acciones sobre todo el curso). */
     @EventListener
