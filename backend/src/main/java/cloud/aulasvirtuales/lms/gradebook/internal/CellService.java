@@ -110,9 +110,11 @@ public class CellService {
         if ("MANUAL".equals(item.source())) {
             if (clean(in.label()) != null) throw invalid("label", "not_allowed");
             points = points(in.points(), item.maxPoints());
-        } else {
+        } else if ("QUALITATIVE".equals(item.source())) {
             if (in.points() != null) throw invalid("points", "not_allowed");
             label = label(in.label(), item.labels());
+        } else {
+            throw invalid(idField, "not_gradable");     // una fuente nueva tendrá su propia regla; nunca se valida como otra
         }
         Optional<Row> current = store.lock(target.key(), userId);
         Value before = check(target.key(), userId, current, in.version());
@@ -148,7 +150,7 @@ public class CellService {
     // ---- historial
 
     /**
-     * Historial de una celda ({@code ref}: el ítem o la tarea), lo más reciente primero. Con {@code assignment:grade} (las personas que ve)
+     * Historial de una celda ({@code ref}: el ítem, la tarea o la fila de la tarea, como al escribir), lo más reciente primero. Con {@code assignment:grade} (las personas que ve)
      * o {@code grades:viewall} (todas); 403 al resto, 404 si la persona no es estudiante del curso o no la ve.
      */
     @Transactional(readOnly = true)
@@ -159,7 +161,9 @@ public class CellService {
         if (!viewAll && !permissions.has(me, Capabilities.ASSIGNMENT_GRADE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         if (ref == null) throw invalid("ref", "required");
         requirePerson(course, userId, !viewAll);
-        List<HistoryRow> rows = store.history(courseId, userId, ref);
+        // como al escribir: la fila de una tarea lleva a la tarea; algo que no es de este curso, 404
+        UUID cell = resolve(structure.readModel(course, Instant.now(), false), ref, null).key().ref();
+        List<HistoryRow> rows = store.history(courseId, userId, cell);
         Set<UUID> actors = new LinkedHashSet<>();
         rows.forEach(r -> { if (r.actorId() != null) actors.add(r.actorId()); });
         Map<UUID, String> names = new HashMap<>();
@@ -239,7 +243,10 @@ public class CellService {
         return new DomainException(ErrorCode.GRADEBOOK_CONFLICT).withProperty("current", view(key, userId, current));
     }
 
-    /** Guarda el cambio con su historial y su evento; sin cambio no escribe nada. Una celda que queda vacía se borra (vuelve a la versión 0). */
+    /**
+     * Guarda el cambio con su historial y su evento; sin cambio no escribe nada. Una celda que queda vacía sigue como fila (sin nada) y
+     * su versión sube: nunca vuelve atrás, así un cliente con una versión vieja no pisa lo que se escribió después de vaciarla.
+     */
     private CellView write(CourseView course, Key key, UUID userId, Optional<Row> current, Value before, Value after, String reason, String source) {
         if (after.sameAs(before)) return view(key, userId, current);
         UUID me = currentUser();
@@ -247,9 +254,6 @@ public class CellService {
         if (current.isEmpty()) {
             if (!store.insert(course.id(), key, userId, after, me)) throw conflict(key, userId, store.lock(key, userId));    // otra la creó antes
             saved = store.lock(key, userId);
-        } else if (after.isEmpty()) {
-            store.delete(current.get().id());
-            saved = Optional.empty();
         } else {
             store.update(current.get().id(), after, me);
             saved = store.lock(key, userId);

@@ -6,9 +6,15 @@ import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.gradebook.GradebookPersonChanged;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -81,10 +87,11 @@ class CellServiceTest extends AbstractIntegrationTest {
         MvcTestResult cleared = grade(teacher, m, studentId, "null", 2);
         assertThat(cleared).hasStatusOk();
         assertThat(TenantApi.<Object>json(cleared, "$.points")).isNull();
-        assertThat(TenantApi.<Object>json(cleared, "$.version")).isEqualTo(0);        // vacía = como si no existiera
+        assertThat(TenantApi.<Object>json(cleared, "$.version")).isEqualTo(3);        // la fila vaciada sigue: la versión nunca vuelve atrás
         assertThat(cell(grid(), studentId, m, "state")).isEqualTo("PENDING");
         assertThat(cell(grid(), studentId, m, "points")).isNull();
-        assertThat(grade(teacher, m, studentId, "7", 0)).hasStatusOk();               // y se vuelve a escribir desde la versión 0
+        assertThat(cell(grid(), studentId, m, "version")).isEqualTo(3);              // la cuadrícula la trae para la siguiente escritura
+        assertThat(grade(teacher, m, studentId, "7", 3)).hasStatusOk();
 
         MvcTestResult h = history(teacher, m, studentId);
         assertThat(h).hasStatusOk();
@@ -243,10 +250,30 @@ class CellServiceTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<List<Object>>json(history(teacher, missed, studentId), "$[*].source")).containsExactly("EXEMPT");
         assertThat(events.stream(GradebookPersonChanged.class).count()).isEqualTo(2);
 
-        // otro curso: su tarea no es de este
+    }
+
+    /** Una tarea o un ítem de otro curso no se califican, exoneran ni consultan desde este: 404. */
+    @Test
+    void itemsOfAnotherCourseAreNotFound() {
         String other = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"CEL2\",\"fullName\":\"Celdas 2\"}"), "$.id");
-        assertThat(exempt(teacher, "activityItemId", UUID.randomUUID().toString(), studentId, true, "Viaje", 0)).hasStatus(404);
-        assertThat(other).isNotNull();
+        String otherSection = TenantApi.json(api.post(admin, "/api/tenant/courses/" + other + "/sections", "{\"title\":\"Unidad\"}"), "$.id");
+        MvcTestResult created = api.post(admin, "/api/tenant/courses/" + other + "/assignments/sections/" + otherSection,
+                "{\"title\":\"Ajena\",\"instructions\":\"Escribe.\",\"acceptFiles\":false,\"acceptText\":true,\"acceptLink\":false,\"maxPoints\":10,\"dueAt\":null}");
+        assertThat(created).hasStatus(201);
+        String otherTask = TenantApi.json(created, "$.itemId");
+        MvcTestResult item = api.post(admin, "/api/tenant/courses/" + other + "/gradebook/structure/items",
+                "{\"categoryId\":null,\"source\":\"MANUAL\",\"name\":\"Ajeno\",\"maxPoints\":10}");
+        assertThat(item).hasStatus(201);
+        String otherManual = TenantApi.<List<String>>json(item, "$..items[?(@.name=='Ajeno')].id").get(0);
+        manual(null, "Propio", 10);                    // este curso ya tiene libro
+
+        assertThat(exempt(teacher, "activityItemId", otherTask, studentId, true, "Viaje", 0)).hasStatus(404);
+        assertThat(exempt(teacher, "itemId", otherTask, studentId, true, "Viaje", 0)).hasStatus(404);
+        assertThat(exempt(teacher, "itemId", otherManual, studentId, true, "Viaje", 0)).hasStatus(404);
+        assertThat(grade(teacher, otherManual, studentId, "5", 0)).hasStatus(404);
+        assertThat(history(teacher, otherManual, studentId)).hasStatus(404);
+        assertThat(history(teacher, otherTask, studentId)).hasStatus(404);
+        assertThat(count("gradebook_cell")).isZero();
     }
 
     @Test
@@ -265,9 +292,94 @@ class CellServiceTest extends AbstractIntegrationTest {
         // la misma celda por la tarea: la versión ya es 1
         assertThat(exempt(teacher, "activityItemId", task, studentId, false, null, 1)).hasStatusOk();
         assertThat(cell(grid(), studentId, task, "state")).isEqualTo("PENDING");
+        // el historial se pide igual por la fila o por la tarea
+        assertThat(TenantApi.<List<Object>>json(history(teacher, rowId, studentId), "$[*].source")).containsExactly("EXEMPT", "EXEMPT");
+        assertThat(TenantApi.<List<Object>>json(history(teacher, task, studentId), "$[*].source")).containsExactly("EXEMPT", "EXEMPT");
+        assertThat(history(teacher, UUID.randomUUID().toString(), studentId)).hasStatus(404);
     }
 
     // ---- versión optimista (Review Focus 4)
+
+    /** Ruling 21 revisado: vaciar no devuelve la versión a 0, así una pestaña con la versión de antes de vaciar no pisa lo nuevo. */
+    @Test
+    void aClearedCellKeepsCountingVersionsSoAStaleTabCannotOverwrite() {
+        String m = manual(null, "Lección", 10);
+        assertThat(grade(teacher, m, studentId, "8", 0)).hasStatusOk();                         // v1: la pestaña A ve 8@v1
+        assertThat(TenantApi.<Object>json(grade(teacher, m, studentId, "null", 1), "$.version")).isEqualTo(2);
+        assertThat(TenantApi.<Object>json(grade(teacher, m, studentId, "9", 2), "$.version")).isEqualTo(3);
+
+        MvcTestResult stale = grade(teacher, m, studentId, "7", 1);                                // A escribe con su v1
+        assertThat(stale).hasStatus(409);
+        assertThat(TenantApi.<Object>json(stale, "$.code")).isEqualTo("GRADEBOOK_CONFLICT");
+        assertThat(TenantApi.<Object>json(stale, "$.current.points")).isEqualTo(9.0);
+        assertThat(TenantApi.<Object>json(stale, "$.current.version")).isEqualTo(3);
+        assertThat(grade(teacher, m, studentId, "7", 0)).hasStatus(409);                          // tampoco «como si no existiera»
+        assertThat(cell(grid(), studentId, m, "points")).isEqualTo(9.0);
+    }
+
+    /**
+     * Dos primeras escrituras a la vez en la misma celda: la otra transacción la crea y aún no confirma; la petición espera en el índice
+     * único, no inserta nada y responde 409 con el valor de la que ganó.
+     */
+    @Test
+    void twoFirstWritesAtOnceLeaveOneWinnerAndA409WithItsValue() throws Exception {
+        String m = manual(null, "Lección", 10);
+        try (Connection winner = dataSource.getConnection()) {
+            winner.setAutoCommit(false);
+            try (Statement st = winner.createStatement()) {
+                st.execute("SELECT set_config('app.tenant_id', '" + t.tenantId() + "', true)");
+                st.execute("INSERT INTO gradebook_cell (id, tenant_id, item_id, course_id, user_id, points, version) VALUES ('" + UUID.randomUUID() + "', '"
+                        + t.tenantId() + "', '" + m + "', '" + courseId + "', '" + studentId + "', 5.00, 1)");
+            }
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            try {
+                Future<MvcTestResult> loser = pool.submit(() -> grade(teacher, m, studentId, "8", 0));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+                while (!waitingOnACellInsert()) {
+                    assertThat(loser.isDone()).as("the second write should wait for the first").isFalse();
+                    assertThat(System.nanoTime()).as("the second write never reached the insert").isLessThan(deadline);
+                    Thread.sleep(50);
+                }
+                winner.commit();
+                MvcTestResult r = loser.get(20, TimeUnit.SECONDS);
+                assertThat(r).hasStatus(409);
+                assertThat(TenantApi.<Object>json(r, "$.code")).isEqualTo("GRADEBOOK_CONFLICT");
+                assertThat(TenantApi.<Object>json(r, "$.current.points")).isEqualTo(5.0);
+                assertThat(TenantApi.<Object>json(r, "$.current.version")).isEqualTo(1);
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+        assertThat(count("gradebook_cell WHERE item_id = '" + m + "'")).isEqualTo(1);
+        assertThat(count("gradebook_cell_history WHERE ref = '" + m + "'")).isZero();
+    }
+
+    /** Una celda vaciada no está «en uso»: no impide borrar su categoría ni aplicar la plantilla. */
+    @Test
+    void anEmptiedCellDoesNotKeepItsCategoryOrTheTemplateFromChanging() {
+        percentRoot();
+        MvcTestResult cat = api.post(teacher, structure() + "/categories", "{\"parentId\":null,\"kind\":\"CATEGORY\",\"name\":\"Extra\",\"method\":\"SUM\"}");
+        assertThat(cat).hasStatus(201);
+        String extra = TenantApi.<List<String>>json(cat, "$..categories[?(@.name=='Extra')].id").get(0);
+        String m = manual(extra, "Lección", 10);
+        assertThat(grade(teacher, m, studentId, "5", 0)).hasStatusOk();
+        assertThat(api.delete(teacher, structure() + "/categories/" + extra)).hasStatus(409).bodyJson().extractingPath("$.code")
+                .isEqualTo("GRADEBOOK_CATEGORY_IN_USE");
+        assertThat(grade(teacher, m, studentId, "null", 1)).hasStatusOk();
+        assertThat(count("gradebook_cell WHERE item_id = '" + m + "'")).isEqualTo(1);           // la fila vaciada sigue
+        assertThat(api.delete(teacher, structure() + "/categories/" + extra)).hasStatusOk();
+
+        String task = assignment("Ensayo", 10, null);
+        assertThat(exempt(teacher, "activityItemId", task, studentId, true, "Viaje", 0)).hasStatusOk();
+        assertThat(api.put(admin, "/api/tenant/grading/template", "{\"editable\":true,\"nodes\":[{\"kind\":\"BLOCK\",\"name\":\"Trimestre 1\","
+                + "\"method\":\"SUM\",\"weight\":100,\"children\":[]}]}")).hasStatusOk();
+        assertThat(api.post(teacher, structure() + "/template/apply", "{}")).hasStatus(409).bodyJson().extractingPath("$.code")
+                .isEqualTo("GRADEBOOK_TEMPLATE_NOT_APPLICABLE");
+        assertThat(exempt(teacher, "activityItemId", task, studentId, false, null, 1)).hasStatusOk();
+        assertThat(api.post(teacher, structure() + "/template/apply", "{}")).hasStatusOk();
+        assertThat(cell(grid(), studentId, task, "state")).isEqualTo("PENDING");
+        assertThat(cell(grid(), studentId, task, "version")).isEqualTo(2);
+    }
 
     @Test
     void aStaleVersionIs409WithTheCurrentValue() {
@@ -462,11 +574,22 @@ class CellServiceTest extends AbstractIntegrationTest {
         return TenantApi.<List<String>>json(r, "$..items[?(@.name=='" + name + "')].id").get(0);
     }
 
-    String block(String name, String method, String startsOn, String endsOn) {
+    void percentRoot() {
         if (!"PERCENT".equals(TenantApi.json(api.get(teacher, structure()), "$.root.method"))) {
             String root = TenantApi.json(api.get(teacher, structure()), "$.root.id");
             assertThat(api.put(teacher, structure() + "/categories/" + root, "{\"name\":\"Celdas 1\",\"method\":\"PERCENT\"}")).hasStatusOk();
         }
+    }
+
+    /** ¿Hay una sesión esperando un bloqueo en un INSERT de celdas? (la segunda escritura, detenida en el índice único) */
+    boolean waitingOnACellInsert() {
+        Integer n = new JdbcTemplate(dataSource).queryForObject("""
+                SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%INSERT INTO gradebook_cell %'""", Integer.class);
+        return n != null && n > 0;
+    }
+
+    String block(String name, String method, String startsOn, String endsOn) {
+        percentRoot();
         MvcTestResult r = api.post(teacher, structure() + "/categories",
                 "{\"parentId\":null,\"kind\":\"BLOCK\",\"name\":\"%s\",\"method\":\"%s\",\"startsOn\":\"%s\",\"endsOn\":\"%s\"}"
                         .formatted(name, method, startsOn, endsOn));

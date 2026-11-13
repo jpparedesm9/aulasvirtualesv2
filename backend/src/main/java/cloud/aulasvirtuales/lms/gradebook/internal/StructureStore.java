@@ -95,16 +95,24 @@ class StructureStore {
         return out;
     }
 
-    /** ¿Alguna celda de estos ítems (por ítem o por actividad)? */
+    /**
+     * Una celda con algo (puntos, etiqueta o exoneración). Una celda vaciada sigue como fila (sin nada, para que su versión no vuelva
+     * atrás) y para todo lo demás es como si no existiera: pendiente, y no cuenta como «en uso».
+     */
+    static final String NOT_EMPTY = "(points IS NOT NULL OR label IS NOT NULL OR exempt)";
+
+    /** ¿Alguna celda con algo en estos ítems (por ítem o por actividad)? */
     boolean hasCells(Collection<UUID> itemIds, Collection<UUID> activityItemIds) {
         if (itemIds.isEmpty() && activityItemIds.isEmpty()) return false;
         return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM gradebook_cell WHERE item_id = ANY (CAST(? AS uuid[])) OR activity_item_id = ANY (CAST(? AS uuid[])))""", Boolean.class,
-                pg(itemIds), pg(activityItemIds)));
+                SELECT EXISTS (SELECT 1 FROM gradebook_cell
+                                WHERE (item_id = ANY (CAST(? AS uuid[])) OR activity_item_id = ANY (CAST(? AS uuid[]))) AND %s)""".formatted(NOT_EMPTY),
+                Boolean.class, pg(itemIds), pg(activityItemIds)));
     }
 
     boolean courseHasCells(UUID courseId) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM gradebook_cell WHERE course_id = ?)", Boolean.class, courseId));
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM gradebook_cell WHERE course_id = ? AND " + NOT_EMPTY + ")", Boolean.class,
+                courseId));
     }
 
     boolean hasSnapshots(Collection<UUID> categoryIds) {
@@ -173,8 +181,9 @@ class StructureStore {
 
     record CellRow(UUID userId, BigDecimal points, String label, boolean exempt, String exemptReason) { }
 
+    /** Las celdas con algo de un ítem (las vaciadas no dejan rastro al borrarlo: su historial ya está). */
     List<CellRow> cellsOf(UUID itemId) {
-        return jdbc.query("SELECT user_id, points, label, exempt, exempt_reason FROM gradebook_cell WHERE item_id = ?",
+        return jdbc.query("SELECT user_id, points, label, exempt, exempt_reason FROM gradebook_cell WHERE item_id = ? AND " + NOT_EMPTY,
                 (rs, n) -> new CellRow(rs.getObject(1, UUID.class), rs.getBigDecimal(2), rs.getString(3), rs.getBoolean(4), rs.getString(5)), itemId);
     }
 

@@ -28,11 +28,9 @@ class CellStore {
         UUID ref() { return itemId != null ? itemId : activityItemId; }
     }
 
-    /** El valor de una celda; {@link #EMPTY} es una celda que no existe (pendiente, sin exonerar). */
+    /** El valor de una celda; {@link #EMPTY}: sin nota ni exoneración (pendiente), exista la fila o no. */
     record Value(BigDecimal points, String label, boolean exempt, String reason) {
         static final Value EMPTY = new Value(null, null, false, null);
-
-        boolean isEmpty() { return points == null && label == null && !exempt; }
 
         boolean sameAs(Value o) {
             boolean samePoints = points == null ? o.points == null : o.points != null && points.compareTo(o.points) == 0;
@@ -74,11 +72,6 @@ class CellStore {
         jdbc.update("""
                 UPDATE gradebook_cell SET points = ?, label = ?, exempt = ?, exempt_reason = ?, updated_by = ?, updated_at = now(), version = version + 1
                  WHERE id = ?""", v.points(), v.label(), v.exempt(), v.reason(), actorId, id);
-    }
-
-    /** Una celda que queda vacía (sin nota ni exoneración) se borra: vuelve a ser pendiente, con versión 0. */
-    void delete(UUID id) {
-        jdbc.update("DELETE FROM gradebook_cell WHERE id = ?", id);
     }
 
     /** {@code source}: GRID o EXEMPT; antes y después como {@code {points, label, exempt, reason}}. */

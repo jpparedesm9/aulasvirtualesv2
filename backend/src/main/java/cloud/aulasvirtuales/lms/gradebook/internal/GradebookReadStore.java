@@ -46,7 +46,11 @@ class GradebookReadStore {
         this.json = json;
     }
 
-    /** {@code userId → ref → celda} del libro (manuales, cualitativas y exoneraciones de tareas) de estas personas en el curso. */
+    /**
+     * {@code userId → ref → celda} del libro (manuales, cualitativas y exoneraciones de tareas) de estas personas en el curso. Trae también
+     * las celdas vaciadas (sin puntos, etiqueta ni exoneración): {@link CourseBook} las trata como pendientes, igual que una que no existe,
+     * pero su versión tiene que llegar a la cuadrícula para la siguiente escritura.
+     */
     Map<UUID, Map<UUID, BookCell>> cells(UUID courseId, Collection<UUID> userIds) {
         Map<UUID, Map<UUID, BookCell>> out = new HashMap<>();
         if (userIds.isEmpty()) return out;
