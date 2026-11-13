@@ -12,8 +12,14 @@ function mockApi({ view = tree(), scheme = settings(), write = () => undefined }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const call = { method: String(init?.method ?? 'GET'), url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined };
     calls.push(call);
-    if (call.method !== 'GET') return write(call) ?? Response.json(view);
+    if (call.method !== 'GET') {
+      const custom = write(call);
+      if (custom) return custom;
+      if (/\/(close|reopen)$/.test(call.url)) return Response.json({ categoryId: 'b1', status: 'CLOSED', version: 9, snapshots: 3, missedCells: 0, pinnedTasks: 0 });
+      return Response.json(view);
+    }
     if (call.url.endsWith('/gradebook/settings')) return Response.json(scheme);
+    if (call.url.endsWith('/close-preview')) return Response.json({ categoryId: 'b1', students: 3, zeroCells: [], ungraded: [], weights: [], unweighted: [] });
     return Response.json(view);
   });
 }
@@ -100,10 +106,74 @@ describe('StructurePanel', () => {
     // sus ítems sí: se añaden y se reparten (los porcentajes de las categorías de la plantilla quedan fijos en el editor)
     expect(within(menu).getByRole('menuitem', { name: 'Añadir ítem' })).not.toHaveAttribute('data-disabled');
     expect(within(menu).getByRole('menuitem', { name: 'Porcentajes' })).not.toHaveAttribute('data-disabled');
+    // cerrar no cambia la estructura: la plantilla fija no lo impide
+    expect(within(menu).getByRole('menuitem', { name: 'Cerrar bloque' })).not.toHaveAttribute('data-disabled');
     await userEvent.keyboard('{Escape}');
-    // en la raíz tampoco se añaden bloques junto a los de la plantilla
+    // en la raíz tampoco se añaden bloques junto a los de la plantilla, y el aviso del panel lo explica
+    expect(screen.getByRole('button', { name: 'Acciones de «Matemática»' })).toHaveAccessibleDescription(/La institución fijó la estructura de su plantilla/);
     menu = await openMenu('Matemática');
     expect(within(menu).getByRole('menuitem', { name: 'Añadir categoría' })).toHaveAttribute('data-disabled');
+  });
+
+  it('quien solo administra el curso cierra un bloque desde su menú (Ruling 41)', async () => {
+    mockApi();
+    show({ standalone: true });
+    await ready();
+    const menu = await openMenu('Trimestre 1');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Cerrar bloque' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cerrar «Trimestre 1»' });
+    expect(await within(dialog).findByText('Se guardará la nota de 3 estudiantes.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar bloque' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({ method: 'POST', url: '/bff/tenant/courses/c1/gradebook/blocks/b1/close', body: { version: 4 } });
+  });
+
+  it('reabre un bloque cerrado con su motivo; las notas del curso se cierran desde la raíz', async () => {
+    mockApi();
+    show();
+    await ready();
+    expect(screen.getByRole('button', { name: 'Acciones de «Trimestre 2»' })).toHaveAccessibleDescription(/reábrelo con «Reabrir bloque»/);
+    let menu = await openMenu('Trimestre 2');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Reabrir bloque' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reabrir «Trimestre 2»' });
+    await userEvent.type(within(dialog).getByLabelText('Motivo'), 'Corrección');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reabrir' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({ method: 'POST', url: '/bff/tenant/courses/c1/gradebook/blocks/b2/reopen', body: { reason: 'Corrección', version: 5 } });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    menu = await openMenu('Matemática');
+    expect(within(menu).getByRole('menuitem', { name: 'Cerrar notas del curso' })).not.toHaveAttribute('data-disabled');
+  });
+
+  it('con las notas del curso cerradas, los bloques no se cierran ni reabren y se explica', async () => {
+    const view = tree();
+    view.root.status = 'CLOSED';
+    mockApi({ view });
+    show();
+    await ready();
+    expect(screen.getByRole('button', { name: 'Acciones de «Trimestre 1»' })).toHaveAccessibleDescription(/Las notas del curso están cerradas/);
+    let menu = await openMenu('Trimestre 1');
+    expect(within(menu).getByRole('menuitem', { name: 'Cerrar bloque' })).toHaveAttribute('data-disabled');
+    await userEvent.keyboard('{Escape}');
+    menu = await openMenu('Matemática');
+    expect(within(menu).getByRole('menuitem', { name: 'Reabrir notas del curso' })).not.toHaveAttribute('data-disabled');
+  });
+
+  it('tras eliminar, el foco va al menú del padre', async () => {
+    const after = tree();
+    after.root.categories[0]!.categories = [{ ...after.root.categories[0]!.categories[0]!, weight: 100 }];
+    mockApi({ write: (c) => (c.method === 'DELETE' ? Response.json(after) : undefined) });
+    show();
+    await ready();
+    const menu = await openMenu('Sumativa');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Eliminar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Eliminar «Sumativa»' });
+    const rest = within(dialog).getByLabelText('Formativa');
+    await userEvent.clear(rest);
+    await userEvent.type(rest, '100');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Acciones de «Trimestre 1»' })).toHaveFocus());
+    expect(screen.queryByText('Sumativa')).not.toBeInTheDocument();
   });
 
   it('en un bloque cerrado no se edita, publica, mueve ni borra', async () => {

@@ -15,14 +15,22 @@ const defaultPassing = (scale: number) => (scale === 100 ? 70 : 7);
 
 /**
  * «Escala y nota mínima del curso» (Ruling 39): solo si la institución deja que cada curso las cambie. Vacías, el curso hereda; se
- * muestra lo que se heredaría y lo que rige. Se mandan siempre las dos (`null` = hereda), con la versión de la raíz del libro.
+ * muestra lo que se heredaría y lo que rige. Se mandan siempre las dos (`null` = hereda), con la versión vigente de la raíz del libro.
+ * Una vez a la vista, la sección no desaparece si la institución deja de permitirlo mientras tanto: queda de solo lectura y lo explica.
  */
 export function CourseScaleForm({ courseId, canManage }: { courseId: string; canManage: boolean }) {
   const query = useCourseSettings(courseId);
-  if (!query.data || !query.data.courseMayOverride) return null;
-  return <ScaleForm key={query.data.version} courseId={courseId} data={query.data} canManage={canManage} onRefetch={() => void query.refetch()} />;
+  const [shown, setShown] = useState(false);
+  const allowed = !!query.data?.courseMayOverride;
+  if (allowed && !shown) setShown(true);           // se ajusta al pintar (patrón de React para estado derivado), sin efecto
+  if (!query.data || !(allowed || shown)) return null;
+  return <ScaleForm courseId={courseId} data={query.data} canManage={canManage} onRefetch={() => void query.refetch()} />;
 }
 
+/**
+ * Lo escrito vive aquí y no se reinicia cuando los ajustes se vuelven a leer (otra escritura del libro cambia la versión de la raíz): el
+ * siguiente intento va con la versión vigente sin perder lo tecleado ni el aviso.
+ */
 function ScaleForm({ courseId, data, canManage, onRefetch }: { courseId: string; data: CourseSettings; canManage: boolean; onRefetch: () => void }) {
   const t = useTranslations('gradebook.structure.scale');
   const tg = useTranslations('gradebook');
@@ -52,7 +60,7 @@ function ScaleForm({ courseId, data, canManage, onRefetch }: { courseId: string;
       toast({ title: t('saved'), tone: 'success' });
     } catch (err) {
       if (isConflict(err)) { setError(t('conflict')); onRefetch(); return; }
-      if (isApiError(err) && err.code === 'GRADEBOOK_OVERRIDE_FORBIDDEN') { setError(tg('errors.GRADEBOOK_OVERRIDE_FORBIDDEN')); onRefetch(); return; }
+      if (isApiError(err) && err.code === 'GRADEBOOK_OVERRIDE_FORBIDDEN') { onRefetch(); return; }      // la sección queda de solo lectura con el aviso
       const byField = problemsByField(err);
       const mine = {
         scale: byField.scale ? t('scaleInvalid') : undefined,
@@ -64,6 +72,7 @@ function ScaleForm({ courseId, data, canManage, onRefetch }: { courseId: string;
   };
 
   const id = (f: string) => `${uid}-${f}`;
+  const editable = canManage && data.courseMayOverride;
   return (
     <section aria-labelledby={id('title')} className="grid gap-6 rounded-lg border border-border-subtle p-7">
       <div className="grid gap-2">
@@ -71,21 +80,21 @@ function ScaleForm({ courseId, data, canManage, onRefetch }: { courseId: string;
         <p className="text-sm text-fg-muted">{t('effective', { scale: data.effectiveScale, passing: formatPoints(data.effectivePassing, locale) })}</p>
       </div>
       <form onSubmit={submit} noValidate className="grid gap-6">
-        {error ? <Alert tone="danger">{error}</Alert> : null}
+        {!data.courseMayOverride ? <Alert tone="danger">{tg('errors.GRADEBOOK_OVERRIDE_FORBIDDEN')}</Alert> : error ? <Alert tone="danger">{error}</Alert> : null}
         <div className="grid gap-6 sm:grid-cols-2">
           <Field htmlFor={id('scale')} label={t('scale')} error={errors.scale}>
-            <select id={id('scale')} value={scale} disabled={!canManage} className={cn(inputClassName, 'pr-5')} onChange={(e) => { setScale(e.target.value); setErrors({}); }}>
+            <select id={id('scale')} value={scale} disabled={!editable} className={cn(inputClassName, 'pr-5')} onChange={(e) => { setScale(e.target.value); setErrors({}); }}>
               <option value="">{t('inherit', { scale: data.institutionScale })}</option>
               <option value="10">{t('over', { scale: 10 })}</option>
               <option value="100">{t('over', { scale: 100 })}</option>
             </select>
           </Field>
           <Field htmlFor={id('passing')} label={t('passing')} help={inheritedHelp} error={errors.passing}>
-            <Input id={id('passing')} inputMode="decimal" autoComplete="off" value={passing} disabled={!canManage} invalid={!!errors.passing}
+            <Input id={id('passing')} inputMode="decimal" autoComplete="off" value={passing} disabled={!editable} invalid={!!errors.passing}
               onChange={(e) => { setPassing(e.target.value); setErrors({}); }} />
           </Field>
         </div>
-        {canManage ? <div><Button type="submit" variant="secondary" loading={save.isPending}>{t('save')}</Button></div> : null}
+        {editable ? <div><Button type="submit" variant="secondary" loading={save.isPending}>{t('save')}</Button></div> : null}
       </form>
     </section>
   );

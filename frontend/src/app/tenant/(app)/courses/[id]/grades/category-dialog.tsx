@@ -4,7 +4,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Input, RadioGroup, Skeleton, useToast } from '@/components/ui';
 import { inputClassName } from '@/components/ui/input';
 import { structureApi } from '@/lib/gradebook/api';
-import { isConflict, problemsByField } from '@/lib/gradebook/errors';
+import { fieldProblems, isConflict, problemsByField, STALE } from '@/lib/gradebook/errors';
 import { useGradebookStructure, useStructureWrite } from '@/lib/gradebook/hooks';
 import { findCategory, percentChildren } from '@/lib/gradebook/tree';
 import type { Method, StructureCategory } from '@/lib/gradebook/types';
@@ -87,6 +87,8 @@ function CategoryForm({ courseId, node, creating, onRefetch, onClose, onDone }: 
     } catch (err) {
       if (isConflict(err)) { setError(tg('blockConflict', { name: node.name })); onRefetch(); return; }
       const byField = problemsByField(err);
+      // el árbol cambió por debajo (otro reparto, otro hijo): se vuelve a leer, como promete el mensaje
+      if (fieldProblems(err).some((p) => STALE.has(p.reason))) onRefetch();
       const mine: Partial<Record<FieldName, string>> = {};
       for (const f of FIELDS) {
         const p = byField[f];

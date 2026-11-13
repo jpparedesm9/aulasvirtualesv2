@@ -74,6 +74,28 @@ describe('WeightsEditor', () => {
     expect(writes()[0]!.body).toEqual({ parentId: 'root', weights: [{ id: 'b1', weight: 60 }, { id: 'b2', weight: 40 }] });
   });
 
+  it('una tarea con fila y porcentaje puede volver a 0: se manda con 0', async () => {
+    const view = tree();
+    view.root.items = [{ ...view.root.items[0]!, id: 'r3', virtual: false, weight: 30, unweighted: false }];
+    view.root.categories[0]!.weight = 40;
+    view.root.categories[1]!.weight = 30;
+    mockApi(view);
+    show('root');
+    const dialog = await screen.findByRole('dialog', { name: 'Porcentajes de «Matemática»' });
+    const task = within(dialog).getByLabelText('Proyecto final');
+    expect(task).toHaveValue('30');
+    await userEvent.clear(task);
+    await userEvent.type(task, '0');
+    // no se presenta como «sin porcentaje» (no se omite): solo «Tarea»
+    expect(task).toHaveAccessibleDescription('Tarea');
+    const t1 = within(dialog).getByLabelText('Trimestre 1');
+    await userEvent.clear(t1);
+    await userEvent.type(t1, '70');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar porcentajes' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]!.body).toEqual({ parentId: 'root', weights: [{ id: 'b1', weight: 70 }, { id: 'b2', weight: 30 }, { id: 'r3', weight: 0 }] });
+  });
+
   it('con una plantilla fija los porcentajes de sus bloques no se pueden cambiar', async () => {
     mockApi(tree({ locked: true }));
     show('root');

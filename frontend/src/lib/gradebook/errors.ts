@@ -43,7 +43,7 @@ export const isFinal = (e: unknown) => isApiError(e) && FINAL.has(e.code);
 /** Motivos de un 422 de la estructura o de los ajustes con mensaje propio (`gradebook.structure.fieldErrors.*`); el resto, `invalid`. */
 const STRUCTURE_REASONS = new Set([
   'required', 'overlaps_block', 'before_start', 'not_allowed', 'sum_has_categories', 'block_only_under_root', 'too_deep', 'cycle', 'below_existing_grades',
-  'label_in_use', 'invalid_count', 'duplicate', 'weights_must_sum_100', 'missing_child', 'not_a_child', 'not_applicable', 'empty', 'out_of_scale',
+  'label_in_use', 'invalid_count', 'duplicate', 'weights_must_sum_100', 'missing_child', 'not_a_child', 'not_percent', 'root_not_movable', 'root_not_deletable', 'empty', 'out_of_scale',
   'activity_read_only', 'activity_always_published',
 ]);
 export const structureErrorKey = (reason: string) => `structure.fieldErrors.${STRUCTURE_REASONS.has(reason) ? reason : 'invalid'}`;
@@ -60,6 +60,9 @@ export function problemsByField(e: unknown): Record<string, FieldProblem> {
   }
   return out;
 }
+
+/** Motivos de un 422 que significan que el árbol cambió por debajo: tras mostrarlos se vuelve a leer la estructura. */
+export const STALE = new Set(['missing_child', 'not_a_child', 'not_percent']);
 
 /** Un conflicto de versión: otra persona cambió la categoría (Ruling 14). */
 export const isConflict = (e: unknown) => isApiError(e) && e.code === 'GRADEBOOK_CONFLICT';

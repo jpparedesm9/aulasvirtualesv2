@@ -47,4 +47,15 @@ describe('tree', () => {
     expect(weightsPayload(percentChildren(root), { b1: 6000, b2: 4000, a3: 0 })).toEqual([{ id: 'b1', weight: 60 }, { id: 'b2', weight: 40 }]);
     expect(weightsPayload(percentChildren(root), { b1: 5000, b2: 4000, a3: 1000 })).toEqual([{ id: 'b1', weight: 50 }, { id: 'b2', weight: 40 }, { id: 'a3', weight: 10 }]);
   });
+
+  it('una tarea con fila y porcentaje que pasa a 0 se manda siempre (si faltara, el servidor diría missing_child)', () => {
+    const { root } = tree();
+    root.items = [{ ...root.items[0]!, id: 'r3', virtual: false, weight: 30, unweighted: false }];
+    root.categories[0]!.weight = 40;
+    root.categories[1]!.weight = 30;
+    expect(weightsPayload(percentChildren(root), { b1: 6000, b2: 4000, r3: 0 })).toEqual([{ id: 'b1', weight: 60 }, { id: 'b2', weight: 40 }, { id: 'r3', weight: 0 }]);
+    // con fila pero ya al 0 %: puede faltar (Ruling 25)
+    root.items = [{ ...root.items[0]!, weight: 0, unweighted: true }];
+    expect(weightsPayload(percentChildren(root), { b1: 6000, b2: 4000, r3: 0 })).toEqual([{ id: 'b1', weight: 60 }, { id: 'b2', weight: 40 }]);
+  });
 });

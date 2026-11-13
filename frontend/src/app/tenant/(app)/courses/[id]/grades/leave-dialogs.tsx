@@ -85,7 +85,8 @@ export function MoveDialog({ courseId, target, open, onOpenChange, onDone }: Pro
   const what = leaving(structure.data, target);
   const options = structure.data && what ? destinations(structure.data, what) : [];
   const [chosen, setChosen] = useState<string | null>(null);
-  const destination = chosen ?? options[0]?.node.id ?? '';
+  // si tras volver a leer el destino elegido ya no vale, se vuelve al primero válido
+  const destination = chosen && options.some((p) => p.node.id === chosen) ? chosen : options[0]?.node.id ?? '';
   const weights = useSourceWeights(what);
   const write = useStructureWrite(courseId);
   const problemText = useProblemText();

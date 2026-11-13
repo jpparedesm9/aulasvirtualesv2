@@ -6,12 +6,15 @@ import { problem, settings } from './fixtures';
 
 interface Call { method: string; url: string; body: unknown }
 const calls: Call[] = [];
+/** `current`: lo que devuelve cada lectura (una escritura puede cambiarlo para simular a otra persona). */
+let current: CourseSettings;
 function mockApi(initial: CourseSettings = settings(), write: (c: Call) => Response = (c) => Response.json({ ...initial, ...(c.body as object), version: 8 })) {
   calls.length = 0;
+  current = initial;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const call = { method: String(init?.method ?? 'GET'), url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined };
     calls.push(call);
-    return call.method === 'GET' ? Response.json(initial) : write(call);
+    return call.method === 'GET' ? Response.json(current) : write(call);
   });
 }
 const writes = () => calls.filter((c) => c.method !== 'GET');
@@ -68,13 +71,42 @@ describe('CourseScaleForm', () => {
     await waitFor(() => expect(passing).toHaveAccessibleDescription(/fuera de la escala/));
   });
 
-  it('si la institución deja de permitirlo (409) se explica', async () => {
-    mockApi(settings(), () => problem(409, { code: 'GRADEBOOK_OVERRIDE_FORBIDDEN' }));
+  it('si la institución deja de permitirlo (409) la sección queda de solo lectura y lo explica', async () => {
+    mockApi(settings(), () => {
+      current = settings({ courseMayOverride: false });       // la relectura ya lo dice
+      return problem(409, { code: 'GRADEBOOK_OVERRIDE_FORBIDDEN' });
+    });
     show();
     const form = await section();
     await userEvent.selectOptions(within(form).getByLabelText('Escala'), '100');
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar escala y nota mínima' }));
     expect(await within(form).findByRole('alert')).toHaveTextContent('La institución no permite que los cursos cambien la escala ni la nota mínima.');
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2));
+    expect(screen.getByRole('region', { name: 'Escala y nota mínima del curso' })).toBeInTheDocument();
+    expect(within(form).getByLabelText('Escala')).toBeDisabled();
+    expect(within(form).queryByRole('button', { name: 'Guardar escala y nota mínima' })).not.toBeInTheDocument();
+  });
+
+  it('un 409 por versión conserva lo escrito y el aviso; el reintento va con la versión vigente', async () => {
+    let n = 0;
+    mockApi(settings(), (c) => {
+      n += 1;
+      if (n === 1) { current = settings({ version: 8 }); return problem(409, { code: 'GRADEBOOK_CONFLICT' }); }
+      return Response.json({ ...current, ...(c.body as object), version: 9 });
+    });
+    show();
+    const form = await section();
+    const passing = within(form).getByLabelText('Nota mínima para aprobar');
+    await userEvent.type(passing, '6');
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar escala y nota mínima' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('La estructura del libro cambió mientras tanto');
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2));
+    expect(passing).toHaveValue('6');
+    expect(within(form).getByRole('alert')).toHaveTextContent('La estructura del libro cambió mientras tanto');
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar escala y nota mínima' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[0]!.body).toEqual({ scale: null, passing: 6, version: 7 });
+    expect(writes()[1]!.body).toEqual({ scale: null, passing: 6, version: 8 });
   });
 
   it('no aparece si la institución no permite cambiarlas', async () => {

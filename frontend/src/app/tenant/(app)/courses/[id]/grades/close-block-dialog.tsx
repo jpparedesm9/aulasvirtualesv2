@@ -37,7 +37,7 @@ function NamedList({ title, children }: { title: string; children: ReactNode }) 
  * (409) se vuelve a leer la estructura (y la vista previa) y el siguiente intento va sobre la versión nueva.
  */
 export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange, onDone }: {
-  courseId: string; category: GridCategory | null; mode: 'close' | 'reopen'; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void;
+  courseId: string; category: Pick<GridCategory, 'id' | 'name'> | null; mode: 'close' | 'reopen'; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void;
 }) {
   const t = useTranslations('gradebook');
   const tc = useTranslations('common');

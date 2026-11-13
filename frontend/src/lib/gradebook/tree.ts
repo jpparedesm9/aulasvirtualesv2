@@ -84,12 +84,19 @@ export function afterLeaving(source: StructureCategory | null, leavingKey: strin
   return { remaining, needsWeights };
 }
 
-/** Un reparto: cada hijo con su porcentaje en centésimas. Las tareas que quedan en 0 no se mandan (no se les crea fila, Ruling 25). */
+/**
+ * Una tarea que puede faltar en un reparto que la deja en 0: la que no tiene fila (mandarla le crearía una) o la que ya está al 0 %
+ * (Ruling 25, igual que `unweightedTask` del servidor). Una tarea con fila y porcentaje que pasa a 0 se manda siempre: si faltara, el
+ * servidor respondería `missing_child`.
+ */
+export const omittableTask = (c: WeightedChild): boolean => c.kind === 'item' && c.node.source === 'ACTIVITY' && (c.node.id === null || childWeight(c) === 0);
+
+/** Un reparto: cada hijo con su porcentaje en centésimas, salvo las tareas que pueden faltar y quedan en 0. */
 export function weightsPayload(children: WeightedChild[], cents: Record<string, number>): WeightInput[] {
   const out: WeightInput[] = [];
   for (const c of children) {
     const value = cents[childKey(c)] ?? 0;
-    if (c.kind === 'item' && c.node.source === 'ACTIVITY' && value === 0) continue;
+    if (value === 0 && omittableTask(c)) continue;
     out.push({ id: childKey(c), weight: value / 100 });
   }
   return out;

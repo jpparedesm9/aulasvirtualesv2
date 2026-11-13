@@ -3,10 +3,10 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Input, Skeleton, useToast } from '@/components/ui';
 import { structureApi } from '@/lib/gradebook/api';
-import { errorKey, fieldProblems, isConflict, structureErrorKey, type FieldProblem } from '@/lib/gradebook/errors';
+import { errorKey, fieldProblems, isConflict, STALE, structureErrorKey, type FieldProblem } from '@/lib/gradebook/errors';
 import { formatDecimal, formatPercent, parseDecimal, type ParsedDecimal } from '@/lib/gradebook/format';
 import { useGradebookStructure, useStructureWrite } from '@/lib/gradebook/hooks';
-import { childKey, childName, childWeight, findCategory, percentChildren, weightsPayload, type WeightedChild } from '@/lib/gradebook/tree';
+import { childKey, childName, childWeight, findCategory, omittableTask, percentChildren, weightsPayload, type WeightedChild } from '@/lib/gradebook/tree';
 import type { WeightInput } from '@/lib/gradebook/types';
 
 const HUNDRED = 10_000;           // 100,00 % en centésimas
@@ -73,7 +73,8 @@ export function WeightsFields({ items, draft, idPrefix }: { items: WeightedChild
           const p = draft.parsed(key);
           const task = c.kind === 'item' && c.node.source === 'ACTIVITY';
           const locked = c.kind === 'category' && c.node.locked;
-          const help = locked ? t('lockedWeight') : task ? (draft.cents[key] === 0 ? t('taskUnweighted') : t('task')) : undefined;
+          // «sin porcentaje» solo para la tarea que puede quedarse fuera del reparto; una con fila y porcentaje que pasa a 0 se manda con 0
+          const help = locked ? t('lockedWeight') : task ? (draft.cents[key] === 0 && omittableTask(c) ? t('taskUnweighted') : t('task')) : undefined;
           const error = p.kind === 'error' ? t(`decimalErrors.${p.reason}`, { max: formatDecimal(100, locale) }) : p.kind === 'empty' ? t('weightRequired') : null;
           return (
             <li key={key}>
@@ -118,7 +119,7 @@ export function WeightsEditor({ courseId, parentId, open, onOpenChange, onDone }
       onOpenChange(false);
     } catch (err) {
       setError(problemText.ofError(err));
-      if (isConflict(err) || fieldProblems(err).some((p) => p.reason === 'missing_child' || p.reason === 'not_a_child')) void structure.refetch();
+      if (isConflict(err) || fieldProblems(err).some((p) => STALE.has(p.reason))) void structure.refetch();
     }
   };
 
