@@ -103,7 +103,12 @@ public class GradebookReader implements CourseGradebook {
     public record MyCourseGrade(UUID courseId, String shortName, String fullName, int scale, BigDecimal passing, Grade official,
                                 int ungradedSubmissions) { }
 
-    private record Student(UUID id, String name, String key) { }
+    private record Student(UUID id, String name, String key, UserAccount account) { }
+
+    /** Todas las filas que ve quien exporta, con el libro y el esquema con que se calcularon (para {@link GradebookCsv}). */
+    record Sheet(CourseView course, CourseBook book, GradingScheme scheme, List<SheetRow> rows) { }
+
+    record SheetRow(UserAccount account, String name, Person person) { }
 
     /** Datos de un grupo de personas para un libro: celdas de las tareas, del libro y fotos. */
     private record Loaded(Map<UUID, Map<UUID, ActivityCell>> activity, Map<UUID, Map<UUID, BookCell>> book, Map<UUID, Map<UUID, Snapshot>> snapshots) {
@@ -153,8 +158,7 @@ public class GradebookReader implements CourseGradebook {
         UUID wanted = CourseGroups.parseGroup(group);
         Instant now = Instant.now();
         Map<UUID, String> enrolment = enrollments.studentEnrolmentStates(courseId, now);
-        Collection<UUID> visible = !viewAll && groups.isRestricted(me, courseId) ? groups.visibleStudents(me, courseId, enrolment.keySet()) : enrolment.keySet();
-        List<Student> roster = roster(inGroup(courseId, visible, wanted), q);
+        List<Student> roster = roster(inGroup(courseId, visibleRows(me, viewAll, courseId, enrolment.keySet()), wanted), q);
         int p = page == null ? 0 : Math.max(0, page);
         List<Student> slice = roster.subList(Math.min(roster.size(), p * PAGE_SIZE), Math.min(roster.size(), (p + 1) * PAGE_SIZE));
         List<UUID> sliceIds = slice.stream().map(Student::id).toList();
@@ -181,6 +185,31 @@ public class GradebookReader implements CourseGradebook {
                 book.warnings().stream().map(w -> new GridWarning(w.categoryId(), w.reason(), w.sum())).toList(), rows, p, PAGE_SIZE, roster.size());
     }
 
+    /**
+     * Todas las filas de la cuadrícula (la misma regla: cualquier estado de matrícula, paralelos de quien mira, {@code group}), por
+     * nombre, sin búsqueda ni páginas, para exportar. Los mismos permisos que {@link #grid}; como ella, puede crear la raíz (Ruling 8).
+     */
+    @Transactional
+    public Sheet sheet(UUID courseId, String group) {
+        CourseView course = courses.require(courseId);
+        UUID me = currentUser();
+        boolean viewAll = permissions.has(me, Capabilities.GRADES_VIEWALL, course.nodeId());
+        if (!viewAll && !permissions.has(me, Capabilities.ASSIGNMENT_GRADE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
+        UUID wanted = CourseGroups.parseGroup(group);
+        Instant now = Instant.now();
+        Set<UUID> students = enrollments.studentEnrolmentStates(courseId, now).keySet();
+        List<Student> roster = roster(inGroup(courseId, visibleRows(me, viewAll, courseId, students), wanted), null);
+        CourseBook book = new CourseBook(structure.readModel(course, now, true));
+        Loaded data = load(book, courseId, roster.stream().map(Student::id).toList(), now);
+        List<SheetRow> rows = roster.stream().map(s -> new SheetRow(s.account(), s.name(), data.person(book, s.id()))).toList();
+        return new Sheet(course, book, settings.effectiveScheme(courseId), rows);
+    }
+
+    /** Los estudiantes que son filas para quien mira: todos con {@code grades:viewall} o sin restricción de paralelos; si no, los suyos. */
+    private Collection<UUID> visibleRows(UUID me, boolean viewAll, UUID courseId, Set<UUID> students) {
+        return !viewAll && groups.isRestricted(me, courseId) ? groups.visibleStudents(me, courseId, students) : students;
+    }
+
     /** De estos estudiantes, los del paralelo pedido ({@code null} = todos, {@code NO_GROUP} = sin paralelo). */
     private List<UUID> inGroup(UUID courseId, Collection<UUID> students, UUID group) {
         List<UUID> all = List.copyOf(students);
@@ -198,7 +227,7 @@ public class GradebookReader implements CourseGradebook {
         for (UserAccount a : accounts.findAllById(new LinkedHashSet<>(ids))) {
             String name = a.displayName() == null || a.displayName().isBlank() ? a.username() : a.displayName();
             if (needle != null && !fold(name).contains(needle) && !fold(a.username()).contains(needle) && !fold(a.email()).contains(needle)) continue;
-            out.add(new Student(a.id(), name, fold(name)));
+            out.add(new Student(a.id(), name, fold(name), a));
         }
         out.sort(Comparator.comparing(Student::key).thenComparing(Student::id));
         return out;

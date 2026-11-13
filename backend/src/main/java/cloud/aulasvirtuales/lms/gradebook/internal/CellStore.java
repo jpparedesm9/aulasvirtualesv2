@@ -74,7 +74,7 @@ class CellStore {
                  WHERE id = ?""", v.points(), v.label(), v.exempt(), v.reason(), actorId, id);
     }
 
-    /** {@code source}: GRID o EXEMPT; antes y después como {@code {points, label, exempt, reason}}. */
+    /** {@code source}: GRID, EXEMPT o IMPORT; antes y después como {@code {points, label, exempt, reason}}. */
     void addHistory(UUID courseId, UUID userId, UUID ref, Value before, Value after, String reason, UUID actorId, String source) {
         jdbc.update("""
                 INSERT INTO gradebook_cell_history (id, tenant_id, course_id, user_id, ref, before, after, reason, actor_id, source, at)

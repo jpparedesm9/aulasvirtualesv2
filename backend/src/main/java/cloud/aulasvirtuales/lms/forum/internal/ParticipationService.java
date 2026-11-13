@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.material.ActivityItemView;
 import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.shared.csv.CsvWriter;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.i18n.Messages;

@@ -122,6 +122,25 @@ public class CellService {
         return write(course, target.key(), userId, current, before, after, null, "GRID");
     }
 
+    // ---- importar
+
+    /**
+     * Una celda de la importación CSV (Ruling 32): {@code points} (ítem manual) o {@code label} (cualitativo), ya validados contra el
+     * ítem. Quien llama ya comprobó el permiso, el curso editable, que la persona es estudiante visible y el bloque abierto, y tiene la raíz
+     * y la fila del ítem compartidas (en ese orden, los ítems por id). Sin versión: gana la última escritura; la exoneración se conserva.
+     * Pasa por la misma escritura que la cuadrícula: si el valor no cambia no escribe nada; si cambia, una fila de historial con origen
+     * {@code IMPORT} y {@link GradebookPersonChanged}. {@code true} si escribió.
+     */
+    public boolean importCell(CourseView course, UUID itemId, UUID userId, BigDecimal points, String label) {
+        Key key = new Key(itemId, null);
+        Optional<Row> current = store.lock(key, userId);
+        Value before = current.map(Row::value).orElse(Value.EMPTY);
+        Value after = new Value(points, label, before.exempt(), before.reason());
+        if (after.sameAs(before)) return false;
+        write(course, key, userId, current, before, after, null, "IMPORT");
+        return true;
+    }
+
     // ---- exonerar
 
     /** Exonera (con motivo) o quita la exoneración de cualquier ítem: manual, cualitativo o tarea (por su id o por el de su fila). */

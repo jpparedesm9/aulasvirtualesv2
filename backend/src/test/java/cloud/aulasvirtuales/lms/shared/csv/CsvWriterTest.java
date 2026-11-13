@@ -1,4 +1,4 @@
-package cloud.aulasvirtuales.lms.forum.internal;
+package cloud.aulasvirtuales.lms.shared.csv;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -7,7 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Escapado del CSV en aislamiento: inyección de fórmulas, RFC 4180, BOM y nombres de archivo. */
+/** Escapado del CSV en aislamiento: inyección de fórmulas, RFC 4180, separador y BOM. */
 class CsvWriterTest {
 
     @Test
@@ -30,8 +30,9 @@ class CsvWriterTest {
     }
 
     @Test
-    void quotesCommasQuotesAndNewlines() {
+    void quotesCommasSemicolonsQuotesAndNewlines() {
         assertThat(CsvWriter.cell("Pérez, Ana")).isEqualTo("\"Pérez, Ana\"");
+        assertThat(CsvWriter.cell("a;b")).isEqualTo("\"a;b\"");
         assertThat(CsvWriter.cell("dijo \"hola\"")).isEqualTo("\"dijo \"\"hola\"\"\"");
         assertThat(CsvWriter.cell("a\nb")).isEqualTo("\"a\nb\"");
         assertThat(CsvWriter.cell("a\r\nb")).isEqualTo("\"a\r\nb\"");
@@ -46,17 +47,8 @@ class CsvWriterTest {
     }
 
     @Test
-    void slugKeepsOnlySafeCharactersAndIsBounded() {
-        assertThat(ParticipationService.slug("Débate: ñandú \"ok\"/../x")).isEqualTo("debate-nandu-ok-x");
-        assertThat(ParticipationService.slug("a\r\nSet-Cookie: x=1")).matches("[a-z0-9-]+").isEqualTo("a-set-cookie-x-1");
-        assertThat(ParticipationService.slug("¡¡¡")).isEqualTo("actividad");
-        assertThat(ParticipationService.slug(null)).isEqualTo("actividad");
-        assertThat(ParticipationService.slug("x".repeat(500))).hasSize(40);
-        assertThat(ParticipationService.slug("-".repeat(39) + "ab")).matches("[a-z0-9-]+").doesNotStartWith("-").doesNotEndWith("-");
-    }
-
-    @Test
-    void nameKeyIgnoresAccentsCaseAndSpacing() {
-        assertThat(ParticipationService.nameKey("  Ángel   PÉREZ ")).isEqualTo("angel perez");
+    void theSeparatorIsTheWritersChoice() {
+        byte[] bytes = new CsvWriter(';').row(List.of("a", "8,50", "=x")).toBytes();
+        assertThat(new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8)).isEqualTo("a;\"8,50\";'=x\r\n");
     }
 }
