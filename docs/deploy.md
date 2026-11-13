@@ -3177,3 +3177,4 @@ Publica antes `/privacidad` y `/terminos` en `https://aulasvirtuales.cloud` (los
 - **Hallazgo de la e2e (arreglado en `9b0e5054`, antes que esta documentación):** un correo sin puntos de corte desbordaba el perfil a 320 px (la ficha `KeyValue` y la fila de «Cuentas vinculadas»); ahora se parte.
 - Frontend: `pnpm vitest run` **4741 pruebas (402 archivos)**, `typecheck`, `lint` y `build` OK (presupuesto: máximo 298 KB; `/tenant/profile` 297/300 KB, sin subir ningún límite).
 - Backend `./mvnw -B clean test` tras la ronda final de arreglos (`5f48d634`, `03e9ee1c`): **3916 pruebas, 0 fallos, 0 errores, 0 omitidas**.
+- **e2e completa tras la ronda final** (mismo entorno, cabeza `71c14239`): **104 pasan / 0 fallan / 0 omitidas**.
