@@ -64,10 +64,11 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><b>Importar</b> ({@code assignment:grade} y un curso editable): UTF-8 (con o sin BOM), como mucho {@value #MAX_BYTES} bytes y
  * {@value #MAX_ROWS} filas de datos (si no, 422 {@code IMPORT_FILE_INVALID} con su {@code reason}). El separador lo decide la cabecera
- * (como la carga de usuarios: {@code ;} si tiene, fuera de comillas, más {@code ;} que {@code ,}); los decimales con punto o coma. La
- * persona va por la columna «usuario» o «correo» (sin distinguir mayúsculas); las columnas de ítems por el nombre del ítem (sin distinguir
- * mayúsculas). Una columna de una tarea, de un total o desconocida se ignora con un aviso; nombre y cédula se ignoran sin aviso. Las
- * etiquetas de un cualitativo se reconocen sin distinguir mayúsculas y se guardan como las escribió el docente.
+ * (como la carga de usuarios: {@code ;} si tiene, fuera de comillas, más {@code ;} que {@code ,}); los decimales con punto o coma (si
+ * algún número del archivo lleva coma decimal, «1.000» es un error {@code not_a_number}: podría ser mil). La persona va por la columna
+ * «usuario» o «correo» (sin distinguir mayúsculas); las columnas de ítems por el nombre del ítem (sin distinguir mayúsculas, en NFC). Una
+ * columna de una tarea, de un total o desconocida se ignora con un aviso; nombre y cédula se ignoran sin aviso. Las etiquetas de un
+ * cualitativo se reconocen sin distinguir mayúsculas (en NFC) y se guardan como las escribió el docente.
  *
  * <p>Reglas (Ruling 32): una celda en blanco no cambia nada (la importación nunca borra una nota); no hay versiones (gana la última
  * escritura); solo se escriben las celdas cuyo valor cambia, por {@link CellService#importCell} (historial {@code IMPORT} y evento por
@@ -75,10 +76,11 @@ import org.springframework.transaction.annotation.Transactional;
  * mismo motivo en los dos casos (como el 404 de la cuadrícula: no se revela quién está en otro paralelo). Un valor que cambia una celda de
  * un bloque cerrado es un error de esa celda; el mismo valor que ya tiene (o que muestra su foto) no lo es. Como en la carga masiva de
  * usuarios, una fila con algún problema no se aplica entera y las demás sí; si ninguna fila es válida, 422 {@code no-valid-rows}. La vista
- * previa no escribe nada (transacción de solo lectura). Bloqueos: la raíz compartida, luego las filas de los ítems ordenadas por id y
- * luego las celdas ordenadas por (ítem, persona), el mismo orden que la cuadrícula.
+ * previa no escribe nada (transacción de solo lectura). Bloqueos: la raíz compartida, luego las filas de los ítems y luego las celdas por
+ * (ítem, persona), los uuid en el orden de Postgres; entre importaciones y con la cuadrícula (que toma un solo ítem) el orden es el mismo.
  *
- * <p>Una línea cuyas comillas no se cierran es un error de esa fila ({@code parse_error}); una celda nunca sigue en la línea siguiente.
+ * <p>Un campo entre comillas puede seguir en las líneas siguientes (RFC 4180, con tope); una línea cuyas comillas no se cierran dentro
+ * del tope es un error de esa fila ({@code parse_error}).
  */
 @Service
 public class GradebookCsv {
@@ -92,9 +94,19 @@ public class GradebookCsv {
     private static final Locale EN = Locale.forLanguageTag("en");
     private static final int MAX_SLUG = 40;
     private static final Pattern NUMBER = Pattern.compile("\\d{1,7}(?:[.,]\\d+)?");
+    /** «1.000»: con coma decimal en el archivo, un punto seguido de 3 cifras es un separador de miles ambiguo. */
+    private static final Pattern THOUSANDS = Pattern.compile("\\d{1,3}\\.\\d{3}");
+    private static final Pattern COMMA_DECIMAL = Pattern.compile("\\d+,\\d+");
+    /** Orden de los uuid como en Postgres ({@code ORDER BY id}): bytes sin signo, igual que el texto en minúsculas. */
+    private static final Comparator<UUID> PG_ORDER = Comparator.comparing(UUID::toString);
+    /** Columnas de la cabecera como mucho (si no, 422 {@code too-many-columns}). */
+    public static final int MAX_COLUMNS = 1000;
+    static final int MAX_QUOTED_LINES = 50;
+    static final int MAX_QUOTED_CHARS = 64 * 1024;
     private static final Set<String> USERNAME = Set.of("usuario", "username", "user");
     private static final Set<String> EMAIL = Set.of("correo", "email", "e-mail", "correo electronico");
-    private static final Set<String> IDENTITY = Set.of("nombre", "name", "cedula", "documento", "document", "national id", "id number");
+    private static final Set<String> NAME = Set.of("nombre", "name");
+    private static final Set<String> NATIONAL_ID = Set.of("cedula", "documento", "document", "national id", "id number");
 
     public record Export(String filename, byte[] content) { }
 
@@ -118,10 +130,10 @@ public class GradebookCsv {
 
     public record ImportResult(boolean applied, List<Warning> warnings, List<RowResult> rows, Summary summary) { }
 
-    private record Parsed(List<String> header, List<Line> rows) { }
+    record Parsed(List<String> header, List<Line> rows) { }
 
     /** {@code cells} nulo: la línea no se pudo leer. */
-    private record Line(int line, List<String> cells) { }
+    record Line(int line, List<String> cells) { }
 
     /** Columnas que se usan: la de usuario, la de correo (-1 si no hay) y cada columna de ítem por posición. */
     private record Header(int username, int email, Map<Integer, UUID> items, List<Warning> warnings) { }
@@ -158,12 +170,16 @@ public class GradebookCsv {
 
     // ---- exportar
 
-    /** {@code view}: ausente u {@code official}, o {@code full} (otra cosa ⇒ 422); {@code group}: como en la cuadrícula. */
+    /**
+     * {@code view}: ausente u {@code official}, o {@code full} (otra cosa ⇒ 422, después del permiso); {@code group}: como en la
+     * cuadrícula. {@code grades:viewall} sin calificar también exporta {@code full}: ya ve todas las columnas y la vista previa en la
+     * cuadrícula (Ruling 36).
+     */
     @Transactional
     public Export export(UUID courseId, String view, String group) {
+        Sheet sheet = reader.sheet(courseId, group);           // primero el permiso (403), luego la vista (422)
         boolean official = view == null || view.isBlank() || "official".equals(view);
         if (!official && !"full".equals(view)) throw invalid("view", "invalid");
-        Sheet sheet = reader.sheet(courseId, group);
         CourseBook book = sheet.book();
         List<Column> columns = book.columns().stream().filter(c -> !official || c.forStudents()).toList();
         List<Cat> categories = book.categories().stream().filter(c -> !c.isRoot()).toList();
@@ -234,9 +250,10 @@ public class GradebookCsv {
         Model m = structure.readModel(course, now, apply);
         CourseBook book = new CourseBook(m);
         Header header = header(file.header(), m, book);
-        // las filas de los ítems, compartidas y en orden de id: máximo y etiquetas vigentes al validar
+        // las filas de los ítems, compartidas y en el orden de id de Postgres (el del texto del uuid; el compareTo de UUID compara con
+        // signo): máximo y etiquetas vigentes al validar
         Map<UUID, Itm> items = new HashMap<>();
-        for (UUID id : header.items().values().stream().distinct().sorted().toList()) {
+        for (UUID id : header.items().values().stream().distinct().sorted(PG_ORDER).toList()) {
             items.put(id, apply ? structureStore.itemForShare(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)) : m.row(id).orElseThrow());
         }
 
@@ -272,6 +289,9 @@ public class GradebookCsv {
         Map<UUID, Map<UUID, BookCell>> current = readStore.cells(courseId, userIds);
         Map<UUID, Map<UUID, Snapshot>> photos = readStore.snapshots(book.closedCategoryIds(), userIds);
 
+        // «1.000» con coma decimal en el archivo es ambiguo (¿mil?): se rechaza en vez de leerse como 1.00
+        boolean commaDecimals = file.rows().stream().filter(l -> l.cells() != null).anyMatch(l -> header.items().entrySet().stream()
+                .anyMatch(e -> "MANUAL".equals(items.get(e.getValue()).source()) && matches(COMMA_DECIMAL, value(l.cells(), e.getKey()))));
         List<RowResult> rows = new ArrayList<>();
         List<Change> changes = new ArrayList<>();
         int errorRows = 0;
@@ -291,12 +311,12 @@ public class GradebookCsv {
                     String raw = value(l.cells(), col.getKey());
                     if (raw == null) continue;                      // en blanco: sin cambio
                     Itm item = items.get(col.getValue());
-                    String column = unguard(file.header().get(col.getKey()).strip());
+                    String column = nfc(unguard(file.header().get(col.getKey()).strip()));
                     BigDecimal points = null;
                     String label = null;
                     String problem = null;
                     if ("MANUAL".equals(item.source())) {
-                        if (!NUMBER.matcher(raw).matches()) problem = "not_a_number";
+                        if (!NUMBER.matcher(raw).matches() || (commaDecimals && THOUSANDS.matcher(raw).matches())) problem = "not_a_number";
                         else {
                             points = new BigDecimal(raw.replace(',', '.'));
                             if (points.stripTrailingZeros().scale() > 2) problem = "too_many_decimals";
@@ -304,7 +324,8 @@ public class GradebookCsv {
                             else points = points.setScale(2);
                         }
                     } else {
-                        label = item.labels() == null ? null : item.labels().stream().filter(raw::equalsIgnoreCase).findFirst().orElse(null);
+                        String wanted = nfc(raw);
+                        label = item.labels() == null ? null : item.labels().stream().filter(x -> nfc(x).equalsIgnoreCase(wanted)).findFirst().orElse(null);
                         if (label == null) problem = "not_a_label";
                     }
                     String outcome = null;
@@ -346,7 +367,7 @@ public class GradebookCsv {
         int changedCells = changes.size();
         if (apply) {
             if (errorRows == rows.size()) throw fileInvalid("no-valid-rows");
-            changes.sort(Comparator.comparing(Change::itemId).thenComparing(Change::userId));
+            changes.sort(Comparator.comparing(Change::itemId, PG_ORDER).thenComparing(Change::userId, PG_ORDER));
             changedCells = 0;
             for (Change c : changes) {
                 if (cells.importCell(course, c.itemId(), c.userId(), c.points(), c.label())) changedCells++;
@@ -373,10 +394,14 @@ public class GradebookCsv {
     }
 
     /**
-     * Las columnas: usuario y correo; cada ítem manual o cualitativo por su nombre; las demás, ignoradas (con aviso si son de una tarea,
-     * de un total, repetidas, ambiguas o desconocidas; sin aviso nombre, cédula y las que no tienen título).
+     * Las columnas. La primera cabecera de cada dato de la persona (usuario, correo, nombre, cédula; en español o en inglés, sin
+     * distinguir mayúsculas ni tildes) es de la persona aunque un ítem se llame igual: así las primeras columnas de la exportación nunca
+     * se leen como notas. Las demás, por el nombre del ítem manual o cualitativo (sin distinguir mayúsculas, en NFC); el resto se ignora,
+     * con aviso si es de una tarea, de un total, repetida, ambigua (dos ítems con ese nombre, o un ítem con el nombre de una columna de la
+     * persona que no aparece otra vez) o desconocida. Más de {@value #MAX_COLUMNS} columnas: 422 {@code too-many-columns}.
      */
     private Header header(List<String> cellsOfHeader, Model m, CourseBook book) {
+        if (cellsOfHeader.size() > MAX_COLUMNS) throw fileInvalid("too-many-columns");
         Map<String, List<Itm>> gradable = new HashMap<>();
         for (Itm i : m.items) if (!i.isActivity()) gradable.computeIfAbsent(key(i.name()), k -> new ArrayList<>()).add(i);
         Set<String> tasks = new HashSet<>();
@@ -387,21 +412,15 @@ public class GradebookCsv {
             totals.add(key(messages.get(locale, "gradebook.csv.course-total")));
             totals.add(key(messages.get(locale, "gradebook.csv.equivalence")));
         }
-        int username = -1;
-        int email = -1;
+        Map<String, Integer> identity = new HashMap<>();
         Map<Integer, UUID> items = new LinkedHashMap<>();
         List<Warning> warnings = new ArrayList<>();
         for (int i = 0; i < cellsOfHeader.size(); i++) {
-            String title = unguard(cellsOfHeader.get(i).strip());
-            String folded = fold(title);
+            String title = nfc(unguard(cellsOfHeader.get(i).strip()));
             if (title.isEmpty()) continue;
-            if (USERNAME.contains(folded) || folded.equals(fold(messages.get(ES, "gradebook.csv.username")))
-                    || folded.equals(fold(messages.get(EN, "gradebook.csv.username")))) {
-                if (username < 0) username = i;
-                continue;
-            }
-            if (EMAIL.contains(folded)) {
-                if (email < 0) email = i;
+            String kind = identityKind(fold(title));
+            if (kind != null && !identity.containsKey(kind)) {
+                identity.put(kind, i);
                 continue;
             }
             List<Itm> match = gradable.getOrDefault(key(title), List.of());
@@ -411,8 +430,8 @@ public class GradebookCsv {
                 else items.put(i, match.get(0).id());
             } else if (match.size() > 1) {
                 reason = "ambiguous_column";
-            } else if (IDENTITY.contains(folded) || isIdentity(folded)) {
-                continue;
+            } else if (kind != null) {
+                continue;                                       // otra vez un dato de la persona: sin aviso
             } else if (tasks.contains(key(title))) {
                 reason = "activity_column";
             } else if (totals.contains(key(title))) {
@@ -422,17 +441,30 @@ public class GradebookCsv {
             }
             if (reason != null) warnings.add(new Warning(i + 1, title, reason));
         }
+        // un ítem que se llama como una columna de la persona y no tiene otra columna: no se importa, se avisa
+        for (int pos : identity.values()) {
+            String title = nfc(unguard(cellsOfHeader.get(pos).strip()));
+            List<Itm> match = gradable.getOrDefault(key(title), List.of());
+            if (!match.isEmpty() && match.stream().noneMatch(it -> items.containsValue(it.id()))) warnings.add(new Warning(pos + 1, title, "ambiguous_column"));
+        }
+        warnings.sort(Comparator.comparingInt(Warning::position));
+        int username = identity.getOrDefault("username", -1);
+        int email = identity.getOrDefault("email", -1);
         if (username < 0 && email < 0) throw fileInvalid("no-person-column");
         return new Header(username, email, items, warnings);
     }
 
-    private boolean isIdentity(String folded) {
-        for (Locale locale : List.of(ES, EN)) {
-            if (folded.equals(fold(messages.get(locale, "gradebook.csv.name"))) || folded.equals(fold(messages.get(locale, "gradebook.csv.national-id")))) {
-                return true;
-            }
-        }
-        return false;
+    /** {@code username}, {@code email}, {@code name}, {@code national_id} o nulo, por la cabecera ya plegada. */
+    private String identityKind(String folded) {
+        if (USERNAME.contains(folded) || isMessage(folded, "gradebook.csv.username")) return "username";
+        if (EMAIL.contains(folded)) return "email";
+        if (NAME.contains(folded) || isMessage(folded, "gradebook.csv.name")) return "name";
+        if (NATIONAL_ID.contains(folded) || isMessage(folded, "gradebook.csv.national-id")) return "national_id";
+        return null;
+    }
+
+    private boolean isMessage(String folded, String code) {
+        return folded.equals(fold(messages.get(ES, code))) || folded.equals(fold(messages.get(EN, code)));
     }
 
     private static String personText(List<String> cells, Header h) {
@@ -445,8 +477,13 @@ public class GradebookCsv {
 
     // ---- lectura del archivo
 
-    /** Cabecera y filas de datos; los límites y lo que no se puede leer, 422 {@code IMPORT_FILE_INVALID}. */
-    private static Parsed parse(byte[] content) {
+    /**
+     * Cabecera y filas de datos; los límites y lo que no se puede leer, 422 {@code IMPORT_FILE_INVALID}. Un campo entre comillas puede
+     * seguir en las líneas siguientes (RFC 4180, p. ej. un nombre exportado con un salto de línea), como mucho {@value #MAX_QUOTED_LINES}
+     * líneas y {@value #MAX_QUOTED_CHARS} caracteres; si sus comillas no se cierran dentro de ese tope, solo su primera línea es una fila
+     * con error y la lectura sigue en la siguiente (como la carga de usuarios). Así el coste es lineal en el tamaño del archivo.
+     */
+    static Parsed parse(byte[] content) {
         if (content != null && content.length > MAX_BYTES) throw fileInvalid("too-large");
         String text = decode(content == null ? new byte[0] : content);
         String[] lines = text.split("\r\n|\r|\n", -1);
@@ -454,17 +491,23 @@ public class GradebookCsv {
         while (h < lines.length && lines[h].isBlank()) h++;
         if (h == lines.length) throw fileInvalid("no-header");
         char separator = countOutsideQuotes(lines[h], ';') > countOutsideQuotes(lines[h], ',') ? ';' : ',';
-        List<String> header = split(lines[h], separator);
-        if (header == null) throw fileInvalid("no-header");
+        Scan head = scan(lines, h, separator);
+        if (!head.complete()) throw fileInvalid("no-header");
         List<Line> rows = new ArrayList<>();
-        for (int i = h + 1; i < lines.length; i++) {
-            if (lines[i].isBlank()) continue;
-            List<String> cells = split(lines[i], separator);
+        for (int i = head.next(); i < lines.length; ) {
+            if (lines[i].isBlank()) {
+                i++;
+                continue;
+            }
+            Scan record = scan(lines, i, separator);
+            List<String> cells = record.complete() ? record.cells() : null;
+            int line = i + 1;
+            i = record.complete() ? record.next() : i + 1;
             if (cells != null && cells.stream().allMatch(String::isBlank)) continue;
-            rows.add(new Line(i + 1, cells));
+            rows.add(new Line(line, cells));
             if (rows.size() > MAX_ROWS) throw fileInvalid("too-many-rows");
         }
-        return new Parsed(header, rows);
+        return new Parsed(head.cells(), rows);
     }
 
     /** UTF-8 estricto (una secuencia inválida es error, no un «�»), sin el BOM inicial. */
@@ -478,35 +521,55 @@ public class GradebookCsv {
         }
     }
 
-    /** Las celdas de una línea (comillas con el escape {@code ""}); nulo si una comilla queda abierta al final de la línea. */
-    private static List<String> split(String line, char separator) {
+    /** Un registro que empieza en {@code lines[start]}; {@code complete}: sus comillas se cerraron y {@code next} es la línea siguiente. */
+    private record Scan(List<String> cells, boolean complete, int next) { }
+
+    /**
+     * Celdas con comillas y escape {@code ""}; una comilla en mitad de una celda sin comillas es texto. «Solo espacios hasta aquí» se
+     * lleva en un booleano (no copiando la celda en cada comilla, que con 2 MiB de comillas sería cuadrático).
+     */
+    private static Scan scan(String[] lines, int start, char separator) {
         List<String> cells = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
+        boolean blank = true;
         boolean quoted = false;
         boolean wasQuoted = false;
-        for (int i = 0; i < line.length(); i++) {
-            char ch = line.charAt(i);
-            if (quoted) {
-                if (ch != '"') cur.append(ch);
-                else if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
-                    cur.append('"');
-                    i++;
-                } else quoted = false;
-            } else if (ch == separator) {
+        int continued = 0;
+        for (int k = start; k < lines.length; k++) {
+            String line = lines[k];
+            if (k > start) {
+                if (k - start + 1 > MAX_QUOTED_LINES) break;
+                cur.append('\n');
+            }
+            for (int i = 0; i < line.length(); i++) {
+                if (k > start && ++continued > MAX_QUOTED_CHARS) return new Scan(null, false, lines.length);
+                char ch = line.charAt(i);
+                if (quoted) {
+                    if (ch != '"') cur.append(ch);
+                    else if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        cur.append('"');
+                        i++;
+                    } else quoted = false;
+                } else if (ch == separator) {
+                    cells.add(cur.toString());
+                    cur.setLength(0);
+                    blank = true;
+                    wasQuoted = false;
+                } else if (ch == '"' && !wasQuoted && blank) {
+                    cur.setLength(0);                       // los espacios antes de la comilla de apertura no cuentan
+                    quoted = true;
+                    wasQuoted = true;
+                } else {
+                    cur.append(ch);
+                    if (!Character.isWhitespace(ch)) blank = false;
+                }
+            }
+            if (!quoted) {
                 cells.add(cur.toString());
-                cur.setLength(0);
-                wasQuoted = false;
-            } else if (ch == '"' && !wasQuoted && cur.toString().isBlank()) {
-                cur.setLength(0);
-                quoted = true;
-                wasQuoted = true;
-            } else {
-                cur.append(ch);
+                return new Scan(cells, true, k + 1);
             }
         }
-        if (quoted) return null;
-        cells.add(cur.toString());
-        return cells;
+        return new Scan(null, false, lines.length);
     }
 
     private static long countOutsideQuotes(String s, char c) {
@@ -537,8 +600,13 @@ public class GradebookCsv {
         return t.isEmpty() ? null : t;
     }
 
-    /** Clave del nombre de un ítem o de un total: sin espacios a los lados, en minúsculas (las tildes cuentan). */
-    private static String key(String s) { return s == null ? "" : s.strip().toLowerCase(Locale.ROOT); }
+    /** Clave del nombre de un ítem o de un total: en NFC, sin espacios a los lados, en minúsculas (las tildes cuentan). */
+    private static String key(String s) { return s == null ? "" : nfc(s).strip().toLowerCase(Locale.ROOT); }
+
+    /** NFC: «Lección» escrito con «o» + tilde combinada (macOS) es el mismo nombre. */
+    private static String nfc(String s) { return Normalizer.normalize(s, Normalizer.Form.NFC); }
+
+    private static boolean matches(Pattern p, String s) { return s != null && p.matcher(s).matches(); }
 
     /** Clave de una cabecera conocida: sin tildes, en minúsculas, con los espacios y guiones bajos como un espacio. */
     private static String fold(String s) {
@@ -546,7 +614,8 @@ public class GradebookCsv {
         return Normalizer.normalize(s.strip(), Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).replaceAll("[\\s_]+", " ");
     }
 
-    private static DomainException fileInvalid(String reason) {
+    /** 422 {@code IMPORT_FILE_INVALID} con su motivo ({@code import.file.<motivo>}), como la carga de usuarios. */
+    public static DomainException fileInvalid(String reason) {
         return new DomainException(ErrorCode.IMPORT_FILE_INVALID, new DefaultMessageSourceResolvable(new String[]{"import.file." + reason}, reason))
                 .withProperty("reason", reason);
     }

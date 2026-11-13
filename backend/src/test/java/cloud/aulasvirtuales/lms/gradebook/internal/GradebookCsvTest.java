@@ -305,7 +305,7 @@ class GradebookCsvTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<List<Object>>json(h, "$[*].source")).containsExactly("IMPORT");
         assertThat(TenantApi.<Object>json(h, "$[0].actorId")).isEqualTo(teacherId);
         List<GradebookPersonChanged> published = events.stream(GradebookPersonChanged.class).toList();
-        assertThat(published).isNotEmpty().allSatisfy(e -> {
+        assertThat(published).hasSize(2).allSatisfy(e -> {                                // un evento por celda cambiada
             assertThat(e.userId()).isEqualTo(UUID.fromString(studentId));
             assertThat(e.courseId()).isEqualTo(UUID.fromString(courseId));
         });
@@ -340,7 +340,130 @@ class GradebookCsvTest extends AbstractIntegrationTest {
         assertThat(count("gradebook_cell_history WHERE ref = '" + inBlock + "'")).isEqualTo(1);
     }
 
+    // ---- ronda de corrección 1
+
+    /** Ruling 36: {@code grades:viewall} sin calificar exporta también la vista completa; el permiso va antes que la vista. */
+    @Test
+    void viewAllWithoutGradingExportsTheFullViewAndThePermissionComesBeforeTheView() {
+        String a = manual(null, "Lección", 10);
+        publish(a);
+        manual(null, "Oculta", 10);
+        String coordId = api.createUser(admin, "coordina");
+        grantAtCourse(coordId, "grades:viewall");
+        String coord = api.login("coordina", "ClaveUser123");
+        assertThat(lines(export(coord, "full", null)).get(0)).isEqualTo("Usuario;Nombre;Lección;Oculta;Total del curso;Equivalencia");
+        assertThat(export(student, "otra", null)).hasStatus(403);
+        assertThat(export(teacher, "otra", null)).hasStatus(422);
+    }
+
+    /** Ruling 36: el navegador etiqueta un .csv como Excel u octetos; se lee igual, como texto CSV. */
+    @Test
+    void anUploadTypedAsExcelOrOctetStreamIsReadAsCsv() {
+        String m = manual(null, "Lección", 10);
+        byte[] one = "usuario;Lección\r\nalumna;8,5\r\n".getBytes(StandardCharsets.UTF_8);
+        byte[] two = "usuario;Lección\r\nalumno2;7\r\n".getBytes(StandardCharsets.UTF_8);
+        assertThat(postTyped(teacher, base() + "/gradebook/import/preview", "application/vnd.ms-excel", one)).hasStatusOk();
+        assertThat(postTyped(teacher, base() + "/gradebook/import", "application/vnd.ms-excel", one)).hasStatusOk();
+        assertThat(postTyped(teacher, base() + "/gradebook/import", "application/octet-stream", two)).hasStatusOk();
+        assertThat(cell(grid(), studentId, m, "points")).isEqualTo(8.5);
+        assertThat(cell(grid(), student2Id, m, "points")).isEqualTo(7.0);
+    }
+
+    /** Un nombre con salto de línea se exporta entre comillas y vuelve a entrar sin errores ni filas inyectadas. */
+    @Test
+    void anExportedNameWithALineBreakReimportsCleanlyAndInjectsNoRow() {
+        String m = manual(null, "Lección", 10);
+        assertThat(grade(m, studentId, "8")).hasStatusOk();
+        assertThat(grade(m, student2Id, "6")).hasStatusOk();
+        sql("UPDATE app_user SET display_name = 'Ana' || chr(10) || 'alumno2;;5;' WHERE id = '" + studentId + "'");
+        byte[] exported = export(teacher, "full", null).getResponse().getContentAsByteArray();
+
+        MvcTestResult r = postBytes(teacher, base() + "/gradebook/import", exported);
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<Object>json(r, "$.summary.errorRows")).isEqualTo(0);
+        assertThat(TenantApi.<Object>json(r, "$.summary.rows")).isEqualTo(2);
+        assertThat(TenantApi.<List<Object>>json(r, "$.rows[*].outcome")).containsExactly("UNCHANGED", "UNCHANGED");
+        assertThat(cell(grid(), student2Id, m, "points")).isEqualTo(6.0);
+        // una comilla que no se cierra deja su fila como error y la lectura sigue
+        MvcTestResult broken = preview(teacher, "usuario;Lección\r\nalumna;\"8\r\nalumno2;7\r\n");
+        assertThat(TenantApi.<List<Object>>json(broken, "$.rows[*].problems[0]")).containsExactly("parse_error");
+        assertThat(TenantApi.<List<Object>>json(broken, "$.rows[*].outcome")).containsExactly("ERROR", "CHANGES");
+    }
+
+    /** Las columnas de la persona de la exportación nunca se leen como un ítem que se llame igual. */
+    @Test
+    void anItemNamedLikeAnIdentityColumnDoesNotCaptureIt() {
+        String n = manual(null, "Nombre", 10);
+        assertThat(grade(n, studentId, "7")).hasStatusOk();
+        byte[] exported = export(teacher, "full", null).getResponse().getContentAsByteArray();
+        MvcTestResult again = postBytes(teacher, base() + "/gradebook/import", exported);
+        assertThat(again).hasStatusOk();
+        assertThat(TenantApi.<Object>json(again, "$.summary.errorRows")).isEqualTo(0);
+        assertThat(TenantApi.<List<Object>>json(again, "$.warnings[*].reason")).containsOnly("total_column");
+
+        // con una sola columna «Nombre», es la de la persona: el ítem no se importa y se avisa
+        MvcTestResult alone = apply(teacher, "usuario;Nombre\r\nalumna;9\r\n");
+        assertThat(TenantApi.<List<Object>>json(alone, "$.warnings[*].reason")).containsExactly("ambiguous_column");
+        assertThat(cell(grid(), studentId, n, "points")).isEqualTo(7.0);
+        // «Usuario» repetida: la primera es la persona, la segunda el ítem que se llama así
+        String u = manual(null, "Usuario", 10);
+        assertThat(apply(teacher, "Usuario;Usuario\r\nalumna;4\r\n")).hasStatusOk();
+        assertThat(cell(grid(), studentId, u, "points")).isEqualTo(4.0);
+    }
+
+    /** NFC en los dos lados: «Lección» y «Sí» escritos con la tilde combinada (macOS) son el ítem y la etiqueta. */
+    @Test
+    void decomposedAccentsMatchItemsAndLabels() {
+        String m = manual(null, "Lección", 10);
+        String q = qualitative(null, "Asistió", "Sí", "No");
+        String nfd = "usuario;Leccio\u0301n;Asistio\u0301\r\nalumna;8;Si\u0301\r\n";
+        MvcTestResult r = apply(teacher, nfd);
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<List<Object>>json(r, "$.warnings")).isEmpty();
+        assertThat(cell(grid(), studentId, m, "points")).isEqualTo(8.0);
+        assertThat(cell(grid(), studentId, q, "label")).isEqualTo("Sí");
+    }
+
+    /** Con coma decimal en el archivo, «1.000» es ambiguo (¿mil?) y no se lee como 1.00; sin coma decimal, es 1.00. */
+    @Test
+    void aPointWithThreeDigitsIsAmbiguousWhenTheFileUsesCommaDecimals() {
+        String m = manual(null, "Examen", 1000);
+        MvcTestResult r = preview(teacher, "usuario;Examen\r\nalumna;1.000\r\nalumno2;8,5\r\n");
+        assertThat(TenantApi.<List<Object>>json(r, "$.rows[*].cells[0].problem")).containsExactly("not_a_number", null);
+        assertThat(TenantApi.<Object>json(r, "$.rows[1].cells[0].value")).isEqualTo("8.50");
+        MvcTestResult points = preview(teacher, "usuario;Examen\r\nalumna;1.000\r\nalumno2;8.5\r\n");
+        assertThat(TenantApi.<List<Object>>json(points, "$.rows[*].cells[0].value")).containsExactly("1.00", "8.50");
+        assertThat(count("gradebook_cell WHERE item_id = '" + m + "'")).isZero();
+    }
+
+    @Test
+    void ambiguousAndRepeatedColumnsAreIgnoredWithAWarning() {
+        percentRoot();
+        String c1 = category("Uno", "SUM");
+        String c2 = category("Dos", "SUM");
+        weights(null, w(c1, "50.00"), w(c2, "50.00"));
+        manual(c1, "Lección", 10);
+        manual(c2, "Lección", 10);
+        String p = manual(c1, "Prueba", 10);
+        MvcTestResult r = apply(teacher, "usuario;Lección;Prueba;Prueba\r\nalumna;8;7;9\r\n");
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<List<Object>>json(r, "$.warnings[*].reason")).containsExactly("ambiguous_column", "duplicate_column");
+        assertThat(TenantApi.<List<Object>>json(r, "$.warnings[*].position")).containsExactly(2, 4);
+        assertThat(cell(grid(), studentId, p, "points")).isEqualTo(7.0);                      // la primera columna «Prueba»
+        assertThat(count("gradebook_cell WHERE user_id = '" + studentId + "'")).isEqualTo(1);  // ninguna «Lección»
+    }
+
+    @Test
+    void moreThan1000HeaderColumnsIs422() {
+        tooBig(preview(teacher, "usuario" + ";x".repeat(GradebookCsv.MAX_COLUMNS) + "\r\nalumna\r\n"), "too-many-columns");
+        assertThat(preview(teacher, "usuario" + ";x".repeat(GradebookCsv.MAX_COLUMNS - 1) + "\r\nalumna\r\n")).hasStatusOk();
+    }
+
     // ---- ayudas
+
+    MvcTestResult postTyped(String token, String uri, String contentType, byte[] body) {
+        return mvc.post().uri(uri).header("Host", t.host()).header("Authorization", "Bearer " + token).contentType(contentType).content(body).exchange();
+    }
 
     String base() { return "/api/tenant/courses/" + courseId; }
 

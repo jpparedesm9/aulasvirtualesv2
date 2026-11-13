@@ -26,7 +26,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * El libro de un curso en CSV: exportar ({@code assignment:grade} o {@code grades:viewall}, solo las filas que ve quien exporta) e
  * importar notas manuales y cualitativas con vista previa ({@code assignment:grade}). El cuerpo de la importación es el archivo tal cual
- * ({@code text/csv}), leído con tope de bytes. Permisos, límites y reglas los decide {@link GradebookCsv}.
+ * ({@code text/csv}, {@code text/plain}, o como lo etiquete el navegador: {@code application/vnd.ms-excel} u
+ * {@code application/octet-stream}; siempre se lee como texto CSV en UTF-8, Ruling 36), leído con tope de bytes. Permisos, límites y reglas los decide {@link GradebookCsv}.
  */
 @RestController
 @RequestMapping("/api/tenant/courses/{courseId}/gradebook")
@@ -34,6 +35,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class GradebookCsvController {
 
     private static final MediaType CSV = MediaType.parseMediaType("text/csv;charset=UTF-8");
+    /** El tipo que da el navegador a un {@code .csv} en Windows con Excel instalado (Ruling 36); se lee igual, como texto CSV. */
+    private static final String EXCEL = "application/vnd.ms-excel";
 
     private final GradebookCsv csv;
 
@@ -50,25 +53,34 @@ public class GradebookCsvController {
     }
 
     /** Lo que pasaría con cada fila y cada celda, y las columnas ignoradas. No escribe nada. */
-    @PostMapping(value = "/import/preview", consumes = {"text/csv", MediaType.TEXT_PLAIN_VALUE})
+    @PostMapping(value = "/import/preview", consumes = {"text/csv", MediaType.TEXT_PLAIN_VALUE, EXCEL, MediaType.APPLICATION_OCTET_STREAM_VALUE})
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = {
             @Content(mediaType = "text/csv", schema = @Schema(type = "string")),
-            @Content(mediaType = MediaType.TEXT_PLAIN_VALUE, schema = @Schema(type = "string"))})
+            @Content(mediaType = MediaType.TEXT_PLAIN_VALUE, schema = @Schema(type = "string")),
+            @Content(mediaType = EXCEL, schema = @Schema(type = "string")),
+            @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM_VALUE, schema = @Schema(type = "string", format = "binary"))})
     public ResponseEntity<ImportResult> preview(@PathVariable UUID courseId, HttpServletRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(csv.preview(courseId, readBody(request)));
     }
 
     /** Aplica las filas sin problemas; 422 {@code IMPORT_FILE_INVALID} si el archivo no se puede leer o ninguna fila es válida. */
-    @PostMapping(value = "/import", consumes = {"text/csv", MediaType.TEXT_PLAIN_VALUE})
+    @PostMapping(value = "/import", consumes = {"text/csv", MediaType.TEXT_PLAIN_VALUE, EXCEL, MediaType.APPLICATION_OCTET_STREAM_VALUE})
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = {
             @Content(mediaType = "text/csv", schema = @Schema(type = "string")),
-            @Content(mediaType = MediaType.TEXT_PLAIN_VALUE, schema = @Schema(type = "string"))})
+            @Content(mediaType = MediaType.TEXT_PLAIN_VALUE, schema = @Schema(type = "string")),
+            @Content(mediaType = EXCEL, schema = @Schema(type = "string")),
+            @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM_VALUE, schema = @Schema(type = "string", format = "binary"))})
     public ResponseEntity<ImportResult> apply(@PathVariable UUID courseId, HttpServletRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(csv.apply(courseId, readBody(request)));
     }
 
-    /** Los bytes del cuerpo, sin leer más de {@link GradebookCsv#MAX_BYTES} + 1: lo que pasa del tope es {@code too-large}. */
+    /**
+     * Los bytes del cuerpo: un Content-Length mayor que {@link GradebookCsv#MAX_BYTES} se rechaza ({@code too-large}) sin leer nada, como
+     * {@code ImportBodyLimitAdvice} de las matrículas; sin él (o si miente) se leen como mucho {@code MAX_BYTES + 1} bytes y el servicio
+     * rechaza lo que pasa del tope.
+     */
     private static byte[] readBody(HttpServletRequest request) {
+        if (request.getContentLengthLong() > GradebookCsv.MAX_BYTES) throw GradebookCsv.fileInvalid("too-large");
         try {
             return request.getInputStream().readNBytes(GradebookCsv.MAX_BYTES + 1);
         } catch (IOException e) {
