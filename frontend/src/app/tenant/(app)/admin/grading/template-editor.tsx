@@ -220,7 +220,8 @@ export function TemplateEditor({ initial }: { initial: GradingTemplate }) {
           ) : null}
           {childrenProblem && n.children.length === 0 ? <p className="text-sm font-medium text-status-danger-fg">{childrenProblem}</p> : null}
           {depth === 1 && n.method === 'PERCENT' ? (
-            <div><Button size="sm" variant="secondary" onClick={() => update(n.key, (x) => ({ ...x, children: [...x.children, blank('CATEGORY')] }))}>{t('addChild', { name: label })}</Button></div>
+            // El nombre del bloque solo va en el nombre accesible: en el texto visible, uno largo no cabría en 320 px (el botón no parte líneas).
+            <div><Button size="sm" variant="secondary" aria-label={t('addChild', { name: label })} onClick={() => update(n.key, (x) => ({ ...x, children: [...x.children, blank('CATEGORY')] }))}>{t('addCategory')}</Button></div>
           ) : null}
         </fieldset>
       </li>

@@ -56,7 +56,8 @@ export function GradeFacts({ grade, ungraded = 0, showKind = true }: { grade: Gr
     <div className="flex flex-wrap items-center gap-3">
       {showKind ? <Badge tone={grade.definitive ? 'neutral' : 'info'}>{grade.definitive ? t('final') : t('current')}</Badge> : null}
       {graded && grade.passed !== null ? <Badge tone={grade.passed ? 'success' : 'warning'}>{grade.passed ? t('passed') : t('notPassed')}</Badge> : null}
-      {graded && grade.label ? <Badge tone="accent">{t('equivalence', { label: grade.label })}</Badge> : null}
+      {/* La etiqueta llega a 40 caracteres: la insignia parte líneas para caber en 320 px. */}
+      {graded && grade.label ? <Badge tone="accent" className="h-auto min-h-8 whitespace-normal py-1">{t('equivalence', { label: grade.label })}</Badge> : null}
       {grade.pending > 0 ? <span className="text-sm text-fg-muted">{t('pending', { count: grade.pending })}</span> : null}
       {ungraded > 0 ? <span className="text-sm text-fg-muted">{t('ungraded', { count: ungraded })}</span> : null}
     </div>

@@ -143,7 +143,8 @@ function GradeGridImpl({ courseId, data, label, canEdit, canManage, publishing, 
   };
 
   return (
-    <div className="w-full overflow-x-auto rounded-xl ring-1 ring-inset ring-border-subtle">
+    // `relative`: los textos `sr-only` de las celdas (absolutos) se quedan dentro del desplazamiento; si no, ensanchan la página a 320 px.
+    <div className="relative w-full overflow-x-auto rounded-xl ring-1 ring-inset ring-border-subtle">
       <table ref={tableRef} role="grid" aria-label={label} className="w-full border-collapse text-sm">
         <thead className="bg-bg-sunken">
           <tr>
