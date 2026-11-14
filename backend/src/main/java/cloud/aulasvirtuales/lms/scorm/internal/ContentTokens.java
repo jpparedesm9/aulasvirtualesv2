@@ -46,30 +46,49 @@ public final class ContentTokens {
      * no, si la clave está vacía o si algún campo no tiene su forma exacta (UUID no canónico, relleno en el origen, firma en mayúsculas…).
      */
     public static Optional<Claims> verify(String secret, String token, long nowSeconds) {
-        if (secret == null || secret.isEmpty() || token == null) return Optional.empty();
+        if (secret == null || secret.isEmpty()) return Optional.empty();
+        Fields f = fields(token);
+        if (f == null) return Optional.empty();
+        Claims c = f.claims();
+        byte[] expected = HexFormat.of().formatHex(mac(secret, message(c.tenantId(), c.packageId(), c.userId(), c.origin(), c.exp())))
+                .getBytes(StandardCharsets.US_ASCII);
+        if (!MessageDigest.isEqual(expected, f.sig().getBytes(StandardCharsets.US_ASCII))) return Optional.empty();
+        if (nowSeconds >= c.exp()) return Optional.empty();
+        return Optional.of(c);
+    }
+
+    /**
+     * ¿Tiene el token su forma exacta, sin mirar la firma ni la caducidad? Separa un token mal formado (400 en el Worker y en la ruta de
+     * desarrollo) de uno con la firma mala o caducado (403).
+     */
+    public static boolean wellFormed(String token) {
+        return fields(token) != null;
+    }
+
+    /** Lo que dice el token (sin verificar) y su firma, o {@code null} si algún campo no tiene su forma exacta. */
+    private record Fields(Claims claims, String sig) { }
+
+    private static Fields fields(String token) {
+        if (token == null) return null;
         String[] p = token.split("\\.", -1);
         if (p.length != 7 || !VERSION.equals(p[0]) || !EXP.matcher(p[5]).matches() || !SIG.matcher(p[6]).matches()
                 || !B64URL.matcher(p[4]).matches()) {
-            return Optional.empty();
+            return null;
         }
         UUID tenant = uuid(p[1]);
         UUID pkg = uuid(p[2]);
         UUID user = uuid(p[3]);
-        if (tenant == null || pkg == null || user == null) return Optional.empty();
+        if (tenant == null || pkg == null || user == null) return null;
         String origin;
         try {
             origin = new String(Base64.getUrlDecoder().decode(p[4]), StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
-            return Optional.empty();
+            return null;
         }
-        long exp = Long.parseLong(p[5]);
-        byte[] expected = HexFormat.of().formatHex(mac(secret, message(tenant, pkg, user, origin, exp))).getBytes(StandardCharsets.US_ASCII);
-        if (!MessageDigest.isEqual(expected, p[6].getBytes(StandardCharsets.US_ASCII))) return Optional.empty();
-        // La firma cubre el origen ya leído: el segmento tiene que ser además su base64url canónico (UTF-8 válido, bits de cola a cero),
-        // así un mismo token no tiene dos escrituras válidas.
-        if (!Base64.getUrlEncoder().withoutPadding().encodeToString(origin.getBytes(StandardCharsets.UTF_8)).equals(p[4])) return Optional.empty();
-        if (nowSeconds >= exp) return Optional.empty();
-        return Optional.of(new Claims(tenant, pkg, user, origin, exp));
+        // El segmento tiene que ser además la base64url canónica del origen (UTF-8 válido, bits de cola a cero): así un mismo token no
+        // tiene dos escrituras válidas.
+        if (!Base64.getUrlEncoder().withoutPadding().encodeToString(origin.getBytes(StandardCharsets.UTF_8)).equals(p[4])) return null;
+        return new Fields(new Claims(tenant, pkg, user, origin, Long.parseLong(p[5])), p[6]);
     }
 
     private static String message(UUID tenantId, UUID packageId, UUID userId, String origin, long exp) {

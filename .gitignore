@@ -25,3 +25,8 @@ frontend/.env
 media-worker/node_modules/
 media-worker/.wrangler/
 media-worker/dist/
+
+# Worker de contenido SCORM
+scorm-worker/node_modules/
+scorm-worker/.wrangler/
+scorm-worker/dist/

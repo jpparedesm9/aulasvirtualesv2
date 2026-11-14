@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.auth.internal.security.ProblemAuthHandlers;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -13,7 +14,11 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
+import org.springframework.security.web.header.writers.frameoptions.XFrameOptionsHeaderWriter;
+import org.springframework.security.web.header.writers.frameoptions.XFrameOptionsHeaderWriter.XFrameOptionsMode;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
@@ -21,10 +26,26 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    /**
+     * El espejo de desarrollo del Worker de contenido SCORM ({@code DevContentController}, perfiles {@code dev} y {@code test}): la
+     * contenedora y los archivos del paquete se piden desde un {@code iframe}, sin sesión (el token firmado va en la ruta).
+     */
+    static final String DEV_SCORM = "/api/dev/scorm/**";
+
     @Bean
     SecurityFilterChain api(HttpSecurity http, JwtKeys keys, PrincipalJwtConverter converter, ProblemAuthHandlers handlers,
-                              BearerTokenResolver bearerTokenResolver,
+                              BearerTokenResolver bearerTokenResolver, Environment env,
                               @Value("${app.platform.admin-api-enabled:true}") boolean adminApi) throws Exception {
+        boolean devScorm = env.matchesProfiles("dev", "test");
+        if (devScorm) {
+            // R10: solo ahí se quita X-Frame-Options (el aula incrusta la contenedora y esta el módulo; el controlador pone el
+            // frame-ancestors del origen firmado). En el resto de la aplicación sigue DENY.
+            RequestMatcher devScormPaths = PathPatternRequestMatcher.withDefaults().matcher(DEV_SCORM);
+            http.headers(h -> h
+                    .frameOptions(f -> f.disable())
+                    .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(new NegatedRequestMatcher(devScormPaths),
+                            new XFrameOptionsHeaderWriter(XFrameOptionsMode.DENY))));
+        }
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -43,6 +64,8 @@ public class SecurityConfig {
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/realtimekit").permitAll();
                     // Webhook de PayPal: público; se autentica verificando la firma con PayPal (PayPalWebhookService).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/paypal").permitAll();
+                    // Contenido SCORM en desarrollo: sin sesión; se autentica por el token HMAC de la ruta (DevContentController).
+                    if (devScorm) a.requestMatchers(HttpMethod.GET, DEV_SCORM).permitAll();
                     if (adminApi) a.requestMatchers("/api/platform/**").hasAuthority("PLATFORM_ADMIN");
                     else a.requestMatchers("/api/platform/**").denyAll();
                     a.anyRequest().authenticated();
@@ -75,6 +98,7 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/webhooks/video-service"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/realtimekit"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/paypal"),
+                paths.matcher(HttpMethod.GET, DEV_SCORM),
                 paths.matcher("/.well-known/**"));
         return request -> ignored.matches(request) ? null : delegate.resolve(request);
     }

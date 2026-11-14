@@ -12,14 +12,18 @@ NODE24    = { [ "$$(node -v 2>/dev/null | cut -d. -f1)" = v24 ] || { . "$${NVM_D
 # Argumentos extra para acotar las pruebas (test y test-docker), p. ej. BACKEND_ARGS=-Dtest=S3ClientsTest FRONTEND_ARGS=src/lib/site
 BACKEND_ARGS  ?=
 FRONTEND_ARGS ?=
-ifeq ($(WORKERS),media)
+# WORKERS=media, WORKERS=scorm o WORKERS="media scorm" añaden los Workers del borde (cada uno desde su carpeta hermana).
+ifneq ($(filter media,$(WORKERS)),)
 MEDIA_DEPLOY = && cd ../media-worker && pnpm install --frozen-lockfile && pnpm run deploy
+endif
+ifneq ($(filter scorm,$(WORKERS)),)
+SCORM_DEPLOY = && cd ../scorm-worker && pnpm install --frozen-lockfile && pnpm run deploy
 endif
 
 .PHONY: help up infra down reset logs ps seed test test-docker check e2e-mobile deploy-workers
 
 help: ## Muestra esta ayuda
-	@echo 'Uso: make <objetivo> [YES=1] [WORKERS=media] [BACKEND_ARGS=...] [FRONTEND_ARGS=...]'; echo
+	@echo 'Uso: make <objetivo> [YES=1] [WORKERS="media scorm"] [BACKEND_ARGS=...] [FRONTEND_ARGS=...]'; echo
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z0-9-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 up: ## Levanta la plataforma completa (Postgres, backend y frontend) y carga los datos de ejemplo
@@ -62,7 +66,7 @@ check: test ## Todo lo que debe pasar antes de integrar: test + lint + typecheck
 e2e-mobile: ## Suite móvil (Pixel 7): reflow a 320 px, WCAG 2.1 en axe y ahorro de datos; con el backend de desarrollo en marcha
 	cd frontend && pnpm e2e --project=mobile
 
-deploy-workers: ## Despliega los Workers de Cloudflare (WORKERS=media añade el de vídeo); pide confirmación, YES=1 la omite
+deploy-workers: ## Despliega los Workers de Cloudflare (WORKERS=media el de vídeo, WORKERS=scorm el de SCORM, o ambos); pide confirmación, YES=1 la omite
 	@echo 'backend primero, Workers después'
 	$(call CONFIRM,¿Desplegar los Workers a Cloudflare?)
-	$(NODE24) && cd frontend && export CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 && pnpm install --frozen-lockfile && pnpm cf:build && pnpm cf:deploy:public && pnpm cf:deploy:admin $(MEDIA_DEPLOY)
+	$(NODE24) && cd frontend && export CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 && pnpm install --frozen-lockfile && pnpm cf:build && pnpm cf:deploy:public && pnpm cf:deploy:admin $(MEDIA_DEPLOY) $(SCORM_DEPLOY)

@@ -97,6 +97,17 @@ class ContentTokensTest {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(s.getBytes(StandardCharsets.UTF_8));
     }
 
+    @Test
+    void wellFormedLooksAtTheShapeNotTheSignature() {
+        assertThat(ContentTokens.wellFormed(SHARED_VECTOR)).isTrue();
+        // Firma ajena o caducado: bien formado (403 en el Worker), pero no verifica.
+        assertThat(ContentTokens.wellFormed(ContentTokens.sign("otra-clave", TENANT, PACKAGE, USER, ORIGIN, EXP))).isTrue();
+        assertThat(ContentTokens.wellFormed(SHARED_VECTOR.replace("v1.", "v2."))).isFalse();
+        assertThat(ContentTokens.wellFormed(SHARED_VECTOR.toUpperCase())).isFalse();
+        assertThat(ContentTokens.wellFormed(SHARED_VECTOR + ".x")).isFalse();
+        assertThat(ContentTokens.wellFormed(null)).isFalse();
+    }
+
     private static String flip(String hex) {
         char last = hex.charAt(hex.length() - 1);
         return hex.substring(0, hex.length() - 1) + (last == '0' ? '1' : '0');

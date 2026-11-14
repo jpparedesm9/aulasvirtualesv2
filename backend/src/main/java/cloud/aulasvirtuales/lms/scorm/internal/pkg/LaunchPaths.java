@@ -84,8 +84,8 @@ public final class LaunchPaths {
      *
      * <ol>
      *   <li>Entrada: la ruta relativa a la raíz del paquete, sin {@code ?consulta} ni {@code #fragmento} ({@link #pathOf}).</li>
-     *   <li>Se parte por {@code /} y cada segmento se decodifica <b>una sola vez</b>: {@code %XX} (dos dígitos hexadecimales, en
-     *       mayúsculas o minúsculas) es un byte; {@code +} es un {@code +}, no un espacio; un {@code %} sin dos dígitos detrás invalida
+     *   <li>Se parte por {@code /} y cada segmento se decodifica <b>una sola vez</b>: {@code %XX} (dos dígitos hexadecimales ASCII,
+     *       {@code [0-9A-Fa-f]}) es un byte; {@code +} es un {@code +}, no un espacio; un {@code %} sin dos dígitos detrás invalida
      *       la ruta. Los demás caracteres valen sus bytes UTF-8.</li>
      *   <li>Los bytes de cada segmento tienen que ser UTF-8 válido (estricto); si no, la ruta no vale.</li>
      *   <li>Ya decodificado, un segmento vacío, {@code .}, {@code ..}, o con {@code /} o {@code \} (de {@code %2F}/{@code %5C}) o con
@@ -120,8 +120,8 @@ public final class LaunchPaths {
             int cp = segment.codePointAt(i);
             if (cp == '%') {
                 if (i + 2 >= segment.length()) return null;
-                int hi = Character.digit(segment.charAt(i + 1), 16);
-                int lo = Character.digit(segment.charAt(i + 2), 16);
+                int hi = hex(segment.charAt(i + 1));
+                int lo = hex(segment.charAt(i + 2));
                 if (hi < 0 || lo < 0) return null;
                 bytes.write(hi * 16 + lo);
                 i += 3;
@@ -136,6 +136,14 @@ public final class LaunchPaths {
         } catch (CharacterCodingException e) {
             return null;
         }
+    }
+
+    /** El valor de un dígito hexadecimal ASCII ({@code [0-9A-Fa-f]}), o -1: {@code Character.digit} aceptaría dígitos Unicode (R15). */
+    private static int hex(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
     }
 
     /** Una referencia que no es relativa al paquete: con esquema ({@code http:}, {@code C:}…) o que empieza por {@code /}. */

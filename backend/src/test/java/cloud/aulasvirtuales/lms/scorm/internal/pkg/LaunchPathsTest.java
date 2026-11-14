@@ -85,6 +85,15 @@ class LaunchPathsTest {
     }
 
     @Test
+    void percentEscapesTakeOnlyAsciiHexDigits() {
+        // Character.digit acepta dígitos Unicode (árabe-índicos, de ancho completo): el contrato (R15, igual que el Worker) solo [0-9A-Fa-f].
+        assertThat(LaunchPaths.decodeStrict("a%\u0664\u0661.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%\uFF14\uFF11.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%4\u0661.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%41%4a%4A.html")).contains("aAJJ.html");
+    }
+
+    @Test
     void absoluteReferencesAreRecognized() {
         assertThat(LaunchPaths.isAbsolute("http://example.com/a.html")).isTrue();
         assertThat(LaunchPaths.isAbsolute("HTTPS://example.com/a.html")).isTrue();
