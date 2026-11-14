@@ -1,5 +1,6 @@
 // Actividades SCORM de un curso (backend: `scorm/internal/web/*Controller`; spec frente E entrega 3).
 import type { PublicationStatus } from '@/lib/api/types';
+import type { LaunchMode } from './protocol';
 
 export type ScoreMethod = 'AVERAGE' | 'HIGHEST' | 'SUM' | 'COMPLETED_SCOS';
 export const SCORE_METHODS: readonly ScoreMethod[] = ['AVERAGE', 'HIGHEST', 'SUM', 'COMPLETED_SCOS'];
@@ -63,7 +64,8 @@ export interface AttemptResult { number: number; packageVersion: '1.2' | '2004';
 export interface PersonDetail { attempts: AttemptResult[] }
 
 // ---- reproductor (backend `LaunchService.LaunchView`, `TrackService.CommitResult`)
-export type LaunchMode = 'NORMAL' | 'REVIEW' | 'PREVIEW';
+// `LaunchMode` vive en `protocol.ts` (copia exacta de la contenedora).
+export type { LaunchMode };
 /** Estado de un módulo con seguimiento (el mismo mapeo del backend). */
 export type ScoStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'PASSED' | 'FAILED';
 /** Un nodo del índice del lanzamiento; `launchPath`: el inicio relativo al paquete (`href` con sus `parameters`), si se puede abrir. */

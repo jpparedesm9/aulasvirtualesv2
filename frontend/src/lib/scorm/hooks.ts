@@ -63,19 +63,33 @@ export function useScormMe(courseId: string, itemId: string, enabled = true) {
 // ---- reproductor
 
 /** Aparte de {@link scormKey} a propósito: invalidar la actividad no debe relanzar (y recargar) el contenido abierto. */
-export const scormLaunchKey = (courseId: string, itemId: string, newAttempt: boolean) => ['scorm-launch', courseId, itemId, newAttempt ? 'new' : 'resume'] as const;
+export const scormLaunchKey = (courseId: string, itemId: string) => ['scorm-launch', courseId, itemId] as const;
+
+export interface LaunchOptions {
+  /**
+   * Se lee en **cada** lanzamiento (no forma parte de la clave): «nuevo intento» vale solo para el primer lanzamiento que sale bien. Si se
+   * repitiera (recargar, «Reintentar» con el token vencido) y el último intento ya estuviera terminado, el servidor crearía otro.
+   */
+  newAttempt?: () => boolean;
+  /** Corre antes de cada lanzamiento (las copias locales pendientes se envían antes, R7). */
+  prepare?: () => Promise<void>;
+  /** Tras cada lanzamiento que sale bien, con lo que se pidió. */
+  launched?: (view: LaunchView, asked: { newAttempt: boolean }) => void;
+}
 
 /**
  * El lanzamiento del reproductor, pedido **en cada montaje** (`refetchOnMount: 'always'`, sin caché tras desmontar): el token y el estado
- * cambian. Nunca se relanza solo (foco, red): relanzar recarga el contenido. `prepare` corre antes de cada lanzamiento (las copias locales
- * pendientes se envían antes, R7). Usar solo con `isFetchedAfterMount`.
+ * cambian. Nunca se relanza solo (foco, red): relanzar recarga el contenido. Usar solo con `isFetchedAfterMount`.
  */
-export function useScormLaunch(courseId: string, itemId: string, { newAttempt = false }: { newAttempt?: boolean } = {}, prepare?: () => Promise<void>) {
+export function useScormLaunch(courseId: string, itemId: string, { newAttempt, prepare, launched }: LaunchOptions = {}) {
   return useQuery<LaunchView>({
-    queryKey: scormLaunchKey(courseId, itemId, newAttempt),
+    queryKey: scormLaunchKey(courseId, itemId),
     queryFn: async () => {
       await prepare?.();
-      return scormApi.launch(courseId, itemId, { newAttempt });
+      const asked = { newAttempt: newAttempt?.() ?? false };
+      const view = await scormApi.launch(courseId, itemId, asked);
+      launched?.(view, asked);
+      return view;
     },
     refetchOnMount: 'always', refetchOnWindowFocus: false, refetchOnReconnect: false, staleTime: Infinity, gcTime: 0, retry: false,
   });

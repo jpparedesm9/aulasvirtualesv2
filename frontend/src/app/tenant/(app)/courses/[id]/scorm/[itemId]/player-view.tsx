@@ -35,7 +35,10 @@ export interface PlayerViewProps {
   itemId: string;
   /** El título de la actividad (encabezado y `title` del iframe); nulo si no se pudo leer. */
   title: string | null;
-  /** `?newAttempt=1`: pide un intento nuevo tras terminar el último. */
+  /**
+   * `?newAttempt=1`: pide un intento nuevo tras terminar el último. Vale una sola vez: tras el primer lanzamiento que sale bien se quita de la
+   * URL y los lanzamientos siguientes de la pantalla piden retomar (si no, recargar o «Reintentar» abrirían otro intento más).
+   */
   newAttempt?: boolean;
   readyTimeoutMs?: number;
 }
@@ -59,7 +62,17 @@ export function PlayerView({ courseId, itemId, title, newAttempt = false, readyT
     pruneScormStorage(storage);
     await sendStoredScormCopies({ storage, courseId, itemId, send: (attemptId, scoId, body) => scormApi.commit(courseId, itemId, attemptId, scoId, body) });
   }, [courseId, itemId]);
-  const launch = useScormLaunch(courseId, itemId, { newAttempt }, prepare);
+  // «Nuevo intento» solo si la URL aún lo pide (al volver atrás, la página puede reaparecer con las props viejas pero la URL ya limpia) y
+  // solo hasta el primer lanzamiento que sale bien.
+  const newAttemptPending = useRef(newAttempt);
+  const launch = useScormLaunch(courseId, itemId, {
+    prepare,
+    newAttempt: () => newAttemptPending.current && urlAsksForNewAttempt(),
+    launched: () => {
+      newAttemptPending.current = false;
+      dropNewAttemptFromUrl();
+    },
+  });
   // Al volver al aula, su vista de la actividad y el avance del curso se leen de nuevo (intentos, nota, completado).
   useEffect(() => () => {
     void qc.invalidateQueries({ queryKey: scormKey(courseId, itemId) });
@@ -83,6 +96,30 @@ export function PlayerView({ courseId, itemId, title, newAttempt = false, readyT
     );
   }
   return <Player key={launch.dataUpdatedAt} courseId={courseId} itemId={itemId} title={heading} launch={launch.data} readyTimeoutMs={readyTimeoutMs} onRelaunch={() => void launch.refetch()} />;
+}
+
+const urlAsksForNewAttempt = () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('newAttempt') === '1';
+
+/** Quita `newAttempt` de la URL conservando lo demás; `history.replaceState` se integra con el router de Next (sin pedir la página de nuevo). */
+function dropNewAttemptFromUrl() {
+  if (typeof window === 'undefined' || !urlAsksForNewAttempt()) return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('newAttempt');
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+/**
+ * El origen de contenido del lanzamiento, si es fiable: un origen `http(s)` real (nunca `*` ni `null`) e igual al de `playerUrl`. Con él se
+ * filtran los mensajes y se envían (`targetOrigin`); si no cuadra, no se monta la contenedora.
+ */
+function trustedContentOrigin(launch: LaunchView): string | null {
+  try {
+    const player = new URL(launch.playerUrl);
+    if (player.protocol !== 'https:' && player.protocol !== 'http:') return null;
+    return player.origin !== 'null' && player.origin === launch.contentOrigin ? player.origin : null;
+  } catch {
+    return null;
+  }
 }
 
 function Shell({ courseId, itemId, title, actions, children }: { courseId: string; itemId: string; title: string; actions?: ReactNode; children: ReactNode }) {
@@ -120,6 +157,7 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
   const tc = useTranslations('common');
   const small = useSmallScreen();
   const { version, mode, attemptId } = launch;
+  const contentOrigin = trustedContentOrigin(launch);
 
   // Lo que el aula sabe de cada módulo en esta visita (CMI y `seq`: el lanzamiento más lo guardado después) y el autoguardado, que
   // recoge lo que quedó en el navegador de este intento y no se pudo enviar antes del lanzamiento (sin red): se fusiona sobre el CMI.
@@ -145,7 +183,7 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
 
   const [statuses, setStatuses] = useState<Record<string, ScoStatus>>(() => Object.fromEntries(Object.entries(launch.scos).map(([id, s]) => [id, s.status])));
   const [current, setCurrent] = useState<string | null>(launch.startScoId);
-  const [load, setLoad] = useState<LoadState>(launch.startScoId ? 'loading' : 'failed');
+  const [load, setLoad] = useState<LoadState>(launch.startScoId && contentOrigin ? 'loading' : 'failed');
   const [frameKey, setFrameKey] = useState(0);
   const [stale, setStale] = useState(false);
   const [readOnly, setReadOnly] = useState<ReadOnly | null>(null);
@@ -201,11 +239,12 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
   // veces: solo el último relevo atiende (`generation`), así un `commit` nunca se guarda dos veces.
   const generation = useRef(0);
   useEffect(() => {
+    mountedRef.current = true;
+    if (!contentOrigin) return () => { mountedRef.current = false; };
     const id = ++generation.current;
     let mounted = true;
-    mountedRef.current = true;
     const relay = createRelay({
-      win: window, frame: () => frameWin.current, contentOrigin: launch.contentOrigin,
+      win: window, frame: () => frameWin.current, contentOrigin,
       onMessage: (m) => { if (generation.current === id) onMessageRef.current(m, mounted); },
     });
     relayRef.current = relay;
@@ -214,15 +253,16 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
       mountedRef.current = false;
       setTimeout(() => relay.dispose(), LEAVE_GRACE_MS);
     };
-  }, [launch.contentOrigin]);
+  }, [contentOrigin]);
 
   // Intento terminado, revisión o vista previa: no se guarda nada y lo que quedara en el navegador de ese intento sobra.
   useEffect(() => {
     if (mode !== 'NORMAL' && attemptId) clearAttemptScormStorage(browserStorage(), attemptId);
   }, [mode, attemptId]);
 
-  // El autoguardado: eventos, red, pestaña oculta y cierre de la pestaña. Al desmontar se sigue guardando durante el margen de escucha
-  // (y `pagehide` sigue atento) y después se envía lo que quede y se apaga.
+  // El autoguardado: eventos, red, pestaña oculta y cierre de la pestaña. Al desmontar, los oyentes de la ventana se quitan ya (si no, en
+  // desarrollo el doble montaje de StrictMode mandaría dos `keepalive`); el autoguardado sigue guardando lo que llegue durante el margen de
+  // escucha (ya escrito en `localStorage`) y después se envía lo que quede y se apaga.
   const autosaveMounts = useRef(0);
   useEffect(() => {
     if (!autosave) return;
@@ -231,6 +271,9 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
       else if (e.type === 'closed') goReadOnly({ reason: 'closed', code: e.code });
       else if (!readOnlyRef.current) {
         // Gana el servidor: se adopta su estado y, si es el módulo abierto, se recarga con él (`init`: la contenedora descarta lo suyo).
+        // Carrera estrecha y aceptada: un `commit` de la sesión vieja ya en camino, con un `seq` mayor que el del servidor, que llegue antes
+        // de que la contenedora procese este `init` se acepta y se guarda (el protocolo no distingue sesiones); el siguiente de la sesión
+        // nueva recibirá entonces otro 409 y se recargará otra vez, sin pisar en silencio lo de la otra ventana.
         known.current.cmi[e.scoId] = e.cmi;
         known.current.seq[e.scoId] = e.seq;
         setStatuses((s) => ({ ...s, [e.scoId]: scoStatus(version, e.cmi) }));
@@ -251,10 +294,10 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
     return () => {
       off();
       autosaveMounts.current -= 1;
+      window.removeEventListener('online', online);
+      window.removeEventListener('pagehide', pagehide);
+      document.removeEventListener('visibilitychange', hidden);
       setTimeout(() => {
-        window.removeEventListener('online', online);
-        window.removeEventListener('pagehide', pagehide);
-        document.removeEventListener('visibilitychange', hidden);
         if (autosaveMounts.current === 0) void autosave.flushPending().finally(() => { if (autosaveMounts.current === 0) autosave.dispose(); });
       }, LEAVE_GRACE_MS);
     };
@@ -286,8 +329,9 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
   }, [load, frameKey, readyTimeoutMs]);
 
   const retry = () => {
-    // Con el token vencido (6 h) hay que lanzar de nuevo; si no, basta con recargar la contenedora.
-    if (Date.parse(launch.expiresAt) <= Date.now()) { onRelaunch(); return; }
+    // Con el token vencido (6 h) o un origen que no cuadra hay que lanzar de nuevo (retomando, nunca otro intento); si no, basta con
+    // recargar la contenedora.
+    if (!contentOrigin || Date.parse(launch.expiresAt) <= Date.now()) { onRelaunch(); return; }
     readyRef.current = false;
     setLoad('loading');
     setFrameKey((k) => k + 1);
@@ -345,9 +389,11 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
           ) : null}
           {load === 'loading' ? <p role="status" className="sr-only">{t('loading')}</p> : null}
           <div ref={stage} className="relative flex-1 bg-white">
-            <iframe key={frameKey} src={launch.playerUrl} title={title} sandbox={SANDBOX} allow="fullscreen; autoplay" allowFullScreen
-              ref={(el) => { if (el) frameWin.current = el.contentWindow; }}
-              className="absolute inset-0 h-full w-full border-0" />
+            {contentOrigin ? (
+              <iframe key={frameKey} src={launch.playerUrl} title={title} sandbox={SANDBOX} allow="fullscreen; autoplay" allowFullScreen
+                ref={(el) => { if (el) frameWin.current = el.contentWindow; }}
+                className="absolute inset-0 h-full w-full border-0" />
+            ) : null}
           </div>
         </main>
       </div>

@@ -42,8 +42,10 @@ describe('scorm player page', () => {
     const wrap = (ui: ReactNode) => <NextIntlClientProvider locale="es" messages={es} timeZone="UTC"><QueryClientProvider client={client}>{ui}</QueryClientProvider></NextIntlClientProvider>;
     const launches = () => calls.filter((c) => c.method === 'POST' && c.url === `${BASE}/launch`).length;
 
+    window.history.replaceState(null, '', '/courses/c1/scorm/i1?newAttempt=1');
     const first = render(wrap(await ScormPlayerPage(params({ newAttempt: '1' }))));
     expect(await screen.findByTitle('Seguridad laboral')).toBeInTheDocument();
+    expect(window.location.search).toBe('');   // «nuevo intento» vale una vez
     expect(launches()).toBe(1);
     expect(calls.find((c) => c.url === `${BASE}/launch`)?.body).toEqual({ newAttempt: true });
     expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/scorm/i1?newAttempt=1');
@@ -51,6 +53,7 @@ describe('scorm player page', () => {
 
     render(wrap(await ScormPlayerPage(params())));
     await waitFor(() => expect(launches()).toBe(2));
+    expect(calls.filter((c) => c.url === `${BASE}/launch`)[1]!.body).toEqual({});
     expect(await screen.findByTitle('Seguridad laboral')).toBeInTheDocument();
   });
 

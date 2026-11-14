@@ -152,7 +152,9 @@ export function createScormAutosave(options: ScormAutosaveOptions): ScormAutosav
           const seq = typeof p.seq === 'number' ? p.seq : s.seq;
           const cmi = typeof p.cmi === 'object' && p.cmi !== null ? (p.cmi as Record<string, string>) : {};
           // Gana el servidor: también se descarta lo que llegó mientras tanto (se hizo sin saber del otro). El módulo se recarga desde
-          // ese `seq`, así que el siguiente válido es `seq + 1` aunque aquí se hubiera visto uno mayor.
+          // ese `seq`, así que el siguiente válido es `seq + 1` aunque aquí se hubiera visto uno mayor. Carrera estrecha y aceptada: un
+          // `commit` de la sesión vieja con `seq` > `seq` del servidor que llegue antes de que la contenedora reciba el `init` también se
+          // acepta (el protocolo no distingue sesiones); el siguiente de la sesión nueva recibirá otro 409 y recargará de nuevo.
           s.seq = seq;
           s.pending = undefined;
           s.retries = 0;

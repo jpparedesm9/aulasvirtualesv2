@@ -52,7 +52,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-beforeEach(() => { localStorage.clear(); matchMedia(false); });
+beforeEach(() => { localStorage.clear(); matchMedia(false); window.history.replaceState(null, '', '/courses/c1/scorm/i1'); });
 afterEach(() => {
   vi.restoreAllMocks();
   delete (window as { matchMedia?: unknown }).matchMedia;
@@ -74,11 +74,67 @@ describe('PlayerView', () => {
     }, CONTENT_ORIGIN);
   });
 
-  it('askForANewAttemptWhenTheUrlSaysSo', async () => {
+  it('askForANewAttemptWhenTheUrlSaysSoAndThenDropsItFromTheUrl', async () => {
+    window.history.replaceState(null, '', '/courses/c1/scorm/i1?newAttempt=1&preview=1');
     const calls = server();
     render(view({ newAttempt: true }));
     await player();
     expect(calls.find((c) => c.url === `${BASE}/launch`)?.body).toEqual({ newAttempt: true });
+    // Recargar o volver a esta entrada del historial ya no pide otro intento.
+    expect(window.location.pathname).toBe('/courses/c1/scorm/i1');
+    expect(window.location.search).toBe('?preview=1');
+  });
+
+  it('aRemountAfterASuccessfulNewAttemptLaunchResumes', async () => {
+    window.history.replaceState(null, '', '/courses/c1/scorm/i1?newAttempt=1');
+    const calls = server();
+    const first = render(view({ newAttempt: true }));
+    await player();
+    first.unmount();
+    // La página puede reaparecer con las props viejas (`newAttempt`), pero la URL ya no lo pide.
+    render(view({ newAttempt: true }));
+    await waitFor(() => expect(calls.filter((c) => c.url === `${BASE}/launch`)).toHaveLength(2));
+    expect(calls.filter((c) => c.url === `${BASE}/launch`).map((c) => c.body)).toEqual([{ newAttempt: true }, {}]);
+  });
+
+  it('retryWithAnExpiredTokenRelaunchesWithoutANewAttempt', async () => {
+    window.history.replaceState(null, '', '/courses/c1/scorm/i1?newAttempt=1');
+    const calls = server(launchView({ expiresAt: '2000-01-01T00:00:00Z' }));
+    render(view({ newAttempt: true, readyTimeoutMs: 30 }));
+    await player();
+    expect(await screen.findByText('El contenido no se pudo cargar.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(calls.filter((c) => c.url === `${BASE}/launch`)).toHaveLength(2));
+    expect(calls.filter((c) => c.url === `${BASE}/launch`).map((c) => c.body)).toEqual([{ newAttempt: true }, {}]);
+  });
+
+  it('aFailedNewAttemptLaunchStillAsksForItOnRetry', async () => {
+    window.history.replaceState(null, '', '/courses/c1/scorm/i1?newAttempt=1');
+    let first = true;
+    const calls = server(() => {
+      if (first) { first = false; return problem(409, { code: 'SCORM_NOT_READY' }); }
+      return Response.json(launchView());
+    });
+    render(view({ newAttempt: true }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reintentar' }));
+    await player();
+    expect(calls.filter((c) => c.url === `${BASE}/launch`).map((c) => c.body)).toEqual([{ newAttempt: true }, { newAttempt: true }]);
+    expect(window.location.search).toBe('');
+  });
+
+  it.each([
+    ['*', PLAYER_URL],
+    ['null', PLAYER_URL],
+    ['https://otro.test', PLAYER_URL],
+    [CONTENT_ORIGIN, 'javascript:alert(1)'],
+  ])('anUntrustedContentOriginIsNotMounted (%s, %s)', async (contentOrigin, playerUrl) => {
+    const calls = server(launchView({ contentOrigin, playerUrl }));
+    const listen = vi.spyOn(window, 'addEventListener');
+    render(view());
+    expect(await screen.findByText('El contenido no se pudo cargar.')).toBeInTheDocument();
+    expect(screen.queryByTitle(TITLE)).toBeNull();
+    expect(listen.mock.calls.filter(([type]) => type === 'message')).toEqual([]);   // sin relevo
+    expect(puts(calls)).toEqual([]);
   });
 
   it('savesEachCommitAndTerminateOfTheAttempt', async () => {
