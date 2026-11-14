@@ -38,7 +38,10 @@ describe('GradeGrid: tipos de columna', () => {
     renderGrid(withQuizzes());
     const hidden = screen.getByRole('columnheader', { name: /Prueba 1/ });
     expect(hidden).toHaveTextContent('Oculta hasta el cierre');
-    expect(within(hidden).getByText('Oculta hasta el cierre')).toHaveAttribute('title', 'Los estudiantes la verán cuando cierre el cuestionario.');
+    const badge = within(hidden).getByText('Oculta hasta el cierre', { exact: false });
+    expect(badge).toHaveAttribute('title', 'Los estudiantes la verán cuando cierre el cuestionario.');
+    // La explicación también para teclado y lector de pantalla (no solo el `title`).
+    expect(within(badge).getByText('(Los estudiantes la verán cuando cierre el cuestionario.)')).toHaveClass('sr-only');
     expect(screen.getAllByText('7,00').length).toBeGreaterThan(0);
   });
 

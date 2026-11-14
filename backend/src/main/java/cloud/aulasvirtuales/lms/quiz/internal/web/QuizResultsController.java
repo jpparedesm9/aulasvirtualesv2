@@ -66,11 +66,15 @@ public class QuizResultsController {
         return ok(report.attempt(courseId, itemId, attemptId));
     }
 
-    /** Sin {@code position}: los ensayos pendientes; con ella, todas las respuestas enviadas de esa posición. */
+    /**
+     * Sin filtro: los ensayos pendientes; con {@code position}, todas las respuestas enviadas de esa posición; con {@code questionId}, todas
+     * las respuestas enviadas a esa pregunta del banco, en cualquier posición (no los dos a la vez).
+     */
     @GetMapping("/to-grade")
     public ResponseEntity<List<ToGrade>> toGrade(@PathVariable UUID courseId, @PathVariable UUID itemId,
-                                                 @RequestParam(required = false) Integer position) {
-        return ok(report.toGrade(courseId, itemId, position));
+                                                 @RequestParam(required = false) Integer position,
+                                                 @RequestParam(required = false) UUID questionId) {
+        return ok(report.toGrade(courseId, itemId, position, questionId));
     }
 
     /** {@code {points, comment?}}: devuelve el intento como lo ve el personal. */

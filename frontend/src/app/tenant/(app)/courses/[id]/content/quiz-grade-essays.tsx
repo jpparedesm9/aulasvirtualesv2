@@ -6,7 +6,7 @@ import { isApiError } from '@/lib/api/problem';
 import { parsePoints } from '@/lib/gradebook/format';
 import { fieldProblems, quizErrorMessage } from '@/lib/quiz/errors';
 import { useGradeAnswer, useToGrade } from '@/lib/quiz/hooks';
-import type { AttemptQuestion, QuizDto, ToGradeRow } from '@/lib/quiz/types';
+import type { AttemptQuestion, QuestionStat, QuizDto, ToGradeRow } from '@/lib/quiz/types';
 import { Markdown } from '@/lib/site/markdown';
 import { ReviewAnswer } from '../quizzes/[itemId]/attempt/[attemptId]/review-view';
 
@@ -14,7 +14,8 @@ import { ReviewAnswer } from '../quizzes/[itemId]/attempt/[attemptId]/review-vie
 const MAX_COMMENT = 10_000;
 
 type GroupBy = 'question' | 'attempt';
-interface Group { key: string; title: string; position: number; rows: ToGradeRow[]; question: ToGradeRow | null }
+/** `spread`: en un grupo por pregunta, la pregunta salió en posiciones distintas (casillas al azar): cada respuesta dice la suya. */
+interface Group { key: string; rows: ToGradeRow[]; first: ToGradeRow; spread: boolean }
 
 /**
  * Una respuesta por calificar con la forma de una pregunta del intento, para mostrarla con la misma revisión. Llega en la forma del
@@ -26,36 +27,44 @@ function asQuestion(r: ToGradeRow): AttemptQuestion {
 }
 
 /**
- * «Calificar ensayos» (spec §8, `assignment:grade`): sin `position`, los ensayos de los intentos por calificar, agrupados por pregunta o
- * por intento; con ella, todas las respuestas enviadas en esa posición (corregir a mano una pregunta automática). Cada respuesta lleva sus
+ * «Calificar ensayos» (spec §8, `assignment:grade`): sin `question`, los ensayos de los intentos por calificar, agrupados por pregunta o
+ * por intento; con ella (desde «Calificar» en el acierto por pregunta), todas las respuestas enviadas a esa pregunta del banco, en la
+ * posición en que le tocó a cada intento (corregir a mano una pregunta automática, también con casillas al azar). Cada respuesta lleva sus
  * puntos (0 al puntaje, hasta 2 decimales) y un comentario; al guardar pasa a «Calificada» en su sitio (sin saltar la lista).
  */
-export function QuizGradeEssays({ courseId, quiz, position, onClose }: { courseId: string; quiz: QuizDto; position: number | null; onClose: () => void }) {
+export function QuizGradeEssays({ courseId, quiz, question, onClose }: {
+  courseId: string; quiz: QuizDto; question: Pick<QuestionStat, 'questionId' | 'name'> | null; onClose: () => void;
+}) {
   const t = useTranslations('quiz.grade');
   const tc = useTranslations('common');
   const locale = useLocale();
-  const list = useToGrade(courseId, quiz.itemId, position);
+  const questionId = question?.questionId ?? null;
+  const list = useToGrade(courseId, quiz.itemId, questionId);
   const [by, setBy] = useState<GroupBy>('question');
-  const pending = position === null;
-  const groupBy: GroupBy = pending ? by : 'question';
+  const groupBy: GroupBy = question ? 'question' : by;
 
   const questionTitle = (r: ToGradeRow) => t('question', { number: r.position + 1, name: r.questionName });
   const attemptTitle = (r: ToGradeRow) => t('attempt', { name: r.name, number: r.number });
   const groups: Group[] = [];
   for (const r of list.data ?? []) {
-    const key = groupBy === 'question' ? `${r.position}:${r.questionId}` : r.attemptId;
-    let g = groups.find((x) => x.key === key);
-    if (!g) groups.push(g = { key, title: groupBy === 'question' ? questionTitle(r) : attemptTitle(r), position: r.position, rows: [], question: groupBy === 'question' ? r : null });
-    g.rows.push(r);
+    const key = groupBy === 'question' ? r.questionId : r.attemptId;
+    const g = groups.find((x) => x.key === key);
+    if (g) {
+      g.rows.push(r);
+      g.spread ||= r.position !== g.first.position;
+    } else groups.push({ key, rows: [r], first: r, spread: false });
   }
-  if (groupBy === 'question') groups.sort((a, b) => a.position - b.position);
+  if (groupBy === 'question') groups.sort((a, b) => a.first.position - b.first.position);
+  const groupTitle = (g: Group) => (groupBy === 'attempt' ? attemptTitle(g.first) : g.spread ? g.first.questionName : questionTitle(g.first));
+  const cardTitle = (g: Group, r: ToGradeRow) => (groupBy === 'attempt' ? questionTitle(r)
+    : g.spread ? t('attemptAt', { name: r.name, number: r.number, position: r.position + 1 }) : attemptTitle(r));
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent title={pending ? t('title') : t('titlePosition', { number: position + 1 })} description={pending ? t('description') : t('descriptionPosition')}
+      <DialogContent title={question ? t('titleQuestion', { name: question.name }) : t('title')} description={question ? t('descriptionQuestion') : t('description')}
         closeLabel={tc('close')} size="lg" className="max-w-4xl">
         <div className="grid gap-8">
-          {pending && (list.data?.length ?? 0) > 0 ? (
+          {!question && (list.data?.length ?? 0) > 0 ? (
             <div role="group" aria-label={t('groupBy')} className="flex flex-wrap items-center gap-3">
               {(['question', 'attempt'] as const).map((k) => (
                 <Button key={k} size="sm" variant={by === k ? 'primary' : 'secondary'} aria-pressed={by === k} onClick={() => setBy(k)}>{t(k === 'question' ? 'byQuestion' : 'byAttempt')}</Button>
@@ -64,13 +73,12 @@ export function QuizGradeEssays({ courseId, quiz, position, onClose }: { courseI
           ) : null}
           {list.isPending ? <div className="grid gap-4" aria-busy="true"><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
             : list.isError ? <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void list.refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert>
-              : groups.length === 0 ? <p className="text-sm text-fg-muted">{pending ? t('empty') : t('emptyPosition')}</p>
+              : groups.length === 0 ? <p className="text-sm text-fg-muted">{question ? t('emptyQuestion') : t('empty')}</p>
                 : groups.map((g) => (
-                  <GroupSection key={g.key} title={g.title}>
-                    {g.question ? <QuestionText row={g.question} locale={locale} /> : null}
+                  <GroupSection key={g.key} title={groupTitle(g)}>
+                    {groupBy === 'question' ? <QuestionText row={g.first} locale={locale} /> : null}
                     {g.rows.map((r) => (
-                      <AnswerCard key={`${r.attemptId}:${r.position}`} courseId={courseId} itemId={quiz.itemId} listPosition={position} row={r}
-                        title={groupBy === 'question' ? attemptTitle(r) : questionTitle(r)}>
+                      <AnswerCard key={`${r.attemptId}:${r.position}`} courseId={courseId} itemId={quiz.itemId} listQuestionId={questionId} row={r} title={cardTitle(g, r)}>
                         {groupBy === 'attempt' ? <QuestionText row={r} locale={locale} /> : null}
                       </AnswerCard>
                     ))}
@@ -108,15 +116,15 @@ function QuestionText({ row, locale }: { row: ToGradeRow; locale: string }) {
   );
 }
 
-function AnswerCard({ courseId, itemId, listPosition, row, title, children }: {
-  courseId: string; itemId: string; listPosition: number | null; row: ToGradeRow; title: string; children?: ReactNode;
+function AnswerCard({ courseId, itemId, listQuestionId, row, title, children }: {
+  courseId: string; itemId: string; listQuestionId: string | null; row: ToGradeRow; title: string; children?: ReactNode;
 }) {
   const t = useTranslations('quiz.grade');
   const te = useTranslations('quiz.errors');
   const f = useFormatter();
   const { toast } = useToast();
   const uid = useId();
-  const grade = useGradeAnswer(courseId, itemId, listPosition);
+  const grade = useGradeAnswer(courseId, itemId, listQuestionId);
   const n = (v: number) => f.number(v, { maximumFractionDigits: 2, useGrouping: false });
   const [points, setPoints] = useState(row.points != null ? n(row.points) : '');
   const [comment, setComment] = useState(row.comment ?? '');

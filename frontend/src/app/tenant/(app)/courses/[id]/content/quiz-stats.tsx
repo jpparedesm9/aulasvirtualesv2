@@ -7,11 +7,11 @@ import type { QuestionStat, QuizDto } from '@/lib/quiz/types';
 
 /**
  * El acierto por pregunta (spec §8): la fracción media de las respuestas enviadas y, en opción múltiple, cuántos eligieron cada opción.
- * Por fila, «Calificar» (corregir a mano las respuestas de esa posición) y, con `course:update`, «Recalificar» (no en los ensayos: no se
+ * Por fila, «Calificar» (corregir a mano las respuestas a esa pregunta, en cualquier posición) y, con `course:update`, «Recalificar» (no en los ensayos: no se
  * corrigen solos). En solo lectura no hay ninguna de las dos.
  */
 export function QuizStats({ courseId, quiz, onGrade, onRegrade }: {
-  courseId: string; quiz: QuizDto; onGrade: (position: number) => void; onRegrade: (question: QuestionStat) => void;
+  courseId: string; quiz: QuizDto; onGrade: (question: QuestionStat) => void; onRegrade: (question: QuestionStat) => void;
 }) {
   const t = useTranslations('quiz.stats');
   const types = useTranslations('quiz.bank.types');
@@ -58,7 +58,7 @@ export function QuizStats({ courseId, quiz, onGrade, onRegrade }: {
                 {canWrite ? (
                   <TableCell className="whitespace-nowrap text-right">
                     <span className="inline-flex flex-wrap justify-end gap-2">
-                      <Button variant="ghost" size="sm" aria-haspopup="dialog" aria-label={t('gradeNamed', { name: s.name })} onClick={() => onGrade(s.position)}>{t('grade')}</Button>
+                      <Button variant="ghost" size="sm" aria-haspopup="dialog" aria-label={t('gradeNamed', { name: s.name })} onClick={() => onGrade(s)}>{t('grade')}</Button>
                       {canRegrade(s) ? (
                         <Button variant="ghost" size="sm" aria-haspopup="dialog" aria-label={t('regradeNamed', { name: s.name })} onClick={() => onRegrade(s)}>{t('regrade')}</Button>
                       ) : null}

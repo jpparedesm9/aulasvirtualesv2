@@ -99,9 +99,12 @@ export const resultsApi = {
     api.get<ResultPage>(`${resultsPath(courseId, itemId)}/attempts${query({ group, state, cursor })}`),
   /** El intento como lo ve el personal: todo lo de la revisión. */
   attempt: (courseId: string, itemId: string, attemptId: string) => api.get<AttemptDto>(`${resultsPath(courseId, itemId)}/attempts/${enc(attemptId)}`),
-  /** Sin `position`: los ensayos pendientes; con ella, todas las respuestas enviadas de esa posición. */
-  toGrade: (courseId: string, itemId: string, position: number | null) =>
-    api.get<ToGradeRow[]>(`${resultsPath(courseId, itemId)}/to-grade${query({ position: position === null ? null : String(position) })}`),
+  /**
+   * Sin `questionId`: los ensayos pendientes; con él, todas las respuestas enviadas a esa pregunta del banco, en la posición en que le
+   * tocó a cada intento (con casillas al azar, la misma pregunta sale en posiciones distintas).
+   */
+  toGrade: (courseId: string, itemId: string, questionId: string | null) =>
+    api.get<ToGradeRow[]>(`${resultsPath(courseId, itemId)}/to-grade${query({ questionId })}`),
   /** 422 `points=range|invalid`, `comment=length`; 409 `CONFLICT` si el intento sigue en curso. Devuelve el intento del personal. */
   grade: (courseId: string, itemId: string, attemptId: string, position: number, input: ManualGradeInput) =>
     api.put<AttemptDto>(`${resultsPath(courseId, itemId)}/attempts/${enc(attemptId)}/questions/${position}/grade`, input),

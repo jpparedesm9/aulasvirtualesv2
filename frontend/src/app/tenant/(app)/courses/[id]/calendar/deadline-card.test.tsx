@@ -1,3 +1,4 @@
+import type { Deadline } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen } from '@/test/render';
 import { DeadlineCard } from './deadline-card';
@@ -12,6 +13,12 @@ describe('DeadlineCard: cuestionario', () => {
     expect(screen.getByText('Cuestionario del aula')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ir al cuestionario' })).toHaveAttribute('href', '/courses/c1/learn?item=z1');
     await expectNoA11yViolations(container);
+  });
+
+  it('un tipo que esta versión no conoce se muestra como una actividad', () => {
+    render(<DeadlineCard deadline={deadline({ kind: 'SURVEY' as Deadline['kind'], title: 'Encuesta', href: '/courses/c1/learn?item=s1' })} timezone="UTC" />);
+    expect(screen.getByText('Actividad del foro')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ir a la actividad' })).toHaveAttribute('href', '/courses/c1/learn?item=s1');
   });
 
   it('la tarea conserva su texto', () => {

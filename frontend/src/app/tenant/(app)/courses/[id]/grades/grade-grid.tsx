@@ -255,7 +255,12 @@ function ItemHeader({ courseId, column, closed, canManage, publishing, onToggleP
         {task ? ` · ${t(quiz ? 'quiz' : 'task')}` : null}
         {task && column.live === false ? ` · ${t('notVisible')}` : null}
       </span>
-      {column.marksVisible ? null : <Badge size="sm" tone="neutral" title={t('hiddenUntilCloseHelp')}><EyeOff className="size-3" aria-hidden strokeWidth={2} />{t('hiddenUntilClose')}</Badge>}
+      {/* La explicación va también como texto oculto: `title` no llega al teclado ni al lector de pantalla. */}
+      {column.marksVisible ? null : (
+        <Badge size="sm" tone="neutral" title={t('hiddenUntilCloseHelp')}>
+          <EyeOff className="size-3" aria-hidden strokeWidth={2} />{t('hiddenUntilClose')}<span className="sr-only"> ({t('hiddenUntilCloseHelp')})</span>
+        </Badge>
+      )}
       {column.addedAfterClose ? <Badge size="sm" tone="warning">{t('addedAfterClose')}</Badge> : null}
     </span>
   );

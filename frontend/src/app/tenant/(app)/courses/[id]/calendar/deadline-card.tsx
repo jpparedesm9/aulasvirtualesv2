@@ -18,7 +18,8 @@ const TEXTS = {
 export function DeadlineCard({ deadline, timezone }: { deadline: Deadline; timezone: string }) {
   const t = useTranslations('calendar');
   const locale = useLocale();
-  const [chip, what, go] = TEXTS[deadline.kind];
+  // Un tipo nuevo del servidor que esta versión aún no conoce se muestra como una actividad.
+  const [chip, what, go] = TEXTS[deadline.kind] ?? TEXTS.ACTIVITY;
   return (
     <article className="flex gap-5 rounded-xl border border-s-4 border-border-subtle border-s-status-warning bg-bg-surface p-6">
       <div className="grid w-20 shrink-0 content-start justify-items-center gap-2 rounded-lg bg-fill-subtle px-3 py-4 text-center">

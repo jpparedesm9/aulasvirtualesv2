@@ -39,7 +39,7 @@ function Report({ courseId, quiz }: { courseId: string; quiz: QuizDto }) {
   const [state, setState] = useState<ResultState | null>(null);
   const [group, setGroup] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ResultRow | null>(null);
-  const [grading, setGrading] = useState<{ position: number | null } | null>(null);
+  const [grading, setGrading] = useState<{ question: QuestionStat | null } | null>(null);
   const [regrading, setRegrading] = useState<QuestionStat | null>(null);
   const list = useResultAttempts(courseId, quiz.itemId, { group, state });
   const rows = useMemo(() => {
@@ -62,7 +62,7 @@ function Report({ courseId, quiz }: { courseId: string; quiz: QuizDto }) {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <h3 id={`${uid}-h`} className="text-base font-semibold text-fg-primary">{t('attemptsHeading')}</h3>
           <div className="flex flex-wrap items-center gap-3">
-            {canWrite ? <Button variant="secondary" size="sm" leading={<PenLine {...ICON} />} onClick={() => setGrading({ position: null })}>{t('gradeEssays')}</Button> : null}
+            {canWrite ? <Button variant="secondary" size="sm" leading={<PenLine {...ICON} />} onClick={() => setGrading({ question: null })}>{t('gradeEssays')}</Button> : null}
             <a href={resultsCsvUrl(courseId, quiz.itemId, group)} download aria-describedby={`${uid}-csv`} className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
               <Download {...ICON} className="size-icon-sm" />{t('export')}
             </a>
@@ -115,11 +115,11 @@ function Report({ courseId, quiz }: { courseId: string; quiz: QuizDto }) {
         )}
       </section>
 
-      <QuizStats courseId={courseId} quiz={quiz} onGrade={(position) => setGrading({ position })} onRegrade={setRegrading} />
+      <QuizStats courseId={courseId} quiz={quiz} onGrade={(question) => setGrading({ question })} onRegrade={setRegrading} />
 
       <Suspense fallback={null}>
         {viewing ? <QuizAttemptDialog courseId={courseId} quiz={quiz} row={viewing} onClose={() => setViewing(null)} /> : null}
-        {grading ? <QuizGradeEssays courseId={courseId} quiz={quiz} position={grading.position} onClose={() => setGrading(null)} /> : null}
+        {grading ? <QuizGradeEssays courseId={courseId} quiz={quiz} question={grading.question} onClose={() => setGrading(null)} /> : null}
         {regrading ? <QuizRegradeDialog courseId={courseId} itemId={quiz.itemId} question={regrading} onClose={() => setRegrading(null)} /> : null}
       </Suspense>
     </div>

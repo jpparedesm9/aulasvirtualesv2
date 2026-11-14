@@ -215,7 +215,7 @@ export function useSubmitAttempt(courseId: string, itemId: string, attemptId: st
 export const resultsKey = (courseId: string, itemId: string) => [...quizKey(courseId, itemId), 'results'] as const;
 const resultAttemptsKey = (courseId: string, itemId: string) => [...resultsKey(courseId, itemId), 'attempts'] as const;
 const statsKey = (courseId: string, itemId: string) => [...resultsKey(courseId, itemId), 'stats'] as const;
-export const toGradeKey = (courseId: string, itemId: string, position: number | null) => [...resultsKey(courseId, itemId), 'to-grade', position ?? 'pending'] as const;
+export const toGradeKey = (courseId: string, itemId: string, questionId: string | null) => [...resultsKey(courseId, itemId), 'to-grade', questionId ?? 'pending'] as const;
 
 /** La tabla de intentos, de 50 en 50 por cursor; cambiar el filtro empieza de nuevo. */
 export function useResultAttempts(courseId: string, itemId: string, filter: ResultFilter, enabled = true) {
@@ -238,12 +238,12 @@ export function useQuizStats(courseId: string, itemId: string, enabled = true) {
 }
 
 /**
- * Lo que hay que calificar (`position` nula: los ensayos pendientes). Se lee al abrir y no se relee sola mientras se califica: lo guardado
+ * Lo que hay que calificar (`questionId` nulo: los ensayos pendientes; si no, las respuestas a esa pregunta). Se lee al abrir y no se relee sola mientras se califica: lo guardado
  * se pinta en su sitio (`useGradeAnswer`) para que la respuesta recién calificada no desaparezca bajo el foco.
  */
-export function useToGrade(courseId: string, itemId: string, position: number | null) {
+export function useToGrade(courseId: string, itemId: string, questionId: string | null) {
   return useQuery<ToGradeRow[]>({
-    queryKey: toGradeKey(courseId, itemId, position), queryFn: () => resultsApi.toGrade(courseId, itemId, position),
+    queryKey: toGradeKey(courseId, itemId, questionId), queryFn: () => resultsApi.toGrade(courseId, itemId, questionId),
     staleTime: Infinity, refetchOnMount: 'always', refetchOnWindowFocus: false,
   });
 }
@@ -251,12 +251,12 @@ export function useToGrade(courseId: string, itemId: string, position: number | 
 export interface GradeAnswerVars { attemptId: string; position: number; input: ManualGradeInput }
 
 /** Califica una respuesta a mano: la pinta calificada en la lista abierta y refresca la tabla de intentos y las estadísticas. */
-export function useGradeAnswer(courseId: string, itemId: string, listPosition: number | null) {
+export function useGradeAnswer(courseId: string, itemId: string, listQuestionId: string | null) {
   const qc = useQueryClient();
   return useMutation<AttemptDto, Error, GradeAnswerVars>({
     mutationFn: ({ attemptId, position, input }) => resultsApi.grade(courseId, itemId, attemptId, position, input),
     onSuccess: (_, { attemptId, position, input }) => {
-      qc.setQueryData<ToGradeRow[]>(toGradeKey(courseId, itemId, listPosition), (rows) => rows?.map((r) => (r.attemptId === attemptId && r.position === position
+      qc.setQueryData<ToGradeRow[]>(toGradeKey(courseId, itemId, listQuestionId), (rows) => rows?.map((r) => (r.attemptId === attemptId && r.position === position
         ? { ...r, points: input.points, comment: input.comment, manual: true } : r)));
       return Promise.all([
         qc.invalidateQueries({ queryKey: resultAttemptsKey(courseId, itemId) }),

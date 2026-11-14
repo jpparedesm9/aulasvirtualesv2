@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.quiz.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import cloud.aulasvirtuales.lms.quiz.QuizFlowSupport;
 import cloud.aulasvirtuales.lms.quiz.QuizGradeChanged;
@@ -63,6 +64,18 @@ class QuizResultsControllerTest extends QuizFlowSupport {
 
     private MvcTestResult grade(String token, String attemptId, int position, String body) {
         return api.put(token, results() + "/attempts/" + attemptId + "/questions/" + position + "/grade", body);
+    }
+
+    /** Deja la pregunta del banco en esa posición del intento, intercambiándola con la que estaba allí (posición y página). */
+    private void placeAt(String attemptId, String questionId, int position) {
+        tenantSql(jdbc -> {
+            Integer from = jdbc.queryForObject("SELECT position FROM quiz_attempt_question WHERE attempt_id = ?::uuid AND question_id = ?::uuid",
+                    Integer.class, attemptId, questionId);
+            if (from == null || from == position) return;
+            jdbc.update("UPDATE quiz_attempt_question SET position = 999 WHERE attempt_id = ?::uuid AND position = ?", attemptId, from);
+            jdbc.update("UPDATE quiz_attempt_question SET position = ? WHERE attempt_id = ?::uuid AND position = ?", from, attemptId, position);
+            jdbc.update("UPDATE quiz_attempt_question SET position = ? WHERE attempt_id = ?::uuid AND position = 999", position, attemptId);
+        });
     }
 
     private String state(String attemptId) {
@@ -216,6 +229,37 @@ class QuizResultsControllerTest extends QuizFlowSupport {
         assertThat(TenantApi.<List<String>>json(r, "$[0].options[*].text")).containsExactly("Cuatro", "Cinco");
         assertThat(TenantApi.<Number>json(r, "$[0].points").doubleValue()).isEqualTo(2.0);
         assertThat(TenantApi.<Boolean>json(r, "$[0].manual")).isFalse();
+    }
+
+    @Test
+    void toGradeByQuestionFollowsTheQuestionAcrossRandomPositions() {
+        String pool = newCategory(courseId, "Azar");
+        String uno = newQuestion(courseId, "TRUE_FALSE", "VF uno", pool);
+        newQuestion(courseId, "TRUE_FALSE", "VF dos", pool);
+        String randomQuiz = newQuiz(courseId, "Azaroso");
+        structure(randomQuiz, "[{\"questionId\":\"%s\"},{\"randomCategoryId\":\"%s\"},{\"randomCategoryId\":\"%s\"}]".formatted(choice, pool, pool));
+        publish(randomQuiz);
+        newStudent("ana");
+        String first = startAttemptAs(student, randomQuiz);
+        String second = startAttemptAs(api.login("ana", "ClaveUser123"), randomQuiz);
+        // el azar decide dónde sale «VF uno»: se fija en la posición 1 para una y en la 2 para la otra (se intercambian las dos casillas)
+        placeAt(first, uno, 1);
+        placeAt(second, uno, 2);
+        submitAs(student, randomQuiz, first);
+        submitAs(api.login("ana", "ClaveUser123"), randomQuiz, second);
+        // la vista previa de la docente no cuenta
+        String preview = TenantApi.json(api.post(teacher, quiz(randomQuiz) + "/preview", "{}"), "$.attemptId");
+        submitAs(teacher, randomQuiz, preview);
+
+        var r = api.get(teacher, quiz(randomQuiz) + "/results/to-grade?questionId=" + uno);
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+        List<Map<String, Object>> rows = TenantApi.json(r, "$");
+        assertThat(rows).extracting(m -> m.get("attemptId"), m -> m.get("position"), m -> m.get("questionId"))
+                .containsExactlyInAnyOrder(tuple(first, 1, uno), tuple(second, 2, uno));
+        // por posición, en cambio, sale lo que tocó en ella: en la 1, «VF uno» para una y la otra pregunta para la otra
+        assertThat(TenantApi.<List<String>>json(api.get(teacher, quiz(randomQuiz) + "/results/to-grade?position=1"), "$[*].questionName"))
+                .containsExactlyInAnyOrder("VF uno", "VF dos");
+        assertInvalid(api.get(teacher, quiz(randomQuiz) + "/results/to-grade?position=1&questionId=" + uno), "questionId", "invalid");
     }
 
     @Test

@@ -157,17 +157,22 @@ public class QuizReportService {
     }
 
     /**
-     * Lo que queda por calificar: sin {@code position}, los ensayos pendientes de los intentos por calificar; con ella, todas las
-     * respuestas de esa posición en los intentos enviados (para revisar o corregir a mano una pregunta automática).
+     * Lo que queda por calificar: sin filtro, los ensayos pendientes de los intentos por calificar; con {@code position}, todas las
+     * respuestas de esa posición en los intentos enviados; con {@code questionId}, todas las respuestas a esa pregunta del banco en los
+     * intentos enviados, en la posición en que le tocó a cada uno (con casillas al azar, la misma pregunta sale en posiciones distintas).
+     * Las dos últimas sirven para revisar o corregir a mano una pregunta automática; juntas ⇒ 422 {@code questionId=invalid}.
      */
     @Transactional(readOnly = true)
-    public List<ToGrade> toGrade(UUID courseId, UUID itemId, Integer position) {
+    public List<ToGrade> toGrade(UUID courseId, UUID itemId, Integer position, UUID questionId) {
         Ctx ctx = access.requireGrade(courseId);
+        if (position != null && questionId != null) throw QuizInput.invalid("questionId", "invalid");
         Visible v = visible(ctx, itemId, null);
+        boolean pending = position == null && questionId == null;
         List<Attempt> attempts = v.attempts().stream()
-                .filter(a -> position == null ? Attempt.NEEDS_GRADING.equals(a.state()) : !a.inProgress()).toList();
+                .filter(a -> pending ? Attempt.NEEDS_GRADING.equals(a.state()) : !a.inProgress()).toList();
         List<UUID> ids = attempts.stream().map(Attempt::id).toList();
-        Map<UUID, List<QuestionRow>> rows = position == null ? store.pendingEssays(ids) : store.questionsAt(ids, position);
+        Map<UUID, List<QuestionRow>> rows = pending ? store.pendingEssays(ids)
+                : questionId != null ? store.questionsOf(ids, questionId) : store.questionsAt(ids, position);
         List<ToGrade> out = new ArrayList<>();
         for (Attempt a : attempts) {
             Person p = v.people().get(a.userId());

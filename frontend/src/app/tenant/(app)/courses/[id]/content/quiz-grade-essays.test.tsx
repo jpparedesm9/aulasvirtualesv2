@@ -18,7 +18,7 @@ function api(rows: ToGradeRow[], put: (body: unknown) => Response = () => Respon
     return undefined;
   });
 }
-const renderEssays = (position: number | null = null) => render(<QuizGradeEssays courseId="c1" quiz={quiz()} position={position} onClose={vi.fn()} />);
+const renderEssays = (question: { questionId: string; name: string } | null = null) => render(<QuizGradeEssays courseId="c1" quiz={quiz()} question={question} onClose={vi.fn()} />);
 
 describe('QuizGradeEssays', () => {
   beforeEach(() => vi.restoreAllMocks());
@@ -94,17 +94,32 @@ describe('QuizGradeEssays', () => {
     expect(within(card).getByLabelText(/^Puntos/)).toHaveValue('3,5');
   });
 
-  it('una posición: todas las respuestas enviadas, también las ya calificadas', async () => {
-    const calls = api([toGrade({ type: 'SINGLE_CHOICE', position: 0, questionName: 'Capital', textMd: '¿Capital?', graderInfoMd: undefined, pointsMax: 1, points: 1, manual: false,
-      options: [{ id: 'a1', text: 'Quito' }, { id: 'a2', text: 'Guayaquil' }], response: { type: 'chosen', optionIds: ['a1'] } })]);
-    renderEssays(0);
-    const dialog = await screen.findByRole('dialog', { name: 'Calificar la pregunta 1' });
-    const card = await within(dialog).findByRole('group', { name: 'Ana Pérez, intento 1' });
-    expect(within(card).getByText('Quito').closest('li')).toHaveTextContent('Su elección');
-    expect(within(card).getByText('Calificada: 1 de 1')).toBeInTheDocument();
-    expect(within(card).getByLabelText(/^Puntos/)).toHaveValue('1');
-    expect(calls[0]?.url).toBe(`${BASE}/to-grade?position=0`);
+  it('una pregunta (desde las estadísticas): todas sus respuestas enviadas, en la posición que le tocó a cada intento', async () => {
+    const capital = (over: Partial<ToGradeRow>) => toGrade({ type: 'SINGLE_CHOICE', questionId: 'q1', questionName: 'Capital', textMd: '¿Capital?', graderInfoMd: undefined,
+      pointsMax: 1, manual: false, options: [{ id: 'a1', text: 'Quito' }, { id: 'a2', text: 'Guayaquil' }], ...over });
+    // Casillas al azar: a Ana le salió en la posición 1 y a Beto en la 2.
+    const calls = api([
+      capital({ position: 0, points: 1, response: { type: 'chosen', optionIds: ['a1'] } }),
+      capital({ attemptId: 'at2', userId: 'u2', name: 'Beto Ríos', number: 2, position: 1, points: 0, response: { type: 'chosen', optionIds: ['a2'] } }),
+    ]);
+    renderEssays({ questionId: 'q1', name: 'Capital' });
+    const dialog = await screen.findByRole('dialog', { name: 'Calificar «Capital»' });
+    const group = await within(dialog).findByRole('region', { name: 'Capital' });
+    const ana = within(group).getByRole('group', { name: 'Ana Pérez, intento 1 (pregunta 1)' });
+    expect(within(ana).getByText('Quito').closest('li')).toHaveTextContent('Su elección');
+    expect(within(ana).getByText('Calificada: 1 de 1')).toBeInTheDocument();
+    expect(within(ana).getByLabelText(/^Puntos/)).toHaveValue('1');
+    const beto = within(group).getByRole('group', { name: 'Beto Ríos, intento 2 (pregunta 2)' });
+    expect(within(beto).getByText('Guayaquil').closest('li')).toHaveTextContent('Su elección');
+    expect(calls[0]?.url).toBe(`${BASE}/to-grade?questionId=q1`);
     expect(within(dialog).queryByRole('button', { name: 'Por intento' })).toBeNull();
+    await expectNoA11yViolations(dialog);
+
+    // Corregir a Beto guarda en SU posición.
+    await userEvent.type(within(beto).getByLabelText(/^Puntos/), '{backspace}0,5');
+    await userEvent.click(within(beto).getByRole('button', { name: 'Guardar calificación' }));
+    expect(await within(beto).findByText('Calificada: 0,5 de 1')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PUT')?.url).toBe(`${BASE}/attempts/at2/questions/1/grade`);
   });
 
   it('sin ensayos por calificar lo dice', async () => {

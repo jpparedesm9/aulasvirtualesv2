@@ -32,13 +32,14 @@ describe('QuizStats', () => {
     await expectNoA11yViolations(container);
   });
 
-  it('«Calificar» abre la posición y «Recalificar» la pregunta; el ensayo no se recalifica', async () => {
+  it('«Calificar» y «Recalificar» abren la pregunta; el ensayo no se recalifica', async () => {
     api([stat(), essay]);
     const onGrade = vi.fn();
     const onRegrade = vi.fn();
     render(<QuizStats courseId="c1" quiz={quiz()} onGrade={onGrade} onRegrade={onRegrade} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Calificar «Capital de Ecuador»' }));
-    expect(onGrade).toHaveBeenCalledWith(0);
+    // La pregunta, no la posición: con casillas al azar sale en posiciones distintas.
+    expect(onGrade).toHaveBeenCalledWith(stat());
     await userEvent.click(screen.getByRole('button', { name: 'Recalificar «Capital de Ecuador»' }));
     expect(onRegrade).toHaveBeenCalledWith(stat());
     expect(screen.getByRole('button', { name: 'Calificar «Independencia»' })).toBeInTheDocument();
