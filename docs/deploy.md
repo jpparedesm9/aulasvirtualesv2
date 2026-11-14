@@ -3334,7 +3334,8 @@ ADR [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]] (`memo
 1. Respaldo `pre-deploy` como siempre. No hace falta ninguna consulta previa: V56 no toca filas existentes.
 2. Backend: `deploy.sh vX.Y.Z --yes`. Flyway aplica **V56** (`additive`: subida menor, sin etiqueta `breaking`). Sin propiedades nuevas en el `.env`.
 3. Workers (`make deploy-workers YES=1`) **después** del backend y desde el árbol limpio de la etiqueta: el frontend nuevo pide `/api/tenant/courses/{id}/question-bank/*` y `/quizzes/*`, que un backend anterior no tiene.
-4. Después: comprobaciones con sesión (abajo) y avisar a las instituciones de las decisiones ★.
+4. Justo después, sin sesión: Flyway llegó a V56 (`SELECT version, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1;` → `56`, `t`; también lo dice el log del arranque, «Successfully applied 1 migration … v56») y el humo público: apex 200, `/api/health` 200, readiness de la API 200, `/login` de una institución 200, y `GET /bff/tenant/courses/<id>/question-bank/categories` y `GET /bff/tenant/courses/<id>/quizzes/<id>` **401** sin sesión, no 5xx (como el humo de `v2.2.0`; un 401 no prueba por sí solo que la ruta exista: eso lo hacen las comprobaciones con sesión). Arranque sin `ERROR` y sin `WARN` nuevos de `QuizJobs`.
+5. Después: comprobaciones con sesión (abajo) y avisar a las instituciones de las decisiones ★.
 
 **Comprobaciones con sesión (ninguna hecha en producción):**
 1. **Importar un GIFT:** profesor → «Banco de preguntas» → «Importar» con `frontend/e2e/fixtures/quiz/banco.gift`: la vista previa dice «GIFT: se importarán 12 de las 13 preguntas del archivo.», lista las dos categorías, «Se omiten (1)» y «Se importan simplificadas (1)»; «Importar 12 preguntas» → «Se importaron 12 preguntas y 2 categorías nuevas.». Con `banco.xml` (Moodle XML) la pregunta «Mitad de ocho» muestra su imagen en el editor (comprueba el almacenamiento).
@@ -3346,27 +3347,52 @@ ADR [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]] (`memo
 7. **Cerrar un bloque:** con una excepción de cierre futuro, «Cerrar «Trimestre …»» lista «Actividades todavía abiertas» y no deja cerrar; sin ella (y sin ensayos por calificar), cierra.
 8. Un curso de un periodo cerrado: el banco y el cuestionario se leen y no dejan escribir; un intento en curso se envía en el siguiente minuto.
 
-**Vuelta atrás (`rollback.sh`):** V56 es aditiva, así que `rollback.sh` no se niega y el backend anterior arranca contra V56 ignorando las tablas `quiz_*`. **Pero la versión anterior no conoce el tipo `QUIZ`:** al leer un `course_item` de tipo `QUIZ` falla, y **la vista del material (ficha del curso, unidades, aula, editor) de todo curso con un cuestionario deja de cargar** mientras dure la vuelta atrás; el calificador anterior tampoco sabe qué es una columna de cuestionario. **Decisión: antes de `rollback.sh` se borran los ítems `QUIZ`** (no se acepta el riesgo: dejaría cursos enteros sin material). Si el recuento da 0 cuestionarios, no hay nada que borrar. Se pierden los cuestionarios, sus intentos, excepciones, notas e historial (en cascada desde `course_item`: `quiz_activity`, `quiz_slot`, `quiz_override`, `quiz_attempt`, `quiz_attempt_question`, `quiz_grade_history`, el avance del ítem y sus filas y celdas del calificador); **el banco de preguntas se conserva** (tablas que la versión anterior ignora) y reaparece al volver la versión nueva, pero los cuestionarios hay que rehacerlos o **restaurar el respaldo hecho justo antes**. **Es una escritura sobre todas las instituciones a la vez: con un rol `SUPERUSER` o con `BYPASSRLS`** (el dueño del esquema no basta: `course_item`, `asset` y las tablas `quiz_*` tienen `FORCE ROW LEVEL SECURITY` y, sin `app.tenant_id`, el dueño ve 0 filas y el borrado no haría nada), **con la aplicación parada** (`app` y `platform-app`), dentro de una transacción y **después** de un respaldo a mano (`backup.sh manual`):
+**Vuelta atrás (`rollback.sh`):** V56 es aditiva, así que `rollback.sh` no se niega y el backend anterior arranca contra V56 ignorando las tablas `quiz_*`. **Pero la versión anterior no conoce el tipo `QUIZ`:** al leer un `course_item` de tipo `QUIZ` falla, y **la vista del material (ficha del curso, unidades, aula, editor) de todo curso con un cuestionario deja de cargar** mientras dure la vuelta atrás; el calificador anterior tampoco sabe qué es una columna de cuestionario. **Decisión: antes de `rollback.sh` se borran los ítems `QUIZ`** (no se acepta el riesgo: dejaría cursos enteros sin material). Si el recuento da 0 cuestionarios, no hay nada que borrar. Se pierden los cuestionarios, sus intentos, excepciones, notas e historial (en cascada desde `course_item`: `quiz_activity`, `quiz_slot`, `quiz_override`, `quiz_attempt`, `quiz_attempt_question`, `quiz_grade_history`, el avance del ítem y sus filas y celdas del calificador); **el banco de preguntas se conserva** (tablas que la versión anterior ignora) y reaparece al volver la versión nueva, pero los cuestionarios hay que rehacerlos o **restaurar el respaldo hecho justo antes**.
+
+   **Las filas `asset` de propósito `QUIZ_IMAGE` también salen, todas** (listas y a medio subir). En `v2.5.0` el enum `AssetPurpose` no tiene `QUIZ_IMAGE` y `Asset.purpose` es `@Enumerated(STRING)`: cargar una de esas filas como entidad lanza al convertir el valor. Revisado en `v2.5.0` (`git show v2.5.0:…/storage/internal/AssetService.java`): la limpieza periódica `deleteStalePending` carga por `findById` cada asset `PENDING` antiguo de cualquier propósito salvo `COURSE_VIDEO`, así que **una sola imagen de pregunta a medio subir la rompe en cada pasada**; las listas solo se cargan por id (`findById`/`findAllById`) desde quien las referencia, que en esa versión no existe, y el respaldo y la restauración leen `asset` por JDBC (sin el enum). No se probó cada camino, así que no se deja ninguna. **Las filas se apartan y no se pierden**: se copian enteras a `rollback_v56_quiz_image` antes de borrarlas y **sus objetos quedan en el almacén** (la versión anterior solo borra objetos a través de su fila); al volver la versión nueva se reinsertan y las preguntas recuperan sus imágenes. Si se decide no volver, esos objetos quedan huérfanos: se borran con la herramienta del bucket usando las `storage_key` de esa tabla, o se acepta el espacio (su cuota no los cuenta mientras tanto).
+
+   **Es una escritura sobre todas las instituciones a la vez: con un rol `SUPERUSER` o con `BYPASSRLS`** (el dueño del esquema no basta: `course_item`, `asset` y las tablas `quiz_*` tienen `FORCE ROW LEVEL SECURITY` y, sin `app.tenant_id`, el dueño ve 0 filas y el borrado no haría nada; la primera guarda lo comprueba y aborta), **con la aplicación parada** (`app` y `platform-app`), en una sola transacción y **después** de un respaldo a mano (`backup.sh manual`). Las dos guardas `DO` abortan la transacción entera (no se borra nada) si el rol no sirve o si queda algo:
    ```sql
-   -- Comprobar el rol: al menos uno en true; si no, los recuentos dan 0 y el borrado no toca nada.
-   SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;
-   -- ESCRITURA, rol SUPERUSER o BYPASSRLS, con la aplicación parada y tras `backup.sh manual`.
+   -- ESCRITURA, con la aplicación parada y tras `backup.sh manual`. Ejecutar entero con psql -v ON_ERROR_STOP=1.
    BEGIN;
+   DO $$ BEGIN
+     IF NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) THEN
+       RAISE EXCEPTION 'rol % sin SUPERUSER ni BYPASSRLS: con FORCE ROW LEVEL SECURITY no vería ninguna fila', current_user;
+     END IF;
+   END $$;
    -- Qué se va a borrar, por institución (guardar la salida):
    SELECT t.slug, count(DISTINCT ci.id) AS cuestionarios, count(qa.id) AS intentos
      FROM course_item ci JOIN tenant t ON t.id = ci.tenant_id LEFT JOIN quiz_attempt qa ON qa.item_id = ci.id
     WHERE ci.kind = 'QUIZ' GROUP BY t.slug ORDER BY 1;
+   SELECT status, count(*) AS imagenes FROM asset WHERE purpose = 'QUIZ_IMAGE' GROUP BY status;
    -- Avisos y preferencias de avisos de cuestionarios (la versión anterior no conoce esos tipos).
    DELETE FROM notification WHERE type LIKE 'quiz.%';
    DELETE FROM notification_preference WHERE type LIKE 'quiz.%';
-   -- Subidas de imágenes de preguntas a medio terminar (la versión anterior no conoce el propósito QUIZ_IMAGE).
-   DELETE FROM asset WHERE purpose = 'QUIZ_IMAGE' AND status = 'PENDING';
+   -- Las imágenes de preguntas: se apartan enteras (con su storage_key) y se quitan de asset; los objetos siguen en el almacén.
+   CREATE TABLE rollback_v56_quiz_image AS SELECT * FROM asset WHERE purpose = 'QUIZ_IMAGE';
+   DELETE FROM asset WHERE purpose = 'QUIZ_IMAGE';
    -- Los cuestionarios, en cascada: configuración, casillas, excepciones, intentos, fotos, historial, avance y filas/celdas del calificador.
    DELETE FROM course_item WHERE kind = 'QUIZ';
-   SELECT count(*) AS quedan FROM course_item WHERE kind = 'QUIZ';   -- debe ser 0
+   DO $$ BEGIN
+     IF EXISTS (SELECT 1 FROM course_item WHERE kind = 'QUIZ') OR EXISTS (SELECT 1 FROM asset WHERE purpose = 'QUIZ_IMAGE') THEN
+       RAISE EXCEPTION 'quedan ítems QUIZ o archivos QUIZ_IMAGE: no se confirma nada';
+     END IF;
+   END $$;
    COMMIT;
    ```
-   Después, `rollback.sh` y volver atrás también los Workers (un frontend nuevo contra un backend anterior pediría rutas que no existen). **Queda sin verificar** cómo pinta la versión anterior la foto de un bloque cerrado que guardó una columna de cuestionario (el JSON de `gradebook_snapshot` conserva esa celda): se espera que la ignore. Las imágenes `QUIZ_IMAGE` listas se quedan (el respaldo de la versión anterior las copia como cualquier archivo; su cuota no las cuenta). Al volver a desplegar la versión nueva no hay nada que restaurar: el banco sigue ahí.
+   Después, `rollback.sh` y volver atrás también los Workers (un frontend nuevo contra un backend anterior pediría rutas que no existen). **Queda sin verificar** cómo pinta la versión anterior la foto de un bloque cerrado que guardó una columna de cuestionario (el JSON de `gradebook_snapshot` conserva esa celda): se espera que la ignore. Al volver a desplegar la versión nueva, **antes** de abrirla a las instituciones (también escritura, mismo rol), se devuelven las imágenes; el banco de preguntas sigue ahí:
+   ```sql
+   BEGIN;
+   INSERT INTO asset SELECT r.* FROM rollback_v56_quiz_image r WHERE NOT EXISTS (SELECT 1 FROM asset a WHERE a.id = r.id);
+   DO $$ BEGIN
+     IF EXISTS (SELECT 1 FROM rollback_v56_quiz_image r WHERE NOT EXISTS (SELECT 1 FROM asset a WHERE a.id = r.id)) THEN
+       RAISE EXCEPTION 'no se reinsertaron todas las imágenes: no se borra la tabla apartada';
+     END IF;
+   END $$;
+   DROP TABLE rollback_v56_quiz_image;
+   COMMIT;
+   ```
+   (`INSERT … SELECT r.*` sirve porque V56 sigue aplicada durante la vuelta atrás: las columnas de `asset` no cambian.)
 
 **Límites conocidos:**
 - **Las respuestas guardadas en el navegador (`quiz:*` de `localStorage`) sobreviven al cierre de sesión** (privacidad en computadoras compartidas); borrarlas al salir está en el [[backlog]]. Dos pestañas del mismo intento comparten esa copia (gana el `seq` mayor en el servidor y la vieja avisa «Esta respuesta cambió en otra ventana»).

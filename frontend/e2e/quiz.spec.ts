@@ -317,6 +317,10 @@ test.describe('cuestionarios', () => {
     // «Mis notas» de A todavía no la muestra.
     await gradesPage(studentA, tenant.host, course.id);
     await expect(studentA.getByRole('heading', { level: 1, name: 'Mis notas' })).toBeVisible();
+    // La ausencia solo dice algo con los datos ya pintados: el nombre del curso sale de la misma respuesta de «Mis notas» (mientras carga
+    // hay un esqueleto) y la nota oficial no es definitiva porque la columna oculta cuenta como pendiente hasta el cierre.
+    await expect(studentA.getByText(`Curso ${tag} de cuestionarios`, { exact: true })).toBeVisible();
+    await expect(studentA.getByText('Nota al día', { exact: true })).toBeVisible();
     await expect(studentA.getByText(title)).toHaveCount(0);
     await accesible(studentA);
 
