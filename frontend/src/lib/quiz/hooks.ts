@@ -1,10 +1,11 @@
 'use client';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isApiError } from '@/lib/api/problem';
-import { bankApi, quizApi } from './api';
+import { bankApi, quizApi, resultsApi } from './api';
 import type {
-  AttemptDto, BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, OverrideInput, QuestionDto,
-  QuestionFilter, QuestionInput, QuestionPage, QuizDto, QuizMe, QuizOverride, QuizPatch, SlotInput, StartedAttempt, StructureDto,
+  AttemptDto, BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, ManualGradeInput, OverrideInput,
+  QuestionDto, QuestionFilter, QuestionInput, QuestionPage, QuestionStat, QuizDto, QuizMe, QuizOverride, QuizPatch, RegradeSummary, ResultFilter, ResultPage, SlotInput,
+  StartedAttempt, StructureDto, ToGradeRow,
 } from './types';
 
 /** Raíz del banco de un curso: invalidarla refresca categorías (sus recuentos), listas y preguntas. */
@@ -205,5 +206,79 @@ export function useSubmitAttempt(courseId: string, itemId: string, attemptId: st
   return useMutation<AttemptDto, Error, void>({
     mutationFn: () => quizApi.submit(courseId, itemId, attemptId),
     onSettled: () => qc.invalidateQueries({ queryKey: quizMeKey(courseId, itemId) }),
+  });
+}
+
+// ---- resultados del personal
+
+/** Todo lo de los resultados (intentos, estadísticas, por calificar): invalidarla los refresca. */
+export const resultsKey = (courseId: string, itemId: string) => [...quizKey(courseId, itemId), 'results'] as const;
+const resultAttemptsKey = (courseId: string, itemId: string) => [...resultsKey(courseId, itemId), 'attempts'] as const;
+const statsKey = (courseId: string, itemId: string) => [...resultsKey(courseId, itemId), 'stats'] as const;
+export const toGradeKey = (courseId: string, itemId: string, position: number | null) => [...resultsKey(courseId, itemId), 'to-grade', position ?? 'pending'] as const;
+
+/** La tabla de intentos, de 50 en 50 por cursor; cambiar el filtro empieza de nuevo. */
+export function useResultAttempts(courseId: string, itemId: string, filter: ResultFilter, enabled = true) {
+  return useInfiniteQuery<ResultPage, Error, { pages: ResultPage[]; pageParams: (string | null)[] }, readonly unknown[], string | null>({
+    queryKey: [...resultAttemptsKey(courseId, itemId), filter.group ?? 'ALL', filter.state ?? 'ALL'],
+    queryFn: ({ pageParam }) => resultsApi.attempts(courseId, itemId, filter, pageParam),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled,
+  });
+}
+
+/** Un intento como lo ve el personal. */
+export function useStaffAttempt(courseId: string, itemId: string, attemptId: string) {
+  return useQuery<AttemptDto>({ queryKey: [...resultAttemptsKey(courseId, itemId), 'one', attemptId], queryFn: () => resultsApi.attempt(courseId, itemId, attemptId) });
+}
+
+export function useQuizStats(courseId: string, itemId: string, enabled = true) {
+  return useQuery<QuestionStat[]>({ queryKey: statsKey(courseId, itemId), queryFn: () => resultsApi.stats(courseId, itemId), enabled });
+}
+
+/**
+ * Lo que hay que calificar (`position` nula: los ensayos pendientes). Se lee al abrir y no se relee sola mientras se califica: lo guardado
+ * se pinta en su sitio (`useGradeAnswer`) para que la respuesta recién calificada no desaparezca bajo el foco.
+ */
+export function useToGrade(courseId: string, itemId: string, position: number | null) {
+  return useQuery<ToGradeRow[]>({
+    queryKey: toGradeKey(courseId, itemId, position), queryFn: () => resultsApi.toGrade(courseId, itemId, position),
+    staleTime: Infinity, refetchOnMount: 'always', refetchOnWindowFocus: false,
+  });
+}
+
+export interface GradeAnswerVars { attemptId: string; position: number; input: ManualGradeInput }
+
+/** Califica una respuesta a mano: la pinta calificada en la lista abierta y refresca la tabla de intentos y las estadísticas. */
+export function useGradeAnswer(courseId: string, itemId: string, listPosition: number | null) {
+  const qc = useQueryClient();
+  return useMutation<AttemptDto, Error, GradeAnswerVars>({
+    mutationFn: ({ attemptId, position, input }) => resultsApi.grade(courseId, itemId, attemptId, position, input),
+    onSuccess: (_, { attemptId, position, input }) => {
+      qc.setQueryData<ToGradeRow[]>(toGradeKey(courseId, itemId, listPosition), (rows) => rows?.map((r) => (r.attemptId === attemptId && r.position === position
+        ? { ...r, points: input.points, comment: input.comment, manual: true } : r)));
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: resultAttemptsKey(courseId, itemId) }),
+        qc.invalidateQueries({ queryKey: statsKey(courseId, itemId) }),
+      ]);
+    },
+  });
+}
+
+/** La vista previa de recalificar (no escribe nada): se pide de nuevo cada vez que se abre. */
+export function useRegradePreview(courseId: string, itemId: string, questionId: string) {
+  return useQuery<RegradeSummary>({
+    queryKey: [...resultsKey(courseId, itemId), 'regrade', questionId], queryFn: () => resultsApi.regradePreview(courseId, itemId, questionId), gcTime: 0, staleTime: 0,
+  });
+}
+
+/** Recalifica una pregunta: refresca los resultados (no la vista previa, que se cierra con el diálogo). */
+export function useRegrade(courseId: string, itemId: string) {
+  const qc = useQueryClient();
+  const root = resultsKey(courseId, itemId);
+  return useMutation<RegradeSummary, Error, string>({
+    mutationFn: (questionId) => resultsApi.regrade(courseId, itemId, questionId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: root, predicate: (q) => q.queryKey[root.length] !== 'regrade' }),
   });
 }

@@ -148,6 +148,9 @@ describe('QuizPanel: personal', () => {
     if (method === 'GET' && url === BASE) return Response.json(quiz());
     if (method === 'GET' && url === `${BASE}/structure`) return Response.json(structure());
     if (method === 'GET' && url === `${BASE}/overrides`) return Response.json([]);
+    if (method === 'GET' && url === `${BASE}/results/attempts`) return Response.json({ items: [], nextCursor: null });
+    if (method === 'GET' && url === `${BASE}/results/stats`) return Response.json([]);
+    if (method === 'GET' && url === '/bff/tenant/courses/c1/groups') return Response.json([]);
     if (method === 'POST' && url === `${BASE}/preview`) return Response.json({ attemptId: 'pv1' }, { status: 201 });
     if (method === 'GET' && url === `${BASE}/me`) return problem(403, { code: 'FORBIDDEN' });
     return undefined;
@@ -163,7 +166,8 @@ describe('QuizPanel: personal', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Preguntas' }));
     expect(await screen.findByText(/Aún no hay preguntas/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Resultados' }));
-    expect(await screen.findByText('Aún no hay resultados.')).toBeInTheDocument();
+    expect(await screen.findByText('Aún no hay intentos.')).toBeInTheDocument();
+    expect(await screen.findByText('Aún no hay respuestas enviadas.')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Excepciones por estudiante' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Vista previa' }));

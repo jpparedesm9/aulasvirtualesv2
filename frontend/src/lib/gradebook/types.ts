@@ -16,15 +16,20 @@ export interface GridCategory {
 
 export type ItemSource = 'ACTIVITY' | 'MANUAL' | 'QUALITATIVE';
 
+/** El tipo de una actividad con nota (columna `ACTIVITY`); nulo en los ítems del libro. */
+export type ActivityKind = 'ASSIGNMENT' | 'QUIZ';
+
 /**
- * `ref`: la tarea o la fila del ítem (clave de las celdas de cada fila). `itemId`: la fila del ítem (nula en una tarea sin fila);
- * `activityItemId`: la tarea. `live`: solo tareas, visible para los estudiantes. `addedAfterClose`: tarea que llegó por su fecha a un
- * bloque ya cerrado; no cuenta en él hasta reabrirlo y volver a cerrarlo (Ruling 24).
+ * `ref`: la actividad o la fila del ítem (clave de las celdas de cada fila). `itemId`: la fila del ítem (nula en una actividad sin fila);
+ * `activityItemId`: la actividad (tarea o cuestionario, según `kind`). `live`: solo actividades, visible para los estudiantes.
+ * `addedAfterClose`: actividad que llegó por su fecha a un bloque ya cerrado; no cuenta en él hasta reabrirlo y volver a cerrarlo
+ * (Ruling 24). `marksVisible=false`: los estudiantes aún no ven sus notas (un cuestionario con «nota después del cierre», hasta su cierre
+ * general): la columna no entra en «Mis notas» ni en la nota oficial; el docente la ve igual.
  */
 export interface GridColumn {
   ref: string; itemId: string | null; activityItemId: string | null; source: ItemSource; name: string; categoryId: string;
   maxPoints: number | null; labels: string[] | null; weight: number | null; published: boolean; live: boolean | null; virtual: boolean;
-  addedAfterClose: boolean;
+  addedAfterClose: boolean; kind: ActivityKind | null; marksVisible: boolean;
 }
 
 /** `weights_must_sum_100` es un error; `unweighted` solo informa (Ruling 28). */
@@ -68,10 +73,14 @@ export interface HistoryEntry { id: string; at: string; source: HistorySource; r
 
 export interface ZeroCell { userId: string; name: string; ref: string; item: string }
 export interface Ungraded { userId: string; name: string; activityItemId: string; title: string }
+/** Actividad todavía abierta para alguien hasta `until` (p. ej. un cuestionario antes de su cierre): impide cerrar. */
+export interface OpenActivity { activityItemId: string; title: string; until: string }
 export interface WeightProblem { categoryId: string; name: string; sum: number | null }
 
-/** `weights` y `ungraded` impiden cerrar; `unweighted` solo avisa. */
-export interface ClosePreview { categoryId: string | null; students: number; zeroCells: ZeroCell[]; ungraded: Ungraded[]; weights: WeightProblem[]; unweighted: WeightProblem[] }
+/** `weights`, `open` y `ungraded` impiden cerrar; `unweighted` solo avisa. */
+export interface ClosePreview {
+  categoryId: string | null; students: number; zeroCells: ZeroCell[]; ungraded: Ungraded[]; weights: WeightProblem[]; unweighted: WeightProblem[]; open: OpenActivity[];
+}
 export interface CloseResult { categoryId: string | null; status: CategoryStatus; version: number; snapshots: number; missedCells: number; pinnedTasks: number }
 
 export type Method = 'SUM' | 'PERCENT';
@@ -134,6 +143,7 @@ export interface ImportResult { applied: boolean; warnings: ImportWarning[]; row
 export interface MyItem {
   ref: string; source: ItemSource; name: string; maxPoints: number | null; labels: string[] | null; weight: number | null; effectiveWeight: number | null;
   state: CellState; points: number | null; label: string | null; exemptReason: string | null; feedback: string | null; closed: boolean;
+  /** El tipo de la actividad (nulo en los ítems del libro). */ kind: ActivityKind | null;
 }
 
 /** Una categoría de «Mis notas»: `effectiveWeight` en su padre (en %; el de la foto dentro de un bloque cerrado); `total` nulo si no hay cálculo. */
@@ -165,8 +175,11 @@ export interface TemplateNode {
 /** `editable`: los docentes pueden cambiar la estructura de la plantilla (si no, solo añadir ítems). */
 export interface GradingTemplate { editable: boolean; nodes: TemplateNode[] }
 
-/** Un curso que no se pudo cerrar: `code` GRADEBOOK_UNGRADED_SUBMISSIONS, GRADEBOOK_WEIGHTS_INCOMPLETE, otro del dominio o INTERNAL_ERROR. */
-export interface BlockedCourse { courseId: string; code: string; ungraded: Ungraded[]; weights: WeightProblem[] }
+/**
+ * Un curso que no se pudo cerrar: `code` GRADEBOOK_UNGRADED_SUBMISSIONS, GRADEBOOK_WEIGHTS_INCOMPLETE, GRADEBOOK_OPEN_ACTIVITIES, otro del
+ * dominio o INTERNAL_ERROR.
+ */
+export interface BlockedCourse { courseId: string; code: string; ungraded: Ungraded[]; weights: WeightProblem[]; open: OpenActivity[] }
 export interface CourseRef { id: string; shortName: string; fullName: string }
 /** Informe del cierre de un bloque en todos los cursos de un periodo; `courses` nombra a cada curso del periodo. */
 export interface PeriodCloseResult { closed: string[]; alreadyClosed: string[]; missingBlock: string[]; blocked: BlockedCourse[]; courses: CourseRef[] }

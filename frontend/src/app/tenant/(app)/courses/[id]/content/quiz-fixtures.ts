@@ -1,5 +1,5 @@
 import type { MaterialItemDto } from '@/lib/api/types';
-import type { QuizDto, QuizMe, SlotView, StructureDto } from '@/lib/quiz/types';
+import type { QuestionStat, QuizDto, QuizMe, ResultRow, SlotView, StructureDto, ToGradeRow } from '@/lib/quiz/types';
 
 /** Datos de las pruebas del cuestionario (solo pruebas). El `fetch` simulado es el del banco: `../questions/fixtures`. */
 
@@ -24,4 +24,19 @@ export const structure = (over: Partial<StructureDto> = {}): StructureDto => ({ 
 
 export const me = (over: Partial<QuizMe> = {}): QuizMe => ({
   window: 'OPEN', attemptsUsed: 0, attemptsAllowed: 1, gradeMethod: 'HIGHEST', maxPoints: 10, passwordRequired: false, attempts: [], ...over,
+});
+
+// ---- resultados (personal)
+export const resultRow = (over: Partial<ResultRow> = {}): ResultRow => ({
+  attemptId: 'at1', userId: 'u1', name: 'Ana Pérez', number: 1, state: 'GRADED', startedAt: '2030-05-10T15:00:00Z', durationSeconds: 1500, grade: 8.5, ...over,
+});
+
+export const toGrade = (over: Partial<ToGradeRow> = {}): ToGradeRow => ({
+  attemptId: 'at1', userId: 'u1', name: 'Ana Pérez', number: 1, position: 2, questionId: 'q9', questionName: 'Independencia', type: 'ESSAY',
+  textMd: 'Explica la **independencia**.', graderInfoMd: 'Busca causas y consecuencias.', pointsMax: 4, response: { type: 'text', value: 'Fue en 1822.' }, manual: false, ...over,
+});
+
+export const stat = (over: Partial<QuestionStat> = {}): QuestionStat => ({
+  position: 0, questionId: 'q1', name: 'Capital de Ecuador', type: 'SINGLE_CHOICE', answered: 12, meanFraction: 0.75,
+  options: [{ optionId: 'a1', text: 'Quito', chosen: 9 }, { optionId: 'a2', text: 'Guayaquil', chosen: 3 }], ...over,
 });

@@ -29,21 +29,13 @@ export function ReviewView({ courseId, itemId, attempt, notice = null, focusHead
 }) {
   const t = useTranslations('quiz.attempt');
   const tr = useTranslations('quiz.attempt.review');
-  const ts = useTranslations('quiz.student.state');
-  const f = useFormatter();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (focusHeading) heading.current?.focus(); }, [focusHeading]);
-  const n = (v: number) => f.number(v, { maximumFractionDigits: 2 });
   const numbers = questionNumbers(attempt);
   // Enviado al vencer (también cuando el servidor lo envió al leerlo): se explica aunque se abra después.
   const timedOut = attempt.deadlineAt && attempt.submittedAt && Date.parse(attempt.submittedAt) >= Date.parse(attempt.deadlineAt);
   const shown = notice ?? (timedOut ? 'timeUp' : null);
-  const ordered = attempt.pages.flat().map((p) => attempt.questions.find((q) => q.position === p)).filter((q): q is AttemptQuestion => Boolean(q));
-
-  const summary: Array<[string, ReactNode]> = [[tr('state'), ts(attempt.state)]];
-  if (attempt.submittedAt) summary.push([tr('submittedAt'), f.dateTime(new Date(attempt.submittedAt), { dateStyle: 'long', timeStyle: 'short' })]);
-  if (attempt.grade != null && attempt.maxPoints != null) summary.push([tr('grade'), tr('of', { value: n(attempt.grade), max: n(attempt.maxPoints) })]);
-  if (attempt.rawPoints != null && attempt.rawMax != null) summary.push([tr('points'), tr('of', { value: n(attempt.rawPoints), max: n(attempt.rawMax) })]);
+  const ordered = orderedQuestions(attempt);
 
   return (
     <div className="grid gap-8">
@@ -52,14 +44,7 @@ export function ReviewView({ courseId, itemId, attempt, notice = null, focusHead
           {attempt.preview ? t('previewTitle') : tr('title', { number: attempt.number })}
         </h1>
         {shown ? <Alert tone={shown === 'submitted' ? 'success' : 'info'}>{t(`notice.${shown}`)}</Alert> : null}
-        <dl aria-label={tr('summary')} className="grid gap-x-8 gap-y-2 rounded-lg border border-border-subtle bg-bg-surface p-5 text-sm sm:grid-cols-[auto_1fr]">
-          {summary.map(([label, value]) => (
-            <div key={label} className="contents">
-              <dt className="text-fg-muted">{label}</dt>
-              <dd className="font-medium text-fg-primary">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <ReviewSummary attempt={attempt} />
       </header>
 
       {ordered.map((q) => <ReviewQuestion key={q.position} question={q} number={numbers.get(q.position)} />)}
@@ -69,16 +54,47 @@ export function ReviewView({ courseId, itemId, attempt, notice = null, focusHead
   );
 }
 
-function ReviewQuestion({ question: q, number }: { question: AttemptQuestion; number?: number }) {
+/** Las preguntas del intento en el orden de sus páginas. */
+export const orderedQuestions = (attempt: AttemptDto) =>
+  attempt.pages.flat().map((p) => attempt.questions.find((q) => q.position === p)).filter((q): q is AttemptQuestion => Boolean(q));
+
+/** El resumen del intento: estado, envío y, si llegan, la nota y los puntos. La usa también la vista del intento del personal. */
+export function ReviewSummary({ attempt }: { attempt: AttemptDto }) {
+  const tr = useTranslations('quiz.attempt.review');
+  const ts = useTranslations('quiz.student.state');
+  const f = useFormatter();
+  const n = (v: number) => f.number(v, { maximumFractionDigits: 2 });
+  const summary: Array<[string, ReactNode]> = [[tr('state'), ts(attempt.state)]];
+  if (attempt.submittedAt) summary.push([tr('submittedAt'), f.dateTime(new Date(attempt.submittedAt), { dateStyle: 'long', timeStyle: 'short' })]);
+  if (attempt.grade != null && attempt.maxPoints != null) summary.push([tr('grade'), tr('of', { value: n(attempt.grade), max: n(attempt.maxPoints) })]);
+  if (attempt.rawPoints != null && attempt.rawMax != null) summary.push([tr('points'), tr('of', { value: n(attempt.rawPoints), max: n(attempt.rawMax) })]);
+  return (
+    <dl aria-label={tr('summary')} className="grid gap-x-8 gap-y-2 rounded-lg border border-border-subtle bg-bg-surface p-5 text-sm sm:grid-cols-[auto_1fr]">
+      {summary.map(([label, value]) => (
+        <div key={label} className="contents">
+          <dt className="text-fg-muted">{label}</dt>
+          <dd className="font-medium text-fg-primary">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * Una pregunta de la revisión. `level`: el nivel de su título (3 dentro de un diálogo, cuyo título es el 2); `staff`: la mira el personal
+ * («Su respuesta» en vez de «Tu respuesta»). La usa también la vista del intento en los resultados del personal.
+ */
+export function ReviewQuestion({ question: q, number, level = 2, staff = false }: { question: AttemptQuestion; number?: number; level?: 2 | 3; staff?: boolean }) {
   const t = useTranslations('quiz.attempt');
   const tr = useTranslations('quiz.attempt.review');
   const f = useFormatter();
   const locale = useLocale();
   const id = useId();
+  const H = level === 2 ? 'h2' : 'h3';
   if (q.type === 'DESCRIPTION') {
     return (
       <section aria-labelledby={`${id}-h`} className="grid gap-4 rounded-lg bg-bg-sunken p-6">
-        <h2 id={`${id}-h`} className="text-base font-semibold text-fg-primary">{t('info')}</h2>
+        <H id={`${id}-h`} className="text-base font-semibold text-fg-primary">{t('info')}</H>
         <Markdown source={q.textMd} locale={locale} className="text-sm text-fg-default" />
         <QuestionImages images={q.images} />
       </section>
@@ -88,13 +104,13 @@ function ReviewQuestion({ question: q, number }: { question: AttemptQuestion; nu
   return (
     <section aria-labelledby={`${id}-h`} className="grid gap-5 rounded-lg border border-border-subtle bg-bg-surface p-6">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 id={`${id}-h`} className="text-base font-semibold text-fg-primary">{t('question', { number: number ?? q.position })}</h2>
+        <H id={`${id}-h`} className="text-base font-semibold text-fg-primary">{t('question', { number: number ?? q.position })}</H>
         {outcome ? <Badge tone={outcome.tone}><outcome.Icon {...ICON} className="size-icon-sm" />{tr(`outcome.${q.outcome}`)}</Badge> : null}
         {q.points != null ? <span className="ml-auto text-sm font-medium tabular-nums text-fg-primary">{tr('questionPoints', { points: f.number(q.points, { maximumFractionDigits: 2 }), max: f.number(q.pointsMax, { maximumFractionDigits: 2 }) })}</span> : null}
       </div>
       <Markdown source={q.textMd} locale={locale} className="text-sm text-fg-default" />
       <QuestionImages images={q.images} />
-      <ReviewAnswer question={q} />
+      <ReviewAnswer question={q} staff={staff} />
       {q.feedbackMd ? <Feedback title={tr('feedback')}><Markdown source={q.feedbackMd} locale={locale} /></Feedback> : null}
       {q.generalFeedbackMd ? <Feedback title={tr('generalFeedback')}><Markdown source={q.generalFeedbackMd} locale={locale} /></Feedback> : null}
       {q.comment ? <Feedback title={tr('comment')}><p className="whitespace-pre-wrap">{q.comment}</p></Feedback> : null}
@@ -113,10 +129,14 @@ function Feedback({ title, children }: { title: string; children: ReactNode }) {
 
 const textOfOption = (list: AttemptOption[] | undefined, id: string | undefined) => (id ? list?.find((o) => o.id === id)?.text : undefined);
 
-/** La respuesta propia en texto y, si la revisión lo deja ver, la correcta. */
-function ReviewAnswer({ question: q }: { question: AttemptQuestion }) {
+/**
+ * La respuesta propia en texto y, si la revisión lo deja ver, la correcta. `staff`: la mira el personal («Su elección»). La usa también
+ * la lista de respuestas por calificar.
+ */
+export function ReviewAnswer({ question: q, staff = false }: { question: AttemptQuestion; staff?: boolean }) {
   const t = useTranslations('quiz.attempt');
   const tr = useTranslations('quiz.attempt.review');
+  const mineKey = (k: 'yourChoice' | 'yourMatch' | 'yourOrder') => (staff ? `staff.${k}` as const : k);
   const r = q.response ?? null;
   const right = q.rightAnswer ?? null;
   const muted = 'text-sm text-fg-muted';
@@ -131,7 +151,7 @@ function ReviewAnswer({ question: q }: { question: AttemptQuestion }) {
           {(q.options ?? []).map((o) => (
             <li key={o.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md border border-border-subtle px-4 py-3">
               <span className="text-fg-primary">{o.text}</span>
-              {mine.has(o.id) ? <Badge size="sm" tone="accent">{tr('yourChoice')}</Badge> : null}
+              {mine.has(o.id) ? <Badge size="sm" tone="accent">{tr(mineKey('yourChoice'))}</Badge> : null}
               {correct.has(o.id) ? <Badge size="sm" tone="success">{tr('rightChoice')}</Badge> : null}
             </li>
           ))}
@@ -141,11 +161,11 @@ function ReviewAnswer({ question: q }: { question: AttemptQuestion }) {
   }
   if (q.type === 'TRUE_FALSE') {
     const label = (x: QuizResponse | null) => (x?.type === 'bool' ? t(`input.${x.value ? 'true' : 'false'}`) : null);
-    return <Plain mine={label(r)} right={label(right)} />;
+    return <Plain mine={label(r)} right={label(right)} staff={staff} />;
   }
   if (q.type === 'SHORT_ANSWER' || q.type === 'NUMERICAL') {
     const text = (x: QuizResponse | null) => (x?.type === 'text' && x.value.trim() ? x.value : null);
-    return <Plain mine={text(r)} right={text(right)} />;
+    return <Plain mine={text(r)} right={text(right)} staff={staff} />;
   }
   if (q.type === 'ESSAY') {
     const text = r?.type === 'text' && r.value.trim() ? r.value : null;
@@ -159,7 +179,7 @@ function ReviewAnswer({ question: q }: { question: AttemptQuestion }) {
         {Object.keys(mine).length === 0 ? <p className={muted}>{tr('unanswered')}</p> : null}
         <table className="w-full text-left text-sm">
           <thead className="text-fg-muted">
-            <tr><th scope="col" className="py-2 pr-4 font-medium">{tr('prompt')}</th><th scope="col" className="py-2 pr-4 font-medium">{tr('yourMatch')}</th>{correct ? <th scope="col" className="py-2 font-medium">{tr('rightMatch')}</th> : null}</tr>
+            <tr><th scope="col" className="py-2 pr-4 font-medium">{tr('prompt')}</th><th scope="col" className="py-2 pr-4 font-medium">{tr(mineKey('yourMatch'))}</th>{correct ? <th scope="col" className="py-2 font-medium">{tr('rightMatch')}</th> : null}</tr>
           </thead>
           <tbody>
             {(q.options ?? []).map((p) => (
@@ -180,7 +200,7 @@ function ReviewAnswer({ question: q }: { question: AttemptQuestion }) {
     const correct = list(right);
     return (
       <div className="grid gap-4 text-sm sm:grid-cols-2">
-        <OrderList title={tr('yourOrder')} items={mine} empty={tr('unanswered')} />
+        <OrderList title={tr(mineKey('yourOrder'))} items={mine} empty={tr('unanswered')} />
         {correct ? <OrderList title={tr('rightOrder')} items={correct} /> : null}
       </div>
     );
@@ -198,11 +218,11 @@ function OrderList({ title, items, empty }: { title: string; items: string[] | n
   );
 }
 
-function Plain({ mine, right }: { mine: string | null; right: string | null }) {
+function Plain({ mine, right, staff }: { mine: string | null; right: string | null; staff: boolean }) {
   const tr = useTranslations('quiz.attempt.review');
   return (
     <div className="grid gap-1 text-sm">
-      <p className={mine ? 'text-fg-primary' : 'text-fg-muted'}>{mine ? tr('yourAnswer', { answer: mine }) : tr('unanswered')}</p>
+      <p className={mine ? 'text-fg-primary' : 'text-fg-muted'}>{mine ? tr(staff ? 'staff.yourAnswer' : 'yourAnswer', { answer: mine }) : tr('unanswered')}</p>
       {right ? <p className="text-fg-primary">{tr('rightAnswer', { answer: right })}</p> : null}
     </div>
   );

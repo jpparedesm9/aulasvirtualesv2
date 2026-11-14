@@ -167,3 +167,43 @@ export interface AttemptDto {
 
 /** Cuerpo de `PUT …/answers/{position}`: `response` nula borra la respuesta; `seq` mayor que el guardado o 409 `QUIZ_STALE_ANSWER`. */
 export interface AnswerInput { response: QuizResponse | null; seq: number }
+
+// ---- resultados del personal (backend: `QuizResultsController`; spec §8). Informe, calificar y CSV: `assignment:grade`, limitado a los
+// paralelos de quien mira; recalificar: `course:update`. Los campos sin valor no vienen.
+
+/** El filtro por estado de la tabla de intentos (`SUBMITTED` es efímero: nunca se filtra por él). */
+export type ResultState = 'IN_PROGRESS' | 'NEEDS_GRADING' | 'GRADED';
+/** `group`: un paralelo, `none` (sin paralelo) o nulo (todos). */
+export interface ResultFilter { group: string | null; state: ResultState | null }
+/** Una fila de la tabla. `durationSeconds`: solo enviado; `grade` (sobre `maxPoints`): solo calificado. */
+export interface ResultRow { attemptId: string; userId: string; name: string; number: number; state: AttemptState; startedAt: string; durationSeconds?: number | null; grade?: number | null }
+/** Por nombre, persona y número; `nextCursor` nulo al final. */
+export interface ResultPage { items: ResultRow[]; nextCursor: string | null }
+
+/** Una opción, un elemento de ordenar o un enunciado de emparejar de la foto del intento, con su id del banco. */
+export interface OptionText { id: string; text: string }
+
+/**
+ * Una respuesta para calificar a mano. `response`, en la forma del banco (no con las claves del intento), se lee con `options`: opción
+ * múltiple, `optionIds` de `options`; ordenar, `itemIds` de `options` en el orden dado; emparejar, `pairIdToAnswer` va del id de un
+ * enunciado de `options` al texto de la respuesta elegida. `points` y `comment`: lo ya calificado; `manual`: lo calificó una persona.
+ */
+export interface ToGradeRow {
+  attemptId: string; userId: string; name: string; number: number; position: number; questionId: string; questionName: string; type: QuestionType;
+  textMd: string; graderInfoMd?: string | null; options?: OptionText[] | null; pointsMax: number; response?: QuizResponse | null;
+  points?: number | null; comment?: string | null; manual: boolean;
+}
+/** `points` de 0 al puntaje, hasta 2 decimales; `comment` hasta 10 000 caracteres (vacío lo quita). */
+export interface ManualGradeInput { points: number; comment: string | null }
+
+export interface OptionStat { optionId: string; text: string; chosen: number }
+/**
+ * El acierto de una pregunta del banco en los intentos enviados. `position`: la primera en la que salió; `answered`: respuestas no vacías;
+ * `meanFraction` (0..1): ausente si ninguna tiene fracción (un ensayo sin calificar); `options`: en opción múltiple.
+ */
+export interface QuestionStat { position: number; questionId: string; name: string; type: QuestionType; answered: number; meanFraction?: number | null; options?: OptionStat[] | null }
+
+/** Por qué no se puede recalificar: la pregunta cambió de tipo o de opciones (pares, elementos o respuestas de emparejar). */
+export type RegradeIncompatibility = 'typeChanged' | 'optionsChanged';
+/** Lo que cambia (o cambió) al recalificar, contado por intento: `unchangedManual`, las respuestas calificadas a mano, que no cambian. */
+export interface RegradeSummary { changed: number; up: number; down: number; unchangedManual: number; incompatible?: { reason: RegradeIncompatibility } | null }

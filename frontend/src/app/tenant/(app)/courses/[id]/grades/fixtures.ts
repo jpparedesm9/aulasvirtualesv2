@@ -8,9 +8,10 @@ export const grade = (value: number | null, over: Partial<Grade> = {}): Grade =>
 
 export const cell = (over: Partial<GridCell> = {}): GridCell => ({ state: 'GRADED', points: null, label: null, exemptReason: null, closed: false, maxAtClose: null, changedAfterClose: false, version: null, ...over });
 
-const column = (over: Partial<GridColumn> & Pick<GridColumn, 'ref' | 'name' | 'categoryId' | 'source'>): GridColumn => ({
+export const column = (over: Partial<GridColumn> & Pick<GridColumn, 'ref' | 'name' | 'categoryId' | 'source'>): GridColumn => ({
   itemId: over.source === 'ACTIVITY' ? null : over.ref, activityItemId: over.source === 'ACTIVITY' ? over.ref : null, maxPoints: 10, labels: null, weight: null,
-  published: true, live: over.source === 'ACTIVITY' ? true : null, virtual: over.source === 'ACTIVITY', addedAfterClose: false, ...over,
+  published: true, live: over.source === 'ACTIVITY' ? true : null, virtual: over.source === 'ACTIVITY', addedAfterClose: false,
+  kind: over.source === 'ACTIVITY' ? 'ASSIGNMENT' : null, marksVisible: true, ...over,
 });
 
 export const columns: GridColumn[] = [
@@ -96,7 +97,7 @@ export const settings = (over: Partial<CourseSettings> = {}): CourseSettings => 
 
 export const myItem = (over: Partial<MyItem> & Pick<MyItem, 'ref' | 'name' | 'source'>): MyItem => ({
   maxPoints: over.source === 'QUALITATIVE' ? null : 10, labels: null, weight: null, effectiveWeight: null, state: 'GRADED', points: null, label: null,
-  exemptReason: null, feedback: null, closed: false, ...over,
+  exemptReason: null, feedback: null, closed: false, kind: over.source === 'ACTIVITY' ? 'ASSIGNMENT' : null, ...over,
 });
 export const myCategory = (over: Partial<MyCategory> & Pick<MyCategory, 'id' | 'kind' | 'name'>): MyCategory => ({
   method: 'SUM', weight: null, effectiveWeight: null, closed: false, total: null, categories: [], items: [], ...over,

@@ -132,9 +132,9 @@ export interface EventView {
   section: { id: string; title: string; position: number } | null;
 }
 
-/** Fecha límite de una tarea o actividad, de solo lectura en el calendario. */
+/** Fecha límite de una tarea, de una actividad del foro o el cierre de un cuestionario, de solo lectura en el calendario. */
 export interface Deadline {
-  kind: 'ASSIGNMENT' | 'ACTIVITY';
+  kind: 'ASSIGNMENT' | 'ACTIVITY' | 'QUIZ';
   courseId: string;
   itemId: string;
   title: string;

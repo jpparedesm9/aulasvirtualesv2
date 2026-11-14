@@ -90,7 +90,7 @@ export function StaffQuizPanel({ courseId, itemId, noAccessOnError = false }: { 
         </TabsContent>
         <TabsContent value="results" className="grid gap-9">
           <Suspense fallback={loading}>
-            <QuizResults />
+            <QuizResults courseId={courseId} quiz={quiz} />
             {quiz.canEdit ? <QuizOverrides courseId={courseId} quiz={quiz} /> : null}
           </Suspense>
         </TabsContent>

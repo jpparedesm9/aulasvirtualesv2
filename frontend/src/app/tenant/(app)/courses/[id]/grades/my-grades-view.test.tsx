@@ -130,6 +130,30 @@ describe('MyGradesView («Mis notas» del curso)', () => {
     expect(block).toHaveTextContent('Los porcentajes se muestran redondeados a 2 decimales: aquí suman 99,99 % en vez de 100 %.');
   });
 
+  it('el tipo de actividad: la tarea y el cuestionario enlazan a su ítem del aula; un ítem del libro, no', async () => {
+    mockApi();
+    const data = myGrades({
+      root: myCategory({
+        id: 'root', kind: 'ROOT', name: 'Matemática', method: 'SUM', effectiveWeight: 100, total: grade(8),
+        items: [
+          myItem({ ref: 'z1', name: 'Prueba 1', source: 'ACTIVITY', kind: 'QUIZ', points: 7, effectiveWeight: 50 }),
+          myItem({ ref: 'a1', name: 'Ensayo', source: 'ACTIVITY', points: 9, effectiveWeight: 50 }),
+          myItem({ ref: 'm1', name: 'Examen', source: 'MANUAL', points: 8, effectiveWeight: 0 }),
+        ],
+      }),
+    });
+    const { container } = render(<MyGradesView courseId="c1" initial={data} />);
+    const loose = region('Ítems sin bloque');
+    const quiz = row(loose, 'Prueba 1');
+    expect(within(quiz).getByRole('link', { name: 'Prueba 1' })).toHaveAttribute('href', '/courses/c1/learn?item=z1');
+    expect(quiz).toHaveTextContent('Cuestionario');
+    expect(quiz).toHaveTextContent('7,00 de 10');
+    expect(within(row(loose, 'Ensayo')).getByRole('link', { name: 'Ensayo' })).toHaveAttribute('href', '/courses/c1/learn?item=a1');
+    expect(row(loose, 'Ensayo')).toHaveTextContent('Tarea');
+    expect(within(row(loose, 'Examen')).queryByRole('link')).toBeNull();
+    await expectNoA11yViolations(container);
+  });
+
   it('sin ítems publicados lo dice', () => {
     mockApi();
     render(<MyGradesView courseId="c1" initial={myGrades({ official: grade(null), root: myCategory({ id: 'root', kind: 'ROOT', name: 'Matemática' }) })} />);

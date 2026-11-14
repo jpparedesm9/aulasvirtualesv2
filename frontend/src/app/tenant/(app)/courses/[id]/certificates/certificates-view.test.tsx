@@ -54,7 +54,7 @@ describe('CertificatesView', () => {
   it('muestra la configuración y guarda', async () => {
     mockApi();
     show();
-    expect(await screen.findByText('3 ítems obligatorios · 2 tareas obligatorias')).toBeInTheDocument();
+    expect(await screen.findByText('3 ítems obligatorios · 2 actividades calificables obligatorias')).toBeInTheDocument();
     const grade = screen.getByLabelText('Nota mínima (%)');
     expect(grade).toHaveValue(60);
     fireEvent.change(grade, { target: { value: '70' } });
@@ -74,7 +74,7 @@ describe('CertificatesView', () => {
     fireEvent.change(grade, { target: { value: '75' } });
     stored = { ...stored, requiredItems: 5 };
     window.dispatchEvent(new Event('visibilitychange'));
-    expect(await screen.findByText('5 ítems obligatorios · 2 tareas obligatorias')).toBeInTheDocument();
+    expect(await screen.findByText('5 ítems obligatorios · 2 actividades calificables obligatorias')).toBeInTheDocument();
     expect(screen.getByLabelText('Nota mínima (%)')).toHaveValue(75);
   });
 
@@ -92,13 +92,13 @@ describe('CertificatesView', () => {
     mockApi({ put: () => Response.json({ status: 422, code: 'CERTIFICATE_NO_GRADED_ITEMS', title: 'x' }, { status: 422, headers: { 'content-type': 'application/problem+json' } }) });
     show();
     await userEvent.click(await screen.findByRole('button', { name: 'Guardar configuración' }));
-    expect(await screen.findByText(/no tiene tareas obligatorias calificadas/)).toBeInTheDocument();
+    expect(await screen.findByText(/no tiene actividades calificables obligatorias \(tarea o cuestionario\)/)).toBeInTheDocument();
   });
 
   it('sin canConfigure la configuración es de solo lectura', async () => {
     mockApi({ settings: settings({ canConfigure: false, minAttendancePercent: 80 }) });
     show();
-    expect(await screen.findByText('3 ítems obligatorios · 2 tareas obligatorias')).toBeInTheDocument();
+    expect(await screen.findByText('3 ítems obligatorios · 2 actividades calificables obligatorias')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Guardar configuración' })).toBeNull();
     expect(screen.queryByLabelText('Nota mínima (%)')).toBeNull();
     expect(screen.getByText('Nota mínima (%)').closest('div')).toHaveTextContent('60');
@@ -108,7 +108,7 @@ describe('CertificatesView', () => {
   it('con el periodo cerrado la configuración es de solo lectura y avisa', async () => {
     mockApi();
     show({ course: { readOnly: true } });
-    expect(await screen.findByText('3 ítems obligatorios · 2 tareas obligatorias')).toBeInTheDocument();
+    expect(await screen.findByText('3 ítems obligatorios · 2 actividades calificables obligatorias')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Guardar configuración' })).toBeNull();
     expect(screen.getByText(/periodo/i)).toBeInTheDocument();
   });
@@ -190,19 +190,19 @@ describe('CertificatesView', () => {
     expect(await screen.findByText('Ves solo a los estudiantes de tus paralelos.')).toBeInTheDocument();
   });
 
-  it('aviso cuando no hay tareas obligatorias y se activa aprobación', async () => {
+  it('aviso cuando no hay actividades calificables obligatorias (tareas o cuestionarios) y se activa aprobación', async () => {
     mockApi({ settings: settings({ approval: false, requiredAssignments: 0 }) });
     show();
-    await screen.findByText('3 ítems obligatorios · 0 tareas obligatorias');
-    expect(screen.queryByText(/no tiene tareas obligatorias: sin ellas/)).toBeNull();
+    await screen.findByText('3 ítems obligatorios · 0 actividades calificables obligatorias');
+    expect(screen.queryByText(/no tiene actividades calificables obligatorias/)).toBeNull();
     await userEvent.click(screen.getByRole('checkbox', { name: 'Certificado de aprobación' }));
-    expect(screen.getByText(/El curso no tiene tareas obligatorias: sin ellas/)).toBeInTheDocument();
+    expect(screen.getByText(/El curso no tiene actividades calificables obligatorias \(tareas o cuestionarios\): sin ellas/)).toBeInTheDocument();
   });
 
   it('sin canIssue no pide ni pinta la lista', async () => {
     mockApi();
     show({ canIssue: false });
-    await screen.findByText('3 ítems obligatorios · 2 tareas obligatorias');
+    await screen.findByText('3 ítems obligatorios · 2 actividades calificables obligatorias');
     expect(screen.queryByRole('heading', { name: 'Participantes' })).toBeNull();
     expect(calls.some((c) => c.url.includes('/participants'))).toBe(false);
   });

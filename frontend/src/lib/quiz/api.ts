@@ -1,8 +1,9 @@
 import { api } from '@/lib/api/client';
 import type { UploadTicket } from '@/lib/api/types';
 import type {
-  AnswerInput, AttemptDto, BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, OverrideInput, QuestionDto,
-  QuestionFilter, QuestionImage, QuestionImageUploadRequest, QuestionInput, QuestionPage, QuizDto, QuizMe, QuizOverride, QuizPatch, SlotInput, StartedAttempt, StructureDto,
+  AnswerInput, AttemptDto, BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, ManualGradeInput,
+  OverrideInput, QuestionDto, QuestionFilter, QuestionImage, QuestionImageUploadRequest, QuestionInput, QuestionPage, QuestionStat, QuizDto, QuizMe, QuizOverride, QuizPatch,
+  RegradeSummary, ResultFilter, ResultPage, SlotInput, StartedAttempt, StructureDto, ToGradeRow,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -88,3 +89,28 @@ export const quizApi = {
   /** Idempotente: devuelve la revisión. */
   submit: (courseId: string, itemId: string, attemptId: string) => api.post<AttemptDto>(`${attemptPath(courseId, itemId, attemptId)}/submit`),
 };
+
+const resultsPath = (courseId: string, itemId: string) => `${quizPath(courseId, itemId)}/results`;
+
+/** Resultados del personal (BFF: `/bff/tenant/courses/{courseId}/quizzes/{itemId}/results/…`). Nada se cachea en el servidor. */
+export const resultsApi = {
+  /** Intentos reales de los estudiantes que ve quien mira, de 50 en 50 (`cursor`: el `nextCursor` anterior). */
+  attempts: (courseId: string, itemId: string, { group, state }: ResultFilter, cursor?: string | null) =>
+    api.get<ResultPage>(`${resultsPath(courseId, itemId)}/attempts${query({ group, state, cursor })}`),
+  /** El intento como lo ve el personal: todo lo de la revisión. */
+  attempt: (courseId: string, itemId: string, attemptId: string) => api.get<AttemptDto>(`${resultsPath(courseId, itemId)}/attempts/${enc(attemptId)}`),
+  /** Sin `position`: los ensayos pendientes; con ella, todas las respuestas enviadas de esa posición. */
+  toGrade: (courseId: string, itemId: string, position: number | null) =>
+    api.get<ToGradeRow[]>(`${resultsPath(courseId, itemId)}/to-grade${query({ position: position === null ? null : String(position) })}`),
+  /** 422 `points=range|invalid`, `comment=length`; 409 `CONFLICT` si el intento sigue en curso. Devuelve el intento del personal. */
+  grade: (courseId: string, itemId: string, attemptId: string, position: number, input: ManualGradeInput) =>
+    api.put<AttemptDto>(`${resultsPath(courseId, itemId)}/attempts/${enc(attemptId)}/questions/${position}/grade`, input),
+  stats: (courseId: string, itemId: string) => api.get<QuestionStat[]>(`${resultsPath(courseId, itemId)}/stats`),
+  /** Lo que cambiaría; no escribe nada. */
+  regradePreview: (courseId: string, itemId: string, questionId: string) => api.post<RegradeSummary>(`${resultsPath(courseId, itemId)}/regrade/preview`, { questionId }),
+  /** 409 `QUIZ_REGRADE_INCOMPATIBLE` con `reason` si la pregunta cambió de forma. */
+  regrade: (courseId: string, itemId: string, questionId: string) => api.post<RegradeSummary>(`${resultsPath(courseId, itemId)}/regrade`, { questionId }),
+};
+
+/** Enlace de descarga del CSV de resultados (por el BFF, con la sesión por cookie), como el del calificador. */
+export const resultsCsvUrl = (courseId: string, itemId: string, group: string | null) => `/bff/${resultsPath(courseId, itemId)}/export.csv${query({ group })}`;

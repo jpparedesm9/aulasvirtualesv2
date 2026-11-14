@@ -1,12 +1,12 @@
 'use client';
-import { useLocale, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Skeleton, Textarea, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { errorKey, fieldProblems, problemOf } from '@/lib/gradebook/errors';
 import { formatPercent } from '@/lib/gradebook/format';
 import { useCloseCategory, useClosePreview, useGradebookStructure, useReopenCategory } from '@/lib/gradebook/hooks';
-import type { GridCategory, StructureCategory, Ungraded, WeightProblem } from '@/lib/gradebook/types';
+import type { GridCategory, OpenActivity, StructureCategory, Ungraded, WeightProblem } from '@/lib/gradebook/types';
 import { MAX_REASON } from './exempt-dialog';
 
 /** La versión de una categoría en la estructura (la raíz si `id` es nulo): cerrar y reabrir la mandan siempre (Ruling 15). */
@@ -32,8 +32,8 @@ function NamedList({ title, children }: { title: string; children: ReactNode }) 
 
 /**
  * Cerrar un bloque (o, con `category` nulo, las notas de todo el curso) con su vista previa: cuántas notas se guardan, las celdas que
- * contarán 0, y lo que impide cerrar (entregas sin calificar, porcentajes que no suman 100). Si el servidor rechaza el cierre se muestran
- * sus listas. Reabrir exige un motivo (1..500). Los dos mandan la versión de la categoría y esperan a tenerla; si otra persona la cambió
+ * contarán 0, y lo que impide cerrar (entregas sin calificar, porcentajes que no suman 100, actividades todavía abiertas como un
+ * cuestionario antes de su cierre, con su fecha). Si el servidor rechaza el cierre (409) se muestran sus listas. Reabrir exige un motivo (1..500). Los dos mandan la versión de la categoría y esperan a tenerla; si otra persona la cambió
  * (409) se vuelve a leer la estructura (y la vista previa) y el siguiente intento va sobre la versión nueva.
  */
 export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange, onDone }: {
@@ -42,6 +42,7 @@ export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange,
   const t = useTranslations('gradebook');
   const tc = useTranslations('common');
   const locale = useLocale();
+  const format = useFormatter();
   const { toast } = useToast();
   const categoryId = category?.id ?? null;
   const closing = mode === 'close';
@@ -52,13 +53,14 @@ export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange,
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [refused, setRefused] = useState<{ ungraded: Ungraded[]; weights: WeightProblem[] } | null>(null);
+  const [refused, setRefused] = useState<{ ungraded: Ungraded[]; weights: WeightProblem[]; open: OpenActivity[] } | null>(null);
 
   const title = category ? t(closing ? 'closeNamed' : 'reopenNamed', { name: category.name }) : t(closing ? 'closeCourseTitle' : 'reopenCourseTitle');
   const version = versionOf(structure.data?.root, categoryId);
   const ungraded = refused?.ungraded ?? preview.data?.ungraded ?? [];
   const weights = refused?.weights ?? preview.data?.weights ?? [];
-  const blocked = ungraded.length > 0 || weights.length > 0;
+  const stillOpen = refused?.open ?? preview.data?.open ?? [];
+  const blocked = ungraded.length > 0 || weights.length > 0 || stillOpen.length > 0;
 
   const finish = (msg: string) => { toast({ title: msg, tone: 'success' }); onDone(); onOpenChange(false); };
   /** Otra persona cambió la categoría: se relee su versión (y lo que impide cerrar) para el siguiente intento. */
@@ -81,8 +83,8 @@ export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange,
       } catch (err) {
         if (await conflicted(err)) return;
         const p = problemOf(err);
-        const lists = { ungraded: (p?.ungraded as Ungraded[] | undefined) ?? [], weights: (p?.weights as WeightProblem[] | undefined) ?? [] };
-        if (lists.ungraded.length > 0 || lists.weights.length > 0) setRefused(lists);
+        const lists = { ungraded: (p?.ungraded as Ungraded[] | undefined) ?? [], weights: (p?.weights as WeightProblem[] | undefined) ?? [], open: (p?.open as OpenActivity[] | undefined) ?? [] };
+        if (lists.ungraded.length > 0 || lists.weights.length > 0 || lists.open.length > 0) setRefused(lists);
         else setError(t(errorKey(err) as 'errors.generic'));
       }
       return;
@@ -119,6 +121,11 @@ export function CloseBlockDialog({ courseId, category, mode, open, onOpenChange,
                   ) : null}
                   {weights.length > 0 ? (
                     <NamedList title={t('weightsList')}>{weights.map((w) => <li key={w.categoryId}>{weightText(w)}</li>)}</NamedList>
+                  ) : null}
+                  {stillOpen.length > 0 ? (
+                    <NamedList title={t('openList')}>
+                      {stillOpen.map((a) => <li key={a.activityItemId}>{t('openUntil', { title: a.title, date: format.dateTime(new Date(a.until), { dateStyle: 'long', timeStyle: 'short' }) })}</li>)}
+                    </NamedList>
                   ) : null}
                   {preview.data.unweighted.map((w) => <Alert key={w.categoryId} tone="info">{t('warnings.unweighted', { name: w.name })}</Alert>)}
                   {preview.data.zeroCells.length > 0 ? (

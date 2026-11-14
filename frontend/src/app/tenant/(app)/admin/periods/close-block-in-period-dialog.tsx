@@ -11,7 +11,7 @@ import type { PeriodDto } from '@/lib/periods/types';
 /** Errores de la acción con mensaje propio (`periods.closeBlock.errors.*`). */
 const ERRORS = new Set(['COURSE_READ_ONLY', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION']);
 /** Por qué no se cerró un curso, con mensaje propio; otro código del dominio va con el texto del libro (`gradebook.errors.*`). */
-const REASONS = new Set(['GRADEBOOK_UNGRADED_SUBMISSIONS', 'GRADEBOOK_WEIGHTS_INCOMPLETE', 'INTERNAL_ERROR']);
+const REASONS = new Set(['GRADEBOOK_UNGRADED_SUBMISSIONS', 'GRADEBOOK_WEIGHTS_INCOMPLETE', 'GRADEBOOK_OPEN_ACTIVITIES', 'INTERNAL_ERROR']);
 const GRADEBOOK_ERRORS = new Set(['COURSE_READ_ONLY', 'GRADEBOOK_BLOCK_CLOSED', 'GRADEBOOK_CONFLICT', 'GRADEBOOK_TEMPLATE_LOCKED', 'FORBIDDEN', 'NOT_FOUND']);
 
 function ReportList({ title, help, children }: { title: string; help?: string; children: ReactNode }) {
@@ -29,7 +29,7 @@ function ReportList({ title, help, children }: { title: string; help?: string; c
  * «Cerrar un bloque en todos los cursos» de un periodo (`period:manage`; spec frente E §6): se elige un bloque de la plantilla de la
  * institución (el cierre lo empareja en cada curso por su identificador, no por su nombre) y el informe dice qué cursos se cerraron, cuáles
  * ya lo estaban, cuáles no tienen ese bloque y cuáles no se pudieron cerrar y por qué (entregas sin calificar con sus nombres y tareas,
- * porcentajes, o un fallo inesperado de ese curso). Un periodo cerrado responde 409 COURSE_READ_ONLY.
+ * porcentajes, actividades todavía abiertas, como cuestionarios, con su fecha, o un fallo inesperado de ese curso). Un periodo cerrado responde 409 COURSE_READ_ONLY.
  */
 export function CloseBlockInPeriodDialog({ period, onClose }: { period: PeriodDto; onClose: () => void }) {
   const t = useTranslations('periods.closeBlock');
@@ -87,6 +87,11 @@ export function CloseBlockInPeriodDialog({ period, onClose }: { period: PeriodDt
               ) : null}
               {b.weights.length > 0 ? (
                 <ul className="ml-5 list-disc text-fg-muted">{b.weights.map((w) => <li key={w.categoryId}>{w.sum === null ? w.name : `${w.name}: ${formatPercent(w.sum, locale)}`}</li>)}</ul>
+              ) : null}
+              {b.open.length > 0 ? (
+                <ul className="ml-5 list-disc text-fg-muted">
+                  {b.open.map((a) => <li key={a.activityItemId}>{tg('openUntil', { title: a.title, date: format.dateTime(new Date(a.until), { dateStyle: 'long', timeStyle: 'short' }) })}</li>)}
+                </ul>
               ) : null}
             </li>
           ))}

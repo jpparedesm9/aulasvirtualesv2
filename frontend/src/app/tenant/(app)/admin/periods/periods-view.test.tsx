@@ -216,11 +216,12 @@ describe('PeriodsView: cerrar un bloque en todos los cursos del periodo', () => 
   const report: PeriodCloseResult = {
     closed: ['c1'], alreadyClosed: ['c2'], missingBlock: ['c3'],
     blocked: [
-      { courseId: 'c4', code: 'GRADEBOOK_UNGRADED_SUBMISSIONS', ungraded: [{ userId: 'u1', name: 'Ana Pérez', activityItemId: 'a1', title: 'Ensayo' }], weights: [] },
-      { courseId: 'c5', code: 'GRADEBOOK_WEIGHTS_INCOMPLETE', ungraded: [], weights: [{ categoryId: 'k1', name: 'Formativa', sum: 90 }] },
-      { courseId: 'c6', code: 'INTERNAL_ERROR', ungraded: [], weights: [] },
+      { courseId: 'c4', code: 'GRADEBOOK_UNGRADED_SUBMISSIONS', ungraded: [{ userId: 'u1', name: 'Ana Pérez', activityItemId: 'a1', title: 'Ensayo' }], weights: [], open: [] },
+      { courseId: 'c5', code: 'GRADEBOOK_WEIGHTS_INCOMPLETE', ungraded: [], weights: [{ categoryId: 'k1', name: 'Formativa', sum: 90 }], open: [] },
+      { courseId: 'c6', code: 'INTERNAL_ERROR', ungraded: [], weights: [], open: [] },
+      { courseId: 'c7', code: 'GRADEBOOK_OPEN_ACTIVITIES', ungraded: [], weights: [], open: [{ activityItemId: 'z1', title: 'Prueba 1', until: '2030-05-20T15:00:00Z' }] },
     ],
-    courses: ['Matemática 1A', 'Lengua 1A', 'Arte 1A', 'Historia 1A', 'Física 1A', 'Química 1A'].map((fullName, i) => ({ id: `c${i + 1}`, shortName: `C${i + 1}`, fullName })),
+    courses: ['Matemática 1A', 'Lengua 1A', 'Arte 1A', 'Historia 1A', 'Física 1A', 'Química 1A', 'Biología 1A'].map((fullName, i) => ({ id: `c${i + 1}`, shortName: `C${i + 1}`, fullName })),
   };
   let tpl: GradingTemplate;
   let answer: () => Response;
@@ -259,7 +260,7 @@ describe('PeriodsView: cerrar un bloque en todos los cursos del periodo', () => 
     expect(section(dialog, 'Cerrados (1)')).toHaveTextContent('Matemática 1A');
     expect(section(dialog, 'Ya estaban cerrados (1)')).toHaveTextContent('Lengua 1A');
     expect(section(dialog, 'Sin ese bloque (1)')).toHaveTextContent('Arte 1A');
-    const blocked = section(dialog, 'No se pudieron cerrar (3)');
+    const blocked = section(dialog, 'No se pudieron cerrar (4)');
     expect(blocked).toHaveTextContent('Historia 1A');
     expect(blocked).toHaveTextContent('Hay entregas sin calificar:');
     expect(blocked).toHaveTextContent('Ana Pérez — Ensayo');
@@ -267,6 +268,9 @@ describe('PeriodsView: cerrar un bloque en todos los cursos del periodo', () => 
     expect(blocked).toHaveTextContent('Formativa: 90 %');
     expect(blocked).toHaveTextContent('Química 1A');
     expect(blocked).toHaveTextContent('Falló algo inesperado: el curso quedó como estaba. Vuelve a intentarlo.');
+    expect(blocked).toHaveTextContent('Biología 1A');
+    expect(blocked).toHaveTextContent('Hay actividades todavía abiertas:');
+    expect(blocked).toHaveTextContent('Prueba 1 — abierta hasta el 20 de mayo de 2030 a las 15:00');
     await expectNoA11yViolations(dialog);
   });
 

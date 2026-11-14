@@ -18,7 +18,8 @@ function mockApi(preview: unknown, custom: Custom = () => undefined) {
     return Response.json({ categoryId: 'root', status: 'CLOSED', version: 8, snapshots: 2, missedCells: 1, pinnedTasks: 0 });
   });
 }
-const clean = { categoryId: 'root', students: 2, zeroCells: [{ userId: 'u2', name: 'Beto Ríos', ref: 'm1', item: 'Examen' }], ungraded: [], weights: [], unweighted: [] };
+const clean = { categoryId: 'root', students: 2, zeroCells: [{ userId: 'u2', name: 'Beto Ríos', ref: 'm1', item: 'Examen' }], ungraded: [], weights: [], unweighted: [], open: [] };
+const openQuiz = { activityItemId: 'z1', title: 'Prueba 1', until: '2030-05-20T15:00:00Z' };
 
 describe('CloseBlockDialog', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -40,6 +41,27 @@ describe('CloseBlockDialog', () => {
     render(<CloseBlockDialog courseId="c1" category={null} mode="close" open onOpenChange={vi.fn()} onDone={vi.fn()} />);
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByRole('list', { name: 'Porcentajes que no suman 100 %' })).toHaveTextContent('Trimestre 1: 90 %');
+    expect(within(dialog).getByRole('button', { name: 'Cerrar notas del curso' })).toBeDisabled();
+  });
+
+  it('lista los cuestionarios todavía abiertos con su fecha y no deja cerrar', async () => {
+    mockApi({ ...clean, zeroCells: [], open: [openQuiz] });
+    render(<CloseBlockDialog courseId="c1" category={null} mode="close" open onOpenChange={vi.fn()} onDone={vi.fn()} />);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('list', { name: 'Actividades todavía abiertas' })).toHaveTextContent('Prueba 1 — abierta hasta el 20 de mayo de 2030 a las 15:00');
+    expect(within(dialog).getByRole('button', { name: 'Cerrar notas del curso' })).toBeDisabled();
+    await expectNoA11yViolations(dialog);
+  });
+
+  it('el 409 GRADEBOOK_OPEN_ACTIVITIES muestra la lista `open` del servidor', async () => {
+    mockApi(clean, (url, method) => (url.endsWith('/gradebook/close') && method === 'POST'
+      ? problem(409, { code: 'GRADEBOOK_OPEN_ACTIVITIES', open: [openQuiz], ungraded: [], weights: [] }) : undefined));
+    render(<CloseBlockDialog courseId="c1" category={null} mode="close" open onOpenChange={vi.fn()} onDone={vi.fn()} />);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('list', { name: 'Contarán 0 al cerrar' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar notas del curso' }));
+    expect(await within(dialog).findByText('No se pudo cerrar: resuelve lo siguiente y vuelve a intentarlo.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('list', { name: 'Actividades todavía abiertas' })).toHaveTextContent('Prueba 1 — abierta hasta el 20 de mayo de 2030 a las 15:00');
     expect(within(dialog).getByRole('button', { name: 'Cerrar notas del curso' })).toBeDisabled();
   });
 

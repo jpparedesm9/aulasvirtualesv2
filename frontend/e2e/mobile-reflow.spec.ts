@@ -199,6 +199,16 @@ const cuestionarioPersonalListo: Listo = async (page) => {
   await expect(page.getByRole('button', { name: 'Vista previa' })).toBeVisible();
 };
 
+/** El cuestionario con preguntas para el personal, con «Resultados» abierta (se abre aquí): intentos, acierto por pregunta y excepciones. */
+const resultadosListos: Listo = async (page) => {
+  const tab = page.getByRole('tab', { name: 'Resultados' });
+  await hydratedControl(tab);
+  await tab.click();
+  await expect(page.getByRole('button', { name: 'Calificar ensayos' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Acierto por pregunta' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Excepciones por estudiante' })).toBeVisible();
+};
+
 /** El cuestionario en el aula para la estudiante: abierto, con «Comenzar». */
 const cuestionarioEstudianteListo: Listo = async (page) => {
   await expect(page.getByRole('button', { name: 'Comenzar' })).toBeVisible();
@@ -243,6 +253,7 @@ const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['aula: vídeo', () => `/courses/${c().courseId}/learn?item=${c().videoId}`],
   ['aula: tarea', () => `/courses/${c().courseId}/learn?item=${c().assignmentId}`],
   ['aula: cuestionario', () => `/courses/${c().courseId}/learn?item=${quizId}`, cuestionarioPersonalListo],
+  ['aula: resultados del cuestionario', () => `/courses/${c().courseId}/learn?item=${quizIntentoId}`, resultadosListos],
   ['panel de entregas', () => `/courses/${c().courseId}/assignments/${c().assignmentId}`],
   ['calendario (agenda)', () => '/calendar'],
   ['calendario (mes)', () => '/calendar?vista=mes'],

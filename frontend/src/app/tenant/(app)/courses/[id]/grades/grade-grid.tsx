@@ -1,11 +1,12 @@
 'use client';
-import { Eye, EyeOff, History, Lock, LockOpen } from 'lucide-react';
+import { Eye, EyeOff, FileText, History, ListChecks, Lock, LockOpen } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, IconButton } from '@/components/ui';
 import { AppLink } from '@/components/ui/app-link';
 import { formatPercent, formatPoints, NO_GRADE } from '@/lib/gradebook/format';
 import type { Grade, GridCategory, GridCell, GridColumn, GridRow, GridView } from '@/lib/gradebook/types';
+import { learnHref } from '@/lib/material/classroom';
 import { cn } from '@/lib/utils/cn';
 import { CellEditor, type CellInput, type Move, type SubmitError } from './cell-editor';
 
@@ -77,7 +78,8 @@ export interface GradeGridProps {
 /**
  * Cuadrícula del docente: tabla semántica (`role="grid"`) con la primera columna fija y un solo punto de tabulación (roving tabindex).
  * Flechas, Inicio y Fin mueven el foco; Tab avanza dentro de la fila (al final sale de la cuadrícula); Intro edita una celda manual o
- * cualitativa y confirma; Esc cancela. Las tareas son de solo lectura (se califican en su pantalla, enlazada en la cabecera).
+ * cualitativa y confirma; Esc cancela. Las actividades (tareas y cuestionarios) son de solo lectura: se califican en su pantalla, enlazada
+ * en la cabecera con su tipo; una columna que los estudiantes aún no ven (`marksVisible=false`) dice «Oculta hasta el cierre».
  * Memorizada: con manejadores estables solo se vuelve a pintar cuando cambian los datos, los permisos o el ítem que se publica.
  */
 export const GradeGrid = memo(GradeGridImpl);
@@ -222,14 +224,23 @@ function GroupHeader({ category, closed, canManage, onCloseCategory, locale }: {
   );
 }
 
+/** El enlace de una actividad: la tarea, a sus entregas; el cuestionario, a su ítem del aula (donde está su panel de resultados). */
+function activityHref(courseId: string, column: GridColumn): string {
+  const id = column.activityItemId ?? column.ref;
+  return column.kind === 'QUIZ' ? learnHref(courseId, { item: id }) : `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(id)}`;
+}
+
 function ItemHeader({ courseId, column, closed, canManage, publishing, onTogglePublish, locale }: { courseId: string; column: GridColumn; closed: boolean; canManage: boolean; publishing: boolean; onTogglePublish: GradeGridProps['onTogglePublish']; locale: string }) {
   const t = useTranslations('gradebook');
   const task = column.source === 'ACTIVITY';
+  const quiz = column.kind === 'QUIZ';
   const Icon = column.published ? Eye : EyeOff;
+  const KindIcon = quiz ? ListChecks : FileText;
   return (
     <span className="flex min-w-[6rem] flex-col gap-1">
       <span className="flex items-center gap-2">
-        {task ? <AppLink href={`/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(column.activityItemId ?? column.ref)}`} className="text-fg-link underline-offset-2 hover:underline">{column.name}</AppLink> : <span>{column.name}</span>}
+        {task ? <KindIcon className="size-icon-sm shrink-0 text-fg-muted" aria-hidden strokeWidth={1.75} /> : null}
+        {task ? <AppLink href={activityHref(courseId, column)} className="text-fg-link underline-offset-2 hover:underline">{column.name}</AppLink> : <span>{column.name}</span>}
         {!task && canManage && !closed && column.itemId ? (
           <IconButton size="sm" variant="ghost" label={t(column.published ? 'hideNamed' : 'publishNamed', { name: column.name })} data-published={column.published} loading={publishing}
             onClick={() => onTogglePublish(column)}>
@@ -241,9 +252,10 @@ function ItemHeader({ courseId, column, closed, canManage, publishing, onToggleP
       </span>
       <span className="text-2xs font-normal text-fg-muted">
         {column.source === 'QUALITATIVE' ? t('qualitative') : column.maxPoints !== null ? t('maxOf', { max: formatPoints(column.maxPoints, locale) }) : null}
-        {task ? ` · ${t('task')}` : null}
+        {task ? ` · ${t(quiz ? 'quiz' : 'task')}` : null}
         {task && column.live === false ? ` · ${t('notVisible')}` : null}
       </span>
+      {column.marksVisible ? null : <Badge size="sm" tone="neutral" title={t('hiddenUntilCloseHelp')}><EyeOff className="size-3" aria-hidden strokeWidth={2} />{t('hiddenUntilClose')}</Badge>}
       {column.addedAfterClose ? <Badge size="sm" tone="warning">{t('addedAfterClose')}</Badge> : null}
     </span>
   );
