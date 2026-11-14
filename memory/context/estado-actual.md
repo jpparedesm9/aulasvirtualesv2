@@ -8,7 +8,16 @@ tags: [contexto, estado, frente-e, cuestionarios, banco-de-preguntas, calificado
 
 # Estado actual
 
-## Frente E, entrega 2: cuestionarios (2026-11-13) — HECHO EN LA RAMA; NI FUSIONADO, NI EMPUJADO, NI DESPLEGADO
+## Despliegue `v2.6.0` (2026-11-14 07:47 hora de Ecuador = 12:47 UTC) — EN PRODUCCIÓN
+
+**Pedido por el usuario** («Merge a main, push a repositorio y desplegar a producción. Luego continuar con frente E, al final haremos todos los otros pendientes»). Lleva los cuestionarios (frente E, entrega 2).
+- **Git:** `CHANGELOG.md` `v2.6.0` (`a7f9f167`); `main` por fast-forward; `main` y la etiqueta anotada `v2.6.0` empujadas (`origin/main` de `ab0f3441` a `a7f9f167`).
+- **Backend:** `deploy.sh v2.6.0 --yes` en `tmux` en el CT 103 (log `/root/deploy-v2.6.0.log`): código 0; respaldo `pre-deploy`; **Flyway V55 → V56**; todas las réplicas sanas, humo de solo lectura OK, Caddy sin recrear. Vuelta atrás: §46 (borrar antes los ítems `QUIZ` y apartar las `QUIZ_IMAGE`, luego `rollback.sh`).
+- **Workers** (desde el árbol en `v2.6.0`, `make deploy-workers YES=1`): `aulasvirtuales-frontend` `8e24330b`, `aulasvirtuales-admin` `154a18a8`.
+- **Humo público:** apex 200, `/api/health` 200, readiness de la API 200, `testing` `/login` 200, `/bff/tenant/courses/<id>/question-bank/categories` y `/quizzes/<id>` 401 sin sesión; 0 `ERROR` en los registros de `app` de los 10 minutos siguientes.
+- **Pendiente:** comprobaciones con sesión de §46 (ninguna hecha en producción); avisar de las decisiones ★ cuando haya instituciones reales.
+
+## Frente E, entrega 2: cuestionarios (2026-11-13) — DESPLEGADO EN `v2.6.0`
 
 **Pedido por el usuario** («Sí, diseña E2»; «A tu recomenacion»; «si estamos mejorando moodle mucho mejor… estamos implementando para tener el primer uso y experiencia»; «Aprobado, haz el plan»).
 
