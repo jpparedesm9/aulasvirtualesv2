@@ -4,8 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.scorm.ScormTestZips;
+import cloud.aulasvirtuales.lms.scorm.internal.PackageStore.Claim;
 import cloud.aulasvirtuales.lms.scorm.internal.PackageStore.PackageRow;
 import cloud.aulasvirtuales.lms.scorm.internal.PackageStore.ScoRow;
+import cloud.aulasvirtuales.lms.scorm.internal.pkg.Manifest;
+import cloud.aulasvirtuales.lms.scorm.internal.pkg.ManifestNode;
+import cloud.aulasvirtuales.lms.scorm.internal.pkg.PackageFailure;
 import cloud.aulasvirtuales.lms.scorm.internal.pkg.ScoKind;
 import cloud.aulasvirtuales.lms.scorm.internal.pkg.ScormVersion;
 import java.io.ByteArrayOutputStream;
@@ -41,6 +45,7 @@ class PackageProcessorTest extends ScormTestSupport {
     @AfterEach
     void restoreStorage() {
         storage.failPuts(false);
+        storage.failPutsWith(null);
     }
 
     private void process(UUID pkg) {
@@ -305,8 +310,8 @@ class PackageProcessorTest extends ScormTestSupport {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         Duration lease = Duration.ofMinutes(30);
 
-        Optional<UUID> first = asTenant(() -> packages.claimNext(now, lease));
-        Optional<UUID> second = asTenant(() -> packages.claimNext(now, lease));
+        Optional<UUID> first = asTenant(() -> packages.claimNext(now, lease)).map(Claim::packageId);
+        Optional<UUID> second = asTenant(() -> packages.claimNext(now, lease)).map(Claim::packageId);
         assertThat(first).isPresent();
         assertThat(second).isPresent();
         assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(a, b);
@@ -321,15 +326,13 @@ class PackageProcessorTest extends ScormTestSupport {
         UUID pkg = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         Duration lease = Duration.ofMinutes(30);
-        assertThat(asTenant(() -> packages.claimNext(now, lease))).contains(pkg);
+        Claim claim = asTenant(() -> packages.claimNext(now, lease)).orElseThrow();
+        assertThat(claim.packageId()).isEqualTo(pkg);
 
-        asTenant(() -> {
-            packages.renewClaim(pkg, now.plus(Duration.ofMinutes(29)));
-            return null;
-        });
+        assertThat(asTenant(() -> packages.renewClaim(claim, now.plus(Duration.ofMinutes(29))))).isTrue();
 
         assertThat(asTenant(() -> packages.claimNext(now.plus(Duration.ofMinutes(31)), lease))).isEmpty();
-        assertThat(asTenant(() -> packages.claimNext(now.plus(Duration.ofMinutes(60)), lease))).contains(pkg);
+        assertThat(asTenant(() -> packages.claimNext(now.plus(Duration.ofMinutes(60)), lease))).map(Claim::packageId).contains(pkg);
     }
 
     @Test
@@ -341,12 +344,138 @@ class PackageProcessorTest extends ScormTestSupport {
         List<Thread> threads = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             threads.add(Thread.ofPlatform().start(() -> {
-                Optional<UUID> next;
-                while ((next = asTenant(() -> packages.claimNext(now, Duration.ofMinutes(30)))).isPresent()) claimed.add(next.get());
+                Optional<Claim> next;
+                while ((next = asTenant(() -> packages.claimNext(now, Duration.ofMinutes(30)))).isPresent()) claimed.add(next.get().packageId());
             }));
         }
         for (Thread th : threads) th.join();
         assertThat(claimed).containsExactlyInAnyOrderElementsOf(created);
+    }
+
+    /**
+     * Un reclamo hecho tarde en una pasada larga usa la hora real, no la del comienzo de la pasada: otra réplica no lo puede reclamar
+     * enseguida (con la hora de la pasada nacería ya vencido).
+     */
+    @Test
+    void aClaimMadeLateInAPassIsNotReclaimableByAnotherWorker() {
+        UUID pkg = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
+        Instant passStart = Instant.now().minus(Duration.ofMinutes(40));
+
+        Claim late = asTenant(() -> jobs.nextClaim(passStart)).orElseThrow();
+        assertThat(late.packageId()).isEqualTo(pkg);
+
+        assertThat(asTenant(() -> packages.claimNext(Instant.now(), ScormJobs.LEASE))).isEmpty();
+    }
+
+    /** Ficha del reclamo: un dueño desplazado (su concesión venció y otra réplica lo reclamó) ya no puede renovar ni marcar el paquete. */
+    @Test
+    void aStaleHolderCanNoLongerMarkOrRenew() {
+        UUID pkg = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
+        Instant now = Instant.now();
+        Claim stale = asTenant(() -> packages.claimNext(now.minus(Duration.ofMinutes(31)), ScormJobs.LEASE)).orElseThrow();
+        Claim owner = asTenant(() -> packages.claimNext(now, ScormJobs.LEASE)).orElseThrow();
+        assertThat(owner.packageId()).isEqualTo(pkg);
+        assertThat(owner.token()).isNotEqualTo(stale.token());
+        Manifest manifest = new Manifest(ScormVersion.V12, "T", List.of(
+                new ManifestNode("I1", null, 0, "M", ScoKind.SCO, "index.html", null, null, null, null, null)));
+
+        assertThat(asTenant(() -> packages.renewClaim(stale, now))).isFalse();
+        assertThat(asTenant(() -> packages.markExtracting(stale, 10))).isFalse();
+        assertThat(asTenant(() -> packages.markReady(stale, manifest, 10, 1, now))).isFalse();
+        assertThat(asTenant(() -> packages.markFailed(stale, PackageFailure.Reason.STORAGE))).isFalse();
+        assertThat(asTenant(() -> packages.markUnavailable(stale))).isFalse();
+        PackageRow r = row(pkg);
+        assertThat(r.status()).isEqualTo("PROCESSING");
+        assertThat(r.unzippedBytes()).isZero();
+        assertThat(asTenant(() -> packages.scos(pkg))).isEmpty();
+
+        assertThat(asTenant(() -> packages.renewClaim(owner, now))).isTrue();
+        assertThat(asTenant(() -> packages.markReady(owner, manifest, 10, 1, now))).isTrue();
+        assertThat(row(pkg).status()).isEqualTo("READY");
+    }
+
+    /** Un {@link Error} al procesar (no de la máquina virtual) marca el paquete {@code storage}, borra lo escrito y la pasada sigue. */
+    @Test
+    void anErrorMarksThePackageAsStorageAndThePassGoesOn() {
+        UUID poisoned = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
+        storage.failPutsWith(new LinkageError("simulado"));
+        assertThat(asTenant(() -> jobs.processPending(Instant.now()))).isEqualTo(1);
+        storage.failPutsWith(null);
+
+        PackageRow r = row(poisoned);
+        assertThat(r.status()).isEqualTo("FAILED");
+        assertThat(r.failureReason()).isEqualTo("storage");
+        assertThat(filesOf(poisoned)).isEmpty();
+        assertThat(tempFilesOf(poisoned)).isEmpty();
+        UUID next = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
+        assertThat(asTenant(() -> jobs.processPending(Instant.now()))).isEqualTo(1);
+        assertThat(row(next).status()).isEqualTo("READY");
+    }
+
+    /** Un error de la máquina virtual también marca el paquete (no queda venenoso) y después se vuelve a lanzar. */
+    @Test
+    void aVirtualMachineErrorMarksThePackageAndIsRethrown() {
+        UUID pkg = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
+        storage.failPutsWith(new StackOverflowError("simulado"));
+        assertThatThrownBy(() -> process(pkg)).isInstanceOf(StackOverflowError.class);
+        storage.failPutsWith(null);
+
+        assertThat(row(pkg).failureReason()).isEqualTo("storage");
+        assertThat(tempFilesOf(pkg)).isEmpty();
+    }
+
+    /** Una réplica que muere a mitad (sin poder marcar nada) tres veces: el paquete se da por venenoso y se borra lo que escribió. */
+    @Test
+    void aPackageClaimedThreeTimesWithoutFinishingFailsAsStorage() {
+        UUID pkg = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
+        sql(j -> j.update("UPDATE scorm_package SET claim_count = 3, claimed_at = now() - interval '1 hour', claim_token = gen_random_uuid() WHERE id = ?", pkg));
+        storage.put(prefix(pkg) + "a-medias.html", "text/html", new byte[]{1});
+
+        assertThat(asTenant(() -> jobs.processPending(Instant.now()))).isZero();
+
+        PackageRow r = row(pkg);
+        assertThat(r.status()).isEqualTo("FAILED");
+        assertThat(r.failureReason()).isEqualTo("storage");
+        assertThat(filesOf(pkg)).isEmpty();
+        // con la concesión aún vigente no se toca (una réplica viva lo está procesando)
+        UUID alive = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
+        sql(j -> j.update("UPDATE scorm_package SET claim_count = 3, claimed_at = now(), claim_token = gen_random_uuid() WHERE id = ?", alive));
+        asTenant(() -> jobs.processPending(Instant.now()));
+        assertThat(row(alive).status()).isEqualTo("PROCESSING");
+    }
+
+    @Test
+    void aPackageWithoutZipIsUnavailableAndItsLeftoversAreDeleted() {
+        UUID pkg = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
+        sql(j -> j.update("UPDATE scorm_package SET asset_id = NULL WHERE id = ?", pkg));
+        storage.put(prefix(pkg) + "resto.html", "text/html", new byte[]{1});
+
+        process(pkg);
+
+        assertThat(row(pkg).status()).isEqualTo("UNAVAILABLE");
+        assertThat(filesOf(pkg)).isEmpty();
+    }
+
+    /** Los temporales que dejó una réplica que murió a mitad se borran pasada la concesión; los recientes y los ajenos no. */
+    @Test
+    void staleTempFilesAreDeleted() throws IOException {
+        Files.createDirectories(props.workDir());
+        Path old = Files.createTempFile(props.workDir(), PackageProcessor.TEMP_PREFIX + UUID.randomUUID() + "-", ".zip");
+        Path recent = Files.createTempFile(props.workDir(), PackageProcessor.TEMP_PREFIX + UUID.randomUUID() + "-", ".zip");
+        Path foreign = Files.createTempFile(props.workDir(), "otra-app-", ".zip");
+        Instant twoHoursAgo = Instant.now().minus(Duration.ofHours(2));
+        Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.from(twoHoursAgo));
+        Files.setLastModifiedTime(foreign, java.nio.file.attribute.FileTime.from(twoHoursAgo));
+        try {
+            assertThat(processor.deleteStaleTempFiles(Instant.now())).isGreaterThanOrEqualTo(1);
+            assertThat(old).doesNotExist();
+            assertThat(recent).exists();
+            assertThat(foreign).exists();
+        } finally {
+            Files.deleteIfExists(old);
+            Files.deleteIfExists(recent);
+            Files.deleteIfExists(foreign);
+        }
     }
 
     @Test
@@ -365,7 +494,7 @@ class PackageProcessorTest extends ScormTestSupport {
 
     private List<Path> tempFilesOf(UUID pkg) {
         List<Path> out = new ArrayList<>();
-        try (DirectoryStream<Path> dir = Files.newDirectoryStream(props.workDir(), "scorm-" + pkg + "*")) {
+        try (DirectoryStream<Path> dir = Files.newDirectoryStream(props.workDir(), PackageProcessor.TEMP_PREFIX + pkg + "*")) {
             dir.forEach(out::add);
         } catch (IOException e) {
             throw new IllegalStateException(e);

@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.scorm.internal;
 
+import cloud.aulasvirtuales.lms.scorm.internal.PackageStore.Claim;
 import cloud.aulasvirtuales.lms.scorm.internal.PackageStore.PackageRow;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.storage.Assets;
@@ -43,21 +44,40 @@ class ScormJobs {
     }
 
     /**
-     * Reclama y procesa los paquetes en proceso de uno en uno hasta que no queda ninguno reclamable a la hora {@code now}; devuelve
-     * cuántos procesó. Un paquete reclamado en esta pasada no se vuelve a reclamar en ella (su concesión empieza en {@code now}).
+     * Procesa los paquetes en proceso de uno en uno hasta que no queda ninguno reclamable; devuelve cuántos procesó. Antes da por fallidos
+     * (con {@code storage}) los paquetes venenosos y borra lo que hubieran escrito. Cada reclamo usa la hora real ({@link #nextClaim}),
+     * no la del comienzo de la pasada: en una pasada larga, un reclamo tardío no nace ya vencido.
      */
-    int processPending(Instant now) {
+    int processPending(Instant passStart) {
+        UUID tenant = TenantContext.require();
+        for (UUID poisoned : store.failExhausted(later(passStart, Instant.now()), LEASE)) {
+            log.error("Paquete SCORM {}: {} reclamos sin terminar; se marca como fallido (storage)", poisoned, PackageStore.MAX_CLAIMS);
+            try {
+                files.deleteAll(PackageFiles.prefix(tenant, poisoned));
+            } catch (RuntimeException e) {
+                log.warn("No se pudieron borrar los archivos del paquete SCORM {}: {}", poisoned, e.toString());
+            }
+        }
         int processed = 0;
-        Optional<UUID> next;
-        while ((next = store.claimNext(now, LEASE)).isPresent()) {
+        Optional<Claim> next;
+        while ((next = nextClaim(passStart)).isPresent()) {
             try {
                 processor.process(next.get());
             } catch (RuntimeException e) {
-                log.error("Paquete SCORM {}: el proceso falló sin marcar el paquete; se reintentará al vencer la concesión", next.get(), e);
+                log.error("Paquete SCORM {}: el proceso falló sin marcar el paquete; se reintentará al vencer la concesión", next.get().packageId(), e);
             }
             processed++;
         }
         return processed;
+    }
+
+    /** El siguiente reclamo, con la hora real (nunca anterior al comienzo de la pasada). */
+    Optional<Claim> nextClaim(Instant passStart) {
+        return store.claimNext(later(passStart, Instant.now()), LEASE);
+    }
+
+    private static Instant later(Instant a, Instant b) {
+        return a.isAfter(b) ? a : b;
     }
 
     /**

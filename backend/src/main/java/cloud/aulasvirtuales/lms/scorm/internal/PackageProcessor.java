@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.scorm.internal;
 
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.material.QuotaView;
+import cloud.aulasvirtuales.lms.scorm.internal.PackageStore.Claim;
 import cloud.aulasvirtuales.lms.scorm.internal.PackageStore.PackageRow;
 import cloud.aulasvirtuales.lms.scorm.internal.pkg.Manifest;
 import cloud.aulasvirtuales.lms.scorm.internal.pkg.ManifestParser;
@@ -19,11 +20,14 @@ import cloud.aulasvirtuales.lms.storage.ObjectStorage;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.slf4j.Logger;
@@ -31,11 +35,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Procesa un paquete en {@code PROCESSING} (spec §7), en el hilo del trabajo de fondo y con la institución en el contexto:
+ * Procesa un paquete en {@code PROCESSING} (spec §7), en el hilo del trabajo de fondo y con la institución en el contexto, como dueño de
+ * un reclamo ({@link Claim}):
  *
  * <ol>
- *   <li>copia el {@code .zip} conservado ({@link Assets#open}) a un temporal en {@code app.scorm.work-dir}; si el objeto no está (un
- *       respaldo restaurado sin archivos) el paquete queda {@code UNAVAILABLE};</li>
+ *   <li>copia el {@code .zip} conservado ({@link Assets#open}) a un temporal en {@code app.scorm.work-dir}; si el paquete no tiene
+ *       {@code .zip} o su objeto no está (un respaldo restaurado sin archivos) queda {@code UNAVAILABLE};</li>
  *   <li>valida el directorio central ({@link ZipInspector}) y lee el manifiesto ({@link ManifestParser});</li>
  *   <li>cuota: si lo descomprimido declarado no cabe en lo que queda de la cuota de archivos → {@code quota};</li>
  *   <li>reserva lo declarado ({@code markExtracting}), borra los restos de un intento anterior y escribe cada archivo en flujo en
@@ -44,9 +49,12 @@ import org.springframework.stereotype.Component;
  *   <li>{@code markReady} con los bytes reales.</li>
  * </ol>
  *
- * Un {@link PackageFailure}, o un fallo del almacén ({@code storage}), marca {@code FAILED} y borra lo escrito. El temporal se borra
- * siempre; el {@code .zip} se conserva. Mientras escribe renueva su concesión, para que otra réplica no lo procese a la vez. Nunca lanza:
- * lo que no se puede guardar se registra y el paquete vuelve a reclamarse cuando vence su concesión.
+ * <p>Renueva la concesión tras descargar, antes de descomprimir y cada {@link #CLAIM_RENEWAL} mientras escribe; si deja de ser el dueño
+ * (su ficha ya no es la vigente) para sin marcar ni borrar nada, porque el paquete es de otra réplica.
+ *
+ * <p>Un {@link PackageFailure}, o un fallo del almacén ({@code storage}), marca {@code FAILED} y borra lo escrito. Cualquier otro
+ * {@link Throwable} (p. ej. un {@link Error}) también lo marca {@code storage}, para que un paquete venenoso no se reclame para siempre;
+ * los errores de la máquina virtual se vuelven a lanzar después. El temporal se borra siempre; el {@code .zip} se conserva.
  */
 @Component
 public class PackageProcessor {
@@ -55,6 +63,8 @@ public class PackageProcessor {
 
     /** Cada cuánto, mientras escribe, renueva la concesión del paquete (muy por debajo de {@link ScormJobs#LEASE}). */
     static final java.time.Duration CLAIM_RENEWAL = java.time.Duration.ofMinutes(1);
+    /** Nombre de los temporales: {@code aulas-scorm-<packageId>-<azar>.zip}. */
+    static final String TEMP_PREFIX = "aulas-scorm-";
 
     private final PackageStore store;
     private final PackageFiles files;
@@ -62,6 +72,8 @@ public class PackageProcessor {
     private final Assets assets;
     private final Materials materials;
     private final ScormProperties props;
+    /** Temporales en uso en esta réplica: la limpieza de temporales viejos no los toca. */
+    private final Set<Path> inFlight = ConcurrentHashMap.newKeySet();
 
     PackageProcessor(PackageStore store, PackageFiles files, ObjectStorage storage, Assets assets, Materials materials, ScormProperties props) {
         this.store = store;
@@ -72,33 +84,74 @@ public class PackageProcessor {
         this.props = props;
     }
 
+    /** Reclama ese paquete (si está en proceso y nadie lo tiene) y lo procesa. */
     public void process(UUID packageId) {
+        store.claim(packageId, Instant.now(), ScormJobs.LEASE).ifPresent(this::process);
+    }
+
+    /** Procesa el paquete del reclamo. */
+    public void process(Claim claim) {
+        UUID packageId = claim.packageId();
         PackageRow row = store.find(packageId).filter(p -> "PROCESSING".equals(p.status())).orElse(null);
         if (row == null) return;
         String prefix = PackageFiles.prefix(TenantContext.require(), packageId);
-        if (row.assetId() == null) {
-            store.markUnavailable(packageId);
-            return;
-        }
         Path tmp = null;
         try {
-            Files.createDirectories(props.workDir());
-            tmp = Files.createTempFile(props.workDir(), "scorm-" + packageId + "-", ".zip");
-            if (!download(row.assetId(), tmp)) {
-                log.warn("Paquete SCORM {}: el .zip {} no está en el almacén; queda no disponible", packageId, row.assetId());
-                if (store.markUnavailable(packageId)) deleteFilesQuietly(prefix);   // restos de antes de restaurar, si los hay
+            if (row.assetId() == null) {
+                if (store.markUnavailable(claim)) deleteFilesQuietly(prefix);   // sin .zip: restos de antes, si los hay
                 return;
             }
-            extract(row, tmp, prefix);
+            Files.createDirectories(props.workDir());
+            tmp = Files.createTempFile(props.workDir(), TEMP_PREFIX + packageId + "-", ".zip");
+            inFlight.add(tmp);
+            if (!download(row.assetId(), tmp)) {
+                log.warn("Paquete SCORM {}: el .zip {} no está en el almacén; queda no disponible", packageId, row.assetId());
+                if (store.markUnavailable(claim)) deleteFilesQuietly(prefix);   // restos de antes de restaurar, si los hay
+                return;
+            }
+            renew(claim);
+            extract(claim, row, tmp, prefix);
+        } catch (ClaimLost e) {
+            log.warn("Paquete SCORM {}: otra réplica tomó el reclamo; se deja sin tocar", packageId);
         } catch (PackageFailure f) {
             log.info("Paquete SCORM {} rechazado: {}", packageId, f.getMessage());
-            fail(packageId, prefix, f.reason());
+            fail(claim, prefix, f.reason());
         } catch (IOException | RuntimeException e) {
             log.warn("Paquete SCORM {}: fallo del almacén o del disco: {}", packageId, e.toString());
-            fail(packageId, prefix, Reason.STORAGE);
+            fail(claim, prefix, Reason.STORAGE);
+        } catch (Throwable t) {
+            log.error("Paquete SCORM {}: error inesperado; se marca como fallido (storage)", packageId, t);
+            fail(claim, prefix, Reason.STORAGE);
+            if (t instanceof VirtualMachineError vm) throw vm;
         } finally {
+            if (tmp != null) inFlight.remove(tmp);
             deleteQuietly(tmp);
         }
+    }
+
+    /**
+     * Borra los temporales {@code aulas-scorm-*.zip} de {@code work-dir} más viejos que la concesión que no están en uso en esta réplica
+     * (los deja una réplica que murió a mitad). Devuelve cuántos borró.
+     */
+    public int deleteStaleTempFiles(Instant now) {
+        Path dir = props.workDir();
+        if (!Files.isDirectory(dir)) return 0;
+        Instant before = now.minus(ScormJobs.LEASE);
+        int deleted = 0;
+        try (DirectoryStream<Path> stale = Files.newDirectoryStream(dir, TEMP_PREFIX + "*.zip")) {
+            for (Path p : stale) {
+                try {
+                    if (inFlight.contains(p) || !Files.isRegularFile(p) || !Files.getLastModifiedTime(p).toInstant().isBefore(before)) continue;
+                    if (Files.deleteIfExists(p)) deleted++;
+                } catch (IOException e) {
+                    log.warn("No se pudo borrar el temporal viejo {}: {}", p, e.toString());
+                }
+            }
+        } catch (IOException e) {
+            log.warn("No se pudo recorrer {} para borrar temporales viejos: {}", dir, e.toString());
+        }
+        if (deleted > 0) log.info("Borrados {} temporales viejos de paquetes SCORM en {}", deleted, dir);
+        return deleted;
     }
 
     /** Copia el {@code .zip} al temporal; {@code false} si el asset o su objeto ya no están. */
@@ -114,8 +167,7 @@ public class PackageProcessor {
         }
     }
 
-    private void extract(PackageRow row, Path tmp, String prefix) throws PackageFailure {
-        UUID id = row.id();
+    private void extract(Claim claim, PackageRow row, Path tmp, String prefix) throws PackageFailure {
         ZipReport report = ZipInspector.inspect(tmp, ZipLimits.DEFAULT);
         try (ZipFile zip = ZipInspector.open(tmp)) {
             Manifest manifest;
@@ -132,28 +184,34 @@ public class PackageProcessor {
             long declared = report.declaredUnzippedBytes();
             if (declared > remaining) throw new PackageFailure(Reason.QUOTA, declared + " bytes y quedan " + remaining);
 
-            store.markExtracting(id, declared);
+            if (!store.markExtracting(claim, declared)) throw new ClaimLost();
+            renew(claim);
             files.deleteAll(prefix);   // restos de un intento anterior bajo el mismo prefijo
             Budget budget = new Budget(ZipLimits.DEFAULT.maxUnzippedBytes(), remaining);
             Instant renewed = Instant.now();
             for (ZipItem item : report.files()) {
                 write(zip, item, prefix, budget);
                 if (Instant.now().isAfter(renewed.plus(CLAIM_RENEWAL))) {
+                    renew(claim);
                     renewed = Instant.now();
-                    store.renewClaim(id, renewed);
                 }
             }
 
-            if (!store.markReady(id, manifest, budget.total, report.files().size(), Instant.now())) {
-                // ya no está en proceso: si se borró (con su ítem), sus archivos sobran; si no, no se tocan (son de quien lo terminó)
-                if (store.find(id).isEmpty()) deleteFilesQuietly(prefix);
-                log.info("Paquete SCORM {} ya no estaba en proceso al terminar", id);
+            if (!store.markReady(claim, manifest, budget.total, report.files().size(), Instant.now())) {
+                // ya no es el dueño: si el paquete se borró (con su ítem), sus archivos sobran; si no, son de quien lo tiene ahora
+                if (store.find(claim.packageId()).isEmpty()) deleteFilesQuietly(prefix);
+                log.info("Paquete SCORM {} ya no era de este reclamo al terminar", claim.packageId());
                 return;
             }
-            log.info("Paquete SCORM {} listo: {} archivos, {} bytes", id, report.files().size(), budget.total);
+            log.info("Paquete SCORM {} listo: {} archivos, {} bytes", claim.packageId(), report.files().size(), budget.total);
         } catch (IOException e) {
             throw new PackageFailure(Reason.NOT_ZIP, e.getMessage(), e);
         }
+    }
+
+    /** Renueva la concesión con la hora real; si ya no es el dueño, {@link ClaimLost}. */
+    private void renew(Claim claim) {
+        if (!store.renewClaim(claim, Instant.now())) throw new ClaimLost();
     }
 
     /** Una entrada al almacén en flujo, con el tamaño declarado y contando los bytes reales. */
@@ -181,18 +239,24 @@ public class PackageProcessor {
     }
 
     /**
-     * Marca el fallo y borra lo escrito. Si el paquete ya no estaba en proceso (otra réplica lo terminó) sus archivos no se tocan, salvo
-     * que el paquete ya no exista. Si no se puede marcar, los restos los borra el siguiente intento al vencer la concesión.
+     * Marca el fallo y borra lo escrito, solo si este reclamo sigue siendo el dueño (o el paquete ya no existe): si otra réplica lo tomó,
+     * sus archivos no se tocan. Si no se puede marcar, los restos los borra el siguiente reclamo al vencer la concesión.
      */
-    private void fail(UUID packageId, String prefix, Reason reason) {
+    private void fail(Claim claim, String prefix, Reason reason) {
         boolean marked;
         try {
-            marked = store.markFailed(packageId, reason);
+            marked = store.markFailed(claim, reason);
         } catch (RuntimeException e) {
-            log.error("Paquete SCORM {}: no se pudo marcar como fallido ({}); se reintentará al vencer la concesión", packageId, e.toString());
+            log.error("Paquete SCORM {}: no se pudo marcar como fallido ({}); se reintentará al vencer la concesión", claim.packageId(),
+                    e.toString());
             return;
         }
-        if (marked || store.find(packageId).isEmpty()) deleteFilesQuietly(prefix);
+        if (marked || store.find(claim.packageId()).isEmpty()) deleteFilesQuietly(prefix);
+    }
+
+    /** Este reclamo ya no es el vigente: otra réplica tiene el paquete. */
+    static final class ClaimLost extends RuntimeException {
+        ClaimLost() { super("claim lost", null, false, false); }
     }
 
     private void deleteFilesQuietly(String prefix) {

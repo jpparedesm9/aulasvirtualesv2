@@ -35,6 +35,10 @@ import org.springframework.transaction.annotation.Transactional;
  * ser el vigente y el anterior queda con {@code superseded_at}. Un paquete ya reemplazado nunca vuelve a ser vigente (ni al reprocesarlo
  * tras una restauración).
  *
+ * <p><b>Reclamo.</b> El trabajo de fondo reclama un paquete con una concesión ({@code claimed_at}, que renueva mientras trabaja) y una
+ * ficha ({@code claim_token}); renovar y marcar el paquete exige la ficha, así que un dueño desplazado (su concesión venció y otra réplica
+ * lo reclamó) ya no puede tocarlo. Tras {@link #MAX_CLAIMS} reclamos sin terminar el paquete se da por venenoso.
+ *
  * <p><b>Bytes.</b> {@code unzipped_bytes} cuenta en la cuota mientras el paquete está {@code PROCESSING} (lo declarado, reservado al
  * empezar a descomprimir) o {@code READY} (lo real); al reencolar, fallar o quedar no disponible vuelve a cero.
  */
@@ -44,6 +48,12 @@ public class PackageStore {
 
     public record PackageRow(UUID id, UUID itemId, UUID assetId, ScormVersion version, String status, String failureReason, boolean current,
                              String title, long unzippedBytes, int fileCount, Instant createdAt, Instant readyAt, Instant supersededAt) { }
+
+    /** Un paquete reclamado y la ficha de ese reclamo: renovar y marcar el paquete exige la ficha (un dueño desplazado ya no puede). */
+    public record Claim(UUID packageId, UUID token) { }
+
+    /** Reclamos sin terminar tras los que un paquete se da por venenoso y falla con {@code storage}. */
+    public static final int MAX_CLAIMS = 3;
 
     public record ScoRow(UUID id, UUID packageId, String identifier, UUID parentId, int position, String title, ScoKind kind, String href,
                          String parameters, BigDecimal masteryScore, BigDecimal completionThreshold, BigDecimal scaledPassingScore,
@@ -105,56 +115,86 @@ public class PackageStore {
 
     /**
      * Reclama el paquete en proceso más antiguo cuya concesión no esté vigente ({@code claimed_at} anterior a {@code now − lease}), con
-     * {@code FOR UPDATE SKIP LOCKED}: dos réplicas nunca toman el mismo. Salta los reemplazados sin intentos (solo esperan al barrido).
+     * {@code FOR UPDATE SKIP LOCKED}: dos réplicas nunca toman el mismo. {@code now} es la hora real del reclamo (quien llama no reutiliza
+     * la de una pasada larga). Deja una ficha nueva (el dueño anterior, si lo había, queda desplazado) y cuenta el reclamo. Salta los
+     * reemplazados sin intentos (solo esperan al barrido) y los que ya agotaron {@link #MAX_CLAIMS} (ver {@link #failExhausted}).
      */
-    public Optional<UUID> claimNext(Instant now, Duration lease) {
+    public Optional<Claim> claimNext(Instant now, Duration lease) {
+        UUID token = UUID.randomUUID();
         return jdbc.sql("""
-                UPDATE scorm_package SET claimed_at = :now
+                UPDATE scorm_package SET claimed_at = :now, claim_token = :token, claim_count = claim_count + 1
                  WHERE id = (SELECT p.id FROM scorm_package p
-                              WHERE p.status = 'PROCESSING' AND (p.claimed_at IS NULL OR p.claimed_at < :expired) AND %s
+                              WHERE p.status = 'PROCESSING' AND (p.claimed_at IS NULL OR p.claimed_at < :expired)
+                                AND p.claim_count < :max AND %s
                               ORDER BY p.created_at, p.id
                               LIMIT 1
                               FOR UPDATE SKIP LOCKED)
                 RETURNING id""".formatted(WORTH_PROCESSING))
-                .param("now", ts(now)).param("expired", ts(now.minus(lease))).query(UUID.class).optional();
+                .param("now", ts(now)).param("token", token).param("expired", ts(now.minus(lease))).param("max", MAX_CLAIMS)
+                .query(UUID.class).optional().map(id -> new Claim(id, token));
+    }
+
+    /** Como {@link #claimNext} pero de ese paquete (si está en proceso y sin concesión vigente). */
+    public Optional<Claim> claim(UUID id, Instant now, Duration lease) {
+        UUID token = UUID.randomUUID();
+        int n = jdbc.sql("""
+                UPDATE scorm_package SET claimed_at = :now, claim_token = :token, claim_count = claim_count + 1
+                 WHERE id = :id AND status = 'PROCESSING' AND (claimed_at IS NULL OR claimed_at < :expired)""")
+                .param("now", ts(now)).param("token", token).param("id", id).param("expired", ts(now.minus(lease))).update();
+        return n > 0 ? Optional.of(new Claim(id, token)) : Optional.empty();
+    }
+
+    /**
+     * Paquetes venenosos: los que siguen en proceso tras {@link #MAX_CLAIMS} reclamos cuya concesión ya venció (la réplica murió a mitad,
+     * p. ej. por falta de memoria) pasan a {@code FAILED} con {@code storage}. Devuelve sus ids para borrar lo que hubieran escrito.
+     */
+    public List<UUID> failExhausted(Instant now, Duration lease) {
+        return jdbc.sql("""
+                UPDATE scorm_package SET status = 'FAILED', failure_reason = 'storage', unzipped_bytes = 0, file_count = 0, claimed_at = NULL,
+                       claim_token = NULL
+                 WHERE status = 'PROCESSING' AND claim_count >= :max AND (claimed_at IS NULL OR claimed_at < :expired)
+                RETURNING id""").param("max", MAX_CLAIMS).param("expired", ts(now.minus(lease))).query(UUID.class).list();
     }
 
     // ------------------------------------------------------------------ estados
 
     /**
      * Renueva la concesión de un paquete que se sigue procesando (un {@code .zip} grande puede tardar): así otra réplica no lo reclama
-     * mientras esta escribe sus archivos.
+     * mientras esta trabaja. {@code false} si ya no es el dueño (otro lo reclamó, se borró o ya no está en proceso): debe parar.
      */
-    public void renewClaim(UUID id, Instant now) {
-        jdbc.sql("UPDATE scorm_package SET claimed_at = :now WHERE id = :id AND status = 'PROCESSING'").param("now", ts(now)).param("id", id).update();
+    public boolean renewClaim(Claim claim, Instant now) {
+        return jdbc.sql("UPDATE scorm_package SET claimed_at = :now WHERE id = :id AND status = 'PROCESSING' AND claim_token = :token")
+                .param("now", ts(now)).param("id", claim.packageId()).param("token", claim.token()).update() > 0;
     }
 
-    /** Empieza a descomprimir: reserva en la cuota lo declarado. */
-    public void markExtracting(UUID id, long declaredBytes) {
-        jdbc.sql("UPDATE scorm_package SET unzipped_bytes = :bytes WHERE id = :id AND status = 'PROCESSING'")
-                .param("bytes", declaredBytes).param("id", id).update();
+    /** Empieza a descomprimir: reserva en la cuota lo declarado. {@code false} si ya no es el dueño. */
+    public boolean markExtracting(Claim claim, long declaredBytes) {
+        return jdbc.sql("UPDATE scorm_package SET unzipped_bytes = :bytes WHERE id = :id AND status = 'PROCESSING' AND claim_token = :token")
+                .param("bytes", declaredBytes).param("id", claim.packageId()).param("token", claim.token()).update() > 0;
     }
 
     /**
      * Paquete listo: escribe sus módulos y lo marca {@code READY} con los bytes reales; si era un reemplazo pendiente, lo hace vigente y
      * pone {@code superseded_at} al anterior, todo en una transacción. Los módulos se actualizan por {@code identifier} conservando su id
      * (tras una restauración ya existen y el seguimiento los referencia); los que el manifiesto ya no trae se borran si nadie los
-     * referencia. Devuelve {@code false} sin tocar nada si el paquete ya no existe o no está {@code PROCESSING} (p. ej. se borró el ítem
-     * mientras se procesaba).
+     * referencia. Devuelve {@code false} sin tocar nada si el paquete ya no existe, no está {@code PROCESSING} (p. ej. se borró el ítem
+     * mientras se procesaba) o la ficha no es la del reclamo vigente.
      */
-    public boolean markReady(UUID id, Manifest m, long unzippedBytes, int fileCount, Instant now) {
+    public boolean markReady(Claim claim, Manifest m, long unzippedBytes, int fileCount, Instant now) {
+        UUID id = claim.packageId();
         Optional<UUID> item = jdbc.sql("SELECT item_id FROM scorm_package WHERE id = :id").param("id", id).query(UUID.class).optional();
         if (item.isEmpty()) return false;
         lockActivity(item.get());
-        record Locked(boolean current, Instant supersededAt, String status) { }
-        Optional<Locked> locked = jdbc.sql("SELECT is_current, superseded_at, status FROM scorm_package WHERE id = :id FOR UPDATE")
-                .param("id", id).query((rs, n) -> new Locked(rs.getBoolean(1), instant(rs, 2), rs.getString(3))).optional();
-        if (locked.isEmpty() || !"PROCESSING".equals(locked.get().status())) return false;
+        record Locked(boolean current, Instant supersededAt, String status, UUID token) { }
+        Optional<Locked> locked = jdbc.sql("SELECT is_current, superseded_at, status, claim_token FROM scorm_package WHERE id = :id FOR UPDATE")
+                .param("id", id).query((rs, n) -> new Locked(rs.getBoolean(1), instant(rs, 2), rs.getString(3), rs.getObject(4, UUID.class)))
+                .optional();
+        if (locked.isEmpty() || !"PROCESSING".equals(locked.get().status()) || !claim.token().equals(locked.get().token())) return false;
 
         writeScos(id, m.nodes());
         jdbc.sql("""
                 UPDATE scorm_package SET status = 'READY', failure_reason = NULL, version = :version, title = :title, unzipped_bytes = :bytes,
-                       file_count = :files, ready_at = :now, claimed_at = NULL
+                       file_count = :files, ready_at = :now, claimed_at = NULL, claim_token = NULL
                  WHERE id = :id""")
                 .param("version", m.version().code()).param("title", m.title()).param("bytes", unzippedBytes).param("files", fileCount)
                 .param("now", ts(now)).param("id", id).update();
@@ -167,18 +207,25 @@ public class PackageStore {
         return true;
     }
 
-    /** Falló con ese motivo; no deja bytes descomprimidos en la cuota. Solo si sigue {@code PROCESSING}. */
-    public boolean markFailed(UUID id, PackageFailure.Reason r) {
+    /** Falló con ese motivo; no deja bytes descomprimidos en la cuota. Solo si sigue {@code PROCESSING} y la ficha es la vigente. */
+    public boolean markFailed(Claim claim, PackageFailure.Reason r) {
         return jdbc.sql("""
-                UPDATE scorm_package SET status = 'FAILED', failure_reason = :reason, unzipped_bytes = 0, file_count = 0, claimed_at = NULL
-                 WHERE id = :id AND status = 'PROCESSING'""").param("reason", r.code()).param("id", id).update() > 0;
+                UPDATE scorm_package SET status = 'FAILED', failure_reason = :reason, unzipped_bytes = 0, file_count = 0, claimed_at = NULL,
+                       claim_token = NULL
+                 WHERE id = :id AND status = 'PROCESSING' AND claim_token = :token""")
+                .param("reason", r.code()).param("id", claim.packageId()).param("token", claim.token()).update() > 0;
     }
 
-    /** El {@code .zip} no está en el almacén (restaurado sin archivos): «Paquete no disponible: vuelve a subirlo». */
-    public boolean markUnavailable(UUID id) {
+    /**
+     * El {@code .zip} no está en el almacén (restaurado sin archivos): «Paquete no disponible: vuelve a subirlo». Solo si sigue
+     * {@code PROCESSING} y la ficha es la vigente.
+     */
+    public boolean markUnavailable(Claim claim) {
         return jdbc.sql("""
-                UPDATE scorm_package SET status = 'UNAVAILABLE', failure_reason = NULL, unzipped_bytes = 0, file_count = 0, claimed_at = NULL
-                 WHERE id = :id AND status = 'PROCESSING'""").param("id", id).update() > 0;
+                UPDATE scorm_package SET status = 'UNAVAILABLE', failure_reason = NULL, unzipped_bytes = 0, file_count = 0, claimed_at = NULL,
+                       claim_token = NULL
+                 WHERE id = :id AND status = 'PROCESSING' AND claim_token = :token""")
+                .param("id", claim.packageId()).param("token", claim.token()).update() > 0;
     }
 
     // ------------------------------------------------------------------ lecturas
@@ -235,7 +282,7 @@ public class PackageStore {
     public int requeueAll() {
         return jdbc.sql("""
                 UPDATE scorm_package SET status = 'PROCESSING', failure_reason = NULL, unzipped_bytes = 0, file_count = 0, claimed_at = NULL,
-                       ready_at = NULL
+                       claim_token = NULL, claim_count = 0, ready_at = NULL
                  WHERE asset_id IS NOT NULL AND status IN ('READY', 'PROCESSING', 'UNAVAILABLE')""").update();
     }
 

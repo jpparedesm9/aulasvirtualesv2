@@ -42,6 +42,9 @@ public class InMemoryObjectStorage implements ObjectStorage {
     /** Simula un S3 caído para escribir: {@code putStream} lanza mientras esté activo (no queda objeto). */
     public void failPuts(boolean fail) { this.failPuts = fail; }
     private volatile boolean failPuts;
+    /** Simula un {@link Error} al escribir (p. ej. falta de memoria): {@code putStream} lo lanza mientras no sea nulo. */
+    public void failPutsWith(Error error) { this.putError = error; }
+    private volatile Error putError;
 
     /** Objeto en otro bucket (la bandeja). */
     public void putIn(String bucket, String key, String contentType, byte[] bytes) {
@@ -128,6 +131,7 @@ public class InMemoryObjectStorage implements ObjectStorage {
     }
     @Override public void putStream(String key, String contentType, InputStream in, long sizeBytes) {
         if (failPuts) throw new IllegalStateException("S3 no disponible (simulado)");
+        if (putError != null) throw putError;
         try {
             byte[] b = in.readAllBytes();   // si el flujo falla a medias no queda nada (contrato de ObjectStorage)
             if (sizeBytes >= 0 && b.length != sizeBytes) throw new IllegalStateException("size mismatch " + b.length + " != " + sizeBytes);

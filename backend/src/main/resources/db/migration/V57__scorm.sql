@@ -59,7 +59,9 @@ CREATE TABLE scorm_package (
   title          text,
   unzipped_bytes bigint NOT NULL DEFAULT 0 CHECK (unzipped_bytes >= 0),
   file_count     int NOT NULL DEFAULT 0 CHECK (file_count >= 0),
-  claimed_at     timestamptz,
+  claimed_at     timestamptz,                -- concesión del trabajo de fondo: quién lo procesa y desde cuándo (se renueva)
+  claim_token    uuid,                       -- ficha del reclamo: solo su dueño puede renovar o marcar el paquete
+  claim_count    int NOT NULL DEFAULT 0 CHECK (claim_count >= 0),   -- reclamos desde el alta o el último reencolado (paquete venenoso)
   created_by     uuid REFERENCES app_user(id) ON DELETE SET NULL,
   created_at     timestamptz NOT NULL DEFAULT now(),
   ready_at       timestamptz,
