@@ -8,6 +8,29 @@ tags: [contexto, estado, frente-e, cuestionarios, banco-de-preguntas, calificado
 
 # Estado actual
 
+## Frente E, entrega 3: SCORM 1.2 y 2004 (2026-11-14) — DISEÑO Y PLAN APROBADOS, SIN CÓDIGO
+
+**Pedido por el usuario** («Luego continuar con frente E»; «Vamos con B»; dominio en «Kiwikoders.com … Dime cómo debe llamarse»; «Aprobado»).
+- **Documentos:**
+  - spec `docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-diseno.md`;
+  - [[0117-scorm-contenido-en-dominio-aparte-y-nota-calculada]];
+  - plan de **14 tareas** `docs/superpowers/plans/2026-11-14-frente-e-entrega-3-scorm.md`.
+- **Qué se construirá:** paquetes con varios módulos (SCO) e índice.
+  - El `.zip` se descomprime en R2 y lo sirve un Worker nuevo, `aulasvirtuales-scorm`, en **`aulas-contenido.kiwikoders.com`**, con token firmado en la ruta.
+  - Una contenedora con `scorm-again` habla con el aula por `postMessage`.
+  - El seguimiento se guarda por el BFF con autoguardado por secuencia.
+  - La nota se calcula al pedirla y va por el puerto `grading`, con los eventos `ScormGradeChanged` y `ScormAttemptFinished`.
+  - El `.zip` se conserva para los respaldos.
+  - Ruta `/api/dev/scorm/...` solo en `dev`.
+- **Decisiones de planificación ★:**
+  - un intento terminado se abre en modo revisión;
+  - un paquete sin SCO vale la nota máxima al abrirlo;
+  - «Borrar intentos» no quita el completado ni los certificados;
+  - dependencia nueva `commons-compress` (directorio central del `.zip`);
+  - estado `UNAVAILABLE` tras restaurar un respaldo sin el `.zip`.
+- **Requisito de despliegue:** la zona `kiwikoders.com` debe estar en la cuenta de Cloudflare de los Workers, con el secreto `SCORM_SIGNING_KEY` compartido con el backend.
+- **Siguiente:** ejecutar el plan por subagentes cuando el usuario lo indique.
+
 ## Despliegue `v2.6.0` (2026-11-14 07:47 hora de Ecuador = 12:47 UTC) — EN PRODUCCIÓN
 
 **Pedido por el usuario** («Merge a main, push a repositorio y desplegar a producción. Luego continuar con frente E, al final haremos todos los otros pendientes»). Lleva los cuestionarios (frente E, entrega 2).
