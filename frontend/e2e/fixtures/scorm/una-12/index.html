@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lección única</title>
+</head>
+<body>
+  <main>
+    <h1>Lección única</h1>
+    <p id="estado" role="status">Cargando…</p>
+    <button type="button" id="terminar">Terminar lección</button>
+  </main>
+  <script>
+    /*
+     * SCO de prueba de la e2e (SCORM 1.2): busca `API` subiendo por `window.parent`, llama a `LMSInitialize` y, con «Terminar lección»,
+     * informa `lesson_status=completed` y `score.raw=85` SIN `min` ni `max` (se toma sobre 100) y llama a `LMSCommit` y `LMSFinish`.
+     */
+    (function () {
+      function findApi(win) {
+        for (var i = 0; win && i < 10; i += 1) {
+          if (win.API) return win.API;
+          if (win.parent === win) break;
+          win = win.parent;
+        }
+        return null;
+      }
+      var api = findApi(window.parent === window ? null : window.parent);
+      var status = document.getElementById('estado');
+      if (!api) { status.textContent = 'Sin API SCORM'; return; }
+      api.LMSInitialize('');
+      status.textContent = 'Lección abierta';
+      document.getElementById('terminar').addEventListener('click', function () {
+        api.LMSSetValue('cmi.core.lesson_status', 'completed');
+        api.LMSSetValue('cmi.core.score.raw', '85');
+        api.LMSSetValue('cmi.core.session_time', '00:00:20');
+        api.LMSCommit('');
+        api.LMSFinish('');
+        status.textContent = 'Lección terminada';
+      });
+    })();
+  </script>
+</body>
+</html>

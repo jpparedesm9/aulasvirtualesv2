@@ -3417,3 +3417,146 @@ ADR [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]] (`memo
 - **Hallazgo de la e2e de reflow (arreglado en esta tarea):** la lista de una unidad ensanchaba la página a 466 px con títulos largos: el `sr-only` del tipo («. Cuestionario») es absoluto y su bloque contenedor quedaba fuera del `truncate`, así que el recorte no lo alcanzaba (`relative` en el título de `units/[sectionId]/block-card.tsx`). Afectaba a cualquier tipo de ítem; los cuestionarios del fixture de 320 px fueron los primeros con títulos largos en una unidad.
 - Backend y frontend completos: los corrieron las Tareas 1–14 (suite del backend 4376 en la Tarea 10, `pnpm vitest run` 5104 en la Tarea 14); el coordinador repite el backend completo y la revisión final de la rama.
 
+## 47. Contenido SCORM (V57)
+
+ADR [[0117-scorm-contenido-en-dominio-aparte-y-nota-calculada]] (`memory/decisions/`) · spec `docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-diseno.md` · plan `docs/superpowers/plans/2026-11-14-frente-e-entrega-3-scorm.md` (decisiones de planificación 1–17) · paquete `scorm-worker/` (su `README.md`). Backend + frontend + un Worker nuevo. Frente E, entrega 3. **Implementada y revisada en la rama `claude/platform-requirements-strategy-5d89e4`; ni fusionada, ni empujada, ni desplegada.** Producción está en `v2.6.0` (Flyway V56): esta entrega sube Flyway de V56 a V57.
+
+**Qué es:** paquetes SCORM 1.2 y 2004 como actividad del curso. La actividad es un ítem `SCORM` del material (en «Recursos de aprendizaje» por defecto) con tablas propias. El `.zip` se sube al almacén, el backend lo valida y lo descomprime en R2 en segundo plano (`t/<tenant>/scorm/<packageId>/…`) y lo sirve un **Worker nuevo, `aulasvirtuales-scorm`, en `aulas-contenido.kiwikoders.com`** (un dominio registrable distinto de `aulasvirtuales.cloud`: el JavaScript del paquete nunca corre en el dominio de la aplicación ni ve su cookie). El aula abre el paquete en un `iframe` de ese dominio: una **contenedora** con `scorm-again` ofrece la API SCORM y manda el avance al aula por `postMessage`; el aula lo guarda por el BFF con la sesión (autoguardado por secuencia, copia en `localStorage` sin conexión). La nota se calcula al pedirla y entra al calificador y a los certificados por el puerto `grading`. Pantallas:
+- **Editor del curso → «Agregar» → «Paquete SCORM»** (solo si el backend tiene el contenido configurado): título y `.zip`, con progreso; nace en borrador y se procesa. **«Configurar»** en la fila (o el aula, para el personal): pestañas «Configuración» (apertura, cierre, intentos, nota de un intento, nota entre intentos, nota máxima, cuándo se da por hecha), «Paquete» (versión, estado con su motivo, árbol de módulos, «Reemplazar paquete») y «Resultados» (personas con filtro por estado y paralelo, intentos por módulo, «Borrar intentos» y CSV); «Vista previa» (no guarda nada).
+- **Estudiante → la actividad en el aula** (datos, «Comenzar», «Continuar», «Nuevo intento» o «Revisar», sus intentos) y **el reproductor** (`/courses/{id}/scorm/{itemId}`, cargado aparte, a pantalla completa): «Volver al aula», índice plegable de módulos con su estado (a 320 px queda arriba, plegado; con un solo módulo no se muestra), «Pantalla completa» y, por debajo de 768 px, el aviso «Este contenido es de un tercero; si algo no se ve bien, prueba en pantalla completa o en una computadora».
+- **Calificador:** columna «Paquete SCORM» colocada por su cierre; «Mis notas» la enlaza al aula. **Calendario:** el cierre es un vencimiento de tipo `SCORM`.
+
+- API (`/api/tenant/courses/{courseId}/scorm`): `POST /sections/{sectionId}` (crea en borrador), `GET|PATCH /{itemId}` (solo personal), `POST /{itemId}/package/upload` (ticket del `.zip`) y `POST /{itemId}/package/{assetId}/complete`; del estudiante, `GET /{itemId}/me`, `POST /{itemId}/launch` (`{newAttempt?}`; el personal, en vista previa) y `PUT /{itemId}/attempts/{attemptId}/scos/{scoId}` (`{seq, changes, terminate}`); del personal, `/{itemId}/results/…` (`people`, `people/{userId}`, `export.csv?group=`, `DELETE people/{userId}/attempts`). `GET /api/tenant/scorm/availability` dice si hay contenido configurado. Solo en el perfil `dev`: `/api/dev/scorm/player/{token}` y `/api/dev/scorm/p/{token}/**` (el espejo local del Worker).
+- Errores nuevos (todos 409): `SCORM_UNAVAILABLE` (sin base o sin clave), `SCORM_NOT_READY`, `SCORM_NOT_OPEN`, `SCORM_NO_ATTEMPTS_LEFT`, `SCORM_STALE_COMMIT` (con el `seq` y el `cmi` vigentes) y `SCORM_ATTEMPT_FINISHED`. Validación: 422 `VALIDATION` con `errors[{field, reason}]` (`cmi` de más de 256 KiB o `suspend_data` de más de 64 KiB: `reason=tooLarge`).
+
+**Migración:** `V57__scorm.sql` (`-- compat: additive`): `course_item.kind` admite `SCORM` y `asset.purpose` admite `SCORM_PACKAGE` (restricciones reemplazadas); tablas nuevas `scorm_activity` (1:1 con el ítem), `scorm_package` (versión y estado: `PROCESSING`, `READY`, `FAILED` con motivo, `UNAVAILABLE`), `scorm_sco` (árbol de módulos), `scorm_attempt` y `scorm_track` (CMI en `jsonb` por intento y módulo); todas con `tenant_id … ON DELETE CASCADE`, RLS forzada y política `tenant_isolation`. **Las cinco viajan en el respaldo de la institución**; el `.zip` es un archivo `SCORM_PACKAGE` (viaja en los respaldos «con archivos»); al restaurar, cada paquete con `.zip` vuelve a procesarse y el que no lo tiene queda «Paquete no disponible: vuelve a subirlo». Dependencia nueva del backend: `commons-compress` 1.28.0. Sin capacidades nuevas: configurar, paquete y borrar intentos = `course:update`; informe y CSV = `assignment:grade` limitado a los paralelos que ve (una persona no visible da 404); jugar = matrícula de estudiante activa sin `course:update` ni `assignment:grade`; el personal juega en vista previa. Toda escritura en un curso de un periodo cerrado da 409 `COURSE_READ_ONLY`.
+
+**Variables y propiedades:**
+- Backend (`/opt/aulasvirtuales-env/.env`, ya pasadas por `infra/compose.prod.yml`; plantilla en `infra/.env.example`): **`SCORM_CONTENT_BASE_URL=https://aulas-contenido.kiwikoders.com`** y **`SCORM_SIGNING_KEY=<clave>`** (`openssl rand -hex 32`, el mismo valor que el secreto del Worker; guárdala en el gestor de secretos). Sin las dos el despliegue es seguro: «Agregar → Paquete SCORM» no aparece y una actividad que exista dice «El contenido SCORM no está disponible». `SCORM_TOKEN_TTL` (opcional, `PT6H`): vigencia del token del contenido. `platform-app` también las recibe pero no las usa.
+- `app.scorm.process-delay` (`PT5S`, el trabajo que procesa los paquetes, de uno en uno por réplica), `initial-delay` (`PT30S`), `sweep-delay` (`PT6H`, el barrido de R2 de los paquetes que ya no son vigentes ni tienen intentos), `sweep-initial-delay` (`PT15M`) y `sweep-min-age` (`PT24H`); respetan `app.scheduling.enabled`. Los valores por defecto son los de producción.
+- Solo desarrollo y e2e: `app.scorm.aula-port` (`SCORM_AULA_PORT`, `3000` en el perfil `dev`; vacío en producción): el BFF reenvía el host sin puerto y el origen firmado del aula local (`http://<slug>.localhost:3000`) lo necesita (hallazgo de la e2e, ver «Pruebas de la rama»).
+- Frontend: `SCORM_CONTENT_ORIGIN=https://aulas-contenido.kiwikoders.com` (ya en `frontend/wrangler.jsonc`): `frame-src` de todas las páginas de institución.
+
+**Requisitos de Cloudflare (una vez, a mano):**
+- **La zona `kiwikoders.com` en la misma cuenta que los Workers** (`CLOUDFLARE_ACCOUNT_ID` del `Makefile`): el Worker declara el dominio personalizado `aulas-contenido.kiwikoders.com` y la ruta `aulas-contenido.kiwikoders.com/*` (`zone_name: kiwikoders.com`). `kiwikoders.com` ya usa los nameservers de Cloudflare (el mismo par que `aulasvirtuales.cloud`); confirmar en el panel que la zona está en **esta** cuenta (la misma que lista `aulasvirtuales-media` en Workers & Pages).
+- **DNS: no crear nada a mano.** El dominio personalizado lo crea el propio despliegue del Worker (`routes` con `custom_domain: true`, certificado incluido). Después Cloudflare muestra en DNS un registro de tipo **«Worker»** (`aulas-contenido` → `aulasvirtuales-scorm`, con proxy), un tipo que no se puede crear desde DNS → «Add record». **No crear antes un registro A, AAAA ni CNAME para `aulas-contenido`**: el despliegue falla por conflicto (si existe alguno, borrarlo primero). Alternativa manual, tras el primer despliegue: Workers & Pages → `aulasvirtuales-scorm` → Settings → Domains & Routes → Add → Custom domain → `aulas-contenido.kiwikoders.com`.
+- **El secreto:** `cd scorm-worker && pnpm wrangler secret put SCORM_SIGNING_KEY` (pegar la clave), el mismo valor que `SCORM_SIGNING_KEY` del backend; nunca en `vars` ni en el repositorio. Sin el secreto el Worker responde 503 a todo.
+- **El mismo bucket R2 por binding:** `BUCKET` → `aulasvirtualescloud`, el bucket donde escribe el backend (el del almacenamiento del portal, §6.8; el mismo que lee `aulasvirtuales-media`).
+- **Aviso:** un paquete puede fijar cookies para `.kiwikoders.com` (no leerlas: cada subdominio es otro origen). **Las demás aplicaciones de `kiwikoders.com` no deben fiarse de cookies de dominio** (usar cookies de host, `__Host-`); en `aulasvirtuales.cloud` no cambia nada.
+
+**★ Qué cambia para las personas (decisiones de esta entrega):**
+- ★ **Un intento terminado se abre en revisión** (`lesson_mode`/`mode` = `review`): no guarda, como Moodle. Lo que el paquete envíe después de terminar en la **misma** sesión (tiempo, `suspend_data`) sí se guarda. Quien quiera mejorar su nota necesita «Nuevo intento» (si le quedan).
+- ★ **Con la actividad cerrada o el periodo cerrado, el paquete se abre en revisión** si hay intentos; si no los hay, no se puede abrir (409). Después del cierre no se puede empezar, solo mirar.
+- ★ **Un paquete solo con recursos (sin ningún módulo con seguimiento) termina el intento al abrirlo y vale la nota máxima**, por coherencia con «sin puntaje y todo completado»: abrirlo basta para la nota.
+- ★ **«Al empezar el primer módulo» marca el ítem al crear el primer intento**, aunque el módulo no llegue a informar nada.
+- ★ **«Borrar intentos» no desmarca el ítem completado ni retira certificados ya emitidos.** El registro es una línea `INFO` en el log de `app` con los ids (el proyecto no tiene bitácora de auditoría); no hay historial en la interfaz.
+- ★ **Nota máxima mayor que 0 y de hasta 1000** (como tareas, cuestionarios y el calificador): no hay actividades SCORM de 0 puntos.
+- ★ **Aviso de pantalla pequeña:** por debajo de 768 px el reproductor avisa que el contenido es de un tercero y sugiere pantalla completa o una computadora (los paquetes rara vez son adaptables y no los podemos corregir).
+- ★ **El `.zip` cuenta dos veces en la cuota:** el archivo subido y lo descomprimido. Antes de descomprimir, si lo declarado no cabe en lo que queda, el paquete falla con «No queda espacio en la cuota de archivos de la institución.». Reemplazar un paquete no libera el anterior mientras tenga intentos (el barrido lo borra cuando ya no los tiene, 24 h después de reemplazado).
+- ★ **Reemplazar el paquete no reinicia los intentos en curso:** siguen con su versión; los nuevos usan la vigente.
+- ★ **Sin avisos** (`notification`) en esta entrega: ni recordatorio de cierre ni aviso al calificar (el paquete ya muestra su nota).
+- **La nota la calcula la plataforma, no el paquete:** cada módulo da un puntaje de 0 a 1 (`score.scaled`, o `(raw − min)/(max − min)`; un `raw` sin rango en 1.2 se toma sobre 100), el intento los combina («El promedio de los módulos» por defecto) y entre intentos vale «El mejor intento» por defecto; un intento termina cuando todos sus módulos con seguimiento están completados o aprobados.
+- El CSV de resultados usa «;», coma decimal y BOM UTF-8, con protección contra fórmulas, como el del calificador (un campo con coma va entre comillas).
+
+**Orden:**
+1. Respaldo `pre-deploy` como siempre (`deploy.sh` lo hace). V57 no toca filas existentes: no hace falta ninguna consulta previa.
+2. Backend con las dos variables (`SCORM_CONTENT_BASE_URL`, `SCORM_SIGNING_KEY`) ya en el `.env`: `deploy.sh vX.Y.Z --yes`. Flyway aplica **V57** (V56 → V57, `additive`: subida menor, sin etiqueta `breaking`). En el log del arranque, «Successfully applied 1 migration … v57» y sin `ERROR` de `ScormJobs`.
+3. `make deploy-workers WORKERS=scorm` **después** del backend y desde el árbol limpio de la etiqueta: despliega los Workers del frontend y después `aulasvirtuales-scorm` (que regenera antes su contenedora). La primera vez, justo después: `cd scorm-worker && pnpm wrangler secret put SCORM_SIGNING_KEY` (hasta entonces el Worker responde 503) y comprobar en DNS el registro «Worker» de `aulas-contenido`.
+4. Workers del frontend con `SCORM_CONTENT_ORIGIN`: los despliega el paso 3 (`cf:deploy:public` y `cf:deploy:admin` leen `frontend/wrangler.jsonc`). Sin él, la CSP (`frame-src`) bloquea el reproductor.
+5. Justo después, sin sesión:
+   ```bash
+   # La contenedora con un token mal formado: 400. Con GET: el Worker responde 405 a HEAD en /player. Un 503 = falta el secreto.
+   curl -s -o /dev/null -w '%{http_code}\n' https://aulas-contenido.kiwikoders.com/player/x
+   # Un token bien firmado pero caducado: 403. En el servidor, con la clave del .env (no la escribas en el historial):
+   KEY=$(grep '^SCORM_SIGNING_KEY=' /opt/aulasvirtuales-env/.env | cut -d= -f2-)
+   T=00000000-0000-0000-0000-000000000001 P=00000000-0000-0000-0000-000000000002 U=00000000-0000-0000-0000-000000000003
+   O=https://demo.aulasvirtuales.cloud EXP=1700000000
+   B64=$(printf %s "$O" | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+   SIG=$(printf 'v1\n%s/%s\n%s\n%s\n%s' "$T" "$P" "$U" "$O" "$EXP" | openssl dgst -sha256 -hmac "$KEY" -r | cut -d' ' -f1)
+   curl -s -o /dev/null -w '%{http_code}\n' "https://aulas-contenido.kiwikoders.com/player/v1.$T.$P.$U.$B64.$EXP.$SIG"
+   unset KEY SIG
+   # La disponibilidad por el BFF de una institución, sin sesión: 401 (no 5xx).
+   curl -s -o /dev/null -w '%{http_code}\n' https://<slug>.aulasvirtuales.cloud/bff/tenant/scorm/availability
+   ```
+   (El token caducado se probó en local contra el espejo de desarrollo, que sigue el mismo contrato: con `EXP=1700000000` da 403 y con una fecha futura, 200.) Y el humo público de siempre: apex 200, `/api/health` 200, readiness de la API 200, `/login` de una institución 200; Flyway en 57 (`SELECT version, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1;` → `57`, `t`).
+6. Después: comprobaciones con sesión (abajo) y avisar a las instituciones de las decisiones ★.
+
+**Comprobaciones con sesión (ninguna hecha en producción):** con el paquete de prueba propio de la e2e, comprimido desde su carpeta (`cd frontend/e2e/fixtures/scorm/dos-modulos-2004 && zip -r -X ../dos-modulos-2004.zip .`; dos módulos SCORM 2004 que informan 0,8 y 0,6):
+1. **Subir:** profesor → editor del curso → «Agregar» de «Recursos de aprendizaje» → «Paquete SCORM» → título y `dos-modulos-2004.zip` → «Agregar paquete»: aviso «Procesando el paquete…»; «Configurar» → «Paquete»: en segundos «Listo», «SCORM 2004» y los dos módulos. Publicar. «Vista previa» abre el reproductor con «Vista previa: no se guarda nada». En el panel de R2 aparecen los objetos `t/<tenant>/scorm/<paquete>/…`.
+2. **Jugar:** estudiante de prueba → «Comenzar»: el índice con los dos módulos y el primero cargado («Página 1»); «Avanzar» (pasa a «Página 2» y guarda) y «Anotar sin guardar». En la pestaña Red, los `PUT …/scos/…` van al BFF y los archivos del paquete a `aulas-contenido.kiwikoders.com` (sin cookies; `frame-ancestors` con el origen de la institución).
+3. **Retomar:** «Volver al aula» → «Continuar»: vuelve a «Página 2» con «Datos guardados: pagina=2;nota=sin-commit» (lo que el módulo envió al cerrarse llegó).
+4. **Terminar:** «Terminar módulo» en el primero, el segundo desde el índice y «Terminar módulo»: los dos «Completado»; en el aula «Ya usaste todos tus intentos» y «Nota: 7 de 10»; «Revisar» abre en «Modo revisión: no se guarda el avance».
+5. **Nota:** calificador del curso → columna «Paquete SCORM» con 7,00; «Mis notas» del estudiante, «7,00 de 10».
+6. **Informe y CSV:** «Resultados» → la fila «Terminado» con «7 de 10»; «Ver los intentos de …»: módulo 1 «Completado», 80 %, módulo 2 «Completado», 60 %; «Exportar CSV» → `scorm-<título>-<fecha>.csv` con BOM y `Terminado;1;"7,00";…`.
+7. **Borrar intentos:** «Borrar intentos» → confirmar → «Se borró 1 intento.»; la fila vuelve a «Sin empezar», la celda del calificador queda sin nota y el log de `app` tiene la línea `INFO` con los ids. El ítem sigue marcado como completado (★).
+8. Un curso de un periodo cerrado: la actividad se lee, el estudiante con intentos solo revisa y nada se escribe (409 `COURSE_READ_ONLY`).
+
+**Vuelta atrás (`rollback.sh`):** V57 es aditiva, así que `rollback.sh` no se niega y el backend anterior arranca contra V57 ignorando las tablas `scorm_*`. **Pero la versión anterior no conoce el tipo `SCORM`:** al leer un `course_item` de tipo `SCORM` falla, y **la vista del material (ficha del curso, unidades, aula, editor) de todo curso con una actividad SCORM deja de cargar** mientras dure la vuelta atrás; el calificador anterior tampoco sabe qué es una columna SCORM. **Decisión: antes de `rollback.sh` se borran los ítems `SCORM`** (como los `QUIZ` en §46). Si el recuento da 0 actividades, no hay nada que borrar. Se pierden las actividades, sus paquetes, módulos, intentos y seguimiento (en cascada desde `course_item`: `scorm_activity`, `scorm_package`, `scorm_sco`, `scorm_attempt`, `scorm_track`, el avance del ítem y sus filas y celdas del calificador); se recuperan **restaurando el respaldo hecho justo antes** o subiendo los paquetes de nuevo.
+
+   **Las filas `asset` de propósito `SCORM_PACKAGE` también salen, todas** (listas y a medio subir): en `v2.6.0` el enum `AssetPurpose` no tiene `SCORM_PACKAGE` y la limpieza periódica `deleteStalePending` carga por `findById` cada asset `PENDING` antiguo; una sola subida a medias la rompería en cada pasada (el mismo razonamiento que las `QUIZ_IMAGE` de §46). **Las filas se apartan y no se pierden**: se copian enteras a `rollback_v57_scorm_package` antes de borrarlas. **Los objetos quedan en R2**: los `.zip` (sus `storage_key` están en esa tabla) y los paquetes descomprimidos `t/*/scorm/` (la versión anterior no los ve ni los borra; su cuota no los cuenta mientras tanto).
+
+   **Es una escritura sobre todas las instituciones a la vez: con un rol `SUPERUSER` o con `BYPASSRLS`** (con `FORCE ROW LEVEL SECURITY` y sin `app.tenant_id`, el dueño del esquema ve 0 filas; la primera guarda lo comprueba y aborta), **con la aplicación parada** (`app` y `platform-app`), en una sola transacción y **después** de un respaldo a mano (`backup.sh manual`). Las dos guardas `DO` abortan la transacción entera (no se borra nada) si el rol no sirve o si queda algo:
+   ```sql
+   -- ESCRITURA, con la aplicación parada y tras `backup.sh manual`. Ejecutar entero con psql -v ON_ERROR_STOP=1.
+   BEGIN;
+   DO $$ BEGIN
+     IF NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) THEN
+       RAISE EXCEPTION 'rol % sin SUPERUSER ni BYPASSRLS: con FORCE ROW LEVEL SECURITY no vería ninguna fila', current_user;
+     END IF;
+   END $$;
+   -- Qué se va a borrar, por institución (guardar la salida):
+   SELECT t.slug, count(DISTINCT ci.id) AS actividades, count(DISTINCT sa.id) AS intentos, count(DISTINCT sp.id) AS paquetes
+     FROM course_item ci JOIN tenant t ON t.id = ci.tenant_id
+     LEFT JOIN scorm_attempt sa ON sa.item_id = ci.id LEFT JOIN scorm_package sp ON sp.item_id = ci.id
+    WHERE ci.kind = 'SCORM' GROUP BY t.slug ORDER BY 1;
+   SELECT status, count(*) AS zips, coalesce(sum(size_bytes), 0) AS bytes FROM asset WHERE purpose = 'SCORM_PACKAGE' GROUP BY status;
+   -- Los .zip: se apartan enteros (con su storage_key) y se quitan de asset; los objetos siguen en R2.
+   CREATE TABLE rollback_v57_scorm_package AS SELECT * FROM asset WHERE purpose = 'SCORM_PACKAGE';
+   DELETE FROM asset WHERE purpose = 'SCORM_PACKAGE';
+   -- Las actividades, en cascada: paquetes, módulos, intentos, seguimiento, avance y filas/celdas del calificador.
+   DELETE FROM course_item WHERE kind = 'SCORM';
+   DO $$ BEGIN
+     IF EXISTS (SELECT 1 FROM course_item WHERE kind = 'SCORM') OR EXISTS (SELECT 1 FROM asset WHERE purpose = 'SCORM_PACKAGE')
+        OR EXISTS (SELECT 1 FROM scorm_activity) THEN
+       RAISE EXCEPTION 'quedan ítems SCORM, archivos SCORM_PACKAGE o actividades: no se confirma nada';
+     END IF;
+   END $$;
+   COMMIT;
+   ```
+   Después, `rollback.sh` y **volver atrás también los Workers del frontend** (un frontend nuevo contra un backend anterior pediría rutas que no existen). El Worker `aulasvirtuales-scorm` puede quedarse: sin tokens nuevos no sirve nada. **Queda sin verificar** cómo pinta la versión anterior la foto de un bloque cerrado que guardó una columna SCORM (el JSON de `gradebook_snapshot` conserva esa celda): se espera que la ignore, como con los cuestionarios. Al volver a desplegar la versión nueva, **antes** de abrirla a las instituciones (también escritura, mismo rol), se devuelven las filas apartadas, para que los `.zip` vuelvan a tener su fila (institución, tamaño y `storage_key`):
+   ```sql
+   BEGIN;
+   INSERT INTO asset SELECT r.* FROM rollback_v57_scorm_package r WHERE NOT EXISTS (SELECT 1 FROM asset a WHERE a.id = r.id);
+   DO $$ BEGIN
+     IF EXISTS (SELECT 1 FROM rollback_v57_scorm_package r WHERE NOT EXISTS (SELECT 1 FROM asset a WHERE a.id = r.id)) THEN
+       RAISE EXCEPTION 'no se reinsertaron todas las filas: no se borra la tabla apartada';
+     END IF;
+   END $$;
+   DROP TABLE rollback_v57_scorm_package;
+   COMMIT;
+   ```
+   (`INSERT … SELECT r.*` sirve porque V57 sigue aplicada durante la vuelta atrás: las columnas de `asset` no cambian.) **Las actividades no vuelven con esas filas:** sin actividad que los use, esos `.zip` solo ocupan cuota. Si no se va a restaurar el respaldo, en vez de reinsertarlas se borran sus objetos con la herramienta del bucket (las `storage_key` de la tabla apartada y los prefijos `t/<tenant>/scorm/`) y después la tabla.
+
+**Límites conocidos:**
+- **Sin secuenciación ni navegación de SCORM 2004** (`imsss`, reglas, «rollup» por reglas, objetivos compartidos): el índice deja abrir cualquier módulo y **`adl.nav.request` se ignora** (un botón «Siguiente» del propio paquete que dependa de él no hace nada; se cambia de módulo con el índice).
+- **La extracción es secuencial:** un trabajo a la vez por réplica; un paquete grande hace esperar a los demás, también a los de otras instituciones. Una entrada enorme se sube sin renovar el reclamo, y un reintento del SDK de S3 con un flujo que no se puede rebobinar falla el paquete con «storage».
+- **El token vale 6 h** (`SCORM_TOKEN_TTL`): una sesión más larga deja de cargar archivos y hay que recargar («Reintentar» lanza de nuevo y retoma).
+- **Sin informe de interacciones** (`cmi.interactions` se guardan, no se muestran) y sin excepciones por estudiante.
+- **La cuota descomprimida se comprueba antes de descomprimir, no se reserva:** dos réplicas a la vez pueden pasarse, como mucho un paquete por réplica.
+- **Un archivo del paquete cuyo nombre lleva `%`** hay que enlazarlo como `%25` (la ruta se decodifica una sola vez, en estricto); un `identifierref` a un recurso que no existe se muestra como carpeta; un ZIP64 con bytes delante da «El archivo no es un .zip válido.»; la carpeta `__MACOSX` dentro de la carpeta envoltorio se descomprime como archivos sueltos.
+- **Con un vídeo dentro del paquete**, los saltos (`Range`) se leen del bucket sin la caché del borde.
+- **El reproductor:** dos ventanas del mismo intento: la más nueva manda y la otra pasa a solo lectura («Este contenido se abrió en otra ventana…»); entre dos equipos gana el `seq` mayor y el otro recarga con «Este contenido avanzó en otra ventana…» (a veces el aviso sale de más por un envío repetido). **Sin conexión**, dos sesiones del mismo módulo se funden en un envío y se pierde el tiempo de la primera.
+- **Guardar o borrar intentos no refresca solo el calificador** abierto en otra pestaña (como el cuestionario); la pestaña «Paquete» y el panel se releen cada 3 s mientras un paquete procesa; cambiar de pestaña a mitad de un reemplazo cancela la subida sin aviso.
+- **El informe recalcula el curso entero en cada página** (como el del cuestionario; no medido con miles de personas). Borrar intentos y guardar a la vez puede publicar un evento de nota de más o de menos.
+- **La contenedora envía también las claves `adl.*`** que acepta (el backend las filtra).
+- **El espejo de desarrollo** (`/api/dev/scorm`) no admite `Range` y responde 400 a rutas con `%2F`, `%25` o `..` (el cortafuegos de Spring) donde el Worker daría 404.
+- Quedan en el [[backlog]] (spec §3): secuenciación y navegación 2004, AICC y paquetes externos por URL, informe de interacciones, abrir el paquete en una ventana aparte, paquetes sin conexión, excepciones por estudiante y ocultar la nota hasta el cierre; y los menores diferidos de las tareas (`.superpowers/sdd/2026-11-14-frente-e-entrega-3-scorm/progress.md`, líneas «minor (deferred)»).
+
+**Pruebas de la rama (2026-11-14, Tarea 14):**
+- **e2e completa** (Chromium de Playwright, backend de la rama en el perfil dev con Flyway V57, base Postgres desechable en :55432, MinIO local en :59000 como almacén, credenciales de plataforma, `SETTINGS_MASTER_KEY` y `APP_QUIZ_TICK=PT5S`; contenido por el espejo `SCORM_CONTENT_BASE_URL=http://localhost:8080/api/dev/scorm` con una `SCORM_SIGNING_KEY` de prueba; entorno desmontado al terminar): **126 pruebas, 124 pasan / 2 fallan / 0 omitidas** — `chromium` 49/1 (con las 2 de `scorm.spec.ts`), `mobile` 73/1 (con las 5 nuevas de SCORM) y `video-service` 2/0. Las dos fallas son ajenas y pasan solas: `site-home` «an image uploaded through the editor…» (axe `target-size` con un botón tapado a medias bajo carga; sola 3/3) y la de 320 px «aula: vídeo» (axe `aria-prohibited-attr` **dentro del `iframe` de YouTube**, marcado de un tercero; sola 2/2). Una primera corrida sin `SETTINGS_MASTER_KEY` dio además 500 en los ajustes de plataforma (Bunny, SSO, servicio de vídeo): falta del entorno, no del código.
+- **Nuevas:** `scorm.spec.ts` — el profesor sube `dos-modulos-2004` desde el diálogo de «Recursos de aprendizaje», ve «Procesando el paquete…», en «Paquete» «Listo», «SCORM 2004» y los dos módulos, prueba la vista previa y publica; la estudiante avanza (con `Commit`), anota sin `Commit`, sale por «Volver al aula» (la e2e espera el `PUT` con `terminate`, `cmi.exit=suspend` y `session_time` **después** de desmontarse el reproductor) y al entrar de nuevo retoma en «Página 2» con la nota; termina los dos módulos desde el índice (respuesta `attemptFinished`, nota 7), «Revisar» abre en modo revisión; 7,00 en el calificador y «7,00 de 10» en «Mis notas»; «Resultados» con «Terminado», el detalle por módulo (80 %, 1 min; 60 %, 30 s: el tiempo no se cuenta dos veces) y el CSV (BOM, cabecera y `Terminado;1;"7,00";"1,50";…`); `una-12` (1.2, `score.raw` 85 sin rango) termina con 8,5 en el aula y 8,50 en el calificador. axe en cada pantalla propia sin el `iframe` (`expectAccessible(page, {exclude: ['iframe']})`). A 320 px: el panel del personal (configuración, paquete y resultados), el diálogo «Paquete SCORM», la vista de la estudiante y el reproductor (aviso de pantalla pequeña, índice arriba y plegado, y desplegado). Paquetes de prueba propios en `frontend/e2e/fixtures/scorm/`, comprimidos al vuelo por `e2e/support/zip.ts`.
+- **Hallazgo de la e2e (arreglado en esta tarea):** el reproductor **no cargaba nunca en desarrollo**: el BFF reenvía el host sin puerto (`normalizeHost`), el backend firmaba el origen `http://<slug>.localhost` y el navegador, en `http://<slug>.localhost:3000`, rechazaba el `frame-ancestors` y el `postMessage` de la contenedora (se quedaba en «Abriendo el contenido…»). En producción no pasa (sin puerto). Arreglo: `app.scorm.aula-port` (`SCORM_AULA_PORT`, `3000` en `application-dev.yml`), que `AulaOrigin.of(host, puerto)` aplica solo a hosts locales sin puerto; prueba `AulaOriginTest.localHostWithoutPortTakesTheConfiguredAulaPort`.
+- **Comprobado en el navegador real lo que la Tarea 12 dejó pendiente:** salir por la navegación de la aplicación entrega el último `terminate` del módulo (Chromium).
+- **La vuelta atrás de arriba se ejecutó** sobre la base desechable tras la e2e (17 actividades SCORM de 14 instituciones): con un rol sin `BYPASSRLS` aborta en la primera guarda; con el superusuario borra todo, deja 17 filas apartadas y confirma; el SQL de vuelta las reinserta y borra la tabla.
+- Backend: `scorm` + `ModularityTest` 228 / 0 tras el arreglo; la suite completa la corre el coordinador con la revisión final de la rama.
+

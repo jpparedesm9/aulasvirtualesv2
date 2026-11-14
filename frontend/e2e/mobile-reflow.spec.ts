@@ -1,7 +1,7 @@
 import type { Browser, Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalOverflow } from './a11y';
-import { expect, login, test } from './fixtures';
-import { addSections, assignPeriod, buildCourseFixture, createPeriod, createQuestion, createQuiz, setPeriodStatus, type SectionsFixture } from './support/course-fixtures';
+import { expect, hasStorage, login, NO_STORAGE_REASON, test } from './fixtures';
+import { addSections, assignPeriod, buildCourseFixture, createPeriod, createQuestion, createQuiz, createScorm, setPeriodStatus, type SectionsFixture } from './support/course-fixtures';
 import { FAKE_OIDC_PORT, OIDC_APPS, startFakeOidc, type FakeOidc } from './support/fake-oidc';
 import { clearSsoApps, configureSsoApps } from './support/platform-api';
 import { call, hydrated, hydratedControl, loginAs, unique, USER_PASSWORD } from './support/site-helpers';
@@ -51,12 +51,19 @@ let periodos: { closedName: string; activeName: string; closedCourseId: string }
 let largo: { username: string; email: string; displayName: string };
 /** Un certificado emitido a mano a la estudiante del paralelo A (la emisión de una persona es inmediata): da datos reales a las pantallas de certificados. */
 let emitido: { code: string };
+/**
+ * Una actividad SCORM publicada (`dos-modulos-2004`) en la unidad del fixture, con un intento en curso de la estudiante A: el panel del
+ * personal (configuración, paquete y resultados), la vista de la estudiante y el reproductor. Necesita almacén: sin él, `null` y esas
+ * pruebas se omiten.
+ */
+let scormId: string | null = null;
+const SCORM_TITULO = 'Paquete SCORM de dos módulos con un título largo para probar el ajuste';
 /** El libro del curso del fixture: un trimestre de nombre largo (de la plantilla de la institución) con una nota manual publicada y calificada a la estudiante A. */
 const TRIMESTRE = 'Primer trimestre del año lectivo con un nombre largo';
 const NOTA_MANUAL = 'Exposición oral con un nombre bastante largo';
 
 test.beforeAll(async ({ browser, tenant }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await login(page, tenant);
@@ -122,6 +129,19 @@ test.beforeAll(async ({ browser, tenant }) => {
   const itemId = conItem.root.categories[0]!.categories.find((c) => c.id === formativa.id)!.items.find((i) => i.name === NOTA_MANUAL)!.id!;
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/gradebook/structure/items/${itemId}/publication`, { published: true });
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/gradebook/cells`, { itemId, userId: fixture.studentAId, points: 8.5, version: 0 });
+  if (hasStorage) {
+    scormId = await createScorm(page, fixture.courseId, fixture.sectionId, 'dos-modulos-2004', { title: SCORM_TITULO, publish: true });
+    // La estudiante A lo abre una vez (el lanzamiento crea su intento): «Resultados» tiene una fila «En curso» y ella ve «Continuar».
+    const studentCtx = await browser.newContext();
+    try {
+      const student = await studentCtx.newPage();
+      await loginAs(student, tenant, fixture.studentUsername);
+      await student.waitForURL(`http://${tenant.host}/`);
+      await call(student, 'POST', `tenant/courses/${fixture.courseId}/scorm/${scormId}/launch`, {});
+    } finally {
+      await studentCtx.close();
+    }
+  }
   await ctx.close();
 });
 
@@ -216,6 +236,38 @@ const preguntasListas: Listo = async (page) => {
   await tab.click();
   await expect(page.getByText('3 preguntas · 3 puntos')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Quitar la pregunta 3' }).or(page.getByText(/^La estructura está bloqueada/))).toBeVisible();
+};
+
+/** La actividad SCORM para el personal: «Configuración» abierta y «Vista previa» (el paquete está listo). */
+const scormPersonalListo: Listo = async (page) => {
+  await expect(page.getByRole('tab', { name: 'Configuración', selected: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Vista previa' })).toBeVisible();
+};
+
+/** La pestaña «Paquete» (se abre aquí): el paquete listo, SCORM 2004 y el árbol con sus dos módulos de títulos largos. */
+const scormPaqueteListo: Listo = async (page) => {
+  const tab = page.getByRole('tab', { name: 'Paquete' });
+  await hydratedControl(tab);
+  await tab.click();
+  await expect(page.getByText('SCORM 2004', { exact: true })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Módulos del paquete' }).getByRole('listitem')).toHaveCount(2);
+};
+
+/** La pestaña «Resultados» (se abre aquí): la tabla apilada con la fila «En curso» de la estudiante A. */
+const scormResultadosListos: Listo = async (page) => {
+  const tab = page.getByRole('tab', { name: 'Resultados' });
+  await hydratedControl(tab);
+  await tab.click();
+  await expect(page.getByRole('table', { name: 'Resultados de la actividad SCORM' }).getByRole('row', { name: new RegExp(`Persona ${fixture.studentUsername}`) })).toContainText('En curso');
+};
+
+/** El reproductor a 320 px: el aviso de pantalla pequeña, el índice arriba y plegado, y el contenido cargado. */
+const reproductorListo: Listo = async (page) => {
+  await expect(page.getByRole('heading', { level: 1, name: SCORM_TITULO })).toBeVisible();
+  await expect(page.getByText('Este contenido es de un tercero; si algo no se ve bien, prueba en pantalla completa o en una computadora')).toBeVisible();
+  const toc = page.getByRole('navigation', { name: 'Índice del contenido' });
+  await expect(toc.getByRole('button', { name: 'Índice' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.frameLocator(`iframe[title="${SCORM_TITULO}"]`).frameLocator('iframe[title="Contenido"]').getByRole('heading', { name: 'Módulo 1' })).toBeVisible();
 };
 
 /** Banco de preguntas: la categoría «General» (se crea al abrirlo) y, sin preguntas aún, su estado vacío. */
@@ -330,6 +382,22 @@ test('el intento de un cuestionario y su revisión a 320 px: sin desbordamiento 
   });
 });
 
+test('la actividad SCORM de la estudiante y el reproductor a 320 px: sin desbordamiento y accesibles', async ({ page, tenant }) => {
+  test.skip(!hasStorage, NO_STORAGE_REASON);
+  await loginAs(page, tenant, fixture.studentUsername);
+  await page.waitForURL(`http://${tenant.host}/`);
+  await comprobar(page, tenant.host, `/courses/${fixture.courseId}/learn?item=${scormId}`, async (p) => {
+    await expect(p.getByRole('link', { name: 'Continuar' })).toBeVisible();
+  });
+  // El reproductor: el contenido del paquete es de un tercero y axe no lo mira.
+  await comprobar(page, tenant.host, `/courses/${fixture.courseId}/scorm/${scormId}`, reproductorListo, { exclude: ['iframe'] });
+  // Desplegado, el índice sigue cabiendo (títulos largos de los módulos).
+  await page.getByRole('navigation', { name: 'Índice del contenido' }).getByRole('button', { name: 'Índice' }).click();
+  await expect(page.getByRole('button', { name: /^Módulo 2: práctica final/ })).toBeVisible();
+  await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
+  await expectAccessible(page, { exclude: ['iframe'] });
+});
+
 test('«Mis certificados» de la estudiante a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
   await loginAs(page, tenant, fixture.studentUsername);
   await page.waitForURL(`http://${tenant.host}/`);
@@ -427,6 +495,36 @@ test.describe('con la sesión del profesor', () => {
     ]));
     await expectNoHorizontalOverflow(page);
     await expectAccessible(page);
+  });
+  test.describe('actividad SCORM', () => {
+    test.skip(!hasStorage, NO_STORAGE_REASON);
+    const rutasScorm: [string, Listo][] = [
+      ['aula: actividad SCORM (configuración)', scormPersonalListo],
+      ['aula: paquete de la actividad SCORM', scormPaqueteListo],
+      ['aula: resultados de la actividad SCORM', scormResultadosListos],
+    ];
+    for (const [nombre, listo] of rutasScorm) {
+      test(`${nombre} a 320 px: sin desbordamiento y accesible`, async ({ page, tenant }) => {
+        await comprobar(page, tenant.host, `/courses/${fixture.courseId}/learn?item=${scormId}`, listo);
+      });
+    }
+    test('el diálogo «Paquete SCORM» del editor a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+      await page.goto(`http://${tenant.host}/courses/${fixture.courseId}`);
+      await hydrated(page);
+      const editar = page.getByRole('button', { name: 'Editar contenido' });
+      await hydratedControl(editar);
+      await editar.click();
+      await page.getByRole('button', { name: 'Agregar a «Recursos de aprendizaje» de «Unidad 1 con un título largo para probar el ajuste de línea»' }).click();
+      await page.getByRole('menuitem', { name: 'Paquete SCORM' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Paquete SCORM' });
+      await expect(dialog.getByText(/^Máximo .+\. Solo archivos \.zip\.$/)).toBeVisible();
+      await page.evaluate(() => Promise.race([
+        Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
+        new Promise((resolve) => setTimeout(resolve, 2000)),
+      ]));
+      await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
+      await expectAccessible(page);
+    });
   });
   test('el editor de contenido de la unidad a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
     await page.goto(`http://${tenant.host}/courses/${fixture.courseId}`);
@@ -572,7 +670,8 @@ test.describe('inicio de sesión con Google y Microsoft', () => {
   });
 });
 
-async function comprobar(page: Page, host: string, path: string, listo?: Listo): Promise<void> {
+/** `axe.exclude`: lo que axe no mira (el `iframe` de un paquete SCORM, que es de un tercero). */
+async function comprobar(page: Page, host: string, path: string, listo?: Listo, axe: { exclude?: string[] } = {}): Promise<void> {
   await page.goto(`http://${host}${path}`);
   await page.getByRole('main').first().waitFor();
   await hydrated(page);
@@ -584,5 +683,5 @@ async function comprobar(page: Page, host: string, path: string, listo?: Listo):
   ]));
   // El reflow se mide con la página asentada: la vista previa del editor de la portada se escala en cuanto el navegador mide su caja (un cuadro después de pintar).
   await expect(() => expectNoHorizontalOverflow(page)).toPass({ timeout: 5_000, intervals: [100, 250, 500] });
-  await expectAccessible(page);
+  await expectAccessible(page, axe);
 }

@@ -3,33 +3,26 @@ tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
 actualizado: 2026-11-14
-tags: [contexto, estado, frente-e, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
+tags: [contexto, estado, frente-e, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
 
-## Frente E, entrega 3: SCORM 1.2 y 2004 (2026-11-14) — DISEÑO Y PLAN APROBADOS, SIN CÓDIGO
+## Frente E, entrega 3: SCORM 1.2 y 2004 (2026-11-14) — IMPLEMENTADA Y REVISADA EN LA RAMA, SIN FUSIONAR NI DESPLEGAR
 
 **Pedido por el usuario** («Luego continuar con frente E»; «Vamos con B»; dominio en «Kiwikoders.com … Dime cómo debe llamarse»; «Aprobado»).
-- **Documentos:**
-  - spec `docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-diseno.md`;
-  - [[0117-scorm-contenido-en-dominio-aparte-y-nota-calculada]];
-  - plan de **14 tareas** `docs/superpowers/plans/2026-11-14-frente-e-entrega-3-scorm.md`.
-- **Qué se construirá:** paquetes con varios módulos (SCO) e índice.
-  - El `.zip` se descomprime en R2 y lo sirve un Worker nuevo, `aulasvirtuales-scorm`, en **`aulas-contenido.kiwikoders.com`**, con token firmado en la ruta.
-  - Una contenedora con `scorm-again` habla con el aula por `postMessage`.
-  - El seguimiento se guarda por el BFF con autoguardado por secuencia.
-  - La nota se calcula al pedirla y va por el puerto `grading`, con los eventos `ScormGradeChanged` y `ScormAttemptFinished`.
-  - El `.zip` se conserva para los respaldos.
-  - Ruta `/api/dev/scorm/...` solo en `dev`.
-- **Decisiones de planificación ★:**
-  - un intento terminado se abre en modo revisión;
-  - un paquete sin SCO vale la nota máxima al abrirlo;
-  - «Borrar intentos» no quita el completado ni los certificados;
-  - dependencia nueva `commons-compress` (directorio central del `.zip`);
-  - estado `UNAVAILABLE` tras restaurar un respaldo sin el `.zip`.
-- **Requisito de despliegue:** la zona `kiwikoders.com` debe estar en la cuenta de Cloudflare de los Workers, con el secreto `SCORM_SIGNING_KEY` compartido con el backend.
-- **Siguiente:** ejecutar el plan por subagentes cuando el usuario lo indique.
+- **Documentos:** spec `docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-diseno.md`; [[0117-scorm-contenido-en-dominio-aparte-y-nota-calculada]]; plan de **14 tareas** `docs/superpowers/plans/2026-11-14-frente-e-entrega-3-scorm.md`; registro, rulings y menores diferidos en `.superpowers/sdd/2026-11-14-frente-e-entrega-3-scorm/progress.md`; runbook `docs/deploy.md` **§47**; `CHANGELOG.md` «Sin publicar».
+- **Estado:** las 14 tareas hechas y revisadas en la rama `claude/platform-requirements-strategy-5d89e4` (commits `c0ed48a4` … `0db95a4e`, más los de la Tarea 14). **No fusionada, no empujada, no desplegada.** Producción sigue en **`v2.6.0` (Flyway V56)**; esta entrega sube a **V57** (`additive`).
+- **Qué hay:**
+  - backend: módulo `scorm` (V57: `scorm_activity`, `scorm_package`, `scorm_sco`, `scorm_attempt`, `scorm_track`; `course_item.kind` `SCORM`, `asset.purpose` `SCORM_PACKAGE`), procesamiento del `.zip` en segundo plano con `commons-compress`, token HMAC en la ruta (6 h), seguimiento por `PUT` con `seq`, nota calculada al pedirla por `grading`, columna y vencimiento `SCORM`, informe, CSV y «Borrar intentos», espejo `/api/dev/scorm` solo en `dev`;
+  - Worker nuevo `aulasvirtuales-scorm` (`scorm-worker/`) en `aulas-contenido.kiwikoders.com` con la contenedora (`scorm-again` 2.6.8);
+  - frontend: «Agregar → Paquete SCORM», panel del personal (Configuración, Paquete, Resultados, Vista previa), vista del estudiante y el reproductor `/courses/{id}/scorm/{itemId}`; calificador, «Mis notas» y calendario.
+- **★ Decisiones que verán las instituciones** (§47): un intento terminado se abre en revisión; con la actividad o el periodo cerrados, solo revisión; un paquete sin módulos con seguimiento vale la máxima al abrirlo; «al empezar» marca el ítem al crear el intento; «Borrar intentos» no desmarca ni retira certificados; nota máxima > 0; aviso de pantalla pequeña; el `.zip` cuenta dos veces en la cuota.
+- **Tarea 14 (e2e, 320 px, runbook, changelog y memoria):** `frontend/e2e/scorm.spec.ts` (subir `dos-modulos-2004` desde el diálogo, procesar, vista previa, publicar; la estudiante avanza, anota sin `Commit`, sale por «Volver al aula» y al volver retoma con la nota —el `terminate` del módulo al descargarse llega aunque el reproductor ya no esté—; termina los dos módulos, 7,00 en el calificador y en «Mis notas», «Resultados» con «Terminado», detalle por módulo sin doble conteo del tiempo y CSV; `una-12` da 8,50) y a 320 px el panel, «Paquete», «Resultados», el diálogo, la vista de la estudiante y el reproductor (índice plegado arriba y aviso). Infra: `SCORM_CONTENT_BASE_URL` y `SCORM_SIGNING_KEY` en `infra/compose.prod.yml` y `infra/.env.example`.
+- **Hallazgo de la e2e (arreglado en la Tarea 14):** el BFF reenvía el host **sin puerto** (`normalizeHost`), así que en desarrollo el origen firmado del aula era `http://<slug>.localhost` y no `…:3000`: el `frame-ancestors` y el `postMessage` de la contenedora no coincidían y **el reproductor nunca cargaba en local** (en producción no pasa: no hay puerto). Propiedad nueva `app.scorm.aula-port` (`SCORM_AULA_PORT`, `3000` solo en `dev`) que `AulaOrigin.of(host, puerto)` aplica a los hosts locales sin puerto; prueba en `AulaOriginTest`.
+- **Pruebas:** e2e completa contra el backend de la rama (perfil dev, Flyway V57, base Postgres desechable en :55432, MinIO local en :59000, espejo `/api/dev/scorm` con una clave de prueba, credenciales de plataforma; entorno desmontado al terminar): **126 pruebas, 124 pasan / 2 fallan / 0 omitidas** — `chromium` 49/1 (con las 2 de `scorm.spec.ts`), `mobile` 73/1 (con las 5 nuevas de SCORM) y `video-service` 2/0; las dos fallas son ajenas y pasan solas (`site-home` imagen del editor, axe `target-size` bajo carga, 3/3; «aula: vídeo» a 320 px, axe dentro del `iframe` de YouTube, 2/2). La vuelta atrás de §47 se ejecutó sobre la base desechable (aborta sin `BYPASSRLS`; con superusuario borra y apartar/reinsertar funciona). Backend `scorm` + `ModularityTest` 228/0.
+- **Requisitos de despliegue (§47):** zona `kiwikoders.com` en la cuenta de los Workers; el dominio lo crea el despliegue del Worker (registro DNS de tipo «Worker»; **no** crear A/AAAA/CNAME para `aulas-contenido` antes); secreto `SCORM_SIGNING_KEY` igual en el Worker y el backend; el mismo bucket R2 por binding; las demás apps de `kiwikoders.com` no deben fiarse de cookies de dominio. Orden: respaldo → backend con las dos variables (V56 → V57) → `make deploy-workers WORKERS=scorm` (+ `secret put` la primera vez) → humos (`/player/x` 400 con GET, token caducado 403, disponibilidad 401). Vuelta atrás: borrar antes los ítems `SCORM` y apartar las filas `SCORM_PACKAGE` (SQL con guardas en §47).
+- **Siguiente:** cuando el usuario lo pida, revisión final de la rama, fusionar en `main` y desplegar (§47). Pendientes en el [[backlog]] («Frente E, entrega 3: SCORM»).
 
 ## Despliegue `v2.6.0` (2026-11-14 07:47 hora de Ecuador = 12:47 UTC) — EN PRODUCCIÓN
 

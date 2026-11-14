@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Paquete de prueba propio (no comercial) de la e2e: SCORM 2004 4.ª edición con dos módulos que comparten sco.js. -->
+<manifest identifier="E2E-DOS-MODULOS-2004" version="1.0"
+    xmlns="http://www.imsglobal.org/xsd/imscp_v1p1"
+    xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_v1p3"
+    xmlns:adlseq="http://www.adlnet.org/xsd/adlseq_v1p3"
+    xmlns:adlnav="http://www.adlnet.org/xsd/adlnav_v1p3"
+    xmlns:imsss="http://www.imsglobal.org/xsd/imsss">
+  <metadata>
+    <schema>ADL SCORM</schema>
+    <schemaversion>2004 4th Edition</schemaversion>
+  </metadata>
+  <organizations default="ORG1">
+    <organization identifier="ORG1">
+      <title>Curso de prueba con dos módulos</title>
+      <item identifier="I1" identifierref="R1">
+        <title>Módulo 1: introducción con un título largo para probar el ajuste</title>
+      </item>
+      <item identifier="I2" identifierref="R2">
+        <title>Módulo 2: práctica final con un título largo para probar el ajuste</title>
+      </item>
+    </organization>
+  </organizations>
+  <resources>
+    <resource identifier="R1" type="webcontent" adlcp:scormType="sco" href="m1/index.html">
+      <file href="m1/index.html"/>
+      <dependency identifierref="COMUN"/>
+    </resource>
+    <resource identifier="R2" type="webcontent" adlcp:scormType="sco" href="m2/index.html">
+      <file href="m2/index.html"/>
+      <dependency identifierref="COMUN"/>
+    </resource>
+    <resource identifier="COMUN" type="webcontent" adlcp:scormType="asset">
+      <file href="sco.js"/>
+    </resource>
+  </resources>
+</manifest>

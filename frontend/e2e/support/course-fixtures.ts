@@ -1,6 +1,8 @@
-import type { Browser, Page } from '@playwright/test';
+import { join } from 'node:path';
+import { expect, type Browser, type Page } from '@playwright/test';
 import type { Tenant } from '../fixtures';
 import { call, createUser, loginAs } from './site-helpers';
+import { zipFolder } from './zip';
 
 /** Un curso publicado con una unidad, un enlace, un vídeo de YouTube y una tarea con una entrega, listo para recorrer sus pantallas. */
 export interface CourseFixture {
@@ -147,6 +149,37 @@ export async function createQuiz(page: Page, courseId: string, sectionId: string
   const { itemId } = await call<{ itemId: string }>(page, 'POST', `tenant/courses/${courseId}/quizzes/sections/${sectionId}`, { title: setup.title, ...(setup.block ? { block: setup.block } : {}) });
   if (setup.settings) await call(page, 'PATCH', `tenant/courses/${courseId}/quizzes/${itemId}`, setup.settings);
   if (setup.slots) await call(page, 'PUT', `tenant/courses/${courseId}/quizzes/${itemId}/structure`, setup.slots);
+  if (setup.publish) await call(page, 'PUT', `tenant/items/${itemId}/publication`, { status: 'PUBLISHED' });
+  return itemId;
+}
+
+/** Lo opcional de `createScorm`: el título (si no, el nombre de la carpeta), la configuración (`PATCH`, campos de `ScormPatch`) y publicar. */
+export interface ScormSetup { title?: string; block?: 'RESOURCES' | 'ACTIVITIES' | 'ASSESSMENT' | 'PROJECT' | 'LIVE'; settings?: Record<string, unknown>; publish?: boolean }
+
+/**
+ * Crea una actividad SCORM por la API con el paquete de `e2e/fixtures/scorm/<folder>` (comprimido al vuelo con `zipFolder`), sube el
+ * `.zip` al almacén con el ticket (desde Node: sin CORS) y espera a que el paquete quede `READY`; si se pide, la configura y la publica.
+ * Devuelve el id del ítem. Necesita almacén (`hasStorage`) y el contenido SCORM configurado en el backend. Página autenticada con
+ * `course:update` en el curso; la unidad ya debe existir.
+ */
+export async function createScorm(page: Page, courseId: string, sectionId: string, folder: string, setup: ScormSetup = {}): Promise<string> {
+  const base = `tenant/courses/${courseId}/scorm`;
+  const { itemId } = await call<{ itemId: string }>(page, 'POST', `${base}/sections/${sectionId}`, { title: setup.title ?? folder, ...(setup.block ? { block: setup.block } : {}) });
+  const zip = zipFolder(join(__dirname, '..', 'fixtures', 'scorm', folder));
+  const ticket = await call<{ assetId: string; uploadUrl: string; headers: Record<string, string> }>(page, 'POST', `${base}/${itemId}/package/upload`, {
+    filename: `${folder}.zip`, contentType: 'application/zip', sizeBytes: zip.length,
+  });
+  const put = await page.request.put(ticket.uploadUrl, { headers: ticket.headers, data: zip });
+  if (!put.ok()) throw new Error(`PUT del paquete → ${put.status()} ${await put.text()}`);
+  await call(page, 'POST', `${base}/${itemId}/package/${ticket.assetId}/complete`);
+  // El trabajo de fondo procesa cada 5 s, de uno en uno por réplica. Un fallo se informa con su motivo (no hace falta esperar al plazo).
+  await expect.poll(async () => {
+    const { current } = await call<{ current: { status: string; failureReason: string | null } | null }>(page, 'GET', `${base}/${itemId}`);
+    return current?.status === 'FAILED' ? `FAILED (${current.failureReason})` : current?.status;
+  }, { timeout: 60_000, intervals: [500, 1_000, 2_000] }).toMatch(/^(READY|FAILED)/);
+  const { current } = await call<{ current: { status: string; failureReason: string | null } | null }>(page, 'GET', `${base}/${itemId}`);
+  expect(current?.status, `paquete ${folder}: ${current?.failureReason ?? ''}`).toBe('READY');
+  if (setup.settings) await call(page, 'PATCH', `${base}/${itemId}`, setup.settings);
   if (setup.publish) await call(page, 'PUT', `tenant/items/${itemId}/publication`, { status: 'PUBLISHED' });
   return itemId;
 }
