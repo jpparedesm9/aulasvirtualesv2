@@ -12,8 +12,7 @@ import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.NewQuestion;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.QuestionRow;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptViews.AttemptView;
 import cloud.aulasvirtuales.lms.quiz.internal.QuizAccess.Ctx;
-import cloud.aulasvirtuales.lms.quiz.internal.QuizGrades.AttemptGrade;
-import cloud.aulasvirtuales.lms.quiz.internal.QuizGrades.GradeMethod;
+import cloud.aulasvirtuales.lms.grading.AttemptGrades;
 import cloud.aulasvirtuales.lms.quiz.internal.QuizRules.Window;
 import cloud.aulasvirtuales.lms.quiz.internal.QuizStore.Config;
 import cloud.aulasvirtuales.lms.quiz.internal.QuizStore.Slot;
@@ -122,10 +121,10 @@ public class AttemptService {
             Shown shown = ReviewPolicy.shown(c.review(), closed(c, o, now));
             List<Attempt> mine = store.attemptsOf(itemId, ctx.userId(), false);
             List<MyAttempt> list = mine.stream().map(a -> new MyAttempt(a.id(), a.number(), a.state(), a.startedAt(), a.submittedAt(),
-                    shown.marks() && Attempt.GRADED.equals(a.state()) ? QuizGrades.attemptGrade(a.rawPoints(), a.rawMax(), c.maxPoints())
+                    shown.marks() && Attempt.GRADED.equals(a.state()) ? AttemptGrades.attemptGrade(a.rawPoints(), a.rawMax(), c.maxPoints())
                             : null)).toList();
-            BigDecimal best = shown.marks() ? QuizGrades.grade(GradeMethod.valueOf(c.gradeMethod()), mine.stream()
-                    .filter(a -> Attempt.GRADED.equals(a.state())).map(a -> new AttemptGrade(a.number(), a.rawPoints(), a.rawMax()))
+            BigDecimal best = shown.marks() ? AttemptGrades.grade(AttemptGrades.Method.valueOf(c.gradeMethod()), mine.stream()
+                    .filter(a -> Attempt.GRADED.equals(a.state())).map(a -> new AttemptGrades.Attempt(a.number(), a.rawPoints(), a.rawMax()))
                     .toList(), c.maxPoints()).orElse(null) : null;
             UUID open = mine.stream().filter(Attempt::inProgress).map(Attempt::id).findFirst().orElse(null);
             return new MeView(QuizRules.window(c.settings(), o, now), QuizRules.effectiveOpen(c.settings(), o),

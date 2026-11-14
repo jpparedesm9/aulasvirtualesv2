@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.quiz.internal;
 
+import cloud.aulasvirtuales.lms.grading.AttemptGrades;
 import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
@@ -42,7 +43,7 @@ import tools.jackson.databind.ObjectMapper;
  * El informe del personal (spec §8; {@code assignment:grade}, por paralelo): la tabla de intentos, la vista completa de un intento, lo
  * que falta calificar y el porcentaje de acierto por pregunta. Solo intentos reales (nunca los de vista previa) de estudiantes que quien
  * mira ve ({@link QuizAccess#visibleStudents}): el intento de una persona de otro paralelo responde 404, como si no existiera.
- * Las notas van sin redondear ({@link QuizGrades}); se redondean al mostrar.
+ * Las notas van sin redondear ({@link AttemptGrades}); se redondean al mostrar.
  */
 @Service
 public class QuizReportService {
@@ -229,7 +230,7 @@ public class QuizReportService {
         int answered = (int) responses.stream().filter(r -> r != null).count();
         List<BigDecimal> fractions = rows.stream().map(QuestionRow::fraction).filter(f -> f != null).toList();
         BigDecimal mean = fractions.isEmpty() ? null : fractions.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
-                .divide(BigDecimal.valueOf(fractions.size()), QuizGrades.SCALE, RoundingMode.HALF_UP);
+                .divide(BigDecimal.valueOf(fractions.size()), AttemptGrades.SCALE, RoundingMode.HALF_UP);
         List<OptionStat> options = null;
         if (latest.snapshot().data() instanceof QuestionData.Choice) {
             Map<String, String> textById = new LinkedHashMap<>();
@@ -289,7 +290,7 @@ public class QuizReportService {
 
     AttemptRow row(Attempt a, Person p, Config c) {
         Long duration = a.submittedAt() == null ? null : Duration.between(a.startedAt(), a.submittedAt()).toSeconds();
-        BigDecimal grade = Attempt.GRADED.equals(a.state()) ? QuizGrades.attemptGrade(a.rawPoints(), a.rawMax(), c.maxPoints()) : null;
+        BigDecimal grade = Attempt.GRADED.equals(a.state()) ? AttemptGrades.attemptGrade(a.rawPoints(), a.rawMax(), c.maxPoints()) : null;
         return new AttemptRow(a.id(), a.userId(), p.name(), a.number(), a.state(), a.startedAt(), duration, grade);
     }
 

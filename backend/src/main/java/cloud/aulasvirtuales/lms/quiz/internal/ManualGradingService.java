@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.quiz.internal;
 
+import cloud.aulasvirtuales.lms.grading.AttemptGrades;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.Attempt;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.QuestionRow;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptViews.AttemptView;
@@ -84,8 +85,8 @@ public class ManualGradingService {
         Optional<BigDecimal> before = grades.current(c, a.userId());
         Instant now = QuizReportService.now();
         BigDecimal stored = points.setScale(4, RoundingMode.UNNECESSARY);
-        BigDecimal fraction = row.pointsMax().signum() == 0 ? BigDecimal.ZERO.setScale(QuizGrades.SCALE)
-                : points.divide(row.pointsMax(), QuizGrades.SCALE, RoundingMode.HALF_UP);
+        BigDecimal fraction = row.pointsMax().signum() == 0 ? BigDecimal.ZERO.setScale(AttemptGrades.SCALE)
+                : points.divide(row.pointsMax(), AttemptGrades.SCALE, RoundingMode.HALF_UP);
         store.gradeManually(row.id(), fraction, stored, comment, ctx.userId(), now);
         store.history(row.id(), a.id(), json.writeValueAsString(GradeState.of(row)),
                 json.writeValueAsString(new GradeState(fraction, stored, comment, true)), "MANUAL", ctx.userId(), now);

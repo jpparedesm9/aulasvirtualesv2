@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.quiz.internal;
 
+import cloud.aulasvirtuales.lms.grading.AttemptGrades;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.Attempt;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.OptionOrder.Key;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.QuestionRow;
@@ -78,7 +79,7 @@ public class AttemptViews {
         boolean marks = review != null && review.marks() && AttemptStore.Attempt.GRADED.equals(a.state());
         return new AttemptView(a.id(), a.number(), a.state(), a.preview(), a.startedAt(), a.deadlineAt(), a.submittedAt(), now,
                 List.copyOf(pages.values()), questions, review,
-                marks ? QuizGrades.attemptGrade(a.rawPoints(), a.rawMax(), maxPoints) : null,
+                marks ? AttemptGrades.attemptGrade(a.rawPoints(), a.rawMax(), maxPoints) : null,
                 marks ? a.rawPoints() : null, marks ? a.rawMax() : null, marks ? maxPoints : null);
     }
 

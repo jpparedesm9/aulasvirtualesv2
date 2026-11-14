@@ -5,8 +5,7 @@ import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.quiz.QuizGradeChanged;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.Attempt;
-import cloud.aulasvirtuales.lms.quiz.internal.QuizGrades.AttemptGrade;
-import cloud.aulasvirtuales.lms.quiz.internal.QuizGrades.GradeMethod;
+import cloud.aulasvirtuales.lms.grading.AttemptGrades;
 import cloud.aulasvirtuales.lms.quiz.internal.QuizStore.Config;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -19,7 +18,7 @@ import org.springframework.stereotype.Component;
 /**
  * La nota del cuestionario de una persona tras calificar a mano o recalificar, con una sola regla para los dos caminos: la nota es la
  * de su celda del calificador (la que ve en «Mis notas»): vacía si algún intento real enviado espera calificación; si no, el método
- * sobre sus intentos calificados ({@link QuizGrades}). Solo si cambia se publica {@link QuizGradeChanged}; y si además existe y la
+ * sobre sus intentos calificados ({@link AttemptGrades}). Solo si cambia se publica {@link QuizGradeChanged}; y si además existe y la
  * persona ya ve su nota ({@link QuizReportService#marksShown}), se avisa {@code quiz.graded} con esa nota.
  */
 @Component
@@ -44,8 +43,8 @@ class QuizGradeUpdates {
     Optional<BigDecimal> current(Config c, UUID userId) {
         List<Attempt> mine = store.attemptsOf(c.itemId(), userId, false);
         if (mine.stream().anyMatch(a -> !a.inProgress() && !Attempt.GRADED.equals(a.state()))) return Optional.empty();
-        return QuizGrades.grade(GradeMethod.valueOf(c.gradeMethod()), mine.stream().filter(a -> Attempt.GRADED.equals(a.state()))
-                .map(a -> new AttemptGrade(a.number(), a.rawPoints(), a.rawMax())).toList(), c.maxPoints());
+        return AttemptGrades.grade(AttemptGrades.Method.valueOf(c.gradeMethod()), mine.stream().filter(a -> Attempt.GRADED.equals(a.state()))
+                .map(a -> new AttemptGrades.Attempt(a.number(), a.rawPoints(), a.rawMax())).toList(), c.maxPoints());
     }
 
     /** Compara con {@code before} (de {@link #current}, antes de escribir); si cambió, publica y, si corresponde, avisa. */

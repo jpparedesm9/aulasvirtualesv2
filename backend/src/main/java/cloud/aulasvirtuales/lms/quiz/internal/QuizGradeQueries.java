@@ -3,8 +3,7 @@ package cloud.aulasvirtuales.lms.quiz.internal;
 import cloud.aulasvirtuales.lms.grading.ActivityGradeSource;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.Attempt;
-import cloud.aulasvirtuales.lms.quiz.internal.QuizGrades.AttemptGrade;
-import cloud.aulasvirtuales.lms.quiz.internal.QuizGrades.GradeMethod;
+import cloud.aulasvirtuales.lms.grading.AttemptGrades;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -29,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
  * sola consulta (cuestionarios × personas × sus intentos reales); el estado y la nota se deciden en Java:
  * <ul>
  *   <li>{@code SUBMITTED}: algún intento enviado espera calificación manual;</li>
- *   <li>{@code GRADED}: hay intentos calificados y ninguno por calificar; la nota sale de {@link QuizGrades} con el método y el
+ *   <li>{@code GRADED}: hay intentos calificados y ninguno por calificar; la nota sale de {@link AttemptGrades} con el método y el
  *       {@code max_points} actuales (cambiarlos reescala);</li>
  *   <li>{@code MISSED}: sin intentos enviados y ya cerrado para la persona (su excepción o el cierre general), sin intento en curso
  *       (la tarea periódica lo enviará); sin cierre nunca es {@code MISSED};</li>
@@ -183,14 +182,14 @@ class QuizGradeQueries implements ActivityGradeSource {
         Row first = rows.getFirst();
         boolean inProgress = false;
         boolean toGrade = false;
-        List<AttemptGrade> graded = new ArrayList<>();
+        List<AttemptGrades.Attempt> graded = new ArrayList<>();
         Instant gradedAt = null;
         for (Row r : rows) {
             if (r.state() == null) continue;
             switch (r.state()) {
                 case Attempt.IN_PROGRESS -> inProgress = true;
                 case Attempt.GRADED -> {
-                    graded.add(new AttemptGrade(r.number(), r.rawPoints(), r.rawMax()));
+                    graded.add(new AttemptGrades.Attempt(r.number(), r.rawPoints(), r.rawMax()));
                     if (r.gradedAt() != null && (gradedAt == null || r.gradedAt().isAfter(gradedAt))) gradedAt = r.gradedAt();
                 }
                 default -> toGrade = true;      // NEEDS_GRADING (o SUBMITTED, efímero): enviado y sin calificar
@@ -198,7 +197,7 @@ class QuizGradeQueries implements ActivityGradeSource {
         }
         if (toGrade) return new ActivityCell(State.SUBMITTED, null, null, null);
         if (!graded.isEmpty()) {
-            BigDecimal points = QuizGrades.grade(GradeMethod.valueOf(first.method()), graded, first.maxPoints()).orElseThrow();
+            BigDecimal points = AttemptGrades.grade(AttemptGrades.Method.valueOf(first.method()), graded, first.maxPoints()).orElseThrow();
             return new ActivityCell(State.GRADED, points, null, gradedAt);
         }
         Instant close = first.overrideClose() != null ? first.overrideClose() : first.closeAt();
