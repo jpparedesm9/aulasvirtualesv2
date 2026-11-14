@@ -210,14 +210,19 @@ public class QuizStore {
                 .list();
     }
 
-    /** Preguntas fijas posibles: las de {@code ids} que son del curso y no están archivadas, con su tipo y puntaje por omisión. */
+    /**
+     * Preguntas fijas posibles en el cuestionario {@code itemId}: las de {@code ids} que son del curso y no están archivadas, o que, archivadas,
+     * ya están en su estructura (reenviar la lista con ellas no debe fallar; añadir una archivada nueva, sí). Con su tipo y puntaje por omisión.
+     */
     @Transactional(readOnly = true)
-    List<FixedCandidate> activeQuestions(UUID courseId, Collection<UUID> ids) {
+    List<FixedCandidate> fixedCandidates(UUID courseId, UUID itemId, Collection<UUID> ids) {
         if (ids.isEmpty()) return List.of();
         return jdbc.sql("""
                 SELECT id, type, default_points FROM quiz_question
-                 WHERE course_id = :course AND archived_at IS NULL AND id IN (:ids)""")
-                .param("course", courseId).param("ids", List.copyOf(ids))
+                 WHERE course_id = :course AND id IN (:ids)
+                   AND (archived_at IS NULL
+                        OR id IN (SELECT question_id FROM quiz_slot WHERE item_id = :item AND question_id IS NOT NULL))""")
+                .param("course", courseId).param("item", itemId).param("ids", List.copyOf(ids))
                 .query((rs, n) -> new FixedCandidate(rs.getObject("id", UUID.class), QuestionType.valueOf(rs.getString("type")),
                         rs.getBigDecimal("default_points")))
                 .list();

@@ -163,6 +163,22 @@ describe('QuizStructureEditor', () => {
     await expectNoA11yViolations(container);
   });
 
+  it('una pregunta que el servidor ya no acepta se marca en su casilla con «quítala» y el foco va a «Quitar»', async () => {
+    const calls = api(structure({ slots: [slot({ id: 'a' }), slot({ id: 'b', questionId: 'q3', questionName: 'Ríos', archived: true })], totalPoints: 2 }),
+      () => problem(422, { code: 'VALIDATION', errors: [{ field: 'slots[1].questionId', reason: 'invalid' }] }));
+    render(<QuizStructureEditor courseId="c1" quiz={quiz()} onGoToResults={() => undefined} />);
+    await userEvent.clear(await screen.findByLabelText('Puntos de la pregunta 1'));
+    await userEvent.type(screen.getByLabelText('Puntos de la pregunta 1'), '2');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar preguntas' }));
+    const remove = screen.getByRole('button', { name: 'Quitar la pregunta 2' });
+    await waitFor(() => expect(remove).toHaveFocus());
+    expect(remove).toHaveAccessibleDescription('Esta pregunta ya no está disponible: quítala.');
+    expect(screen.getAllByRole('alert').some((a) => a.textContent === 'Quita las preguntas que ya no están disponibles.')).toBe(true);
+    await userEvent.click(remove);
+    expect(screen.queryByText('Esta pregunta ya no está disponible: quítala.')).toBeNull();
+    expect(putBody(calls)).toBeDefined();
+  });
+
   it('si llega el primer intento mientras se edita, el 409 lo explica', async () => {
     api(structure({ slots: [slot()], totalPoints: 1 }), () => problem(409, { code: 'QUIZ_STRUCTURE_LOCKED' }));
     render(<QuizStructureEditor courseId="c1" quiz={quiz()} onGoToResults={() => undefined} />);

@@ -134,6 +134,29 @@ class QuizStructureControllerTest extends QuizFlowSupport {
     }
 
     @Test
+    void archivedQuestionAlreadyInTheQuizCanBeResent() {
+        String used = newQuestion(courseId, "TRUE_FALSE", "Usada", null);
+        String vf = newQuestion(courseId, "TRUE_FALSE", "VF", null);
+        String unused = newQuestion(courseId, "TRUE_FALSE", "Archivada sin estar", null);
+        assertThat(put(teacher, list(fixed(used, 1, 1), fixed(vf, 1, 1)))).hasStatusOk();
+        assertThat(TenantApi.<Boolean>json(api.delete(teacher, bank() + "/questions/" + used), "$.archived")).isTrue();
+        // archivada en el banco por otro cuestionario: aquí no está y no se puede añadir
+        String other = newQuiz(courseId, "Otro");
+        assertThat(api.put(teacher, quiz(other) + "/structure", list(fixed(unused, 1, 1)))).hasStatusOk();
+        assertThat(TenantApi.<Boolean>json(api.delete(teacher, bank() + "/questions/" + unused), "$.archived")).isTrue();
+
+        // la misma estructura con otro puntaje: la archivada que ya estaba se acepta
+        var r = put(teacher, list(fixed(used, 2, 1), fixed(vf, 1, 2)));
+        assertThat(r).hasStatusOk();
+        var g = api.get(teacher, structure());
+        assertThat(TenantApi.<List<Boolean>>json(g, "$.slots[*].archived")).containsExactly(true, false);
+        assertThat(TenantApi.<List<Number>>json(g, "$.slots[*].points").stream().map(Number::doubleValue).toList()).containsExactly(2.0, 1.0);
+
+        // otra archivada que no estaba en este cuestionario: rechazada
+        assertInvalid(put(teacher, list(fixed(used, 2, 1), fixed(unused, 1, 1))), "slots[1].questionId", "invalid");
+    }
+
+    @Test
     void slotsAreValidated() {
         String vf = newQuestion(courseId, "TRUE_FALSE", "VF", null);
         String intro = newQuestion(courseId, "DESCRIPTION", "Intro", null);

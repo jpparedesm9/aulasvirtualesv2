@@ -13,6 +13,11 @@ describe('quizErrorMessage', () => {
   it('y los del banco: solo lectura, archivo, cuota, permisos', () => {
     for (const code of ['COURSE_READ_ONLY', 'ASSET_INVALID', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION']) expect(quizErrorMessage(err(409, code), t)).toBe(`t:${code}`);
   });
+  it('en el cuestionario, el 403 y el 404 hablan del cuestionario (no del banco)', () => {
+    expect(quizErrorMessage(err(403, 'FORBIDDEN'), t, 'quiz')).toBe('t:quiz.FORBIDDEN');
+    expect(quizErrorMessage(err(404, 'NOT_FOUND'), t, 'quiz')).toBe('t:quiz.NOT_FOUND');
+    expect(quizErrorMessage(err(409, 'QUIZ_NOT_OPEN'), t, 'quiz')).toBe('t:QUIZ_NOT_OPEN');
+  });
   it('el archivo de importación ilegible dice el motivo (uno desconocido cae en el genérico)', () => {
     expect(quizErrorMessage(err(422, 'IMPORT_FILE_INVALID', { reason: 'too-complex' }), t)).toBe('t:importFile.too-complex');
     expect(quizErrorMessage(err(422, 'IMPORT_FILE_INVALID', { reason: 'otro' }), t)).toBe('t:importFile.invalid');

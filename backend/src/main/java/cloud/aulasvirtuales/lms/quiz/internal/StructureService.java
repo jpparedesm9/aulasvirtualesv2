@@ -61,20 +61,21 @@ public class StructureService {
     /**
      * Reemplaza todas las casillas por {@code body}, una lista {@code [{questionId?|randomCategoryId?, points?, page?}]} (la posición
      * es el orden). Sin puntaje: el de la pregunta fija, o 1 al azar. Sin página: la de la casilla anterior (1 en la primera); las
-     * páginas empiezan en 1 y solo crecen de a una ({@code page=order}).
+     * páginas empiezan en 1 y solo crecen de a una ({@code page=order}). Una pregunta archivada que ya estaba en la estructura se acepta
+     * (reenviar la lista no falla); añadir otra archivada, no ({@code questionId=invalid}).
      */
     @Transactional
     public StructureView replace(UUID courseId, UUID itemId, JsonNode body) {
         access.requireEdit(courseId).course().requireWritable();
         store.findForUpdate(itemId).filter(c -> c.courseId().equals(courseId)).orElseThrow(QuizInput::notFound);
         if (store.realAttempts(itemId) > 0) throw new DomainException(ErrorCode.QUIZ_STRUCTURE_LOCKED);
-        store.replaceSlots(itemId, validated(courseId, body));
+        store.replaceSlots(itemId, validated(courseId, itemId, body));
         return view(itemId);
     }
 
     private record Draft(UUID questionId, UUID categoryId, BigDecimal points, Integer page) { }
 
-    private List<Slot> validated(UUID courseId, JsonNode body) {
+    private List<Slot> validated(UUID courseId, UUID itemId, JsonNode body) {
         QuizInput in = new QuizInput(body);
         if (body == null || !body.isArray()) throw QuizInput.invalid("slots", "invalid");
         if (body.size() > MAX_SLOTS) throw QuizInput.invalid("slots", "tooMany");
@@ -101,7 +102,7 @@ public class StructureService {
             if (category != null) categoryIds.add(category);
         }
         Map<UUID, FixedCandidate> questions = new HashMap<>();
-        store.activeQuestions(courseId, questionIds).forEach(q -> questions.put(q.id(), q));
+        store.fixedCandidates(courseId, itemId, questionIds).forEach(q -> questions.put(q.id(), q));
         Set<UUID> categories = new HashSet<>(store.categoriesOf(courseId, categoryIds));
 
         // segunda pasada: pertenencia al curso, puntajes, repetidas y páginas

@@ -58,7 +58,7 @@ function QuizForm({ courseId, sectionId, initialBlock, onClose }: { courseId: st
       toast({ title: t('created'), tone: 'success' });
       onClose();
     } catch (e) {
-      setFormError(quizErrorMessage(e, te));
+      setFormError(quizErrorMessage(e, te, 'quiz'));
     }
   };
 

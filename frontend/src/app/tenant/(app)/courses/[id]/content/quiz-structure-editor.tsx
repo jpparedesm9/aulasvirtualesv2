@@ -41,12 +41,14 @@ export function QuizStructureEditor({ courseId, quiz, onGoToResults }: { courseI
   const editable = quiz.canEdit && !quiz.readOnly && !locked;
   const [draft, setDraft] = useState<DraftSlot[] | null>(null);
   const [invalid, setInvalid] = useState<Set<string>>(new Set());
+  /** Casillas cuya pregunta fija el servidor ya no acepta (422 `slots[i].questionId`): hay que quitarlas. */
+  const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
   const [formError, setFormError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'bank' | 'random' | null>(null);
   const [creating, setCreating] = useState<QuestionType | null>(null);
-  const focusKey = useRef<string | null>(null);
+  const focusId = useRef<string | null>(null);
   const [focusTick, setFocusTick] = useState(0);
-  const focusPoints = (key: string) => { focusKey.current = key; setFocusTick((n) => n + 1); };
+  const focusLater = (id: string) => { focusId.current = id; setFocusTick((n) => n + 1); };
   const server = useMemo(() => draftFrom(query.data?.slots ?? []), [query.data]);
   const slots = editable && draft ? draft : server;
   const pages = pagesOf(slots);
@@ -55,13 +57,13 @@ export function QuizStructureEditor({ courseId, quiz, onGoToResults }: { courseI
 
   // El primer campo de puntos marcado recibe el foco al terminar el envío.
   useEffect(() => {
-    if (!focusKey.current || save.isPending) return;
-    document.getElementById(`${uid}-points-${focusKey.current}`)?.focus();
-    focusKey.current = null;
+    if (!focusId.current || save.isPending) return;
+    document.getElementById(focusId.current)?.focus();
+    focusId.current = null;
   }, [focusTick, save.isPending, uid]);
 
   if (query.isPending) return <div className="grid gap-4" aria-busy="true"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
-  if (!query.data) return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void query.refetch()}>{tc('retry')}</Button>}>{quizErrorMessage(query.error, te)}</Alert>;
+  if (!query.data) return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void query.refetch()}>{tc('retry')}</Button>}>{quizErrorMessage(query.error, te, 'quiz')}</Alert>;
 
   const change = (next: DraftSlot[]) => { setDraft(next); setFormError(null); };
   const edit = (key: string, patch: Partial<DraftSlot>) => {
@@ -78,17 +80,28 @@ export function QuizStructureEditor({ courseId, quiz, onGoToResults }: { courseI
     if (save.isPending) return;
     const bad = invalidSlots(slots).map((i) => slots[i]!.key);
     setInvalid(new Set(bad));
-    if (bad.length) { setFormError(t('fixErrors')); focusPoints(bad[0]!); return; }
+    if (bad.length) { setFormError(t('fixErrors')); focusLater(`${uid}-points-${bad[0]!}`); return; }
     setFormError(null);
     try {
       await save.mutateAsync(toSlotInputs(slots));
       setDraft(null);
       toast({ title: t('saved'), tone: 'success' });
     } catch (e) {
-      // Un 422 de los puntos de una casilla se marca en ella; lo demás va al aviso.
-      const keys = fieldProblems(e).flatMap((p) => { const m = /^slots\[(\d+)\]\.points$/.exec(p.field); return m && slots[Number(m[1])] ? [slots[Number(m[1])]!.key] : []; });
-      if (isApiError(e) && e.code === 'VALIDATION' && keys.length) { setInvalid(new Set(keys)); setFormError(t('fixErrors')); focusPoints(keys[0]!); }
-      else setFormError(quizErrorMessage(e, te));
+      // Un 422 de una casilla se marca en ella (sus puntos, o su pregunta si ya no está disponible); lo demás va al aviso.
+      const keysOf = (field: 'points' | 'questionId') => fieldProblems(e).flatMap((p) => {
+        const m = new RegExp(`^slots\\[(\\d+)\\]\\.${field}$`).exec(p.field);
+        return m && slots[Number(m[1])] ? [slots[Number(m[1])]!.key] : [];
+      });
+      const points = keysOf('points');
+      const questions = keysOf('questionId');
+      if (isApiError(e) && e.code === 'VALIDATION' && (points.length || questions.length)) {
+        setInvalid(new Set(points));
+        setUnavailable(new Set(questions));
+        setFormError(t(questions.length ? 'fixQuestions' : 'fixErrors'));
+        // Al primero en orden visual: los puntos de esa casilla o su «Quitar».
+        const first = slots.find((x) => points.includes(x.key) || questions.includes(x.key))!;
+        focusLater(points.includes(first.key) ? `${uid}-points-${first.key}` : `${uid}-remove-${first.key}`);
+      } else setFormError(quizErrorMessage(e, te, 'quiz'));
     }
   };
 
@@ -136,6 +149,8 @@ export function QuizStructureEditor({ courseId, quiz, onGoToResults }: { courseI
                 const n = i + 1;
                 const pointsId = `${uid}-points-${s.key}`;
                 const bad = invalid.has(s.key);
+                const gone = unavailable.has(s.key);
+                const goneId = `${uid}-gone-${s.key}`;
                 return (
                   <li key={s.key} className="grid gap-3 rounded-lg border border-border-subtle bg-bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                     <div className="grid min-w-0 gap-1">
@@ -145,6 +160,7 @@ export function QuizStructureEditor({ courseId, quiz, onGoToResults }: { courseI
                         {s.questionType ? <Badge size="sm">{tb(`types.${s.questionType}`)}</Badge> : null}
                         {s.archived ? <Badge size="sm" tone="warning">{t('archived')}</Badge> : null}
                       </span>
+                      {gone ? <FormMessage id={goneId} tone="error">{t('questionUnavailable')}</FormMessage> : null}
                       {editable && i > 0 ? (
                         <Checkbox id={`${uid}-break-${s.key}`} checked={s.newPage} onCheckedChange={(v) => edit(s.key, { newPage: v })}
                           label={<><span aria-hidden>{t('newPageShort')}</span><span className="sr-only">{t('newPage', { n })}</span></>} />
@@ -163,7 +179,8 @@ export function QuizStructureEditor({ courseId, quiz, onGoToResults }: { courseI
                         <>
                           <IconButton type="button" variant="ghost" size="sm" label={t('moveUp', { n })} disabled={i === 0} onClick={() => change(moveSlot(slots, i, i - 1))}><ArrowUp {...ICON} className="size-icon" /></IconButton>
                           <IconButton type="button" variant="ghost" size="sm" label={t('moveDown', { n })} disabled={i === slots.length - 1} onClick={() => change(moveSlot(slots, i, i + 1))}><ArrowDown {...ICON} className="size-icon" /></IconButton>
-                          <IconButton type="button" variant="ghost" size="sm" label={t('remove', { n })} onClick={() => change(removeSlot(slots, s.key))}><Trash2 {...ICON} className="size-icon" /></IconButton>
+                          <IconButton id={`${uid}-remove-${s.key}`} type="button" variant="ghost" size="sm" label={t('remove', { n })} aria-describedby={gone ? goneId : undefined}
+                            onClick={() => change(removeSlot(slots, s.key))}><Trash2 {...ICON} className="size-icon" /></IconButton>
                         </>
                       ) : null}
                     </div>
@@ -178,7 +195,7 @@ export function QuizStructureEditor({ courseId, quiz, onGoToResults }: { courseI
         {editable && draft ? (
           <div className="flex flex-wrap items-center justify-end gap-4 border-t border-border-subtle pt-5">
             <span className="mr-auto text-sm text-fg-muted">{t('unsaved')}</span>
-            <Button type="button" variant="secondary" disabled={save.isPending} onClick={() => { setDraft(null); setInvalid(new Set()); setFormError(null); }}>{t('discard')}</Button>
+            <Button type="button" variant="secondary" disabled={save.isPending} onClick={() => { setDraft(null); setInvalid(new Set()); setUnavailable(new Set()); setFormError(null); }}>{t('discard')}</Button>
             <Button type="submit" loading={save.isPending}>{t('save')}</Button>
           </div>
         ) : null}

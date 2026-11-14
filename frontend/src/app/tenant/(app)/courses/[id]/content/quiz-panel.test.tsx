@@ -113,6 +113,25 @@ describe('QuizPanel: estudiante', () => {
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ password: 'leon' }, { password: 'tigre' }]);
   });
 
+  it('con clave y límite de tiempo, una clave incorrecta deja el foco en la clave al cerrarse el aviso', async () => {
+    student(me({ passwordRequired: true, timeLimitMinutes: 20 }), () => problem(403, { code: 'QUIZ_PASSWORD' }));
+    renderStudent();
+    const password = await screen.findByLabelText(/^Clave de acceso/);
+    await userEvent.type(password, 'leon');
+    await userEvent.click(startButton());
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Comenzar ahora' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(password).toHaveFocus());
+    expect(password).toHaveAccessibleDescription(/La clave de acceso no es correcta/);
+  });
+
+  it('un 403 al empezar habla del cuestionario, no del banco', async () => {
+    student(me(), () => problem(403, { code: 'FORBIDDEN' }));
+    renderStudent();
+    await userEvent.click(await screen.findByRole('button', { name: 'Comenzar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No tienes permiso para hacer esto en el cuestionario.');
+  });
+
   it('si ya no quedan intentos al empezar, lo explica y relee la vista', async () => {
     const calls = student(me(), () => problem(409, { code: 'QUIZ_NO_ATTEMPTS_LEFT' }));
     renderStudent();
@@ -151,6 +170,18 @@ describe('QuizPanel: personal', () => {
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(attemptHref('pv1')));
     // Quien edita no pide la vista del estudiante.
     expect(calls.some((c) => c.url === `${BASE}/me`)).toBe(false);
+  });
+
+  it('sin acceso ni como estudiante ni como personal: un aviso simple, sin «Reintentar»', async () => {
+    mockFetch((method, url) => {
+      if (url === `${BASE}/me`) return problem(403, { code: 'FORBIDDEN' });
+      if (url === BASE) return problem(404, { code: 'NOT_FOUND' });
+      return undefined;
+    });
+    render(<QuizPanel courseId="c1" item={quizItem} />);
+    expect(await screen.findByText('No tienes acceso a este cuestionario.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
   });
 
   it('quien solo califica (sin editar el curso) ve el panel del personal', async () => {

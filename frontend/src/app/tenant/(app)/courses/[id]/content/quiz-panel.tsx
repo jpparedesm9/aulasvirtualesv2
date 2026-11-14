@@ -1,124 +1,42 @@
 'use client';
-import { CircleCheck, Clock, Eye, Lock, PlayCircle } from 'lucide-react';
+import { CircleCheck, Clock, Lock, PlayCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
-import { ReadOnlyNotice } from '@/components/app/read-only-notice';
-import {
-  Alert, AlertDialog, AlertDialogContent, Badge, Button, Dialog, DialogContent, Field, Input, Link, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger,
-} from '@/components/ui';
+import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Field, Input, Link, Skeleton } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import type { MaterialItemDto } from '@/lib/api/types';
 import { quizErrorMessage } from '@/lib/quiz/errors';
-import { quizMeKey, usePreviewAttempt, useQuiz, useQuizMe, useStartAttempt } from '@/lib/quiz/hooks';
+import { quizMeKey, useQuizMe, useStartAttempt } from '@/lib/quiz/hooks';
+import { attemptHref } from '@/lib/quiz/routes';
 import type { QuizMe } from '@/lib/quiz/types';
 import { useQueryClient } from '@tanstack/react-query';
-import { QuizSettingsForm } from './quiz-settings-form';
 
-// Las pestañas que no se ven al abrir el panel van en su propio chunk: se descargan al elegirlas.
-const QuizStructureEditor = lazy(() => import('./quiz-structure-editor').then((m) => ({ default: m.QuizStructureEditor })));
-const QuizResults = lazy(() => import('./quiz-results').then((m) => ({ default: m.QuizResults })));
-const QuizOverrides = lazy(() => import('./quiz-overrides').then((m) => ({ default: m.QuizOverrides })));
+// El panel del personal (configuración, preguntas, resultados) va en su propio chunk: el estudiante nunca lo descarga.
+const StaffQuizPanel = lazy(() => import('./quiz-staff-panel').then((m) => ({ default: m.StaffQuizPanel })));
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 const loading = <div className="grid gap-4" aria-busy="true"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
-
-/** La pantalla del intento (y su revisión): ruta propia, cargada aparte del aula. */
-export const attemptHref = (courseId: string, itemId: string, attemptId: string) =>
-  `/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(itemId)}/attempt/${encodeURIComponent(attemptId)}`;
 
 /**
  * El cuestionario (ítem `QUIZ`) en el aula. Quien edita el curso ve el panel del personal (configuración, preguntas y resultados); el
  * estudiante, los datos de `GET /me` y «Comenzar» o «Continuar». Quien solo califica recibe 403 en `/me` y ve también el del personal.
  */
 export function QuizPanel({ courseId, item, canEdit = false }: { courseId: string; item: MaterialItemDto; canEdit?: boolean }) {
-  return canEdit ? <StaffQuizPanel courseId={courseId} itemId={item.id} /> : <StudentOrGrader courseId={courseId} itemId={item.id} />;
-}
-
-/** Configurar el cuestionario desde la fila del editor del curso (un borrador aún no está en el aula). */
-export function QuizEditorDialog({ open, onOpenChange, courseId, itemId, title }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; itemId: string; title: string }) {
-  const t = useTranslations('quiz.panel');
-  const tc = useTranslations('common');
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={t('editorTitle', { title })} closeLabel={tc('close')} size="lg" className="max-w-4xl">
-        <StaffQuizPanel courseId={courseId} itemId={itemId} />
-      </DialogContent>
-    </Dialog>
-  );
+  return canEdit ? <Suspense fallback={loading}><StaffQuizPanel courseId={courseId} itemId={item.id} /></Suspense> : <StudentOrGrader courseId={courseId} itemId={item.id} />;
 }
 
 function StudentOrGrader({ courseId, itemId }: { courseId: string; itemId: string }) {
   const t = useTranslations('quiz.panel');
   const tc = useTranslations('common');
   const me = useQuizMe(courseId, itemId);
-  if (me.isError && isApiError(me.error) && me.error.code === 'FORBIDDEN') return <StaffQuizPanel courseId={courseId} itemId={itemId} />;
+  // Quien solo califica: si tampoco puede leer la configuración, no tiene acceso (sin «Reintentar»).
+  if (me.isError && isApiError(me.error) && me.error.code === 'FORBIDDEN') return <Suspense fallback={loading}><StaffQuizPanel courseId={courseId} itemId={itemId} noAccessOnError /></Suspense>;
   if (me.isPending) return loading;
   if (!me.data) return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void me.refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert>;
   return <StudentQuizPanel courseId={courseId} itemId={itemId} me={me.data} fetchedAt={me.dataUpdatedAt} />;
 }
 
-type Tab = 'settings' | 'questions' | 'results';
-
-function StaffQuizPanel({ courseId, itemId }: { courseId: string; itemId: string }) {
-  const t = useTranslations('quiz.panel');
-  const te = useTranslations('quiz.errors');
-  const tc = useTranslations('common');
-  const router = useRouter();
-  const q = useQuiz(courseId, itemId);
-  const preview = usePreviewAttempt(courseId, itemId);
-  const [tab, setTab] = useState<Tab>('settings');
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const resultsTab = useRef<HTMLButtonElement>(null);
-  const previewHelp = useId();
-  if (q.isPending) return loading;
-  if (!q.data) return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void q.refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert>;
-  const quiz = q.data;
-
-  const startPreview = async () => {
-    setPreviewError(null);
-    try {
-      const { attemptId } = await preview.mutateAsync();
-      router.push(attemptHref(courseId, itemId, attemptId));
-    } catch (e) {
-      setPreviewError(isApiError(e) && e.code === 'CONFLICT' ? t('previewConflict') : quizErrorMessage(e, te));
-    }
-  };
-  // «Ir a "Recalificar"»: abre «Resultados» y le lleva el foco.
-  const goToResults = () => { setTab('results'); requestAnimationFrame(() => resultsTab.current?.focus()); };
-
-  return (
-    <div className="grid gap-6">
-      {quiz.readOnly ? <ReadOnlyNotice /> : null}
-      <div className="flex flex-wrap items-center gap-4">
-        {quiz.status === 'DRAFT' ? <Badge tone="warning" size="sm">{t('draft')}</Badge> : null}
-        <span className="text-sm text-fg-muted">{t('attemptsCount', { count: quiz.attemptsCount })}</span>
-        <div className="ml-auto flex flex-wrap items-center gap-3">
-          <span id={previewHelp} className="text-xs text-fg-muted">{t('previewHelp')}</span>
-          <Button variant="secondary" size="sm" leading={<Eye {...ICON} />} loading={preview.isPending} onClick={() => void startPreview()} aria-describedby={previewHelp}>{t('preview')}</Button>
-        </div>
-      </div>
-      {previewError ? <Alert tone="danger" onDismiss={() => setPreviewError(null)} dismissLabel={tc('close')}>{previewError}</Alert> : null}
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <TabsList aria-label={t('tabsLabel')}>
-          <TabsTrigger value="settings">{t('tabs.settings')}</TabsTrigger>
-          <TabsTrigger value="questions">{t('tabs.questions')}</TabsTrigger>
-          <TabsTrigger ref={resultsTab} value="results">{t('tabs.results')}</TabsTrigger>
-        </TabsList>
-        <TabsContent value="settings"><QuizSettingsForm courseId={courseId} quiz={quiz} /></TabsContent>
-        <TabsContent value="questions">
-          <Suspense fallback={loading}><QuizStructureEditor courseId={courseId} quiz={quiz} onGoToResults={goToResults} /></Suspense>
-        </TabsContent>
-        <TabsContent value="results" className="grid gap-9">
-          <Suspense fallback={loading}>
-            <QuizResults />
-            {quiz.canEdit ? <QuizOverrides courseId={courseId} quiz={quiz} /> : null}
-          </Suspense>
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
-}
 
 const MIN_REFETCH_MS = 5_000;
 const MAX_REFETCH_MS = 24 * 3_600_000;
@@ -149,6 +67,8 @@ function StudentQuizPanel({ courseId, itemId, me, fetchedAt }: { courseId: strin
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // Clave incorrecta desde el aviso del tiempo: el foco va a la clave cuando el aviso termine de cerrarse (si no, lo devolvería a «Comenzar»).
+  const focusPasswordOnClose = useRef(false);
   useBoundaryRefetch(courseId, itemId, me, fetchedAt);
   const date = (iso: string) => f.dateTime(new Date(iso), { dateStyle: 'long', timeStyle: 'short' });
   const points = (n: number) => f.number(n, { maximumFractionDigits: 2 });
@@ -179,8 +99,12 @@ function StudentQuizPanel({ courseId, itemId, me, fetchedAt }: { courseId: strin
       const { attemptId } = await start.mutateAsync(me.passwordRequired ? password.trim() : undefined);
       router.push(attemptHref(courseId, itemId, attemptId));
     } catch (e) {
-      if (isApiError(e) && e.code === 'QUIZ_PASSWORD') { setPasswordError(t('passwordWrong')); passwordRef.current?.focus(); }
-      else setError(quizErrorMessage(e, te));
+      if (isApiError(e) && e.code === 'QUIZ_PASSWORD') {
+        setPasswordError(t('passwordWrong'));
+        if (confirming) focusPasswordOnClose.current = true;
+        else passwordRef.current?.focus();
+      }
+      else setError(quizErrorMessage(e, te, 'quiz'));
     } finally {
       setConfirming(false);
     }
@@ -242,7 +166,12 @@ function StudentQuizPanel({ courseId, itemId, me, fetchedAt }: { courseId: strin
       <AlertDialog open={confirming} onOpenChange={(o) => { if (!o && !start.isPending) setConfirming(false); }}>
         {confirming && me.timeLimitMinutes ? (
           <AlertDialogContent title={t('timeTitle', { minutes: me.timeLimitMinutes })} description={t('timeBody')} confirmLabel={t('timeConfirm')} cancelLabel={tc('cancel')}
-            onConfirm={begin} />
+            onConfirm={begin} onCloseAutoFocus={(e) => {
+              if (!focusPasswordOnClose.current) return;
+              focusPasswordOnClose.current = false;
+              e.preventDefault();
+              passwordRef.current?.focus();
+            }} />
         ) : null}
       </AlertDialog>
     </div>

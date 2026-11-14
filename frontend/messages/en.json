@@ -5295,6 +5295,7 @@
     },
     "panel": {
       "loadError": "The quiz could not be loaded.",
+      "noAccess": "You do not have access to this quiz.",
       "editorTitle": "Quiz “{title}”",
       "tabsLabel": "Quiz sections",
       "tabs": {
@@ -5422,6 +5423,7 @@
       "points": "Points for question {n}",
       "noPoints": "No points",
       "pointsError": "Greater than 0 and up to 100, with at most 2 decimals.",
+      "questionUnavailable": "This question is no longer available: remove it.",
       "newPage": "New page before question {n}",
       "newPageShort": "New page before",
       "moveUp": "Move question {n} up",
@@ -5432,6 +5434,7 @@
       "unsaved": "There are unsaved changes.",
       "discard": "Discard changes",
       "fixErrors": "Check the highlighted points.",
+      "fixQuestions": "Remove the questions that are no longer available.",
       "tooMany": "A quiz allows up to {max} questions.",
       "shortTitle": "The bank is short of questions",
       "short": "“{name}” is short of questions: it has {available} and the quiz needs {needed}. Nobody can start until you add more to the bank.",
@@ -5496,6 +5499,7 @@
       "saved": "Exception saved.",
       "errors": {
         "student": "Choose a student.",
+        "studentNotFound": "That person is no longer among the students you can see in the course.",
         "empty": "Set at least one date, the time or the attempts.",
         "invalidDate": "The date is not valid.",
         "beforeOpen": "The closing date must be after the opening date.",
@@ -5508,6 +5512,10 @@
     },
     "errors": {
       "generic": "The action could not be completed. Try again.",
+      "quiz": {
+        "FORBIDDEN": "You do not have permission to do this on the quiz.",
+        "NOT_FOUND": "This quiz no longer exists or is not available."
+      },
       "QUIZ_NOT_OPEN": "The quiz is not open right now.",
       "QUIZ_NO_ATTEMPTS_LEFT": "You have no attempts left on this quiz.",
       "QUIZ_PASSWORD": "The quiz access password is incorrect.",

@@ -21,11 +21,14 @@ const CODES = new Set([
 /** Motivos de un archivo de importación ilegible (backend `ImportReport.fileInvalid`). */
 const FILE_REASONS = new Set(['upload-too-large', 'too-many-questions', 'invalid-xml', 'too-complex', 'quiz-not-utf8', 'no-questions']);
 
+/** Los códigos cuyo texto depende de la pantalla: en el banco hablan de preguntas; en el cuestionario, del cuestionario. */
+const QUIZ_WORDED = new Set(['FORBIDDEN', 'NOT_FOUND']);
+
 /**
  * Traduce un error del cuestionario o de su banco (claves de `quiz.errors.*`, espejo de `error.quiz.*` del backend); un código desconocido
- * cae en el mensaje genérico: nunca se muestra el texto crudo del servidor.
+ * cae en el mensaje genérico: nunca se muestra el texto crudo del servidor. Con `context='quiz'`, el 403 y el 404 usan `quiz.errors.quiz.*`.
  */
-export function quizErrorMessage(e: unknown, t: T): string {
+export function quizErrorMessage(e: unknown, t: T, context: 'bank' | 'quiz' = 'bank'): string {
   if (e instanceof UnsupportedFileTypeError) return t('imageType');
   if (!isApiError(e)) return t('generic');
   const reason = problemOf(e)?.reason;
@@ -35,6 +38,7 @@ export function quizErrorMessage(e: unknown, t: T): string {
     const max = problemOf(e)?.maxBytes;
     return typeof max === 'number' ? t('UPLOAD_TOO_LARGE', { max: formatBytes(max) }) : t('UPLOAD_TOO_LARGE_GENERIC');
   }
+  if (context === 'quiz' && QUIZ_WORDED.has(e.code)) return t(`quiz.${e.code}`);
   return CODES.has(e.code) ? t(e.code) : t('generic');
 }
 

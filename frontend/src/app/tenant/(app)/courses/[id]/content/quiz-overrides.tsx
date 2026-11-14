@@ -8,6 +8,7 @@ import {
 } from '@/components/ui';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { PageResponse, ParticipantDto } from '@/lib/api/types';
+import { isApiError } from '@/lib/api/problem';
 import { fieldProblems, quizErrorMessage } from '@/lib/quiz/errors';
 import { useDeleteOverride, useOverrides, useSaveOverride } from '@/lib/quiz/hooks';
 import { SETTINGS_LIMITS } from '@/lib/quiz/settings-form';
@@ -79,7 +80,7 @@ export function QuizOverrides({ courseId, quiz }: { courseId: string; quiz: Quiz
         {removing ? (
           <AlertDialogContent title={t('removeTitle', { name: name(removing) })} description={t('removeBody')} confirmLabel={t('removeConfirm')} cancelLabel={tc('cancel')} tone="danger"
             onConfirm={async () => { await remove.mutateAsync(removing.userId); setRemoving(null); toast({ title: t('removed'), tone: 'success' }); }}
-            onError={(e) => toast({ title: quizErrorMessage(e, te), tone: 'danger' })} />
+            onError={(e) => toast({ title: quizErrorMessage(e, te, 'quiz'), tone: 'danger' })} />
         ) : null}
       </AlertDialog>
     </section>
@@ -151,7 +152,10 @@ function OverrideDialog({ courseId, itemId, existing, onClose }: { courseId: str
         if (k) server[k] = k === 'closeAt' && p.reason === 'beforeOpen' ? t('errors.beforeOpen') : k === 'timeLimit' ? t('errors.timeLimit') : k === 'attempts' ? t('errors.attempts') : t('errors.invalidDate');
       }
       if (Object.keys(server).length) show(server);
-      else setFormError(fieldProblems(e).some((p) => p.reason === 'empty') ? t('errors.empty') : quizErrorMessage(e, te));
+      else if (fieldProblems(e).some((p) => p.reason === 'empty')) setFormError(t('errors.empty'));
+      // 404: la persona ya no es estudiante del curso o quien llama no la ve.
+      else if (isApiError(e) && e.code === 'NOT_FOUND') setFormError(t('errors.studentNotFound'));
+      else setFormError(quizErrorMessage(e, te, 'quiz'));
     }
   };
 

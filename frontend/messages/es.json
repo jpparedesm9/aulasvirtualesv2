@@ -5295,6 +5295,7 @@
     },
     "panel": {
       "loadError": "No se pudo cargar el cuestionario.",
+      "noAccess": "No tienes acceso a este cuestionario.",
       "editorTitle": "Cuestionario «{title}»",
       "tabsLabel": "Secciones del cuestionario",
       "tabs": {
@@ -5422,6 +5423,7 @@
       "points": "Puntos de la pregunta {n}",
       "noPoints": "Sin puntos",
       "pointsError": "Mayor que 0 y hasta 100, con 2 decimales como máximo.",
+      "questionUnavailable": "Esta pregunta ya no está disponible: quítala.",
       "newPage": "Nueva página antes de la pregunta {n}",
       "newPageShort": "Nueva página antes",
       "moveUp": "Subir la pregunta {n}",
@@ -5432,6 +5434,7 @@
       "unsaved": "Hay cambios sin guardar.",
       "discard": "Descartar cambios",
       "fixErrors": "Revisa los puntos marcados.",
+      "fixQuestions": "Quita las preguntas que ya no están disponibles.",
       "tooMany": "Un cuestionario admite hasta {max} preguntas.",
       "shortTitle": "Faltan preguntas en el banco",
       "short": "Faltan preguntas en «{name}»: hay {available} y el cuestionario pide {needed}. Nadie podrá empezar hasta que añadas más al banco.",
@@ -5496,6 +5499,7 @@
       "saved": "Excepción guardada.",
       "errors": {
         "student": "Elige a un estudiante.",
+        "studentNotFound": "Esa persona ya no está entre los estudiantes que ves en el curso.",
         "empty": "Indica al menos una fecha, el tiempo o los intentos.",
         "invalidDate": "La fecha no es válida.",
         "beforeOpen": "El cierre debe ser posterior a la apertura.",
@@ -5508,6 +5512,10 @@
     },
     "errors": {
       "generic": "No se pudo completar la acción. Inténtalo de nuevo.",
+      "quiz": {
+        "FORBIDDEN": "No tienes permiso para hacer esto en el cuestionario.",
+        "NOT_FOUND": "Este cuestionario ya no existe o no está disponible."
+      },
       "QUIZ_NOT_OPEN": "El cuestionario no está abierto en este momento.",
       "QUIZ_NO_ATTEMPTS_LEFT": "No te quedan intentos en este cuestionario.",
       "QUIZ_PASSWORD": "La clave de acceso del cuestionario no es correcta.",

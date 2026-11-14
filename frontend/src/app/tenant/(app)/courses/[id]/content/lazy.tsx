@@ -15,7 +15,7 @@ const AddForumDialog = lazy(() => import('./add-forum-dialog').then((m) => ({ de
 const AddAssignmentDialog = lazy(() => import('./add-assignment-dialog').then((m) => ({ default: m.AddAssignmentDialog })));
 const AddQuizDialog = lazy(() => import('./add-quiz-dialog').then((m) => ({ default: m.AddQuizDialog })));
 // La configuración del cuestionario desde el editor (sus tres pestañas): solo al pulsar «Configurar» en su fila.
-const QuizEditorDialog = lazy(() => import('./quiz-panel').then((m) => ({ default: m.QuizEditorDialog })));
+const QuizEditorDialog = lazy(() => import('./quiz-staff-panel').then((m) => ({ default: m.QuizEditorDialog })));
 
 export function LazyAddFileDialog(props: ComponentProps<typeof AddFileDialog>) {
   return <Suspense fallback={<DialogLoading />}><AddFileDialog {...props} /></Suspense>;

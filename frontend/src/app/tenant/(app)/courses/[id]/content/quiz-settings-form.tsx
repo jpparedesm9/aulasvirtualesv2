@@ -61,7 +61,7 @@ export function QuizSettingsForm({ courseId, quiz }: { courseId: string; quiz: Q
       const server: SettingsErrors = {};
       for (const p of fieldProblems(e)) { const f = SERVER_SETTINGS_FIELD[p.field]; if (f) server[f] = p.reason; }
       if (isApiError(e) && e.code === 'VALIDATION' && Object.keys(server).length) { setFormError(t('fixErrors')); showErrors(server); }
-      else setFormError(quizErrorMessage(e, te));
+      else setFormError(quizErrorMessage(e, te, 'quiz'));
     }
   };
 
