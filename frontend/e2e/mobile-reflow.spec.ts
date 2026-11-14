@@ -1,7 +1,7 @@
 import type { Browser, Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalOverflow } from './a11y';
 import { expect, login, test } from './fixtures';
-import { addSections, assignPeriod, buildCourseFixture, createPeriod, setPeriodStatus, type SectionsFixture } from './support/course-fixtures';
+import { addSections, assignPeriod, buildCourseFixture, createPeriod, createQuestion, createQuiz, setPeriodStatus, type SectionsFixture } from './support/course-fixtures';
 import { FAKE_OIDC_PORT, OIDC_APPS, startFakeOidc, type FakeOidc } from './support/fake-oidc';
 import { clearSsoApps, configureSsoApps } from './support/platform-api';
 import { call, hydrated, hydratedControl, loginAs, unique, USER_PASSWORD } from './support/site-helpers';
@@ -63,28 +63,23 @@ test.beforeAll(async ({ browser, tenant }) => {
   // Dos paralelos con miembros y el modo «Separados»: la tabla apilada, los radios del modo y el aviso de docentes sin paralelo se pintan de verdad.
   fixture = await addSections(page, browser, tenant, await buildCourseFixture(page, browser, tenant, 'MOV320'), 'MOV320');
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/groups/mode`, { mode: 'SEPARATE' });
-  const quiz = await call<{ itemId: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/quizzes/sections/${fixture.sectionId}`, { title: 'Prueba de la unidad con un título largo para probar el ajuste' });
-  await call(page, 'PUT', `tenant/items/${quiz.itemId}/publication`, { status: 'PUBLISHED' });
-  quizId = quiz.itemId;
-  const intento = await call<{ itemId: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/quizzes/sections/${fixture.sectionId}`, { title: 'Cuestionario con preguntas y un título largo para probar el ajuste' });
-  await call(page, 'GET', `tenant/courses/${fixture.courseId}/question-bank/categories`); // crea «General», la categoría por omisión
-  const pregunta = (type: string, name: string, data: unknown) => call<{ id: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/question-bank/questions`, {
-    type, categoryId: null, name, textMd: `${name}: un enunciado con **negrita** y bastante texto para que tenga que ajustarse en pantallas estrechas.`, images: [], defaultPoints: null, generalFeedbackMd: null, data,
-  });
-  const preguntas = await Promise.all([
-    pregunta('SINGLE_CHOICE', 'Capital', { type: 'choice', shuffle: false, options: [
+  quizId = await createQuiz(page, fixture.courseId, fixture.sectionId, { title: 'Prueba de la unidad con un título largo para probar el ajuste', publish: true });
+  // Una tras otra: la primera lectura del banco crea «General» y dos a la vez competirían por crearla.
+  const preguntas: string[] = [];
+  for (const [type, name, data] of [
+    ['SINGLE_CHOICE', 'Capital', { type: 'choice', shuffle: false, options: [
       { id: 'a', text: 'Quito, la capital con un nombre de opción bastante largo', fraction: 1, feedbackMd: null },
       { id: 'b', text: 'Guayaquil', fraction: 0, feedbackMd: null },
-    ] }),
-    pregunta('MATCHING', 'Colores', { type: 'matching', distractors: ['Azul'], pairs: [
+    ] }],
+    ['MATCHING', 'Colores', { type: 'matching', distractors: ['Azul'], pairs: [
       { id: 'a', prompt: 'Plátano maduro de la costa', answer: 'Amarillo intenso' }, { id: 'b', prompt: 'Fresa', answer: 'Rojo' },
-    ] }),
-    pregunta('ORDERING', 'Números', { type: 'ordering', items: [{ id: 'a', text: 'Uno' }, { id: 'b', text: 'Dos' }, { id: 'c', text: 'Tres, con un texto largo' }] }),
-  ]);
-  await call(page, 'PUT', `tenant/courses/${fixture.courseId}/quizzes/${intento.itemId}/structure`, preguntas.map((p) => ({ questionId: p.id, points: 1, page: 0 })));
-  await call(page, 'PATCH', `tenant/courses/${fixture.courseId}/quizzes/${intento.itemId}`, { timeLimitMinutes: 30 });
-  await call(page, 'PUT', `tenant/items/${intento.itemId}/publication`, { status: 'PUBLISHED' });
-  quizIntentoId = intento.itemId;
+    ] }],
+    ['ORDERING', 'Números', { type: 'ordering', items: [{ id: 'a', text: 'Uno' }, { id: 'b', text: 'Dos' }, { id: 'c', text: 'Tres, con un texto largo' }] }],
+  ] as const) preguntas.push(await createQuestion(page, fixture.courseId, type, name, data));
+  quizIntentoId = await createQuiz(page, fixture.courseId, fixture.sectionId, {
+    title: 'Cuestionario con preguntas y un título largo para probar el ajuste', settings: { timeLimitMinutes: 30 },
+    slots: preguntas.map((questionId) => ({ questionId, points: 1, page: 1 })), publish: true,
+  });
   // Certificado de participación con visto bueno: la pantalla de certificados y el recuadro de la estudiante se pintan con datos.
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/certificate`, { participation: true, approval: false, minAttendancePercent: null, minGradePercent: 70, requireEndorsement: true });
   const issued = await call<{ code: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/certificate/issue`, { userId: fixture.studentAId, type: 'PARTICIPATION' });
@@ -214,6 +209,15 @@ const cuestionarioEstudianteListo: Listo = async (page) => {
   await expect(page.getByRole('button', { name: 'Comenzar' })).toBeVisible();
 };
 
+/** El cuestionario con preguntas para el personal, con «Preguntas» abierta (se abre aquí): la estructura con sus tres casillas. */
+const preguntasListas: Listo = async (page) => {
+  const tab = page.getByRole('tab', { name: 'Preguntas' });
+  await hydratedControl(tab);
+  await tab.click();
+  await expect(page.getByText('3 preguntas · 3 puntos')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Quitar la pregunta 3' }).or(page.getByText(/^La estructura está bloqueada/))).toBeVisible();
+};
+
 /** Banco de preguntas: la categoría «General» (se crea al abrirlo) y, sin preguntas aún, su estado vacío. */
 const bancoListo: Listo = async (page) => {
   await expect(page.getByRole('navigation', { name: 'Categorías' }).getByRole('button', { name: /^General/ })).toBeVisible();
@@ -317,7 +321,8 @@ test('el intento de un cuestionario y su revisión a 320 px: sin desbordamiento 
     await expect(p.getByRole('heading', { level: 1, name: 'Intento 1' })).toBeVisible();
     await expect(p.getByRole('timer')).toBeVisible();
     await expect(p.getByRole('button', { name: /^Preguntas: 0 de 3 respondidas/ })).toBeVisible();
-    await expect(p.getByRole('button', { name: 'Bajar «Uno»' }).or(p.getByRole('button', { name: 'Subir «Uno»' }))).toBeVisible();
+    // El orden llega barajado: «Uno» tiene «Subir», «Bajar» o los dos (en medio); basta con ver uno.
+    await expect(p.getByRole('button', { name: 'Bajar «Uno»' }).or(p.getByRole('button', { name: 'Subir «Uno»' })).first()).toBeVisible();
   });
   await call(page, 'POST', `${base}/attempts/${attemptId}/submit`);
   await comprobar(page, tenant.host, ruta, async (p) => {
@@ -385,6 +390,7 @@ test.describe('con la sesión del profesor', () => {
     ['calificaciones: estructura', () => `/courses/${fixture.courseId}/grades`, estructuraLista],
     ['banco de preguntas', () => `/courses/${fixture.courseId}/questions`, bancoListo],
     ['aula: cuestionario', () => `/courses/${fixture.courseId}/learn?item=${quizId}`, cuestionarioPersonalListo],
+    ['aula: preguntas del cuestionario', () => `/courses/${fixture.courseId}/learn?item=${quizIntentoId}`, preguntasListas],
   ];
   test.beforeEach(async ({ page, tenant }) => {
     await loginAs(page, tenant, fixture.teacherUsername);
@@ -402,6 +408,23 @@ test.describe('con la sesión del profesor', () => {
     await page.getByRole('button', { name: fixture.groupAName, exact: true }).click();
     await expect(page.getByRole('heading', { name: `Miembros de ${fixture.groupAName}` })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Estudiantes' }).getByText(`Persona ${fixture.studentUsername}`)).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await expectAccessible(page);
+  });
+  test('el editor de preguntas (emparejar) a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+    await page.goto(`http://${tenant.host}/courses/${fixture.courseId}/questions`);
+    await hydrated(page);
+    await bancoListo(page);
+    const nueva = page.getByRole('button', { name: 'Nueva pregunta' });
+    await hydratedControl(nueva);
+    await nueva.click();
+    await page.getByRole('menuitem', { name: 'Emparejar' }).click();
+    const editor = page.getByRole('dialog', { name: 'Nueva pregunta: Emparejar' });
+    await expect(editor.getByRole('textbox', { name: 'Pregunta del par 1' })).toBeVisible();
+    await page.evaluate(() => Promise.race([
+      Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ]));
     await expectNoHorizontalOverflow(page);
     await expectAccessible(page);
   });

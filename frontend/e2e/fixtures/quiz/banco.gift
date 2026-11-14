@@ -1,0 +1,42 @@
+// Banco de la e2e de cuestionarios (quiz.spec.ts): un ejemplo de cada tipo que GIFT admite, una pregunta que no se puede importar
+// (su bloque de respuestas no es de ningún tipo: se omite) y una con una imagen en HTML (GIFT no trae el archivo: se importa
+// simplificada). 13 preguntas en el archivo; se importan 12 en dos categorías.
+// «Planeta plano» tiene la clave mal puesta a propósito (Verdadero): la e2e la corrige y recalifica.
+
+$CATEGORY: $course$/top/Examen final
+
+::Capital::¿Cuál es la capital del Ecuador? {
+  =Quito #¡Bien!
+  ~Guayaquil #No: es el puerto principal.
+  ~Cuenca
+}
+
+::Planeta plano::La Tierra es plana. {T}
+
+::Fotosíntesis::Explica con tus palabras qué es la **fotosíntesis**. {}
+
+::Primos::¿Cuáles son números primos? {~%50%2 ~%50%3 ~%-100%4}
+
+::Capital escrita::Escribe la capital del Ecuador. {=Quito =%50%San Francisco de Quito}
+
+::Pi::¿Cuánto vale π con dos decimales? {#3.14:0.01}
+
+::Emparejar capitales::Empareja cada país con su capital. {
+  =Ecuador -> Quito
+  =Perú -> Lima
+  =Chile -> Santiago
+}
+
+::Instrucciones::Lee con atención antes de responder.
+
+::Mapa::[html]<p>Observa el mapa del Ecuador.</p><p><img src="mapa.png" alt="Mapa"></p> {T}
+
+::Rota::Esta pregunta no tiene un bloque de respuestas válido. {sin tipo}
+
+$CATEGORY: $course$/top/Banco al azar
+
+::Azar uno::El agua hierve a 100 °C a nivel del mar. {T}
+
+::Azar dos::El Sol es un planeta. {F}
+
+::Azar tres::Siete por ocho es cincuenta y seis. {T}

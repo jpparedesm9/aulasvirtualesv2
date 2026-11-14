@@ -38,6 +38,10 @@ La spec aprobada está en `docs/superpowers/specs/2026-11-13-frente-e-entrega-2-
 - El puerto común deja preparado el camino para SCORM, LTI y xAPI (E3–E5).
 - ★ Si un docente edita una pregunta durante un examen, estudiantes del mismo examen pueden ver versiones distintas. El editor lo avisa y ofrece «Guardar como pregunta nueva».
 - ★ Un trimestre no se puede cerrar mientras un cuestionario siga abierto para alguien, incluidas las excepciones.
+- **Precisado durante la ejecución (2026-11-13; registro `.superpowers/sdd/2026-11-13-frente-e-entrega-2-cuestionarios/progress.md`):**
+  - ★ Una columna con «nota después del cierre» no solo queda fuera de la nota oficial: **la deja «no definitiva» hasta el cierre general**, para que un certificado de aprobación (que es una foto) no se emita sin el cuestionario oculto.
+  - Las opciones, elementos, enunciados y respuestas de un intento llevan **claves opacas propias del intento**, no los id del banco (el orden correcto de «Ordenar» se filtraba por ellos).
+  - Ser un ítem `QUIZ` del material obliga a que la **vuelta atrás borre esos ítems**: la versión anterior no conoce el tipo y la vista del material dejaría de cargar (`docs/deploy.md` §46).
 - Quedan en el [[backlog]]:
   - IA para generar preguntas;
   - banco de preguntas de la institución;

@@ -125,3 +125,38 @@ export async function assignPeriod(page: Page, courseId: string, periodId: strin
 export async function setPeriodStatus(page: Page, periodId: string, status: PeriodStatus): Promise<void> {
   await call(page, 'PUT', `tenant/periods/${periodId}/status`, { status });
 }
+
+/** Una casilla de la estructura de un cuestionario: fija (`questionId`) o al azar de una categoría (`randomCategoryId`). Páginas desde 1. */
+export interface QuizSlot { questionId?: string; randomCategoryId?: string; points: number; page: number }
+
+/** Lo que `createQuiz` deja armado: la configuración (`PATCH`, campos de `QuizPatch`), la estructura y, si se pide, publicado. */
+export interface QuizSetup {
+  title: string;
+  /** Apartado de la unidad; sin él, «Evaluación» (`ASSESSMENT`). */
+  block?: 'RESOURCES' | 'ACTIVITIES' | 'ASSESSMENT' | 'PROJECT' | 'LIVE';
+  settings?: Record<string, unknown>;
+  slots?: QuizSlot[];
+  publish?: boolean;
+}
+
+/**
+ * Crea un cuestionario por la API (nace en borrador), con su configuración y su estructura, y lo publica si se pide. Devuelve el id del
+ * ítem. Página autenticada con `course:update` en el curso (el administrador o un docente con edición); la unidad ya debe existir.
+ */
+export async function createQuiz(page: Page, courseId: string, sectionId: string, setup: QuizSetup): Promise<string> {
+  const { itemId } = await call<{ itemId: string }>(page, 'POST', `tenant/courses/${courseId}/quizzes/sections/${sectionId}`, { title: setup.title, ...(setup.block ? { block: setup.block } : {}) });
+  if (setup.settings) await call(page, 'PATCH', `tenant/courses/${courseId}/quizzes/${itemId}`, setup.settings);
+  if (setup.slots) await call(page, 'PUT', `tenant/courses/${courseId}/quizzes/${itemId}/structure`, setup.slots);
+  if (setup.publish) await call(page, 'PUT', `tenant/items/${itemId}/publication`, { status: 'PUBLISHED' });
+  return itemId;
+}
+
+/** Una pregunta del banco del curso, por la API, en la categoría por omisión («General», que nace con la primera lectura del banco: créalas una tras otra). */
+export async function createQuestion(page: Page, courseId: string, type: string, name: string, data: unknown): Promise<string> {
+  await call(page, 'GET', `tenant/courses/${courseId}/question-bank/categories`);
+  const q = await call<{ id: string }>(page, 'POST', `tenant/courses/${courseId}/question-bank/questions`, {
+    type, categoryId: null, name, textMd: `${name}: un enunciado con **negrita** y bastante texto para que tenga que ajustarse en pantallas estrechas.`,
+    images: [], defaultPoints: null, generalFeedbackMd: null, data,
+  });
+  return q.id;
+}

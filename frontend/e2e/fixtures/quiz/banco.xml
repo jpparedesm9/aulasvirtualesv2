@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Banco de la e2e de cuestionarios (quiz.spec.ts), en Moodle XML: un ejemplo de cada tipo que admite la plataforma (también «Ordenar»,
+  que GIFT no tiene), una pregunta calculada (no existe en la plataforma: se omite) y una imagen PNG incrustada en el enunciado de
+  «Mitad de ocho» (se sube al almacenamiento al importar). 10 preguntas en el archivo; se importan 9 en la categoría «Moodle».
+-->
+<quiz>
+  <question type="category">
+    <category><text>$course$/top/Moodle</text></category>
+  </question>
+
+  <question type="multichoice">
+    <name><text>Mitad de ocho</text></name>
+    <questiontext format="html">
+      <text><![CDATA[<p>¿Cuánto es <strong>la mitad</strong> de 8?</p><p><img src="@@PLUGINFILE@@/figura.png" alt="figura" width="40" height="40"></p>]]></text>
+      <file name="figura.png" path="/" encoding="base64">iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==</file>
+    </questiontext>
+    <generalfeedback format="html"><text><![CDATA[<p>La mitad es dividir para <em>dos</em>.</p>]]></text></generalfeedback>
+    <defaultgrade>2.0000000</defaultgrade>
+    <single>true</single>
+    <shuffleanswers>true</shuffleanswers>
+    <answer fraction="100" format="html"><text><![CDATA[<p>4</p>]]></text><feedback format="html"><text>¡Bien!</text></feedback></answer>
+    <answer fraction="0" format="html"><text><![CDATA[<p>16</p>]]></text><feedback format="html"><text></text></feedback></answer>
+  </question>
+
+  <question type="multichoice">
+    <name><text>Múltiplos de tres</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Marca los múltiplos de 3.</p>]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <single>false</single>
+    <shuffleanswers>0</shuffleanswers>
+    <answer fraction="33.33333" format="html"><text>3</text></answer>
+    <answer fraction="33.33333" format="html"><text>6</text></answer>
+    <answer fraction="33.33333" format="html"><text>9</text></answer>
+    <answer fraction="-100" format="html"><text>10</text><feedback format="html"><text>No es múltiplo</text></feedback></answer>
+  </question>
+
+  <question type="truefalse">
+    <name><text>Capital del Ecuador</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Quito es la capital del Ecuador.</p>]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <answer fraction="100" format="moodle_auto_format"><text>true</text><feedback format="html"><text>Correcto</text></feedback></answer>
+    <answer fraction="0" format="moodle_auto_format"><text>false</text><feedback format="html"><text>Revisa el mapa</text></feedback></answer>
+  </question>
+
+  <question type="shortanswer">
+    <name><text>Capital escrita</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Escribe la capital del Ecuador.</p>]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <usecase>0</usecase>
+    <answer fraction="100" format="moodle_auto_format"><text>Quito</text></answer>
+    <answer fraction="50" format="moodle_auto_format"><text>San Francisco de Quito</text></answer>
+  </question>
+
+  <question type="numerical">
+    <name><text>Pi</text></name>
+    <questiontext format="html"><text><![CDATA[<p>¿Cuánto vale π con dos decimales?</p>]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <answer fraction="100" format="moodle_auto_format"><text>3.14</text><tolerance>0.01</tolerance></answer>
+  </question>
+
+  <question type="matching">
+    <name><text>Países y capitales</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Empareja cada país con su capital.</p>]]></text></questiontext>
+    <defaultgrade>3.0000000</defaultgrade>
+    <shuffleanswers>true</shuffleanswers>
+    <subquestion format="html"><text><![CDATA[<p>Ecuador</p>]]></text><answer><text>Quito</text></answer></subquestion>
+    <subquestion format="html"><text><![CDATA[<p>Perú</p>]]></text><answer><text>Lima</text></answer></subquestion>
+    <subquestion format="html"><text></text><answer><text>Bogotá</text></answer></subquestion>
+  </question>
+
+  <question type="ordering">
+    <name><text>Ordenar números</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Ordena de menor a mayor.</p>]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <answer fraction="1.0000000" format="moodle_auto_format"><text>uno</text></answer>
+    <answer fraction="2.0000000" format="moodle_auto_format"><text>dos</text></answer>
+    <answer fraction="3.0000000" format="moodle_auto_format"><text>tres</text></answer>
+  </question>
+
+  <question type="essay">
+    <name><text>Ensayo de la unidad</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Explica la fotosíntesis.</p>]]></text></questiontext>
+    <defaultgrade>5.0000000</defaultgrade>
+    <minwordlimit>10</minwordlimit>
+    <maxwordlimit>500</maxwordlimit>
+    <graderinfo format="html"><text><![CDATA[<p>Menciona la <strong>luz</strong>.</p>]]></text></graderinfo>
+  </question>
+
+  <question type="description">
+    <name><text>Aviso</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Lee con atención las preguntas siguientes.</p>]]></text></questiontext>
+    <defaultgrade>0.0000000</defaultgrade>
+  </question>
+
+  <question type="calculated">
+    <name><text>Área calculada</text></name>
+    <questiontext format="html"><text><![CDATA[<p>¿Cuál es el área de un cuadrado de lado {a}?</p>]]></text></questiontext>
+    <defaultgrade>1.0000000</defaultgrade>
+    <answer fraction="100"><text>{a}*{a}</text><tolerance>0.01</tolerance></answer>
+  </question>
+</quiz>

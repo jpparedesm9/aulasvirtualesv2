@@ -1,7 +1,7 @@
 ---
 tipo: backlog
 actualizado: 2026-11-13
-tags: [tarea, backlog, frente-e, calificador, frente-d, sso]
+tags: [tarea, backlog, frente-e, calificador, cuestionarios, frente-d, sso]
 ---
 
 # Backlog
@@ -986,7 +986,7 @@ Procedimiento: `docs/deploy.md` §6.12. Resultados: `memory/knowledge/infra-prod
 Decisión en [[0097-curso-por-unidades-y-apartados]]; spec `docs/superpowers/specs/2026-11-04-curso-por-unidades-diseno.md` §2. Estado en [[estado-actual]].
 
 **No objetivos de la entrega (spec §2)**
-- [ ] Cuestionarios con intentos y tiempo («2 intentos permitidos», «40 min»): no hay motor de cuestionarios; hoy Evaluación admite tareas y foros.
+- [x] Cuestionarios con intentos y tiempo («2 intentos permitidos», «40 min»): hechos en la rama con el frente E, entrega 2 (2026-11-13, [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]], `docs/deploy.md` §46); sin desplegar.
 - [ ] Metadatos del proyecto interdisciplinario («Integra: Matemática, Ciencias…», rúbrica): no hay modelo de rúbricas ni de asignaturas integradas.
 - [ ] Entradas «Calificaciones» y «Mensajes»: no existen el libro de calificaciones ni la mensajería («Mis logros» ya vive en el perfil).
 - [ ] Bloqueo secuencial («no abres la 3 sin terminar la 2»): no hay acceso condicional; hoy «Bloqueada» = programada.
@@ -1168,7 +1168,7 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
   - [ ] **El inicio sin sesión escribe una fila `sso_flow`** (revisión final M5): `GET /bff/sso/start/*` la crea sin autenticación. Acotado por 60/min por IP, vida de 10 min y purga cada 5 min: una red de bots grande solo haría crecer la tabla un rato. Aceptable; vigilar el tamaño de `sso_flow` si aparece abuso.
   - [ ] **Un regreso central puede tardar ~30 s** (revisión final M6): descubrimiento, tokens y JWKS tienen 10 s cada uno (`OidcClient.doExchange`, conforme a spec §10 «10 s por llamada»), y `postAuth` del BFF no tiene tiempo límite. Valorar un presupuesto total por regreso y un tiempo límite en el BFF.
   - [ ] **Lista de comprobación de la subida de Spring Boot:** la versión explícita de `nimbus-jose-jwt` 10.9.1 (`backend/pom.xml`) podría **bajar** la que pida el servidor de recursos de Spring Security tras la subida; revisarla (o cambiarla por la regla `requireUpperBoundDeps` del enforcer). Revisar también que la caché de JWKS de Nimbus siga sin descargar dentro de un `synchronized` (en 10.9.1 usa `ReentrantLock`; ver [[aprendizajes]]).
-- [ ] **Frente E:** ~~calificador mínimo (cerrar [[0005-evaluacion-proyeccion]])~~ (entrega 1 hecha en la rama, 2026-11-13: [[0115-calificador-totales-calculados-dos-metodos-y-foto-al-cerrar]], `docs/deploy.md` §45; ver «Frente E: calificador» abajo), **E2 cuestionarios (siguiente)**, E3 SCORM 1.2 y 2004, E4 LTI 1.3 como plataforma con AGS, E5 LRS mínimo de xAPI. Todas escriben sus notas en el calificador por el puerto `GradeSources`.
+- [ ] **Frente E:** ~~calificador mínimo (cerrar [[0005-evaluacion-proyeccion]])~~ (entrega 1 hecha en la rama, 2026-11-13: [[0115-calificador-totales-calculados-dos-metodos-y-foto-al-cerrar]], `docs/deploy.md` §45; ver «Frente E: calificador» abajo), ~~E2 cuestionarios~~ (hecha en la rama, 2026-11-13: [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]], §46), **E3 SCORM 1.2 y 2004 (siguiente)**, E4 LTI 1.3 como plataforma con AGS, E5 LRS mínimo de xAPI. Todas escriben sus notas en el calificador por el puerto común de actividades (`grading`).
 - [ ] **Decidir con el usuario:** paralelo como cohorte tipada (recomendado) o grupos dentro del curso; ~~aplicaciones de Google y Microsoft de la plataforma o credenciales de cada institución~~ (decidido el 2026-11-12: de la plataforma); certificados: si el administrador sube su arte y coloca los datos encima o arma el certificado entero en la plataforma, y qué cuenta como culminado.
 - [ ] **Pedir al servicio de vídeo un tope de calidad** en la página embebida (p. ej. un parámetro de altura máxima): hoy solo acepta `start`, `autoplay` y `progress`. Permitiría que el modo de bajo consumo fuerce la calidad baja.
 - [ ] **Subtítulos, residuo menor** (el usuario los da por cumplidos, 2026-11-10: los ofrece el servicio de vídeo): las grabaciones de reuniones se publican como vídeo S3 sin pista y los vídeos S3 directos o de Bunny tampoco la llevan. `NativeVideo` ya acepta `tracks` y nadie se los pasa.
@@ -1248,7 +1248,17 @@ Contexto: [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · 
 
 ## Frente E: calificador — siguientes y menores diferidos (2026-11-13, [[0115-calificador-totales-calculados-dos-metodos-y-foto-al-cerrar]])
 Entrega 1 hecha en la rama (V55, `docs/deploy.md` §45); no fusionada ni desplegada. Spec `docs/superpowers/specs/2026-11-12-frente-e-calificador-diseno.md` §13.
-- [ ] **E2 cuestionarios:** spec y plan aprobados (2026-11-13), [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]], `docs/superpowers/plans/2026-11-13-frente-e-entrega-2-cuestionarios.md`. Falta ejecutarlo. El puerto común `grading` reemplaza la idea de `GradeSources`.
+- [x] **E2 cuestionarios:** hecho en la rama (2026-11-13, quince tareas revisadas; V56 `additive`, `docs/deploy.md` §46), [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]], plan `docs/superpowers/plans/2026-11-13-frente-e-entrega-2-cuestionarios.md`. **Ni fusionado, ni empujado, ni desplegado.** El puerto común `grading` reemplaza la idea de `GradeSources`. Falta: revisión final de la rama, humos con sesión de §46 y avisar a las instituciones de las decisiones ★ cuando se despliegue.
+- [ ] **Cuestionarios: diferidos que vale la pena seguir** (registro `.superpowers/sdd/2026-11-13-frente-e-entrega-2-cuestionarios/progress.md`, líneas «minor (deferred)»; la revisión final decide):
+  - [ ] **Privacidad: borrar las entradas `quiz:*` de `localStorage` al cerrar sesión.** Hoy sobreviven y, en una computadora compartida, otra persona podría leer las respuestas de un intento.
+  - [ ] **La vista previa del personal da 409 si tiene un intento real abierto sin hora límite** y nadie puede cerrarlo desde la pantalla (quien rindió como estudiante y luego pasó a docente).
+  - [ ] **Rótulos de los cuestionarios:** el panel de estructura del calificador dice «Tarea» y el chip del calendario «Entrega».
+  - [ ] **El recordatorio de 24 h ignora los cierres por excepción** (mira el cierre general).
+  - [ ] Una excepción de alguien ya no matriculado bloquea el cierre del bloque; una celda exonerada con la nota oculta cuenta como pendiente; la tarea periódica salta el resto del minuto si una consulta falla y el lote de vencidos no tiene tope.
+  - [ ] Informe de resultados paginado en memoria; `question_version` queda vieja tras recalificar; el motivo de incompatibilidad depende del orden.
+  - [ ] Importación: imágenes emparejadas solo por nombre de archivo; el tope de 32 subpreguntas puede descartar un par sin aviso; marcadores de negrita/cursiva literales; `[markdown]` y `plain_text` tal cual.
+  - [ ] Accesibilidad del banco (Tarea 11, menores 1–12): el error de verdadero o falso no está unido a su grupo; foco tras borrar; regiones `aria-live` que se montan con su texto; plurales en `importDialog.done` («1 categorías nuevas»); `skip.other` con el código crudo.
+  - [ ] E2E: `admin-flows` «theme change is applied as CSS variables» falla bajo carga (lee `--accent` antes de que cargue `/theme.css`); usar `expect.poll`.
 - [ ] **Después de E2** (spec E2 §13):
   - generación de preguntas con IA desde el material del docente;
   - banco de preguntas de la institución; exportar a Moodle XML;
