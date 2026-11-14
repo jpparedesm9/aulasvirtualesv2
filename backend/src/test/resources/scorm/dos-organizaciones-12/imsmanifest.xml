@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest identifier="MANIFIESTO-DOS-ORGS" version="1.0"
+    xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"
+    xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
+  <metadata>
+    <schema>ADL SCORM</schema>
+    <schemaversion>1.2</schemaversion>
+  </metadata>
+  <organizations default="ORG2">
+    <organization identifier="ORG1">
+      <title>Primera organización</title>
+      <item identifier="A" identifierref="RA">
+        <title>Lección A</title>
+      </item>
+    </organization>
+    <organization identifier="ORG2">
+      <title>Segunda organización</title>
+      <item identifier="B" identifierref="RB">
+        <title>Lección B</title>
+      </item>
+    </organization>
+  </organizations>
+  <resources>
+    <resource identifier="RA" type="webcontent" adlcp:scormtype="sco" href="a.html">
+      <file href="a.html"/>
+    </resource>
+    <resource identifier="RB" type="webcontent" adlcp:scormtype="sco" href="b.html">
+      <file href="b.html"/>
+    </resource>
+  </resources>
+</manifest>

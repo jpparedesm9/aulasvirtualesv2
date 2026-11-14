@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest identifier="MANIFIESTO-DOS-2004-3A" version="1.0"
+    xmlns="http://www.imsglobal.org/xsd/imscp_v1p1"
+    xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_v1p3"
+    xmlns:adlseq="http://www.adlnet.org/xsd/adlseq_v1p3"
+    xmlns:adlnav="http://www.adlnet.org/xsd/adlnav_v1p3"
+    xmlns:imsss="http://www.imsglobal.org/xsd/imsss">
+  <metadata>
+    <schema>ADL SCORM</schema>
+    <schemaversion>2004 3rd Edition</schemaversion>
+  </metadata>
+  <organizations default="ORG1">
+    <organization identifier="ORG1">
+      <title>Dos módulos 2004 (3.ª edición)</title>
+      <item identifier="I1" identifierref="R1">
+        <title>Módulo 1</title>
+        <adlcp:completionThreshold>0.8</adlcp:completionThreshold>
+      </item>
+      <item identifier="I2" identifierref="R2">
+        <title>Módulo 2</title>
+        <imsss:sequencing>
+          <imsss:objectives>
+            <imsss:primaryObjective objectiveID="PRIMARIO" satisfiedByMeasure="true">
+              <imsss:minNormalizedMeasure>0.7</imsss:minNormalizedMeasure>
+            </imsss:primaryObjective>
+          </imsss:objectives>
+        </imsss:sequencing>
+      </item>
+    </organization>
+  </organizations>
+  <resources>
+    <resource identifier="R1" type="webcontent" adlcp:scormType="sco" href="m1/index.html">
+      <file href="m1/index.html"/>
+    </resource>
+    <resource identifier="R2" type="webcontent" adlcp:scormType="sco" href="m2/index.html">
+      <file href="m2/index.html"/>
+    </resource>
+  </resources>
+</manifest>

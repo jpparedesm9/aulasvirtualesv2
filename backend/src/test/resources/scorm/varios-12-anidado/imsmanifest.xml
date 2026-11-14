@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest identifier="MANIFIESTO-VARIOS-12" version="1.0"
+    xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"
+    xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
+  <metadata>
+    <schema>ADL SCORM</schema>
+    <schemaversion>1.2</schemaversion>
+  </metadata>
+  <organizations default="ORG1">
+    <organization identifier="ORG1">
+      <title>Curso anidado 1.2</title>
+      <item identifier="U1">
+        <title>Unidad 1</title>
+        <item identifier="I1" identifierref="R1">
+          <title>Tema A</title>
+        </item>
+        <item identifier="I2" identifierref="R2" parameters="?p=2">
+          <title>Tema B</title>
+        </item>
+      </item>
+      <item identifier="I3" identifierref="R3">
+        <title>Glosario</title>
+      </item>
+    </organization>
+  </organizations>
+  <resources>
+    <resource identifier="R1" type="webcontent" adlcp:scormtype="sco" href="u1/a.html?x=1">
+      <file href="u1/a.html"/>
+    </resource>
+    <resource identifier="R2" type="webcontent" adlcp:scormtype="sco" href="u1/b.html">
+      <file href="u1/b.html"/>
+    </resource>
+    <resource identifier="R3" type="webcontent" adlcp:scormtype="asset" href="glosario.html">
+      <file href="glosario.html"/>
+    </resource>
+  </resources>
+</manifest>

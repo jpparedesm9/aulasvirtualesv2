@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest identifier="MANIFIESTO-SIN-VERSION" xmlns="http://www.imsglobal.org/xsd/imscp_v1p1">
+  <organizations>
+    <organization identifier="ORG1">
+      <title>Sin versión</title>
+      <item identifier="I1" identifierref="R1">
+        <title>Inicio</title>
+      </item>
+    </organization>
+  </organizations>
+  <resources>
+    <resource identifier="R1" type="webcontent" scormtype="sco" href="index.html">
+      <file href="index.html"/>
+    </resource>
+  </resources>
+</manifest>
