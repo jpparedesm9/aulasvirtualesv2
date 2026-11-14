@@ -61,13 +61,20 @@ public class QuizReportService {
     public record AttemptPage(List<AttemptRow> items, String nextCursor) { }
 
     /**
-     * Una respuesta para calificar a mano, con lo que necesita quien califica: el enunciado, la guía del ensayo ({@code graderInfoMd})
-     * y la respuesta (con las claves del intento, como la ve el estudiante).
+     * Una respuesta para calificar a mano, con lo que necesita quien califica para mostrarla: el enunciado, la guía del ensayo
+     * ({@code graderInfoMd}) y la respuesta guardada en la forma del banco ({@code response}), que se lee con {@code options} (de la foto
+     * del intento): opción múltiple, {@code chosen.optionIds} son ids de {@code options}; ordenar, {@code ordered.itemIds} son ids de
+     * {@code options} (los elementos) en el orden que dio la persona; emparejar, {@code matched.pairIdToAnswer} va del id de un
+     * enunciado de {@code options} al texto de la respuesta elegida; verdadero/falso, respuesta corta, numérica y ensayo no necesitan
+     * {@code options}.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ToGrade(UUID attemptId, UUID userId, String name, int number, int position, UUID questionId, String questionName,
-                          QuestionType type, String textMd, String graderInfoMd, BigDecimal pointsMax, Response response, BigDecimal points,
-                          String comment, boolean manual) { }
+                          QuestionType type, String textMd, String graderInfoMd, List<OptionText> options, BigDecimal pointsMax,
+                          Response response, BigDecimal points, String comment, boolean manual) { }
+
+    /** Una opción, un elemento de ordenar o un enunciado de emparejar de la foto, con su id del banco. */
+    public record OptionText(String id, String text) { }
 
     /** Cuántas veces se eligió una opción (por su id del banco) en las respuestas enviadas. */
     public record OptionStat(String optionId, String text, int chosen) { }
@@ -168,8 +175,8 @@ public class QuizReportService {
                 if (r.snapshot().type() == QuestionType.DESCRIPTION) continue;
                 String graderInfo = r.snapshot().data() instanceof QuestionData.Essay e ? e.graderInfoMd() : null;
                 out.add(new ToGrade(a.id(), a.userId(), p.name(), a.number(), r.position(), r.questionId(), r.snapshot().name(),
-                        r.snapshot().type(), r.snapshot().textMd(), graderInfo, r.pointsMax(),
-                        AttemptKeys.toShown(r.optionOrder(), response(r)), r.points(), r.comment(), r.manual()));
+                        r.snapshot().type(), r.snapshot().textMd(), graderInfo, optionTexts(r.snapshot().data()), r.pointsMax(), response(r),
+                        r.points(), r.comment(), r.manual()));
             }
         }
         return out;
@@ -194,6 +201,16 @@ public class QuizReportService {
         byQuestion.forEach((questionId, rows) -> out.add(stat(questionId, rows)));
         out.sort(Comparator.comparingInt(QuestionStat::position).thenComparing(QuestionStat::name).thenComparing(s -> s.questionId().toString()));
         return out;
+    }
+
+    /** Las opciones, elementos o enunciados de la foto con su id del banco; nulo en los tipos que no tienen. */
+    private static List<OptionText> optionTexts(QuestionData data) {
+        return switch (data) {
+            case QuestionData.Choice c -> c.options().stream().map(o -> new OptionText(o.id(), o.text())).toList();
+            case QuestionData.Ordering o -> o.items().stream().map(i -> new OptionText(i.id(), i.text())).toList();
+            case QuestionData.Matching m -> m.pairs().stream().map(pr -> new OptionText(pr.id(), pr.prompt())).toList();
+            case null, default -> null;
+        };
     }
 
     private QuestionStat stat(UUID questionId, List<QuestionRow> rows) {

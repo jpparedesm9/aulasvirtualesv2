@@ -1,15 +1,9 @@
 package cloud.aulasvirtuales.lms.quiz.internal;
 
-import cloud.aulasvirtuales.lms.material.ActivityItemView;
-import cloud.aulasvirtuales.lms.material.ItemKind;
-import cloud.aulasvirtuales.lms.material.Materials;
-import cloud.aulasvirtuales.lms.quiz.QuizGradeChanged;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.Attempt;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.QuestionRow;
 import cloud.aulasvirtuales.lms.quiz.internal.ManualGradingService.GradeState;
 import cloud.aulasvirtuales.lms.quiz.internal.QuizAccess.Ctx;
-import cloud.aulasvirtuales.lms.quiz.internal.QuizGrades.AttemptGrade;
-import cloud.aulasvirtuales.lms.quiz.internal.QuizGrades.GradeMethod;
 import cloud.aulasvirtuales.lms.quiz.internal.QuizStore.Config;
 import cloud.aulasvirtuales.lms.quiz.internal.grading.Graders;
 import cloud.aulasvirtuales.lms.quiz.internal.grading.QuestionData;
@@ -28,7 +22,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -40,11 +33,12 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <ul>
  *   <li>Solo si es compatible con la foto de cada intento: el mismo tipo ({@code typeChanged}) y el mismo conjunto de {@code id} de
- *       opciones, pares o elementos ({@code optionsChanged}); si no, 409 {@code QUIZ_REGRADE_INCOMPATIBLE} con {@code reason}.</li>
+ *       opciones, pares o elementos y, en emparejar, los mismos textos de respuesta ({@code optionsChanged}; {@link #shape}); si no,
+ *       409 {@code QUIZ_REGRADE_INCOMPATIBLE} con {@code reason}.</li>
  *   <li>Una respuesta calificada a mano ({@code manual}) no cambia, ni su foto: la vista previa la cuenta aparte.</li>
  *   <li>Al aplicar, reemplaza {@code data} en la foto de las demás, guarda la corrección nueva, escribe el historial {@code REGRADE} de
- *       cada pregunta cuyos puntos cambian y, por cada persona cuya nota del cuestionario cambia, publica {@link QuizGradeChanged} y
- *       avisa {@code quiz.graded} (si ya ve su nota).</li>
+ *       cada pregunta cuya corrección cambia (fracción o puntos) y, por cada persona cuya nota del cuestionario cambia, publica
+ *       {@code QuizGradeChanged} y avisa {@code quiz.graded} ({@link QuizGradeUpdates}).</li>
  * </ul>
  * La vista previa no escribe nada. Bloqueos como el intento: {@code course_item FOR KEY SHARE} y luego los intentos {@code FOR UPDATE}
  * en orden de id.
@@ -62,9 +56,10 @@ public class RegradeService {
     /** La corrección nueva de una pregunta no manual de un intento (fracción y puntos nulos: el tipo no se corrige solo). */
     private record Regraded(QuestionRow row, BigDecimal fraction, BigDecimal points) {
 
-        boolean pointsChanged() {
-            return row.points() == null ? points != null : points == null || row.points().compareTo(points) != 0;
-        }
+        /** Cambia la corrección: la fracción o los puntos (una fracción nueva con los mismos puntos a 4 decimales también cuenta). */
+        boolean changed() { return differ(row.fraction(), fraction) || differ(row.points(), points); }
+
+        private static boolean differ(BigDecimal a, BigDecimal b) { return a == null ? b != null : b == null || a.compareTo(b) != 0; }
     }
 
     /** Qué pasaría: las correcciones por intento, el resumen y, si no se puede, por qué. */
@@ -74,20 +69,16 @@ public class RegradeService {
     private final QuizReportService report;
     private final AttemptStore store;
     private final BankStore bank;
-    private final Materials materials;
-    private final QuizNotifier notifier;
-    private final ApplicationEventPublisher events;
+    private final QuizGradeUpdates grades;
     private final ObjectMapper json;
 
-    RegradeService(QuizAccess access, QuizReportService report, AttemptStore store, BankStore bank, Materials materials,
-                   QuizNotifier notifier, ApplicationEventPublisher events, ObjectMapper json) {
+    RegradeService(QuizAccess access, QuizReportService report, AttemptStore store, BankStore bank, QuizGradeUpdates grades,
+                   ObjectMapper json) {
         this.access = access;
         this.report = report;
         this.store = store;
         this.bank = bank;
-        this.materials = materials;
-        this.notifier = notifier;
-        this.events = events;
+        this.grades = grades;
         this.json = json;
     }
 
@@ -116,18 +107,17 @@ public class RegradeService {
             throw new DomainException(ErrorCode.QUIZ_REGRADE_INCOMPATIBLE).withProperty("reason", plan.incompatible());
         }
 
-        Set<UUID> touchedUsers = plan.byAttempt().entrySet().stream().filter(e -> e.getValue().stream().anyMatch(Regraded::pointsChanged))
+        Set<UUID> touchedUsers = plan.byAttempt().entrySet().stream().filter(e -> e.getValue().stream().anyMatch(Regraded::changed))
                 .map(e -> e.getKey().userId()).collect(Collectors.toCollection(LinkedHashSet::new));
-        GradeMethod method = GradeMethod.valueOf(c.gradeMethod());
         Map<UUID, Optional<BigDecimal>> before = new LinkedHashMap<>();
-        for (UUID u : touchedUsers) before.put(u, grade(itemId, u, method, c.maxPoints()));
+        for (UUID u : touchedUsers) before.put(u, grades.current(c, u));
 
         Instant now = QuizReportService.now();
         String data = json.writerFor(QuestionData.class).writeValueAsString(q.data());
         plan.byAttempt().forEach((a, regraded) -> {
             boolean any = false;
             for (Regraded r : regraded) {
-                boolean changed = r.pointsChanged();
+                boolean changed = r.changed();
                 store.regrade(r.row().id(), data, r.fraction(), r.points(), changed ? now : null);
                 if (!changed) continue;
                 any = true;
@@ -138,16 +128,7 @@ public class RegradeService {
             if (any) store.updateResult(a.id(), a.state(), QuizGrades.rawPoints(store.questions(a.id())));
         });
 
-        String title = null;
-        for (UUID u : touchedUsers) {
-            Optional<BigDecimal> after = grade(itemId, u, method, c.maxPoints());
-            if (same(before.get(u), after)) continue;
-            events.publishEvent(new QuizGradeChanged(courseId, itemId, u, now));
-            if (after.isPresent() && report.marksShown(c, u, now)) {
-                if (title == null) title = materials.activityItem(courseId, itemId, ItemKind.QUIZ).map(ActivityItemView::title).orElse("");
-                notifier.graded(courseId, itemId, title, u, ctx.userId(), after.get(), c.maxPoints());
-            }
-        }
+        for (UUID u : touchedUsers) grades.publishIfChanged(c, u, before.get(u), ctx.userId(), now);
         return plan.summary();
     }
 
@@ -163,7 +144,7 @@ public class RegradeService {
     }
 
     private Plan plan(BankStore.Question q, List<Attempt> attempts, Map<UUID, List<QuestionRow>> rows) {
-        Set<String> ids = ids(q.data());
+        Object shape = shape(q.data());
         String incompatible = null;
         Map<Attempt, List<Regraded>> byAttempt = new LinkedHashMap<>();
         int changed = 0;
@@ -174,7 +155,7 @@ public class RegradeService {
             List<QuestionRow> mine = rows.getOrDefault(a.id(), List.of());
             for (QuestionRow r : mine) {
                 if (r.snapshot().type() != q.type()) incompatible = "typeChanged";
-                else if (incompatible == null && !ids(r.snapshot().data()).equals(ids)) incompatible = "optionsChanged";
+                else if (incompatible == null && !shape(r.snapshot().data()).equals(shape)) incompatible = "optionsChanged";
             }
             if (incompatible != null) continue;
             List<Regraded> regraded = new ArrayList<>();
@@ -187,10 +168,10 @@ public class RegradeService {
                 }
                 Regraded g = regrade(q, r);
                 regraded.add(g);
-                if (g.pointsChanged()) delta = delta.add(nz(g.points())).subtract(nz(r.points()));
+                if (g.changed()) delta = delta.add(nz(g.points())).subtract(nz(r.points()));
             }
             byAttempt.put(a, regraded);
-            if (regraded.stream().anyMatch(Regraded::pointsChanged)) {
+            if (regraded.stream().anyMatch(Regraded::changed)) {
                 changed++;
                 if (delta.signum() > 0) up++;
                 else if (delta.signum() < 0) down++;
@@ -209,24 +190,25 @@ public class RegradeService {
         return new Regraded(r, fraction.get(), fraction.get().multiply(r.pointsMax()).setScale(4, RoundingMode.HALF_UP));
     }
 
-    /** Los {@code id} de opciones, pares o elementos; vacío en los tipos que no tienen. */
-    static Set<String> ids(QuestionData data) {
+    /**
+     * Lo que debe conservarse para que las respuestas guardadas sigan significando lo mismo: los {@code id} de opciones, pares o
+     * elementos; en emparejar, además, los textos de las respuestas (de los pares y los distractores, sin espacios de los bordes, con sus
+     * repeticiones), porque la respuesta guardada es «id del par → texto elegido» y corregir un texto la volvería incorrecta. Vacío en
+     * los tipos sin opciones.
+     */
+    static Object shape(QuestionData data) {
         return switch (data) {
             case QuestionData.Choice c -> c.options().stream().map(QuestionData.Choice.Option::id).collect(Collectors.toSet());
-            case QuestionData.Matching m -> m.pairs().stream().map(QuestionData.Matching.Pair::id).collect(Collectors.toSet());
+            case QuestionData.Matching m -> {
+                List<String> answers = new ArrayList<>();
+                m.pairs().forEach(p -> answers.add(p.answer() == null ? "" : p.answer().strip()));
+                if (m.distractors() != null) m.distractors().forEach(d -> answers.add(d == null ? "" : d.strip()));
+                answers.sort(null);
+                yield List.of(m.pairs().stream().map(QuestionData.Matching.Pair::id).collect(Collectors.toSet()), answers);
+            }
             case QuestionData.Ordering o -> o.items().stream().map(QuestionData.Ordering.OrderItem::id).collect(Collectors.toSet());
             case null, default -> Set.of();
         };
-    }
-
-    /** La nota del cuestionario de la persona con el método (sobre sus intentos reales calificados). */
-    private Optional<BigDecimal> grade(UUID itemId, UUID userId, GradeMethod method, BigDecimal maxPoints) {
-        return QuizGrades.grade(method, store.attemptsOf(itemId, userId, false).stream().filter(a -> Attempt.GRADED.equals(a.state()))
-                .map(a -> new AttemptGrade(a.number(), a.rawPoints(), a.rawMax())).toList(), maxPoints);
-    }
-
-    private static boolean same(Optional<BigDecimal> a, Optional<BigDecimal> b) {
-        return a.isPresent() == b.isPresent() && (a.isEmpty() || a.get().compareTo(b.get()) == 0);
     }
 
     private static BigDecimal nz(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }

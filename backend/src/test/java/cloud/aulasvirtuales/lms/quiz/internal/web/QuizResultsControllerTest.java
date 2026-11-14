@@ -69,6 +69,11 @@ class QuizResultsControllerTest extends QuizFlowSupport {
         return tenantQuery(String.class, "SELECT state FROM quiz_attempt WHERE id = ?::uuid", attemptId);
     }
 
+    /** Los cuerpos de los avisos {@code quiz.graded} de la alumna. */
+    private List<String> gradedNotices() {
+        return TenantApi.json(api.get(student, "/api/tenant/notifications"), "$.items[?(@.type=='quiz.graded')].body");
+    }
+
     private List<QuizGradeChanged> gradeEvents() { return events.stream(QuizGradeChanged.class).toList(); }
 
     private String createGroup(String name) {
@@ -161,16 +166,56 @@ class QuizResultsControllerTest extends QuizFlowSupport {
                 .isTrue();
         assertThat(TenantApi.<List<Object>>json(api.get(teacher, results() + "/to-grade"), "$")).isEmpty();
         assertThat(TenantApi.<Number>json(api.get(teacher, results() + "/attempts"), "$.items[0].grade").doubleValue()).isEqualTo(9.5);
-        // la alumna recibe el aviso con su nota
-        List<String> notices = TenantApi.json(api.get(student, "/api/tenant/notifications"), "$.items[?(@.type=='quiz.graded')].link");
-        assertThat(notices).hasSize(1);
+        // la alumna recibe el aviso con su nota del cuestionario
+        assertThat(gradedNotices()).singleElement().asString().contains("9.5");
 
-        // corregir a mano una pregunta automática también queda en el historial y vuelve a publicar
+        // corregir a mano una pregunta automática también queda en el historial, vuelve a publicar y avisa la nota nueva
         events.clear();
         assertThat(grade(teacher, id, 0, "{\"points\":1}")).hasStatusOk();
         assertThat(tenantQuery(String.class, "SELECT raw_points::text FROM quiz_attempt WHERE id = ?::uuid", id)).isEqualTo("8.5000");
         assertThat(gradeEvents()).hasSize(1);
         assertThat(tenantQuery(Integer.class, "SELECT count(*) FROM quiz_grade_history WHERE attempt_id = ?::uuid", id)).isEqualTo(3);
+        assertThat(gradedNotices()).hasSize(2).anySatisfy(b -> assertThat(b).contains("8.5"));
+
+        // la misma nota otra vez (solo cambia el comentario): historial, pero ni evento ni aviso
+        events.clear();
+        assertThat(grade(teacher, id, 0, "{\"points\":1,\"comment\":\"Revisado\"}")).hasStatusOk();
+        assertThat(gradeEvents()).isEmpty();
+        assertThat(gradedNotices()).hasSize(2);
+        assertThat(tenantQuery(Integer.class, "SELECT count(*) FROM quiz_grade_history WHERE attempt_id = ?::uuid", id)).isEqualTo(4);
+    }
+
+    @Test
+    void theNoticeCarriesTheQuizGradeNotTheAttemptGrade() {
+        // con «la nota más alta» (por omisión) la nota del cuestionario es la del mejor intento, no la del último calificado
+        assertThat(api.patch(teacher, quiz(quizId), "{\"maxAttempts\":2}")).hasStatusOk();
+        String first = take(student, "Cuatro");
+        assertThat(grade(teacher, first, 1, "{\"points\":3}")).hasStatusOk();
+        assertThat(grade(teacher, first, 2, "{\"points\":5}")).hasStatusOk();
+        assertThat(gradedNotices()).singleElement().asString().contains("10 ");
+        String second = take(student, "Cinco");
+        events.clear();
+        assertThat(grade(teacher, second, 1, "{\"points\":0}")).hasStatusOk();
+        assertThat(gradeEvents()).isEmpty();                    // sigue por calificar: la celda no tiene nota ni antes ni después
+        assertThat(grade(teacher, second, 2, "{\"points\":1}")).hasStatusOk();
+        assertThat(state(second)).isEqualTo("GRADED");
+        // la celda vuelve de «por calificar» a una nota: se publica, y el aviso lleva la del cuestionario (10), no la del intento (1)
+        assertThat(gradeEvents()).hasSize(1);
+        assertThat(gradedNotices()).hasSize(2).allSatisfy(b -> assertThat(b).contains("10 ").doesNotContain(" 1 "));
+    }
+
+    @Test
+    void toGradeByPositionIsRenderable() {
+        String id = take(student, "Cuatro");
+        var r = api.get(teacher, results() + "/to-grade?position=0");
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(r, "$[*].attemptId")).containsExactly(id);
+        // la respuesta en la forma del banco y las opciones de la foto con su id: el texto elegido se resuelve sin claves del intento
+        assertThat(TenantApi.<List<String>>json(r, "$[0].response.optionIds")).containsExactly("a");
+        assertThat(TenantApi.<List<String>>json(r, "$[0].options[?(@.id=='a')].text")).containsExactly("Cuatro");
+        assertThat(TenantApi.<List<String>>json(r, "$[0].options[*].text")).containsExactly("Cuatro", "Cinco");
+        assertThat(TenantApi.<Number>json(r, "$[0].points").doubleValue()).isEqualTo(2.0);
+        assertThat(TenantApi.<Boolean>json(r, "$[0].manual")).isFalse();
     }
 
     @Test

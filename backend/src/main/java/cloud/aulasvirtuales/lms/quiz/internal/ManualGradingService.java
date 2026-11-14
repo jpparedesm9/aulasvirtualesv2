@@ -1,9 +1,5 @@
 package cloud.aulasvirtuales.lms.quiz.internal;
 
-import cloud.aulasvirtuales.lms.material.ActivityItemView;
-import cloud.aulasvirtuales.lms.material.ItemKind;
-import cloud.aulasvirtuales.lms.material.Materials;
-import cloud.aulasvirtuales.lms.quiz.QuizGradeChanged;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.Attempt;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.QuestionRow;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptViews.AttemptView;
@@ -15,8 +11,8 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -25,8 +21,8 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Calificar a mano una pregunta de un intento enviado (spec §8; {@code assignment:grade}, por paralelo): un ensayo o, para corregir,
  * una pregunta automática. Queda {@code manual} (recalificar ya no la toca) y en el historial ({@code MANUAL}). Cuando el intento ya no
- * tiene ensayos sin calificar pasa a {@code GRADED}: publica {@link QuizGradeChanged} y avisa {@code quiz.graded} (si la persona ya ve
- * su nota). Corregir un intento ya calificado vuelve a publicar el evento si sus puntos cambian, sin avisar.
+ * tiene ensayos sin calificar pasa a {@code GRADED}. Si con eso cambia la nota del cuestionario de la persona, publica
+ * {@code QuizGradeChanged} y avisa {@code quiz.graded} con esa nota, con la misma regla que recalificar ({@link QuizGradeUpdates}).
  *
  * <p>Bloqueos como el intento: {@code course_item FOR KEY SHARE} y luego la fila del intento {@code FOR UPDATE}.
  */
@@ -38,19 +34,14 @@ public class ManualGradingService {
     private final QuizAccess access;
     private final QuizReportService report;
     private final AttemptStore store;
-    private final Materials materials;
-    private final QuizNotifier notifier;
-    private final ApplicationEventPublisher events;
+    private final QuizGradeUpdates grades;
     private final ObjectMapper json;
 
-    ManualGradingService(QuizAccess access, QuizReportService report, AttemptStore store, Materials materials, QuizNotifier notifier,
-                         ApplicationEventPublisher events, ObjectMapper json) {
+    ManualGradingService(QuizAccess access, QuizReportService report, AttemptStore store, QuizGradeUpdates grades, ObjectMapper json) {
         this.access = access;
         this.report = report;
         this.store = store;
-        this.materials = materials;
-        this.notifier = notifier;
-        this.events = events;
+        this.grades = grades;
         this.json = json;
     }
 
@@ -90,6 +81,7 @@ public class ManualGradingService {
                 .orElseThrow(QuizInput::notFound);
         if (points.compareTo(row.pointsMax()) > 0) throw QuizInput.invalid("points", "range");
 
+        Optional<BigDecimal> before = grades.current(c, a.userId());
         Instant now = QuizReportService.now();
         BigDecimal stored = points.setScale(4, RoundingMode.UNNECESSARY);
         BigDecimal fraction = row.pointsMax().signum() == 0 ? BigDecimal.ZERO.setScale(QuizGrades.SCALE)
@@ -100,19 +92,8 @@ public class ManualGradingService {
 
         var rows = store.questions(a.id());
         boolean pending = rows.stream().anyMatch(r -> r.snapshot().type() == QuestionType.ESSAY && r.fraction() == null);
-        String state = pending ? a.state() : Attempt.GRADED;
-        BigDecimal raw = QuizGrades.rawPoints(rows);
-        store.updateResult(a.id(), state, raw);
-        boolean becameGraded = !Attempt.GRADED.equals(a.state()) && Attempt.GRADED.equals(state);
-        boolean changed = a.rawPoints() == null || a.rawPoints().compareTo(raw) != 0;
-        if (Attempt.GRADED.equals(state) && (becameGraded || changed)) {
-            events.publishEvent(new QuizGradeChanged(courseId, itemId, a.userId(), now));
-        }
-        if (becameGraded && report.marksShown(c, a.userId(), now)) {
-            String title = materials.activityItem(courseId, itemId, ItemKind.QUIZ).map(ActivityItemView::title).orElse("");
-            notifier.graded(courseId, itemId, title, a.userId(), ctx.userId(), QuizGrades.attemptGrade(raw, a.rawMax(), c.maxPoints()),
-                    c.maxPoints());
-        }
+        store.updateResult(a.id(), pending ? a.state() : Attempt.GRADED, QuizGrades.rawPoints(rows));
+        grades.publishIfChanged(c, a.userId(), before, ctx.userId(), now);
         return report.staffView(store.find(a.id()).orElseThrow(), c);
     }
 }

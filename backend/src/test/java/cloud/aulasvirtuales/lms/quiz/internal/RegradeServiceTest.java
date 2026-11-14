@@ -176,6 +176,87 @@ class RegradeServiceTest extends QuizFlowSupport {
     }
 
     @Test
+    void aFixedMatchingAnswerTextIsIncompatible() {
+        String matching = question(courseId, "MATCHING", "Capitales", matchingData("Quitto", "Ecuador"), null);
+        String other = newQuiz(courseId, "Emparejar");
+        structure(other, "[{\"questionId\":\"%s\"}]".formatted(matching));
+        publish(other);
+        String id = startAttemptAs(student, other);
+        var view = api.get(student, quiz(other) + "/attempts/" + id);
+        String ecuador = TenantApi.<java.util.List<String>>json(view, "$.questions[0].options[?(@.text=='Ecuador')].id").getFirst();
+        String quitto = TenantApi.<java.util.List<String>>json(view, "$.questions[0].answers[?(@.text=='Quitto')].id").getFirst();
+        answerAs(student, other, id, 0, "{\"type\":\"matched\",\"pairIdToAnswer\":{\"%s\":\"%s\"}}".formatted(ecuador, quitto));
+        submitAs(student, other, id);
+        String regrade = quiz(other) + "/results/regrade";
+        String body = "{\"questionId\":\"%s\"}".formatted(matching);
+
+        // cambiar un enunciado (mismos ids y mismas respuestas) sigue siendo compatible
+        editMatching(matching, matchingData("Quitto", "Ecuador continental"));
+        var fine = api.post(teacher, regrade + "/preview", body);
+        assertThat(fine).as(TenantApi.body(fine)).hasStatusOk();
+        assertThat(TenantApi.body(fine)).doesNotContain("incompatible");
+
+        // corregir la errata de una respuesta (mismo id de par) dejaría mal a quien acertó: incompatible
+        editMatching(matching, matchingData("Quito", "Ecuador"));
+        String before = fingerprint();
+        var p = api.post(teacher, regrade + "/preview", body);
+        assertThat(p).as(TenantApi.body(p)).hasStatusOk();
+        assertThat(TenantApi.<String>json(p, "$.incompatible.reason")).isEqualTo("optionsChanged");
+        var r = api.post(teacher, regrade, body);
+        assertThat(r).as(TenantApi.body(r)).hasStatus(409);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo("QUIZ_REGRADE_INCOMPATIBLE");
+        assertThat(TenantApi.<String>json(r, "$.reason")).isEqualTo("optionsChanged");
+        assertThat(fingerprint()).isEqualTo(before);
+        assertThat(tenantQuery(String.class, "SELECT fraction::text FROM quiz_attempt_question WHERE attempt_id = ?::uuid", UUID.fromString(id)))
+                .isEqualTo("0.5000000");
+    }
+
+    @Test
+    void aFractionChangeWithTheSamePointsIsStillRecorded() {
+        // 0,01 puntos: 0,5 y 0,501 dan los mismos puntos a 4 decimales (0,0050), pero la fracción cambia
+        String partial = question(courseId, "SINGLE_CHOICE", "Parcial", partialData("0.5"), null);
+        String other = newQuiz(courseId, "Pequeño");
+        structure(other, "[{\"questionId\":\"%s\",\"points\":0.01}]".formatted(partial));
+        publish(other);
+        String id = startAttemptAs(student, other);
+        answerAs(student, other, id, 0, "{\"type\":\"chosen\",\"optionIds\":[\"%s\"]}".formatted(optionKeyAs(student, other, id, 0, "Media")));
+        submitAs(student, other, id);
+        var edit = api.put(teacher, bank() + "/questions/" + partial, """
+                {"type":"SINGLE_CHOICE","name":"Parcial","textMd":"Enunciado","data":%s}""".formatted(partialData("0.501")));
+        assertThat(edit).as(TenantApi.body(edit)).hasStatusOk();
+
+        var r = api.post(teacher, quiz(other) + "/results/regrade", "{\"questionId\":\"%s\"}".formatted(partial));
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+        assertThat(TenantApi.<Integer>json(r, "$.changed")).isEqualTo(1);
+        assertThat(TenantApi.<Integer>json(r, "$.up")).isZero();
+        assertThat(TenantApi.<Integer>json(r, "$.down")).isZero();
+        assertThat(tenantQuery(String.class, """
+                SELECT concat_ws('|', fraction, points, (graded_at IS NOT NULL)::text) FROM quiz_attempt_question WHERE attempt_id = ?::uuid""",
+                UUID.fromString(id))).isEqualTo("0.5010000|0.0050|true");
+        assertThat(tenantQuery(String.class, """
+                SELECT concat_ws('|', before ->> 'fraction', after ->> 'fraction') FROM quiz_grade_history
+                 WHERE source = 'REGRADE' AND attempt_id = ?::uuid""", UUID.fromString(id))).isEqualTo("0.5000000|0.5010000");
+    }
+
+    private static String matchingData(String quitoText, String ecuadorPrompt) {
+        return """
+                {"type":"matching","pairs":[{"id":"p1","prompt":"%s","answer":"%s"},{"id":"p2","prompt":"Perú","answer":"Lima"}],
+                 "distractors":["Bogotá"]}""".formatted(ecuadorPrompt, quitoText);
+    }
+
+    private void editMatching(String questionId, String data) {
+        var r = api.put(teacher, bank() + "/questions/" + questionId, """
+                {"type":"MATCHING","name":"Capitales","textMd":"Enunciado","data":%s}""".formatted(data));
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+    }
+
+    private static String partialData(String half) {
+        return """
+                {"type":"choice","shuffle":false,"options":[{"id":"a","text":"Toda","fraction":1},{"id":"b","text":"Media","fraction":%s},
+                 {"id":"c","text":"Nada","fraction":0}]}""".formatted(half);
+    }
+
+    @Test
     void regradeNeedsCourseUpdate() {
         UUID assistantId = UUID.fromString(api.createUser(admin, "ayudante"));
         enrol(courseId, assistantId, "assistant");

@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Publica los avisos de los cuestionarios desde la transacción que los provoca; nunca avisa a quien actúa. {@code quiz.graded} solo
- * cuando un intento pasa a calificado por calificación manual o por recalificación (Tarea 10): con la corrección automática al enviar
- * la persona ya ve su resultado.
+ * cuando calificar a mano o recalificar cambia la nota del cuestionario de la persona y ella ya la ve ({@link QuizGradeUpdates}): con
+ * la corrección automática al enviar la persona ya ve su resultado.
  */
 @Component
 class QuizNotifier {
@@ -23,7 +23,10 @@ class QuizNotifier {
 
     QuizNotifier(Notifications notifications) { this.notifications = notifications; }
 
-    /** Nota del intento lista, salvo que la estudiante sea quien califica. Parámetros: título, nota (2 decimales) y máximo. */
+    /**
+     * Nota del cuestionario nueva (la del método, la que ve en «Mis notas»; nunca nula), salvo que la estudiante sea quien califica.
+     * Parámetros: título, nota (2 decimales) y máximo.
+     */
     void graded(UUID courseId, UUID itemId, String title, UUID studentId, UUID graderId, BigDecimal grade, BigDecimal maxPoints) {
         if (studentId == null || Objects.equals(studentId, graderId)) return;
         notifications.publish(new NotificationRequest(QuizNotificationTypes.GRADED, List.of(studentId), graderId, courseId,
