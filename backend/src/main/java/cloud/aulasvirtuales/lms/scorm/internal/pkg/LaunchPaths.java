@@ -1,5 +1,11 @@
 package cloud.aulasvirtuales.lms.scorm.internal.pkg;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Optional;
@@ -70,6 +76,66 @@ public final class LaunchPaths {
     public static String pathOf(String href) {
         int cut = firstOf(href, '?', '#');
         return cut >= 0 ? href.substring(0, cut) : href;
+    }
+
+    /**
+     * <b>Contrato único de {@code %XX} (R15)</b>, el mismo que aplica el Worker de contenido a la ruta pedida antes de armar la clave
+     * de R2: un {@code href} tiene inicio solo si el resultado está entre los archivos del paquete ({@link ZipItem#path}).
+     *
+     * <ol>
+     *   <li>Entrada: la ruta relativa a la raíz del paquete, sin {@code ?consulta} ni {@code #fragmento} ({@link #pathOf}).</li>
+     *   <li>Se parte por {@code /} y cada segmento se decodifica <b>una sola vez</b>: {@code %XX} (dos dígitos hexadecimales, en
+     *       mayúsculas o minúsculas) es un byte; {@code +} es un {@code +}, no un espacio; un {@code %} sin dos dígitos detrás invalida
+     *       la ruta. Los demás caracteres valen sus bytes UTF-8.</li>
+     *   <li>Los bytes de cada segmento tienen que ser UTF-8 válido (estricto); si no, la ruta no vale.</li>
+     *   <li>Ya decodificado, un segmento vacío, {@code .}, {@code ..}, o con {@code /} o {@code \} (de {@code %2F}/{@code %5C}) o con
+     *       un carácter de control (U+0000–U+001F, U+007F–U+009F) invalida la ruta.</li>
+     *   <li>El resultado se normaliza a Unicode NFC, como las rutas del {@code .zip}.</li>
+     * </ol>
+     * Una ruta sin {@code %} se decodifica a sí misma (con las mismas comprobaciones y NFC). Un archivo que se llama literalmente
+     * {@code a%20b.html} se pide como {@code a%2520b.html}.
+     *
+     * @return la ruta decodificada, o vacío si no vale
+     */
+    public static Optional<String> decodeStrict(String path) {
+        if (path == null || path.isEmpty()) return Optional.empty();
+        StringBuilder out = new StringBuilder(path.length());
+        for (String segment : path.split("/", -1)) {
+            String decoded = decodeSegment(segment);
+            if (decoded == null || decoded.isEmpty() || decoded.equals(".") || decoded.equals("..")) return Optional.empty();
+            for (int i = 0; i < decoded.length(); i++) {
+                char c = decoded.charAt(i);
+                if (c == '/' || c == '\\' || c < 0x20 || (c >= 0x7f && c <= 0x9f)) return Optional.empty();
+            }
+            if (!out.isEmpty()) out.append('/');
+            out.append(decoded);
+        }
+        return Optional.of(Normalizer.normalize(out, Normalizer.Form.NFC));
+    }
+
+    private static String decodeSegment(String segment) {
+        if (segment.indexOf('%') < 0) return segment;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(segment.length());
+        for (int i = 0; i < segment.length(); ) {
+            int cp = segment.codePointAt(i);
+            if (cp == '%') {
+                if (i + 2 >= segment.length()) return null;
+                int hi = Character.digit(segment.charAt(i + 1), 16);
+                int lo = Character.digit(segment.charAt(i + 2), 16);
+                if (hi < 0 || lo < 0) return null;
+                bytes.write(hi * 16 + lo);
+                i += 3;
+            } else {
+                bytes.writeBytes(Character.toString(cp).getBytes(StandardCharsets.UTF_8));
+                i += Character.charCount(cp);
+            }
+        }
+        try {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
+        } catch (CharacterCodingException e) {
+            return null;
+        }
     }
 
     /** Una referencia que no es relativa al paquete: con esquema ({@code http:}, {@code C:}…) o que empieza por {@code /}. */

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+import org.apache.commons.compress.archivers.zip.Zip64Mode;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream;
 
@@ -80,8 +81,14 @@ public final class ScormTestZips {
 
     /** Un {@code .zip} con estas entradas, en este orden y sin ninguna comprobación. */
     public static Path crafted(List<Crafted> entries) {
+        return crafted(entries, false);
+    }
+
+    /** Como {@link #crafted(List)}; con {@code zip64}, escribe siempre los registros ZIP64 (fin de directorio y extras). */
+    public static Path crafted(List<Crafted> entries, boolean zip64) {
         Path zip = temp();
         try (ZipArchiveOutputStream out = new ZipArchiveOutputStream(zip)) {
+            if (zip64) out.setUseZip64(Zip64Mode.Always);
             for (Crafted c : entries) {
                 int mode = c.symlink() ? 0120777 : c.name().endsWith("/") ? 040755 : 0100644;
                 out.putArchiveEntry(verbatim(c.name(), mode));
@@ -105,6 +112,21 @@ public final class ScormTestZips {
                 setName(name);
             }
         };
+    }
+
+    /** Una copia del {@code .zip} con estos bytes delante (como un autoextraíble), sin corregir sus desplazamientos. */
+    public static Path prepend(Path zip, byte[] prefix) {
+        Path out = temp();
+        try {
+            byte[] body = Files.readAllBytes(zip);
+            byte[] all = new byte[prefix.length + body.length];
+            System.arraycopy(prefix, 0, all, 0, prefix.length);
+            System.arraycopy(body, 0, all, prefix.length, body.length);
+            Files.write(out, all);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out;
     }
 
     /** Un archivo que no es un {@code .zip}. */

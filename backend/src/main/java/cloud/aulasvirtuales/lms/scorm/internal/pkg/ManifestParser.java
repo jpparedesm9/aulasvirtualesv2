@@ -2,16 +2,12 @@ package cloud.aulasvirtuales.lms.scorm.internal.pkg;
 
 import cloud.aulasvirtuales.lms.scorm.internal.pkg.PackageFailure.Reason;
 import java.io.BufferedInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -37,9 +33,11 @@ import javax.xml.stream.XMLStreamReader;
  *   <li>Tipo: {@code adlcp:scormtype} (1.2) o {@code adlcp:scormType} (2004), {@code sco} → {@code SCO}, otro → {@code ASSET}; un ítem
  *       sin recurso es {@code FOLDER}.</li>
  *   <li>Inicio: {@code xml:base} del manifiesto, de {@code <resources>} y del recurso + {@code href}, sin salir de la raíz. Un
- *       {@code href} ausente, absoluto o que no está entre los archivos (sin {@code ?consulta} ni {@code #fragmento}, tal cual o
- *       decodificado de {@code %XX}) deja el nodo como {@code ASSET} sin inicio; sin ningún nodo con inicio → {@code no-launch}.</li>
- *   <li>Versión: {@code schemaversion} ({@code 1.2}; {@code CAM 1.3} o {@code 2004 …}) o los espacios de nombres {@code adlcp_v1p3} /
+ *       {@code href} ausente, absoluto o cuya ruta (sin {@code ?consulta} ni {@code #fragmento}, decodificada según el contrato
+ *       único de {@link LaunchPaths#decodeStrict}) no está entre los archivos deja el nodo como {@code ASSET} sin inicio; sin ningún
+ *       nodo con inicio → {@code no-launch}.</li>
+ *   <li>Versión: {@code schemaversion} ({@code 1.2}; algo con {@code 1.3} o {@code 2004}, como {@code CAM 1.3} o
+ *       {@code SCORM 2004 4th Edition}) o los espacios de nombres {@code adlcp_v1p3} /
  *       {@code adlcp_rootv1p2}; si no, 1.2.</li>
  *   <li>Columnas de {@code scorm_sco}: identificador obligatorio, único y de hasta {@value #MAX_IDENTIFIER} caracteres (si no,
  *       {@code bad-manifest}); título por defecto el identificador y recortado a {@value #MAX_TITLE}; {@code masteryscore} de 0 a 100
@@ -78,7 +76,9 @@ public final class ManifestParser {
         Node organization = defaultOrganization(root.child("organizations"));
         String title = organization == null ? null : blankToNull(clip(organization.childText("title")));
 
-        Tree tree = new Tree(files, root.attr("xml:base"), resources == null ? null : resources.attr("xml:base"), resourcesById);
+        Set<String> nfcFiles = new HashSet<>();
+        for (String f : files) nfcFiles.add(Normalizer.normalize(f, Normalizer.Form.NFC));
+        Tree tree = new Tree(nfcFiles, root.attr("xml:base"), resources == null ? null : resources.attr("xml:base"), resourcesById);
         if (organization != null) {
             for (Node item : organization.all("item")) tree.walk(item, null);
         }
@@ -92,7 +92,7 @@ public final class ManifestParser {
         Node metadata = root.child("metadata");
         String declared = metadata == null ? "" : metadata.childText("schemaversion").strip().toLowerCase(Locale.ROOT);
         if (declared.equals("1.2")) return ScormVersion.V12;
-        if (declared.startsWith("2004") || declared.contains("1.3")) return ScormVersion.V2004;
+        if (declared.contains("2004") || declared.contains("1.3")) return ScormVersion.V2004;
         if (namespaces.stream().anyMatch(ns -> ns.toLowerCase(Locale.ROOT).contains("adlcp_v1p3"))) return ScormVersion.V2004;
         if (namespaces.stream().anyMatch(ns -> ns.toLowerCase(Locale.ROOT).contains("adlcp_rootv1p2"))) return ScormVersion.V12;
         return ScormVersion.V12;
@@ -129,7 +129,7 @@ public final class ManifestParser {
             String identifier = strip(item.attr("identifier"));
             if (identifier == null || identifier.isEmpty()) throw bad("ítem sin identifier");
             if (identifier.length() > MAX_IDENTIFIER) throw bad("identifier de más de " + MAX_IDENTIFIER + " caracteres");
-            if (!identifiers.add(identifier)) throw bad("identifier repetido: " + identifier);
+            if (!identifiers.add(identifier)) throw bad("identifier repetido: " + ZipInspector.printable(identifier));
             if (nodes.size() >= MAX_NODES) throw bad("más de " + MAX_NODES + " ítems");
 
             String title = blankToNull(clip(item.childText("title")));
@@ -166,10 +166,8 @@ public final class ManifestParser {
             }
             Optional<String> resolved = LaunchPaths.resolve(parts.toArray(String[]::new));
             if (resolved.isEmpty()) return Optional.empty();
-            String path = LaunchPaths.pathOf(resolved.get());
-            if (files.contains(path)) return resolved;
-            String decoded = percentDecode(path);
-            return decoded != null && files.contains(decoded) ? resolved : Optional.empty();
+            Optional<String> path = LaunchPaths.decodeStrict(LaunchPaths.pathOf(resolved.get()));
+            return path.isPresent() && files.contains(path.get()) ? resolved : Optional.empty();
         }
     }
 
@@ -217,36 +215,6 @@ public final class ManifestParser {
         if (t.length() <= MAX_TITLE) return t;
         int end = Character.isHighSurrogate(t.charAt(MAX_TITLE - 1)) ? MAX_TITLE - 1 : MAX_TITLE;
         return t.substring(0, end).strip();
-    }
-
-    /** {@code %XX} → bytes UTF-8; null si no hay {@code %}, está mal formado o no es UTF-8 válido. */
-    private static String percentDecode(String s) {
-        if (s.indexOf('%') < 0) return null;
-        ByteArrayOutputStream out = new ByteArrayOutputStream(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '%') {
-                if (i + 2 >= s.length()) return null;
-                int hi = Character.digit(s.charAt(i + 1), 16);
-                int lo = Character.digit(s.charAt(i + 2), 16);
-                if (hi < 0 || lo < 0) return null;
-                out.write(hi * 16 + lo);
-                i += 2;
-            } else {
-                byte[] b = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
-                if (Character.isHighSurrogate(c) && i + 1 < s.length()) {
-                    b = s.substring(i, i + 2).getBytes(StandardCharsets.UTF_8);
-                    i++;
-                }
-                out.writeBytes(b);
-            }
-        }
-        try {
-            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(out.toByteArray())).toString();
-        } catch (CharacterCodingException e) {
-            return null;
-        }
     }
 
     private static PackageFailure bad(String detail) {

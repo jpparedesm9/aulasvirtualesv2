@@ -55,6 +55,36 @@ class LaunchPathsTest {
     }
 
     @Test
+    void decodesPercentEscapesOnceAndStrictly() {
+        assertThat(LaunchPaths.decodeStrict("a%20b.html")).contains("a b.html");
+        assertThat(LaunchPaths.decodeStrict("m%C3%B3dulo/a.html")).contains("m\u00f3dulo/a.html");
+        assertThat(LaunchPaths.decodeStrict("a%2520b.html")).contains("a%20b.html");
+        assertThat(LaunchPaths.decodeStrict("a+b.html")).contains("a+b.html");
+        assertThat(LaunchPaths.decodeStrict("m1/index.html")).contains("m1/index.html");
+        // NFD → NFC, como las rutas del .zip
+        assertThat(LaunchPaths.decodeStrict("cafe\u0301.html")).contains("caf\u00e9.html");
+        assertThat(LaunchPaths.decodeStrict("cafe%CC%81.html")).contains("caf\u00e9.html");
+    }
+
+    @Test
+    void rejectsWhatDecodingCouldSmuggleIn() {
+        assertThat(LaunchPaths.decodeStrict("%2e%2e/x.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("%2E/x.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%2Fb.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%2fb.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%5Cb.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%00.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%zz.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%2.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a%C3.html")).isEmpty(); // UTF-8 incompleto
+        assertThat(LaunchPaths.decodeStrict("a%FF.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a//b.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("a\\b.html")).isEmpty();
+        assertThat(LaunchPaths.decodeStrict("")).isEmpty();
+    }
+
+    @Test
     void absoluteReferencesAreRecognized() {
         assertThat(LaunchPaths.isAbsolute("http://example.com/a.html")).isTrue();
         assertThat(LaunchPaths.isAbsolute("HTTPS://example.com/a.html")).isTrue();

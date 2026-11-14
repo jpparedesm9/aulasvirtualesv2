@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cloud.aulasvirtuales.lms.scorm.ScormTestZips;
 import cloud.aulasvirtuales.lms.scorm.ScormTestZips.Crafted;
 import cloud.aulasvirtuales.lms.scorm.internal.pkg.PackageFailure.Reason;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -119,6 +121,77 @@ class ZipInspectorTest {
         for (int i = 1; i < 20_000; i++) entries.add(file("f" + i + ".txt", "x"));
 
         assertThat(ZipInspector.inspect(ScormTestZips.crafted(entries), ZipLimits.DEFAULT).files()).hasSize(20_000);
+    }
+
+    private static List<Crafted> manyEntries(int files) {
+        List<Crafted> entries = new ArrayList<>();
+        entries.add(MANIFEST);
+        for (int i = 1; i <= files; i++) entries.add(file("f" + i + ".txt", "x"));
+        return entries;
+    }
+
+    @Test
+    void leadingBytesDoNotDisableThePreCount() {
+        // commons-compress corrige el desplazamiento por su cuenta: el recuento previo tiene que encontrar el directorio igual
+        Path shifted = ScormTestZips.prepend(ScormTestZips.crafted(manyEntries(20_000)), new byte[] {0x00});
+
+        assertThat(failure(shifted)).isEqualTo(Reason.TOO_MANY_FILES);
+        // y lo corta el recuento previo, antes de que commons-compress cargue el directorio
+        assertThat(preCount(shifted, 20_000)).isEqualTo(Reason.TOO_MANY_FILES);
+        assertThat(preCount(ScormTestZips.prepend(ScormTestZips.crafted(manyEntries(20_000), true), new byte[] {0x00}), 20_000))
+                .isIn(Reason.TOO_MANY_FILES, Reason.NOT_ZIP);
+    }
+
+    private static Reason preCount(Path zip, int maxEntries) {
+        try {
+            ZipInspector.scanCentralDirectory(zip, maxEntries);
+        } catch (PackageFailure f) {
+            return f.reason();
+        }
+        return null;
+    }
+
+    @Test
+    void leadingBytesOnAValidZipAreAccepted() throws PackageFailure {
+        Path shifted = ScormTestZips.prepend(ScormTestZips.crafted(List.of(MANIFEST, file("a.html", "x"))), new byte[] {0x00, 0x01});
+
+        assertThat(ZipInspector.inspect(shifted, ZipLimits.DEFAULT).files()).extracting(ZipItem::path)
+                .containsExactly("imsmanifest.xml", "a.html");
+    }
+
+    @Test
+    void zip64IsReadAndCounted() throws PackageFailure {
+        ZipReport report = ZipInspector.inspect(ScormTestZips.crafted(List.of(MANIFEST, file("a.html", "x")), true), ZipLimits.DEFAULT);
+        assertThat(report.files()).extracting(ZipItem::path).containsExactly("imsmanifest.xml", "a.html");
+
+        assertThat(failure(ScormTestZips.crafted(manyEntries(20_000), true))).isEqualTo(Reason.TOO_MANY_FILES);
+        assertThat(preCount(ScormTestZips.crafted(manyEntries(20_000), true), 20_000)).isEqualTo(Reason.TOO_MANY_FILES);
+        assertThat(preCount(ScormTestZips.crafted(manyEntries(10), true), 20_000)).isNull();
+        assertThat(failure(ScormTestZips.prepend(ScormTestZips.crafted(manyEntries(20_000), true), new byte[] {0x00})))
+                .isIn(Reason.TOO_MANY_FILES, Reason.NOT_ZIP);
+    }
+
+    @Test
+    void headersDisagreeingWithTheDeclaredTotalAreNotZip() throws IOException {
+        Path zip = ScormTestZips.crafted(List.of(MANIFEST, file("a.html", "x"), file("b.html", "y")));
+        byte[] bytes = Files.readAllBytes(zip);
+        int eocd = bytes.length - 22; // sin comentario
+        assertThat(bytes[eocd]).isEqualTo((byte) 0x50);
+        bytes[eocd + 8] = 1; // entradas en este disco
+        bytes[eocd + 10] = 1; // total: declara 1 y hay 3 cabeceras
+        Files.write(zip, bytes);
+
+        assertThat(failure(zip)).isEqualTo(Reason.NOT_ZIP);
+    }
+
+    @Test
+    void pathsAreNfcAndNfcDuplicatesAreUnsafe() throws PackageFailure {
+        String nfd = "cafe\u0301.html";
+        ZipReport report = ZipInspector.inspect(ScormTestZips.crafted(List.of(MANIFEST, file(nfd, "x"))), ZipLimits.DEFAULT);
+        assertThat(report.files().get(1).path()).isEqualTo("caf\u00e9.html");
+        assertThat(report.files().get(1).zipName()).isEqualTo(nfd);
+
+        assertThat(crafted(MANIFEST, file(nfd, "x"), file("caf\u00e9.html", "y"))).isEqualTo(Reason.UNSAFE_PATH);
     }
 
     @Test

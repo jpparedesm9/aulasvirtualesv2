@@ -150,6 +150,9 @@ class ManifestParserTest {
 
         String cam = manifest12("", "href=\"a.html\"").replace(">1.2<", ">CAM 1.3<");
         assertThat(inline(cam, Set.of("a.html")).version()).isEqualTo(ScormVersion.V2004);
+
+        String prefixed = manifest12("", "href=\"a.html\"").replace(">1.2<", ">SCORM 2004 4th Edition<");
+        assertThat(inline(prefixed, Set.of("a.html")).version()).isEqualTo(ScormVersion.V2004);
     }
 
     @Test
@@ -221,6 +224,39 @@ class ManifestParserTest {
         Manifest m = inline(manifest12("<title>t</title>", "href=\"mi%20leccion.html\""), Set.of("mi leccion.html"));
         assertThat(m.nodes().getFirst().href()).isEqualTo("mi%20leccion.html");
         assertThat(m.nodes().getFirst().kind()).isEqualTo(ScoKind.SCO);
+
+        // sin %, el href se busca tal cual; en NFD encuentra el archivo en NFC
+        assertThat(inline(manifest12("<title>t</title>", "href=\"mi leccion.html\""), Set.of("mi leccion.html")).nodes().getFirst()
+                .launchable()).isTrue();
+        assertThat(inline(manifest12("<title>t</title>", "href=\"cafe\u0301.html\""), Set.of("caf\u00e9.html")).nodes().getFirst()
+                .launchable()).isTrue();
+    }
+
+    @Test
+    void percentEscapesFollowTheSingleStrictContract() {
+        // contrato R15: se decodifica una vez; el nombre literal con %20 no cuenta
+        assertThat(failure(manifest12("<title>t</title>", "href=\"a%20b.html\""), Set.of("a%20b.html"))).isEqualTo(Reason.NO_LAUNCH);
+        assertThat(failure(manifest12("<title>t</title>", "href=\"%2e%2e/x.html\""), Set.of("x.html", "../x.html")))
+                .isEqualTo(Reason.NO_LAUNCH);
+        assertThat(failure(manifest12("<title>t</title>", "href=\"u1%2Fa.html\""), Set.of("u1/a.html"))).isEqualTo(Reason.NO_LAUNCH);
+        assertThat(failure(manifest12("<title>t</title>", "href=\"a%zz.html\""), Set.of("a%zz.html"))).isEqualTo(Reason.NO_LAUNCH);
+    }
+
+    @Test
+    void xmlBaseOnTheManifestIsChained() throws PackageFailure {
+        String xml = manifest12("<title>t</title>", "xml:base=\"m1/\" href=\"a.html\"")
+                .replace("<manifest identifier=\"M\"", "<manifest identifier=\"M\" xml:base=\"raiz/\"")
+                .replace("<resources>", "<resources xml:base=\"contenido/\">");
+        assertThat(inline(xml, Set.of("raiz/contenido/m1/a.html")).nodes().getFirst().href()).isEqualTo("raiz/contenido/m1/a.html");
+
+        String onlyManifest = manifest12("<title>t</title>", "href=\"a.html\"")
+                .replace("<manifest identifier=\"M\"", "<manifest identifier=\"M\" xml:base=\"raiz/\"");
+        assertThat(inline(onlyManifest, Set.of("raiz/a.html")).nodes().getFirst().href()).isEqualTo("raiz/a.html");
+
+        String absolute = onlyManifest.replace("xml:base=\"raiz/\"", "xml:base=\"https://example.com/\"");
+        assertThat(failure(absolute, Set.of("a.html"))).isEqualTo(Reason.NO_LAUNCH);
+        String escaping = onlyManifest.replace("xml:base=\"raiz/\"", "xml:base=\"../\"");
+        assertThat(failure(escaping, Set.of("a.html"))).isEqualTo(Reason.NO_LAUNCH);
     }
 
     @Test

@@ -8,6 +8,7 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -24,7 +25,11 @@ import org.apache.commons.compress.archivers.zip.ZipFile;
  *
  * <p>Antes de que commons-compress cargue el directorio central en memoria se recorren sus cabeceras para contarlas: un {@code .zip}
  * de 1 GiB puede declarar millones de entradas mínimas (o nombres y extras de 64 KiB cada uno) y agotar la memoria de la réplica. Ese
- * recorrido corta en {@code too-many-files} y en {@code too-large} si el directorio pasa de {@value #MAX_CENTRAL_DIRECTORY_BYTES} bytes.
+ * recorrido corta en {@code too-many-files} y en {@code too-large} si el directorio pasa de {@value #MAX_CENTRAL_DIRECTORY_BYTES} bytes, y
+ * falla cerrado ({@code not-zip}) si no cuadra con el fin de directorio.
+ *
+ * <p>Las rutas ({@link ZipItem#path}) van en Unicode NFC, como las que resuelve {@link LaunchPaths#decodeStrict}: dos nombres que solo
+ * difieren en la normalización son un duplicado.
  */
 public final class ZipInspector {
 
@@ -50,7 +55,8 @@ public final class ZipInspector {
         try (ZipFile file = ZipFile.builder().setPath(zip).setIgnoreLocalFileHeader(true).get()) {
             for (ZipArchiveEntry e : Collections.list(file.getEntries())) {
                 if (!e.isDirectory() && !isDirectoryName(e.getName()) && (!file.canReadEntryData(e) || e.getSize() < 0)) {
-                    throw new PackageFailure(Reason.NOT_ZIP, "entrada ilegible (cifrada o método no soportado): " + e.getName());
+                    throw new PackageFailure(Reason.NOT_ZIP,
+                            "entrada ilegible (cifrada o método no soportado): " + printable(e.getName()));
                 }
                 entries.add(e);
             }
@@ -65,9 +71,9 @@ public final class ZipInspector {
         Set<String> seen = new HashSet<>();
         for (ZipArchiveEntry e : entries) {
             String name = e.getName();
-            String normalized = name.replace('\\', '/');
+            String normalized = Normalizer.normalize(name.replace('\\', '/'), Normalizer.Form.NFC);
             boolean directory = e.isDirectory() || normalized.endsWith("/");
-            if (e.isUnixSymlink()) throw new PackageFailure(Reason.UNSAFE_PATH, "enlace simbólico: " + name);
+            if (e.isUnixSymlink()) throw new PackageFailure(Reason.UNSAFE_PATH, "enlace simbólico: " + printable(name));
             if (name.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES) {
                 throw new PackageFailure(Reason.UNSAFE_PATH, "nombre de más de " + MAX_NAME_BYTES + " bytes");
             }
@@ -75,7 +81,7 @@ public final class ZipInspector {
             String problem = unsafe(path);
             if (problem != null) throw new PackageFailure(Reason.UNSAFE_PATH, problem + ": " + printable(name));
             if (directory) continue;
-            if (!seen.add(path)) throw new PackageFailure(Reason.UNSAFE_PATH, "nombre duplicado: " + path);
+            if (!seen.add(path)) throw new PackageFailure(Reason.UNSAFE_PATH, "nombre duplicado: " + printable(path));
             fileEntries.add(e);
             paths.add(path);
         }
@@ -91,7 +97,8 @@ public final class ZipInspector {
             long compressed = e.getCompressedSize();
             if (size > limits.ratioFloorBytes()
                     && (compressed <= 0 || (compressed < Long.MAX_VALUE / limits.maxRatio() && size > compressed * limits.maxRatio()))) {
-                throw new PackageFailure(Reason.TOO_LARGE, "relación de compresión de más de " + limits.maxRatio() + ":1: " + e.getName());
+                throw new PackageFailure(Reason.TOO_LARGE,
+                        "relación de compresión de más de " + limits.maxRatio() + ":1: " + printable(e.getName()));
             }
         }
 
@@ -118,7 +125,10 @@ public final class ZipInspector {
         return name.endsWith("/") || name.endsWith("\\");
     }
 
-    /** {@code ""} si el manifiesto está en la raíz; {@code "D/"} si todo va dentro de una sola carpeta {@code D} que lo tiene; si no, null. */
+    /**
+     * {@code ""} si el manifiesto está en la raíz; {@code "D/"} si todo va dentro de una sola carpeta {@code D} que lo tiene; si no,
+     * null.
+     */
     private static String rootPrefix(List<String> paths) {
         if (paths.contains(ZipReport.MANIFEST)) return "";
         String root = null;
@@ -149,7 +159,8 @@ public final class ZipInspector {
         return null;
     }
 
-    private static String printable(String name) {
+    /** El nombre para el registro: como mucho 200 caracteres y los de control como {@code \\uXXXX}. */
+    static String printable(String name) {
         StringBuilder sb = new StringBuilder();
         name.codePoints().limit(200).forEach(c -> {
             if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) sb.append(String.format("\\u%04x", c));
@@ -161,14 +172,24 @@ public final class ZipInspector {
     // ------------------------------------------------------------------ recuento previo del directorio central
 
     /**
-     * Recorre las cabeceras del directorio central como lo hace commons-compress (desde el desplazamiento del fin de directorio, o del
-     * de ZIP64 si hay localizador, mientras la firma sea la de una cabecera central) y corta en {@code too-many-files} o en
-     * {@code too-large} antes de cargarlo. Lo que no sabe leer lo deja a commons-compress.
+     * Recuenta el directorio central antes de que commons-compress lo cargue, y falla cerrado: lo que no cuadra es {@code not-zip}.
+     *
+     * <ul>
+     *   <li>Fin de directorio (EOCD) y, si hay localizador ZIP64, el registro ZIP64; un localizador o registro ZIP64 inválido →
+     *       {@code not-zip}.</li>
+     *   <li>Un total declarado de más de {@code maxEntries} → {@code too-many-files}; un tamaño declarado de más de
+     *       {@value #MAX_CENTRAL_DIRECTORY_BYTES} bytes → {@code too-large}.</li>
+     *   <li>Inicio del directorio: el desplazamiento guardado si ahí hay una cabecera central; si no (bytes antepuestos, que
+     *       commons-compress corrige por su cuenta), el fin de directorio (o el registro ZIP64) menos el tamaño del directorio; si
+     *       tampoco hay cabecera ahí → {@code not-zip}.</li>
+     *   <li>Recorre las cabeceras cortando en {@code too-many-files} y {@code too-large}; un recuento distinto del total declarado →
+     *       {@code not-zip}. Así commons-compress solo carga un directorio ya contado.</li>
+     * </ul>
      */
-    private static void scanCentralDirectory(Path zip, int maxEntries) throws PackageFailure {
+    static void scanCentralDirectory(Path zip, int maxEntries) throws PackageFailure {
         try (FileChannel ch = FileChannel.open(zip, StandardOpenOption.READ)) {
             long size = ch.size();
-            if (size < EOCD_SIZE) throw new PackageFailure(Reason.NOT_ZIP, "demasiado pequeño");
+            if (size < EOCD_SIZE) throw notZip("demasiado pequeño");
             int tailLength = (int) Math.min(size, EOCD_SIZE + 0xFFFF);
             ByteBuffer tail = read(ch, size - tailLength, tailLength);
             int eocd = -1;
@@ -178,22 +199,39 @@ public final class ZipInspector {
                     break;
                 }
             }
-            if (eocd < 0) throw new PackageFailure(Reason.NOT_ZIP, "sin fin de directorio central");
+            if (eocd < 0) throw notZip("sin fin de directorio central");
             long eocdOffset = size - tailLength + eocd;
+            long declaredEntries = Short.toUnsignedInt(tail.getShort(eocd + 10));
+            long cdSize = Integer.toUnsignedLong(tail.getInt(eocd + 12));
             long cdOffset = Integer.toUnsignedLong(tail.getInt(eocd + 16));
+            long cdEnd = eocdOffset;
             if (eocdOffset >= ZIP64_LOCATOR_SIZE) {
                 ByteBuffer locator = read(ch, eocdOffset - ZIP64_LOCATOR_SIZE, ZIP64_LOCATOR_SIZE);
                 if (locator.getInt(0) == ZIP64_LOCATOR_SIG) {
                     long zip64Eocd = locator.getLong(8);
-                    if (zip64Eocd < 0 || zip64Eocd > size - 56) return;
+                    if (zip64Eocd < 0 || zip64Eocd > eocdOffset - ZIP64_LOCATOR_SIZE - 56) throw notZip("localizador ZIP64 inválido");
                     ByteBuffer record = read(ch, zip64Eocd, 56);
-                    if (record.getInt(0) != ZIP64_EOCD_SIG) return;
+                    if (record.getInt(0) != ZIP64_EOCD_SIG) throw notZip("registro ZIP64 inválido");
+                    declaredEntries = record.getLong(32);
+                    cdSize = record.getLong(40);
                     cdOffset = record.getLong(48);
+                    cdEnd = zip64Eocd;
                 }
             }
-            if (cdOffset < 0 || cdOffset >= size) return;
-            long pos = cdOffset;
-            int count = 0;
+            if (declaredEntries < 0 || declaredEntries > maxEntries) {
+                throw new PackageFailure(Reason.TOO_MANY_FILES, "declara " + Long.toUnsignedString(declaredEntries) + " entradas");
+            }
+            if (cdSize < 0 || cdSize > MAX_CENTRAL_DIRECTORY_BYTES) {
+                throw new PackageFailure(Reason.TOO_LARGE, "directorio central de más de " + MAX_CENTRAL_DIRECTORY_BYTES + " bytes");
+            }
+            long start;
+            if (headerAt(ch, cdOffset, size)) start = cdOffset;
+            else if (headerAt(ch, cdEnd - cdSize, size)) start = cdEnd - cdSize;
+            else if (declaredEntries == 0) return; // .zip vacío
+            else throw notZip("el directorio central no está donde dice el fin de directorio");
+
+            long pos = start;
+            long count = 0;
             ByteBuffer header = ByteBuffer.allocate(CFH_SIZE).order(ByteOrder.LITTLE_ENDIAN);
             while (pos + CFH_SIZE <= size) {
                 header.clear();
@@ -203,13 +241,24 @@ public final class ZipInspector {
                 int extraLength = Short.toUnsignedInt(header.getShort(30));
                 int commentLength = Short.toUnsignedInt(header.getShort(32));
                 pos += CFH_SIZE + nameLength + extraLength + commentLength;
-                if (pos - cdOffset > MAX_CENTRAL_DIRECTORY_BYTES) {
+                if (pos - start > MAX_CENTRAL_DIRECTORY_BYTES) {
                     throw new PackageFailure(Reason.TOO_LARGE, "directorio central de más de " + MAX_CENTRAL_DIRECTORY_BYTES + " bytes");
                 }
             }
+            if (count != declaredEntries) throw notZip(count + " cabeceras centrales y " + declaredEntries + " declaradas");
         } catch (IOException e) {
             throw new PackageFailure(Reason.NOT_ZIP, e.getMessage(), e);
         }
+    }
+
+    private static boolean headerAt(FileChannel ch, long position, long size) throws IOException {
+        if (position < 0 || position + CFH_SIZE > size) return false;
+        ByteBuffer sig = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
+        return readFully(ch, sig, position) == 4 && sig.getInt(0) == CFH_SIG;
+    }
+
+    private static PackageFailure notZip(String detail) {
+        return new PackageFailure(Reason.NOT_ZIP, detail);
     }
 
     private static ByteBuffer read(FileChannel ch, long position, int length) throws IOException {
