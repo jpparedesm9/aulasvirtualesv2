@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -56,12 +57,19 @@ public class ScormAccess {
      * existiera (los estudiantes tienen su propia vista de la actividad).
      */
     public Staff requireStaff(UUID courseId) {
+        return staff(courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    /**
+     * Quien pregunta, si es del personal del curso ({@code course:update} o {@code assignment:grade}); vacío si no (el lanzamiento decide
+     * así entre la vista previa y el intento). Curso inexistente o de otra institución, 404.
+     */
+    public Optional<Staff> staff(UUID courseId) {
         CourseView course = course(courseId);
         UUID me = AuthenticatedPrincipal.current().userId();
         boolean edit = permissions.has(me, Capabilities.COURSE_UPDATE, course.nodeId());
         boolean grade = permissions.has(me, Capabilities.ASSIGNMENT_GRADE, course.nodeId());
-        if (!edit && !grade) throw new DomainException(ErrorCode.NOT_FOUND);
-        return new Staff(course, me, edit, grade);
+        return edit || grade ? Optional.of(new Staff(course, me, edit, grade)) : Optional.empty();
     }
 
     /** {@code assignment:grade} en el curso: informe y CSV. */

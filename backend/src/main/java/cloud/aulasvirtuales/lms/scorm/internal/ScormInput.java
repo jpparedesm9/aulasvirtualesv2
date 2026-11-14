@@ -87,6 +87,21 @@ final class ScormInput {
         return n.decimalValue();
     }
 
+    Boolean bool(String field) {
+        JsonNode n = node(field);
+        if (n == null) return null;
+        if (!n.isBoolean()) return error(field, "invalid");
+        return n.booleanValue();
+    }
+
+    /** Un objeto JSON; si el campo es de otro tipo, {@code invalid}. */
+    JsonNode object(String field) {
+        JsonNode n = node(field);
+        if (n == null) return null;
+        if (!n.isObject()) return error(field, "invalid");
+        return n;
+    }
+
     String text(String field) {
         JsonNode n = node(field);
         if (n == null) return null;

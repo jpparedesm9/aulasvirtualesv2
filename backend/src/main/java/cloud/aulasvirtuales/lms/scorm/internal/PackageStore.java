@@ -253,6 +253,12 @@ public class PackageStore {
         return jdbc.sql(SCO + " WHERE package_id = :pkg ORDER BY position, id").param("pkg", packageId).query(PackageStore::scoRow).list();
     }
 
+    /** Un módulo por su id (de cualquier paquete de la institución: quien llama compara el paquete y el tipo). */
+    @Transactional(readOnly = true)
+    public Optional<ScoRow> sco(UUID id) {
+        return jdbc.sql(SCO + " WHERE id = :id").param("id", id).query(PackageStore::scoRow).optional();
+    }
+
     /**
      * Paquetes que el barrido puede borrar: no vigentes, sin intentos y reemplazados antes de {@code olderThan} (o, si fallaron sin
      * llegar a reemplazarse, creados antes de {@code olderThan}).

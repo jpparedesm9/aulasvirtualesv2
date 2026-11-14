@@ -4,9 +4,11 @@ import cloud.aulasvirtuales.lms.grading.AttemptGrades;
 import cloud.aulasvirtuales.lms.scorm.internal.ScoreMethod;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Nota de un intento (según el método de la actividad) y entre intentos (con {@link AttemptGrades}). Puro, sin Spring. */
 public final class ScormScoring {
@@ -18,8 +20,15 @@ public final class ScormScoring {
     /** Un módulo del paquete del intento; sin registro = {@code (false, null)}. {@code score} de 0 a 1. */
     public record ScoResult(boolean done, BigDecimal score) { }
 
-    /** Los módulos de un intento, con su número. */
-    public record AttemptTracks(int number, List<ScoResult> scos) { }
+    /**
+     * Los módulos de un intento, con su número; la nota solo mira {@code number} y {@code scos}. El resto describe el intento para las
+     * vistas ({@code /me}, informe, calificador): su id, inicio, última actividad y si está terminado ({@code finished_at}).
+     */
+    public record AttemptTracks(int number, List<ScoResult> scos, UUID id, Instant startedAt, Instant lastActivityAt, boolean finished) {
+
+        /** Solo lo que pesa en la nota (pruebas puras). */
+        public AttemptTracks(int number, List<ScoResult> scos) { this(number, scos, null, null, null, ScormScoring.finished(scos)); }
+    }
 
     /** Todos hechos; un paquete sin módulos con seguimiento (solo recursos) está terminado. */
     public static boolean finished(List<ScoResult> scos) { return scos.stream().allMatch(ScoResult::done); }

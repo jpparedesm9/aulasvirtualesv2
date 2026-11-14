@@ -191,6 +191,64 @@ public abstract class ScormFixtures extends AbstractIntegrationTest {
         return ids.isEmpty() ? null : ids.getFirst();
     }
 
+    /** Como {@link #readyActivity} y además publicada (ítem y sección): la ven y la juegan los estudiantes. */
+    protected String playableActivity(String title, String folder) {
+        String item = readyActivity(title, folder);
+        publish(item);
+        return item;
+    }
+
+    /** Cambia la configuración como la docente (exige 200). */
+    protected void configure(String itemId, String json) {
+        var r = api.patch(teacher, scorm(itemId), json);
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+    }
+
+    // ------------------------------------------------------------------ jugar
+
+    /** {@code POST /launch} como {@code token}; con {@code newAttempt} pide un intento nuevo. */
+    protected MvcTestResult launch(String token, String itemId, boolean newAttempt) {
+        return api.post(token, scorm(itemId) + "/launch", newAttempt ? "{\"newAttempt\":true}" : "{}");
+    }
+
+    /** Lanza (sin pedir intento nuevo) y exige 200. */
+    protected MvcTestResult launched(String token, String itemId) {
+        var r = launch(token, itemId, false);
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+        return r;
+    }
+
+    /** {@code GET /me} como {@code token}. */
+    protected MvcTestResult me(String token, String itemId) {
+        return api.get(token, scorm(itemId) + "/me");
+    }
+
+    /** {@code PUT} de un {@code commit}: {@code changes} es el objeto JSON de los elementos cambiados. */
+    protected MvcTestResult commit(String token, String itemId, String attemptId, String scoId, int seq, String changes, boolean terminate) {
+        return api.put(token, scorm(itemId) + "/attempts/" + attemptId + "/scos/" + scoId,
+                "{\"seq\":%d,\"changes\":%s,\"terminate\":%s}".formatted(seq, changes, terminate));
+    }
+
+    /** Como {@link #commit} y exige 200. */
+    protected MvcTestResult committed(String token, String itemId, String attemptId, String scoId, int seq, String changes) {
+        var r = commit(token, itemId, attemptId, scoId, seq, changes, false);
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+        return r;
+    }
+
+    /** El id del módulo con ese {@code identifier} en el paquete. */
+    protected String scoId(String packageId, String identifier) {
+        return tenantQuery(String.class, "SELECT id::text FROM scorm_sco WHERE package_id = ?::uuid AND identifier = ?", packageId, identifier);
+    }
+
+    /** El id del módulo con ese {@code identifier} en el paquete vigente de la actividad. */
+    protected String currentSco(String itemId, String identifier) {
+        return scoId(currentPackage(itemId), identifier);
+    }
+
+    /** Un {@code count(*)} con el tenant fijado. */
+    protected int rows(String sql, Object... args) { return tenantQuery(Integer.class, sql, args); }
+
     // ------------------------------------------------------------------ SQL y aserciones
 
     /** SQL directo con el rol de la aplicación y el tenant fijado (respeta la RLS). */
