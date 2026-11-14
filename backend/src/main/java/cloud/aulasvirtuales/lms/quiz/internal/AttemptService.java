@@ -25,6 +25,7 @@ import cloud.aulasvirtuales.lms.quiz.internal.grading.Response;
 import cloud.aulasvirtuales.lms.quiz.internal.grading.ResponseShape;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -88,12 +89,15 @@ public class AttemptService {
     private final ApplicationEventPublisher events;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
+    private final QuizPasswordThrottle passwords;
     private final SecureRandom random = new SecureRandom();
     private final QuestionPicker picker = new QuestionPicker(random);
 
     AttemptService(QuizAccess access, Materials materials, QuizStore quizzes, AttemptStore store, AttemptViews views,
-                   ProgressRecorder progress, ApplicationEventPublisher events, ObjectMapper json, PlatformTransactionManager txManager) {
+                   ProgressRecorder progress, ApplicationEventPublisher events, ObjectMapper json, PlatformTransactionManager txManager,
+                   QuizPasswordThrottle passwords) {
         this.access = access;
+        this.passwords = passwords;
         this.materials = materials;
         this.quizzes = quizzes;
         this.store = store;
@@ -134,7 +138,7 @@ public class AttemptService {
     /**
      * Empieza o retoma el intento del estudiante. Comprueba en el orden de spec §7: estudiante (403), ítem visible (404), curso
      * escribible (409), ventana (409 {@code QUIZ_NOT_OPEN}), intentos (409 {@code QUIZ_NO_ATTEMPTS_LEFT}) y clave (403
-     * {@code QUIZ_PASSWORD}); retomar el que está en curso no vuelve a mirar ventana, intentos ni clave.
+     * {@code QUIZ_PASSWORD}; tras 10 fallos en un minuto, 429 {@code RATE_LIMITED}: {@link QuizPasswordThrottle}); retomar el que está en curso no vuelve a mirar ventana, intentos ni clave.
      */
     public Started start(UUID courseId, UUID itemId, String password) {
         Ctx ctx = access.requireAttempter(courseId);
@@ -248,8 +252,14 @@ public class AttemptService {
             if (allowed != null && store.attemptsOf(itemId, me, false).size() >= allowed) {
                 throw new DomainException(ErrorCode.QUIZ_NO_ATTEMPTS_LEFT);
             }
-            if (!QuizRules.passwordMatches(c.password(), password)) {
-                throw new DomainException(ErrorCode.QUIZ_PASSWORD);
+            if (c.password() != null) {
+                // Diez claves equivocadas en un minuto (esa persona, ese cuestionario): 429 hasta que se libere, también con la buena.
+                UUID tenant = TenantContext.require();
+                passwords.check(tenant, me, itemId);
+                if (!QuizRules.passwordMatches(c.password(), password)) {
+                    passwords.failed(tenant, me, itemId);
+                    throw new DomainException(ErrorCode.QUIZ_PASSWORD);
+                }
             }
         }
         List<NewQuestion> questions = layout(c, pickQuestions(itemId, me));

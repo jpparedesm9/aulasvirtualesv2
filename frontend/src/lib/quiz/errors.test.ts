@@ -30,6 +30,11 @@ describe('quizErrorMessage', () => {
     expect(quizErrorMessage(err(422, 'UPLOAD_TOO_LARGE', { maxBytes: 2_097_152 }), t)).toBe('t:UPLOAD_TOO_LARGE{"max":"2.0 MB"}');
     expect(quizErrorMessage(err(422, 'UPLOAD_TOO_LARGE'), t)).toBe('t:UPLOAD_TOO_LARGE_GENERIC');
   });
+  it('demasiados intentos (freno de la clave o techo por IP): con la espera en segundos si llegó', () => {
+    expect(quizErrorMessage(err(429, 'RATE_LIMITED', { retryAfterSeconds: 42 }), t, 'quiz')).toBe('t:RATE_LIMITED_WAIT{"seconds":42}');
+    expect(quizErrorMessage(err(429, 'RATE_LIMITED'), t, 'quiz')).toBe('t:RATE_LIMITED');
+    expect(quizErrorMessage(err(429, 'HTTP_429'), t)).toBe('t:RATE_LIMITED');
+  });
   it('nunca muestra el texto crudo del backend', () => {
     expect(quizErrorMessage(err(500, 'WHATEVER'), t)).toBe('t:generic');
     expect(quizErrorMessage(new Error('x'), t)).toBe('t:generic');

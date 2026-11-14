@@ -125,6 +125,28 @@ describe('QuizPanel: estudiante', () => {
     expect(password).toHaveAccessibleDescription(/La clave de acceso no es correcta/);
   });
 
+  it('demasiadas claves equivocadas: 429 con la espera del cuerpo, sin marcar la clave como incorrecta', async () => {
+    student(me({ passwordRequired: true }), () => problem(429, { code: 'RATE_LIMITED', retryAfterSeconds: 42 }));
+    renderStudent();
+    const password = await screen.findByLabelText(/^Clave de acceso/);
+    await userEvent.type(password, 'tigre');
+    await userEvent.click(startButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos; espera 42 segundos y vuelve a intentarlo.');
+    expect(password).not.toBeInvalid();
+  });
+
+  it('el techo por IP (solo la cabecera Retry-After) también dice cuánto esperar; sin ella, «un minuto»', async () => {
+    let retryAfter: string | null = '60';
+    student(me(), () => new Response(JSON.stringify({ status: 429, code: 'RATE_LIMITED' }),
+      { status: 429, headers: { 'content-type': 'application/problem+json', ...(retryAfter ? { 'retry-after': retryAfter } : {}) } }));
+    renderStudent();
+    await userEvent.click(await screen.findByRole('button', { name: 'Comenzar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos; espera 60 segundos y vuelve a intentarlo.');
+    retryAfter = null;
+    await userEvent.click(startButton());
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Demasiados intentos; espera un minuto y vuelve a intentarlo.'));
+  });
+
   it('un 403 al empezar habla del cuestionario, no del banco', async () => {
     student(me(), () => problem(403, { code: 'FORBIDDEN' }));
     renderStudent();

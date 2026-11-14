@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private final Messages messages = mock(Messages.class);
-    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10, 1, 1, 10, 60, 30, 60, 60, 60, 120), new TrustedProxyResolver(new ProxyProperties(1, "")));
+    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10, 1, 1, 10, 60, 30, 60, 60, 60, 2000), new TrustedProxyResolver(new ProxyProperties(1, "")));
 
     private int post(String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
@@ -178,10 +178,10 @@ class RateLimitFilterTest {
     @Test
     void startingQuizAttemptsIsLimitedPerIpAcrossQuizzes() throws Exception {
         String ip = "203.0.113.80";
-        for (int i = 0; i < 120; i++) {
+        for (int i = 0; i < 2000; i++) {
             assertThat(request("POST", "/api/tenant/courses/c" + (i % 3) + "/quizzes/" + java.util.UUID.randomUUID() + "/attempts", ip)).isEqualTo(200);
         }
-        // otro curso u otro cuestionario no reinicia el contador: la contraseña de acceso no se puede probar sin tope
+        // otro curso u otro cuestionario no reinicia el contador (techo contra inundaciones; las claves se frenan por persona en quiz)
         assertThat(request("POST", "/api/tenant/courses/c9/quizzes/z9/attempts", ip)).isEqualTo(429);
         assertThat(request("POST", "/api/tenant/courses/c1/quizzes/z1/attempts", "203.0.113.81")).isEqualTo(200);        // por IP
         assertThat(request("GET", "/api/tenant/courses/c1/quizzes/z1/attempts", ip)).isEqualTo(200);                      // lecturas, sin límite
@@ -229,7 +229,7 @@ class RateLimitFilterTest {
 
     @Test
     void publicSiteLimitAnswers429WithRetryAfter() throws Exception {
-        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10, 5, 30, 10, 60, 30, 60, 60, 60, 120),
+        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10, 5, 30, 10, 60, 30, 60, 60, 60, 2000),
                 new TrustedProxyResolver(new ProxyProperties(1, "")));
         MockHttpServletResponse last = null;
         for (int i = 0; i < 3; i++) {

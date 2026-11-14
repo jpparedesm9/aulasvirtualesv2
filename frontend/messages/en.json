@@ -5619,6 +5619,8 @@
       "QUIZ_NOT_OPEN": "The quiz is not open right now.",
       "QUIZ_NO_ATTEMPTS_LEFT": "You have no attempts left on this quiz.",
       "QUIZ_PASSWORD": "The quiz access password is incorrect.",
+      "RATE_LIMITED": "Too many attempts; wait a minute and try again.",
+      "RATE_LIMITED_WAIT": "Too many attempts; wait {seconds, plural, one {# second} other {# seconds}} and try again.",
       "QUIZ_ATTEMPT_CLOSED": "This attempt was already submitted or ran out of time: no more changes are accepted.",
       "QUIZ_STALE_ANSWER": "This answer changed in another window: the latest version was loaded.",
       "QUIZ_STRUCTURE_LOCKED": "The quiz already has attempts: its structure can no longer be changed.",

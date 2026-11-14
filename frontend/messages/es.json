@@ -5619,6 +5619,8 @@
       "QUIZ_NOT_OPEN": "El cuestionario no está abierto en este momento.",
       "QUIZ_NO_ATTEMPTS_LEFT": "No te quedan intentos en este cuestionario.",
       "QUIZ_PASSWORD": "La clave de acceso del cuestionario no es correcta.",
+      "RATE_LIMITED": "Demasiados intentos; espera un minuto y vuelve a intentarlo.",
+      "RATE_LIMITED_WAIT": "Demasiados intentos; espera {seconds, plural, one {# segundo} other {# segundos}} y vuelve a intentarlo.",
       "QUIZ_ATTEMPT_CLOSED": "Este intento ya se envió o se acabó su tiempo: no admite más cambios.",
       "QUIZ_STALE_ANSWER": "Esta respuesta cambió en otra ventana: se cargó la última versión.",
       "QUIZ_STRUCTURE_LOCKED": "El cuestionario ya tiene intentos: su estructura no se puede cambiar.",

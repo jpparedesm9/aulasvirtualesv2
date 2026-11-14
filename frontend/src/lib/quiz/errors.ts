@@ -38,6 +38,11 @@ export function quizErrorMessage(e: unknown, t: T, context: 'bank' | 'quiz' = 'b
     const max = problemOf(e)?.maxBytes;
     return typeof max === 'number' ? t('UPLOAD_TOO_LARGE', { max: formatBytes(max) }) : t('UPLOAD_TOO_LARGE_GENERIC');
   }
+  if (e.code === 'RATE_LIMITED' || e.status === 429) {
+    // El freno de la clave (persona y cuestionario) o el techo por IP: con la espera en segundos si llegó (cuerpo o `Retry-After`).
+    const seconds = problemOf(e)?.retryAfterSeconds;
+    return typeof seconds === 'number' && seconds > 0 ? t('RATE_LIMITED_WAIT', { seconds }) : t('RATE_LIMITED');
+  }
   if (context === 'quiz' && QUIZ_WORDED.has(e.code)) return t(`quiz.${e.code}`);
   return CODES.has(e.code) ? t(e.code) : t('generic');
 }

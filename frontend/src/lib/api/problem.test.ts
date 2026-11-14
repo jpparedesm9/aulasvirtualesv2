@@ -15,6 +15,13 @@ describe('parseProblem', () => {
     const e = await parseProblem(res(422, { status: 422, code: 'THEME_INVALID', detail: 'La personalización del tema no es válida: color.accent.default: color hex #RRGGBB' }));
     expect(e.fieldErrors).toEqual({ 'color.accent.default': 'color hex #RRGGBB' });
   });
+  it('takes the wait of a 429 from Retry-After when the body lacks it (the body wins otherwise)', async () => {
+    const hdr = (body: unknown, retry: string) => new Response(JSON.stringify(body), { status: 429, headers: { 'content-type': 'application/problem+json', 'retry-after': retry } });
+    expect((await parseProblem(hdr({ status: 429, code: 'RATE_LIMITED' }, '60'))).problem?.retryAfterSeconds).toBe(60);
+    expect((await parseProblem(hdr({ status: 429, code: 'RATE_LIMITED', retryAfterSeconds: 12 }, '60'))).problem?.retryAfterSeconds).toBe(12);
+    expect((await parseProblem(hdr({ status: 429, code: 'RATE_LIMITED' }, 'Wed, 21 Oct 2015 07:28:00 GMT'))).problem?.retryAfterSeconds).toBeUndefined();
+    expect((await parseProblem(res(429, { status: 429, code: 'RATE_LIMITED' }))).problem?.retryAfterSeconds).toBeUndefined();
+  });
   it('handles non-json bodies', async () => {
     const e = await parseProblem(new Response('boom', { status: 502, headers: { 'content-type': 'text/plain' } }));
     expect(e.status).toBe(502);

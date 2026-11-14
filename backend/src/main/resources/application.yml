@@ -245,9 +245,9 @@ app:
     sso-start-per-minute: 60
     sso-callback-per-minute: 60
     sso-exchange-per-minute: 60
-    # POST /api/tenant/courses/*/quizzes/*/attempts (empezar un intento: comprueba la contraseña de acceso) por IP y minuto, en todos los
-    # cuestionarios; holgado: un aula entera (o varias) empieza el examen a la vez tras una sola IP
-    quiz-attempt-start-per-minute: 120
+    # POST /api/tenant/courses/*/quizzes/*/attempts (empezar un intento) por IP y minuto, en todos los cuestionarios: solo un techo contra
+    # inundaciones (colegios enteros comparten IP); las claves equivocadas se frenan por persona y cuestionario (10 por minuto)
+    quiz-attempt-start-per-minute: 2000
   platform:
     # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}

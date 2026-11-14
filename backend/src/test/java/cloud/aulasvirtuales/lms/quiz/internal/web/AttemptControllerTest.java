@@ -149,6 +149,29 @@ class AttemptControllerTest extends QuizFlowSupport {
     }
 
     @Test
+    void tenWrongPasswordsLockThatStudentOutOfThatQuizForAMinute() {
+        configure("{\"password\":\"clave\"}");
+        for (int i = 0; i < 10; i++) assertCode(start(student, "mala" + i), 403, "QUIZ_PASSWORD");
+        // la undécima, también con la clave buena: 429 con la espera (cabecera y cuerpo); no se crea ningún intento
+        var limited = start(student, "clave");
+        assertCode(limited, 429, "RATE_LIMITED");
+        long retry = Long.parseLong(limited.getResponse().getHeader("Retry-After"));
+        assertThat(retry).isBetween(1L, 60L);
+        assertThat(TenantApi.<Number>json(limited, "$.retryAfterSeconds").longValue()).isEqualTo(retry);
+        assertThat(tenantQuery(Integer.class, "SELECT count(*) FROM quiz_attempt WHERE item_id = ?::uuid", quizId)).isZero();
+
+        // otra estudiante del mismo cuestionario, y la misma estudiante en otro cuestionario con clave, no se ven afectadas
+        newStudent("ana");
+        assertThat(api.post(api.login("ana", "ClaveUser123"), attempts(), "{\"password\":\"clave\"}")).hasStatus(201);
+        String other = newQuiz(courseId, "Otro");
+        structure(other, "[{\"questionId\":\"%s\"}]".formatted(trueFalse));
+        publish(other);
+        assertThat(api.patch(teacher, quiz(other), "{\"password\":\"otra\"}")).hasStatusOk();
+        assertCode(api.post(student, quiz(other) + "/attempts", "{\"password\":\"mala\"}"), 403, "QUIZ_PASSWORD");
+        assertThat(api.post(student, quiz(other) + "/attempts", "{\"password\":\"otra\"}")).hasStatus(201);
+    }
+
+    @Test
     void resumesInsteadOfDuplicating() {
         String id = started(student);
         var again = start(student, null);

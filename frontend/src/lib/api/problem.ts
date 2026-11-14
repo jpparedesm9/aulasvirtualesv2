@@ -16,6 +16,9 @@ export async function parseProblem(res: Response): Promise<ApiError> {
   const type = res.headers.get('content-type') ?? '';
   if (!type.includes('json')) return new ApiError(res.status, `HTTP_${res.status}`, await res.text().catch(() => ''));
   const p = (await res.json().catch(() => ({}))) as Problem;
+  // La espera de un 429: el filtro por IP solo la manda en la cabecera (los frenos del dominio, también en el cuerpo).
+  const retryAfter = Number(res.headers.get('retry-after'));
+  if (typeof p.retryAfterSeconds !== 'number' && Number.isInteger(retryAfter) && retryAfter > 0) p.retryAfterSeconds = retryAfter;
   const fieldErrors: Record<string, string> = {};
   for (const e of p.errors ?? []) fieldErrors[e.field] = e.message;
   if (p.code === 'THEME_INVALID' && p.detail) {

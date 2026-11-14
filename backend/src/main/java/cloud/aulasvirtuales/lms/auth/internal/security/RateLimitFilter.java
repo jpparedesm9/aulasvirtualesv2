@@ -46,8 +46,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final String VIDEO_SEARCH_KEY = "GET /api/tenant/courses/{courseId}/videos/search";
     static final int VIDEO_SEARCH_PER_MINUTE = 30;
     /**
-     * Empezar un intento de cuestionario (POST): comprueba la contraseña de acceso, así que acota probar contraseñas; un contador por IP
-     * para todos los cursos y cuestionarios (la clave es la plantilla).
+     * Empezar un intento de cuestionario (POST): un contador por IP para todos los cursos y cuestionarios (la clave es la plantilla). Solo
+     * un techo contra inundaciones (2000 por defecto): detrás de la IP de un colegio empiezan aulas enteras a la vez, y las claves de
+     * acceso equivocadas se frenan por persona y cuestionario (QuizPasswordThrottle).
      */
     private static final Pattern QUIZ_ATTEMPT_START = Pattern.compile("^/api/tenant/courses/[^/]+/quizzes/[^/]+/attempts$");
     private static final String QUIZ_ATTEMPT_START_KEY = "POST /api/tenant/courses/{courseId}/quizzes/{itemId}/attempts";
@@ -82,7 +83,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.publicSitePerMinute = props.publicSitePerMinute() > 0 ? props.publicSitePerMinute() : 300;
         this.calendarFeedPerMinute = props.calendarFeedPerMinute() > 0 ? props.calendarFeedPerMinute() : 60;
         this.certificateVerifyPerMinute = props.certificateVerifyPerMinute() > 0 ? props.certificateVerifyPerMinute() : 30;
-        this.quizAttemptStartPerMinute = props.quizAttemptStartPerMinute() > 0 ? props.quizAttemptStartPerMinute() : 120;
+        this.quizAttemptStartPerMinute = props.quizAttemptStartPerMinute() > 0 ? props.quizAttemptStartPerMinute() : 2000;
         this.limits = Map.ofEntries(
                 Map.entry("/api/auth/login", props.loginPerMinute()),
                 Map.entry("/api/auth/refresh", props.refreshPerMinute()),

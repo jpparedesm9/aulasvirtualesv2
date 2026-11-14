@@ -14,8 +14,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * y minuto.
  * {@code ssoStartPerMinute}, {@code ssoCallbackPerMinute}, {@code ssoExchangePerMinute}: POST {@code /api/auth/sso/start},
  * {@code /api/public/sso/callback} y {@code /api/auth/sso/exchange} (ingreso con Google y Microsoft) por IP y minuto.
- * {@code quizAttemptStartPerMinute}: POST {@code /api/tenant/courses/*}{@code /quizzes/*}{@code /attempts} (empezar un intento, que
- * comprueba la contraseña de acceso) por IP y minuto, en todos los cuestionarios: holgado, un aula entera empieza a la vez tras una IP.
+ * {@code quizAttemptStartPerMinute}: POST {@code /api/tenant/courses/*}{@code /quizzes/*}{@code /attempts} (empezar un intento) por IP y
+ * minuto, en todos los cuestionarios: un techo contra inundaciones (2000), no un freno de colegios, que comparten IP; las claves equivocadas
+ * se frenan por persona y cuestionario en el módulo {@code quiz}.
  */
 @ConfigurationProperties("app.rate-limit")
 public record RateLimitProperties(int loginPerMinute, int refreshPerMinute, int registrationsPerMinute, int passwordResetPerMinute,
@@ -24,4 +25,4 @@ public record RateLimitProperties(int loginPerMinute, int refreshPerMinute, int 
                                 @DefaultValue("10") int withdrawalRequestPerMinute, @DefaultValue("60") int calendarFeedPerMinute,
                                 @DefaultValue("30") int certificateVerifyPerMinute, @DefaultValue("60") int ssoStartPerMinute,
                                 @DefaultValue("60") int ssoCallbackPerMinute, @DefaultValue("60") int ssoExchangePerMinute,
-                                @DefaultValue("120") int quizAttemptStartPerMinute) { }
+                                @DefaultValue("2000") int quizAttemptStartPerMinute) { }

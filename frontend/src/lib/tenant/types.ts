@@ -62,6 +62,8 @@ export interface Problem {
   maxUsers?: number;
   used?: number;
   planCode?: string;
+  /** Segundos de espera de un 429 `RATE_LIMITED`: del cuerpo, o de la cabecera `Retry-After` si el cuerpo no lo trae (`parseProblem`). */
+  retryAfterSeconds?: number;
   /** Propiedades de dominio de MEETING_CLOSED (ventana de la reunión, ISO UTC). */
   opensAt?: string;
   closesAt?: string;
