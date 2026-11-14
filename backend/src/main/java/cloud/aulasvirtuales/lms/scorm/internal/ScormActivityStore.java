@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -66,6 +67,13 @@ public class ScormActivityStore {
                 .param("open", odt(c.openAt())).param("close", odt(c.closeAt())).param("attempts", c.maxAttempts())
                 .param("score", c.scoreMethod().name()).param("method", c.attemptMethod().name()).param("points", c.maxPoints())
                 .param("completion", c.completion().name()).param("item", c.itemId()).update();
+    }
+
+    /** Actividades del curso que cierran en {@code [from, to)}, por cierre (calendario). */
+    @Transactional(readOnly = true)
+    public List<Config> closingBetween(UUID courseId, Instant from, Instant to) {
+        return jdbc.sql(SELECT + " WHERE i.course_id = :course AND a.close_at >= :from AND a.close_at < :to ORDER BY a.close_at, a.item_id")
+                .param("course", courseId).param("from", odt(from)).param("to", odt(to)).query(ScormActivityStore::map).list();
     }
 
     /** Intentos de la actividad (el personal juega en vista previa, sin intentos: todos son reales). */

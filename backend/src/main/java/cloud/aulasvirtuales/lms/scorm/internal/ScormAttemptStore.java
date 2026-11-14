@@ -3,7 +3,6 @@ package cloud.aulasvirtuales.lms.scorm.internal;
 import cloud.aulasvirtuales.lms.scorm.internal.track.ScormScoring.AttemptTracks;
 import cloud.aulasvirtuales.lms.scorm.internal.track.ScormScoring.ScoResult;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
-import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -47,13 +46,28 @@ public class ScormAttemptStore {
     private static final String SELECT = """
             SELECT id, item_id, user_id, number, package_id, started_at, last_activity_at, finished_at, last_launch_at FROM scorm_attempt""";
 
-    private static final String WITH_TRACKS = """
-            SELECT a.id, a.user_id, a.number, a.started_at, a.last_activity_at, a.finished_at, s.id AS sco_id, t.completion, t.success, t.score
+    /**
+     * Lo que leen todas las lecturas de la nota: el intento y, por cada módulo {@code SCO} de <b>su</b> paquete, su registro. Va
+     * después de {@code FROM scorm_attempt a} (o de cualquier consulta que deje {@code a}); {@link #TRACK_JOINS} lo completa. Las
+     * consultas que lo reutilizan (el calificador) añaden {@code item_id} y {@code user_id} y recogen las filas con {@link Collector}.
+     */
+    static final String TRACK_COLUMNS = """
+            a.id AS attempt_id, a.number, a.started_at, a.last_activity_at, a.finished_at, s.id AS sco_id, t.completion, t.success, t.score""";
+
+    static final String TRACK_JOINS = """
+            LEFT JOIN scorm_sco s ON s.package_id = a.package_id AND s.kind = 'SCO'
+              LEFT JOIN scorm_track t ON t.attempt_id = a.id AND t.sco_id = s.id""";
+
+    /** Orden que exige {@link Collector}: por actividad, persona e intento, y los módulos en preorden. */
+    static final String TRACK_ORDER = "a.number, s.position, s.id";
+
+    private static final String WITH_TRACKS = "SELECT a.item_id, a.user_id, " + TRACK_COLUMNS + """
+
               FROM scorm_attempt a
-              LEFT JOIN scorm_sco s ON s.package_id = a.package_id AND s.kind = 'SCO'
-              LEFT JOIN scorm_track t ON t.attempt_id = a.id AND t.sco_id = s.id
-             WHERE a.item_id = :item AND a.user_id IN (:users)
-             ORDER BY a.user_id, a.number, s.position, s.id""";
+              """ + TRACK_JOINS + """
+
+             WHERE a.item_id = ANY(CAST(:items AS uuid[])) AND a.user_id = ANY(CAST(:users AS uuid[]))
+             ORDER BY a.item_id, a.user_id, """ + TRACK_ORDER;
 
     private final JdbcClient jdbc;
 
@@ -93,35 +107,65 @@ public class ScormAttemptStore {
     }
 
     /**
-     * Los intentos de esas personas con sus módulos, en <b>una</b> consulta (calificador e informe): por persona, sus intentos por número
-     * y, en cada uno, un {@link ScoResult} por módulo {@code SCO} de su paquete en preorden. Las personas sin intentos no aparecen.
+     * Los intentos de esas personas con sus módulos, en <b>una</b> consulta (informe): por persona, sus intentos por número y, en cada
+     * uno, un {@link ScoResult} por módulo {@code SCO} de su paquete en preorden. Las personas sin intentos no aparecen.
      */
     @Transactional(readOnly = true)
     public Map<UUID, List<AttemptTracks>> attemptsWithTracks(UUID itemId, Collection<UUID> userIds) {
-        if (userIds.isEmpty()) return Map.of();
-        record Row(UUID id, UUID user, int number, Instant started, Instant last, Instant finished, UUID sco, ScoResult result) { }
-        List<Row> rows = jdbc.sql(WITH_TRACKS).param("item", itemId).param("users", List.copyOf(userIds)).query((rs, n) -> {
-            UUID sco = rs.getObject("sco_id", UUID.class);
-            BigDecimal score = rs.getBigDecimal("score");
+        return attemptsWithTracks(List.of(itemId), userIds).getOrDefault(itemId, Map.of());
+    }
+
+    /**
+     * Como {@link #attemptsWithTracks(UUID, Collection)} para varias actividades a la vez, en <b>una</b> consulta: {@code itemId →
+     * userId → intentos}. Las actividades y las personas sin intentos no aparecen.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, Map<UUID, List<AttemptTracks>>> attemptsWithTracks(Collection<UUID> itemIds, Collection<UUID> userIds) {
+        if (itemIds.isEmpty() || userIds.isEmpty()) return Map.of();
+        Collector rows = new Collector();
+        jdbc.sql(WITH_TRACKS).param("items", itemIds.toArray(UUID[]::new)).param("users", userIds.toArray(UUID[]::new))
+                .query((ResultSet rs) -> rows.accept(rs));
+        return rows.result();
+    }
+
+    /**
+     * Arma los intentos con sus módulos a partir de filas con {@code item_id}, {@code user_id} y {@link #TRACK_COLUMNS}, ordenadas por
+     * actividad, persona y {@link #TRACK_ORDER}; la única lectura de la nota la usan esta tienda y el calificador. Una fila sin
+     * {@code attempt_id} (persona sin intentos) se ignora.
+     */
+    static final class Collector {
+
+        private record Head(UUID id, int number, Instant started, Instant last, boolean finished, List<ScoResult> scos) { }
+
+        private final Map<UUID, Map<UUID, Map<UUID, Head>>> heads = new LinkedHashMap<>();
+
+        void accept(ResultSet rs) throws SQLException {
+            UUID attempt = rs.getObject("attempt_id", UUID.class);
+            if (attempt == null) return;
+            Head head = heads.computeIfAbsent(rs.getObject("item_id", UUID.class), i -> new LinkedHashMap<>())
+                    .computeIfAbsent(rs.getObject("user_id", UUID.class), u -> new LinkedHashMap<>())
+                    .computeIfAbsent(attempt, id -> {
+                        try {
+                            return new Head(id, rs.getInt("number"), instant(rs, "started_at"), instant(rs, "last_activity_at"),
+                                    rs.getObject("finished_at") != null, new ArrayList<>());
+                        } catch (SQLException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    });
+            if (rs.getObject("sco_id") == null) return;
             boolean done = "COMPLETED".equals(rs.getString("completion")) || "PASSED".equals(rs.getString("success"));
-            return new Row(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class), rs.getInt("number"),
-                    instant(rs, "started_at"), instant(rs, "last_activity_at"), instant(rs, "finished_at"), sco,
-                    sco == null ? null : new ScoResult(done, score));
-        }).list();
-        Map<UUID, Map<UUID, List<ScoResult>>> scos = new LinkedHashMap<>();
-        Map<UUID, Row> heads = new LinkedHashMap<>();
-        for (Row r : rows) {
-            heads.putIfAbsent(r.id(), r);
-            List<ScoResult> list = scos.computeIfAbsent(r.user(), u -> new LinkedHashMap<>()).computeIfAbsent(r.id(), a -> new ArrayList<>());
-            if (r.result() != null) list.add(r.result());
+            head.scos().add(new ScoResult(done, rs.getBigDecimal("score")));
         }
-        Map<UUID, List<AttemptTracks>> out = new LinkedHashMap<>();
-        scos.forEach((user, byAttempt) -> byAttempt.forEach((attempt, results) -> {
-            Row h = heads.get(attempt);
-            out.computeIfAbsent(user, u -> new ArrayList<>())
-                    .add(new AttemptTracks(h.number(), List.copyOf(results), attempt, h.started(), h.last(), h.finished() != null));
-        }));
-        return out;
+
+        Map<UUID, Map<UUID, List<AttemptTracks>>> result() {
+            Map<UUID, Map<UUID, List<AttemptTracks>>> out = new LinkedHashMap<>();
+            heads.forEach((item, byUser) -> byUser.forEach((user, byAttempt) -> out
+                    .computeIfAbsent(item, i -> new LinkedHashMap<>()).computeIfAbsent(user, u -> new ArrayList<>())
+                    .addAll(byAttempt.values().stream()
+                            .map(h -> new AttemptTracks(h.number(), List.copyOf(h.scos()), h.id(), h.started(), h.last(), h.finished()))
+                            .toList())));
+            return out;
+        }
     }
 
     // ------------------------------------------------------------------ escrituras
@@ -175,7 +219,7 @@ public class ScormAttemptStore {
                 instant(rs, "finished_at"), instant(rs, "last_launch_at"));
     }
 
-    private static Instant instant(ResultSet rs, String column) throws SQLException {
+    static Instant instant(ResultSet rs, String column) throws SQLException {
         OffsetDateTime t = rs.getObject(column, OffsetDateTime.class);
         return t == null ? null : t.toInstant();
     }

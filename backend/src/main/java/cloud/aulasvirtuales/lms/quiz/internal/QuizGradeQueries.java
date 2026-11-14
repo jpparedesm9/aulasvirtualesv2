@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.quiz.internal;
 
 import cloud.aulasvirtuales.lms.grading.ActivityGradeSource;
 import cloud.aulasvirtuales.lms.material.ItemKind;
+import cloud.aulasvirtuales.lms.material.LiveSql;
 import cloud.aulasvirtuales.lms.quiz.internal.AttemptStore.Attempt;
 import cloud.aulasvirtuales.lms.grading.AttemptGrades;
 import java.math.BigDecimal;
@@ -40,11 +41,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Component
 class QuizGradeQueries implements ActivityGradeSource {
-
-    /** Misma regla que {@code material.Publication.live}, aplicada a la sección y al ítem. */
-    private static final String LIVE = """
-            ((s.status = 'PUBLISHED' OR (s.status = 'SCHEDULED' AND s.publish_at <= :now))
-             AND (i.status = 'PUBLISHED' OR (i.status = 'SCHEDULED' AND i.publish_at <= :now)))""";
 
     /**
      * Por cuestionario, persona e intento real (o una fila sin intento): lo que decide la celda. {@code graded_at}: la última
@@ -86,7 +82,7 @@ class QuizGradeQueries implements ActivityGradeSource {
                   JOIN course_section s ON s.id = i.section_id
                   JOIN quiz_activity q ON q.item_id = i.id
                  WHERE i.course_id = ANY(CAST(:courses AS uuid[]))
-                 ORDER BY i.course_id, s.position, i.position, i.id""".formatted(LIVE))
+                 ORDER BY i.course_id, s.position, i.position, i.id""".formatted(LiveSql.LIVE))
                 .param("courses", courseIds.toArray(UUID[]::new)).param("now", Timestamp.from(now))
                 .query((ResultSet rs) -> {
                     Instant close = instant(rs, "close_at");
