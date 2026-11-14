@@ -17,7 +17,9 @@ public final class LmsElements {
 
     private LmsElements() { }
 
-    /** Los cambios aceptados, en su orden; sin nombres inválidos, sin valores nulos y sin elementos de la plataforma. */
+    /**
+     * {@code v} no se usa: se bloquea la unión de los elementos gestionados de ambas versiones.
+     * Los cambios aceptados, en su orden; sin nombres inválidos, sin valores nulos y sin elementos de la plataforma. */
     public static Map<String, String> accepted(ScormVersion v, Map<String, String> changes) {
         Map<String, String> out = new LinkedHashMap<>();
         changes.forEach((k, val) -> {

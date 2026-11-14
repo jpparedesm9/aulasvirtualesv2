@@ -31,6 +31,14 @@ class CmiTimeTest {
     }
 
     @Test
+    void overflowIsMinusOne() {
+        assertThat(CmiTime.parse(ScormVersion.V2004, "PT9999999999999999H")).isEqualTo(-1);
+        assertThat(CmiTime.parse(ScormVersion.V2004, "P99999999999999999D")).isEqualTo(-1);
+        assertThat(CmiTime.parse(ScormVersion.V2004, "PT99999999999999999999H")).isEqualTo(-1);
+        assertThat(CmiTime.parse(ScormVersion.V12, "9999999999999999:00:00")).isEqualTo(-1);
+    }
+
+    @Test
     void formatRoundTrips() {
         assertThat(CmiTime.format(ScormVersion.V12, 5405)).isEqualTo("0001:30:05");
         assertThat(CmiTime.format(ScormVersion.V2004, 5405)).isEqualTo("PT1H30M5S");

@@ -86,7 +86,7 @@ public final class CmiNormalizer {
             BigDecimal lo = min != null ? min : BigDecimal.ZERO;
             BigDecimal hi = max != null ? max : BigDecimal.valueOf(100);
             if (hi.compareTo(lo) <= 0) return null;
-            value = raw.subtract(lo).divide(hi.subtract(lo), SCALE + 3, RoundingMode.HALF_UP);
+            value = raw.subtract(lo).divide(hi.subtract(lo), SCALE, RoundingMode.HALF_UP);
         } else {
             return null;
         }
@@ -118,16 +118,16 @@ public final class CmiNormalizer {
         String credit = ctx.mode() == LaunchMode.NORMAL ? "credit" : "no-credit";
         String time = CmiTime.format(v, ctx.totalSeconds());
         if (v12) {
-            out.put("cmi.core.student_id", ctx.learnerId());
-            out.put("cmi.core.student_name", ctx.learnerName());
+            putText(out, "cmi.core.student_id", ctx.learnerId());
+            putText(out, "cmi.core.student_name", ctx.learnerName());
             out.put("cmi.core.lesson_mode", mode);
             out.put("cmi.core.credit", credit);
             out.put("cmi.core.entry", entry);
             out.put("cmi.core.total_time", time);
             put(out, "cmi.student_data.mastery_score", t.masteryScore());
         } else {
-            out.put("cmi.learner_id", ctx.learnerId());
-            out.put("cmi.learner_name", ctx.learnerName());
+            putText(out, "cmi.learner_id", ctx.learnerId());
+            putText(out, "cmi.learner_name", ctx.learnerName());
             out.put("cmi.mode", mode);
             out.put("cmi.credit", credit);
             out.put("cmi.entry", entry);
@@ -137,6 +137,10 @@ public final class CmiNormalizer {
         }
         if (ctx.launchData() != null) out.put("cmi.launch_data", ctx.launchData());
         return out;
+    }
+
+    private static void putText(Map<String, String> out, String key, String value) {
+        if (value != null) out.put(key, value);
     }
 
     private static void put(Map<String, String> out, String key, BigDecimal value) {
@@ -150,9 +154,12 @@ public final class CmiNormalizer {
     /** Número o {@code null} si falta o es ilegible. */
     private static BigDecimal number(String s) {
         if (s == null || s.isBlank()) return null;
+        String t = s.trim();
+        if (t.length() > 64) return null;
         try {
-            return new BigDecimal(s.trim());
-        } catch (NumberFormatException e) {
+            BigDecimal n = new BigDecimal(t);
+            return Math.abs(n.scale()) > 100 || n.precision() > 50 ? null : n;
+        } catch (NumberFormatException | ArithmeticException e) {
             return null;
         }
     }

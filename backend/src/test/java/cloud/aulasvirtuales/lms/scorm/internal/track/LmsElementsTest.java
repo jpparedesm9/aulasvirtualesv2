@@ -13,7 +13,8 @@ class LmsElementsTest {
     void lmsManagedElementsAreIgnored() {
         Map<String, String> in = new LinkedHashMap<>();
         for (String k : new String[] {"cmi.core.total_time", "cmi.core.student_id", "cmi.learner_id", "cmi.mode", "cmi.credit",
-                "cmi.entry", "cmi.launch_data", "cmi.completion_threshold", "cmi.total_time"}) {
+                "cmi.entry", "cmi.launch_data", "cmi.completion_threshold", "cmi.total_time", "cmi.core.lesson_mode",
+                "cmi.core.credit", "cmi.student_data.mastery_score", "cmi.scaled_passing_score"}) {
             in.put(k, "x");
         }
         in.put("cmi.suspend_data", "ok");

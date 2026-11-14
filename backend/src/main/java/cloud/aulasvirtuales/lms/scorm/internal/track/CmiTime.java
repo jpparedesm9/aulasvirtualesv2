@@ -20,7 +20,8 @@ public final class CmiTime {
             if (v == ScormVersion.V12) {
                 Matcher m = V12.matcher(s);
                 if (!m.matches()) return -1;
-                return Long.parseLong(m.group(1)) * 3600 + Long.parseLong(m.group(2)) * 60 + Long.parseLong(m.group(3));
+                return Math.addExact(Math.addExact(Math.multiplyExact(Long.parseLong(m.group(1)), 3600L),
+                        Math.multiplyExact(Long.parseLong(m.group(2)), 60L)), Long.parseLong(m.group(3)));
             }
             Matcher m = V2004.matcher(s);
             if (!m.matches() || s.endsWith("T")) return -1;
@@ -29,10 +30,10 @@ public final class CmiTime {
             long[] unit = {86400, 3600, 60, 1};
             for (int i = 0; i < 4; i++) {
                 String g = m.group(i + 1);
-                if (g != null) { any = true; total += Long.parseLong(g) * unit[i]; }
+                if (g != null) { any = true; total = Math.addExact(total, Math.multiplyExact(Long.parseLong(g), unit[i])); }
             }
             return any ? total : -1;
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException | ArithmeticException e) {
             return -1;
         }
     }
@@ -41,7 +42,7 @@ public final class CmiTime {
     public static String format(ScormVersion v, long seconds) {
         long t = Math.max(0, seconds);
         long h = t / 3600, m = t % 3600 / 60, s = t % 60;
-        if (v == ScormVersion.V12) return String.format("%04d:%02d:%02d", h, m, s);
+        if (v == ScormVersion.V12) return String.format(java.util.Locale.ROOT, "%04d:%02d:%02d", h, m, s);
         if (t == 0) return "PT0S";
         return "PT" + (h > 0 ? h + "H" : "") + (m > 0 ? m + "M" : "") + (s > 0 ? s + "S" : "");
     }

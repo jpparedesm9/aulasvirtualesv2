@@ -96,6 +96,26 @@ class CmiNormalizerTest {
     }
 
     @Test
+    void hostileNumbersAreAbsentAndFast() {
+        java.time.Duration limit = java.time.Duration.ofSeconds(1);
+        for (String bad : new String[] {"1e400", "1e100000000", "1e999999999", "1e-100000000", "NaN", "Infinity", "9".repeat(80)}) {
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(limit, () -> {
+                Normalized n = CmiNormalizer.normalize(V12, Map.of("cmi.core.score.raw", bad, "cmi.core.score.max", bad), NONE);
+                assertThat(n.score()).as(bad).isNull();
+                assertThat(n.raw()).as(bad).isNull();
+                Normalized m = CmiNormalizer.normalize(V04, Map.of("cmi.score.scaled", bad, "cmi.progress_measure", bad), NONE);
+                assertThat(m.score()).as(bad).isNull();
+            });
+        }
+    }
+
+    @Test
+    void missingLearnerIsNotWrittenAsNull() {
+        Map<String, String> m = CmiNormalizer.launchCmi(V12, Map.of(), NONE, new LaunchContext(null, null, LaunchMode.NORMAL, 0, null));
+        assertThat(m).doesNotContainKeys("cmi.core.student_id", "cmi.core.student_name").doesNotContainValue(null);
+    }
+
+    @Test
     void progressMeasureDecidesCompletionWithThreshold() {
         Thresholds t = new Thresholds(null, bd("0.8"), null);
         Map<String, String> low = Map.of("cmi.completion_status", "completed", "cmi.progress_measure", "0.79");
