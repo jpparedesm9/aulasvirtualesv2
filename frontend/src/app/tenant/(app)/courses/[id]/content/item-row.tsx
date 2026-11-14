@@ -1,9 +1,9 @@
 'use client';
-import { CirclePlay, ClipboardList, FolderInput, LayoutList, MessagesSquare, Timer, TimerOff, Trash2 } from 'lucide-react';
+import { CirclePlay, ClipboardList, FolderInput, LayoutList, ListChecks, MessagesSquare, Timer, TimerOff, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState, type ReactNode } from 'react';
 import {
-  AlertDialog, AlertDialogContent, Badge, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, InlineEditableText, Link, useToast,
+  AlertDialog, AlertDialogContent, Badge, Button, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, InlineEditableText, Link, useToast,
 } from '@/components/ui';
 import type { ItemBlock, MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import { BLOCK_META, BLOCKS, toSectionPosition } from '@/lib/material/blocks';
@@ -11,6 +11,7 @@ import type { MaterialActions } from '@/lib/material/hooks';
 import { useItemUpload } from '@/lib/material/video-uploads';
 import { assignmentHref, forumHref, itemMeta, TranscribedBadge, TranscribeButton, VideoSubtitles } from './item-meta';
 import { ItemThumb } from './item-thumb';
+import { LazyQuizEditorDialog } from './lazy';
 import { PublicationMenu } from './publication-menu';
 import { Reveal } from './reveal';
 import { useRevealSection } from './section-fold-context';
@@ -42,6 +43,8 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
   const [preview, setPreview] = useState(false);
+  // La configuración del cuestionario se descarga al pulsar «Configurar» por primera vez (un borrador aún no se ve en el aula).
+  const [quizOpen, setQuizOpen] = useState<boolean | null>(null);
   const row = useRef<HTMLDivElement>(null);
   // Si la fila desaparece al eliminarla, el foco pasa al ítem vecino o, sin vecinos, al botón «Agregar» de la sección.
   const fallback = useRef<HTMLElement | null>(null);
@@ -132,6 +135,9 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
             {item.kind === 'ASSIGNMENT' ? (
               <Link href={assignmentHref(courseId, item.id)} aria-label={t('viewSubmissionsOf', { title: item.title })} variant="button" buttonVariant="ghost" size="sm"><ClipboardList {...ICON} />{t('viewSubmissions')}</Link>
             ) : null}
+            {item.kind === 'QUIZ' ? (
+              <Button variant="ghost" size="sm" aria-label={t('configureQuizOf', { title: item.title })} leading={<ListChecks {...ICON} />} onClick={() => setQuizOpen(true)}>{t('configureQuiz')}</Button>
+            ) : null}
             <StatusBadge status={item.status} publishAt={item.publishAt} />
             {moveButtons ? <Reveal scope="row">{moveButtons}</Reveal> : null}
             <PublicationMenu label={t('itemActions', { title: item.title })} status={item.status} publishAt={item.publishAt}
@@ -180,6 +186,7 @@ export function ItemRow({ courseId, item, section, sections, handle, moveButtons
                   toast({ title: t('deleted'), tone: 'success' });
                 }} />
             </AlertDialog>
+            {quizOpen !== null ? <LazyQuizEditorDialog open={quizOpen} onOpenChange={setQuizOpen} courseId={courseId} itemId={item.id} title={item.title} /> : null}
             {hosted?.status === 'READY' ? <VideoPreviewDialog itemId={item.id} title={item.title} open={preview} onOpenChange={setPreview} onCloseAutoFocus={afterDialog} /> : null}
           </>
         )}

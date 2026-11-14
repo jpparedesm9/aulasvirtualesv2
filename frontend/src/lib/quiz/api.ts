@@ -1,8 +1,8 @@
 import { api } from '@/lib/api/client';
 import type { UploadTicket } from '@/lib/api/types';
 import type {
-  BankCategory, CopyInput, CopyResult, CopySource, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, QuestionDto, QuestionFilter, QuestionImage,
-  QuestionImageUploadRequest, QuestionInput, QuestionPage,
+  BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, OverrideInput, QuestionDto,
+  QuestionFilter, QuestionImage, QuestionImageUploadRequest, QuestionInput, QuestionPage, QuizDto, QuizMe, QuizOverride, QuizPatch, SlotInput, StartedAttempt, StructureDto,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -46,4 +46,34 @@ export const bankApi = {
     return api.post<ImportPreview>(`${base(courseId)}/import/preview`, form);
   },
   importConfirm: (courseId: string, input: ImportConfirmInput) => api.post<ImportResult>(`${base(courseId)}/import/confirm`, input),
+};
+
+const quizBase = (courseId: string) => `tenant/courses/${enc(courseId)}/quizzes`;
+const quizPath = (courseId: string, itemId: string) => `${quizBase(courseId)}/${enc(itemId)}`;
+
+/** Cliente del cuestionario (BFF: `/bff/tenant/courses/{courseId}/quizzes/…`). */
+export const quizApi = {
+  /** En borrador, en la sección; sin `block`, en «Evaluación». */
+  create: (courseId: string, sectionId: string, input: CreateQuizInput) => api.post<QuizDto>(`${quizBase(courseId)}/sections/${enc(sectionId)}`, input),
+  /** Solo el personal (lleva la clave); un estudiante recibe 404. */
+  get: (courseId: string, itemId: string) => api.get<QuizDto>(quizPath(courseId, itemId)),
+  update: (courseId: string, itemId: string, patch: QuizPatch) => api.patch<QuizDto>(quizPath(courseId, itemId), patch),
+
+  structure: (courseId: string, itemId: string) => api.get<StructureDto>(`${quizPath(courseId, itemId)}/structure`),
+  /** 409 `QUIZ_STRUCTURE_LOCKED` tras el primer intento real. */
+  saveStructure: (courseId: string, itemId: string, slots: SlotInput[]) => api.put<StructureDto>(`${quizPath(courseId, itemId)}/structure`, slots),
+
+  overrides: (courseId: string, itemId: string) => api.get<QuizOverride[]>(`${quizPath(courseId, itemId)}/overrides`),
+  /** Crea o reemplaza entera la excepción; lo que no viene se hereda. */
+  saveOverride: (courseId: string, itemId: string, userId: string, input: OverrideInput) =>
+    api.put<QuizOverride>(`${quizPath(courseId, itemId)}/overrides/${enc(userId)}`, input),
+  deleteOverride: (courseId: string, itemId: string, userId: string) => api.delete<void>(`${quizPath(courseId, itemId)}/overrides/${enc(userId)}`),
+
+  /** La vista del estudiante; también envía un intento vencido. */
+  me: (courseId: string, itemId: string) => api.get<QuizMe>(`${quizPath(courseId, itemId)}/me`),
+  /** Empieza (201) o retoma (200) el intento. */
+  start: (courseId: string, itemId: string, password?: string) =>
+    api.post<StartedAttempt>(`${quizPath(courseId, itemId)}/attempts`, password ? { password } : {}),
+  /** Vista previa del personal: no cuenta y se borra sola. */
+  preview: (courseId: string, itemId: string) => api.post<StartedAttempt>(`${quizPath(courseId, itemId)}/preview`),
 };

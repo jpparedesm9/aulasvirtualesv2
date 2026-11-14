@@ -95,7 +95,7 @@ describe('BlockList', () => {
   it('paints an empty block as a single muted line', () => {
     ui();
     expect(within(group('Proyecto interdisciplinario')).getByText('Todavía no hay proyecto').tagName).toBe('P');
-    expect(within(group('Evaluación de la unidad')).getByText(/^Agrega aquí la evaluación/)).toBeInTheDocument();
+    expect(within(group('Evaluación de la unidad')).getByText('Agrega aquí la evaluación: una tarea o un cuestionario.')).toBeInTheDocument();
     expect(within(group('Clases síncronas')).getByText('No hay clases programadas')).toBeInTheDocument();
   });
 

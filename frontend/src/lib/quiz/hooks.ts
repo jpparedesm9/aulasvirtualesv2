@@ -1,8 +1,10 @@
 'use client';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { bankApi } from './api';
+import { isApiError } from '@/lib/api/problem';
+import { bankApi, quizApi } from './api';
 import type {
-  BankCategory, CopyInput, CopyResult, CopySource, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, QuestionDto, QuestionFilter, QuestionInput, QuestionPage,
+  BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, OverrideInput, QuestionDto,
+  QuestionFilter, QuestionInput, QuestionPage, QuizDto, QuizMe, QuizOverride, QuizPatch, SlotInput, StartedAttempt, StructureDto,
 } from './types';
 
 /** Raíz del banco de un curso: invalidarla refresca categorías (sus recuentos), listas y preguntas. */
@@ -90,4 +92,88 @@ export function useCopyQuestions(courseId: string) {
     mutationFn: (input) => bankApi.copy(courseId, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: bankKey(courseId) }),
   });
+}
+
+// ---- el cuestionario
+
+/** Todo lo de un cuestionario (configuración, estructura, excepciones, vista del estudiante): invalidarla lo refresca entero. */
+export const quizKey = (courseId: string, itemId: string) => ['quiz', courseId, 'quiz', itemId] as const;
+export const structureKey = (courseId: string, itemId: string) => [...quizKey(courseId, itemId), 'structure'] as const;
+export const overridesKey = (courseId: string, itemId: string) => [...quizKey(courseId, itemId), 'overrides'] as const;
+export const quizMeKey = (courseId: string, itemId: string) => [...quizKey(courseId, itemId), 'me'] as const;
+
+/** La configuración (solo el personal). */
+export function useQuiz(courseId: string, itemId: string, enabled = true) {
+  return useQuery<QuizDto>({ queryKey: [...quizKey(courseId, itemId), 'config'] as const, queryFn: () => quizApi.get(courseId, itemId), enabled });
+}
+
+/** Crea el cuestionario: refresca el material del curso (el ítem nuevo). */
+export function useCreateQuiz(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation<QuizDto, Error, { sectionId: string; input: CreateQuizInput }>({
+    mutationFn: ({ sectionId, input }) => quizApi.create(courseId, sectionId, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['material', courseId] }),
+  });
+}
+
+/** `PATCH` de la configuración; el título también cambia el material. */
+export function useSaveQuiz(courseId: string, itemId: string) {
+  const qc = useQueryClient();
+  return useMutation<QuizDto, Error, QuizPatch>({
+    mutationFn: (patch) => quizApi.update(courseId, itemId, patch),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: quizKey(courseId, itemId) }), qc.invalidateQueries({ queryKey: ['material', courseId] })]),
+  });
+}
+
+export function useStructure(courseId: string, itemId: string) {
+  return useQuery<StructureDto>({ queryKey: structureKey(courseId, itemId), queryFn: () => quizApi.structure(courseId, itemId) });
+}
+
+/** Reemplaza las casillas. Un 409 `QUIZ_STRUCTURE_LOCKED` (llegó el primer intento) relee el cuestionario para mostrar el bloqueo. */
+export function useSaveStructure(courseId: string, itemId: string) {
+  const qc = useQueryClient();
+  return useMutation<StructureDto, Error, SlotInput[]>({
+    mutationFn: (slots) => quizApi.saveStructure(courseId, itemId, slots),
+    onSuccess: (saved) => { qc.setQueryData(structureKey(courseId, itemId), saved); },
+    onError: (e) => { if (isApiError(e) && e.code === 'QUIZ_STRUCTURE_LOCKED') void qc.invalidateQueries({ queryKey: quizKey(courseId, itemId) }); },
+  });
+}
+
+export function useOverrides(courseId: string, itemId: string) {
+  return useQuery<QuizOverride[]>({ queryKey: overridesKey(courseId, itemId), queryFn: () => quizApi.overrides(courseId, itemId) });
+}
+
+export function useSaveOverride(courseId: string, itemId: string) {
+  const qc = useQueryClient();
+  return useMutation<QuizOverride, Error, { userId: string; input: OverrideInput }>({
+    mutationFn: ({ userId, input }) => quizApi.saveOverride(courseId, itemId, userId, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: overridesKey(courseId, itemId) }),
+  });
+}
+
+export function useDeleteOverride(courseId: string, itemId: string) {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: (userId) => quizApi.deleteOverride(courseId, itemId, userId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: overridesKey(courseId, itemId) }),
+  });
+}
+
+/** La vista del estudiante. `enabled=false` para el personal (el servidor responde 403). */
+export function useQuizMe(courseId: string, itemId: string, enabled = true) {
+  return useQuery<QuizMe>({ queryKey: quizMeKey(courseId, itemId), queryFn: () => quizApi.me(courseId, itemId), enabled });
+}
+
+/** Empezar o retomar. Si la ventana o los intentos cambiaron (409), se relee la vista del estudiante. */
+export function useStartAttempt(courseId: string, itemId: string) {
+  const qc = useQueryClient();
+  return useMutation<StartedAttempt, Error, string | undefined>({
+    mutationFn: (password) => quizApi.start(courseId, itemId, password),
+    onSuccess: () => qc.invalidateQueries({ queryKey: quizMeKey(courseId, itemId) }),
+    onError: (e) => { if (isApiError(e) && (e.code === 'QUIZ_NOT_OPEN' || e.code === 'QUIZ_NO_ATTEMPTS_LEFT')) void qc.invalidateQueries({ queryKey: quizMeKey(courseId, itemId) }); },
+  });
+}
+
+export function usePreviewAttempt(courseId: string, itemId: string) {
+  return useMutation<StartedAttempt, Error, void>({ mutationFn: () => quizApi.preview(courseId, itemId) });
 }

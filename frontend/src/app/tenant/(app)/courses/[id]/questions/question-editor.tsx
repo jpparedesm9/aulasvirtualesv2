@@ -22,7 +22,7 @@ export type EditorTarget = { create: QuestionType; categoryId: string | null } |
  * Con `readOnly` (periodo cerrado) solo se consulta.
  */
 export function QuestionEditorDialog({ courseId, open, onOpenChange, target, onSaved, readOnly = false }: {
-  courseId: string; open: boolean; onOpenChange: (open: boolean) => void; target: EditorTarget; /** Las listas del banco ya se refrescan solas al guardar. */ onSaved?: () => void; readOnly?: boolean;
+  courseId: string; open: boolean; onOpenChange: (open: boolean) => void; target: EditorTarget; /** Con la pregunta guardada; las listas del banco ya se refrescan solas. */ onSaved?: (saved: QuestionDto) => void; readOnly?: boolean;
 }) {
   const tc = useTranslations('common');
   const t = useTranslations('quiz.bank');
@@ -50,7 +50,7 @@ export function QuestionEditorDialog({ courseId, open, onOpenChange, target, onS
 const COMMON = new Set(['name', 'textMd', 'generalFeedbackMd', 'defaultPoints', 'categoryId', 'images']);
 
 function EditorForm({ courseId, question, initial, onClose, onSaved, readOnly }: {
-  courseId: string; question?: QuestionDto; initial: QuestionForm; onClose: () => void; onSaved?: () => void; readOnly: boolean;
+  courseId: string; question?: QuestionDto; initial: QuestionForm; onClose: () => void; onSaved?: (saved: QuestionDto) => void; readOnly: boolean;
 }) {
   const t = useTranslations('quiz.bank.editor');
   const te = useTranslations('quiz.errors');
@@ -91,9 +91,9 @@ function EditorForm({ courseId, question, initial, onClose, onSaved, readOnly }:
     }
     setFormError(null);
     try {
-      await save.mutateAsync({ id: question?.id, input: toInput(form), asNew });
+      const saved = await save.mutateAsync({ id: question?.id, input: toInput(form), asNew });
       toast({ title: asNew ? t('savedAsNew') : t('saved'), tone: 'success' });
-      onSaved?.();
+      onSaved?.(saved);
       onClose();
     } catch (e) {
       const problems = fieldProblems(e);

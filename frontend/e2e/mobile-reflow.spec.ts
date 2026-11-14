@@ -41,6 +41,8 @@ async function conContactoDePlataforma(browser: Browser, accion: () => Promise<v
 test.use({ viewport: { width: 320, height: 640 } });
 
 let fixture: SectionsFixture;
+/** Un cuestionario publicado (sin preguntas) en la unidad del fixture: el panel del personal y la vista de la estudiante en el aula. */
+let quizId: string;
 /** Un periodo cerrado con un curso propio (el del fixture sigue escribible para el resto de rutas), y otro activo para que la tabla de periodos pinte varios estados. */
 let periodos: { closedName: string; activeName: string; closedCourseId: string };
 /** Una cuenta que nunca entra con un usuario de 64 caracteres (el máximo, como los que deriva la carga masiva) y un correo largo. */
@@ -59,6 +61,9 @@ test.beforeAll(async ({ browser, tenant }) => {
   // Dos paralelos con miembros y el modo «Separados»: la tabla apilada, los radios del modo y el aviso de docentes sin paralelo se pintan de verdad.
   fixture = await addSections(page, browser, tenant, await buildCourseFixture(page, browser, tenant, 'MOV320'), 'MOV320');
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/groups/mode`, { mode: 'SEPARATE' });
+  const quiz = await call<{ itemId: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/quizzes/sections/${fixture.sectionId}`, { title: 'Prueba de la unidad con un título largo para probar el ajuste' });
+  await call(page, 'PUT', `tenant/items/${quiz.itemId}/publication`, { status: 'PUBLISHED' });
+  quizId = quiz.itemId;
   // Certificado de participación con visto bueno: la pantalla de certificados y el recuadro de la estudiante se pintan con datos.
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/certificate`, { participation: true, approval: false, minAttendancePercent: null, minGradePercent: 70, requireEndorsement: true });
   const issued = await call<{ code: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/certificate/issue`, { userId: fixture.studentAId, type: 'PARTICIPATION' });
@@ -167,13 +172,24 @@ const cuadriculaLista: Listo = async (page) => {
   await expect(grid.getByRole('row', { name: new RegExp(`Persona ${fixture.studentUsername}`) })).toContainText('8,50');
 };
 
-/** Pestaña «Estructura» del libro: el árbol con el trimestre, sus categorías y la nota manual (la pestaña se abre aquí). */
+/** El cuestionario en el aula para el personal: sus tres pestañas, con «Configuración» abierta. */
+const cuestionarioPersonalListo: Listo = async (page) => {
+  await expect(page.getByRole('tab', { name: 'Configuración', selected: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Vista previa' })).toBeVisible();
+};
+
+/** El cuestionario en el aula para la estudiante: abierto, con «Comenzar». */
+const cuestionarioEstudianteListo: Listo = async (page) => {
+  await expect(page.getByRole('button', { name: 'Comenzar' })).toBeVisible();
+};
+
 /** Banco de preguntas: la categoría «General» (se crea al abrirlo) y, sin preguntas aún, su estado vacío. */
 const bancoListo: Listo = async (page) => {
   await expect(page.getByRole('navigation', { name: 'Categorías' }).getByRole('button', { name: /^General/ })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Banco de preguntas' })).toBeVisible();
 };
 
+/** Pestaña «Estructura» del libro: el árbol con el trimestre, sus categorías y la nota manual (la pestaña se abre aquí). */
 const estructuraLista: Listo = async (page) => {
   const tab = page.getByRole('tab', { name: 'Estructura' });
   await hydratedControl(tab);
@@ -205,6 +221,7 @@ const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['aula: enlace', () => `/courses/${c().courseId}/learn?item=${c().linkId}`],
   ['aula: vídeo', () => `/courses/${c().courseId}/learn?item=${c().videoId}`],
   ['aula: tarea', () => `/courses/${c().courseId}/learn?item=${c().assignmentId}`],
+  ['aula: cuestionario', () => `/courses/${c().courseId}/learn?item=${quizId}`, cuestionarioPersonalListo],
   ['panel de entregas', () => `/courses/${c().courseId}/assignments/${c().assignmentId}`],
   ['calendario (agenda)', () => '/calendar'],
   ['calendario (mes)', () => '/calendar?vista=mes'],
@@ -249,6 +266,12 @@ test('la vista de la estudiante (rejilla, unidad y aula) cabe en 320 px', async 
   await expect(page.getByRole('link', { name: /Abrir enlace/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await expectAccessible(page);
+});
+
+test('el cuestionario de la estudiante a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+  await loginAs(page, tenant, fixture.studentUsername);
+  await page.waitForURL(`http://${tenant.host}/`);
+  await comprobar(page, tenant.host, `/courses/${fixture.courseId}/learn?item=${quizId}`, cuestionarioEstudianteListo);
 });
 
 test('«Mis certificados» de la estudiante a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
@@ -310,6 +333,7 @@ test.describe('con la sesión del profesor', () => {
     ['calificaciones: cuadrícula', () => `/courses/${fixture.courseId}/grades`, cuadriculaLista],
     ['calificaciones: estructura', () => `/courses/${fixture.courseId}/grades`, estructuraLista],
     ['banco de preguntas', () => `/courses/${fixture.courseId}/questions`, bancoListo],
+    ['aula: cuestionario', () => `/courses/${fixture.courseId}/learn?item=${quizId}`, cuestionarioPersonalListo],
   ];
   test.beforeEach(async ({ page, tenant }) => {
     await loginAs(page, tenant, fixture.teacherUsername);

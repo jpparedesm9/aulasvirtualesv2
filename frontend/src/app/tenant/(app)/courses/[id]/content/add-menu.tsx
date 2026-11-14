@@ -1,14 +1,14 @@
 'use client';
-import { ClipboardCheck, FileUp, Link2, MessagesSquare, Plus, Video } from 'lucide-react';
+import { ClipboardCheck, FileUp, Link2, ListChecks, MessagesSquare, Plus, Video } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui';
 import type { ItemBlock, MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
 import { useRevealSection } from './section-fold-context';
-import { LazyAddAssignmentDialog, LazyAddFileDialog, LazyAddForumDialog, LazyAddLinkDialog } from './lazy';
+import { LazyAddAssignmentDialog, LazyAddFileDialog, LazyAddForumDialog, LazyAddLinkDialog, LazyAddQuizDialog } from './lazy';
 
-type DialogKind = 'file' | 'video' | 'link' | 'forum' | 'assignment';
+type DialogKind = 'file' | 'video' | 'link' | 'forum' | 'assignment' | 'quiz';
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
 export interface AddMenuProps {
@@ -26,7 +26,7 @@ export function AddMenu({ courseId, section, block, actions, label }: AddMenuPro
   const t = useTranslations('material');
   const trigger = useRef<HTMLButtonElement>(null);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
-  const [mounted, setMounted] = useState({ file: false, video: false, link: false, forum: false, assignment: false });
+  const [mounted, setMounted] = useState({ file: false, video: false, link: false, forum: false, assignment: false, quiz: false });
   const reveal = useRevealSection();
   const show = (kind: DialogKind) => { reveal(section.id); setMounted((m) => ({ ...m, [kind]: true })); setDialog(kind); };
   const back = (e: Event) => { e.preventDefault(); trigger.current?.focus(); };
@@ -42,6 +42,7 @@ export function AddMenu({ courseId, section, block, actions, label }: AddMenuPro
           <DropdownMenuItem onSelect={() => show('link')}><Link2 {...ICON} />{t('addLink')}</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => show('forum')}><MessagesSquare {...ICON} />{t('addForum')}</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => show('assignment')}><ClipboardCheck {...ICON} />{t('addAssignment')}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => show('quiz')}><ListChecks {...ICON} />{t('addQuiz')}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {/* Los diálogos se abren desde un ítem de menú sin disparador propio: el foco vuelve explícitamente a «Agregar» (WCAG 2.4.3). */}
@@ -50,6 +51,8 @@ export function AddMenu({ courseId, section, block, actions, label }: AddMenuPro
       {mounted.link ? <LazyAddLinkDialog open={dialog === 'link'} onOpenChange={(o) => setDialog(o ? 'link' : null)} sectionId={section.id} block={block} actions={actions} onCloseAutoFocus={back} /> : null}
       {mounted.forum ? <LazyAddForumDialog open={dialog === 'forum'} onOpenChange={(o) => setDialog(o ? 'forum' : null)} courseId={courseId} sectionId={section.id} block={block} onCloseAutoFocus={back} /> : null}
       {mounted.assignment ? <LazyAddAssignmentDialog open={dialog === 'assignment'} onOpenChange={(o) => setDialog(o ? 'assignment' : null)} courseId={courseId} sectionId={section.id} block={block} onCloseAutoFocus={back} /> : null}
+      {/* Desde la cabecera de la unidad (sin `label`) el cuestionario propone «Evaluación»; desde un apartado, ese apartado. */}
+      {mounted.quiz ? <LazyAddQuizDialog open={dialog === 'quiz'} onOpenChange={(o) => setDialog(o ? 'quiz' : null)} courseId={courseId} sectionId={section.id} block={label ? block : undefined} onCloseAutoFocus={back} /> : null}
     </>
   );
 }

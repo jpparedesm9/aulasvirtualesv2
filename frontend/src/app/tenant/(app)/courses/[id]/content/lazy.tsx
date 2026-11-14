@@ -13,6 +13,9 @@ const AddFileDialog = lazy(() => import('./add-file-dialog').then((m) => ({ defa
 const AddLinkDialog = lazy(() => import('./add-link-dialog').then((m) => ({ default: m.AddLinkDialog })));
 const AddForumDialog = lazy(() => import('./add-forum-dialog').then((m) => ({ default: m.AddForumDialog })));
 const AddAssignmentDialog = lazy(() => import('./add-assignment-dialog').then((m) => ({ default: m.AddAssignmentDialog })));
+const AddQuizDialog = lazy(() => import('./add-quiz-dialog').then((m) => ({ default: m.AddQuizDialog })));
+// La configuración del cuestionario desde el editor (sus tres pestañas): solo al pulsar «Configurar» en su fila.
+const QuizEditorDialog = lazy(() => import('./quiz-panel').then((m) => ({ default: m.QuizEditorDialog })));
 
 export function LazyAddFileDialog(props: ComponentProps<typeof AddFileDialog>) {
   return <Suspense fallback={<DialogLoading />}><AddFileDialog {...props} /></Suspense>;
@@ -25,6 +28,12 @@ export function LazyAddForumDialog(props: ComponentProps<typeof AddForumDialog>)
 }
 export function LazyAddAssignmentDialog(props: ComponentProps<typeof AddAssignmentDialog>) {
   return <Suspense fallback={<DialogLoading />}><AddAssignmentDialog {...props} /></Suspense>;
+}
+export function LazyAddQuizDialog(props: ComponentProps<typeof AddQuizDialog>) {
+  return <Suspense fallback={<DialogLoading />}><AddQuizDialog {...props} /></Suspense>;
+}
+export function LazyQuizEditorDialog(props: ComponentProps<typeof QuizEditorDialog>) {
+  return <Suspense fallback={<DialogLoading />}><QuizEditorDialog {...props} /></Suspense>;
 }
 
 const loading = () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;

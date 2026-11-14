@@ -1,4 +1,5 @@
-// Banco de preguntas de un curso (backend: `quiz/internal/web/BankController`, `ImportController`; spec frente E entrega 2 §10).
+// Banco de preguntas y cuestionarios de un curso (backend: `quiz/internal/web/*Controller`; spec frente E entrega 2 §6, §10).
+import type { ItemBlock, PublicationStatus } from '@/lib/api/types';
 
 export type QuestionType = 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TRUE_FALSE' | 'SHORT_ANSWER' | 'NUMERICAL' | 'MATCHING' | 'ORDERING' | 'ESSAY' | 'DESCRIPTION';
 export const QUESTION_TYPES: readonly QuestionType[] = ['SINGLE_CHOICE', 'MULTI_CHOICE', 'TRUE_FALSE', 'SHORT_ANSWER', 'NUMERICAL', 'MATCHING', 'ORDERING', 'ESSAY', 'DESCRIPTION'];
@@ -64,3 +65,61 @@ export interface ImportPreview {
 }
 export interface ImportConfirmInput { token: string; targetCategoryId: string | null }
 export interface ImportResult { imported: number; categoriesCreated: number }
+
+// ---- el cuestionario (backend: `QuizController`, `QuizStructureController`, `QuizOverrideController`, `AttemptController`)
+export type QuizWindow = 'NOT_OPEN' | 'OPEN' | 'CLOSED';
+export type GradeMethod = 'HIGHEST' | 'AVERAGE' | 'FIRST' | 'LAST';
+export const GRADE_METHODS: readonly GradeMethod[] = ['HIGHEST', 'AVERAGE', 'FIRST', 'LAST'];
+/** `ALL` todas en una página; `EACH` una por página; `MANUAL` los saltos de la estructura. */
+export type Paging = 'ALL' | 'EACH' | 'MANUAL';
+export const PAGINGS: readonly Paging[] = ['ALL', 'EACH', 'MANUAL'];
+
+/** Lo que ve el estudiante en un momento de la revisión. */
+export interface ReviewMoment { marks: boolean; correctness: boolean; rightAnswer: boolean; feedback: boolean }
+export interface ReviewOptions { afterAttempt: ReviewMoment; afterClose: ReviewMoment }
+
+/** La configuración tal como la ve el personal (`GET /quizzes/{itemId}`, solo personal). `password` en claro: el docente la dicta. */
+export interface QuizDto {
+  itemId: string; sectionId: string; title: string; status: PublicationStatus; openAt: string | null; closeAt: string | null;
+  timeLimitMinutes: number | null; /** Nulo = ilimitados. */ maxAttempts: number | null; gradeMethod: GradeMethod; maxPoints: number; password: string | null;
+  shuffleQuestions: boolean; shuffleOptions: boolean; paging: Paging; review: ReviewOptions;
+  /** Con algún intento real la estructura ya no se puede cambiar. */ structureLocked: boolean; attemptsCount: number;
+  canEdit: boolean; canGrade: boolean; /** Periodo del curso cerrado. */ readOnly: boolean;
+}
+
+/** `PATCH`: un campo ausente no cambia; `null` lo quita. */
+export interface QuizPatch {
+  title?: string; openAt?: string | null; closeAt?: string | null; timeLimitMinutes?: number | null; maxAttempts?: number | null; gradeMethod?: GradeMethod;
+  maxPoints?: number; password?: string | null; shuffleQuestions?: boolean; shuffleOptions?: boolean; paging?: Paging; review?: ReviewOptions;
+}
+
+/** `block` ausente: «Evaluación». */
+export interface CreateQuizInput { title: string; block?: ItemBlock }
+
+/** Una casilla de la estructura: fija (`questionId`) o al azar de una categoría (`randomCategoryId`). */
+export interface SlotView {
+  id: string; position: number; page: number; questionId: string | null; questionName: string | null; questionType: QuestionType | null;
+  /** La pregunta fija dejó el banco (sigue en este cuestionario). */ archived: boolean; randomCategoryId: string | null; categoryName: string | null; points: number;
+}
+/** Categoría con menos candidatas que casillas al azar: ningún intento podría empezar. */
+export interface ShortCategory { categoryId: string; name: string; needed: number; available: number }
+export interface StructureDto { slots: SlotView[]; totalPoints: number; shortCategories: ShortCategory[]; structureLocked: boolean }
+/** El `PUT` reemplaza la lista entera; la posición es el orden. */
+export interface SlotInput { questionId?: string; randomCategoryId?: string; points: number; page: number }
+
+/** Excepción de una persona; los campos nulos se heredan del cuestionario. `displayName` nulo si la cuenta ya no existe. */
+export interface QuizOverride { userId: string; displayName: string | null; openAt: string | null; closeAt: string | null; timeLimitMinutes: number | null; maxAttempts: number | null }
+export interface OverrideInput { openAt?: string; closeAt?: string; timeLimitMinutes?: number; maxAttempts?: number }
+
+export type AttemptState = 'IN_PROGRESS' | 'SUBMITTED' | 'NEEDS_GRADING' | 'GRADED';
+/** Un intento en la vista del estudiante; `grade` solo si la revisión deja ver la nota y está calificado. */
+export interface MyAttempt { id: string; number: number; state: AttemptState; startedAt: string; submittedAt?: string | null; grade?: number | null }
+/**
+ * El cuestionario para el estudiante (`GET /me`), con su excepción aplicada. Los campos sin valor no vienen. `attemptsAllowed` ausente =
+ * ilimitados; `attemptsUsed` cuenta también el que está en curso; `bestGrade`, según el método, solo si la revisión deja ver la nota.
+ */
+export interface QuizMe {
+  window: QuizWindow; opensAt?: string | null; closesAt?: string | null; timeLimitMinutes?: number | null; attemptsAllowed?: number | null; attemptsUsed: number;
+  gradeMethod: GradeMethod; maxPoints: number; passwordRequired: boolean; bestGrade?: number | null; inProgressAttemptId?: string | null; attempts: MyAttempt[];
+}
+export interface StartedAttempt { attemptId: string }
