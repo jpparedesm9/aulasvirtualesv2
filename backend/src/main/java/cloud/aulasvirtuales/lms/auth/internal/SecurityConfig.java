@@ -65,7 +65,11 @@ public class SecurityConfig {
                     // Webhook de PayPal: público; se autentica verificando la firma con PayPal (PayPalWebhookService).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/paypal").permitAll();
                     // Contenido SCORM en desarrollo: sin sesión; se autentica por el token HMAC de la ruta (DevContentController).
-                    if (devScorm) a.requestMatchers(HttpMethod.GET, DEV_SCORM).permitAll();
+                    // GET y HEAD, como el Worker (los navegadores no mandan HEAD, pero curl y las comprobaciones sí).
+                    if (devScorm) {
+                        a.requestMatchers(HttpMethod.GET, DEV_SCORM).permitAll();
+                        a.requestMatchers(HttpMethod.HEAD, DEV_SCORM).permitAll();
+                    }
                     if (adminApi) a.requestMatchers("/api/platform/**").hasAuthority("PLATFORM_ADMIN");
                     else a.requestMatchers("/api/platform/**").denyAll();
                     a.anyRequest().authenticated();
@@ -84,9 +88,13 @@ public class SecurityConfig {
      * en ellos el Bearer se ignora. El resto de rutas lo valida como siempre.
      */
     @Bean
-    BearerTokenResolver bearerTokenResolver() {
+    BearerTokenResolver bearerTokenResolver(Environment env) {
         DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
+        // La ruta de contenido SCORM de desarrollo solo existe (y solo se ignora el Bearer) con los perfiles dev y test.
+        RequestMatcher devScorm = env.matchesProfiles("dev", "test")
+                ? new OrRequestMatcher(paths.matcher(HttpMethod.GET, DEV_SCORM), paths.matcher(HttpMethod.HEAD, DEV_SCORM))
+                : request -> false;
         RequestMatcher ignored = new OrRequestMatcher(
                 paths.matcher(HttpMethod.POST, "/api/auth/login"),
                 paths.matcher(HttpMethod.POST, "/api/auth/refresh"),
@@ -98,7 +106,7 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/webhooks/video-service"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/realtimekit"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/paypal"),
-                paths.matcher(HttpMethod.GET, DEV_SCORM),
+                devScorm,
                 paths.matcher("/.well-known/**"));
         return request -> ignored.matches(request) ? null : delegate.resolve(request);
     }

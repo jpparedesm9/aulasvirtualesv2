@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.ClassPathResource;
@@ -29,8 +30,8 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>Las mismas comprobaciones y cabeceras que el Worker: sin clave 503; token mal formado 400; firma mala o caducado 403
  * ({@link ContentTokens#verify}); ruta fuera del paquete o inexistente 404 (contrato de {@link LaunchPaths#decodeStrict}); tipo por
  * {@link ScormMime}, {@code nosniff}, {@code Referrer-Policy: no-referrer}, nunca cookies y {@code frame-ancestors} del origen firmado
- * ({@code 'self' <origen>} en los archivos, {@code <origen>} en la contenedora). Lee con {@link ObjectStorage#read}; sin {@code Range} ni
- * caché del borde.
+ * ({@code 'self' <origen>} en los archivos, {@code <origen>} en la contenedora). Lee con {@link ObjectStorage#read} (HEAD con
+ * {@link ObjectStorage#head}); sin {@code Range} ni caché del borde.
  */
 @Profile({"dev", "test"})
 @RestController
@@ -75,6 +76,10 @@ class DevContentController {
             response.setStatus(404);
             return;
         }
+        if ("HEAD".equals(request.getMethod())) {
+            head(key, claims, response);
+            return;
+        }
         InputStream in;
         try {
             in = storage.read(key);
@@ -88,12 +93,34 @@ class DevContentController {
             return;
         }
         try (in) {
-            response.setStatus(200);
-            response.setHeader("Content-Type", ScormMime.typeOf(key));
-            response.setHeader("Cache-Control", "private, max-age=3600");
-            securityHeaders(response, "'self' " + claims.origin());
+            fileHeaders(response, key, claims);
             in.transferTo(response.getOutputStream());
         }
+    }
+
+    /** HEAD: las cabeceras del archivo sin leerlo ({@code ObjectStorage.head}), como el Worker. */
+    private void head(String key, Claims claims, HttpServletResponse response) {
+        Optional<ObjectStorage.ObjectMeta> meta;
+        try {
+            meta = storage.head(key);
+        } catch (RuntimeException e) {
+            response.setStatus(502);
+            response.setHeader("Cache-Control", "no-store");
+            return;
+        }
+        if (meta.isEmpty()) {
+            response.setStatus(404);
+            return;
+        }
+        fileHeaders(response, key, claims);
+        response.setContentLengthLong(meta.get().sizeBytes());
+    }
+
+    private static void fileHeaders(HttpServletResponse response, String key, Claims claims) {
+        response.setStatus(200);
+        response.setHeader("Content-Type", ScormMime.typeOf(key));
+        response.setHeader("Cache-Control", "private, max-age=3600");
+        securityHeaders(response, "'self' " + claims.origin());
     }
 
     /**

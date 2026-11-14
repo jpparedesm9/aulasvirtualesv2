@@ -147,7 +147,14 @@ class DevContentControllerTest extends AbstractIntegrationTest {
         var elsewhere = get("/api/tenant/courses");
         assertThat(elsewhere.getResponse().getHeader("X-Frame-Options")).isEqualTo("DENY");
         assertThat(get("/api/dev/scorm/player/v1.abc").getResponse().getHeader("X-Frame-Options")).isNull();
-        // Sin sesión, pero solo GET: un POST sigue pidiendo autenticación.
+        // HEAD también sin sesión (como el Worker), sin cuerpo; un Bearer basura no la rompe.
+        var head = mvc.head().uri(URI.create("/api/dev/scorm/p/" + token() + "/m1/index.html")).exchange();
+        assertThat(head).hasStatusOk();
+        assertThat(head).bodyText().isEmpty();
+        assertThat(head.getResponse().getHeader("Content-Security-Policy")).isEqualTo("frame-ancestors 'self' " + ACME);
+        assertThat(mvc.get().uri(URI.create("/api/dev/scorm/player/" + token())).header("Authorization", "Bearer basura").exchange())
+                .hasStatusOk();
+        // Sin sesión, pero solo GET y HEAD: un POST sigue pidiendo autenticación.
         assertThat(mvc.post().uri(URI.create("/api/dev/scorm/player/" + token())).exchange()).hasStatus(401);
     }
 

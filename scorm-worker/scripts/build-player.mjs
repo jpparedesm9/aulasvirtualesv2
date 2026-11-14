@@ -1,6 +1,7 @@
 // Empaqueta la contenedora (player/main.ts + scorm-again) en un HTML estático con el JS en línea y lo escribe en
 // generated/player.html (lo importa el Worker como texto) y en backend/src/main/resources/scorm/player.html (lo sirve la ruta de
-// desarrollo). Las dos copias se versionan; `generatedPlayerMatchesTheBackendCopy` comprueba que son iguales.
+// desarrollo). Las dos copias se versionan; `generatedPlayerMatchesTheBackendCopy` comprueba que son iguales y
+// `generatedPlayerIsFreshForTheSources` que siguen al día con player/*.ts. Con `--stdout` solo escribe el HTML en la salida estándar.
 import { build } from 'esbuild';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -40,8 +41,13 @@ const html = `<!doctype html>
 </html>
 `;
 
-for (const target of targets) {
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, html);
-  console.log(`${target} (${html.length} bytes)`);
+if (process.argv.includes('--stdout')) {
+  // Sin process.exit: con la salida en una tubería se cortaría antes de vaciarse.
+  process.stdout.write(html);
+} else {
+  for (const target of targets) {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, html);
+    console.log(`${target} (${html.length} bytes)`);
+  }
 }

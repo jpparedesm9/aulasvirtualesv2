@@ -44,41 +44,70 @@ export function originFromPath(pathname: string): string | null {
   }
 }
 
-/** Un módulo abierto: su API, sus cambios pendientes y su secuencia. */
+type ApiMethod = (...args: string[]) => string;
+
+/**
+ * Un módulo abierto: su API, sus cambios pendientes y su secuencia.
+ *
+ * Los métodos que el módulo llama (`LMSSetValue`/`SetValue`, `LMSCommit`/`Commit`, `LMSFinish`/`Terminate`) se envuelven y todo se envía
+ * **en el acto**, sin esperar promesas:
+ * - un cambio cuenta solo si la llamada devolvió `"true"`. Los avisos `on(...)` de scorm-again no sirven: en 1.2 `lastErrorCode` no se
+ *   limpia antes de avisar, así que tras cualquier error previo se perderían cambios válidos;
+ * - scorm-again avisa de `Commit`/`Terminate` tras un `await`: al cerrar la página o quitar el `iframe` esas tareas ya no corren y se
+ *   perdería lo último (a menudo `session_time`, `exit` o `suspend_data`).
+ */
 class Session {
-  readonly changes: Record<string, string> = {};
+  private readonly changes: Record<string, string> = {};
   private seq: number;
   private timer: ReturnType<typeof setInterval> | undefined;
   private closed = false;
+  private finished = false;
 
   constructor(
-    api: ScormApi,
+    private readonly api: ScormApi,
     private readonly msg: LoadMessage,
     private readonly send: (m: ToAula) => void,
   ) {
     this.seq = msg.seq;
     const v12 = msg.version === '1.2';
-    api.on(v12 ? 'LMSSetValue.cmi.*' : 'SetValue.cmi.*', (element: string, value: string) => {
-      // scorm-again avisa también de los SetValue rechazados: solo viaja lo que el runtime aceptó.
-      if (this.closed || !this.saves || String(api.lastErrorCode) !== '0') return;
-      this.changes[element] = value;
+    this.wrap(v12 ? 'LMSSetValue' : 'SetValue', (call, element, value) => {
+      const result = call();
+      if (result === 'true' && this.saves && !this.closed) this.changes[element!] = String(value);
+      return result;
     });
-    api.on(v12 ? 'LMSCommit' : 'Commit', () => this.flush());
-    api.on(v12 ? 'LMSFinish' : 'Terminate', () => this.terminate());
+    this.wrap(v12 ? 'LMSCommit' : 'Commit', (call) => {
+      const accepted = api.isInitialized();
+      const result = call();
+      if (accepted) this.flush();
+      return result;
+    });
+    this.wrap(v12 ? 'LMSFinish' : 'Terminate', (call) => {
+      const accepted = api.isInitialized();
+      const result = call();
+      if (accepted) this.terminate();
+      return result;
+    });
     if (this.saves) this.timer = setInterval(() => this.flush(), AUTOSAVE_MS);
+  }
+
+  private wrap(name: string, around: (call: () => string, ...args: string[]) => string): void {
+    const target = this.api as unknown as Record<string, ApiMethod>;
+    const original = target[name]!;
+    target[name] = (...args: string[]) => around(() => original.apply(this.api, args), ...args);
   }
 
   /** Solo `NORMAL` guarda: en `REVIEW` y `PREVIEW` no viaja ningún `commit` y `terminate` va vacío. */
   private get saves(): boolean { return this.msg.mode === 'NORMAL'; }
 
-  /** `commit` con lo pendiente (solo en `NORMAL` y si hay algo). */
+  /** `commit` con lo pendiente (solo en `NORMAL`, si hay algo y si el módulo no terminó: tras terminar ya no hay cambios). */
   flush(): void {
-    if (this.closed || !this.saves || Object.keys(this.changes).length === 0) return;
+    if (this.closed || this.finished || !this.saves || Object.keys(this.changes).length === 0) return;
     this.send({ type: 'commit', scoId: this.msg.sco.id, seq: ++this.seq, changes: this.take() });
   }
 
   private terminate(): void {
-    if (this.closed) return;
+    if (this.closed || this.finished) return;
+    this.finished = true;
     this.stopTimer();
     this.send({ type: 'terminate', scoId: this.msg.sco.id, seq: ++this.seq, changes: this.saves ? this.take() : {} });
   }
@@ -94,7 +123,7 @@ class Session {
     this.timer = undefined;
   }
 
-  /** A partir de aquí, nada de este módulo viaja (también un `LMSFinish` tardío al descargar su `iframe`). */
+  /** A partir de aquí, nada de este módulo viaja. */
   close(): void {
     this.stopTimer();
     this.closed = true;
@@ -131,7 +160,9 @@ export function startBridge(host: BridgeHost): Bridge | null {
     const old = session;
     session = null;
     if (old && !flushFirst) old.close();
-    // Quitar el iframe dispara su `unload`: un módulo suele guardar ahí (SetValue + LMSFinish) contra la API vieja, aún publicada.
+    // Quitar el iframe puede disparar su `pagehide`/`unload`: un módulo suele guardar ahí (SetValue + LMSFinish) contra la API vieja,
+    // aún publicada. Como todo se envía en el acto, su `terminate` sale durante `remove()`; lo que quede pendiente (si no terminó), justo
+    // después, como `commit`.
     frame?.remove();
     frame = null;
     if (old && flushFirst) {
@@ -175,13 +206,21 @@ export function startBridge(host: BridgeHost): Bridge | null {
     if (isToPlayer(event.data)) load(event.data);
   }
 
+  // Al cerrar la contenedora (pestaña, navegación del aula): lo pendiente sale ya, sin esperar nada. Si el módulo terminó, su
+  // `terminate` ya salió y no queda nada.
+  function onPageHide(): void {
+    session?.flush();
+  }
+
   win.addEventListener('message', onMessage);
+  win.addEventListener('pagehide', onPageHide);
   send({ type: 'ready' });
 
   return {
     origin,
     stop() {
       win.removeEventListener('message', onMessage);
+      win.removeEventListener('pagehide', onPageHide);
       unload(false);
     },
   };

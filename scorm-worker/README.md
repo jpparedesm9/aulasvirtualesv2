@@ -36,8 +36,11 @@ del bucket sin caché (206). Al navegador, `private, max-age=3600`.
 comprueba que son iguales: tras cambiar `player/` hay que ejecutar `pnpm build:player` y versionar ambas.
 
 Protocolo `postMessage`: `player/protocol.ts` (el frontend lo copia). La contenedora toma el origen del aula del token de su ruta, solo
-acepta mensajes de ese origen y de `window.parent`, y envía `commit` en cada `Commit`/`LMSCommit`, `terminate` en `Terminate`/`LMSFinish` y
-`commit` cada 30 s si hubo cambios; en `REVIEW`/`PREVIEW` no envía `commit`.
+acepta mensajes de ese origen y de `window.parent`, y envía `commit` en cada `Commit`/`LMSCommit`, `terminate` en `Terminate`/`LMSFinish`,
+`commit` cada 30 s si hubo cambios y lo pendiente al cerrarse (`pagehide`); en `REVIEW`/`PREVIEW` no envía `commit`. Envuelve los métodos
+de la API y envía en el acto (sin esperar las promesas de scorm-again), así que lo que el módulo guarda al descargarse también sale.
+
+`pnpm run deploy` y `pnpm dry-run` regeneran antes la contenedora; `generatedPlayerIsFreshForTheSources` falla si la versionada está desfasada.
 
 ## Configuración
 

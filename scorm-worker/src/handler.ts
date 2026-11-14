@@ -17,7 +17,8 @@ const empty = (status: number, headers: Record<string, string> = {}) => new Resp
  * Nunca pone cookies. `frame-ancestors` sale del origen firmado y se añade **después** de leer la caché, que no lo guarda.
  */
 export async function handle(request: Request, env: HandlerEnv): Promise<Response> {
-  if (!env.signingKey) return empty(503, { 'cache-control': 'no-store' });
+  // Una clave vacía o solo con espacios es «sin clave», como `isBlank()` en el backend.
+  if (!env.signingKey?.trim()) return empty(503, { 'cache-control': 'no-store' });
   const url = new URL(request.url);
   const route = /^\/(p|player)\/([^/]*)(?:\/(.*))?$/s.exec(url.pathname);
   if (!route) return isGetOrHead(request) ? empty(404) : empty(405, { allow: 'GET, HEAD' });
@@ -107,7 +108,11 @@ async function whole(request: Request, cacheUrl: string, key: string, headers: H
   const hit = await env.cache.match(cacheUrl);
   if (hit) {
     copy(hit.headers, headers, ['etag', 'content-length']);
-    return new Response(request.method === 'HEAD' ? null : hit.body, { status: 200, headers });
+    if (request.method === 'HEAD') {
+      await hit.body?.cancel();
+      return new Response(null, { status: 200, headers });
+    }
+    return new Response(hit.body, { status: 200, headers });
   }
   if (request.method === 'HEAD') {
     const head = await env.bucket.head(key);

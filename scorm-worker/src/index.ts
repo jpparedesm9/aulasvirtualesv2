@@ -32,7 +32,7 @@ export function edgeCache(cache: Cache): CacheLike {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return handle(request, {
-      // Sin el secreto el manejador responde 503: nada que verificar.
+      // Sin el secreto (o en blanco) el manejador responde 503: nada que verificar.
       signingKey: env.SCORM_SIGNING_KEY ?? '',
       bucket: r2Bucket(env.BUCKET),
       cache: edgeCache(caches.default),

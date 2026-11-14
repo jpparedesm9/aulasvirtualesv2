@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // @vitest-environment-options { "url": "https://aulas-contenido.kiwikoders.com/" }
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -157,6 +158,95 @@ describe('bridge', () => {
     expect(saves()).toHaveLength(1);
   });
 
+  it('scorm12AValidSetAfterAFailedCallIsSent', () => {
+    // En 1.2 scorm-again no limpia lastErrorCode antes de avisar: el puente no puede fiarse de él.
+    start();
+    fromAula(load());
+    const api = scoApi<Api12>('API');
+    api.LMSInitialize('');
+    expect(api.LMSGetValue('cmi.core.bogus')).toBe('');                               // error 201/401
+    expect(api.LMSSetValue('cmi.core.lesson_status', 'completed')).toBe('true');
+    expect(api.LMSSetValue('cmi.core.lesson_status', 'not attempted')).toBe('false'); // rechazado
+    expect(api.LMSSetValue('cmi.core.exit', 'suspend')).toBe('true');
+    api.LMSCommit('');
+    expect(saves()).toEqual([
+      { type: 'commit', scoId: 'sco-1', seq: 5, changes: { 'cmi.core.lesson_status': 'completed', 'cmi.core.exit': 'suspend' } },
+    ]);
+  });
+
+  it('scorm2004AValidSetAfterAFailedCallIsSent', () => {
+    start();
+    fromAula(load({ version: '2004', seq: 0 }));
+    const api = scoApi<Api2004>('API_1484_11');
+    api.Initialize('');
+    expect(api.GetValue('cmi.bogus')).toBe('');
+    expect(api.SetValue('cmi.location', 'p1')).toBe('true');
+    expect(api.SetValue('cmi.completion_status', 'nada')).toBe('false');
+    expect(api.SetValue('cmi.exit', 'suspend')).toBe('true');
+    api.Commit('');
+    expect(saves()).toEqual([{ type: 'commit', scoId: 'sco-1', seq: 1, changes: { 'cmi.location': 'p1', 'cmi.exit': 'suspend' } }]);
+  });
+
+  it('commitAndFinishAreSentWithoutWaitingForPromises', () => {
+    // scorm-again avisa de Commit/Terminate tras un await: al cerrar la página esas tareas no llegan a correr.
+    start();
+    fromAula(load());
+    const api = scoApi<Api12>('API');
+    api.LMSInitialize('');
+    api.LMSSetValue('cmi.core.lesson_location', 'p2');
+    api.LMSCommit('');
+    api.LMSSetValue('cmi.core.session_time', '0000:01:00');
+    api.LMSFinish('');
+    expect(saves()).toEqual([
+      { type: 'commit', scoId: 'sco-1', seq: 5, changes: { 'cmi.core.lesson_location': 'p2' } },
+      { type: 'terminate', scoId: 'sco-1', seq: 6, changes: { 'cmi.core.session_time': '0000:01:00' } },
+    ]);
+    expect(api.LMSFinish('')).toBe('true');                                          // un segundo Finish no vuelve a enviar
+    api.LMSCommit('');
+    expect(saves()).toHaveLength(2);
+  });
+
+  it('pageHideSendsWhatIsPendingOnce', async () => {
+    start();
+    fromAula(load());
+    const api = scoApi<Api12>('API');
+    api.LMSInitialize('');
+    api.LMSSetValue('cmi.suspend_data', 'a');
+    W.dispatchEvent(new W.Event('pagehide'));
+    expect(saves()).toEqual([{ type: 'commit', scoId: 'sco-1', seq: 5, changes: { 'cmi.suspend_data': 'a' } }]);
+    W.dispatchEvent(new W.Event('pagehide'));                                       // nada pendiente: nada más
+    api.LMSSetValue('cmi.core.session_time', '0000:00:30');
+    api.LMSFinish('');
+    W.dispatchEvent(new W.Event('pagehide'));                                       // ya terminó: no se repite
+    await flush();
+    expect(saves()).toEqual([
+      { type: 'commit', scoId: 'sco-1', seq: 5, changes: { 'cmi.suspend_data': 'a' } },
+      { type: 'terminate', scoId: 'sco-1', seq: 6, changes: { 'cmi.core.session_time': '0000:00:30' } },
+    ]);
+  });
+
+  it('navigateSendsTheTerminateTheOldScoWritesWhileUnloading', async () => {
+    start();
+    fromAula(load());
+    const old = scoApi<Api12>('API');
+    old.LMSInitialize('');
+    old.LMSSetValue('cmi.core.lesson_location', 'p7');
+    // Lo que hace un módulo en su unload al quitar el iframe (el navegador lo dispara durante remove(); jsdom no).
+    const frame = scoFrame();
+    const remove = frame.remove.bind(frame);
+    frame.remove = () => {
+      old.LMSSetValue('cmi.core.session_time', '0000:02:00');
+      old.LMSFinish('');
+      remove();
+    };
+    fromAula(load({ type: 'navigate', sco: { id: 'sco-2', launchPath: 'm2/index.html' }, cmi: {}, seq: 10 }));
+    await flush();
+    expect(saves()).toEqual([
+      { type: 'terminate', scoId: 'sco-1', seq: 5, changes: { 'cmi.core.lesson_location': 'p7', 'cmi.core.session_time': '0000:02:00' } },
+    ]);
+    expect(scoApi<Api12>('API')).not.toBe(old);
+  });
+
   it('navigateFlushesAndLoadsTheOtherSco', async () => {
     start();
     fromAula(load());
@@ -213,6 +303,12 @@ describe('bridge', () => {
       expect(messages(), launchPath).toEqual([{ type: 'error', code: 'load' }]);
     }
   });
+
+  it('generatedPlayerIsFreshForTheSources', () => {
+    // esbuild es determinista: volver a empaquetar player/*.ts da exactamente el HTML versionado (si no, falta `pnpm build:player`).
+    const rebuilt = execFileSync(process.execPath, [resolve('scripts/build-player.mjs'), '--stdout'], { encoding: 'utf8' });
+    expect(rebuilt === readFileSync(resolve('generated/player.html'), 'utf8'), 'generated/player.html desfasado: pnpm build:player').toBe(true);
+  }, 30_000);
 
   it('generatedPlayerMatchesTheBackendCopy', () => {
     const generated = readFileSync(resolve('generated/player.html'), 'utf8');

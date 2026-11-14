@@ -163,9 +163,30 @@ describe('handle — /p/<token>/<ruta>', () => {
   });
 
   it('503WithoutSecret', async () => {
-    const r = await handle(get(await playerUrl()), env({ signingKey: '' }));
-    expect(r.status).toBe(503);
-    expect(r.headers.get('cache-control')).toBe('no-store');
+    for (const signingKey of ['', '   ']) {
+      const r = await handle(get(await playerUrl()), env({ signingKey }));
+      expect(r.status, JSON.stringify(signingKey)).toBe(503);
+      expect(r.headers.get('cache-control')).toBe('no-store');
+    }
+  });
+
+  it('headFromTheCacheHasNoBodyAndReleasesTheCachedOne', async () => {
+    const e = withPackage();
+    await (await handle(get(await fileUrl('m1/index.html')), e)).text();
+    await settle(e);
+    let cancelled = false;
+    const match = e.cache.match.bind(e.cache);
+    e.cache.match = async (u) => {
+      const hit = await match(u);
+      if (!hit) return hit;
+      const body = new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('x')), cancel: () => { cancelled = true; } });
+      return new Response(body, { headers: hit.headers });
+    };
+    const head = await handle(get(await fileUrl('m1/index.html'), {}, 'HEAD'), e);
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-security-policy')).toBe(`frame-ancestors 'self' ${ACME}`);
+    expect(await head.text()).toBe('');
+    expect(cancelled).toBe(true);
   });
 
   it('405OnPost', async () => {

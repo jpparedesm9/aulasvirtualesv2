@@ -98,7 +98,7 @@ export function parse(token: string): ParsedToken | null {
 
 /** ¿Cuadra la firma y no caducó? Con la forma ya comprobada por {@link parse}. */
 export async function check(secret: string, t: ParsedToken, nowSeconds: number): Promise<boolean> {
-  if (!secret) return false;
+  if (!secret.trim()) return false;
   const { tenantId, packageId, userId, origin } = t.claims;
   const expected = await hmacHex(secret, message(tenantId, packageId, userId, origin, t.expDigits));
   if (!timingSafeEqualHex(expected, t.sig)) return false;
