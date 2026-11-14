@@ -28,6 +28,9 @@ app:
     quiz-attempt-start-per-minute: 100000
   scheduling:
     enabled: false
+  scorm:
+    content-base-url: http://localhost:8080/api/dev/scorm
+    signing-key: dev-scorm-signing-key-0123456789abcdef
   backup:
     async: false
   media:

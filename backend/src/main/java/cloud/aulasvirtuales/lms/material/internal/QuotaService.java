@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import cloud.aulasvirtuales.lms.billing.Entitlement;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
+import cloud.aulasvirtuales.lms.material.ExtraFileUsage;
 import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.domain.TenantQuota;
 import cloud.aulasvirtuales.lms.material.internal.repo.TenantQuotaRepository;
@@ -33,7 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Cuotas de archivos y de vídeo (spec §7). Límite efectivo = tenant_quota > ajuste de plataforma > valor de fábrica. Uso de archivos
- * = bytes READY de COURSE_MATERIAL, EVENT_COVER (portadas de eventos) y QUIZ_IMAGE (imágenes de las preguntas); uso de vídeo = S3 + Bunny ({@link Videos#videoBytesInUse()}): tamaño real de los READY más lo
+ * = bytes READY de COURSE_MATERIAL, EVENT_COVER (portadas de eventos), QUIZ_IMAGE (imágenes de las preguntas) y SCORM_PACKAGE (el
+ * {@code .zip} de un paquete SCORM), más los {@link ExtraFileUsage} (lo descomprimido de los paquetes SCORM); uso de vídeo = S3 + Bunny ({@link Videos#videoBytesInUse()}): tamaño real de los READY más lo
  * declarado de los pendientes, comprobado antes de llamar a Bunny y otra vez bajo {@link #lockInstitution()} antes de registrar.
  * Archivos: Se comprueba al pedir el ticket (uso + tamaño declarado de los PENDING de las últimas 24 h + tamaño pedido; es
  * una comprobación temprana, no una reserva atómica) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está en esa segunda
@@ -68,10 +70,13 @@ public class QuotaService implements VideoLimits {
     private final PlatformSettings settings;
     private final JdbcTemplate jdbc;
     private final Entitlements entitlements;
+    private final List<ExtraFileUsage> extraFileUsage;
 
     public QuotaService(TenantQuotaRepository quotas, Assets assets, Videos videos, PlatformSettings settings, JdbcTemplate jdbc,
-                        @Value("${app.material.orphan-asset-age:PT24H}") Duration pendingTtl, Entitlements entitlements) {
+                        @Value("${app.material.orphan-asset-age:PT24H}") Duration pendingTtl, Entitlements entitlements,
+                        List<ExtraFileUsage> extraFileUsage) {
         this.pendingTtl = pendingTtl;
+        this.extraFileUsage = List.copyOf(extraFileUsage);
         this.entitlements = entitlements;
         this.quotas = quotas;
         this.assets = assets;
@@ -107,7 +112,9 @@ public class QuotaService implements VideoLimits {
         // En S3 un vídeo es un único PUT: nunca más que su tope técnico. Bunny (TUS) admite lo configurado; el servicio de vídeo corta a 5 GB.
         if (destination == MediaProvider.S3) videoMax = Math.min(videoMax, assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO));
         else if (destination == MediaProvider.VIDEO_SERVICE) videoMax = Math.min(videoMax, VIDEO_SERVICE_MAX_VIDEO_BYTES);
-        return new QuotaView(fileBytes(assets::readyBytes), limit, max,
+        long fileUsed = fileBytes(assets::readyBytes);
+        for (ExtraFileUsage extra : extraFileUsage) fileUsed = sum(fileUsed, Math.max(0, extra.bytesInUse()));
+        return new QuotaView(fileUsed, limit, max,
                 videos.videoBytesInUse(), videoLimit, videoMax, destination);
     }
 
@@ -271,8 +278,12 @@ public class QuotaService implements VideoLimits {
         return NumberFormat.getIntegerInstance(LocaleContextHolder.getLocale()).format(bytes);
     }
 
-    /** Propósitos que cuentan en la cuota de archivos de la institución (una sola cuota para todos). */
-    private static final List<AssetPurpose> FILE_QUOTA_PURPOSES = List.of(AssetPurpose.COURSE_MATERIAL, AssetPurpose.EVENT_COVER, AssetPurpose.QUIZ_IMAGE);
+    /**
+     * Propósitos que cuentan en la cuota de archivos de la institución (una sola cuota para todos). Al uso READY de estos se suma el de
+     * cada {@link ExtraFileUsage} (lo descomprimido de los paquetes SCORM, cuyo {@code .zip} cuenta aquí como SCORM_PACKAGE).
+     */
+    private static final List<AssetPurpose> FILE_QUOTA_PURPOSES = List.of(AssetPurpose.COURSE_MATERIAL, AssetPurpose.EVENT_COVER, AssetPurpose.QUIZ_IMAGE,
+            AssetPurpose.SCORM_PACKAGE);
 
     /** Bytes de los propósitos de la cuota de archivos, sumados con saturación. */
     private static long fileBytes(ToLongFunction<AssetPurpose> bytesOf) {

@@ -169,6 +169,16 @@ class S3ObjectStorageTest {
         assertThat(storage.listKeys("t/x/scorm/none/")).isEmpty();
     }
 
+    /** Un prefijo vacío listaría (y quien borra lo listado borraría) el bucket entero: solo se acepta una carpeta ({@code …/}). */
+    @Test
+    void listKeysRefusesABlankOrNonFolderPrefix() {
+        S3ObjectStorage storage = withMockedS3();
+        for (String prefix : new String[]{null, "", "   ", "/", "t/x/scorm/p"}) {
+            assertThatThrownBy(() -> storage.listKeys(prefix)).as(String.valueOf(prefix)).isInstanceOf(IllegalArgumentException.class);
+        }
+        verify(s3, never()).listObjectsV2(any(ListObjectsV2Request.class));
+    }
+
     @Test
     void deleteAllSendsBatchesOf1000() {
         S3ObjectStorage storage = withMockedS3();

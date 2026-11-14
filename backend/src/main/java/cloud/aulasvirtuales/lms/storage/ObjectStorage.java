@@ -23,7 +23,10 @@ public interface ObjectStorage {
     String presignGet(String key, Duration ttl, String contentDisposition);
     Optional<ObjectMeta> head(String key);
     void delete(String key);
-    /** Todas las claves del bucket principal que empiezan por {@code prefix}, en el orden del almacén (sigue las páginas de {@code ListObjectsV2}). */
+    /**
+     * Todas las claves del bucket principal que empiezan por {@code prefix}, en el orden del almacén (sigue las páginas de
+     * {@code ListObjectsV2}). El prefijo es una carpeta: no vacío y terminado en {@code /}; si no, {@link IllegalArgumentException}.
+     */
     List<String> listKeys(String prefix);
     /**
      * Borra las claves del bucket principal en lotes de {@link #DELETE_BATCH} ({@code DeleteObjects}); una clave que no existe no es

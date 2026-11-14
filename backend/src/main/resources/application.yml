@@ -123,6 +123,20 @@ app:
     initial-delay: PT1M
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
+  scorm:
+    # Contenido SCORM (frente E, entrega 3). Base del Worker de contenido (aulasvirtuales-scorm; en producción
+    # https://aulas-contenido.kiwikoders.com) y clave HMAC del token, la misma que el secreto del Worker. Sin las dos, «Agregar →
+    # Paquete SCORM» no aparece y las actividades muestran «El contenido SCORM no está disponible». token-ttl: vigencia del token.
+    content-base-url: ${SCORM_CONTENT_BASE_URL:}
+    signing-key: ${SCORM_SIGNING_KEY:}
+    token-ttl: ${SCORM_TOKEN_TTL:PT6H}
+    # Trabajo de fondo (respeta app.scheduling.enabled): cada process-delay procesa los paquetes pendientes, de uno en uno por réplica;
+    # cada sweep-delay barre de R2 los paquetes que ya no son vigentes ni tienen intentos, reemplazados (o fallidos) hace más de sweep-min-age.
+    process-delay: PT5S
+    initial-delay: PT30S
+    sweep-delay: PT6H
+    sweep-initial-delay: PT15M
+    sweep-min-age: PT24H
   calendar:
     # Calendario: cadencia del recordatorio de eventos, primera pasada y antelación (24 h antes del inicio).
     tick: ${CALENDAR_TICK:PT15M}

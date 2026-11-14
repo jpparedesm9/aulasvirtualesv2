@@ -52,7 +52,7 @@ public final class ZipInspector {
     public static ZipReport inspect(Path zip, ZipLimits limits) throws PackageFailure {
         scanCentralDirectory(zip, limits.maxEntries());
         List<ZipArchiveEntry> entries = new ArrayList<>();
-        try (ZipFile file = ZipFile.builder().setPath(zip).setIgnoreLocalFileHeader(true).get()) {
+        try (ZipFile file = open(zip)) {
             for (ZipArchiveEntry e : Collections.list(file.getEntries())) {
                 if (!e.isDirectory() && !isDirectoryName(e.getName()) && (!file.canReadEntryData(e) || e.getSize() < 0)) {
                     throw new PackageFailure(Reason.NOT_ZIP,
@@ -119,6 +119,15 @@ public final class ZipInspector {
             kept += e.getSize();
         }
         return new ZipReport(prefix, items, kept);
+    }
+
+    /**
+     * Abre el {@code .zip} como lo lee {@link #inspect}: nombres en UTF-8 (con los extras Unicode), directorio central como única fuente
+     * (sin leer de antemano las cabeceras locales). Quien extrae lo abre igual para que {@link ZipItem#zipName()} resuelva la misma entrada.
+     */
+    public static ZipFile open(Path zip) throws IOException {
+        return ZipFile.builder().setPath(zip).setCharset(StandardCharsets.UTF_8).setUseUnicodeExtraFields(true)
+                .setIgnoreLocalFileHeader(true).get();
     }
 
     private static boolean isDirectoryName(String name) {

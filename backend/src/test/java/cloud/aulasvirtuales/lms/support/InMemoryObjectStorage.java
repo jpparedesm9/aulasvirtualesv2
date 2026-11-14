@@ -39,6 +39,9 @@ public class InMemoryObjectStorage implements ObjectStorage {
     /** Simula un S3 caído: {@code delete} lanza mientras esté activo (el objeto permanece). */
     public void failDeletes(boolean fail) { this.failDeletes = fail; }
     private volatile boolean failDeletes;
+    /** Simula un S3 caído para escribir: {@code putStream} lanza mientras esté activo (no queda objeto). */
+    public void failPuts(boolean fail) { this.failPuts = fail; }
+    private volatile boolean failPuts;
 
     /** Objeto en otro bucket (la bandeja). */
     public void putIn(String bucket, String key, String contentType, byte[] bytes) {
@@ -72,6 +75,9 @@ public class InMemoryObjectStorage implements ObjectStorage {
         types.remove(key);
     }
     @Override public java.util.List<String> listKeys(String prefix) {
+        if (prefix == null || prefix.isBlank() || prefix.equals("/") || !prefix.endsWith("/")) {
+            throw new IllegalArgumentException("prefix must be a non-empty folder ending in /");
+        }
         return objects.keySet().stream().filter(k -> k.startsWith(prefix)).sorted().toList();
     }
     /** Como S3: una clave ausente no es error; con {@link #failDeletes} lanza. */
@@ -121,6 +127,7 @@ public class InMemoryObjectStorage implements ObjectStorage {
         return new ByteArrayInputStream(b);
     }
     @Override public void putStream(String key, String contentType, InputStream in, long sizeBytes) {
+        if (failPuts) throw new IllegalStateException("S3 no disponible (simulado)");
         try {
             byte[] b = in.readAllBytes();   // si el flujo falla a medias no queda nada (contrato de ObjectStorage)
             if (sizeBytes >= 0 && b.length != sizeBytes) throw new IllegalStateException("size mismatch " + b.length + " != " + sizeBytes);

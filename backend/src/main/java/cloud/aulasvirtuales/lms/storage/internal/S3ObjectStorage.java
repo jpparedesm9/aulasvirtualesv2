@@ -105,6 +105,10 @@ public class S3ObjectStorage implements ObjectStorage {
 
     @Override
     public List<String> listKeys(String prefix) {
+        // un prefijo vacío listaría el bucket entero (y quien borra lo listado lo borraría): solo una carpeta «…/»
+        if (prefix == null || prefix.isBlank() || prefix.equals("/") || !prefix.endsWith("/")) {
+            throw new IllegalArgumentException("listKeys needs a non-empty folder prefix ending in /");
+        }
         S3Clients.Holder h = clients.requireConfigured();
         List<String> keys = new ArrayList<>();
         String token = null;

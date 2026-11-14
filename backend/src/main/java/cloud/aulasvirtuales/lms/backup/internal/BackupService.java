@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.backup.internal;
 import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.backup.internal.domain.BackupJob;
 import cloud.aulasvirtuales.lms.backup.internal.repo.BackupJobRepository;
+import cloud.aulasvirtuales.lms.shared.backup.TenantRestored;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -22,6 +23,7 @@ import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -54,11 +56,14 @@ public class BackupService implements DisposableBean {
     private final Permissions permissions;
     private final BackupProperties props;
     private final TransactionTemplate tx;
+    private final ApplicationEventPublisher events;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public BackupService(BackupJobRepository jobs, BackupEngine engine, ObjectStorage storage, TenantLookup tenants,
-                         Permissions permissions, BackupProperties props, PlatformTransactionManager txManager) {
+                         Permissions permissions, BackupProperties props, PlatformTransactionManager txManager,
+                         ApplicationEventPublisher events) {
         this.jobs = jobs;
+        this.events = events;
         this.engine = engine;
         this.storage = storage;
         this.tenants = tenants;
@@ -233,6 +238,7 @@ public class BackupService implements DisposableBean {
         storage.download(source.getStorageKey(), zip);
         BackupEngine.Report report = engine.restore(zip);
         permissions.invalidateCaches();
+        events.publishEvent(new TenantRestored(TenantContext.require(), Instant.now()));   // tablas y archivos ya escritos
         Map<String, Object> stats = new LinkedHashMap<>(report.stats());
         if (!report.warnings().isEmpty()) stats.put("warnings", report.warnings());
         tx.executeWithoutResult(s -> jobs.findById(job.getId()).orElseThrow().markCompleted(null, null, null, stats));

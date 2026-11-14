@@ -6,7 +6,8 @@
  *
  * <p>API pública: solo los eventos {@link cloud.aulasvirtuales.lms.scorm.ScormGradeChanged} y
  * {@link cloud.aulasvirtuales.lms.scorm.ScormAttemptFinished}. Puede usar {@code grading}, {@code material}, {@code storage},
- * {@code catalog}, {@code enrollment}, {@code access}, {@code calendar} y {@code shared}; no importa {@code gradebook},
+ * {@code catalog}, {@code enrollment}, {@code access}, {@code calendar} y {@code shared} (y {@code tenancy} solo para recorrer las
+ * instituciones en sus trabajos programados, como el resto de módulos); no importa {@code gradebook},
  * {@code certificate} ni {@code quiz}.
  */
 @org.springframework.modulith.ApplicationModule(displayName = "Contenido SCORM")
