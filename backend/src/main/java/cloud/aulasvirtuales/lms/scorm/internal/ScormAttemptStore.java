@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.scorm.internal;
 import cloud.aulasvirtuales.lms.scorm.internal.track.ScormScoring.AttemptTracks;
 import cloud.aulasvirtuales.lms.scorm.internal.track.ScormScoring.ScoResult;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -129,6 +130,65 @@ public class ScormAttemptStore {
     }
 
     /**
+     * El tiempo total de cada persona en la actividad: la suma, en todos sus intentos y módulos, del total más la sesión pendiente (aún
+     * no sumada al total: quien mira ve el tiempo de ahora). Saturado en el máximo de {@code long}; sin intentos, la persona no aparece.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, Long> secondsByUser(UUID itemId, Collection<UUID> userIds) {
+        Map<UUID, Long> out = new LinkedHashMap<>();
+        if (userIds.isEmpty()) return out;
+        jdbc.sql("""
+                SELECT a.user_id, sum(t.total_seconds::numeric + t.session_seconds) AS seconds
+                  FROM scorm_attempt a JOIN scorm_track t ON t.attempt_id = a.id
+                 WHERE a.item_id = :item AND a.user_id = ANY(CAST(:users AS uuid[]))
+                 GROUP BY a.user_id""")
+                .param("item", itemId).param("users", userIds.toArray(UUID[]::new))
+                .query((ResultSet rs) -> { out.put(rs.getObject("user_id", UUID.class), saturated(rs.getBigDecimal("seconds"))); });
+        return out;
+    }
+
+    /** Un módulo {@code SCO} de un intento para el informe: sin registro, {@code completion}, {@code success} y {@code score} nulos. */
+    public record ScoDetail(UUID attemptId, String title, String completion, String success, BigDecimal score,
+                            long totalSeconds) { }
+
+    /**
+     * Los módulos {@code SCO} de cada intento de la persona (los de <b>su</b> paquete, en preorden), con su registro si lo hay:
+     * {@code attemptId → módulos}. El tiempo es el total más la sesión pendiente. Un intento de un paquete sin módulos con seguimiento
+     * aparece con la lista vacía.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, List<ScoDetail>> scoDetails(UUID itemId, UUID userId) {
+        Map<UUID, List<ScoDetail>> out = new LinkedHashMap<>();
+        jdbc.sql("""
+                SELECT a.id AS attempt_id, s.title, t.completion, t.success, t.score,
+                       t.total_seconds::numeric + t.session_seconds AS seconds
+                  FROM scorm_attempt a
+                  LEFT JOIN scorm_sco s ON s.package_id = a.package_id AND s.kind = 'SCO'
+                  LEFT JOIN scorm_track t ON t.attempt_id = a.id AND t.sco_id = s.id
+                 WHERE a.item_id = :item AND a.user_id = :user
+                 ORDER BY a.number, s.position, s.id""")
+                .param("item", itemId).param("user", userId)
+                .query((ResultSet rs) -> {
+                    List<ScoDetail> scos = out.computeIfAbsent(rs.getObject("attempt_id", UUID.class), k -> new ArrayList<>());
+                    String title = rs.getString("title");
+                    if (title == null) return;   // el paquete no tiene módulos con seguimiento
+                    scos.add(new ScoDetail(rs.getObject("attempt_id", UUID.class), title, rs.getString("completion"),
+                            rs.getString("success"), rs.getBigDecimal("score"), saturated(rs.getBigDecimal("seconds"))));
+                });
+        return out;
+    }
+
+    /** La versión del paquete de cada intento de la persona ({@code attemptId → "1.2" | "2004"}). */
+    @Transactional(readOnly = true)
+    public Map<UUID, String> versionsOf(UUID itemId, UUID userId) {
+        Map<UUID, String> out = new LinkedHashMap<>();
+        jdbc.sql("SELECT a.id, p.version FROM scorm_attempt a JOIN scorm_package p ON p.id = a.package_id WHERE a.item_id = :item AND a.user_id = :user")
+                .param("item", itemId).param("user", userId)
+                .query((ResultSet rs) -> { out.put(rs.getObject(1, UUID.class), rs.getString(2)); });
+        return out;
+    }
+
+    /**
      * Arma los intentos con sus módulos a partir de filas con {@code item_id}, {@code user_id} y {@link #TRACK_COLUMNS}, ordenadas por
      * actividad, persona y {@link #TRACK_ORDER}; la única lectura de la nota la usan esta tienda y el calificador. Una fila sin
      * {@code attempt_id} (persona sin intentos) se ignora.
@@ -169,6 +229,11 @@ public class ScormAttemptStore {
     }
 
     // ------------------------------------------------------------------ escrituras
+
+    /** Borra todos los intentos de la persona en la actividad (sus registros caen en cascada); devuelve cuántos. */
+    public int deleteOfUser(UUID itemId, UUID userId) {
+        return jdbc.sql("DELETE FROM scorm_attempt WHERE item_id = :item AND user_id = :user").param("item", itemId).param("user", userId).update();
+    }
 
     /**
      * Intento nuevo de la persona con ese paquete, lanzado ahora ({@code last_launch_at = now}) y, si {@code finished}, ya terminado. Un
@@ -222,6 +287,12 @@ public class ScormAttemptStore {
     static Instant instant(ResultSet rs, String column) throws SQLException {
         OffsetDateTime t = rs.getObject(column, OffsetDateTime.class);
         return t == null ? null : t.toInstant();
+    }
+
+    /** La suma en segundos como {@code long}, saturada en {@link Long#MAX_VALUE}; nula = 0. */
+    private static long saturated(BigDecimal seconds) {
+        if (seconds == null) return 0L;
+        return seconds.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) >= 0 ? Long.MAX_VALUE : seconds.longValue();
     }
 
     private static OffsetDateTime ts(Instant i) {

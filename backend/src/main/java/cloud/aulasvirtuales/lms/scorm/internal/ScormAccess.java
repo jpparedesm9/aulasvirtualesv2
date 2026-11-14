@@ -93,6 +93,19 @@ public class ScormAccess {
         return groups.canSeeStudent(viewer, courseId, studentId);
     }
 
+    /**
+     * Los estudiantes con matrícula vigente que {@code viewer} ve, del paralelo pedido ({@link CourseGroups#parseGroup}): nulo = todos,
+     * {@link CourseGroups#NO_GROUP} = los sin paralelo ({@link CourseGroups#visibleStudentIds}). La lista de personas del informe.
+     */
+    public List<UUID> visibleStudentIds(UUID viewer, UUID courseId, UUID group) {
+        return groups.visibleStudentIds(viewer, courseId, group);
+    }
+
+    /** Los paralelos de cada persona, en una consulta ({@link CourseGroups#groupsByUser}). */
+    public Map<UUID, List<GroupRef>> groupsByUser(UUID courseId, Collection<UUID> userIds) {
+        return groups.groupsByUser(courseId, userIds);
+    }
+
     /** De estas personas, los estudiantes del curso que {@code viewer} puede ver ({@link CourseGroups#visibleStudents}). */
     public Set<UUID> visibleStudents(UUID viewer, UUID courseId, Collection<UUID> userIds) {
         return groups.visibleStudents(viewer, courseId, userIds);

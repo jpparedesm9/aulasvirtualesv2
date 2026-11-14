@@ -311,9 +311,13 @@ public class LaunchService {
     }
 
     private static String status(TrackRow t) {
-        if (t == null) return "NOT_STARTED";
-        if ("PASSED".equals(t.success()) || "FAILED".equals(t.success())) return t.success();
-        return "COMPLETED".equals(t.completion()) ? "COMPLETED" : "IN_PROGRESS";
+        return t == null ? "NOT_STARTED" : status(t.completion(), t.success());
+    }
+
+    /** El estado de un módulo con registro: {@code PASSED}/{@code FAILED} si el éxito se conoce; si no, {@code COMPLETED} o {@code IN_PROGRESS}. */
+    static String status(String completion, String success) {
+        if ("PASSED".equals(success) || "FAILED".equals(success)) return success;
+        return "COMPLETED".equals(completion) ? "COMPLETED" : "IN_PROGRESS";
     }
 
     private Config config(UUID courseId, UUID itemId) {
