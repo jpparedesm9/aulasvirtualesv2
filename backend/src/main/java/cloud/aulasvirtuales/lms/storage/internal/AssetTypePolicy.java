@@ -40,6 +40,9 @@ final class AssetTypePolicy {
     /** Imágenes de las preguntas de un cuestionario: solo raster, sin SVG (ejecuta contenido) ni otros tipos. */
     static final Set<String> QUIZ_IMAGE = Set.of("image/jpeg", "image/png", "image/gif", "image/webp", "image/avif");
 
+    /** El .zip de un paquete SCORM: solo zip. Nunca se sirve en línea (ninguno de los dos tipos está en {@link #INLINE_SAFE}). */
+    static final Set<String> SCORM_PACKAGE = Set.of("application/zip", "application/x-zip-compressed");
+
     /** PDF de un certificado emitido: lo genera el servidor, solo PDF y como mucho {@link #CERTIFICATE_MAX_BYTES}. */
     static final Set<String> CERTIFICATE = Set.of("application/pdf");
     static final long CERTIFICATE_MAX_BYTES = 5L * 1024 * 1024;
@@ -67,6 +70,7 @@ final class AssetTypePolicy {
             case ASSIGNMENT_SUBMISSION -> ASSIGNMENT_SUBMISSION;
             case CERTIFICATE -> CERTIFICATE;
             case QUIZ_IMAGE -> QUIZ_IMAGE;
+            case SCORM_PACKAGE -> SCORM_PACKAGE;
         };
         return !t.isEmpty() && allowed.contains(t);
     }

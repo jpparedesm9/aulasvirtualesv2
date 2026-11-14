@@ -71,6 +71,15 @@ public class InMemoryObjectStorage implements ObjectStorage {
         objects.remove(key);
         types.remove(key);
     }
+    @Override public java.util.List<String> listKeys(String prefix) {
+        return objects.keySet().stream().filter(k -> k.startsWith(prefix)).sorted().toList();
+    }
+    /** Como S3: una clave ausente no es error; con {@link #failDeletes} lanza. */
+    @Override public void deleteAll(java.util.Collection<String> keys) {
+        if (keys.isEmpty()) return;
+        if (failDeletes) throw new IllegalStateException("S3 no disponible (simulado)");
+        keys.forEach(this::delete);
+    }
     @Override public void upload(String key, String contentType, Path file) {
         try {
             put(key, contentType, Files.readAllBytes(file));

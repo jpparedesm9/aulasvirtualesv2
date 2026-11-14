@@ -185,7 +185,7 @@ public class MaterialViews {
                 if (v != null) video = new VideoInfo(v.id(), v.provider(), v.externalId(), v.status(), v.durationSeconds(), v.thumbnailUrl(), v.embedUrl(),
                         refs.withKnowledge().contains(v.id()), showAnalysis ? v.analysisStatus() : null, v.subtitleLanguages(), v.storyboard());
             }
-            case PAGE, FORUM, ASSIGNMENT, QUIZ -> { }
+            case PAGE, FORUM, ASSIGNMENT, QUIZ, SCORM -> { }
         }
         return new ItemView(i.getId(), i.getSectionId(), i.getKind(), i.getBlock(), i.getTitle(), i.getPosition(), i.getStatus(), i.getPublishAt(),
                 visible, file, link, video, i.isPublishWhenReady(), i.isRequiredForCertificate());

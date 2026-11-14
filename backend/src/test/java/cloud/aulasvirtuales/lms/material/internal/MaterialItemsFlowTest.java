@@ -64,6 +64,8 @@ class MaterialItemsFlowTest extends MaterialFlowSupport {
         // las actividades se crean desde su módulo, no por la ruta genérica
         assertThat(api.post(teacher, items(s), "{\"kind\":\"QUIZ\",\"title\":\"Parcial\"}")).hasStatus(422)
                 .bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(api.post(teacher, items(s), "{\"kind\":\"SCORM\",\"title\":\"Paquete\"}")).hasStatus(422)
+                .bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
         assertThat(itemTitles(teacher, s)).containsExactly("Vídeo de YouTube", "Clase grabada");
     }
 

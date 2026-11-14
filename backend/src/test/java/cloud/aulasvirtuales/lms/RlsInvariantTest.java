@@ -34,6 +34,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "certificate_template", "certificate", "certificate_check", "certificate_order", "certificate_sweep",
             "gradebook_category", "gradebook_item", "gradebook_cell", "gradebook_cell_history", "gradebook_snapshot", "gradebook_template",
             "quiz_question_category", "quiz_question", "quiz_import", "quiz_activity", "quiz_slot", "quiz_override", "quiz_attempt", "quiz_attempt_question", "quiz_grade_history",
+            "scorm_activity", "scorm_package", "scorm_sco", "scorm_attempt", "scorm_track",
             "user_import_job", "user_import_row", "welcome_queue",
             "user_external_identity"));
 

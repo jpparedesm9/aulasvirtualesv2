@@ -675,6 +675,63 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(after).isEqualTo("1.2345");
     }
 
+    @Test
+    void scormTravelsWithTheBackup() {
+        World w = populate();
+        UUID course = UUID.fromString(w.courseId()), student = UUID.fromString(w.studentId()), teacher = UUID.fromString(w.teacherId());
+        // el módulo hijo tiene un id menor que su carpeta: el volcado debe ir en preorden (por posición), no por id
+        UUID section = UUID.randomUUID(), item = UUID.randomUUID(), pkg = UUID.randomUUID(), folder = new UUID(0, 9), sco = new UUID(0, 1),
+                attempt = UUID.randomUUID(), track = UUID.randomUUID();
+        tenantSql(j -> {
+            j.update("INSERT INTO course_section(id, tenant_id, course_id, title, position) VALUES (?, ?, ?, 'S1', 0)", section, t.tenantId(), course);
+            j.update("INSERT INTO course_item(id, tenant_id, course_id, section_id, kind, title, position, block) VALUES (?, ?, ?, ?, 'SCORM', 'Módulo interactivo', 0, 'RESOURCES')",
+                    item, t.tenantId(), course, section);
+            j.update("INSERT INTO scorm_activity(item_id, tenant_id, max_attempts, score_method, attempt_method, max_points, completion) VALUES (?, ?, 3, 'SUM', 'LAST', 20, 'FIRST_LAUNCH')",
+                    item, t.tenantId());
+            j.update("INSERT INTO scorm_package(id, tenant_id, item_id, version, status, is_current, title, unzipped_bytes, file_count, created_by, ready_at) "
+                    + "VALUES (?, ?, ?, '2004', 'READY', true, 'Curso SCORM', 123456, 42, ?, now())", pkg, t.tenantId(), item, teacher);
+            j.update("INSERT INTO scorm_sco(id, tenant_id, package_id, identifier, parent_id, position, title, kind) VALUES (?, ?, ?, 'U1', NULL, 0, 'Unidad 1', 'FOLDER')",
+                    folder, t.tenantId(), pkg);
+            j.update("INSERT INTO scorm_sco(id, tenant_id, package_id, identifier, parent_id, position, title, kind, href, parameters, completion_threshold, scaled_passing_score, launch_data) "
+                    + "VALUES (?, ?, ?, 'I1', ?, 1, 'Lección 1', 'SCO', 'm1/index.html', '?p=2', 0.8, 0.7, 'modo=a')", sco, t.tenantId(), pkg, folder);
+            j.update("INSERT INTO scorm_attempt(id, tenant_id, item_id, user_id, number, package_id, finished_at) VALUES (?, ?, ?, ?, 1, ?, now())",
+                    attempt, t.tenantId(), item, student, pkg);
+            j.update("INSERT INTO scorm_track(id, tenant_id, attempt_id, sco_id, completion, success, score_raw, score_min, score_max, score_scaled, score, total_seconds, cmi, seq) "
+                    + "VALUES (?, ?, ?, ?, 'COMPLETED', 'PASSED', 85, 0, 100, 0.85, 0.85, 754, '{\"cmi.suspend_data\":\"página=3\"}'::jsonb, 7)",
+                    track, t.tenantId(), attempt, sco);
+            return null;
+        });
+
+        String id = backup(false);
+        tenantSql(j -> {
+            j.update("DELETE FROM scorm_track");
+            j.update("DELETE FROM scorm_attempt");
+            j.update("DELETE FROM scorm_sco");
+            j.update("DELETE FROM scorm_package");
+            j.update("DELETE FROM scorm_activity");
+            return null;
+        });
+        restore(id);
+
+        String settings = tenantSql(j -> j.queryForObject(
+                "SELECT max_attempts || score_method || attempt_method || max_points || completion FROM scorm_activity WHERE item_id = ?", String.class, item));
+        assertThat(settings).isEqualTo("3SUMLAST20.00FIRST_LAUNCH");
+        String pkgRow = tenantSql(j -> j.queryForObject(
+                "SELECT version || ':' || is_current || ':' || title || ':' || unzipped_bytes || ':' || file_count FROM scorm_package WHERE id = ?", String.class, pkg));
+        assertThat(pkgRow).isEqualTo("2004:true:Curso SCORM:123456:42");
+        UUID parent = tenantSql(j -> j.queryForObject("SELECT parent_id FROM scorm_sco WHERE id = ?", UUID.class, sco));
+        assertThat(parent).isEqualTo(folder);
+        String launch = tenantSql(j -> j.queryForObject("SELECT href || parameters || ':' || launch_data || ':' || completion_threshold FROM scorm_sco WHERE id = ?",
+                String.class, sco));
+        assertThat(launch).isEqualTo("m1/index.html?p=2:modo=a:0.8000");
+        UUID attemptPkg = tenantSql(j -> j.queryForObject("SELECT package_id FROM scorm_attempt WHERE id = ? AND finished_at IS NOT NULL", UUID.class, attempt));
+        assertThat(attemptPkg).isEqualTo(pkg);
+        String trackRow = tenantSql(j -> j.queryForObject(
+                "SELECT completion || ':' || success || ':' || score || ':' || total_seconds || ':' || seq || ':' || (cmi->>'cmi.suspend_data') FROM scorm_track WHERE id = ?",
+                String.class, track));
+        assertThat(trackRow).isEqualTo("COMPLETED:PASSED:0.8500000:754:7:página=3");
+    }
+
     private <T> T tenantSql(java.util.function.Function<JdbcTemplate, T> work) {
         JdbcTemplate raw = new JdbcTemplate(dataSource);
         return new TransactionTemplate(new JdbcTransactionManager(dataSource)).execute(s -> {

@@ -74,6 +74,19 @@ class AssetTypePolicyTest {
     }
 
     @Test
+    void scormPackageAcceptsOnlyZipAndIsNeverInline() {
+        for (String ok : List.of("application/zip", "application/x-zip-compressed", "APPLICATION/ZIP")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.SCORM_PACKAGE, ok)).as(ok).isTrue();
+            assertThat(AssetTypePolicy.isInlineSafe(ok)).as(ok).isFalse();
+        }
+        for (String no : List.of("application/x-7z-compressed", "application/gzip", "application/pdf", "text/html", "image/png",
+                "application/octet-stream", "")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.SCORM_PACKAGE, no)).as(no).isFalse();
+        }
+        assertThat(AssetTypePolicy.allows(AssetPurpose.SCORM_PACKAGE, null)).isFalse();
+    }
+
+    @Test
     void forumAttachmentAcceptsOnlySafeImagesPdfAndPlainText() {
         for (String ok : List.of("image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain; charset=utf-8")) {
             assertThat(AssetTypePolicy.allows(AssetPurpose.FORUM_ATTACHMENT, ok)).as(ok).isTrue();

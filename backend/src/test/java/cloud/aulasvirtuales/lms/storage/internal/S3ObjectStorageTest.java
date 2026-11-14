@@ -14,7 +14,17 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.List;
+import java.util.stream.IntStream;
+import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.S3Error;
+import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
@@ -130,6 +140,69 @@ class S3ObjectStorageTest {
 
         when(s3.getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class))).thenThrow(s3Error(500, "InternalError"));
         assertThatThrownBy(() -> storage.read("k")).isInstanceOf(S3Exception.class);
+    }
+
+    @Test
+    void listKeysFollowsContinuationTokens() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.listObjectsV2(any(ListObjectsV2Request.class)))
+                .thenReturn(ListObjectsV2Response.builder().contents(S3Object.builder().key("t/x/scorm/p/a.html").build(),
+                        S3Object.builder().key("t/x/scorm/p/b.js").build()).isTruncated(true).nextContinuationToken("next-1").build())
+                .thenReturn(ListObjectsV2Response.builder().contents(S3Object.builder().key("t/x/scorm/p/c/d.png").build()).isTruncated(false).build());
+
+        assertThat(storage.listKeys("t/x/scorm/p/")).containsExactly("t/x/scorm/p/a.html", "t/x/scorm/p/b.js", "t/x/scorm/p/c/d.png");
+
+        ArgumentCaptor<ListObjectsV2Request> captor = ArgumentCaptor.forClass(ListObjectsV2Request.class);
+        verify(s3, times(2)).listObjectsV2(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(r -> {
+            assertThat(r.bucket()).isEqualTo("main");
+            assertThat(r.prefix()).isEqualTo("t/x/scorm/p/");
+        });
+        assertThat(captor.getAllValues().get(0).continuationToken()).isNull();
+        assertThat(captor.getAllValues().get(1).continuationToken()).isEqualTo("next-1");
+    }
+
+    @Test
+    void listKeysOfAnEmptyPrefixIsEmpty() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.listObjectsV2(any(ListObjectsV2Request.class))).thenReturn(ListObjectsV2Response.builder().isTruncated(false).build());
+        assertThat(storage.listKeys("t/x/scorm/none/")).isEmpty();
+    }
+
+    @Test
+    void deleteAllSendsBatchesOf1000() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.deleteObjects(any(DeleteObjectsRequest.class))).thenReturn(DeleteObjectsResponse.builder().build());
+        List<String> keys = IntStream.range(0, 2500).mapToObj(i -> "t/x/scorm/p/f" + i).toList();
+
+        storage.deleteAll(keys);
+
+        ArgumentCaptor<DeleteObjectsRequest> captor = ArgumentCaptor.forClass(DeleteObjectsRequest.class);
+        verify(s3, times(3)).deleteObjects(captor.capture());
+        assertThat(captor.getAllValues()).extracting(r -> r.delete().objects().size()).containsExactly(1000, 1000, 500);
+        assertThat(captor.getAllValues()).allSatisfy(r -> assertThat(r.bucket()).isEqualTo("main"));
+        assertThat(captor.getAllValues().stream().flatMap(r -> r.delete().objects().stream()).map(ObjectIdentifier::key).toList())
+                .containsExactlyElementsOf(keys);
+    }
+
+    @Test
+    void deleteAllOfNothingCallsNothing() {
+        S3ObjectStorage storage = withMockedS3();
+        storage.deleteAll(List.of());
+        verify(s3, never()).deleteObjects(any(DeleteObjectsRequest.class));
+    }
+
+    /** {@code DeleteObjects} responde 200 aunque falle alguna clave: ese fallo se propaga, no se traga. */
+    @Test
+    void deleteAllPropagatesAPerKeyErrorAndAStoreFailure() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.deleteObjects(any(DeleteObjectsRequest.class))).thenReturn(DeleteObjectsResponse.builder()
+                .errors(S3Error.builder().key("t/x/scorm/p/a").code("AccessDenied").message("denied").build()).build());
+        assertThatThrownBy(() -> storage.deleteAll(List.of("t/x/scorm/p/a", "t/x/scorm/p/b"))).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("t/x/scorm/p/a").hasMessageContaining("AccessDenied");
+
+        when(s3.deleteObjects(any(DeleteObjectsRequest.class))).thenThrow(s3Error(500, "InternalError"));
+        assertThatThrownBy(() -> storage.deleteAll(List.of("t/x/scorm/p/a"))).isInstanceOf(S3Exception.class);
     }
 
     @Test

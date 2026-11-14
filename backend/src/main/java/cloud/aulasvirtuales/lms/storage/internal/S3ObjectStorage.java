@@ -6,6 +6,9 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -16,9 +19,16 @@ import software.amazon.awssdk.services.s3.model.CompletedMultipartUpload;
 import software.amazon.awssdk.services.s3.model.CompletedPart;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.MetadataDirective;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.S3Error;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -91,6 +101,38 @@ public class S3ObjectStorage implements ObjectStorage {
     public void delete(String key) {
         S3Clients.Holder h = clients.requireConfigured();
         h.s3().deleteObject(DeleteObjectRequest.builder().bucket(h.props().bucket()).key(key).build());
+    }
+
+    @Override
+    public List<String> listKeys(String prefix) {
+        S3Clients.Holder h = clients.requireConfigured();
+        List<String> keys = new ArrayList<>();
+        String token = null;
+        do {
+            ListObjectsV2Response page = h.s3().listObjectsV2(ListObjectsV2Request.builder().bucket(h.props().bucket()).prefix(prefix)
+                    .continuationToken(token).build());
+            page.contents().forEach(o -> keys.add(o.key()));
+            token = Boolean.TRUE.equals(page.isTruncated()) ? page.nextContinuationToken() : null;
+        } while (token != null);
+        return keys;
+    }
+
+    @Override
+    public void deleteAll(Collection<String> keys) {
+        if (keys.isEmpty()) return;
+        S3Clients.Holder h = clients.requireConfigured();
+        List<String> all = List.copyOf(keys);
+        for (int from = 0; from < all.size(); from += DELETE_BATCH) {
+            List<ObjectIdentifier> batch = all.subList(from, Math.min(from + DELETE_BATCH, all.size())).stream()
+                    .map(k -> ObjectIdentifier.builder().key(k).build()).toList();
+            DeleteObjectsResponse r = h.s3().deleteObjects(DeleteObjectsRequest.builder().bucket(h.props().bucket())
+                    .delete(Delete.builder().objects(batch).quiet(true).build()).build());
+            if (r.hasErrors() && !r.errors().isEmpty()) {
+                S3Error first = r.errors().get(0);
+                throw new IllegalStateException("DeleteObjects failed for " + r.errors().size() + " key(s); first: " + first.key() + " (" + first.code()
+                        + ": " + first.message() + ")");
+            }
+        }
     }
 
     @Override

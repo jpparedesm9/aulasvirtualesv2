@@ -73,7 +73,7 @@ public class CourseItem {
         return i;
     }
 
-    /** Actividad (FORUM, ASSIGNMENT, QUIZ): sin página, archivo, enlace ni vídeo; su contenido vive en otro módulo. */
+    /** Actividad (FORUM, ASSIGNMENT, QUIZ, SCORM): sin página, archivo, enlace ni vídeo; su contenido vive en otro módulo. */
     public static CourseItem activity(UUID id, UUID courseId, UUID sectionId, ItemKind kind, String title, int position, UUID createdBy,
                                       ItemBlock block) {
         if (!kind.isActivity()) throw new IllegalArgumentException("not an activity kind: " + kind);

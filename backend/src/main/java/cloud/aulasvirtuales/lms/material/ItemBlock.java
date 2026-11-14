@@ -7,9 +7,13 @@ package cloud.aulasvirtuales.lms.material;
 public enum ItemBlock {
     RESOURCES, ACTIVITIES, ASSESSMENT, PROJECT, LIVE;
 
-    /** Apartado por defecto: el cuestionario va a ASSESSMENT; las demás actividades (FORUM, ASSIGNMENT), a ACTIVITIES; el resto, a RESOURCES. */
+    /**
+     * Apartado por defecto: el cuestionario va a ASSESSMENT; el paquete SCORM, aunque es una actividad, a RESOURCES («Recursos de
+     * aprendizaje»); las demás actividades (FORUM, ASSIGNMENT), a ACTIVITIES; el resto, a RESOURCES.
+     */
     public static ItemBlock defaultFor(ItemKind kind) {
         if (kind == ItemKind.QUIZ) return ASSESSMENT;
+        if (kind == ItemKind.SCORM) return RESOURCES;
         return kind.isActivity() ? ACTIVITIES : RESOURCES;
     }
 }

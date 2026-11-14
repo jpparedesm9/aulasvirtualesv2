@@ -3,11 +3,16 @@ package cloud.aulasvirtuales.lms.storage;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 public interface ObjectStorage {
     record ObjectMeta(long sizeBytes, String contentType, String etag) { }
+
+    /** Máximo de claves por llamada a {@code DeleteObjects} (límite de S3 y R2). */
+    int DELETE_BATCH = 1000;
 
     /** PUT prefirmado con Content-Type y Content-Length firmados (y, si está activado, escritura condicional If-None-Match: *). */
     String presignPut(String key, String contentType, long sizeBytes, Duration ttl);
@@ -18,6 +23,13 @@ public interface ObjectStorage {
     String presignGet(String key, Duration ttl, String contentDisposition);
     Optional<ObjectMeta> head(String key);
     void delete(String key);
+    /** Todas las claves del bucket principal que empiezan por {@code prefix}, en el orden del almacén (sigue las páginas de {@code ListObjectsV2}). */
+    List<String> listKeys(String prefix);
+    /**
+     * Borra las claves del bucket principal en lotes de {@link #DELETE_BATCH} ({@code DeleteObjects}); una clave que no existe no es
+     * error. Cualquier fallo, también el de una sola clave dentro de un lote que respondió 200, se propaga; los lotes anteriores quedan borrados.
+     */
+    void deleteAll(Collection<String> keys);
     /** Sube el fichero local (temporal de trabajo, nunca almacenamiento definitivo) al objeto {@code key}. */
     void upload(String key, String contentType, Path file);
     /** Descarga el objeto a {@code target}; el fichero no debe existir. */
