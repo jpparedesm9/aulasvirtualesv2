@@ -11,6 +11,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
+import org.postgresql.util.PSQLException;
+import org.postgresql.util.ServerErrorMessage;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /** Dos pestañas o dos dispositivos guardan a la vez con el mismo {@code seq} (Review Focus 4): gana uno, el otro recibe 409. */
@@ -52,5 +55,17 @@ class TrackConcurrencyTest extends ScormFixtures {
             assertThat(tenantQuery(Integer.class, "SELECT seq FROM scorm_track WHERE attempt_id = ?::uuid", attempt)).isEqualTo(seq);
         }
         assertThat(rows("SELECT count(*) FROM scorm_track WHERE attempt_id = ?::uuid", attempt)).isEqualTo(1);
+    }
+
+    /** Un lanzamiento a la vez se reconoce por la restricción que informa Postgres; el mensaje es solo el respaldo. */
+    @Test
+    void concurrentLaunchIsReadFromTheServerError() {
+        var server = new DuplicateKeyException("x", new PSQLException(new ServerErrorMessage("SERROR\0C23505\0Mduplicate key\0nscorm_attempt_open_uq\0")));
+        assertThat(LaunchService.constraint(server)).isEqualTo(ScormAttemptStore.OPEN_UNIQUE);
+        var other = new DuplicateKeyException("scorm_attempt_open_uq", new PSQLException(new ServerErrorMessage("SERROR\0C23505\0nscorm_track_uq\0")));
+        assertThat(LaunchService.constraint(other)).as("manda la restricción, no el texto").isEqualTo("scorm_track_uq");
+        assertThat(LaunchService.constraint(new DuplicateKeyException("violates unique constraint \"scorm_attempt_number_uq\"")))
+                .isEqualTo(ScormAttemptStore.NUMBER_UNIQUE);
+        assertThat(LaunchService.constraint(new DuplicateKeyException("otra cosa"))).isNull();
     }
 }

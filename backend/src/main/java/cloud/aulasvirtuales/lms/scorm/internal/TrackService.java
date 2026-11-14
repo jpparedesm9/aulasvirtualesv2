@@ -9,7 +9,9 @@ import cloud.aulasvirtuales.lms.scorm.internal.ScormActivityStore.Config;
 import cloud.aulasvirtuales.lms.scorm.internal.ScormAttemptStore.AttemptRow;
 import cloud.aulasvirtuales.lms.scorm.internal.TrackStore.TrackRow;
 import cloud.aulasvirtuales.lms.scorm.internal.pkg.ScoKind;
+import cloud.aulasvirtuales.lms.scorm.internal.pkg.ScormVersion;
 import cloud.aulasvirtuales.lms.scorm.internal.track.CmiNormalizer;
+import cloud.aulasvirtuales.lms.scorm.internal.track.CmiTime;
 import cloud.aulasvirtuales.lms.scorm.internal.track.LaunchMode;
 import cloud.aulasvirtuales.lms.scorm.internal.track.LmsElements;
 import cloud.aulasvirtuales.lms.scorm.internal.track.Normalized;
@@ -46,7 +48,9 @@ import tools.jackson.databind.ObjectMapper;
  *       lanzamiento, listo para recargar el módulo);</li>
  *   <li>sin los elementos que gestiona la plataforma ({@link LmsElements#accepted}), se fusiona en el {@code cmi} y se miden los topes:
  *       {@code suspend_data} de 64 KiB en UTF-8 y el {@code cmi} de 256 KiB en JSON compacto (422 {@code VALIDATION});</li>
- *   <li>se normaliza; la sesión es la que informó (si es legible) y con {@code terminate} pasa al total;</li>
+ *   <li>se normaliza; la sesión es la que trae este guardado en {@code session_time} (si es legible; si no, la pendiente guardada) y
+ *       con {@code terminate} pasa al total. {@code session_time} no se guarda en el {@code cmi} (es de solo escritura): así una
+ *       sesión ya sumada nunca se vuelve a contar;</li>
  *   <li>{@code ScormGradeChanged} si la nota cambió y, si el intento queda terminado, {@link ScormAttemptFinished} y, con
  *       {@code ALL_SCOS}, el ítem hecho.</li>
  * </ol>
@@ -118,13 +122,19 @@ public class TrackService {
                 Map<String, String> cmi = launches.launchCmi(p, sco, track.orElse(null), me, launches.learnerName(me), LaunchMode.NORMAL);
                 throw new DomainException(ErrorCode.SCORM_STALE_COMMIT).withProperty("seq", storedSeq).withProperty("cmi", cmi);
             }
+            Map<String, String> accepted = LmsElements.accepted(p.version(), in.changes());
             Map<String, String> merged = new LinkedHashMap<>(track.map(TrackRow::cmi).orElse(Map.of()));
-            merged.putAll(LmsElements.accepted(p.version(), in.changes()));
+            merged.putAll(accepted);
+            // session_time es de solo escritura y vale para la sesión en curso: se toma de ESTE guardado y no se guarda en el cmi (si se
+            // guardara, el valor de una sesión ya sumada al total se volvería a leer en la siguiente y se contaría dos veces).
+            String sessionKey = sessionKey(p.version());
+            long reported = CmiTime.parse(p.version(), accepted.get(sessionKey));
+            merged.remove(sessionKey);
             String cmiJson = measured(merged);
 
             Normalized n = CmiNormalizer.normalize(p.version(), merged,
                     new Thresholds(sco.masteryScore(), sco.completionThreshold(), sco.scaledPassingScore()));
-            long session = n.sessionSeconds() >= 0 ? n.sessionSeconds() : track.map(TrackRow::sessionSeconds).orElse(0L);
+            long session = reported >= 0 ? reported : track.map(TrackRow::sessionSeconds).orElse(0L);
             long total = track.map(TrackRow::totalSeconds).orElse(0L);
             if (in.terminate()) {
                 total = TrackStore.plus(total, session);
@@ -133,9 +143,9 @@ public class TrackService {
             Optional<BigDecimal> before = grades.current(c, me);
             tracks.save(a.id(), sco.id(), n, total, session, cmiJson, in.seq(), now);
             attempts.touched(a.id(), now);
-            grades.publishIfChanged(c, me, before, now);
 
             List<AttemptTracks> mine = attempts.attemptsWithTracks(itemId, me);
+            grades.publishIfChanged(c, me, before, mine, now);
             boolean finished = a.finished();
             if (!finished) {
                 AttemptTracks self = mine.stream().filter(x -> a.id().equals(x.id())).findFirst().orElseThrow();
@@ -148,6 +158,11 @@ public class TrackService {
             BigDecimal grade = ScormScoring.grade(c.scoreMethod(), c.attemptMethod(), c.maxPoints(), mine).orElse(null);
             return new CommitResult(in.seq(), finished, grade);
         });
+    }
+
+    /** El elemento del tiempo de la sesión en curso según la versión. */
+    static String sessionKey(ScormVersion v) {
+        return v == ScormVersion.V12 ? "cmi.core.session_time" : "cmi.session_time";
     }
 
     /** El {@code cmi} en JSON compacto si cabe; si no, 422 con {@code suspend_data} y/o {@code cmi} {@code tooLarge}. */

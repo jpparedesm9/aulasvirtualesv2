@@ -9,8 +9,8 @@ import java.util.regex.Pattern;
  * El origen del aula que va firmado en el token del contenido: de él salen, en el Worker, el {@code frame-ancestors} y la comprobación de
  * {@code postMessage}. Sale del host real de la petición ({@code TrustedProxyResolver.host}), que debe ser {@code host[:puerto]} con
  * {@code [A-Za-z0-9.-]}; cualquier otra cosa es 422 {@code VALIDATION} ({@code field=origin}). Esquema {@code http} solo para
- * {@code localhost} y {@code *.localhost}; el resto, {@code https}. En minúsculas y sin el puerto por defecto del esquema, como el
- * {@code origin} que informa el navegador.
+ * {@code localhost}, {@code 127.0.0.1} y {@code *.localhost}; el resto, {@code https}. En minúsculas y sin el puerto por defecto del
+ * esquema, como el {@code origin} que informa el navegador.
  */
 public final class AulaOrigin {
 
@@ -24,7 +24,7 @@ public final class AulaOrigin {
         String name = m.group(1).toLowerCase(Locale.ROOT);
         Integer port = m.group(2) == null ? null : Integer.valueOf(m.group(2));
         if (port != null && (port < 1 || port > 65_535)) throw invalid();
-        boolean local = name.equals("localhost") || name.endsWith(".localhost");
+        boolean local = name.equals("localhost") || name.equals("127.0.0.1") || name.endsWith(".localhost");
         String scheme = local ? "http" : "https";
         boolean defaultPort = port != null && port == (local ? 80 : 443);
         return scheme + "://" + name + (port == null || defaultPort ? "" : ":" + port);

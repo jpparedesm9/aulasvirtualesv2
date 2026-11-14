@@ -277,6 +277,47 @@ class TrackControllerTest extends ScormFixtures {
         assertThat(track(Long.class, "total_seconds")).as("no se suma dos veces").isEqualTo(120L);
     }
 
+    @Test
+    void terminatedSessionIsNotCountedAgainInTheNextSession() {
+        start("una-12-sin-maestria");
+        assertThat(commit(student, item, attempt, sco, 1, "{\"cmi.core.session_time\":\"0000:01:30\"}", true)).hasStatusOk();
+        assertThat(stored("cmi.core.session_time")).as("de solo escritura: no se guarda").isNull();
+
+        launched(student, item);
+        // La sesión nueva guarda sin informar tiempo y termina sin él (muchos paquetes solo lo ponen en LMSFinish).
+        assertThat(put(2, "{\"cmi.core.lesson_location\":\"p2\"}")).hasStatusOk();
+        assertThat(track(Long.class, "session_seconds")).isZero();
+        assertThat(commit(student, item, attempt, sco, 3, "{\"cmi.core.lesson_location\":\"p3\"}", true)).hasStatusOk();
+        assertThat(track(Long.class, "total_seconds")).isEqualTo(90L);
+        assertThat(cmi(launched(student, item), sco, "cmi.core.total_time")).isEqualTo("0000:01:30");
+        assertThat(track(Long.class, "total_seconds")).isEqualTo(90L);
+    }
+
+    @Test
+    void foldedSessionIsNotCountedAgainInTheNextSession() {
+        start("una-12-sin-maestria");
+        assertThat(put(1, "{\"cmi.core.session_time\":\"0000:02:00\"}")).hasStatusOk();
+        launched(student, item);   // suma los 120 s pendientes
+        assertThat(put(2, "{\"cmi.core.lesson_location\":\"p2\"}")).hasStatusOk();
+        assertThat(track(Long.class, "session_seconds")).isZero();
+        launched(student, item);
+        assertThat(commit(student, item, attempt, sco, 3, "{\"cmi.core.lesson_location\":\"p3\"}", true)).hasStatusOk();
+        assertThat(track(Long.class, "total_seconds")).isEqualTo(120L);
+        assertThat(cmi(launched(student, item), sco, "cmi.core.total_time")).isEqualTo("0000:02:00");
+    }
+
+    @Test
+    void sessionTimeOf2004IsNotStoredEither() {
+        start("dos-2004-3a");
+        assertThat(commit(student, item, attempt, sco, 1, "{\"cmi.session_time\":\"PT45S\",\"cmi.location\":\"x\"}", true)).hasStatusOk();
+        assertThat(stored("cmi.session_time")).isNull();
+        assertThat(stored("cmi.location")).isEqualTo("x");
+        assertThat(track(Long.class, "total_seconds")).isEqualTo(45L);
+        launched(student, item);
+        assertThat(commit(student, item, attempt, sco, 2, "{\"cmi.location\":\"y\"}", true)).hasStatusOk();
+        assertThat(track(Long.class, "total_seconds")).isEqualTo(45L);
+    }
+
     // ------------------------------------------------------------------ terminar y nota
 
     @Test

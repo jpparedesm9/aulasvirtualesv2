@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.postgresql.util.PSQLException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -162,12 +163,29 @@ public class LaunchService {
         try {
             return tx.execute(s -> launchOnce(courseId, itemId, newAttempt, origin));
         } catch (DuplicateKeyException e) {
-            String msg = String.valueOf(e.getMessage());
-            if (!msg.contains(ScormAttemptStore.OPEN_UNIQUE) && !msg.contains(ScormAttemptStore.NUMBER_UNIQUE)) throw e;
+            String constraint = constraint(e);
+            if (!ScormAttemptStore.OPEN_UNIQUE.equals(constraint) && !ScormAttemptStore.NUMBER_UNIQUE.equals(constraint)) throw e;
             // Otro lanzamiento de la misma persona creó el intento a la vez. Fuera de la transacción revertida (tras el error la conexión no
-            // admite más sentencias en ella): se relee y se retoma en otra.
-            return tx.execute(s -> launchOnce(courseId, itemId, newAttempt, origin));
+            // admite más sentencias en ella) se relee en otra y se abre lo que creó el ganador, sin pedir otro intento nuevo: dos clics a la
+            // vez en «Nuevo intento» crean uno solo.
+            return tx.execute(s -> launchOnce(courseId, itemId, false, origin));
         }
+    }
+
+    /**
+     * La restricción violada, leída del error de Postgres ({@link PSQLException#getServerErrorMessage()}); si el controlador no la trae,
+     * la de los intentos que aparezca en el mensaje. {@code null} si no es ninguna conocida.
+     */
+    static String constraint(DuplicateKeyException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof PSQLException p && p.getServerErrorMessage() != null && p.getServerErrorMessage().getConstraint() != null) {
+                return p.getServerErrorMessage().getConstraint();
+            }
+        }
+        String msg = String.valueOf(e.getMessage());
+        if (msg.contains(ScormAttemptStore.OPEN_UNIQUE)) return ScormAttemptStore.OPEN_UNIQUE;
+        if (msg.contains(ScormAttemptStore.NUMBER_UNIQUE)) return ScormAttemptStore.NUMBER_UNIQUE;
+        return null;
     }
 
     private LaunchView launchOnce(UUID courseId, UUID itemId, boolean newAttempt, String origin) {

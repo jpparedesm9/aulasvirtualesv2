@@ -20,7 +20,7 @@ import javax.crypto.spec.SecretKeySpec;
  * sig   = HMAC-SHA256(clave, "v1\n" + tenantId + "/" + packageId + "\n" + userId + "\n" + origen + "\n" + exp)
  * </pre>
  *
- * La clave va en UTF-8; los UUID en su forma canónica (minúsculas); {@code exp} en segundos epoch y el token vale mientras
+ * La clave va en UTF-8; los UUID en su forma canónica (minúsculas); {@code exp} en segundos epoch, en decimal sin ceros a la izquierda, y el token vale mientras
  * {@code ahora < exp}; la firma en hexadecimal en minúsculas. Puro, sin Spring.
  */
 public final class ContentTokens {
@@ -29,7 +29,7 @@ public final class ContentTokens {
     public record Claims(UUID tenantId, UUID packageId, UUID userId, String origin, long exp) { }
 
     private static final String VERSION = "v1";
-    private static final Pattern EXP = Pattern.compile("[0-9]{1,18}");
+    private static final Pattern EXP = Pattern.compile("0|[1-9][0-9]{0,17}");
     private static final Pattern SIG = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern B64URL = Pattern.compile("[A-Za-z0-9_-]+");
 

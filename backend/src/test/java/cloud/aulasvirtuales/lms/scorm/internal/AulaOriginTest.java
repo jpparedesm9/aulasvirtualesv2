@@ -18,7 +18,6 @@ class AulaOriginTest {
         assertThat(AulaOrigin.of("Campus.Ejemplo.EDU")).as("en minúsculas, como el origen del navegador").isEqualTo("https://campus.ejemplo.edu");
         assertThat(AulaOrigin.of("campus.ejemplo.edu:8443")).isEqualTo("https://campus.ejemplo.edu:8443");
         assertThat(AulaOrigin.of("campus.ejemplo.edu:443")).as("sin el puerto por defecto").isEqualTo("https://campus.ejemplo.edu");
-        assertThat(AulaOrigin.of("127.0.0.1:3000")).isEqualTo("https://127.0.0.1:3000");
         assertThat(AulaOrigin.of("localhost.evil.com")).isEqualTo("https://localhost.evil.com");
     }
 
@@ -28,6 +27,9 @@ class AulaOriginTest {
         assertThat(AulaOrigin.of("acme.localhost:3000")).isEqualTo("http://acme.localhost:3000");
         assertThat(AulaOrigin.of("localhost")).isEqualTo("http://localhost");
         assertThat(AulaOrigin.of("acme.localhost:80")).isEqualTo("http://acme.localhost");
+        assertThat(AulaOrigin.of("127.0.0.1:3000")).isEqualTo("http://127.0.0.1:3000");
+        assertThat(AulaOrigin.of("127.0.0.1")).isEqualTo("http://127.0.0.1");
+        assertThat(AulaOrigin.of("127.0.0.10")).as("solo esa dirección").isEqualTo("https://127.0.0.10");
     }
 
     @Test

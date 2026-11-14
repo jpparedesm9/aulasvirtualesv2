@@ -50,6 +50,7 @@ class ContentTokensTest {
         assertThat(verify(with(parts, 3, other.toString()))).isEmpty();
         assertThat(verify(with(parts, 4, b64("https://evil.example")))).isEmpty();
         assertThat(verify(with(parts, 5, String.valueOf(EXP + 3600)))).isEmpty();
+        assertThat(verify(with(parts, 5, "0" + EXP))).as("exp con ceros a la izquierda: otra escritura").isEmpty();
         assertThat(verify(with(parts, 6, flip(parts[6])))).isEmpty();
         assertThat(verify(with(parts, 6, parts[6].toUpperCase()))).as("firma en mayúsculas").isEmpty();
         assertThat(verify(with(parts, 0, "v2"))).isEmpty();

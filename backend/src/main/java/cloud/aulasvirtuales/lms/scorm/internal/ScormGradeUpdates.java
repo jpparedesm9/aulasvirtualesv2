@@ -3,8 +3,10 @@ package cloud.aulasvirtuales.lms.scorm.internal;
 import cloud.aulasvirtuales.lms.scorm.ScormGradeChanged;
 import cloud.aulasvirtuales.lms.scorm.internal.ScormActivityStore.Config;
 import cloud.aulasvirtuales.lms.scorm.internal.track.ScormScoring;
+import cloud.aulasvirtuales.lms.scorm.internal.track.ScormScoring.AttemptTracks;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -34,7 +36,15 @@ public class ScormGradeUpdates {
 
     /** Compara con {@code before} (de {@link #current}, antes de escribir) y, si cambió, publica {@link ScormGradeChanged}. */
     public void publishIfChanged(Config c, UUID userId, Optional<BigDecimal> before, Instant now) {
-        Optional<BigDecimal> after = current(c, userId);
+        publish(c, userId, before, current(c, userId), now);
+    }
+
+    /** Como {@link #publishIfChanged(Config, UUID, Optional, Instant)} con los intentos ya leídos tras escribir (ahorra una lectura). */
+    void publishIfChanged(Config c, UUID userId, Optional<BigDecimal> before, List<AttemptTracks> after, Instant now) {
+        publish(c, userId, before, ScormScoring.grade(c.scoreMethod(), c.attemptMethod(), c.maxPoints(), after), now);
+    }
+
+    private void publish(Config c, UUID userId, Optional<BigDecimal> before, Optional<BigDecimal> after, Instant now) {
         if (same(before, after)) return;
         events.publishEvent(new ScormGradeChanged(c.courseId(), c.itemId(), userId, now));
     }
