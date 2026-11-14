@@ -212,8 +212,15 @@ export function startBridge(host: BridgeHost): Bridge | null {
     session?.flush();
   }
 
+  // Al pasar a segundo plano (en el móvil, cambiar de aplicación solo dispara esto y la pestaña puede descartarse sin `pagehide`):
+  // lo pendiente sale ya, en vez de esperar al autoguardado de 30 s.
+  function onVisibilityChange(): void {
+    if (win.document.visibilityState === 'hidden') session?.flush();
+  }
+
   win.addEventListener('message', onMessage);
   win.addEventListener('pagehide', onPageHide);
+  win.document.addEventListener('visibilitychange', onVisibilityChange);
   send({ type: 'ready' });
 
   return {
@@ -221,6 +228,7 @@ export function startBridge(host: BridgeHost): Bridge | null {
     stop() {
       win.removeEventListener('message', onMessage);
       win.removeEventListener('pagehide', onPageHide);
+      win.document.removeEventListener('visibilitychange', onVisibilityChange);
       unload(false);
     },
   };

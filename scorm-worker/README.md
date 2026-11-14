@@ -40,7 +40,7 @@ acepta mensajes de ese origen y de `window.parent`, y envía `commit` en cada `C
 `commit` cada 30 s si hubo cambios y lo pendiente al cerrarse (`pagehide`); en `REVIEW`/`PREVIEW` no envía `commit`. Envuelve los métodos
 de la API y envía en el acto (sin esperar las promesas de scorm-again), así que lo que el módulo guarda al descargarse también sale.
 
-`pnpm run deploy` y `pnpm dry-run` regeneran antes la contenedora; `generatedPlayerIsFreshForTheSources` falla si la versionada está desfasada.
+`pnpm run deploy` y `pnpm dry-run` regeneran antes la contenedora; `generatedPlayerIsFreshForTheSources` falla si la versionada está desfasada. `pnpm run deploy` además pasa `pnpm test` y `pnpm typecheck` antes de `wrangler deploy` (y `make check` los corre también).
 
 ## Configuración
 

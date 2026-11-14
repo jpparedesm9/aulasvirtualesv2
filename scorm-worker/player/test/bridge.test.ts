@@ -225,6 +225,33 @@ describe('bridge', () => {
     ]);
   });
 
+  it('goingToTheBackgroundSendsWhatIsPending', () => {
+    // En el móvil, cambiar de aplicación solo dispara `visibilitychange` (y la pestaña puede descartarse sin `pagehide`).
+    let state: DocumentVisibilityState = 'visible';
+    Object.defineProperty(W.document, 'visibilityState', { configurable: true, get: () => state });
+    try {
+      start();
+      fromAula(load());
+      const api = scoApi<Api12>('API');
+      api.LMSInitialize('');
+      api.LMSSetValue('cmi.suspend_data', 'b');
+      W.document.dispatchEvent(new W.Event('visibilitychange'));                     // sigue visible: nada
+      expect(saves()).toEqual([]);
+      state = 'hidden';
+      W.document.dispatchEvent(new W.Event('visibilitychange'));
+      expect(saves()).toEqual([{ type: 'commit', scoId: 'sco-1', seq: 5, changes: { 'cmi.suspend_data': 'b' } }]);
+      W.document.dispatchEvent(new W.Event('visibilitychange'));                     // nada pendiente: nada más
+      expect(saves()).toHaveLength(1);
+      bridge?.stop();
+      bridge = null;
+      api.LMSSetValue('cmi.suspend_data', 'c');
+      W.document.dispatchEvent(new W.Event('visibilitychange'));                     // ya parada: no escucha
+      expect(saves()).toHaveLength(1);
+    } finally {
+      delete (W.document as unknown as Record<string, unknown>).visibilityState;
+    }
+  });
+
   it('navigateSendsTheTerminateTheOldScoWritesWhileUnloading', async () => {
     start();
     fromAula(load());

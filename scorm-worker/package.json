@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p player",
     "types": "wrangler types",
     "build:player": "node scripts/build-player.mjs",
-    "deploy": "pnpm build:player && wrangler deploy",
+    "deploy": "pnpm build:player && pnpm test && pnpm typecheck && wrangler deploy",
     "dry-run": "pnpm build:player && wrangler deploy --dry-run --outdir dist"
   },
   "devDependencies": {
