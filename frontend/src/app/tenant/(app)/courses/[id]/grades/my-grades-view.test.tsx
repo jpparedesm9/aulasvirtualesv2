@@ -154,6 +154,22 @@ describe('MyGradesView («Mis notas» del curso)', () => {
     await expectNoA11yViolations(container);
   });
 
+  it('scormItemHasItsLabel: un paquete SCORM enlaza a su ítem del aula y dice «Paquete SCORM»', async () => {
+    mockApi();
+    const data = myGrades({
+      root: myCategory({
+        id: 'root', kind: 'ROOT', name: 'Matemática', method: 'SUM', effectiveWeight: 100, total: grade(8),
+        items: [myItem({ ref: 'p1', name: 'Seguridad', source: 'ACTIVITY', kind: 'SCORM', points: 8, effectiveWeight: 100 })],
+      }),
+    });
+    const { container } = render(<MyGradesView courseId="c1" initial={data} />);
+    const scorm = row(region('Ítems sin bloque'), 'Seguridad');
+    expect(within(scorm).getByRole('link', { name: 'Seguridad' })).toHaveAttribute('href', '/courses/c1/learn?item=p1');
+    expect(scorm).toHaveTextContent('Paquete SCORM');
+    expect(scorm).not.toHaveTextContent('Tarea');
+    await expectNoA11yViolations(container);
+  });
+
   it('sin ítems publicados lo dice', () => {
     mockApi();
     render(<MyGradesView courseId="c1" initial={myGrades({ official: grade(null), root: myCategory({ id: 'root', kind: 'ROOT', name: 'Matemática' }) })} />);

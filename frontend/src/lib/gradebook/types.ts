@@ -17,7 +17,7 @@ export interface GridCategory {
 export type ItemSource = 'ACTIVITY' | 'MANUAL' | 'QUALITATIVE';
 
 /** El tipo de una actividad con nota (columna `ACTIVITY`); nulo en los ítems del libro. */
-export type ActivityKind = 'ASSIGNMENT' | 'QUIZ';
+export type ActivityKind = 'ASSIGNMENT' | 'QUIZ' | 'SCORM';
 
 /**
  * `ref`: la actividad o la fila del ítem (clave de las celdas de cada fila). `itemId`: la fila del ítem (nula en una actividad sin fila);

@@ -34,6 +34,19 @@ describe('GradeGrid: tipos de columna', () => {
     await expectNoA11yViolations(container);
   });
 
+  it('scormColumnLinksToTheClassroom: la columna SCORM enlaza a su ítem del aula y dice «Paquete SCORM»', async () => {
+    const data = grid({
+      columns: [...columns, column({ ref: 'p1', name: 'Seguridad', categoryId: 'b1', source: 'ACTIVITY', kind: 'SCORM' })],
+      rows: rows.map((r) => ({ ...r, cells: { ...r.cells, p1: cell({ points: 8 }) } })),
+    });
+    const { container } = renderGrid(data);
+    const header = within(screen.getByRole('grid', { name: 'Calificaciones' })).getByRole('columnheader', { name: /Seguridad/ });
+    expect(within(header).getByRole('link', { name: 'Seguridad' })).toHaveAttribute('href', '/courses/c1/learn?item=p1');
+    expect(header).toHaveTextContent('Paquete SCORM');
+    expect(header).not.toHaveTextContent('Tarea');
+    await expectNoA11yViolations(container);
+  });
+
   it('la columna con `marksVisible=false` se marca «Oculta hasta el cierre» (el docente la ve igual)', () => {
     renderGrid(withQuizzes());
     const hidden = screen.getByRole('columnheader', { name: /Prueba 1/ });

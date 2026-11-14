@@ -9,11 +9,12 @@ const TEXTS = {
   ASSIGNMENT: ['deadlineChip', 'deadlineAssignment', 'goToAssignment'],
   ACTIVITY: ['deadlineChip', 'deadlineActivity', 'goToActivity'],
   QUIZ: ['deadlineChipQuiz', 'deadlineQuiz', 'goToQuiz'],
+  SCORM: ['deadlineChipQuiz', 'deadlineScorm', 'goToScorm'],
 } as const;
 
 /**
- * Fecha límite de una tarea del aula, de una actividad del foro o el cierre de un cuestionario (solo lectura): hora, chip («Entrega» o
- * «Cierre») y enlace a la tarea, la actividad o el cuestionario.
+ * Fecha límite de una tarea del aula, de una actividad del foro o el cierre de un cuestionario o de un paquete SCORM (solo lectura): hora, chip («Entrega» o
+ * «Cierre») y enlace a la tarea, la actividad, el cuestionario o el paquete.
  */
 export function DeadlineCard({ deadline, timezone }: { deadline: Deadline; timezone: string }) {
   const t = useTranslations('calendar');

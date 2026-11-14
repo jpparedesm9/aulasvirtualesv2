@@ -134,7 +134,7 @@ export interface EventView {
 
 /** Fecha límite de una tarea, de una actividad del foro o el cierre de un cuestionario, de solo lectura en el calendario. */
 export interface Deadline {
-  kind: 'ASSIGNMENT' | 'ACTIVITY' | 'QUIZ';
+  kind: 'ASSIGNMENT' | 'ACTIVITY' | 'QUIZ' | 'SCORM';
   courseId: string;
   itemId: string;
   title: string;

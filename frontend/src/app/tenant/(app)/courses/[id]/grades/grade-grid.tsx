@@ -1,5 +1,5 @@
 'use client';
-import { Eye, EyeOff, FileText, History, ListChecks, Lock, LockOpen } from 'lucide-react';
+import { Eye, EyeOff, FileText, History, ListChecks, Lock, LockOpen, Package } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, IconButton } from '@/components/ui';
@@ -224,18 +224,17 @@ function GroupHeader({ category, closed, canManage, onCloseCategory, locale }: {
   );
 }
 
-/** El enlace de una actividad: la tarea, a sus entregas; el cuestionario, a su ítem del aula (donde está su panel de resultados). */
+/** El enlace de una actividad: la tarea, a sus entregas; el cuestionario y el paquete SCORM, a su ítem del aula (donde está su panel de resultados). */
 function activityHref(courseId: string, column: GridColumn): string {
   const id = column.activityItemId ?? column.ref;
-  return column.kind === 'QUIZ' ? learnHref(courseId, { item: id }) : `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(id)}`;
+  return column.kind === 'QUIZ' || column.kind === 'SCORM' ? learnHref(courseId, { item: id }) : `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(id)}`;
 }
 
 function ItemHeader({ courseId, column, closed, canManage, publishing, onTogglePublish, locale }: { courseId: string; column: GridColumn; closed: boolean; canManage: boolean; publishing: boolean; onTogglePublish: GradeGridProps['onTogglePublish']; locale: string }) {
   const t = useTranslations('gradebook');
   const task = column.source === 'ACTIVITY';
-  const quiz = column.kind === 'QUIZ';
   const Icon = column.published ? Eye : EyeOff;
-  const KindIcon = quiz ? ListChecks : FileText;
+  const KindIcon = column.kind === 'QUIZ' ? ListChecks : column.kind === 'SCORM' ? Package : FileText;
   return (
     <span className="flex min-w-[6rem] flex-col gap-1">
       <span className="flex items-center gap-2">
@@ -252,7 +251,7 @@ function ItemHeader({ courseId, column, closed, canManage, publishing, onToggleP
       </span>
       <span className="text-2xs font-normal text-fg-muted">
         {column.source === 'QUALITATIVE' ? t('qualitative') : column.maxPoints !== null ? t('maxOf', { max: formatPoints(column.maxPoints, locale) }) : null}
-        {task ? ` · ${t(quiz ? 'quiz' : 'task')}` : null}
+        {task ? ` · ${t(column.kind === 'QUIZ' ? 'quiz' : column.kind === 'SCORM' ? 'scorm' : 'task')}` : null}
         {task && column.live === false ? ` · ${t('notVisible')}` : null}
       </span>
       {/* La explicación va también como texto oculto: `title` no llega al teclado ni al lector de pantalla. */}

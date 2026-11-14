@@ -15,6 +15,15 @@ describe('DeadlineCard: cuestionario', () => {
     await expectNoA11yViolations(container);
   });
 
+  it('scormDeadline: el cierre de un paquete SCORM se dice como tal y enlaza al paquete en el aula', async () => {
+    const { container } = render(<DeadlineCard deadline={deadline({ kind: 'SCORM', itemId: 'p1', title: 'Seguridad', href: '/courses/c1/learn?item=p1' })} timezone="America/Guayaquil" />);
+    expect(screen.getByText('Cierre')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Seguridad' })).toBeInTheDocument();
+    expect(screen.getByText('Paquete SCORM del aula')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ir al paquete' })).toHaveAttribute('href', '/courses/c1/learn?item=p1');
+    await expectNoA11yViolations(container);
+  });
+
   it('un tipo que esta versión no conoce se muestra como una actividad', () => {
     render(<DeadlineCard deadline={deadline({ kind: 'SURVEY' as Deadline['kind'], title: 'Encuesta', href: '/courses/c1/learn?item=s1' })} timezone="UTC" />);
     expect(screen.getByText('Actividad del foro')).toBeInTheDocument();
