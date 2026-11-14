@@ -155,6 +155,7 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
   const t = useTranslations('scorm.player');
   const te = useTranslations('scorm.errors');
   const tc = useTranslations('common');
+  const qc = useQueryClient();
   const small = useSmallScreen();
   const { version, mode, attemptId } = launch;
   const contentOrigin = trustedContentOrigin(launch);
@@ -203,6 +204,14 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
     const { cmi, seq } = known.current;
     relayRef.current?.send({ type, version, mode, sco: { id: scoId, launchPath: nodeOf(scoId)?.launchPath ?? '' }, cmi: cmi[scoId] ?? {}, seq: seq[scoId] ?? 0 });
   };
+  /**
+   * Tras salir, el último `terminate` del módulo llega y se guarda después del desmontaje (y de la relectura de `PlayerView`): cuando ese
+   * guardado tardío termina, el aula vuelve a leer la actividad y el avance (si no, seguiría con «Continuar» y sin la nota).
+   */
+  const refreshAula = () => {
+    void qc.invalidateQueries({ queryKey: scormKey(courseId, itemId) });
+    void qc.invalidateQueries({ queryKey: ['course-progress', courseId] });
+  };
   const goReadOnly = (r: ReadOnly) => {
     readOnlyRef.current = true;
     if (mountedRef.current) setReadOnly(r);
@@ -224,6 +233,7 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
     // Solo los módulos con seguimiento de este paquete (un `scoId` ajeno se ignora) y solo mientras se guarda.
     if (!autosave || readOnlyRef.current || !launch.scos[m.scoId]) return;
     autosave.commit(m.scoId, m.seq, m.changes, m.type === 'terminate');
+    if (!mounted) void autosave.flushPending().finally(refreshAula);
     const { cmi, seq } = known.current;
     if (m.seq <= (seq[m.scoId] ?? 0)) return;
     seq[m.scoId] = m.seq;
@@ -298,7 +308,13 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
       window.removeEventListener('pagehide', pagehide);
       document.removeEventListener('visibilitychange', hidden);
       setTimeout(() => {
-        if (autosaveMounts.current === 0) void autosave.flushPending().finally(() => { if (autosaveMounts.current === 0) autosave.dispose(); });
+        if (autosaveMounts.current === 0) {
+          void autosave.flushPending().finally(() => {
+            if (autosaveMounts.current !== 0) return;
+            autosave.dispose();
+            refreshAula();
+          });
+        }
       }, LEAVE_GRACE_MS);
     };
     // `goReadOnly`, `loadSco` y `version` no cambian en la vida de la pantalla (la pantalla se vuelve a montar con cada lanzamiento).
@@ -361,6 +377,8 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
 
   const launchable = launch.toc.filter((n) => n.launchPath != null);
   const unsaved = Object.values(saveStates).includes('unsaved');
+  const expired = Object.values(saveStates).includes('expired');
+  const notice = readOnly ? null : expired ? t('sessionExpired') : unsaved ? t('offline') : null;
   const saveFailed = Object.values(saveStates).includes('error');
 
   return (
@@ -376,7 +394,7 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
         {readOnly?.reason === 'closed' ? <Alert tone="warning" className="rounded-none" title={te(readOnly.code)}>{t('readOnly')}</Alert> : null}
         {stale ? <Alert tone="info" className="rounded-none" onDismiss={() => setStale(false)} dismissLabel={tc('close')}>{te('SCORM_STALE_COMMIT')}</Alert> : null}
         {!readOnly && saveFailed ? <Alert tone="warning" className="rounded-none">{t('saveError')}</Alert> : null}
-        <p role="status" className={unsaved && !readOnly ? 'bg-status-info-soft px-4 py-2 text-sm text-status-info-fg sm:px-6' : 'sr-only'}>{unsaved && !readOnly ? t('offline') : ''}</p>
+        <p role="status" className={notice ? 'bg-status-info-soft px-4 py-2 text-sm text-status-info-fg sm:px-6' : 'sr-only'}>{notice ?? ''}</p>
       </div>
       <SmallScreenNotice />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">

@@ -10,11 +10,12 @@ export type { CommitBody } from './types';
  *
  * - Cada `commit`/`terminate` de la contenedora se escribe **en el acto** en `storage` (`scorm:<attemptId>:<scoId>`, con los cambios
  *   fusionados desde el último guardado confirmado) y solo después sale a la red: así sobrevive a quitar el iframe, a cerrar la pestaña o
- *   a quedarse sin red. La copia se borra al confirmarse.
+ *   a quedarse sin red. La copia se borra al confirmarse, solo si su `seq` no es mayor que el confirmado: otra instancia del mismo intento
+ *   (salir y volver a entrar durante el margen de escucha) puede haber escrito ya una más nueva en la misma clave.
  * - Un módulo nunca tiene dos envíos en vuelo: lo que llega durante uno se fusiona y sale al terminar, con el `seq` más nuevo (el servidor
  *   solo exige que crezca). Un `seq` igual o menor que el último visto se ignora (un mensaje repetido nunca se envía dos veces).
  * - Sin red (o 5xx, 429), y con la sesión caída (401, 403), se reintenta con espera creciente (1 s, 2 s, 4 s… hasta 30 s) o ya con
- *   `retryNow()` (al volver la red).
+ *   `retryNow()` (al volver la red). El estado es `unsaved` sin red y `expired` con la sesión caída (el aviso pide iniciar sesión).
  * - 409 `SCORM_STALE_COMMIT` (otra pestaña u otro equipo guardó un `seq` mayor): gana el servidor. Se descarta lo pendiente de ese módulo
  *   y se emite `stale` con su `{seq, cmi}` para recargarlo; nunca se pisa en silencio.
  * - 409 `SCORM_NOT_OPEN`, `COURSE_READ_ONLY` o `SCORM_ATTEMPT_FINISHED`: el intento ya no admite cambios. Se vacía la cola y `storage`
@@ -24,7 +25,7 @@ export type { CommitBody } from './types';
  *   ({@link sendStoredScormCopies}).
  */
 
-export type SaveStatus = 'saving' | 'saved' | 'unsaved' | 'error';
+export type SaveStatus = 'saving' | 'saved' | 'unsaved' | 'expired' | 'error';
 export type ClosedCode = 'SCORM_NOT_OPEN' | 'COURSE_READ_ONLY' | 'SCORM_ATTEMPT_FINISHED';
 export type ScormAutosaveEvent =
   | { type: 'status'; scoId: string; status: SaveStatus }
@@ -76,8 +77,19 @@ const globalTimers: AutosaveTimers = {
   clearTimeout: (id) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>),
 };
 
+/** La sesión cayó (401, 403): se conserva y se reintenta, pero el aviso no es «sin conexión». */
+const sessionLost = (e: unknown) => isApiError(e) && (e.status === 401 || e.status === 403);
 /** El servidor no respondió (red caída, 5xx, 429) o la sesión cayó (401, 403): se conserva y se reintenta. */
-const retriable = (e: unknown) => !isApiError(e) || e.status >= 500 || e.status === 0 || e.status === 429 || e.status === 401 || e.status === 403;
+const retriable = (e: unknown) => !isApiError(e) || e.status >= 500 || e.status === 0 || e.status === 429 || sessionLost(e);
+/** El `seq` de una copia guardada (cero si no hay o no se lee: se puede borrar). */
+function storedSeq(raw: string | null): number {
+  try {
+    const seq = (JSON.parse(raw ?? 'null') as { seq?: unknown } | null)?.seq;
+    return typeof seq === 'number' ? seq : 0;
+  } catch {
+    return 0;
+  }
+}
 /** El cuerpo exacto que viaja (mismo orden de claves en el `PUT` normal y en el de `keepalive`). */
 const bodyOf = (p: CommitBody): CommitBody => ({ seq: p.seq, changes: p.changes, terminate: p.terminate });
 
@@ -113,8 +125,16 @@ export function createScormAutosave(options: ScormAutosaveOptions): ScormAutosav
     const copy: ScormCopy = { courseId, itemId, seq: p.seq, changes: p.changes, terminate: p.terminate, at: now() };
     try { storage?.setItem(scormStorageKey(attemptId, scoId), JSON.stringify(copy)); } catch { /* sin espacio o sin permiso: solo en memoria */ }
   };
-  const forget = (scoId: string) => {
-    try { storage?.removeItem(scormStorageKey(attemptId, scoId)); } catch { /* ídem */ }
+  /**
+   * Borra la copia del módulo. Con `upTo`, solo si su `seq` no pasa de ahí: tras salir y volver a entrar durante el margen de escucha, dos
+   * instancias del mismo intento comparten la clave y la respuesta de la vieja no debe borrar lo que la nueva acaba de escribir.
+   */
+  const forget = (scoId: string, upTo?: number) => {
+    try {
+      const key = scormStorageKey(attemptId, scoId);
+      if (upTo !== undefined && storedSeq(storage?.getItem(key) ?? null) > upTo) return;
+      storage?.removeItem(key);
+    } catch { /* ídem */ }
   };
 
   function close(code: ClosedCode) {
@@ -140,7 +160,7 @@ export function createScormAutosave(options: ScormAutosaveOptions): ScormAutosav
         // Si llegó otro `commit` mientras tanto, lo pendiente (que ya incluye esto) sale al terminar.
         if (s.pending && s.pending.seq === body.seq) {
           s.pending = undefined;
-          forget(scoId);
+          forget(scoId, body.seq);
           status(scoId, 'saved');
         }
       },
@@ -158,12 +178,12 @@ export function createScormAutosave(options: ScormAutosaveOptions): ScormAutosav
           s.seq = seq;
           s.pending = undefined;
           s.retries = 0;
-          forget(scoId);
+          forget(scoId, body.seq);
           emit({ type: 'stale', scoId, seq, cmi });
           return;
         }
         if (retriable(e)) {
-          status(scoId, 'unsaved');
+          status(scoId, sessionLost(e) ? 'expired' : 'unsaved');
           if (!disposed) s.timer = timers.setTimeout(() => sendNow(scoId), Math.min(MAX_RETRY_MS, 1000 * 2 ** s.retries++));
           return;
         }

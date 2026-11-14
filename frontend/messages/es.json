@@ -5181,7 +5181,7 @@
       "smallScreen": "Este contenido es de un tercero; si algo no se ve bien, prueba en pantalla completa o en una computadora",
       "review": "Modo revisión: no se guarda el avance", "preview": "Vista previa: no se guarda nada",
       "otherTab": "Este contenido se abrió en otra ventana; aquí ya no se guarda el avance.", "readOnly": "Ya no se guarda el avance en esta pantalla.",
-      "offline": "Sin conexión: tu avance se guardará cuando vuelva la red.", "saveError": "No se pudo guardar parte del avance. Si el problema sigue, avisa a tu docente.",
+      "offline": "Sin conexión: tu avance se guardará cuando vuelva la red.", "sessionExpired": "Tu sesión terminó; vuelve a iniciar sesión para guardar el avance.", "saveError": "No se pudo guardar parte del avance. Si el problema sigue, avisa a tu docente.",
       "loadFailed": "El contenido no se pudo cargar.", "loadFailedDetail": "Revisa tu conexión e inténtalo de nuevo. Si el problema sigue, avisa a tu docente.",
       "toc": "Índice", "tocLabel": "Índice del contenido",
       "status": { "NOT_STARTED": "Sin empezar", "IN_PROGRESS": "En curso", "COMPLETED": "Completado", "PASSED": "Aprobado", "FAILED": "Reprobado" }

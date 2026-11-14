@@ -47,6 +47,43 @@ describe('createScormAutosave', () => {
     expect(events).toContainEqual({ type: 'status', scoId: 's1', status: 'saved' });
   });
 
+  it('aSuccessDoesNotDeleteANewerCopyWrittenByAnotherInstanceOfTheAttempt', async () => {
+    // Salir y volver a entrar durante el margen de escucha: dos instancias del mismo intento comparten `scorm:a1:s1`.
+    const oldSend = deferred();
+    const old = setup(vi.fn(() => oldSend.promise)).autosave;
+    old.commit('s1', 4, { a: 'vieja' }, true);
+    const fresh = setup(vi.fn(() => new Promise(() => undefined)), { seqs: { s1: 4 } }).autosave;
+    fresh.commit('s1', 5, { a: 'nueva' }, false);
+    expect(stored()).toMatchObject({ seq: 5 });
+    oldSend.resolve({});
+    await old.flushPending();
+    expect(stored(), 'la copia de la nueva sigue').toMatchObject({ seq: 5, changes: { a: 'nueva' } });
+  });
+
+  it('aStaleRejectionDoesNotDeleteANewerCopyEither', async () => {
+    const oldSend = deferred();
+    const old = setup(vi.fn(() => oldSend.promise)).autosave;
+    old.commit('s1', 4, { a: 'vieja' }, false);
+    setup(vi.fn(() => new Promise(() => undefined)), { seqs: { s1: 4 } }).autosave.commit('s1', 6, { a: 'nueva' }, false);
+    oldSend.reject(conflict('SCORM_STALE_COMMIT', { seq: 5, cmi: {} }));
+    await old.flushPending();
+    expect(stored()).toMatchObject({ seq: 6, changes: { a: 'nueva' } });
+  });
+
+  it('aSessionThatEndedIsNotReportedAsOffline', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn().mockRejectedValueOnce(new ApiError(401, 'UNAUTHENTICATED', '', {}, undefined)).mockResolvedValue({});
+    const { autosave, events } = setup(send);
+    autosave.commit('s1', 1, { a: '1' }, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events).toContainEqual({ type: 'status', scoId: 's1', status: 'expired' });
+    expect(events).not.toContainEqual({ type: 'status', scoId: 's1', status: 'unsaved' });
+    expect(stored()).toMatchObject({ seq: 1 });                // se conserva y se reintenta
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(stored()).toBeNull();
+  });
+
   it('ignoresARepeatedOrOlderSeq', async () => {
     const send = vi.fn().mockResolvedValue({});
     const { autosave } = setup(send, { seqs: { s1: 4 } });

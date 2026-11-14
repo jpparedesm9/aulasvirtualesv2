@@ -1,3 +1,5 @@
+import { QueryClient } from '@tanstack/react-query';
+import { scormKey } from '@/lib/scorm/hooks';
 import type { LaunchView } from '@/lib/scorm/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { act, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
@@ -391,6 +393,34 @@ describe('PlayerView', () => {
     expect(localStorage.getItem('scorm:a1:n1')).not.toBeNull();   // escrito en el acto, antes de la red
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
     expect(puts(calls)[0]!.body).toEqual({ seq: 4, changes: { 'cmi.core.session_time': '00:05:00' }, terminate: true });
+  });
+
+  it('theAulaIsReadAgainOnceTheLateTerminateIsSaved', async () => {
+    const late = deferred();
+    const calls = server(launchView(), (method) => (method === 'PUT' ? late.promise : undefined));
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    const { unmount } = render(view());
+    const { win } = await player();
+    fromPlayer(win, { type: 'ready' });
+    unmount();
+    invalidate.mockClear();                                  // la relectura del desmontaje ya pasó, antes del último guardado
+    fromPlayer(win, { type: 'terminate', scoId: 'n1', seq: 4, changes: { 'cmi.core.session_time': '00:05:00' } });
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(invalidate).not.toHaveBeenCalled();
+    late.resolve(Response.json({ seq: 4, attemptFinished: true }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: scormKey('c1', 'i1') }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['course-progress', 'c1'] });
+  });
+
+  it('anEndedSessionAsksToSignInInsteadOfSayingOffline', async () => {
+    server(launchView(), (method) => (method === 'PUT' ? problem(401, { code: 'UNAUTHENTICATED' }) : undefined));
+    render(view());
+    const { win } = await player();
+    fromPlayer(win, { type: 'ready' });
+    fromPlayer(win, { type: 'commit', scoId: 'n1', seq: 4, changes: { 'cmi.core.lesson_location': 'p3' } });
+    expect(await screen.findByText('Tu sesión terminó; vuelve a iniciar sesión para guardar el avance.')).toBeInTheDocument();
+    expect(screen.queryByText('Sin conexión: tu avance se guardará cuando vuelva la red.')).toBeNull();
+    expect(localStorage.getItem('scorm:a1:n1')).not.toBeNull();   // se conserva para cuando vuelva a entrar
   });
 
   it('closingTheTabSendsWhatIsPendingWithKeepalive', async () => {

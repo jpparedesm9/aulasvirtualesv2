@@ -41,6 +41,9 @@ export function StaffScormPanel({ courseId, itemId, noAccessOnError = false }: {
   const tc = useTranslations('common');
   const q = useScormStaff(courseId, itemId);
   const [tab, setTab] = useState<Tab>('settings');
+  // Una vez abierta, la pestaña «Paquete» sigue montada (oculta) al cambiar de pestaña: si no, se desmontaría y cancelaría a mitad un
+  // «Reemplazar paquete» en curso. Hasta abrirla no se monta (su chunk se descarga al elegirla).
+  const [packageOpened, setPackageOpened] = useState(false);
   const previewHelp = useId();
   if (q.isPending) return loading;
   if (!q.data && noAccessOnError) return <Alert tone="info">{t('noAccess')}</Alert>;
@@ -62,14 +65,16 @@ export function StaffScormPanel({ courseId, itemId, noAccessOnError = false }: {
             : <Button variant="secondary" size="sm" leading={<Eye {...ICON} />} disabled aria-describedby={previewHelp}>{t('preview')}</Button>}
         </div>
       </div>
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+      <Tabs value={tab} onValueChange={(v) => { setTab(v as Tab); if (v === 'package') setPackageOpened(true); }}>
         <TabsList aria-label={t('tabsLabel')}>
           <TabsTrigger value="settings">{t('tabs.settings')}</TabsTrigger>
           <TabsTrigger value="package">{t('tabs.package')}</TabsTrigger>
           <TabsTrigger value="results">{t('tabs.results')}</TabsTrigger>
         </TabsList>
         <TabsContent value="settings"><ScormSettingsForm courseId={courseId} activity={activity} /></TabsContent>
-        <TabsContent value="package"><Suspense fallback={loading}><ScormPackageTab courseId={courseId} itemId={itemId} /></Suspense></TabsContent>
+        <TabsContent value="package" forceMount={packageOpened || undefined} className="data-[state=inactive]:hidden">
+          <Suspense fallback={loading}><ScormPackageTab courseId={courseId} itemId={itemId} /></Suspense>
+        </TabsContent>
         <TabsContent value="results"><Suspense fallback={loading}><ScormResults courseId={courseId} activity={activity} /></Suspense></TabsContent>
       </Tabs>
     </div>

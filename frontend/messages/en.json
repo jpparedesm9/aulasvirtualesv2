@@ -5181,7 +5181,7 @@
       "smallScreen": "This content comes from a third party; if something doesn't look right, try full screen or a computer",
       "review": "Review mode: progress is not saved", "preview": "Preview: nothing is saved",
       "otherTab": "This content was opened in another window; progress is no longer saved here.", "readOnly": "Progress is no longer saved on this screen.",
-      "offline": "You're offline: your progress will be saved when the connection returns.", "saveError": "Part of your progress couldn't be saved. If the problem continues, let your teacher know.",
+      "offline": "You're offline: your progress will be saved when the connection returns.", "sessionExpired": "Your session has ended; sign in again to save your progress.", "saveError": "Part of your progress couldn't be saved. If the problem continues, let your teacher know.",
       "loadFailed": "The content couldn't be loaded.", "loadFailedDetail": "Check your connection and try again. If the problem continues, let your teacher know.",
       "toc": "Contents", "tocLabel": "Content index",
       "status": { "NOT_STARTED": "Not started", "IN_PROGRESS": "In progress", "COMPLETED": "Completed", "PASSED": "Passed", "FAILED": "Failed" }
