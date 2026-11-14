@@ -168,6 +168,12 @@ const cuadriculaLista: Listo = async (page) => {
 };
 
 /** Pestaña «Estructura» del libro: el árbol con el trimestre, sus categorías y la nota manual (la pestaña se abre aquí). */
+/** Banco de preguntas: la categoría «General» (se crea al abrirlo) y, sin preguntas aún, su estado vacío. */
+const bancoListo: Listo = async (page) => {
+  await expect(page.getByRole('navigation', { name: 'Categorías' }).getByRole('button', { name: /^General/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Banco de preguntas' })).toBeVisible();
+};
+
 const estructuraLista: Listo = async (page) => {
   const tab = page.getByRole('tab', { name: 'Estructura' });
   await hydratedControl(tab);
@@ -303,6 +309,7 @@ test.describe('con la sesión del profesor', () => {
     ['panel de entregas', () => `/courses/${fixture.courseId}/assignments/${fixture.assignmentId}`],
     ['calificaciones: cuadrícula', () => `/courses/${fixture.courseId}/grades`, cuadriculaLista],
     ['calificaciones: estructura', () => `/courses/${fixture.courseId}/grades`, estructuraLista],
+    ['banco de preguntas', () => `/courses/${fixture.courseId}/questions`, bancoListo],
   ];
   test.beforeEach(async ({ page, tenant }) => {
     await loginAs(page, tenant, fixture.teacherUsername);

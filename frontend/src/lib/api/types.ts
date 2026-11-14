@@ -115,7 +115,7 @@ export interface BackupUploadTicket { jobId: string; uploadUrl: string; headers:
 export interface BackupDownload { url: string; expiresAt: string; filename: string }
 
 // ---- material de curso (spec 2026-10-07 material-de-curso-y-bunny)
-export type ItemKind = 'PAGE' | 'FILE' | 'LINK' | 'VIDEO' | 'FORUM' | 'ASSIGNMENT';
+export type ItemKind = 'PAGE' | 'FILE' | 'LINK' | 'VIDEO' | 'FORUM' | 'ASSIGNMENT' | 'QUIZ';
 /** Apartado del ítem dentro de su unidad (spec 2026-11-04 curso por unidades). */
 export type ItemBlock = 'RESOURCES' | 'ACTIVITIES' | 'ASSESSMENT' | 'PROJECT' | 'LIVE';
 export type PublicationStatus = 'DRAFT' | 'PUBLISHED' | 'SCHEDULED';

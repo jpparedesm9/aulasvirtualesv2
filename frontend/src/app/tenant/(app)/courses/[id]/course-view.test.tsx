@@ -140,7 +140,7 @@ describe('CourseView Gestionar menu', () => {
     show(caps({ canUpdate: true, canViewEnrolments: true, canConfigureEnrolments: true }), []);
     await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Métodos de matrícula', 'Paralelos', 'Calificaciones', 'Certificados', 'Ajustes']);
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Métodos de matrícula', 'Paralelos', 'Calificaciones', 'Banco de preguntas', 'Certificados', 'Ajustes']);
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Ajustes' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Ajustes' })).toBeInTheDocument();
     expect(screen.getAllByRole('tab').every((t) => t.getAttribute('aria-selected') === 'false')).toBe(true);
@@ -184,6 +184,19 @@ describe('CourseView Gestionar menu', () => {
       expect(await screen.findByRole('menuitem', { name: 'Calificaciones' })).toHaveAttribute('href', '/courses/c1/grades');
       unmount();
     }
+  });
+
+  it('«Banco de preguntas» va en «Gestionar» para quien edita el curso (también con el periodo cerrado), no para quien solo califica', async () => {
+    for (const over of [{ canUpdate: true, canViewAsEditor: true }, { canViewAsEditor: true, readOnly: true }]) {
+      const { unmount } = show(caps(over), []);
+      await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
+      expect(await screen.findByRole('menuitem', { name: 'Banco de preguntas' })).toHaveAttribute('href', '/courses/c1/questions');
+      unmount();
+    }
+    show(caps({ canGrade: true }), []);
+    await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
+    await screen.findByRole('menuitem', { name: 'Calificaciones' });
+    expect(screen.queryByRole('menuitem', { name: 'Banco de preguntas' })).toBeNull();
   });
 
   it('el estudiante no ve el enlace a «Calificaciones» sino a «Mis notas», en la misma ruta', () => {

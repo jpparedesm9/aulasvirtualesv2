@@ -36,6 +36,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   const tg = useTranslations('groups');
   const tcert = useTranslations('certificates');
   const tgb = useTranslations('gradebook');
+  const tq = useTranslations('quiz.bank');
   const { data: course = initial } = useApiQuery<CourseDto>(['course', initial.id], `tenant/courses/${initial.id}`, { initialData: initial });
   const showPeople = caps.canViewEnrolments;
   const readOnly = course.readOnly;
@@ -45,6 +46,8 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   const showGrades = caps.canGrade || caps.canViewAllGrades || caps.canUpdate;
   // El estudiante tiene «Mis notas» en la misma ruta (la página decide qué vista ve cada uno).
   const gradesHref = `/courses/${encodeURIComponent(initial.id)}/grades`;
+  // «Banco de preguntas» (`course:update`): consultarlo es una lectura, sigue al permiso real y no baja con el periodo cerrado.
+  const showBank = caps.canViewAsEditor || caps.canUpdate;
   // Ver el contenido es una lectura: no baja con el periodo cerrado (`canViewAsEditor`), aunque editarlo sí (`canUpdate`).
   const showContent = caps.canViewAsEditor || myRoles.length > 0;
   const tabs = [showContent && 'content', space && 'community', showContent && 'calendar', showPeople && 'participants', 'overview'].filter((v): v is Tab => !!v);
@@ -84,7 +87,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
                 {showPeople ? <TabsTrigger value="participants">{t('tabParticipants')}</TabsTrigger> : null}
                 <TabsTrigger value="overview">{t('tabOverview')}</TabsTrigger>
               </TabsList>
-              {showPeople || showCertificates || showGrades || manage.length > 0 ? (
+              {showPeople || showCertificates || showGrades || showBank || manage.length > 0 ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant={managing ? 'strong' : 'secondary'} leading={<Settings2 className="size-icon" aria-hidden strokeWidth={1.75} />} trailing={<ChevronDown className="size-icon-sm" aria-hidden strokeWidth={1.75} />}>
@@ -96,6 +99,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
                     {/* Los paralelos son una subruta (no un panel): no pesan en la ficha del curso. */}
                     {showPeople ? <DropdownMenuItem asChild><AppLink href={`/courses/${encodeURIComponent(course.id)}/groups`}>{tg('title')}</AppLink></DropdownMenuItem> : null}
                     {showGrades ? <DropdownMenuItem asChild><AppLink href={gradesHref}>{tgb('title')}</AppLink></DropdownMenuItem> : null}
+                    {showBank ? <DropdownMenuItem asChild><AppLink href={`/courses/${encodeURIComponent(course.id)}/questions`}>{tq('title')}</AppLink></DropdownMenuItem> : null}
                     {showCertificates ? <DropdownMenuItem asChild><AppLink href={`/courses/${encodeURIComponent(course.id)}/certificates`}>{tcert('title')}</AppLink></DropdownMenuItem> : null}
                     {manage.includes('settings') ? <DropdownMenuItem onSelect={() => changeTab('settings')}>{manageLabel('settings')}</DropdownMenuItem> : null}
                   </DropdownMenuContent>
