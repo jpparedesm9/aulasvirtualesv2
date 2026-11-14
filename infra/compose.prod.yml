@@ -149,9 +149,8 @@ services:
       # Entrega de vídeo S3 por el borde (docs/deploy.md §22): vacías = GET prefirmado de R2.
       MEDIA_EDGE_BASE_URL: ${MEDIA_EDGE_BASE_URL:-}
       MEDIA_EDGE_SIGNING_KEY: ${MEDIA_EDGE_SIGNING_KEY:-}
-      # Contenido SCORM por el Worker aulasvirtuales-scorm (docs/deploy.md §47): vacías = «Agregar → Paquete SCORM» no aparece.
-      SCORM_CONTENT_BASE_URL: ${SCORM_CONTENT_BASE_URL:-}
-      SCORM_SIGNING_KEY: ${SCORM_SIGNING_KEY:-}
+      # Sin SCORM_*: el portal no sirve rutas SCORM ni ejecuta el trabajo de fondo (scheduling apagado); la clave solo la tiene `app`
+      # (mínimo privilegio, docs/deploy.md §47).
       SPRINGDOC_ENABLED: "false"
     depends_on:
       app:

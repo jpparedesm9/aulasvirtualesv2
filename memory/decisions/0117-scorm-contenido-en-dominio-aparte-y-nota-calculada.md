@@ -48,6 +48,10 @@ Spec aprobada: `docs/superpowers/specs/2026-11-14-frente-e-entrega-3-scorm-disen
 - ★ La zona `kiwikoders.com` tiene que estar en la cuenta de Cloudflare de los Workers.
 - ★ Las demás aplicaciones de `kiwikoders.com` no deben fiarse de cookies de dominio: un paquete puede fijarlas, aunque no leerlas.
 - ★ Los paquetes rara vez son adaptables. A menos de 768 px se avisa de que conviene usar pantalla completa o una computadora.
+- Cerrar la pestaña entera del navegador con un módulo abierto pierde su último envío: el `LMSFinish`/`Terminate` final (con `exit`, `session_time` y el último `suspend_data`) viaja por `postMessage` a un aula que también se está cerrando y no llega. Lo confirmado y el autoguardado de cada 30 s están a salvo (el aula manda lo que ya tenía con `keepalive`; la contenedora vacía también al pasar a segundo plano). Se pierden sobre todo el tiempo de sesión y el punto de retorno de los últimos segundos. Salir por la navegación de la aplicación sí lo entrega.
+- Todos los paquetes comparten una partición de almacenamiento del navegador: el origen de contenido es el mismo y el navegador lo separa por el sitio de arriba (`aulasvirtuales.cloud`), no por institución. El `localStorage` o IndexedDB que escribe un paquete lo puede leer otro paquete en el mismo navegador, también de otra institución. Nada de la plataforma vive ahí.
+- El HTML de los paquetes se sirve sin `charset` (con `nosniff`): decide su `<meta charset>`, para que los paquetes antiguos en Latin-1 se vean bien.
+- La clave de firma solo la tiene el proceso `app`: el portal (`platform-app`) no sirve rutas SCORM.
 - Quedan en el [[backlog]]:
   - secuenciación de SCORM 2004;
   - AICC;
