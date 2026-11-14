@@ -21,6 +21,7 @@ describe('env', () => {
       STORAGE_ORIGINS: '',
       MEDIA_CDN_ORIGINS: '',
       VIDEO_SERVICE_ORIGINS: '',
+      SCORM_CONTENT_ORIGIN: '',
       COOKIE_SECURE: true,
       APP_MODE: 'all',
       ADMIN_URL: '',

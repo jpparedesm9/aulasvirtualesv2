@@ -8,6 +8,9 @@ const storageOrigins = process.env.E2E_STORAGE_ORIGINS ?? '';
 // page.route (frame-src). Mismos valores por defecto que e2e/support/fake-video-service-api.ts.
 const videoServiceOrigins = process.env.E2E_VIDEO_SERVICE_ORIGINS
   ?? `http://127.0.0.1:${process.env.E2E_VIDEO_SERVICE_PORT ?? 18091} ${process.env.E2E_VIDEO_SERVICE_DELIVERY_ORIGIN ?? 'https://vp-delivery.e2e.test'}`;
+// Contenido SCORM: en la e2e la contenedora la sirve el espejo de desarrollo del backend (`/api/dev/scorm/…`), así que su origen es el del
+// backend (frame-src). El backend necesita SCORM_CONTENT_BASE_URL=<backend>/api/dev/scorm y SCORM_SIGNING_KEY.
+const scormContentOrigin = process.env.E2E_SCORM_CONTENT_ORIGIN ?? new URL(apiBaseUrl).origin;
 const chromium = { ...devices['Desktop Chrome'], ...(process.env.E2E_CHROMIUM ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM } } : {}) };
 // Con el servicio de vídeo configurado, es el destino por defecto de TODAS las instituciones: su spec va en un proyecto aparte, como
 // `teardown` de chromium, para que corra cuando el resto (que sube a S3/Bunny) ha terminado, aunque algo haya fallado, y nunca a la vez.
@@ -36,6 +39,7 @@ export default defineConfig({
       COOKIE_SECURE: 'false',
       STORAGE_ORIGINS: storageOrigins,
       VIDEO_SERVICE_ORIGINS: videoServiceOrigins,
+      SCORM_CONTENT_ORIGIN: scormContentOrigin,
     },
   },
   // E2E_CHROMIUM: ruta a un Chromium ya instalado (entornos sin acceso a la descarga de Playwright).

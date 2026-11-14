@@ -1,19 +1,22 @@
-import { api } from '@/lib/api/client';
+import { api, apiFetch } from '@/lib/api/client';
 import type { UploadTicket } from '@/lib/api/types';
 import { fetchScormAvailability } from './availability';
-import type { CreateScormInput, PersonDetail, PersonPage, ResultFilter, ScormActivity, ScormCreated, ScormMe, ScormPackage, ScormPatch } from './types';
+import type {
+  CommitBody, CommitResult, CreateScormInput, LaunchView, PersonDetail, PersonPage, ResultFilter, ScormActivity, ScormCreated, ScormMe, ScormPackage, ScormPatch,
+} from './types';
 
 const enc = encodeURIComponent;
 const base = (courseId: string) => `tenant/courses/${enc(courseId)}/scorm`;
 const itemPath = (courseId: string, itemId: string) => `${base(courseId)}/${enc(itemId)}`;
 const resultsPath = (courseId: string, itemId: string) => `${itemPath(courseId, itemId)}/results`;
+const scosPath = (courseId: string, itemId: string, attemptId: string) => `${itemPath(courseId, itemId)}/attempts/${enc(attemptId)}/scos`;
 
 function query(params: Record<string, string | null | undefined>): string {
   const q = Object.entries(params).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => `${k}=${enc(v!)}`).join('&');
   return q ? `?${q}` : '';
 }
 
-/** Cliente de las actividades SCORM (BFF: `/bff/tenant/courses/{courseId}/scorm/…`). El lanzamiento y el guardado los añade el reproductor. */
+/** Cliente de las actividades SCORM (BFF: `/bff/tenant/courses/{courseId}/scorm/…`). */
 export const scormApi = {
   /** Hay origen de contenido y clave de firma: sin ellos «Paquete SCORM» no se ofrece. */
   availability: fetchScormAvailability,
@@ -31,7 +34,23 @@ export const scormApi = {
 
   /** La vista del estudiante. */
   me: (courseId: string, itemId: string) => api.get<ScormMe>(`${itemPath(courseId, itemId)}/me`),
+
+  /**
+   * Abre el reproductor: retoma el intento sin terminar, crea uno (`newAttempt`, o el primero) o abre el último en revisión; el personal,
+   * en vista previa. Cada llamada firma un token nuevo (el reproductor lanza en cada montaje).
+   */
+  launch: (courseId: string, itemId: string, { newAttempt = false }: { newAttempt?: boolean } = {}) =>
+    api.post<LaunchView>(`${itemPath(courseId, itemId)}/launch`, newAttempt ? { newAttempt: true } : {}),
+  /**
+   * Guarda un `commit` de un módulo (409 `SCORM_STALE_COMMIT` con `{seq, cmi}` si el `seq` no supera el guardado). Sin llevar a /login
+   * con la sesión caída: el autoguardado conserva la copia y reintenta (la pantalla no debe perder el contenido).
+   */
+  commit: (courseId: string, itemId: string, attemptId: string, scoId: string, body: CommitBody) =>
+    apiFetch<CommitResult>(`${scosPath(courseId, itemId, attemptId)}/${enc(scoId)}`, { method: 'PUT', body, redirectOn401: false }),
 };
+
+/** URL del `PUT` de un intento sin el módulo (por el BFF), para el `fetch` con `keepalive` al cerrar la pestaña. */
+export const scormCommitUrl = (courseId: string, itemId: string, attemptId: string) => `/bff/${scosPath(courseId, itemId, attemptId)}`;
 
 /** Resultados del personal (BFF: `…/scorm/{itemId}/results/…`). Nada se cachea en el servidor. */
 export const scormResultsApi = {

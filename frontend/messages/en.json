@@ -5172,6 +5172,16 @@
       "SCORM_STALE_COMMIT": "This content moved forward in another window; the latest progress was loaded.", "SCORM_ATTEMPT_FINISHED": "This attempt is already finished: it accepts no more changes.", "COURSE_READ_ONLY": "This course's period is closed: it is read-only and accepts no changes.",
       "ASSET_INVALID": "The file could not be processed. Check that it is a .zip and try again.", "QUOTA_EXCEEDED": "There is no space available to upload this file.", "UPLOAD_TOO_LARGE": "The file exceeds the maximum of {max}.", "UPLOAD_TOO_LARGE_GENERIC": "The file exceeds the maximum allowed size.",
       "FORBIDDEN": "You do not have permission to do this in the activity.", "NOT_FOUND": "This activity no longer exists or is not available.", "VALIDATION": "Check the data and try again."
+    },
+    "player": {
+      "back": "Back to the classroom", "untitled": "SCORM content", "loading": "Opening the content…", "fullscreen": "Full screen", "exitFullscreen": "Exit full screen",
+      "smallScreen": "This content comes from a third party; if something doesn't look right, try full screen or a computer",
+      "review": "Review mode: progress is not saved", "preview": "Preview: nothing is saved",
+      "otherTab": "This content was opened in another window; progress is no longer saved here.", "readOnly": "Progress is no longer saved on this screen.",
+      "offline": "You're offline: your progress will be saved when the connection returns.", "saveError": "Part of your progress couldn't be saved. If the problem continues, let your teacher know.",
+      "loadFailed": "The content couldn't be loaded.", "loadFailedDetail": "Check your connection and try again. If the problem continues, let your teacher know.",
+      "toc": "Contents", "tocLabel": "Content index",
+      "status": { "NOT_STARTED": "Not started", "IN_PROGRESS": "In progress", "COMPLETED": "Completed", "PASSED": "Passed", "FAILED": "Failed" }
     }
   },
   "quiz": {

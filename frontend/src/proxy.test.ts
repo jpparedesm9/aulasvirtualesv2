@@ -227,6 +227,28 @@ describe('proxy', () => {
     }
   });
 
+  it('frameSrcIncludesTheScormContentOrigin', async () => {
+    const cookie = `av_at=${jwt(future())}; av_kind=USER`;
+    const directive = (csp: string, name: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+    try {
+      process.env.SCORM_CONTENT_ORIGIN = 'https://aulas-contenido.kiwikoders.com/ruta;basura';
+      const tenant = (await proxy(tenantReq('/courses/c1/scorm/i1', cookie))).headers.get('content-security-policy') ?? '';
+      expect(directive(tenant, 'frame-src')).toContain('https://aulas-contenido.kiwikoders.com');
+      expect(tenant).not.toContain('basura');
+      // Solo el marco: ni scripts, ni conexiones, ni medios, ni imágenes.
+      for (const d of ['script-src', 'connect-src', 'media-src', 'img-src']) expect(directive(tenant, d)).not.toContain('aulas-contenido');
+      // En toda página de la institución (se llega al reproductor navegando en el cliente), nunca en la plataforma.
+      expect(directive((await proxy(tenantReq('/courses/c1', cookie))).headers.get('content-security-policy') ?? '', 'frame-src')).toContain('https://aulas-contenido.kiwikoders.com');
+      expect((await proxy(platformReq('/register'))).headers.get('content-security-policy')).not.toContain('aulas-contenido');
+      // El espejo de desarrollo y la e2e sirven la contenedora desde el backend (http://localhost:8080).
+      process.env.SCORM_CONTENT_ORIGIN = 'http://localhost:8080';
+      expect(directive((await proxy(tenantReq('/courses/c1/scorm/i1', cookie))).headers.get('content-security-policy') ?? '', 'frame-src')).toContain('http://localhost:8080');
+    } finally {
+      delete process.env.SCORM_CONTENT_ORIGIN;
+    }
+    expect(directive((await proxy(tenantReq('/courses/c1/scorm/i1', cookie))).headers.get('content-security-policy') ?? '', 'frame-src')).not.toContain('localhost:8080');
+  });
+
   it('leaves img-src unchanged without VIDEO_SERVICE_ORIGINS', async () => {
     delete process.env.VIDEO_SERVICE_ORIGINS;
     const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';

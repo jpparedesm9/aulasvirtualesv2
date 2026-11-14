@@ -217,6 +217,21 @@ describe('TenantShell session', () => {
     localStorage.clear();
   });
 
+  it('logout deletes the unconfirmed SCORM progress kept in the browser (scorm:*)', async () => {
+    const copy = JSON.stringify({ courseId: 'c1', itemId: 'i1', seq: 2, changes: { 'cmi.suspend_data': 'x' }, terminate: false, at: Date.now() });
+    localStorage.setItem('scorm:a1:s1', copy);
+    localStorage.setItem('scorm:a2:s9', copy);
+    localStorage.setItem('nav-open', '{}');
+    render(shell(me([])));
+    await userEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
+    expect(localStorage.getItem('scorm:a1:s1')).toBeNull();
+    expect(localStorage.getItem('scorm:a2:s9')).toBeNull();
+    expect(localStorage.getItem('nav-open')).toBe('{}');
+    localStorage.clear();
+  });
+
   it('logout cancels running video uploads and clears the registry', async () => {
     const task = startVideoUpload({ courseId: 'c', sectionId: 's', file: new File(['x'], 'a.mp4') }) as unknown as { cancel: ReturnType<typeof vi.fn> };
     expect(hasActiveUploads()).toBe(true);
@@ -282,7 +297,7 @@ describe('TenantShell locale', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/bff/locale')).toBe(true));
     expect(calls.some((c) => c.url.startsWith('/bff/tenant/users'))).toBe(false);
   });
-  it.each(['/courses/x/learn', '/courses/x/learn/'])('renders children without the AppShell on %s', (path) => {
+  it.each(['/courses/x/learn', '/courses/x/learn/', '/courses/x/scorm/y', '/courses/x/scorm/y/'])('renders children without the AppShell on %s', (path) => {
     nav.pathname = path;
     render(shell(me(['users:view'])));
     expect(screen.getByText('Contenido')).toBeInTheDocument();
@@ -291,8 +306,8 @@ describe('TenantShell locale', () => {
     expect(screen.queryByRole('link', { name: 'Inicio' })).toBeNull();
   });
 
-  it('keeps the AppShell on a lookalike path (/courses/x/learnings)', () => {
-    nav.pathname = '/courses/x/learnings';
+  it.each(['/courses/x/learnings', '/courses/x/scorm', '/courses/x/scorm/y/z'])('keeps the AppShell on a lookalike path (%s)', (path) => {
+    nav.pathname = path;
     render(shell(me([])));
     expect(screen.getByRole('main')).toHaveTextContent('Contenido');
     expect(linkNames()).toContain('Inicio');

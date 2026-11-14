@@ -61,3 +61,24 @@ export interface ResultFilter { group?: string | null; state?: PersonState | nul
 export interface ScoResult { title: string; status: string; score: number | null; totalSeconds: number }
 export interface AttemptResult { number: number; packageVersion: '1.2' | '2004'; startedAt: string; lastActivityAt: string | null; finished: boolean; grade: number | null; scos: ScoResult[] }
 export interface PersonDetail { attempts: AttemptResult[] }
+
+// ---- reproductor (backend `LaunchService.LaunchView`, `TrackService.CommitResult`)
+export type LaunchMode = 'NORMAL' | 'REVIEW' | 'PREVIEW';
+/** Estado de un módulo con seguimiento (el mismo mapeo del backend). */
+export type ScoStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'PASSED' | 'FAILED';
+/** Un nodo del índice del lanzamiento; `launchPath`: el inicio relativo al paquete (`href` con sus `parameters`), si se puede abrir. */
+export interface LaunchTocNode extends TocNode { launchPath?: string }
+/** Un módulo `SCO`: su `seq` guardado, el CMI de lanzamiento (plano) y su estado. */
+export interface LaunchSco { seq: number; cmi: Record<string, string>; status: ScoStatus }
+/**
+ * `POST /{itemId}/launch`. `PREVIEW` (el personal) no trae intento ni guarda nada; `REVIEW`, un intento terminado. `playerUrl`: la
+ * contenedora con el token (vale hasta `expiresAt`); `contentOrigin`: su origen; `startScoId`: el módulo por el que se empieza.
+ */
+export interface LaunchView {
+  mode: LaunchMode; attemptId?: string; attemptNumber?: number; version: '1.2' | '2004'; playerUrl: string; contentOrigin: string; expiresAt: string;
+  startScoId: string | null; toc: LaunchTocNode[]; scos: Record<string, LaunchSco>;
+}
+/** `PUT …/attempts/{attemptId}/scos/{scoId}`: `seq` > el guardado; `changes` los elementos CMI cambiados; `terminate` al cerrar el módulo. */
+export interface CommitBody { seq: number; changes: Record<string, string>; terminate: boolean }
+/** `grade`: la nota de la actividad tras guardar (ausente sin nota). */
+export interface CommitResult { seq: number; attemptFinished: boolean; grade?: number }

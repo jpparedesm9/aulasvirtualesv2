@@ -1,7 +1,7 @@
 'use client';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { scormApi, scormResultsApi } from './api';
-import type { CreateScormInput, PersonDetail, PersonPage, ResultFilter, ScormActivity, ScormCreated, ScormMe, ScormPackage, ScormPatch } from './types';
+import type { CreateScormInput, LaunchView, PersonDetail, PersonPage, ResultFilter, ScormActivity, ScormCreated, ScormMe, ScormPackage, ScormPatch } from './types';
 
 export { scormAvailabilityKey, useScormAvailability } from './availability';
 
@@ -58,6 +58,27 @@ export function useRefreshScormStaff(courseId: string, itemId: string) {
  */
 export function useScormMe(courseId: string, itemId: string, enabled = true) {
   return useQuery<ScormMe>({ queryKey: scormMeKey(courseId, itemId), queryFn: () => scormApi.me(courseId, itemId), enabled, refetchOnMount: 'always' });
+}
+
+// ---- reproductor
+
+/** Aparte de {@link scormKey} a propósito: invalidar la actividad no debe relanzar (y recargar) el contenido abierto. */
+export const scormLaunchKey = (courseId: string, itemId: string, newAttempt: boolean) => ['scorm-launch', courseId, itemId, newAttempt ? 'new' : 'resume'] as const;
+
+/**
+ * El lanzamiento del reproductor, pedido **en cada montaje** (`refetchOnMount: 'always'`, sin caché tras desmontar): el token y el estado
+ * cambian. Nunca se relanza solo (foco, red): relanzar recarga el contenido. `prepare` corre antes de cada lanzamiento (las copias locales
+ * pendientes se envían antes, R7). Usar solo con `isFetchedAfterMount`.
+ */
+export function useScormLaunch(courseId: string, itemId: string, { newAttempt = false }: { newAttempt?: boolean } = {}, prepare?: () => Promise<void>) {
+  return useQuery<LaunchView>({
+    queryKey: scormLaunchKey(courseId, itemId, newAttempt),
+    queryFn: async () => {
+      await prepare?.();
+      return scormApi.launch(courseId, itemId, { newAttempt });
+    },
+    refetchOnMount: 'always', refetchOnWindowFocus: false, refetchOnReconnect: false, staleTime: Infinity, gcTime: 0, retry: false,
+  });
 }
 
 // ---- resultados del personal

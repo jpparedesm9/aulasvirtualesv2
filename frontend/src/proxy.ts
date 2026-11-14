@@ -77,7 +77,10 @@ export function proxy(request: NextRequest) {
   // El diálogo de subida de material abre el vídeo elegido en un <video> con una URL `blob:` (sonda de códec y duración). Va en toda página
   // de la institución, no solo en /courses/*: la CSP es la del documento y el diálogo se abre tras navegar en el cliente desde cualquiera.
   const blobMedia = kind === 'tenant';
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: videoService, ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames, blobMedia });
+  // Contenido SCORM (SCORM_CONTENT_ORIGIN): el reproductor incrusta la contenedora del Worker de contenido. Solo frame-src y en toda página de la
+  // institución (se llega al reproductor navegando en el cliente desde el aula); nunca script-src, connect-src, img-src ni media-src.
+  const scormContent = kind === 'tenant' ? parseOrigins(process.env.SCORM_CONTENT_ORIGIN) : [];
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: [...videoService, ...scormContent], ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames, blobMedia });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
 

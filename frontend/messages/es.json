@@ -5172,6 +5172,16 @@
       "SCORM_STALE_COMMIT": "Este contenido avanzó en otra ventana; se cargó el avance más reciente.", "SCORM_ATTEMPT_FINISHED": "Este intento ya terminó: no admite más cambios.", "COURSE_READ_ONLY": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
       "ASSET_INVALID": "No se pudo procesar el archivo. Revisa que sea un .zip e inténtalo de nuevo.", "QUOTA_EXCEEDED": "No hay espacio disponible para subir este archivo.", "UPLOAD_TOO_LARGE": "El archivo supera el máximo permitido de {max}.", "UPLOAD_TOO_LARGE_GENERIC": "El archivo supera el tamaño máximo permitido.",
       "FORBIDDEN": "No tienes permiso para hacer esto en la actividad.", "NOT_FOUND": "Esta actividad ya no existe o no está disponible.", "VALIDATION": "Revisa los datos e inténtalo de nuevo."
+    },
+    "player": {
+      "back": "Volver al aula", "untitled": "Contenido SCORM", "loading": "Abriendo el contenido…", "fullscreen": "Pantalla completa", "exitFullscreen": "Salir de pantalla completa",
+      "smallScreen": "Este contenido es de un tercero; si algo no se ve bien, prueba en pantalla completa o en una computadora",
+      "review": "Modo revisión: no se guarda el avance", "preview": "Vista previa: no se guarda nada",
+      "otherTab": "Este contenido se abrió en otra ventana; aquí ya no se guarda el avance.", "readOnly": "Ya no se guarda el avance en esta pantalla.",
+      "offline": "Sin conexión: tu avance se guardará cuando vuelva la red.", "saveError": "No se pudo guardar parte del avance. Si el problema sigue, avisa a tu docente.",
+      "loadFailed": "El contenido no se pudo cargar.", "loadFailedDetail": "Revisa tu conexión e inténtalo de nuevo. Si el problema sigue, avisa a tu docente.",
+      "toc": "Índice", "tocLabel": "Índice del contenido",
+      "status": { "NOT_STARTED": "Sin empezar", "IN_PROGRESS": "En curso", "COMPLETED": "Completado", "PASSED": "Aprobado", "FAILED": "Reprobado" }
     }
   },
   "quiz": {

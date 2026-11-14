@@ -13,6 +13,7 @@ import { api } from '@/lib/api/client';
 import { useSessionKeepAlive } from '@/lib/auth/client';
 import { clearUploads } from '@/lib/material/video-uploads';
 import { browserStorage, clearAllQuizStorage } from '@/lib/quiz/browser-storage';
+import { clearAllScormStorage } from '@/lib/scorm/browser-storage';
 import type { MeResponse } from '@/lib/tenant/types';
 
 const can = (me: MeResponse, c: string) => me.capabilities.includes(c);
@@ -45,10 +46,11 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
 
   useLocaleSeed(initialLocale, me.id);
 
-  // Aula del estudiante: pantalla completa, sin AppShell. Se conservan la sesión (keep-alive) y el idioma (semilla de locale) porque viven aquí.
-  // Compromiso asumido: en el aula NO hay campana de notificaciones, aviso de mantenimiento, NavigationFeedback, enlace «saltar al contenido»
-  // ni paleta de comandos (todo eso vive en AppShell); el aula ofrece su propia cabecera con «Volver al curso».
-  if (/^\/courses\/[^/]+\/learn(\/|$)/.test(pathname)) return <>{children}</>;
+  // Aula del estudiante y reproductor SCORM: pantalla completa, sin AppShell. Se conservan la sesión (keep-alive) y el idioma (semilla de
+  // locale) porque viven aquí. Compromiso asumido: ahí NO hay campana de notificaciones, aviso de mantenimiento, NavigationFeedback, enlace
+  // «saltar al contenido» ni paleta de comandos (todo eso vive en AppShell); el aula ofrece su propia cabecera con «Volver al curso» y el
+  // reproductor, «Volver al aula».
+  if (/^\/courses\/[^/]+\/(learn(\/|$)|scorm\/[^/]+\/?$)/.test(pathname)) return <>{children}</>;
 
   const institution: NavItemDef[] = [];
   if (can(me, 'tenant:settings:manage')) institution.push({ href: '/admin/settings', label: t('settings'), icon: Settings });
@@ -89,6 +91,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   const logout = async () => {
     clearUploads();                                    // las subidas de vídeo no sobreviven a la sesión
     clearAllQuizStorage(browserStorage());             // ni las respuestas de examen sin confirmar (equipos compartidos)
+    clearAllScormStorage(browserStorage());            // ni el avance SCORM sin confirmar
     await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
     navigate.replace('/login');
     router.refresh();

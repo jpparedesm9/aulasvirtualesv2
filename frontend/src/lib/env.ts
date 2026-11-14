@@ -11,6 +11,8 @@ const shape = z.object({
   MEDIA_CDN_ORIGINS: z.string().default(''),
   /** Servicio de vídeo propio (separados por comas o espacios): origen de entrega (frame-src) y endpoint del bucket del PUT (connect-src). El proxy lo lee de process.env. */
   VIDEO_SERVICE_ORIGINS: z.string().default(''),
+  /** Origen del Worker de contenido SCORM (la contenedora del reproductor) en frame-src de las páginas de la institución. El proxy lo lee de process.env. */
+  SCORM_CONTENT_ORIGIN: z.string().default(''),
   COOKIE_SECURE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   /** all: dev/Docker (todo en un host) · public: Worker público (sin consola de plataforma) · admin: portal superadmin. */
   APP_MODE: z.enum(['all', 'public', 'admin']).default('all'),

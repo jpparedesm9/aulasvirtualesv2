@@ -56,6 +56,7 @@ Solo de servidor (nunca `NEXT_PUBLIC_*`); se validan con zod en `src/lib/env.ts`
 | `COOKIE_SECURE` | `true` | `false` solo en dev por HTTP |
 | `STORAGE_ORIGINS` | vacío | Orígenes S3 admitidos en `img-src`/`connect-src`/`media-src` de la CSP; **deben ser los orígenes que emite el backend** (en prod el endpoint R2, `https://s3.<dominio-base>` y, con la entrega de vídeo por el borde, `https://media.<dominio-base>`; `docs/deploy.md` §22) |
 | `MEDIA_CDN_ORIGINS` | vacío | Origen del CDN de Bunny (`https://vz-….b-cdn.net`) en `img-src` para las miniaturas de vídeo; solo https; lo muestra el portal |
+| `SCORM_CONTENT_ORIGIN` | vacío | Origen del Worker de contenido SCORM (`https://aulas-contenido.kiwikoders.com` en producción) en `frame-src` de las páginas de la institución: el reproductor incrusta su contenedora. En desarrollo y en la e2e, el del backend (`http://localhost:8080`, que sirve el espejo `/api/dev/scorm/…`) |
 
 ## Scripts
 
