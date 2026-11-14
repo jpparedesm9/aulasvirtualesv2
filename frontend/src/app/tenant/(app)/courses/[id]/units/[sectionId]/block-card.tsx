@@ -85,7 +85,9 @@ export function BlockCard({ block, items, courseId, progress, deadlines, preview
                   className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring">
                   <span className="grid size-8 shrink-0 place-items-center rounded-md bg-fill-subtle text-fg-muted"><Icon className="size-icon-sm" {...ICON} /></span>
                   <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="truncate text-sm font-medium text-fg-primary">{item.title}<span className="sr-only">{`. ${tm(`kind${item.kind}`)}`}</span></span>
+                    {/* `relative`: el `sr-only` (absoluto) tiene aquí su bloque contenedor y el recorte lo alcanza; si no, con un título
+                        largo se coloca tras el texto sin cortar y ensancha la página a 320 px. */}
+                    <span className="relative truncate text-sm font-medium text-fg-primary">{item.title}<span className="sr-only">{`. ${tm(`kind${item.kind}`)}`}</span></span>
                     {meta ? <span className="truncate text-xs text-fg-muted">{meta}</span> : null}
                     {due ? <span className="text-xs font-medium text-fg-default">{t('due', { date: dueDate.format(new Date(due.at)) })}</span> : null}
                   </span>
