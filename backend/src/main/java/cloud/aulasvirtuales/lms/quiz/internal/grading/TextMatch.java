@@ -4,15 +4,22 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Comparación de la respuesta corta: espacios normalizados, mayúsculas y tildes opcionales, comodín {@code *} ({@code \*} es literal). */
 final class TextMatch {
 
     private TextMatch() {}
 
-    /** Recorta los extremos, colapsa los espacios internos y aplica las opciones de mayúsculas y tildes. */
+    /** Cualquier espacio: los de ASCII ({@code \s}) y los de Unicode ({@code \p{Z}}: el no separable U+00A0, el fino U+202F…). */
+    private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}]+");
+
+    /**
+     * Recorta los extremos, colapsa los espacios internos (también los de Unicode, como el no separable que pegan los procesadores de
+     * texto) y aplica las opciones de mayúsculas y tildes. Igual para la respuesta esperada y la dada.
+     */
     static String normalize(String text, boolean caseSensitive, boolean ignoreAccents) {
-        String s = text == null ? "" : text.strip().replaceAll("\\s+", " ");
+        String s = text == null ? "" : SPACES.matcher(text).replaceAll(" ").strip();
         if (ignoreAccents) {
             s = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
         } else {

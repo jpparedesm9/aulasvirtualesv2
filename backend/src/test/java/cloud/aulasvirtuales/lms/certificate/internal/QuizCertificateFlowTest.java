@@ -82,7 +82,35 @@ class QuizCertificateFlowTest extends CertificateFlowSupport {
                 {"approval":"QUALIFIED","grade":{"percent":95}}""");             // (9 + 10) / 20
     }
 
+    @Test
+    void theSweepIgnoresTheCloseOfADraftQuizAndTheExceptionOfSomeoneWhoIsNotAStudent() {
+        String draft = quiz("Borrador");
+        publication("items", draft, "{\"status\":\"DRAFT\"}");
+        String quiz = quiz("Parcial");
+        assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatusOk();
+        Instant start = Instant.now().minus(1, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS);
+        assertThat(sweep(start)).isZero();                                  // primer uso: el barrido cuenta desde aquí
+
+        // el cierre general de un borrador (nadie lo ve) y la excepción con cierre propio de la docente (no es estudiante)
+        sql(j -> j.update("UPDATE quiz_activity SET close_at = ? WHERE item_id = ?::uuid", Timestamp.from(start.plusSeconds(1)), draft));
+        override(quiz, teacherId, start.plusSeconds(2));
+        clearQueue();
+        assertThat(sweep(start.plusSeconds(10))).isZero();
+        assertThat(queuedUsers()).isEmpty();
+
+        // control: la excepción de la alumna en el cuestionario visible sí la revisa
+        override(quiz, studentId, start.plusSeconds(11));
+        assertThat(sweep(start.plusSeconds(20))).isEqualTo(1);
+        assertThat(queuedUsers()).containsExactly(uuid(studentId));
+    }
+
     // ---- ayudas
+
+    /** Excepción con cierre propio, directa en la base (la API solo la crea para estudiantes; la de alguien que luego cambió de rol queda). */
+    void override(String quiz, String userId, Instant closeAt) {
+        sql(j -> j.update("INSERT INTO quiz_override (id, tenant_id, item_id, user_id, close_at) VALUES (?, ?, ?::uuid, ?::uuid, ?)",
+                UUID.randomUUID(), t.tenantId(), quiz, userId, Timestamp.from(closeAt)));
+    }
 
     /** Cuestionario publicado de 10 puntos en la sección, con una pregunta de verdadero o falso («verdadero» es la correcta). */
     String quiz(String title) {

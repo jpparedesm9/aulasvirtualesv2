@@ -332,7 +332,7 @@ class QuizResultsControllerTest extends QuizFlowSupport {
         assertThat(Arrays.copyOf(bytes, 3)).containsExactly(0xEF, 0xBB, 0xBF);
         String[] lines = new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8).split("\r\n");
         assertThat(lines).hasSize(2);
-        assertThat(lines[0]).isEqualTo("Nombre;Correo;Intento;Estado;Inicio;Duración (min);Nota;P1;P2;P3");
+        assertThat(lines[0]).isEqualTo("Nombre;Correo;Intento;Estado;Inicio;Duración (min);Nota;P1 (Suma);P2 (Ensayo uno);P3 (Ensayo dos)");
         Timestamp started = tenantQuery(Timestamp.class, "SELECT started_at FROM quiz_attempt WHERE id = ?::uuid", id);
         String start = started.toInstant().atZone(ZoneId.of("America/Guayaquil")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
         // una celda con coma decimal va entre comillas (CsvWriter: así no se confunde con el separador)
@@ -346,6 +346,75 @@ class QuizResultsControllerTest extends QuizFlowSupport {
         assertThat(cells[5]).matches("\\d+,\\d{2}");
         assertThat(cells[6]).isEqualTo("3,25");
         assertThat(Arrays.copyOfRange(cells, 7, 10)).containsExactly("2,00", "1,25", "0,00");
+    }
+
+    @Test
+    void csvColumnsFollowTheQuestionNotTheShuffledPosition() {
+        tenantSql(j -> j.update("UPDATE quiz_activity SET shuffle_questions = true WHERE item_id = ?::uuid", quizId));
+        String essay1 = tenantQuery(String.class, "SELECT id::text FROM quiz_question WHERE name = 'Ensayo uno'");
+        String essay2 = tenantQuery(String.class, "SELECT id::text FROM quiz_question WHERE name = 'Ensayo dos'");
+        newStudent("ana");
+        String ana = api.login("ana", "ClaveUser123");
+        String first = startAttemptAs(student, quizId);
+        String second = startAttemptAs(ana, quizId);
+        // el barajado (fijado aquí): a la alumna le sale el orden de la estructura; a Ana, «Ensayo dos», «Ensayo uno», «Suma»
+        placeAt(first, choice, 0);
+        placeAt(first, essay1, 1);
+        placeAt(second, essay2, 0);
+        placeAt(second, essay1, 1);
+        answerAs(student, quizId, first, 0, "{\"type\":\"chosen\",\"optionIds\":[\"%s\"]}".formatted(optionKeyAs(student, quizId, first, 0, "Cuatro")));
+        answerAs(ana, quizId, second, 2, "{\"type\":\"chosen\",\"optionIds\":[\"%s\"]}".formatted(optionKeyAs(ana, quizId, second, 2, "Cinco")));
+        submitAs(student, quizId, first);
+        submitAs(ana, quizId, second);
+        assertThat(grade(teacher, first, 1, "{\"points\":1.25}")).hasStatusOk();   // Ensayo uno
+        assertThat(grade(teacher, first, 2, "{\"points\":4}")).hasStatusOk();      // Ensayo dos
+        assertThat(grade(teacher, second, 0, "{\"points\":4.5}")).hasStatusOk();   // Ensayo dos
+        assertThat(grade(teacher, second, 1, "{\"points\":0.5}")).hasStatusOk();   // Ensayo uno
+
+        byte[] bytes = api.get(teacher, results() + "/export.csv").getResponse().getContentAsByteArray();
+        String[] lines = new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8).split("\r\n");
+        assertThat(lines[0]).endsWith(";P1 (Suma);P2 (Ensayo uno);P3 (Ensayo dos)");
+        Map<String, List<String>> byEmail = new java.util.HashMap<>();
+        for (int i = 1; i < lines.length; i++) {
+            List<String> cells = Arrays.stream(lines[i].split(";", -1)).map(c -> c.replaceAll("^\"|\"$", "")).toList();
+            byEmail.put(cells.get(1).split("@")[0], cells.subList(7, 10));
+        }
+        assertThat(byEmail.get("alumna")).containsExactly("2,00", "1,25", "4,00");
+        assertThat(byEmail.get("ana")).containsExactly("0,00", "0,50", "4,50");
+        // las estadísticas también van por casilla: «Ensayo dos» es la tercera para las dos, aunque a Ana le salió primero
+        var stats = api.get(teacher, results() + "/stats");
+        assertThat(TenantApi.<List<Integer>>json(stats, "$[?(@.questionId=='" + essay2 + "')].position")).containsExactly(2);
+        assertThat(TenantApi.<List<String>>json(stats, "$[*].name")).containsExactly("Suma", "Ensayo uno", "Ensayo dos");
+    }
+
+    @Test
+    void csvTitlesRandomSlots() {
+        String pool = newCategory(courseId, "Azar");
+        newQuestion(courseId, "TRUE_FALSE", "VF uno", pool);
+        String randomQuiz = newQuiz(courseId, "Azaroso");
+        structure(randomQuiz, "[{\"questionId\":\"%s\"},{\"randomCategoryId\":\"%s\"}]".formatted(choice, pool));
+        publish(randomQuiz);
+        submitAs(student, randomQuiz, startAttemptAs(student, randomQuiz));
+        byte[] bytes = api.get(teacher, quiz(randomQuiz) + "/results/export.csv").getResponse().getContentAsByteArray();
+        assertThat(new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8).split("\r\n")[0]).endsWith(";Nota;P1 (Suma);P2 (al azar)");
+    }
+
+    @Test
+    void anAssistantGradesButCannotChangeTheStructureOrTheOverrides() {
+        // «assistant»: assignment:grade sin course:update
+        UUID assistantId = UUID.fromString(api.createUser(admin, "ayudante"));
+        enrol(courseId, assistantId, "assistant");
+        String assistant = api.login("ayudante", "ClaveUser123");
+        String id = take(student, "Cuatro");
+        assertThat(api.get(assistant, results() + "/attempts")).hasStatusOk();
+        assertThat(grade(assistant, id, 1, "{\"points\":2}")).hasStatusOk();
+
+        String slots = "[{\"questionId\":\"%s\",\"points\":2}]".formatted(choice);
+        assertCode(api.put(assistant, quiz(quizId) + "/structure", slots), 403, "FORBIDDEN");
+        String until = java.time.Instant.now().plus(java.time.Duration.ofDays(2)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString();
+        assertCode(api.put(assistant, quiz(quizId) + "/overrides/" + studentId, "{\"closeAt\":\"%s\"}".formatted(until)), 403, "FORBIDDEN");
+        assertThat(tenantQuery(Integer.class, "SELECT count(*) FROM quiz_override WHERE item_id = ?::uuid", quizId)).isZero();
+        assertThat(tenantQuery(Integer.class, "SELECT count(*) FROM quiz_slot WHERE item_id = ?::uuid", quizId)).isEqualTo(3);
     }
 
     @Test

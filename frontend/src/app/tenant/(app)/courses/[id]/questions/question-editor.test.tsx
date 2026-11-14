@@ -83,7 +83,13 @@ describe('QuestionEditorDialog: cada tipo crea su data', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
     expect(await within(dialog).findByText('Elige la respuesta correcta.')).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    // El error queda unido al grupo (lo anuncia el lector de pantalla) y el foco va a la primera opción.
+    const group = within(dialog).getByRole('radiogroup', { name: 'Respuesta correcta' });
+    expect(group).toHaveAttribute('aria-invalid', 'true');
+    expect(group).toHaveAccessibleDescription('Elige la respuesta correcta.');
+    await waitFor(() => expect(within(dialog).getByRole('radio', { name: 'Verdadero' })).toHaveFocus());
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Falso' }));
+    expect(group).not.toHaveAttribute('aria-invalid');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
     expect((await saved(calls)).data).toEqual({ type: 'trueFalse', correct: false, feedbackTrueMd: null, feedbackFalseMd: null });
   });

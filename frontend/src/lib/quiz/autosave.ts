@@ -1,5 +1,10 @@
 import { isApiError } from '@/lib/api/problem';
+import { freshEntry } from './browser-storage';
 import type { AnswerInput, QuizResponse } from './types';
+
+export {
+  browserStorage, clearAllQuizStorage, clearAttemptStorage, pruneQuizStorage, QUIZ_STORAGE_MAX_AGE_MS, type EnumerableStorage,
+} from './browser-storage';
 
 /**
  * Autoguardado de un intento (spec frente E entrega 2 §7, «Responder»). Sin React ni DOM: `send`, `storage` y los temporizadores se
@@ -16,6 +21,10 @@ import type { AnswerInput, QuizResponse } from './types';
  * - 409 `QUIZ_STALE_ANSWER` (otra pestaña guardó un `seq` mayor): gana el servidor. Se adopta su respuesta y su `seq` y se emite
  *   `conflict`; nunca se pisa en silencio. Si el servidor tiene la misma respuesta (el envío había llegado), cuenta como guardado.
  * - 409 `QUIZ_ATTEMPT_CLOSED` o `COURSE_READ_ONLY`: el intento ya no admite cambios. Se vacía la cola y `storage` y se emite `closed`.
+ * - Privacidad (equipos compartidos del colegio): cada entrada lleva la hora en que se escribió (`at`); `restore()` ignora y borra las de
+ *   más de 24 h (y las sin hora), y `pruneQuizStorage` barre las de todos los intentos. La pantalla borra las de un intento que ya no
+ *   está en curso (`clearAttemptStorage`) y el cierre de sesión todas (`clearAllQuizStorage`). Al entrar no se borra nada: con la sesión
+ *   caída a mitad del examen (`auth`) lo no confirmado debe sobrevivir a volver a entrar.
  */
 
 export type AutosaveStatus = 'pending' | 'saving' | 'saved' | 'unsaved' | 'auth' | 'error';
@@ -37,6 +46,8 @@ export interface AutosaveOptions {
   seqs: Record<number, number>;
   delayMs?: number;
   timers?: AutosaveTimers;
+  /** Reloj (ms) para la hora de cada entrada; por defecto `Date.now`. */
+  now?: () => number;
 }
 
 export interface Autosave {
@@ -95,7 +106,7 @@ const transient = (e: unknown) => !isApiError(e) || e.status >= 500 || e.status 
 /** Sesión caída o sin permiso (p. ej. expiró a mitad del examen): se conserva y se reintenta tras volver a entrar. */
 const auth = (e: unknown) => isApiError(e) && (e.status === 401 || e.status === 403);
 
-export function createAutosave({ attemptId, send, storage = null, seqs, delayMs = 800, timers = globalTimers }: AutosaveOptions): Autosave {
+export function createAutosave({ attemptId, send, storage = null, seqs, delayMs = 800, timers = globalTimers, now = Date.now }: AutosaveOptions): Autosave {
   const slots = new Map<number, Slot>();
   const listeners = new Set<(e: AutosaveEvent) => void>();
   let closed = false;
@@ -114,7 +125,7 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
     s.timer = undefined;
   };
   const store = (position: number, value: { response: QuizResponse | null; seq?: number }) => {
-    try { storage?.setItem(key(position), JSON.stringify(value)); } catch { /* sin espacio o sin permiso: solo queda en memoria */ }
+    try { storage?.setItem(key(position), JSON.stringify({ ...value, at: now() })); } catch { /* sin espacio o sin permiso: solo queda en memoria */ }
   };
   const forget = (position: number) => {
     try { storage?.removeItem(key(position)); } catch { /* ídem */ }
@@ -226,9 +237,12 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
       if (!storage) return out;
       for (const [p, serverSeq] of Object.entries(seqs)) {
         const position = Number(p);
-        let saved: { response: QuizResponse | null; seq?: number } | null = null;
-        try { saved = JSON.parse(storage.getItem(key(position)) ?? 'null'); } catch { saved = null; }
-        if (!saved || !('response' in saved)) continue;
+        let raw: string | null = null;
+        try { raw = storage.getItem(key(position)); } catch { raw = null; }
+        if (raw == null) continue;
+        const saved = freshEntry(raw, now());
+        // Vieja (más de 24 h), sin hora o ilegible: no se recupera y se borra.
+        if (!saved) { forget(position); continue; }
         // Con un `seq` que el servidor ya alcanzó, lo suyo es igual o más nuevo (este envío llegó, u otra pestaña escribió después).
         if (typeof saved.seq === 'number' && saved.seq <= serverSeq) { forget(position); continue; }
         out[position] = saved.response;

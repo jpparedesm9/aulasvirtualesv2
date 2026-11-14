@@ -80,7 +80,8 @@ public class QuizReportService {
     public record OptionStat(String optionId, String text, int chosen) { }
 
     /**
-     * Una pregunta del banco usada en el cuestionario. {@code position}: la primera posición en la que salió; {@code answered}: las
+     * Una pregunta del banco usada en el cuestionario. {@code position}: su casilla (la primera, si salió en varias; sin casilla, la
+     * posición del intento), no la posición barajada de cada estudiante; {@code answered}: las
      * respuestas no vacías; {@code meanFraction}: la fracción media de las que tienen fracción (nula si ninguna); {@code options}: en
      * opción múltiple.
      */
@@ -202,8 +203,9 @@ public class QuizReportService {
                 if (r.snapshot().type() != QuestionType.DESCRIPTION) byQuestion.computeIfAbsent(r.questionId(), k -> new ArrayList<>()).add(r);
             }
         }
+        Map<UUID, Integer> slotPositions = store.slotPositions(submitted);
         List<QuestionStat> out = new ArrayList<>();
-        byQuestion.forEach((questionId, rows) -> out.add(stat(questionId, rows)));
+        byQuestion.forEach((questionId, rows) -> out.add(stat(questionId, rows, slotPositions)));
         out.sort(Comparator.comparingInt(QuestionStat::position).thenComparing(QuestionStat::name).thenComparing(s -> s.questionId().toString()));
         return out;
     }
@@ -218,10 +220,11 @@ public class QuizReportService {
         };
     }
 
-    private QuestionStat stat(UUID questionId, List<QuestionRow> rows) {
+    /** {@code slotPositions}: la casilla de cada fila (con el barajado, la posición del intento cambia de un estudiante a otro). */
+    private QuestionStat stat(UUID questionId, List<QuestionRow> rows, Map<UUID, Integer> slotPositions) {
         List<QuestionRow> newestFirst = rows.stream().sorted(Comparator.comparingInt(QuestionRow::questionVersion).reversed()).toList();
         QuestionRow latest = newestFirst.getFirst();
-        int position = rows.stream().mapToInt(QuestionRow::position).min().orElseThrow();
+        int position = rows.stream().mapToInt(r -> slotPositions.getOrDefault(r.id(), r.position())).min().orElseThrow();
         List<Response> responses = rows.stream().map(this::response).toList();
         int answered = (int) responses.stream().filter(r -> r != null).count();
         List<BigDecimal> fractions = rows.stream().map(QuestionRow::fraction).filter(f -> f != null).toList();

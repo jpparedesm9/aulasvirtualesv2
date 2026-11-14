@@ -353,14 +353,15 @@ public class ClosingService {
 
     /**
      * Las actividades del alcance que siguen abiertas para alguien después de {@code now}; no cuentan las de un bloque interior ya cerrado
-     * (su foto manda).
+     * (su foto manda) ni las que no están visibles para los estudiantes ({@code live} falso: un borrador con un cierre futuro no se puede
+     * entregar, así que no frena el cierre).
      */
     private static List<OpenActivity> open(Model m, List<Column> columns, Instant now) {
         List<OpenActivity> out = new ArrayList<>();
         for (Column col : columns) {
             if (!col.isActivity() || m.inClosed(m.cat(col.categoryId()))) continue;
             ActivityColumn a = m.columns.get(col.activityItemId());
-            if (a != null && a.openUntil() != null && a.openUntil().isAfter(now)) out.add(new OpenActivity(a.itemId(), col.name(), a.openUntil()));
+            if (a != null && a.live() && a.openUntil() != null && a.openUntil().isAfter(now)) out.add(new OpenActivity(a.itemId(), col.name(), a.openUntil()));
         }
         return out;
     }

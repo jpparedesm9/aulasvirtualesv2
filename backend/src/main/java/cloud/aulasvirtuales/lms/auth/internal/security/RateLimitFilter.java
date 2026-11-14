@@ -31,6 +31,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final int publicSitePerMinute;
     private final int calendarFeedPerMinute;
     private final int certificateVerifyPerMinute;
+    private final int quizAttemptStartPerMinute;
     /**
      * Rutas con identificador: la clave de contador es la plantilla (no el path), de modo que cambiar de curso no reinicia
      * el límite. Cada llamada a video-uploads crea un objeto en Bunny (por defecto 30 por minuto e IP).
@@ -44,6 +45,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final Pattern VIDEO_SEARCH = Pattern.compile("^/api/tenant/courses/[^/]+/videos/search$");
     private static final String VIDEO_SEARCH_KEY = "GET /api/tenant/courses/{courseId}/videos/search";
     static final int VIDEO_SEARCH_PER_MINUTE = 30;
+    /**
+     * Empezar un intento de cuestionario (POST): comprueba la contraseña de acceso, así que acota probar contraseñas; un contador por IP
+     * para todos los cursos y cuestionarios (la clave es la plantilla).
+     */
+    private static final Pattern QUIZ_ATTEMPT_START = Pattern.compile("^/api/tenant/courses/[^/]+/quizzes/[^/]+/attempts$");
+    private static final String QUIZ_ATTEMPT_START_KEY = "POST /api/tenant/courses/{courseId}/quizzes/{itemId}/attempts";
     /** Lecturas públicas de la portada y del mantenimiento: un solo contador por IP para todo el prefijo (solo GET). */
     private static final String PUBLIC_SITE_PREFIX = "/api/public/site/";
     private static final String PUBLIC_SITE_KEY = PUBLIC_SITE_PREFIX + "*";
@@ -75,6 +82,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.publicSitePerMinute = props.publicSitePerMinute() > 0 ? props.publicSitePerMinute() : 300;
         this.calendarFeedPerMinute = props.calendarFeedPerMinute() > 0 ? props.calendarFeedPerMinute() : 60;
         this.certificateVerifyPerMinute = props.certificateVerifyPerMinute() > 0 ? props.certificateVerifyPerMinute() : 30;
+        this.quizAttemptStartPerMinute = props.quizAttemptStartPerMinute() > 0 ? props.quizAttemptStartPerMinute() : 120;
         this.limits = Map.ofEntries(
                 Map.entry("/api/auth/login", props.loginPerMinute()),
                 Map.entry("/api/auth/refresh", props.refreshPerMinute()),
@@ -130,6 +138,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (!"POST".equals(method)) return null;
         if (limits.containsKey(path)) return path;
         if (KNOWLEDGE_REQUEST.matcher(path).matches()) return KNOWLEDGE_REQUEST_KEY;
+        if (QUIZ_ATTEMPT_START.matcher(path).matches()) return QUIZ_ATTEMPT_START_KEY;
         return VIDEO_UPLOADS.matcher(path).matches() ? VIDEO_UPLOADS_KEY : null;
     }
 
@@ -139,6 +148,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (CERTIFICATE_VERIFY_KEY.equals(key)) return certificateVerifyPerMinute;
         if (VIDEO_SEARCH_KEY.equals(key)) return VIDEO_SEARCH_PER_MINUTE;
         if (KNOWLEDGE_REQUEST_KEY.equals(key)) return videoUploadsPerMinute;
+        if (QUIZ_ATTEMPT_START_KEY.equals(key)) return quizAttemptStartPerMinute;
         return VIDEO_UPLOADS_KEY.equals(key) ? videoUploadsPerMinute : limits.get(key);
     }
 

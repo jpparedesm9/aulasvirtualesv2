@@ -79,6 +79,49 @@ describe('BankView', () => {
     expect(await screen.findByText('Pregunta eliminada')).toBeInTheDocument();
   });
 
+  describe('el foco tras eliminar no se pierde en el documento', () => {
+    /** Banco con estado: lo borrado deja de listarse. */
+    function statefulApi(questions = [summary(), summary({ id: 'q2', type: 'ESSAY', name: 'Ensayo final', defaultPoints: 5 })]) {
+      let qs = questions;
+      let cats = [category({ questionCount: 0 }), category({ id: 'k2', name: 'Unidad 1', position: 1, questionCount: 0 }), category({ id: 'k3', name: 'Unidad 2', position: 2, questionCount: 0 })];
+      return mockFetch((method, url) => {
+        if (method === 'GET' && url === `${BASE}/categories`) return Response.json(cats);
+        if (method === 'GET' && url.startsWith(`${BASE}/questions`)) return Response.json({ items: qs, nextCursor: null });
+        const dq = url.match(/questions\/(\w+)$/);
+        if (method === 'DELETE' && dq) { qs = qs.filter((q) => q.id !== dq[1]); return Response.json({ archived: false }); }
+        const dc = url.match(/categories\/(\w+)$/);
+        if (method === 'DELETE' && dc) { cats = cats.filter((c) => c.id !== dc[1]); return new Response(null, { status: 204 }); }
+        return undefined;
+      });
+    }
+
+    it('al eliminar una pregunta va a la fila siguiente', async () => {
+      statefulApi();
+      show();
+      await userEvent.click(await within(await list()).findByRole('button', { name: 'Eliminar «Capital de Ecuador»' }));
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Editar «Ensayo final»' })).toHaveFocus());
+    });
+
+    it('al eliminar la última pregunta que queda va al título del banco', async () => {
+      statefulApi([summary()]);
+      show();
+      await userEvent.click(await within(await list()).findByRole('button', { name: 'Eliminar «Capital de Ecuador»' }));
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Banco de preguntas' })).toHaveFocus());
+    });
+
+    it('al eliminar una categoría va a la siguiente (o, si no queda ninguna después ni antes, a «Todas las preguntas»)', async () => {
+      statefulApi();
+      show();
+      const cats = screen.getByRole('navigation', { name: 'Categorías' });
+      await userEvent.click(await within(cats).findByRole('button', { name: 'Acciones de Unidad 1' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
+      await waitFor(() => expect(within(cats).getByRole('button', { name: /^Unidad 2/ })).toHaveFocus());
+    });
+  });
+
   it('una categoría con preguntas no se puede eliminar y se explica', async () => {
     api({ deleteCategory: () => problem(422, { code: 'VALIDATION', errors: [{ field: 'category', reason: 'notEmpty' }] }) });
     show();

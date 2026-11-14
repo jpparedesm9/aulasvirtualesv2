@@ -101,6 +101,18 @@ class GradersTest {
     }
 
     @Test
+    void shortAnswerTreatsUnicodeSpacesAsSpaces() {
+        // el no separable (U+00A0) que pegan los procesadores de texto, el fino (U+202F) y el ideográfico (U+3000), en la esperada y en la dada
+        var data = shortAnswer(false, false, "San\u00A0Francisco de\u202FQuito");
+        assertThat(grade(QuestionType.SHORT_ANSWER, data, new Response.Text("San Francisco de Quito"))).isEqualByComparingTo("1");
+        assertThat(grade(QuestionType.SHORT_ANSWER, data, new Response.Text("\u00A0San\u00A0\u00A0Francisco\u3000de Quito\u00A0"))).isEqualByComparingTo("1");
+        var plain = shortAnswer(false, true, "Guayaquil Ecuador");
+        assertThat(grade(QuestionType.SHORT_ANSWER, plain, new Response.Text("Guayaquil\u00A0Ecuador"))).isEqualByComparingTo("1");
+        assertThat(grade(QuestionType.SHORT_ANSWER, plain, new Response.Text("\u00A0"))).isEqualByComparingTo("0");
+        assertThat(grade(QuestionType.SHORT_ANSWER, plain, new Response.Text("GuayaquilEcuador"))).isEqualByComparingTo("0");
+    }
+
+    @Test
     void shortAnswerCaseSensitive() {
         var sensitive = shortAnswer(true, false, "Quito");
         var insensitive = shortAnswer(false, false, "Quito");

@@ -1,5 +1,8 @@
 package cloud.aulasvirtuales.lms.quiz.internal;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -67,5 +70,23 @@ public final class QuizRules {
         if (byTime == null) return close;
         if (close == null) return byTime;
         return byTime.isBefore(close) ? byTime : close;
+    }
+
+    /**
+     * La contraseña de acceso escrita (sin espacios en los extremos) es la del cuestionario. En tiempo constante: se comparan los SHA-256
+     * de las dos con {@link MessageDigest#isEqual}, así el tiempo no dice cuántos caracteres acertó ni el largo de la buena.
+     */
+    public static boolean passwordMatches(String expected, String given) {
+        if (expected == null) return true;
+        if (given == null) return false;
+        return MessageDigest.isEqual(sha256(expected), sha256(given.strip()));
+    }
+
+    private static byte[] sha256(String s) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

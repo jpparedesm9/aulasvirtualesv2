@@ -28,7 +28,8 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Los intentos ({@code quiz_attempt}) y la foto de sus preguntas ({@code quiz_attempt_question}); RLS forzada. Cada método corre en
  * la transacción en curso. La identidad de una pregunta del intento es su {@code position} (y {@code question_id}/{@code question_version});
- * nada lee {@code slot_id}, que el PUT de la estructura deja en NULL en los intentos de vista previa.
+ * solo los informes leen {@code slot_id} ({@link #slotPositions}: las columnas del CSV y las estadísticas, que no deben seguir el
+ * barajado), y el PUT de la estructura lo deja en NULL en los intentos de vista previa.
  */
 @Component
 class AttemptStore {
@@ -288,6 +289,23 @@ class AttemptStore {
     @Transactional(readOnly = true)
     Map<UUID, List<QuestionRow>> questionsAt(Collection<UUID> attemptIds, int position) {
         return questionsWhere(attemptIds, "position = :position", Map.of("position", position));
+    }
+
+    /**
+     * La posición de la casilla ({@code quiz_slot.position}) de cada pregunta de esos intentos, por id de su fila; sin las que no tienen
+     * casilla (vistas previas tras cambiar la estructura). Con el barajado, la posición del intento cambia de un estudiante a otro y la
+     * de la casilla no: la estructura se bloquea con el primer intento real.
+     */
+    @Transactional(readOnly = true)
+    Map<UUID, Integer> slotPositions(Collection<UUID> attemptIds) {
+        Map<UUID, Integer> out = new HashMap<>();
+        if (attemptIds.isEmpty()) return out;
+        jdbc.sql("""
+                SELECT aq.id, s.position FROM quiz_attempt_question aq JOIN quiz_slot s ON s.id = aq.slot_id
+                 WHERE aq.attempt_id = ANY(CAST(:ids AS uuid[]))""")
+                .param("ids", attemptIds.toArray(UUID[]::new))
+                .query((ResultSet rs) -> { out.put(rs.getObject("id", UUID.class), rs.getInt("position")); });
+        return out;
     }
 
     /** Los ensayos aún sin calificar de esos intentos. */

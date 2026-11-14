@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { useSessionKeepAlive } from '@/lib/auth/client';
 import { clearUploads } from '@/lib/material/video-uploads';
+import { browserStorage, clearAllQuizStorage } from '@/lib/quiz/browser-storage';
 import type { MeResponse } from '@/lib/tenant/types';
 
 const can = (me: MeResponse, c: string) => me.capabilities.includes(c);
@@ -87,6 +88,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
 
   const logout = async () => {
     clearUploads();                                    // las subidas de vídeo no sobreviven a la sesión
+    clearAllQuizStorage(browserStorage());             // ni las respuestas de examen sin confirmar (equipos compartidos)
     await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
     navigate.replace('/login');
     router.refresh();

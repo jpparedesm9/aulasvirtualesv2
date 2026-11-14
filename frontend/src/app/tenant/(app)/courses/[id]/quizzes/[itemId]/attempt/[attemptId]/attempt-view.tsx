@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDialog, AlertDialogContent, Button, Skeleton } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { quizApi } from '@/lib/quiz/api';
-import { createAutosave, type AutosaveStatus, type AutosaveStorage, type ClosedCode } from '@/lib/quiz/autosave';
+import { browserStorage, clearAttemptStorage, createAutosave, pruneQuizStorage, type AutosaveStatus, type ClosedCode } from '@/lib/quiz/autosave';
 import { quizErrorMessage } from '@/lib/quiz/errors';
 import { attemptKey, useAttempt, useSubmitAttempt } from '@/lib/quiz/hooks';
 import type { AttemptDto, AttemptQuestion, QuizResponse } from '@/lib/quiz/types';
@@ -20,15 +20,6 @@ import { Timer } from './timer';
 
 const CLOSED = new Set<string>(['QUIZ_ATTEMPT_CLOSED', 'COURSE_READ_ONLY']);
 
-/** `localStorage` si existe y se puede usar (en navegación privada puede lanzar). */
-function browserStorage(): AutosaveStorage | null {
-  try {
-    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * La pantalla del intento (spec frente E entrega 2 §7 y §10): en curso, las preguntas de la página con autoguardado, el contador del
  * servidor, el panel de navegación y «Terminar intento»; enviado, la revisión. Un intento vencido llega ya enviado (el servidor lo envía
@@ -41,6 +32,11 @@ export function AttemptView({ courseId, itemId, attemptId }: { courseId: string;
   const query = useAttempt(courseId, itemId, attemptId);
   // Por qué cambió la pantalla (enviado, se acabó el tiempo, el servidor ya lo había cerrado…): encabeza la revisión.
   const [notice, setNotice] = useState<AttemptNotice | null>(null);
+  // Privacidad (equipos compartidos): al abrir la pantalla se barren las respuestas sin confirmar de más de 24 h de cualquier intento, y
+  // las de este intento en cuanto se ve que ya no está en curso (p. ej. lo envió el servidor al vencer mientras no había nadie).
+  useEffect(() => { pruneQuizStorage(browserStorage()); }, []);
+  const state = query.data?.state;
+  useEffect(() => { if (state && state !== 'IN_PROGRESS') clearAttemptStorage(browserStorage(), attemptId); }, [state, attemptId]);
 
   // Nunca desde una copia vieja en caché: el contador (serverNow), las respuestas y los seq salen de la lectura de este montaje.
   if (query.isPending || !query.isFetchedAfterMount) return <div className="grid gap-5" aria-busy="true"><Skeleton className="h-10 w-64" /><Skeleton className="h-64" /></div>;

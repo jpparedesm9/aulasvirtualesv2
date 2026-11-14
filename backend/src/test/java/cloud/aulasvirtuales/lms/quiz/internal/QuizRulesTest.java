@@ -85,4 +85,17 @@ class QuizRulesTest {
         assertThat(QuizRules.deadline(at(0), settings(at(-5), null, null, 1), null)).isNull();
         assertThat(QuizRules.deadline(at(0), settings(null, null, null, null), override(at(-5), null, null, 3))).isNull();
     }
+
+    @Test
+    void accessPasswordComparesTheStrippedTextExactly() {
+        assertThat(QuizRules.passwordMatches(null, null)).isTrue();                // sin contraseña
+        assertThat(QuizRules.passwordMatches(null, "x")).isTrue();
+        assertThat(QuizRules.passwordMatches("clave", "clave")).isTrue();
+        assertThat(QuizRules.passwordMatches("clave", "  clave\t")).isTrue();       // los extremos no cuentan
+        assertThat(QuizRules.passwordMatches("clave", null)).isFalse();
+        assertThat(QuizRules.passwordMatches("clave", "Clave")).isFalse();
+        assertThat(QuizRules.passwordMatches("clave", "clav")).isFalse();
+        assertThat(QuizRules.passwordMatches("clave", "clavee")).isFalse();
+        assertThat(QuizRules.passwordMatches("contraseña", "contraseña")).isTrue();
+    }
 }

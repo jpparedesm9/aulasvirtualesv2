@@ -1,18 +1,25 @@
 import { ApiError } from '@/lib/api/problem';
-import { createAutosave, type AutosaveEvent, type AutosaveStorage } from './autosave';
+import {
+  clearAllQuizStorage, clearAttemptStorage, createAutosave, pruneQuizStorage, QUIZ_STORAGE_MAX_AGE_MS, type AutosaveEvent, type AutosaveStorage,
+  type EnumerableStorage,
+} from './autosave';
 import type { AnswerInput, QuizResponse } from './types';
 
 const chosen = (...optionIds: string[]): QuizResponse => ({ type: 'chosen', optionIds });
 
-function memoryStorage(initial: Record<string, string> = {}): AutosaveStorage & { data: Map<string, string> } {
+function memoryStorage(initial: Record<string, string> = {}): AutosaveStorage & EnumerableStorage & { data: Map<string, string> } {
   const data = new Map(Object.entries(initial));
   return {
     data,
     getItem: (k) => data.get(k) ?? null,
     setItem: (k, v) => { data.set(k, v); },
     removeItem: (k) => { data.delete(k); },
+    key: (i) => [...data.keys()][i] ?? null,
+    get length() { return data.size; },
   };
 }
+/** Una entrada como la escribe el autoguardado (con su hora). */
+const entry = (value: Record<string, unknown>, at = Date.now()) => JSON.stringify({ ...value, at });
 
 const conflict = (status: number, code: string, extra: Record<string, unknown> = {}) =>
   new ApiError(status, code, '', {}, { status, code, ...extra } as never);
@@ -82,11 +89,11 @@ describe('createAutosave', () => {
     let online = false;
     const { autosave, calls, storage, events } = setup({ reply: () => (online ? Promise.resolve() : Promise.reject(offline())) });
     autosave.change(1, chosen('a'));
-    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toEqual({ response: chosen('a') });
+    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toMatchObject({ response: chosen('a') });
     await vi.advanceTimersByTimeAsync(800);
     expect(calls).toHaveLength(1);
     expect(events.at(-1)).toEqual({ type: 'status', position: 1, status: 'unsaved' });
-    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toEqual({ response: chosen('a'), seq: 4 });
+    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toMatchObject({ response: chosen('a'), seq: 4 });
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(1999);
@@ -108,9 +115,9 @@ describe('createAutosave', () => {
 
   it('al recargar, recupera (y con retryNow reenvía) lo que quedó en localStorage si el servidor no lo tiene y descarta lo que ya superó', async () => {
     const storage = memoryStorage({
-      'quiz:at1:1': JSON.stringify({ response: chosen('b'), seq: 4 }),
-      'quiz:at1:2': JSON.stringify({ response: { type: 'text', value: 'viejo' }, seq: 2 }),
-      'quiz:otro:1': JSON.stringify({ response: chosen('z') }),
+      'quiz:at1:1': entry({ response: chosen('b'), seq: 4 }),
+      'quiz:at1:2': entry({ response: { type: 'text', value: 'viejo' }, seq: 2 }),
+      'quiz:otro:1': entry({ response: chosen('z') }),
     });
     const { autosave, calls } = setup({ storage, seqs: { 1: 3, 2: 2 } });
     expect(autosave.restore()).toEqual({ 1: chosen('b') });
@@ -205,7 +212,7 @@ describe('createAutosave', () => {
     autosave.retryNow();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toHaveLength(2);
-    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toEqual({ response: chosen('a'), seq: 4 });
+    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toMatchObject({ response: chosen('a'), seq: 4 });
     // La pantalla siguiente lo recupera y lo manda ella (con su seq; el servidor sigue en 3).
     const next = setup({ storage, seqs: { 1: 3, 2: 0 } });
     expect(next.autosave.restore()).toEqual({ 1: chosen('a'), 2: { type: 'text', value: 'x' } });
@@ -220,7 +227,7 @@ describe('createAutosave', () => {
     autosave.change(1, chosen('a'));
     await vi.advanceTimersByTimeAsync(800);
     expect(events.at(-1)).toEqual({ type: 'status', position: 1, status: 'auth' });
-    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toEqual({ response: chosen('a'), seq: 4 });
+    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toMatchObject({ response: chosen('a'), seq: 4 });
     expect(autosave.pending()).toEqual([1]);
     signedIn = true;
     await vi.advanceTimersByTimeAsync(1000);
@@ -253,5 +260,49 @@ describe('createAutosave', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toHaveLength(1);
     expect(storage.data.size).toBe(0);
+  });
+});
+
+describe('lo que queda en el navegador (privacidad en equipos compartidos)', () => {
+  it('cada entrada lleva la hora en que se escribió', () => {
+    const { autosave, storage } = setup();
+    autosave.change(1, chosen('a'));
+    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toEqual({ response: chosen('a'), at: Date.now() });
+  });
+
+  it('restore() ignora y borra lo de más de 24 h y lo que no tiene hora; recupera lo reciente', () => {
+    const now = Date.now();
+    const storage = memoryStorage({
+      'quiz:at1:1': entry({ response: chosen('b'), seq: 4 }, now - QUIZ_STORAGE_MAX_AGE_MS - 1),
+      'quiz:at1:2': JSON.stringify({ response: chosen('x'), seq: 1 }),
+      'quiz:at1:3': entry({ response: chosen('c'), seq: 1 }, now - QUIZ_STORAGE_MAX_AGE_MS + 60_000),
+    });
+    const { autosave } = setup({ storage, seqs: { 1: 3, 2: 0, 3: 0 } });
+    expect(autosave.restore()).toEqual({ 3: chosen('c') });
+    expect(storage.data.has('quiz:at1:1')).toBe(false);
+    expect(storage.data.has('quiz:at1:2')).toBe(false);
+    expect(storage.data.has('quiz:at1:3')).toBe(true);
+  });
+
+  it('pruneQuizStorage borra las entradas viejas, sin hora o ilegibles de todos los intentos y deja las recientes y las ajenas', () => {
+    const now = Date.now();
+    const storage = memoryStorage({
+      'quiz:a:1': entry({ response: null }, now - QUIZ_STORAGE_MAX_AGE_MS - 1),
+      'quiz:b:2': entry({ response: null }, now - 1000),
+      'quiz:c:1': JSON.stringify({ response: null }),
+      'quiz:d:1': '{no',
+      'nav-open': '{}',
+    });
+    pruneQuizStorage(storage, now);
+    expect([...storage.data.keys()].sort()).toEqual(['nav-open', 'quiz:b:2']);
+  });
+
+  it('clearAttemptStorage borra solo las del intento; clearAllQuizStorage, todas las de cuestionarios', () => {
+    const storage = memoryStorage({ 'quiz:at1:1': entry({ response: null }), 'quiz:at1:12': entry({ response: null }), 'quiz:at10:1': entry({ response: null }), other: 'x' });
+    clearAttemptStorage(storage, 'at1');
+    expect([...storage.data.keys()].sort()).toEqual(['other', 'quiz:at10:1']);
+    clearAllQuizStorage(storage);
+    expect([...storage.data.keys()]).toEqual(['other']);
+    expect(() => clearAllQuizStorage(null)).not.toThrow();
   });
 });

@@ -9,6 +9,7 @@ import { AppShell } from './app-shell';
 import { group, type NavSection } from './nav-config';
 import { useLocaleSeed } from './use-locale-seed';
 import { SUPPORTED_LOCALES } from '@/lib/i18n/locale';
+import { browserStorage, clearAllQuizStorage } from '@/lib/quiz/browser-storage';
 import type { MeResponse } from '@/lib/tenant/types';
 
 export interface PlatformShellProps {
@@ -69,6 +70,7 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
     ],
   }];
   const logout = async () => {
+    clearAllQuizStorage(browserStorage());   // mismo navegador que el de la institución: no deja respuestas de examen
     await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
     navigate.replace('/login');
     router.refresh();

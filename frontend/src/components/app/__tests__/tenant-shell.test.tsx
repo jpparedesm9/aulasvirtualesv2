@@ -203,6 +203,20 @@ describe('TenantShell session', () => {
     expect(calls.some((c) => c.url === '/bff/auth/logout' && c.init?.method === 'POST')).toBe(true);
   });
 
+  it('logout deletes the unconfirmed quiz answers kept in the browser (shared machines), and nothing else', async () => {
+    localStorage.setItem('quiz:at1:1', JSON.stringify({ response: null, seq: 1, at: Date.now() }));
+    localStorage.setItem('quiz:at2:3', JSON.stringify({ response: null, at: Date.now() }));
+    localStorage.setItem('nav-open', '{}');
+    render(shell(me([])));
+    await userEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
+    expect(localStorage.getItem('quiz:at1:1')).toBeNull();
+    expect(localStorage.getItem('quiz:at2:3')).toBeNull();
+    expect(localStorage.getItem('nav-open')).toBe('{}');
+    localStorage.clear();
+  });
+
   it('logout cancels running video uploads and clears the registry', async () => {
     const task = startVideoUpload({ courseId: 'c', sectionId: 's', file: new File(['x'], 'a.mp4') }) as unknown as { cancel: ReturnType<typeof vi.fn> };
     expect(hasActiveUploads()).toBe(true);

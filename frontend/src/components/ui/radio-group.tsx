@@ -4,7 +4,7 @@ import { useId, type ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
 
 export interface RadioOption { value: string; label: ReactNode; description?: ReactNode; disabled?: boolean }
-export interface RadioGroupProps { value: string; onValueChange: (v: string) => void; options: RadioOption[]; name?: string; orientation?: 'vertical' | 'horizontal'; 'aria-label'?: string; 'aria-labelledby'?: string; className?: string }
+export interface RadioGroupProps { value: string; onValueChange: (v: string) => void; options: RadioOption[]; name?: string; orientation?: 'vertical' | 'horizontal'; 'aria-label'?: string; 'aria-labelledby'?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean; className?: string }
 
 export function RadioGroup({ value, onValueChange, options, name, orientation = 'vertical', className, ...aria }: RadioGroupProps) {
   const uid = useId();

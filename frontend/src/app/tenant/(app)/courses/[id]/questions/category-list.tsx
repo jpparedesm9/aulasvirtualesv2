@@ -1,7 +1,7 @@
 'use client';
 import { MoreHorizontal, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import {
   Alert, AlertDialog, AlertDialogContent, Button, Dialog, DialogContent, DialogFooter, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Field, IconButton, Input,
   Skeleton, useToast,
@@ -28,12 +28,18 @@ export function CategoryList({ courseId, categories, loading, selected, onSelect
   const [editing, setEditing] = useState<BankCategory | 'new' | null>(null);
   const [deleting, setDeleting] = useState<BankCategory | null>(null);
   const remove = useDeleteCategory(courseId);
+  // Tras un borrado confirmado: la categoría que recibe el foco al cerrarse el diálogo (null: «Todas las preguntas»).
+  const focusAfter = useRef<{ id: string | null } | null>(null);
+  const navRef = useRef<HTMLElement>(null);
   const total = categories.reduce((sum, c) => sum + c.questionCount, 0);
 
   const confirmDelete = async () => {
     if (!deleting) return;
+    const i = categories.findIndex((c) => c.id === deleting.id);
+    const neighbor = categories[i + 1]?.id ?? categories[i - 1]?.id ?? null;
     try {
       await remove.mutateAsync(deleting.id);
+      focusAfter.current = { id: neighbor };
       toast({ title: t('categoryDeleted'), tone: 'success' });
       if (selected === deleting.id) onSelect(null);
     } catch (e) {
@@ -44,14 +50,14 @@ export function CategoryList({ courseId, categories, loading, selected, onSelect
   };
 
   const item = (id: string | null, name: string, count: number) => (
-    <Button variant={selected === id ? 'strong' : 'ghost'} aria-pressed={selected === id} onClick={() => onSelect(id)} className="h-auto min-h-control w-full min-w-0 justify-between py-3 text-left">
+    <Button data-category-id={id ?? ''} variant={selected === id ? 'strong' : 'ghost'} aria-pressed={selected === id} onClick={() => onSelect(id)} className="h-auto min-h-control w-full min-w-0 justify-between py-3 text-left">
       <span className="min-w-0 truncate">{name}</span>{' '}
       <span className={cn('shrink-0 text-xs', selected === id ? 'opacity-80' : 'text-fg-muted')}>{t('questionCount', { count })}</span>
     </Button>
   );
 
   return (
-    <nav aria-label={t('categories')} className="grid gap-4">
+    <nav ref={navRef} aria-label={t('categories')} className="grid gap-4">
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-sm font-semibold text-fg-primary">{t('categories')}</h2>
         {canManage ? <IconButton label={t('newCategory')} variant="ghost" size="sm" onClick={() => setEditing('new')}><Plus className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton> : null}
@@ -85,7 +91,15 @@ export function CategoryList({ courseId, categories, loading, selected, onSelect
       <AlertDialog open={deleting !== null} onOpenChange={(o) => { if (!o) setDeleting(null); }}>
         {deleting ? (
           <AlertDialogContent title={t('deleteCategoryTitle', { name: deleting.name })} description={t('deleteCategoryBody')} confirmLabel={t('deleteConfirm')} cancelLabel={tc('cancel')}
-            tone="danger" loading={remove.isPending} onConfirm={confirmDelete} />
+            tone="danger" loading={remove.isPending} onConfirm={confirmDelete} onCloseAutoFocus={(e) => {
+              // La categoría borrada (y su menú, que abrió el diálogo) ya no está: el foco va a la siguiente, o a «Todas las preguntas».
+              const after = focusAfter.current;
+              focusAfter.current = null;
+              if (!after) return;
+              e.preventDefault();
+              const nav = navRef.current;
+              (nav?.querySelector<HTMLElement>(`[data-category-id="${CSS.escape(after.id ?? '')}"]`) ?? nav?.querySelector<HTMLElement>('[data-category-id=""]'))?.focus();
+            }} />
         ) : null}
       </AlertDialog>
     </nav>

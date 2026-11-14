@@ -69,7 +69,12 @@ function EditorForm({ courseId, question, initial, onClose, onSaved, readOnly }:
   // Tras marcar errores, el primer campo inválido recibe el foco (cuando ya no está deshabilitado por el envío).
   useEffect(() => {
     if (focusTick === 0 || save.isPending) return;
-    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    // Un grupo de opciones no recibe el foco: va a la opción marcada o, si no hay, a la primera.
+    const target = invalid?.getAttribute('role') === 'radiogroup'
+      ? invalid.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? invalid.querySelector<HTMLElement>('[role="radio"]')
+      : invalid;
+    target?.focus();
   }, [focusTick, save.isPending]);
 
   const update = (patch: Partial<QuestionForm>, paths: string[] = []) => {

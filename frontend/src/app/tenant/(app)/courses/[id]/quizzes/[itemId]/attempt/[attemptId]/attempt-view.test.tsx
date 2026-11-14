@@ -207,13 +207,36 @@ describe('AttemptView', () => {
     expect(puts()).toHaveLength(1);
     await wait(60_000);
     expect(puts()).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem('quiz:at1:1')!)).toEqual({ response: { type: 'chosen', optionIds: ['o2'] }, seq: 1 });
+    expect(JSON.parse(localStorage.getItem('quiz:at1:1')!)).toMatchObject({ response: { type: 'chosen', optionIds: ['o2'] }, seq: 1 });
     online = true;
     rerender(<Host show />);
     expect(await screen.findByRole('radio', { name: 'Guayaquil' })).toBeChecked();
     expect(await screen.findByText('Guardado')).toBeInTheDocument();
     expect(puts().at(-1)!.body).toEqual({ response: { type: 'chosen', optionIds: ['o2'] }, seq: 1 });
     expect(localStorage.getItem('quiz:at1:1')).toBeNull();
+  });
+
+  it('al abrir un intento que ya no está en curso (lo envió el servidor sin nadie delante) borra sus respuestas del navegador', async () => {
+    localStorage.setItem('quiz:at1:1', JSON.stringify({ response: { type: 'chosen', optionIds: ['o2'] }, seq: 1, at: Date.now() }));
+    localStorage.setItem('quiz:otro:1', JSON.stringify({ response: null, at: Date.now() }));
+    backend(reviewOf(threeQuestions()));
+    renderView();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Revisión del intento 1' })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem('quiz:at1:1')).toBeNull());
+    expect(localStorage.getItem('quiz:otro:1')).not.toBeNull();
+  });
+
+  it('al abrir la pantalla barre las respuestas guardadas hace más de 24 h (de cualquier intento) y no recupera las viejas', async () => {
+    const old = Date.now() - 25 * 60 * 60 * 1000;
+    localStorage.setItem('quiz:at1:1', JSON.stringify({ response: { type: 'chosen', optionIds: ['o2'] }, seq: 1, at: old }));
+    localStorage.setItem('quiz:otro:1', JSON.stringify({ response: null, at: old }));
+    localStorage.setItem('quiz:otro:2', JSON.stringify({ response: null, at: Date.now() }));
+    backend(threeQuestions());
+    renderView();
+    expect(await screen.findByRole('radio', { name: 'Guayaquil' })).not.toBeChecked();
+    expect(localStorage.getItem('quiz:at1:1')).toBeNull();
+    expect(localStorage.getItem('quiz:otro:1')).toBeNull();
+    expect(localStorage.getItem('quiz:otro:2')).not.toBeNull();
   });
 
   it('con la sesión caída avisa que vuelva a entrar y conserva la respuesta en el navegador', async () => {

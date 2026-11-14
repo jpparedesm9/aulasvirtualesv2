@@ -1,7 +1,7 @@
 'use client';
 import { ChevronDown, Copy, Plus, Search, Upload } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { ReadOnlyNotice } from '@/components/app/read-only-notice';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Select } from '@/components/ui';
 import { useBankCategories } from '@/lib/quiz/hooks';
@@ -25,6 +25,7 @@ const ALL = 'ALL';
 export function BankView({ courseId, canManage, readOnly }: { courseId: string; canManage: boolean; readOnly: boolean }) {
   const t = useTranslations('quiz.bank');
   const categories = useBankCategories(courseId);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [category, setCategory] = useState<string | null>(null);
   const [type, setType] = useState<QuestionType | null>(null);
   const [search, setSearch] = useState('');
@@ -40,7 +41,7 @@ export function BankView({ courseId, canManage, readOnly }: { courseId: string; 
     <div className="grid gap-7">
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div className="grid gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('title')}</h1>
+          <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight text-fg-primary focus:outline-none">{t('title')}</h1>
           <p className="max-w-prose text-sm text-fg-muted">{t('description')}</p>
         </div>
         {canManage ? (
@@ -68,7 +69,7 @@ export function BankView({ courseId, canManage, readOnly }: { courseId: string; 
             <Select aria-label={t('typeFilter')} value={type ?? ALL} onValueChange={(v) => setType(v === ALL ? null : (v as QuestionType))}
               options={[{ value: ALL, label: t('allTypes') }, ...QUESTION_TYPES.map((qt) => ({ value: qt, label: t(`types.${qt}`) }))]} />
           </div>
-          <QuestionList courseId={courseId} filter={{ category, type, q }} canManage={canManage} onOpen={(id) => setEditor({ edit: id })} />
+          <QuestionList courseId={courseId} filter={{ category, type, q }} canManage={canManage} onOpen={(id) => setEditor({ edit: id })} onFocusLost={() => heading.current?.focus()} />
         </div>
       </div>
       <Suspense fallback={null}>

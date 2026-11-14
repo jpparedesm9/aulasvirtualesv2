@@ -248,7 +248,7 @@ public class AttemptService {
             if (allowed != null && store.attemptsOf(itemId, me, false).size() >= allowed) {
                 throw new DomainException(ErrorCode.QUIZ_NO_ATTEMPTS_LEFT);
             }
-            if (c.password() != null && (password == null || !c.password().equals(password.strip()))) {
+            if (!QuizRules.passwordMatches(c.password(), password)) {
                 throw new DomainException(ErrorCode.QUIZ_PASSWORD);
             }
         }

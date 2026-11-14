@@ -30,7 +30,7 @@ final class AttemptKeys {
 
     /**
      * El orden del intento con sus claves. Opción múltiple: barajada si lo piden el cuestionario y la pregunta. Ordenar: siempre
-     * barajado y nunca en el orden correcto. Emparejar: los enunciados (barajados como las opciones) y las respuestas sueltas sin
+     * barajado y, con 3 o más elementos, nunca en el orden correcto (con 2, al azar: si no, siempre saldría el inverso). Emparejar: los enunciados (barajados como las opciones) y las respuestas sueltas sin
      * repetir, siempre barajadas. Las demás preguntas no tienen orden (nulo).
      */
     static OptionOrder build(QuestionData data, boolean shuffleOptions, Random random) {
@@ -41,7 +41,9 @@ final class AttemptKeys {
             case QuestionData.Ordering o -> {
                 List<String> correct = o.items().stream().map(QuestionData.Ordering.OrderItem::id).toList();
                 List<String> order = shuffled(correct, true, random);
-                if (order.size() > 1 && order.equals(correct)) Collections.rotate(order, 1);
+                // Con 3 o más, nunca el correcto (sin tocarlo no suma). Con 2, forzarlo mostraría siempre el inverso: delataría la
+                // respuesta, así que va a cara o cruz.
+                if (order.size() > 2 && order.equals(correct)) Collections.rotate(order, 1);
                 yield new OptionOrder(keys(order, used, random), null);
             }
             case QuestionData.Matching m -> {

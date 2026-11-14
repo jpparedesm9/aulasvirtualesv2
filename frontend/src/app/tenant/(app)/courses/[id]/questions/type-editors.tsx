@@ -99,7 +99,7 @@ function TrueFalseEditor({ form, update, message, uid }: TypeEditorProps) {
       <div className="grid gap-4">
         <span id={`${uid}-correct`} className="text-sm font-semibold text-fg-primary">{t('correct')}</span>
         <GroupError id={`${uid}-correct-error`} message={error} />
-        <RadioGroup aria-labelledby={`${uid}-correct`} orientation="horizontal" value={form.correct === null ? '' : String(form.correct)} onValueChange={(v) => update({ correct: v === 'true' }, ['data.correct'])}
+        <RadioGroup aria-labelledby={`${uid}-correct`} aria-describedby={error ? `${uid}-correct-error` : undefined} aria-invalid={error ? true : undefined} orientation="horizontal" value={form.correct === null ? '' : String(form.correct)} onValueChange={(v) => update({ correct: v === 'true' }, ['data.correct'])}
           options={[{ value: 'true', label: t('true') }, { value: 'false', label: t('false') }]} />
       </div>
       <FeedbackField id={`${uid}-fb-true`} label={t('feedbackTrue')} ariaLabel={t('feedbackTrue')} value={form.feedbackTrueMd} error={message('data.feedbackTrueMd')} onChange={(feedbackTrueMd) => update({ feedbackTrueMd }, ['data.feedbackTrueMd'])} />

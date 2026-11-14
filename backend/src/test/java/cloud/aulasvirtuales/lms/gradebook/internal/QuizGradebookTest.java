@@ -21,7 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * El cuestionario en el calificador, con su fuente real (spec §9): su columna junto a la de una tarea; la columna con «nota después del
  * cierre» fuera de la nota oficial (que tampoco es definitiva) hasta el cierre general y dentro después, sin intervención; cerrar un
- * bloque rechazado por un ensayo por calificar o por una excepción con cierre futuro; un cuestionario sin fecha que no bloquea y cuenta 0.
+ * bloque rechazado por un ensayo por calificar o por una excepción con cierre futuro (no por un borrador con cierre futuro); un
+ * cuestionario sin fecha que no bloquea y cuenta 0.
  */
 class QuizGradebookTest extends QuizFlowSupport {
 
@@ -107,6 +108,21 @@ class QuizGradebookTest extends QuizFlowSupport {
         assertThat(Instant.parse(TenantApi.<String>json(open, "$.open[0].until"))).isEqualTo(until);
 
         assertThat(api.delete(teacher, quiz(quiz) + "/overrides/" + studentId)).hasStatus(204);
+        assertThat(close(block)).hasStatusOk();
+    }
+
+    @Test
+    void aDraftQuizWithAFutureCloseDoesNotBlockClosingABlock() {
+        String block = block();
+        String quiz = trueFalseQuiz("Borrador");
+        Instant until = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        configure(quiz, "{\"closeAt\":\"%s\"}".formatted(until));
+        // publicado, su cierre futuro frena el bloque
+        MvcTestResult open = close(block);
+        assertThat(open).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("GRADEBOOK_OPEN_ACTIVITIES");
+        assertThat(TenantApi.<List<String>>json(open, "$.open[*].activityItemId")).containsExactly(quiz);
+        // en borrador nadie puede rendirlo: no frena el cierre
+        assertThat(api.put(teacher, "/api/tenant/items/" + quiz + "/publication", "{\"status\":\"DRAFT\"}")).hasStatusOk();
         assertThat(close(block)).hasStatusOk();
     }
 
