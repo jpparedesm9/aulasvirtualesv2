@@ -21,7 +21,7 @@ describe('handle — /p/<token>/<ruta>', () => {
     const r = await handle(get(await fileUrl('m1/index.html')), e);
     expect(r.status).toBe(200);
     expect(await r.text()).toBe(HTML);
-    expect(r.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(r.headers.get('content-type')).toBe('text/html');   // sin charset: decide el <meta> del paquete
     expect(r.headers.get('x-content-type-options')).toBe('nosniff');
     expect(r.headers.get('referrer-policy')).toBe('no-referrer');
     expect(r.headers.get('cache-control')).toBe('private, max-age=3600');
@@ -32,7 +32,7 @@ describe('handle — /p/<token>/<ruta>', () => {
 
     const head = await handle(get(await fileUrl('m1/index.html'), {}, 'HEAD'), withPackage());
     expect(head.status).toBe(200);
-    expect(head.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(head.headers.get('content-type')).toBe('text/html');
     expect(await head.text()).toBe('');
 
     expect((await handle(get(await fileUrl('m1/nada.html')), e)).status).toBe(404);
@@ -94,7 +94,7 @@ describe('handle — /p/<token>/<ruta>', () => {
     const second = await handle(get(await fileUrl('m1/index.html', { user: LUIS, origin: OTRA })), e);
     expect(second.status).toBe(200);
     expect(await second.text()).toBe(HTML);
-    expect(second.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(second.headers.get('content-type')).toBe('text/html');
     expect(second.headers.get('cache-control')).toBe('private, max-age=3600');
     expect(e.cache.hits).toBe(1);
     expect(e.bucket.gets).toHaveLength(1);

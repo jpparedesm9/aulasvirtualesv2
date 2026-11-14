@@ -15,8 +15,8 @@ class ScormMimeTest {
     static final Map<String, String> VECTOR = new LinkedHashMap<>();
 
     static {
-        VECTOR.put("index.html", "text/html; charset=utf-8");
-        VECTOR.put("m1/pagina.htm", "text/html; charset=utf-8");
+        VECTOR.put("index.html", "text/html");
+        VECTOR.put("m1/pagina.htm", "text/html");
         VECTOR.put("js/app.js", "text/javascript");
         VECTOR.put("js/modulo.mjs", "text/javascript");
         VECTOR.put("css/estilo.css", "text/css");
@@ -29,11 +29,16 @@ class ScormMimeTest {
         VECTOR.put("img/c.jpeg", "image/jpeg");
         VECTOR.put("img/d.gif", "image/gif");
         VECTOR.put("img/e.webp", "image/webp");
+        VECTOR.put("img/f.avif", "image/avif");
         VECTOR.put("favicon.ico", "image/x-icon");
         VECTOR.put("video/clase.mp4", "video/mp4");
         VECTOR.put("video/clase.webm", "video/webm");
+        VECTOR.put("video/clase.m4v", "video/mp4");
+        VECTOR.put("video/clase.mov", "video/quicktime");
+        VECTOR.put("video/clase.ogv", "video/ogg");
         VECTOR.put("audio/voz.mp3", "audio/mpeg");
         VECTOR.put("audio/voz.m4a", "audio/mp4");
+        VECTOR.put("audio/voz.aac", "audio/aac");
         VECTOR.put("audio/voz.wav", "audio/wav");
         VECTOR.put("audio/voz.ogg", "audio/ogg");
         VECTOR.put("fuentes/a.woff", "font/woff");
@@ -46,7 +51,7 @@ class ScormMimeTest {
         VECTOR.put("viejo/anim.swf", "application/x-shockwave-flash");
         VECTOR.put("motor.wasm", "application/wasm");
         // mayúsculas, sin extensión, desconocida, punto en la carpeta y archivo oculto
-        VECTOR.put("M1/INDEX.HTML", "text/html; charset=utf-8");
+        VECTOR.put("M1/INDEX.HTML", "text/html");
         VECTOR.put("Img/Foto.JPG", "image/jpeg");
         VECTOR.put("LICENSE", "application/octet-stream");
         VECTOR.put("datos.bin", "application/octet-stream");

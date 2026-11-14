@@ -83,7 +83,7 @@ class DevContentControllerTest extends AbstractIntegrationTest {
         var page = file(t, "m1/index.html");
         assertThat(page).hasStatusOk();
         assertThat(page).bodyText().isEqualTo("<!doctype html><p>hola</p>");
-        assertThat(page.getResponse().getHeader("Content-Type")).isEqualToIgnoringCase("text/html; charset=utf-8");
+        assertThat(page.getResponse().getHeader("Content-Type")).isEqualTo("text/html");   // sin charset: decide el <meta> del paquete
         assertThat(page.getResponse().getHeader("Cache-Control")).isEqualTo("private, max-age=3600");
         assertThat(page.getResponse().getHeader("Content-Security-Policy")).isEqualTo("frame-ancestors 'self' " + ACME);
         assertCommonHeaders(page);

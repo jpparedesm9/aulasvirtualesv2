@@ -64,7 +64,7 @@ class PackageProcessorTest extends ScormTestSupport {
         assertThat(asTenant(() -> jobs.processPending(Instant.now()))).isEqualTo(1);
 
         assertThat(filesOf(pkg)).containsExactlyInAnyOrder(prefix(pkg) + "imsmanifest.xml", prefix(pkg) + "index.html");
-        assertThat(storage.contentType(prefix(pkg) + "index.html")).isEqualTo("text/html; charset=utf-8");
+        assertThat(storage.contentType(prefix(pkg) + "index.html")).isEqualTo("text/html");
         long expectedBytes = 0;
         for (String f : ScormTestZips.files("una-12")) expectedBytes += size(ScormTestZips.folder("una-12").resolve(f));
         assertThat(storage.bytes(prefix(pkg) + "index.html")).isEqualTo(read(ScormTestZips.folder("una-12").resolve("index.html")));

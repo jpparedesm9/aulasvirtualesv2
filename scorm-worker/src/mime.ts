@@ -1,12 +1,14 @@
 /**
  * Tipo MIME de un archivo del paquete por su extensión (la del último segmento, en minúsculas); desconocida o sin extensión →
  * `application/octet-stream`. La misma tabla que `ScormMime` del backend (el vector de `mime.test.ts` y de `ScormMimeTest` es el mismo).
+ *
+ * El HTML va sin `charset`: decide el `<meta charset>` de la página (paquetes antiguos en Latin-1); con `nosniff` el tipo no cambia.
  */
 export const DEFAULT_TYPE = 'application/octet-stream';
 
 const TYPES: Readonly<Record<string, string>> = {
-  html: 'text/html; charset=utf-8',
-  htm: 'text/html; charset=utf-8',
+  html: 'text/html',
+  htm: 'text/html',
   js: 'text/javascript',
   mjs: 'text/javascript',
   css: 'text/css',
@@ -19,11 +21,16 @@ const TYPES: Readonly<Record<string, string>> = {
   jpeg: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
+  avif: 'image/avif',
   ico: 'image/x-icon',
   mp4: 'video/mp4',
   webm: 'video/webm',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  ogv: 'video/ogg',
   mp3: 'audio/mpeg',
   m4a: 'audio/mp4',
+  aac: 'audio/aac',
   wav: 'audio/wav',
   ogg: 'audio/ogg',
   woff: 'font/woff',
