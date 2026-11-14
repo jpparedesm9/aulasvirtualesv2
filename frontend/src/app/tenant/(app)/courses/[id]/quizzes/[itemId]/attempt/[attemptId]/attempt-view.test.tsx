@@ -160,7 +160,7 @@ describe('AttemptView', () => {
     });
     renderView();
     await user.click(await screen.findByRole('button', { name: 'Siguiente' }));
-    await user.type(screen.getByRole('textbox', { name: 'Tu respuesta' }), 'Lima');
+    await user.type(screen.getByRole('textbox', { name: 'Pregunta 3 Tu respuesta' }), 'Lima');
     await wait(800);
     expect(await screen.findByText('Sin guardar')).toBeInTheDocument();
     nextGet(reviewOf(view));
@@ -170,6 +170,74 @@ describe('AttemptView', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Revisión del intento 1' })).toBeInTheDocument();
     expect(screen.getByText(/El intento ya se había enviado con lo que estaba guardado/)).toHaveTextContent('Las respuestas que no se llegaron a guardar se descartaron.');
     expect(localStorage.getItem('quiz:at1:3')).toBeNull();
+  });
+
+  it('al volver a la pantalla (p. ej. «Aula» y luego «Continuar») relee el intento: contador, respuestas y seq salen de la lectura nueva', async () => {
+    const MIN = 60_000;
+    const first = threeQuestions({ deadlineAt: new Date(Date.parse(SERVER_NOW) + 30 * MIN).toISOString(), questions: [q({ response: { type: 'chosen', optionIds: ['o1'] }, seq: 2 }), trueFalse({ position: 2 }), shortAnswer({ position: 3, page: 1 })] });
+    const { calls, nextGet } = backend(first);
+    const Host = ({ show }: { show: boolean }) => (show ? <AttemptView courseId="c1" itemId="z1" attemptId="at1" /> : null);
+    const { rerender } = render(<Host show />);
+    expect(await screen.findByRole('timer')).toHaveTextContent('30:00');
+    rerender(<Host show={false} />);
+    // Diez minutos después, y otra pestaña cambió la respuesta 1 (seq 5).
+    vi.setSystemTime(Date.parse(SERVER_NOW) + 10 * MIN);
+    nextGet({ ...first, serverNow: new Date(Date.parse(SERVER_NOW) + 10 * MIN).toISOString(), questions: [q({ response: { type: 'chosen', optionIds: ['o3'] }, seq: 5 }), trueFalse({ position: 2 }), shortAnswer({ position: 3, page: 1 })] });
+    rerender(<Host show />);
+    // Mientras llega la lectura nueva no se pinta la copia en caché.
+    expect(screen.queryByRole('timer')).toBeNull();
+    expect(await screen.findByRole('timer')).toHaveTextContent('20:00');
+    expect(screen.getByRole('radio', { name: 'Cuenca' })).toBeChecked();
+    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2);
+    await user.click(screen.getByRole('radio', { name: 'Guayaquil' }));
+    await wait(800);
+    expect(calls.filter((c) => c.method === 'PUT').at(-1)).toEqual({ method: 'PUT', url: `${BASE}/answers/1`, body: { response: { type: 'chosen', optionIds: ['o2'] }, seq: 6 } });
+    expect(screen.queryByText(/cambió en otra ventana/)).toBeNull();
+  });
+
+  it('al salir sin conexión, lo pendiente queda en el navegador y el autoguardado se apaga (sin reintentos huérfanos); la pantalla siguiente lo reenvía', async () => {
+    let online = false;
+    const { calls } = backend(threeQuestions(), (method) => (method === 'PUT' && !online ? offline() : undefined));
+    const Host = ({ show }: { show: boolean }) => (show ? <AttemptView courseId="c1" itemId="z1" attemptId="at1" /> : null);
+    const { rerender } = render(<Host show />);
+    await user.click(await screen.findByRole('radio', { name: 'Guayaquil' }));
+    rerender(<Host show={false} />);
+    await wait(0);
+    const puts = () => calls.filter((c) => c.method === 'PUT');
+    expect(puts()).toHaveLength(1);
+    await wait(60_000);
+    expect(puts()).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('quiz:at1:1')!)).toEqual({ response: { type: 'chosen', optionIds: ['o2'] }, seq: 1 });
+    online = true;
+    rerender(<Host show />);
+    expect(await screen.findByRole('radio', { name: 'Guayaquil' })).toBeChecked();
+    expect(await screen.findByText('Guardado')).toBeInTheDocument();
+    expect(puts().at(-1)!.body).toEqual({ response: { type: 'chosen', optionIds: ['o2'] }, seq: 1 });
+    expect(localStorage.getItem('quiz:at1:1')).toBeNull();
+  });
+
+  it('con la sesión caída avisa que vuelva a entrar y conserva la respuesta en el navegador', async () => {
+    backend(threeQuestions(), (method) => (method === 'PUT' ? problem(403, { code: 'FORBIDDEN' }) : undefined));
+    renderView();
+    await user.click(await screen.findByRole('radio', { name: 'Quito' }));
+    await wait(800);
+    expect(await screen.findByText(/Tu sesión expiró: vuelve a entrar/, { selector: 'p:not([role])' })).toBeInTheDocument();
+    expect(screen.getByText('Sin guardar')).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('quiz:at1:1')!)).toMatchObject({ response: { type: 'chosen', optionIds: ['o1'] } });
+  });
+
+  it('si el envío al acabarse el tiempo falla en el servidor, lo vuelve a pedir y muestra la revisión', async () => {
+    let fails = 1;
+    const view = threeQuestions({ deadlineAt: new Date(Date.parse(SERVER_NOW) + 2_000).toISOString() });
+    const { calls } = backend(view, (method, url) => (method === 'POST' && url.endsWith('/submit') && fails-- > 0 ? problem(503, { code: 'UNAVAILABLE' }) : undefined));
+    renderView();
+    await screen.findByRole('timer');
+    await wait(2_000);
+    expect(await screen.findByText(/no se pudo confirmar el envío/)).toBeInTheDocument();
+    await wait(2_000);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Revisión del intento 1' })).toBeInTheDocument();
+    expect(screen.getByText('Se acabó el tiempo: el intento se envió con lo que estaba guardado.')).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2);
   });
 
   it('un intento ya enviado (o vencido, que el servidor envía al leerlo) abre la revisión', async () => {

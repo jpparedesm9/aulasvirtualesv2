@@ -4,11 +4,12 @@ import { useTranslations } from 'next-intl';
 import type { AutosaveStatus } from '@/lib/quiz/autosave';
 import { cn } from '@/lib/utils/cn';
 
-export type SaveState = 'idle' | 'pending' | 'saved' | 'unsaved' | 'error';
+export type SaveState = 'idle' | 'pending' | 'saved' | 'unsaved' | 'auth' | 'error';
 
 /** El estado de todo el intento a partir del de cada pregunta: lo que no se guardó manda sobre lo que se está guardando. */
 export function saveStateOf(statuses: Record<number, AutosaveStatus>): SaveState {
   const all = Object.values(statuses);
+  if (all.includes('auth')) return 'auth';
   if (all.includes('unsaved')) return 'unsaved';
   if (all.includes('error')) return 'error';
   if (all.includes('pending') || all.includes('saving')) return 'pending';
@@ -23,18 +24,19 @@ const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
  */
 export function SaveStatus({ state }: { state: SaveState }) {
   const t = useTranslations('quiz.attempt.save');
-  const problem = state === 'unsaved' || state === 'error';
+  const problem = state === 'unsaved' || state === 'auth' || state === 'error';
+  const detail = state === 'auth' ? 'authDetail' : state === 'error' ? 'error' : 'unsavedDetail';
   return (
     <div className="grid gap-1 text-sm">
       <p className={cn('flex items-center gap-2', problem ? 'font-medium text-status-warning-fg' : 'text-fg-muted')}>
         {state === 'pending' ? <Loader2 {...ICON} className="size-icon-sm animate-spin motion-reduce:animate-none" /> : null}
         {state === 'saved' ? <CheckCircle2 {...ICON} className="size-icon-sm text-status-success-fg" /> : null}
-        {state === 'unsaved' ? <CloudOff {...ICON} className="size-icon-sm" /> : null}
+        {state === 'unsaved' || state === 'auth' ? <CloudOff {...ICON} className="size-icon-sm" /> : null}
         {state === 'error' ? <AlertTriangle {...ICON} className="size-icon-sm" /> : null}
-        <span>{t(state === 'error' ? 'unsaved' : state)}</span>
+        <span>{t(problem ? 'unsaved' : state)}</span>
       </p>
-      {problem ? <p className="text-xs text-fg-muted">{t(state === 'error' ? 'error' : 'unsavedDetail')}</p> : null}
-      <p role="status" className="sr-only">{problem ? `${t('unsaved')}. ${t(state === 'error' ? 'error' : 'unsavedDetail')}` : ''}</p>
+      {problem ? <p className="text-xs text-fg-muted">{t(detail)}</p> : null}
+      <p role="status" className="sr-only">{problem ? `${t('unsaved')}. ${t(detail)}` : ''}</p>
     </div>
   );
 }

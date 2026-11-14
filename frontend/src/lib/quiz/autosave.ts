@@ -6,15 +6,19 @@ import type { AnswerInput, QuizResponse } from './types';
  * inyectan, así que se prueba con temporizadores falsos.
  *
  * - Cada pregunta espera `delayMs` (800 ms) tras el último cambio y sale sola, con su `seq` siguiente; una pregunta nunca tiene dos
- *   envíos en vuelo: un cambio durante el envío sale al terminar este.
- * - Lo no confirmado se guarda en `storage` (`quiz:<attemptId>:<position>`): sin red se reintenta con espera creciente (1 s, 2 s, 4 s…
- *   hasta 30 s) o ya con `retryNow()` (al volver la conexión); al recargar, `restore()` lo recupera y `retryNow()` lo reenvía.
+ *   envíos en vuelo: un cambio durante el envío sale al terminar este. Reintentar el mismo envío repite su `seq` (no lo sube): así un
+ *   reintento tardío nunca gana a un cambio posterior.
+ * - Lo no confirmado se guarda en `storage` (`quiz:<attemptId>:<position>`): sin red (o 5xx, 429) se reintenta con espera creciente
+ *   (1 s, 2 s, 4 s… hasta 30 s) o ya con `retryNow()` (al volver la conexión); al recargar, `restore()` lo recupera y `retryNow()` lo
+ *   reenvía. Con la sesión caída (401, 403) se conserva y se sigue reintentando (estado `auth`); con otro rechazo (404…) se conserva
+ *   sin reintentar solo (`error`). Solo se borra al confirmarse, en un conflicto, con un 422 (la respuesta no vale) o al cerrarse.
+ * - `dispose()` lo apaga del todo (ni temporizadores ni reintentos): lo no confirmado sigue en `storage` para la próxima instancia.
  * - 409 `QUIZ_STALE_ANSWER` (otra pestaña guardó un `seq` mayor): gana el servidor. Se adopta su respuesta y su `seq` y se emite
  *   `conflict`; nunca se pisa en silencio. Si el servidor tiene la misma respuesta (el envío había llegado), cuenta como guardado.
  * - 409 `QUIZ_ATTEMPT_CLOSED` o `COURSE_READ_ONLY`: el intento ya no admite cambios. Se vacía la cola y `storage` y se emite `closed`.
  */
 
-export type AutosaveStatus = 'pending' | 'saving' | 'saved' | 'unsaved' | 'error';
+export type AutosaveStatus = 'pending' | 'saving' | 'saved' | 'unsaved' | 'auth' | 'error';
 export type ClosedCode = 'QUIZ_ATTEMPT_CLOSED' | 'COURSE_READ_ONLY';
 export type AutosaveEvent =
   | { type: 'status'; position: number; status: AutosaveStatus }
@@ -65,8 +69,8 @@ interface Slot {
   seq: number;
   /** El último cambio, si aún no se mandó. */
   draft?: { response: QuizResponse | null };
-  /** El último envío, si no se confirmó (para reintentar). */
-  unconfirmed?: { response: QuizResponse | null };
+  /** El último envío, si no se confirmó (para reintentar con el mismo `seq`; sin `seq` si aún no salió). */
+  unconfirmed?: { response: QuizResponse | null; seq?: number };
   timer?: unknown;
   inflight?: Promise<void>;
   retries: number;
@@ -86,13 +90,16 @@ function normalize(r: QuizResponse | null): unknown {
   }
 }
 
-/** El servidor no respondió (red caída, 5xx): se reintenta. */
+/** El servidor no respondió (red caída, 5xx, 429): se reintenta. */
 const transient = (e: unknown) => !isApiError(e) || e.status >= 500 || e.status === 0 || e.status === 429;
+/** Sesión caída o sin permiso (p. ej. expiró a mitad del examen): se conserva y se reintenta tras volver a entrar. */
+const auth = (e: unknown) => isApiError(e) && (e.status === 401 || e.status === 403);
 
 export function createAutosave({ attemptId, send, storage = null, seqs, delayMs = 800, timers = globalTimers }: AutosaveOptions): Autosave {
   const slots = new Map<number, Slot>();
   const listeners = new Set<(e: AutosaveEvent) => void>();
   let closed = false;
+  let disposed = false;
 
   const key = (position: number) => `quiz:${attemptId}:${position}`;
   const emit = (e: AutosaveEvent) => listeners.forEach((l) => l(e));
@@ -128,12 +135,17 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
   function sendNow(position: number) {
     const s = slot(position);
     clearTimer(s);
-    if (closed || s.inflight) return;
-    const next = s.draft ?? s.unconfirmed;
-    if (!next) return;
-    s.draft = undefined;
-    s.unconfirmed = next;
-    const body: AnswerInput = { response: next.response, seq: ++s.seq };
+    if (closed || disposed || s.inflight) return;
+    let body: AnswerInput;
+    if (s.draft) {
+      body = { response: s.draft.response, seq: ++s.seq };
+      s.draft = undefined;
+    } else if (s.unconfirmed) {
+      // Reintento del mismo envío: el mismo `seq` (si el primero llegó, el servidor responde 409 con lo mismo y cuenta como guardado).
+      body = { response: s.unconfirmed.response, seq: s.unconfirmed.seq ?? ++s.seq };
+      s.seq = Math.max(s.seq, body.seq);
+    } else return;
+    s.unconfirmed = { response: body.response, seq: body.seq };
     store(position, body);
     status(position, 'saving');
     s.inflight = send(position, body).then(
@@ -162,24 +174,29 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
           status(position, 'saved');
           return;
         }
-        if (transient(e)) {
-          status(position, 'unsaved');
-          if (!s.draft) s.timer = timers.setTimeout(() => sendNow(position), Math.min(MAX_RETRY_MS, 1000 * 2 ** s.retries++));
+        if (transient(e) || auth(e)) {
+          status(position, auth(e) ? 'auth' : 'unsaved');
+          if (!s.draft && !disposed) s.timer = timers.setTimeout(() => sendNow(position), Math.min(MAX_RETRY_MS, 1000 * 2 ** s.retries++));
           return;
         }
-        // Cualquier otro rechazo (422, 404…) no mejora reintentando.
-        s.unconfirmed = undefined;
-        if (!s.draft) { forget(position); status(position, 'error'); }
+        if (isApiError(e) && e.status === 422) {
+          // La respuesta no vale (no debería pasar: la pantalla solo manda formas válidas): reintentarla no sirve.
+          s.unconfirmed = undefined;
+          if (!s.draft) { forget(position); status(position, 'error'); }
+          return;
+        }
+        // Otro rechazo (404…): no se reintenta solo, pero la única copia de la respuesta se conserva (sale con `retryNow`).
+        if (!s.draft) status(position, 'error');
       },
     ).finally(() => {
       s.inflight = undefined;
-      if (!closed && s.draft && s.timer === undefined) sendNow(position);
+      if (!closed && !disposed && s.draft && s.timer === undefined) sendNow(position);
     });
   }
 
   return {
     change(position, response) {
-      if (closed) return;
+      if (closed || disposed) return;
       const s = slot(position);
       s.draft = { response };
       store(position, { response });
@@ -215,7 +232,7 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
         // Con un `seq` que el servidor ya alcanzó, lo suyo es igual o más nuevo (este envío llegó, u otra pestaña escribió después).
         if (typeof saved.seq === 'number' && saved.seq <= serverSeq) { forget(position); continue; }
         out[position] = saved.response;
-        slot(position).unconfirmed = { response: saved.response };
+        slot(position).unconfirmed = { response: saved.response, seq: saved.seq };
       }
       return out;
     },
@@ -228,6 +245,7 @@ export function createAutosave({ attemptId, send, storage = null, seqs, delayMs 
     },
 
     dispose() {
+      disposed = true;
       for (const s of slots.values()) clearTimer(s);
       listeners.clear();
     },

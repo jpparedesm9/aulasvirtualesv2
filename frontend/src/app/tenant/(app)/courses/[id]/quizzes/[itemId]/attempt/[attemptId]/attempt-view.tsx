@@ -42,8 +42,9 @@ export function AttemptView({ courseId, itemId, attemptId }: { courseId: string;
   // Por qué cambió la pantalla (enviado, se acabó el tiempo, el servidor ya lo había cerrado…): encabeza la revisión.
   const [notice, setNotice] = useState<AttemptNotice | null>(null);
 
-  if (query.isPending) return <div className="grid gap-5" aria-busy="true"><Skeleton className="h-10 w-64" /><Skeleton className="h-64" /></div>;
-  if (!query.data) {
+  // Nunca desde una copia vieja en caché: el contador (serverNow), las respuestas y los seq salen de la lectura de este montaje.
+  if (query.isPending || !query.isFetchedAfterMount) return <div className="grid gap-5" aria-busy="true"><Skeleton className="h-10 w-64" /><Skeleton className="h-64" /></div>;
+  if (query.isError || !query.data) {
     return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void query.refetch()}>{tc('retry')}</Button>}>{quizErrorMessage(query.error, te, 'quiz')}</Alert>;
   }
   const attempt = query.data;
@@ -100,6 +101,9 @@ function InProgress({ courseId, itemId, attempt, notice, onNotice, onSubmitted, 
   const headings = useRef(new Map<number, HTMLHeadingElement>());
   const [focusRequest, setFocusRequest] = useState<{ position: number } | null>(null);
   const expiredOffline = useRef(false);
+  const timeUpRetry = useRef<{ timer?: ReturnType<typeof setTimeout>; attempts: number }>({ attempts: 0 });
+  // Montajes vivos de esta instancia (en desarrollo, StrictMode desmonta y vuelve a montar): solo se apaga el autoguardado si nadie volvió.
+  const mounted = useRef(0);
 
   // Los eventos del autoguardado y de la red llegan después del montaje: leen la versión actual de estas funciones (se fija tras cada render).
   const latest = useRef<{ onClosed: (code: ClosedCode) => void; finish: (reason: 'submitted' | 'timeUp') => Promise<void> } | null>(null);
@@ -111,10 +115,15 @@ function InProgress({ courseId, itemId, attempt, notice, onNotice, onSubmitted, 
         setConflicts((c) => new Set(c).add(e.position));
       } else latest.current?.onClosed(e.code);
     });
+    mounted.current += 1;
+    const retry = timeUpRetry.current; // el mismo objeto durante toda la vida de la pantalla (solo cambian sus campos)
     autosave.retryNow();
     const online = () => {
       autosave.retryNow();
-      if (expiredOffline.current) void latest.current?.finish('timeUp');
+      if (expiredOffline.current) {
+        clearTimeout(retry.timer);
+        void latest.current?.finish('timeUp');
+      }
     };
     const hidden = () => { if (document.visibilityState === 'hidden') void autosave.flush(); };
     window.addEventListener('online', online);
@@ -123,8 +132,11 @@ function InProgress({ courseId, itemId, attempt, notice, onNotice, onSubmitted, 
       off();
       window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', hidden);
-      // Al salir de la pantalla no se espera a la pausa: lo pendiente sale ya (y queda en el navegador si falla).
-      void autosave.flush();
+      clearTimeout(retry.timer);
+      // Al salir de la pantalla no se espera a la pausa: lo pendiente sale ya. Después se apaga (sin reintentos huérfanos que pisen una
+      // respuesta más nueva); lo que no se confirmó queda en el navegador y lo recupera la próxima pantalla.
+      mounted.current -= 1;
+      void autosave.flush().finally(() => { if (mounted.current === 0) autosave.dispose(); });
     };
   }, [autosave]);
 
@@ -140,9 +152,13 @@ function InProgress({ courseId, itemId, attempt, notice, onNotice, onSubmitted, 
     } catch (e) {
       if (isApiError(e) && CLOSED.has(e.code)) onClosed(e.code as ClosedCode);
       else if (reason === 'timeUp' && !(isApiError(e) && e.status < 500)) {
-        // Sin conexión al vencer: el servidor lo envía igual con lo guardado; al volver la red se pide la revisión.
+        // Sin conexión (o el servidor falló) al vencer: el servidor lo envía igual con lo guardado. Se vuelve a pedir con espera creciente
+        // (2 s, 4 s… hasta 30 s) y enseguida al volver la red; enviar es idempotente.
         expiredOffline.current = true;
         onNotice('timeUpOffline');
+        const retry = timeUpRetry.current;
+        clearTimeout(retry.timer);
+        retry.timer = setTimeout(() => void latest.current?.finish('timeUp'), Math.min(30_000, 2_000 * 2 ** retry.attempts++));
       } else setError(quizErrorMessage(e, te, 'quiz'));
     }
   };

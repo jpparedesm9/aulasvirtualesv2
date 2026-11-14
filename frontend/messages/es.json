@@ -5615,6 +5615,7 @@
         "saved": "Guardado",
         "unsaved": "Sin guardar",
         "unsavedDetail": "Sin conexión: tus respuestas quedan en este navegador y se enviarán al volver la conexión.",
+        "authDetail": "Tu sesión expiró: vuelve a entrar. Tus respuestas están guardadas en este navegador y se enviarán al volver.",
         "error": "Una respuesta no se pudo guardar: revísala y vuelve a intentarlo."
       },
       "summary": {
@@ -5631,7 +5632,7 @@
         "timeUp": "Se acabó el tiempo: el intento se envió con lo que estaba guardado.",
         "closed": "El intento ya se había enviado con lo que estaba guardado (se acabó el tiempo o se envió desde otra ventana). Las respuestas que no se llegaron a guardar se descartaron.",
         "readOnly": "El periodo del curso se cerró: el intento ya no admite cambios y se envía solo con lo que estaba guardado.",
-        "timeUpOffline": "Se acabó el tiempo y no hay conexión. El intento se envía con lo que estaba guardado; al volver la conexión verás la revisión."
+        "timeUpOffline": "Se acabó el tiempo y no se pudo confirmar el envío (sin conexión o un fallo del servidor). El intento se envía igual con lo que estaba guardado; en cuanto se pueda, verás la revisión."
       },
       "input": {
         "chooseOne": "Elige una respuesta",

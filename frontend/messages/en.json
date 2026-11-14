@@ -5615,6 +5615,7 @@
         "saved": "Saved",
         "unsaved": "Not saved",
         "unsavedDetail": "You're offline: your answers stay in this browser and will be sent when the connection is back.",
+        "authDetail": "Your session expired: sign in again. Your answers are kept in this browser and will be sent when you're back.",
         "error": "An answer couldn't be saved: check it and try again."
       },
       "summary": {
@@ -5631,7 +5632,7 @@
         "timeUp": "Time is up: the attempt was submitted with what was saved.",
         "closed": "The attempt had already been submitted with what was saved (time ran out or it was submitted from another window). Answers that weren't saved were discarded.",
         "readOnly": "The course period has closed: the attempt no longer accepts changes and is submitted automatically with what was saved.",
-        "timeUpOffline": "Time is up and you're offline. The attempt is submitted with what was saved; you'll see the review when the connection is back."
+        "timeUpOffline": "Time is up and the submission couldn't be confirmed (offline or a server error). The attempt is submitted anyway with what was saved; you'll see the review as soon as possible."
       },
       "input": {
         "chooseOne": "Choose one answer",

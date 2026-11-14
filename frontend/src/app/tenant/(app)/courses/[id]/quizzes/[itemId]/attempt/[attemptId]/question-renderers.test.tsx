@@ -60,7 +60,7 @@ describe('QuestionInput', () => {
 
   it('respuesta corta: un campo de texto; vacío borra la respuesta', async () => {
     const { last } = setup(shortAnswer());
-    const input = screen.getByRole('textbox', { name: 'Tu respuesta' });
+    const input = screen.getByRole('textbox', { name: 'Pregunta 1 Tu respuesta' });
     await userEvent.type(input, 'Lima');
     expect(last()).toEqual({ type: 'text', value: 'Lima' });
     await userEvent.clear(input);
@@ -69,7 +69,7 @@ describe('QuestionInput', () => {
 
   it('numérica: teclado decimal y la ayuda de que la coma es el separador decimal', async () => {
     const { last } = setup(numerical());
-    const input = screen.getByRole('textbox', { name: 'Tu respuesta' });
+    const input = screen.getByRole('textbox', { name: 'Pregunta 1 Tu respuesta' });
     expect(input).toHaveAttribute('inputmode', 'decimal');
     expect(input).toHaveAccessibleDescription(/coma.*separador decimal/i);
     await userEvent.type(input, '3,5');
@@ -114,7 +114,7 @@ describe('QuestionInput', () => {
 
   it('ensayo: área de texto con contador de palabras y los límites', async () => {
     const { last } = setup(essay());
-    const area = screen.getByRole('textbox', { name: 'Tu respuesta' });
+    const area = screen.getByRole('textbox', { name: 'Pregunta 1 Tu respuesta' });
     expect(area).toHaveAccessibleDescription(/Entre 2 y 10 palabras/);
     await userEvent.type(area, 'La planta  usa luz');
     expect(last()).toEqual({ type: 'text', value: 'La planta  usa luz' });
@@ -134,6 +134,9 @@ describe('QuestionInput', () => {
   it('todos los tipos son accesibles', async () => {
     const all = [q({ response: { type: 'chosen', optionIds: ['o1'] } }), multi({ position: 2 }), trueFalse({ position: 3 }), shortAnswer({ position: 4 }), numerical({ position: 5 }), matching({ position: 6 }), ordering({ position: 7 }), essay({ position: 8 })];
     const { container } = render(<div>{all.map((x) => <QuestionInput key={x.position} question={x} label={`Pregunta ${x.position}`} response={x.response ?? null} onChange={vi.fn()} />)}</div>);
+    // Los campos de texto se distinguen por su pregunta, no solo por «Tu respuesta».
+    expect(screen.getAllByRole('textbox').map((x) => x.getAttribute('aria-labelledby')!.split(' ').map((id) => document.getElementById(id)!.textContent).join(' ')))
+      .toEqual(['Pregunta 4 Tu respuesta', 'Pregunta 5 Tu respuesta', 'Pregunta 8 Tu respuesta']);
     await expectNoA11yViolations(container);
   });
 });

@@ -145,13 +145,27 @@ const textOf = (r: QuizResponse | null) => (r?.type === 'text' ? r.value : '');
 const asText = (value: string): QuizResponse | null => (value.trim() === '' ? null : { type: 'text', value });
 
 /** Respuesta corta y numérica. La numérica abre el teclado decimal y avisa que la coma es el separador decimal (el servidor lee «1,000» como 1). */
-function TextAnswer({ response, onChange, disabled, numeric = false }: QuestionInputProps & { numeric?: boolean }) {
+/**
+ * «Tu respuesta» se repite en cada pregunta: el nombre accesible lleva delante la pregunta («Pregunta 3 Tu respuesta») para que cada campo
+ * se distinga en la lista de controles del lector de pantalla.
+ */
+function AnswerLabel({ id, label }: { id: string; label: string }) {
+  const t = useTranslations('quiz.attempt.input');
+  return (
+    <>
+      <span id={`${id}-q`} className="sr-only">{label}</span>
+      <label id={`${id}-l`} htmlFor={id} className="text-sm font-medium text-fg-primary">{t('answer')}</label>
+    </>
+  );
+}
+
+function TextAnswer({ label, response, onChange, disabled, numeric = false }: QuestionInputProps & { numeric?: boolean }) {
   const t = useTranslations('quiz.attempt.input');
   const id = useId();
   return (
     <div className="grid gap-2 sm:max-w-md">
-      <label htmlFor={id} className="text-sm font-medium text-fg-primary">{t('answer')}</label>
-      <Input id={id} value={textOf(response)} disabled={disabled} autoComplete="off" spellCheck={!numeric} maxLength={1000}
+      <AnswerLabel id={id} label={label} />
+      <Input id={id} aria-labelledby={`${id}-q ${id}-l`} value={textOf(response)} disabled={disabled} autoComplete="off" spellCheck={!numeric} maxLength={1000}
         inputMode={numeric ? 'decimal' : undefined} aria-describedby={numeric ? `${id}-hint` : undefined}
         onChange={(e) => onChange(asText(e.target.value))} />
       {numeric ? <p id={`${id}-hint`} className="text-xs text-fg-muted">{t('decimalHint')}</p> : null}
@@ -243,7 +257,7 @@ function Ordering({ question, label, response, onChange, disabled }: QuestionInp
 
 const countWords = (s: string) => (s.trim() ? s.trim().split(/\s+/u).length : 0);
 
-function Essay({ question, response, onChange, disabled }: QuestionInputProps) {
+function Essay({ question, label, response, onChange, disabled }: QuestionInputProps) {
   const t = useTranslations('quiz.attempt.input');
   const id = useId();
   const value = textOf(response);
@@ -253,9 +267,9 @@ function Essay({ question, response, onChange, disabled }: QuestionInputProps) {
   const outside = (min != null && words > 0 && words < min) || (max != null && words > max);
   return (
     <div className="grid gap-2">
-      <label htmlFor={id} className="text-sm font-medium text-fg-primary">{t('answer')}</label>
+      <AnswerLabel id={id} label={label} />
       {limits ? <p id={`${id}-limits`} className="text-xs text-fg-muted">{limits}</p> : null}
-      <Textarea id={id} rows={8} value={value} disabled={disabled} maxLength={100_000} aria-describedby={limits ? `${id}-limits` : undefined} onChange={(e) => onChange(asText(e.target.value))} />
+      <Textarea id={id} aria-labelledby={`${id}-q ${id}-l`} rows={8} value={value} disabled={disabled} maxLength={100_000} aria-describedby={limits ? `${id}-limits` : undefined} onChange={(e) => onChange(asText(e.target.value))} />
       <p className={cn('text-xs tabular-nums', outside ? 'font-medium text-status-warning-fg' : 'text-fg-muted')}>{t('words', { count: words })}</p>
     </div>
   );

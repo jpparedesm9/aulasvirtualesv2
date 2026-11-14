@@ -183,14 +183,17 @@ export function usePreviewAttempt(courseId: string, itemId: string) {
 export const attemptKey = (courseId: string, itemId: string, attemptId: string) => [...quizKey(courseId, itemId), 'attempt', attemptId] as const;
 
 /**
- * El intento. No se relee solo (ni al volver a la pestaña ni a la red): la pantalla lleva sus respuestas en memoria y el autoguardado, y
- * `serverNow` se toma al cargar para el contador. Se relee a propósito cuando el servidor dice que el intento se cerró.
+ * El intento. Se lee de nuevo cada vez que se monta la pantalla (`refetchOnMount: 'always'`): el contador toma `serverNow` al cargar y
+ * el autoguardado sigue los `seq` del servidor, así que nunca se arranca de una copia vieja (la pantalla espera a la lectura nueva). Con la
+ * pantalla abierta no se relee solo (ni al volver a la pestaña ni a la red): lleva sus respuestas en memoria; se relee a propósito cuando
+ * el servidor dice que el intento se cerró.
  */
 export function useAttempt(courseId: string, itemId: string, attemptId: string) {
   return useQuery<AttemptDto>({
     queryKey: attemptKey(courseId, itemId, attemptId),
     queryFn: () => quizApi.attempt(courseId, itemId, attemptId),
     staleTime: Infinity,
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });

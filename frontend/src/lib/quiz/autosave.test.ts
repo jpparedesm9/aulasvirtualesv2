@@ -99,6 +99,8 @@ describe('createAutosave', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(calls).toHaveLength(4);
     expect(calls.at(-1)!.body.response).toEqual(chosen('a'));
+    // Cada reintento repite el mismo envío con el mismo seq: no lo sube.
+    expect(calls.map((c) => c.body.seq)).toEqual([4, 4, 4, 4]);
     expect(storage.data.has('quiz:at1:1')).toBe(false);
     expect(events.at(-1)).toEqual({ type: 'status', position: 1, status: 'saved' });
     expect(autosave.pending()).toEqual([]);
@@ -173,7 +175,77 @@ describe('createAutosave', () => {
     expect(autosave.pending()).toEqual([]);
   });
 
-  it('otro error (p. ej. 422) se avisa y no se reintenta', async () => {
+  it('un cambio después de un envío fallido sale con el seq siguiente (el reintento viejo nunca le gana)', async () => {
+    let online = false;
+    const { autosave, calls } = setup({ reply: () => (online ? Promise.resolve() : Promise.reject(offline())) });
+    autosave.change(1, chosen('a'));
+    await vi.advanceTimersByTimeAsync(800);
+    await vi.advanceTimersByTimeAsync(1000);
+    online = true;
+    autosave.change(1, chosen('b'));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls.map((c) => [c.body.response, c.body.seq])).toEqual([[chosen('a'), 4], [chosen('a'), 4], [chosen('b'), 5]]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('dispose: deja de reintentar (también lo que estaba en vuelo) y conserva lo no confirmado para la próxima instancia', async () => {
+    let fail!: (e: unknown) => void;
+    const storage = memoryStorage();
+    const { autosave, calls } = setup({ storage, reply: (_p, _b, n) => (n === 1 ? new Promise((_r, rej) => { fail = rej; }) : Promise.reject(offline())) });
+    autosave.change(1, chosen('a'));
+    autosave.change(2, { type: 'text', value: 'x' });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls).toHaveLength(2);
+    autosave.dispose();
+    fail(offline());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(2);
+    autosave.change(1, chosen('z'));
+    autosave.retryNow();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toEqual({ response: chosen('a'), seq: 4 });
+    // La pantalla siguiente lo recupera y lo manda ella (con su seq; el servidor sigue en 3).
+    const next = setup({ storage, seqs: { 1: 3, 2: 0 } });
+    expect(next.autosave.restore()).toEqual({ 1: chosen('a'), 2: { type: 'text', value: 'x' } });
+    next.autosave.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(next.calls.map((c) => [c.position, c.body.seq])).toEqual([[1, 4], [2, 1]]);
+  });
+
+  it.each([401, 403])('%i (sesión caída): conserva la respuesta en el navegador, avisa «auth» y la manda al volver a entrar', async (status) => {
+    let signedIn = false;
+    const { autosave, calls, storage, events } = setup({ reply: () => (signedIn ? Promise.resolve() : Promise.reject(conflict(status, status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'))) });
+    autosave.change(1, chosen('a'));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(events.at(-1)).toEqual({ type: 'status', position: 1, status: 'auth' });
+    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toEqual({ response: chosen('a'), seq: 4 });
+    expect(autosave.pending()).toEqual([1]);
+    signedIn = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map((c) => c.body.seq)).toEqual([4, 4]);
+    expect(storage.data.size).toBe(0);
+    expect(events.at(-1)).toEqual({ type: 'status', position: 1, status: 'saved' });
+  });
+
+  it('404 u otro rechazo: avisa «error», no reintenta solo y conserva la única copia (sale con retryNow)', async () => {
+    let found = false;
+    const { autosave, calls, storage, events } = setup({ reply: () => (found ? Promise.resolve() : Promise.reject(conflict(404, 'NOT_FOUND'))) });
+    autosave.change(1, chosen('a'));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(events.at(-1)).toEqual({ type: 'status', position: 1, status: 'error' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(1);
+    expect(storage.data.has('quiz:at1:1')).toBe(true);
+    found = true;
+    autosave.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.map((c) => c.body.seq)).toEqual([4, 4]);
+    expect(storage.data.size).toBe(0);
+  });
+
+  it('un 422 (respuesta inválida) se avisa, se descarta y no se reintenta', async () => {
     const { autosave, calls, storage, events } = setup({ reply: () => Promise.reject(conflict(422, 'VALIDATION')) });
     autosave.change(1, chosen('a'));
     await vi.advanceTimersByTimeAsync(800);
