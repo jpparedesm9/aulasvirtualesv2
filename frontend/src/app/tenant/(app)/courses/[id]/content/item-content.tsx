@@ -22,6 +22,9 @@ const LazyAssignmentPanel = dynamic(() => import('./assignment-panel').then((m) 
 /** El cuestionario (vista del estudiante o panel del personal), igual que la tarea: su propio chunk, solo en el aula. */
 const LazyQuizPanel = dynamic(() => import('./quiz-panel').then((m) => m.QuizPanel),
   { loading: () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div> });
+/** La actividad SCORM (vista del estudiante o panel del personal): su propio chunk, solo en el aula. */
+const LazyScormPanel = dynamic(() => import('./scorm-panel').then((m) => m.ScormPanel),
+  { loading: () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div> });
 
 export const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
 export function isYouTubeEmbed(url: string | null | undefined): boolean {
@@ -51,6 +54,7 @@ export function ItemContent({ courseId, item, initialTime, canEdit = false }: { 
   useCompleteOnOpen(courseId, item.id, tracked && (item.kind === 'FILE' || item.kind === 'LINK'));
   if (item.kind === 'ASSIGNMENT') return <LazyAssignmentPanel courseId={courseId} item={item} />;
   if (item.kind === 'QUIZ') return <LazyQuizPanel courseId={courseId} item={item} canEdit={canEdit} />;
+  if (item.kind === 'SCORM') return <LazyScormPanel courseId={courseId} item={item} canEdit={canEdit} />;
   if (item.kind === 'FORUM') return <div><Link href={forumHref(courseId, item.id)} variant="button" buttonVariant="primary">{t('goToForum')}</Link></div>;
   if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer courseId={courseId} itemId={item.id} title={item.title} status={item.video.status} provider={item.video.provider} initialTime={initialTime} durationSeconds={item.video.durationSeconds}
     hasKnowledge={item.video.hasKnowledge === true} canEdit={canEdit} item={item} />;

@@ -2521,12 +2521,16 @@
   "kindFORUM": "Foro",
   "kindASSIGNMENT": "Tarea",
   "kindQUIZ": "Cuestionario",
+  "kindSCORM": "Paquete SCORM",
   "addAssignment": "Tarea",
   "viewSubmissions": "Ver entregas",
   "viewSubmissionsOf": "Ver entregas de «{title}»",
   "addQuiz": "Cuestionario",
   "configureQuiz": "Configurar",
   "configureQuizOf": "Configurar «{title}»",
+  "addScorm": "Paquete SCORM",
+  "configureScorm": "Configurar",
+  "configureScormOf": "Configurar «{title}»",
   "search": "Buscar en el contenido",
   "searchEmpty": "Nada coincide con «{query}»",
   "itemCount": "{count, plural, =0 {Sin elementos} one {# elemento} other {# elementos}}",
@@ -5099,6 +5103,75 @@
           }
         }
       }
+    }
+  },
+  "scorm": {
+    "add": {
+      "title": "Paquete SCORM", "body": "Sube un paquete SCORM 1.2 o 2004 (.zip). Se crea en borrador y se procesa en segundo plano; después, con «Configurar», ajusta sus fechas e intentos.",
+      "titleLabel": "Título", "titleError": "Escribe un título de hasta {max} caracteres.", "fileLabel": "Paquete (.zip)", "fileHelp": "Máximo {max}. Solo archivos .zip.",
+      "fileRequired": "Elige el archivo .zip del paquete.", "fileType": "Solo se admiten paquetes en formato .zip.", "fileTooLarge": "El archivo supera el máximo de {max}.",
+      "blockLabel": "Apartado", "blockHelp": "Para un paquete SCORM se propone «Recursos de aprendizaje».", "create": "Agregar paquete", "uploading": "Subiendo el paquete",
+      "processing": "Procesando el paquete…", "created": "Paquete agregado en borrador. Se está procesando."
+    },
+    "panel": {
+      "loadError": "No se pudo cargar la actividad.", "noAccess": "Solo quien edita el curso o califica ve la configuración de esta actividad.", "editorTitle": "Configurar «{title}»",
+      "tabsLabel": "Secciones de la actividad SCORM", "tabs": { "settings": "Configuración", "package": "Paquete", "results": "Resultados" }, "draft": "Borrador",
+      "attemptsCount": "{count, plural, =0 {Sin intentos} one {# intento} other {# intentos}}", "preview": "Vista previa", "previewHelp": "Se abre sin guardar nada.",
+      "previewUnavailable": "La vista previa estará lista cuando el paquete termine de procesarse.", "unavailable": "El contenido SCORM no está disponible"
+    },
+    "student": {
+      "details": "Datos de la actividad", "opensAt": "Abre", "closesAt": "Cierra", "attempts": "Intentos", "attemptsOf": "{used} de {allowed} usados", "attemptsUnlimited": "{used} usados, sin límite",
+      "grade": "Nota", "gradeOf": "{grade} de {max}", "unavailable": "El contenido SCORM no está disponible", "unavailableDetail": "Todavía no se puede abrir. Si el problema sigue, avisa a tu docente.",
+      "notOpen": "Aún no está abierto", "notOpenDetail": "Abre el {date}.", "closed": "Cerrado", "closedDetail": "Ya no se pueden iniciar ni continuar intentos.",
+      "inProgress": "Tienes un intento en curso", "inProgressDetail": "Continúa donde lo dejaste.", "open": "Abierto", "openUntil": "Puedes abrirlo hasta el {date}.", "openNoClose": "Puedes abrirlo cuando quieras.",
+      "noAttempts": "Ya usaste todos tus intentos", "noAttemptsDetail": "Puedes revisar tus intentos anteriores.", "finished": "Terminaste el contenido", "finishedDetail": "Puedes revisarlo o, si te quedan intentos, empezar uno nuevo.",
+      "start": "Comenzar", "continue": "Continuar", "newAttempt": "Nuevo intento", "review": "Revisar", "yourAttempts": "Tus intentos", "attempt": "Intento {number}",
+      "state": { "IN_PROGRESS": "En curso", "FINISHED": "Terminado" }, "lastActivity": "Última actividad: {date}", "startedAt": "Empezó el {date}", "loadError": "No se pudo cargar la actividad."
+    },
+    "methods": {
+      "score": { "AVERAGE": "El promedio de los módulos", "HIGHEST": "El mejor módulo", "SUM": "La suma de los módulos", "COMPLETED_SCOS": "Módulos completados" },
+      "attempt": { "HIGHEST": "El mejor intento", "AVERAGE": "El promedio", "FIRST": "El primero", "LAST": "El último" },
+      "completion": { "ALL_SCOS": "Al terminar todos los módulos", "FIRST_LAUNCH": "Al empezar el primer módulo" }
+    },
+    "settings": {
+      "title": "Título", "openAt": "Abre", "openAtHelp": "Sin fecha: abierto desde ya.", "closeAt": "Cierra", "closeAtHelp": "Sin fecha: nunca cierra.", "attempts": "Intentos permitidos", "unlimited": "Ilimitados",
+      "scoreMethod": "Nota de un intento", "scoreMethodHelp": "Cómo se combinan los puntajes de los módulos.", "attemptMethod": "Nota entre intentos", "maxPoints": "Nota máxima", "maxPointsHelp": "De 0,01 a 1000, con hasta 2 decimales.",
+      "completion": "Se da por hecha", "save": "Guardar cambios", "saved": "Cambios guardados.", "nothingToSave": "No hay cambios que guardar.", "fixErrors": "Revisa los campos marcados.",
+      "errors": { "title": "Escribe un título de hasta 255 caracteres.", "invalidDate": "Escribe una fecha válida.", "beforeOpen": "El cierre debe ser posterior a la apertura.", "maxPoints": "Escribe una nota mayor que 0 y de hasta 1000, con 2 decimales como máximo.",
+        "maxAttempts": "Elige de 1 a 10 intentos, o ilimitados.", "invalid": "Ese valor no es válido." }
+    },
+    "package": {
+      "heading": "Paquete vigente", "version": "Versión", "version12": "SCORM 1.2", "version2004": "SCORM 2004", "versionPending": "Se sabrá al procesarlo", "status": "Estado", "files": "{count, plural, one {# archivo} other {# archivos}}", "size": "Tamaño descomprimido",
+      "statusLabel": { "PROCESSING": "Procesando", "READY": "Listo", "FAILED": "Con error", "UNAVAILABLE": "No disponible" },
+      "processing": "Procesando el paquete…", "failed": "El paquete no se pudo procesar", "unavailable": "Paquete no disponible: vuelve a subirlo", "noPackage": "Esta actividad aún no tiene paquete.",
+      "tree": "Módulos del paquete", "treeEmpty": "El paquete no trae módulos.", "kind": { "SCO": "Módulo", "ASSET": "Recurso", "FOLDER": "Carpeta" },
+      "replacementHeading": "Reemplazo", "replacementProcessing": "Procesando el reemplazo… El paquete vigente sigue activo hasta que termine.", "replacementFailed": "El reemplazo no se pudo procesar; sigue activo el paquete vigente.",
+      "replace": "Reemplazar paquete", "replaceHelp": "Los intentos ya empezados conservan el paquete con el que se abrieron. Máximo {max}.", "replaceBusy": "Hay un paquete en proceso: espera a que termine.", "replaceFile": "Archivo .zip del reemplazo",
+      "uploading": "Subiendo el paquete", "replaced": "Procesando el paquete…", "readOnly": "El curso es de solo lectura: no se puede cambiar el paquete.", "loadError": "No se pudo cargar el paquete."
+    },
+    "results": {
+      "heading": "Resultados", "noAccess": "Solo quien califica ve los resultados de esta actividad.", "tableLabel": "Resultados de la actividad SCORM", "filterLabel": "Filtrar por estado",
+      "states": { "NOT_STARTED": "Sin empezar", "IN_PROGRESS": "En curso", "FINISHED": "Terminado" }, "filters": { "all": "Todos", "NOT_STARTED": "Sin empezar", "IN_PROGRESS": "En curso", "FINISHED": "Terminados" }, "student": "Estudiante", "groups": "Paralelos", "state": "Estado", "attempts": "Intentos",
+      "grade": "Nota", "time": "Tiempo", "lastActivity": "Última actividad", "actions": "Acciones", "gradeOf": "{grade} de {max}", "noValue": "Sin dato", "empty": "Aún no hay estudiantes.", "emptyFiltered": "Nadie coincide con los filtros.",
+      "count": "{count, plural, =0 {Nadie en la lista} one {# persona en la lista} other {# personas en la lista}}", "loading": "Cargando los resultados", "loadMore": "Ver más personas", "loadError": "No se pudieron cargar los resultados.",
+      "loadMoreError": "No se pudieron cargar más personas.", "export": "Exportar CSV", "exportHelp": "Persona, intento, nota y estado de cada módulo, del paralelo elegido.", "seconds": "{seconds} s", "minutes": "{minutes} min", "hours": "{hours} h {minutes} min",
+      "view": "Ver los intentos de {name}", "detailTitle": "Intentos de {name}", "detailLoadError": "No se pudo cargar el detalle.", "detailEmpty": "Esta persona aún no tiene intentos.", "attempt": "Intento {number}",
+      "attemptMeta": "SCORM {version}", "finished": "Terminado", "inProgress": "En curso", "module": "Módulo", "score": "Puntaje", "scoreValue": "{percent} %", "moduleStatus": { "NOT_STARTED": "Sin empezar", "IN_PROGRESS": "En curso", "COMPLETED": "Completado", "PASSED": "Aprobado", "FAILED": "Reprobado" },
+      "delete": "Borrar intentos", "deleteOf": "Borrar los intentos de {name}", "deleteTitle": "¿Borrar los intentos de {name}?", "deleteBody": "Se borran todos sus intentos de esta actividad y su nota. Esto no se puede deshacer.", "deleteConfirm": "Borrar intentos",
+      "deleted": "{count, plural, one {Se borró # intento.} other {Se borraron # intentos.}}"
+    },
+    "failure": {
+      "not-zip": "El archivo no es un .zip válido.", "too-large": "El paquete descomprimido es demasiado grande (máximo 2 GiB) o está comprimido de forma sospechosa.", "too-many-files": "El paquete tiene más de 20 000 archivos.",
+      "unsafe-path": "El paquete tiene rutas no permitidas (.., rutas absolutas o enlaces).", "no-manifest": "No se encontró imsmanifest.xml en la raíz del paquete.", "bad-manifest": "El imsmanifest.xml no se pudo leer.",
+      "no-launch": "El paquete no tiene ningún módulo que se pueda abrir.", "unsupported": "Es un paquete AICC; solo se admite SCORM 1.2 y 2004.", "quota": "No queda espacio en la cuota de archivos de la institución.",
+      "storage": "No se pudo guardar el paquete; vuelve a intentarlo.", "unknown": "No se pudo procesar el paquete."
+    },
+    "errors": {
+      "generic": "No se pudo completar la acción. Inténtalo de nuevo.", "notZip": "Solo se admiten paquetes en formato .zip.", "processing": "Ya hay un paquete en proceso: espera a que termine para subir otro.", "CONFLICT": "Algo cambió mientras tanto: vuelve a intentarlo.",
+      "SCORM_UNAVAILABLE": "El contenido SCORM no está disponible en esta institución.", "SCORM_NOT_READY": "El paquete todavía no está listo.", "SCORM_NOT_OPEN": "Esta actividad no está abierta en este momento.", "SCORM_NO_ATTEMPTS_LEFT": "No te quedan intentos en esta actividad.",
+      "SCORM_STALE_COMMIT": "Este contenido avanzó en otra ventana; se cargó el avance más reciente.", "SCORM_ATTEMPT_FINISHED": "Este intento ya terminó: no admite más cambios.", "COURSE_READ_ONLY": "El periodo de este curso está cerrado: es de solo lectura y no admite cambios.",
+      "ASSET_INVALID": "No se pudo procesar el archivo. Revisa que sea un .zip e inténtalo de nuevo.", "QUOTA_EXCEEDED": "No hay espacio disponible para subir este archivo.", "UPLOAD_TOO_LARGE": "El archivo supera el máximo permitido de {max}.", "UPLOAD_TOO_LARGE_GENERIC": "El archivo supera el tamaño máximo permitido.",
+      "FORBIDDEN": "No tienes permiso para hacer esto en la actividad.", "NOT_FOUND": "Esta actividad ya no existe o no está disponible.", "VALIDATION": "Revisa los datos e inténtalo de nuevo."
     }
   },
   "quiz": {

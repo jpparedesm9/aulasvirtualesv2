@@ -14,6 +14,7 @@ const AddLinkDialog = lazy(() => import('./add-link-dialog').then((m) => ({ defa
 const AddForumDialog = lazy(() => import('./add-forum-dialog').then((m) => ({ default: m.AddForumDialog })));
 const AddAssignmentDialog = lazy(() => import('./add-assignment-dialog').then((m) => ({ default: m.AddAssignmentDialog })));
 const AddQuizDialog = lazy(() => import('./add-quiz-dialog').then((m) => ({ default: m.AddQuizDialog })));
+const AddScormDialog = lazy(() => import('./add-scorm-dialog').then((m) => ({ default: m.AddScormDialog })));
 // La configuración del cuestionario desde el editor (sus tres pestañas): solo al pulsar «Configurar» en su fila.
 const QuizEditorDialog = lazy(() => import('./quiz-staff-panel').then((m) => ({ default: m.QuizEditorDialog })));
 
@@ -34,6 +35,14 @@ export function LazyAddQuizDialog(props: ComponentProps<typeof AddQuizDialog>) {
 }
 export function LazyQuizEditorDialog(props: ComponentProps<typeof QuizEditorDialog>) {
   return <Suspense fallback={<DialogLoading />}><QuizEditorDialog {...props} /></Suspense>;
+}
+// La configuración de la actividad SCORM desde el editor (sus tres pestañas): solo al pulsar «Configurar» en su fila.
+const ScormEditorDialog = lazy(() => import('./scorm-staff-panel').then((m) => ({ default: m.ScormEditorDialog })));
+export function LazyAddScormDialog(props: ComponentProps<typeof AddScormDialog>) {
+  return <Suspense fallback={<DialogLoading />}><AddScormDialog {...props} /></Suspense>;
+}
+export function LazyScormEditorDialog(props: ComponentProps<typeof ScormEditorDialog>) {
+  return <Suspense fallback={<DialogLoading />}><ScormEditorDialog {...props} /></Suspense>;
 }
 
 const loading = () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;

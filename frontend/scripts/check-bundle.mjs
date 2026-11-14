@@ -52,7 +52,10 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // de la cancelación (Turbopack reagrupa los chunks compartidos al haber módulos nuevos en otras rutas); el redondeo la llevó a 311. Límite 311.
 // «Mis certificados» (frente C, entrega 2, tarea 11): el ítem nuevo del menú de usuario (compartido por el shell de todas las rutas de la institución, ≈0,3 KB gzip)
 // deja la ficha del curso en 322 KB (264 inicial + 58 lazy) sobre los 321 anteriores, sin que la ficha cargue nada de «Mis certificados» (su página es otra ruta). Límite 322.
-const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/courses/[id]': 322, '/tenant/design': 305 };
+// «Paquete SCORM» (frente E, entrega 3, tarea 11), medido 2026-11-14: el elemento del menú «Agregar» con su comprobación de disponibilidad (módulo propio, sin el cliente completo),
+// el botón «Configurar» de la fila, el icono y los envoltorios `React.lazy` de los dos diálogos se montan al cargar la ficha (cuentan): 323 KB (265 inicial + 58 lazy), +1 KB sobre 322;
+// /tenant/design comparte esos chunks y pasa de 305 a 306 KB. El panel SCORM (`next/dynamic`, solo en el aula) y todo lo del personal (`React.lazy`) quedan fuera de la ficha. Límites 323 y 306.
+const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/courses/[id]': 323, '/tenant/design': 306 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));

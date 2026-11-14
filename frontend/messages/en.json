@@ -2521,12 +2521,16 @@
   "kindFORUM": "Forum",
   "kindASSIGNMENT": "Assignment",
   "kindQUIZ": "Quiz",
+  "kindSCORM": "SCORM package",
   "addAssignment": "Assignment",
   "viewSubmissions": "View submissions",
   "viewSubmissionsOf": "View submissions of “{title}”",
   "addQuiz": "Quiz",
   "configureQuiz": "Set up",
   "configureQuizOf": "Set up “{title}”",
+  "addScorm": "SCORM package",
+  "configureScorm": "Set up",
+  "configureScormOf": "Set up “{title}”",
   "search": "Search the content",
   "searchEmpty": "Nothing matches “{query}”",
   "itemCount": "{count, plural, =0 {No items} one {# item} other {# items}}",
@@ -5099,6 +5103,75 @@
           }
         }
       }
+    }
+  },
+  "scorm": {
+    "add": {
+      "title": "SCORM package", "body": "Upload a SCORM 1.2 or 2004 package (.zip). It is created as a draft and processed in the background; then use “Set up” to adjust its dates and attempts.",
+      "titleLabel": "Title", "titleError": "Enter a title of up to {max} characters.", "fileLabel": "Package (.zip)", "fileHelp": "Up to {max}. Only .zip files.",
+      "fileRequired": "Choose the package's .zip file.", "fileType": "Only .zip packages are supported.", "fileTooLarge": "The file exceeds the maximum of {max}.",
+      "blockLabel": "Section", "blockHelp": "A SCORM package is suggested for “Learning resources”.", "create": "Add package", "uploading": "Uploading the package",
+      "processing": "Processing the package…", "created": "Package added as a draft. It is being processed."
+    },
+    "panel": {
+      "loadError": "The activity could not be loaded.", "noAccess": "Only people who edit or grade the course can see this activity's settings.", "editorTitle": "Set up “{title}”",
+      "tabsLabel": "SCORM activity sections", "tabs": { "settings": "Settings", "package": "Package", "results": "Results" }, "draft": "Draft",
+      "attemptsCount": "{count, plural, =0 {No attempts} one {# attempt} other {# attempts}}", "preview": "Preview", "previewHelp": "Opens without saving anything.",
+      "previewUnavailable": "The preview will be ready once the package finishes processing.", "unavailable": "SCORM content is not available"
+    },
+    "student": {
+      "details": "Activity details", "opensAt": "Opens", "closesAt": "Closes", "attempts": "Attempts", "attemptsOf": "{used} of {allowed} used", "attemptsUnlimited": "{used} used, no limit",
+      "grade": "Grade", "gradeOf": "{grade} out of {max}", "unavailable": "SCORM content is not available", "unavailableDetail": "It cannot be opened yet. If the problem persists, let your teacher know.",
+      "notOpen": "Not open yet", "notOpenDetail": "Opens on {date}.", "closed": "Closed", "closedDetail": "Attempts can no longer be started or continued.",
+      "inProgress": "You have an attempt in progress", "inProgressDetail": "Pick up where you left off.", "open": "Open", "openUntil": "You can open it until {date}.", "openNoClose": "You can open it any time.",
+      "noAttempts": "You have used all your attempts", "noAttemptsDetail": "You can review your previous attempts.", "finished": "You finished the content", "finishedDetail": "You can review it or, if you have attempts left, start a new one.",
+      "start": "Start", "continue": "Continue", "newAttempt": "New attempt", "review": "Review", "yourAttempts": "Your attempts", "attempt": "Attempt {number}",
+      "state": { "IN_PROGRESS": "In progress", "FINISHED": "Finished" }, "lastActivity": "Last activity: {date}", "startedAt": "Started on {date}", "loadError": "The activity could not be loaded."
+    },
+    "methods": {
+      "score": { "AVERAGE": "The average of the modules", "HIGHEST": "The best module", "SUM": "The sum of the modules", "COMPLETED_SCOS": "Modules completed" },
+      "attempt": { "HIGHEST": "The best attempt", "AVERAGE": "The average", "FIRST": "The first", "LAST": "The last" },
+      "completion": { "ALL_SCOS": "When all modules are finished", "FIRST_LAUNCH": "When the first module is started" }
+    },
+    "settings": {
+      "title": "Title", "openAt": "Opens", "openAtHelp": "No date: open right away.", "closeAt": "Closes", "closeAtHelp": "No date: never closes.", "attempts": "Attempts allowed", "unlimited": "Unlimited",
+      "scoreMethod": "Grade of an attempt", "scoreMethodHelp": "How the modules' scores are combined.", "attemptMethod": "Grade across attempts", "maxPoints": "Maximum grade", "maxPointsHelp": "From 0.01 to 1000, with up to 2 decimals.",
+      "completion": "Counts as done", "save": "Save changes", "saved": "Changes saved.", "nothingToSave": "There are no changes to save.", "fixErrors": "Check the highlighted fields.",
+      "errors": { "title": "Enter a title of up to 255 characters.", "invalidDate": "Enter a valid date.", "beforeOpen": "The closing date must be after the opening date.", "maxPoints": "Enter a grade greater than 0 and up to 1000, with at most 2 decimals.",
+        "maxAttempts": "Choose from 1 to 10 attempts, or unlimited.", "invalid": "That value is not valid." }
+    },
+    "package": {
+      "heading": "Current package", "version": "Version", "version12": "SCORM 1.2", "version2004": "SCORM 2004", "versionPending": "Known once it is processed", "status": "Status", "files": "{count, plural, one {# file} other {# files}}", "size": "Unzipped size",
+      "statusLabel": { "PROCESSING": "Processing", "READY": "Ready", "FAILED": "Failed", "UNAVAILABLE": "Unavailable" },
+      "processing": "Processing the package…", "failed": "The package could not be processed", "unavailable": "Package unavailable: upload it again", "noPackage": "This activity has no package yet.",
+      "tree": "Package modules", "treeEmpty": "The package has no modules.", "kind": { "SCO": "Module", "ASSET": "Resource", "FOLDER": "Folder" },
+      "replacementHeading": "Replacement", "replacementProcessing": "Processing the replacement… The current package stays active until it finishes.", "replacementFailed": "The replacement could not be processed; the current package stays active.",
+      "replace": "Replace package", "replaceHelp": "Attempts already started keep the package they were opened with. Up to {max}.", "replaceBusy": "A package is being processed: wait for it to finish.", "replaceFile": "Replacement .zip file",
+      "uploading": "Uploading the package", "replaced": "Processing the package…", "readOnly": "The course is read-only: the package cannot be changed.", "loadError": "The package could not be loaded."
+    },
+    "results": {
+      "heading": "Results", "noAccess": "Only people who grade can see this activity's results.", "tableLabel": "SCORM activity results", "filterLabel": "Filter by status",
+      "states": { "NOT_STARTED": "Not started", "IN_PROGRESS": "In progress", "FINISHED": "Finished" }, "filters": { "all": "All", "NOT_STARTED": "Not started", "IN_PROGRESS": "In progress", "FINISHED": "Finished" }, "student": "Student", "groups": "Groups", "state": "Status", "attempts": "Attempts",
+      "grade": "Grade", "time": "Time", "lastActivity": "Last activity", "actions": "Actions", "gradeOf": "{grade} out of {max}", "noValue": "No data", "empty": "There are no students yet.", "emptyFiltered": "Nobody matches the filters.",
+      "count": "{count, plural, =0 {Nobody in the list} one {# person in the list} other {# people in the list}}", "loading": "Loading the results", "loadMore": "Show more people", "loadError": "The results could not be loaded.",
+      "loadMoreError": "More people could not be loaded.", "export": "Export CSV", "exportHelp": "Person, attempt, grade and status of each module, for the chosen group.", "seconds": "{seconds} s", "minutes": "{minutes} min", "hours": "{hours} h {minutes} min",
+      "view": "View {name}'s attempts", "detailTitle": "{name}'s attempts", "detailLoadError": "The details could not be loaded.", "detailEmpty": "This person has no attempts yet.", "attempt": "Attempt {number}",
+      "attemptMeta": "SCORM {version}", "finished": "Finished", "inProgress": "In progress", "module": "Module", "score": "Score", "scoreValue": "{percent}%", "moduleStatus": { "NOT_STARTED": "Not started", "IN_PROGRESS": "In progress", "COMPLETED": "Completed", "PASSED": "Passed", "FAILED": "Failed" },
+      "delete": "Delete attempts", "deleteOf": "Delete {name}'s attempts", "deleteTitle": "Delete {name}'s attempts?", "deleteBody": "All their attempts in this activity and their grade are deleted. This cannot be undone.", "deleteConfirm": "Delete attempts",
+      "deleted": "{count, plural, one {# attempt deleted.} other {# attempts deleted.}}"
+    },
+    "failure": {
+      "not-zip": "The file is not a valid .zip.", "too-large": "The unzipped package is too large (2 GiB maximum) or is suspiciously compressed.", "too-many-files": "The package has more than 20,000 files.",
+      "unsafe-path": "The package has disallowed paths (.., absolute paths or links).", "no-manifest": "imsmanifest.xml was not found at the root of the package.", "bad-manifest": "imsmanifest.xml could not be read.",
+      "no-launch": "The package has no module that can be opened.", "unsupported": "This is an AICC package; only SCORM 1.2 and 2004 are supported.", "quota": "There is no space left in the institution's file quota.",
+      "storage": "The package could not be saved; try again.", "unknown": "The package could not be processed."
+    },
+    "errors": {
+      "generic": "The action could not be completed. Try again.", "notZip": "Only .zip packages are supported.", "processing": "A package is already being processed: wait for it to finish before uploading another.", "CONFLICT": "Something changed in the meantime: try again.",
+      "SCORM_UNAVAILABLE": "SCORM content is not available at this institution.", "SCORM_NOT_READY": "The package is not ready yet.", "SCORM_NOT_OPEN": "This activity is not open right now.", "SCORM_NO_ATTEMPTS_LEFT": "You have no attempts left in this activity.",
+      "SCORM_STALE_COMMIT": "This content moved forward in another window; the latest progress was loaded.", "SCORM_ATTEMPT_FINISHED": "This attempt is already finished: it accepts no more changes.", "COURSE_READ_ONLY": "This course's period is closed: it is read-only and accepts no changes.",
+      "ASSET_INVALID": "The file could not be processed. Check that it is a .zip and try again.", "QUOTA_EXCEEDED": "There is no space available to upload this file.", "UPLOAD_TOO_LARGE": "The file exceeds the maximum of {max}.", "UPLOAD_TOO_LARGE_GENERIC": "The file exceeds the maximum allowed size.",
+      "FORBIDDEN": "You do not have permission to do this in the activity.", "NOT_FOUND": "This activity no longer exists or is not available.", "VALIDATION": "Check the data and try again."
     }
   },
   "quiz": {

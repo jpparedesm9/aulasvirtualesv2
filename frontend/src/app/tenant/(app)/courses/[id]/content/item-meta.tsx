@@ -1,5 +1,5 @@
 'use client';
-import { BookOpen, CirclePlay, ClipboardCheck, FileText, Link2, ListChecks, MessagesSquare, RefreshCw } from 'lucide-react';
+import { BookOpen, CirclePlay, ClipboardCheck, FileText, Link2, ListChecks, MessagesSquare, Package, RefreshCw } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Badge, Button, useToast } from '@/components/ui';
@@ -12,7 +12,7 @@ import { useRequestVideoTranscription } from '@/lib/material/knowledge';
 import { subtitleLanguageNames } from '@/lib/material/subtitles';
 import { formatBytes } from '@/lib/utils/datetime';
 
-export const KIND_ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay, FORUM: MessagesSquare, ASSIGNMENT: ClipboardCheck, QUIZ: ListChecks } as const;
+export const KIND_ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay, FORUM: MessagesSquare, ASSIGNMENT: ClipboardCheck, QUIZ: ListChecks, SCORM: Package } as const;
 
 /** Página de la actividad de un ítem FORUM (la resuelve el servidor a su espacio). */
 export const forumHref = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/community/activities/${encodeURIComponent(itemId)}`;
