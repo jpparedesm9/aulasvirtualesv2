@@ -63,10 +63,13 @@ class AttemptStore {
         record Key(String key, String ref) { }
     }
 
-    /** Una pregunta del intento con la respuesta guardada (JSON de {@code Response}, o nula) y, al enviarlo, su corrección. */
+    /**
+     * Una pregunta del intento con la respuesta guardada (JSON de {@code Response}, o nula) y, al enviarlo, su corrección;
+     * {@code manual}: la calificó a mano el personal (recalificar no la toca).
+     */
     record QuestionRow(UUID id, int position, int page, UUID questionId, int questionVersion, Snapshot snapshot, OptionOrder optionOrder,
                        BigDecimal pointsMax, String response, int seq, boolean flagged, BigDecimal fraction, BigDecimal points,
-                       String comment) { }
+                       String comment, boolean manual) { }
 
     /** Pregunta para la foto de un intento nuevo. */
     record NewQuestion(int position, int page, UUID slotId, UUID questionId, int version, Snapshot snapshot, OptionOrder optionOrder,
@@ -79,10 +82,11 @@ class AttemptStore {
             SELECT id, item_id, course_id, user_id, number, state, preview, started_at, deadline_at, submitted_at, raw_points, raw_max
               FROM quiz_attempt""";
 
-    private static final String SELECT_QUESTION = """
-            SELECT id, position, page, question_id, question_version, snapshot, option_order, points_max, response, seq, flagged,
-                   fraction, points, comment
-              FROM quiz_attempt_question""";
+    private static final String QUESTION_COLUMNS = """
+            id, position, page, question_id, question_version, snapshot, option_order, points_max, response, seq, flagged,
+                   fraction, points, comment, manual""";
+
+    private static final String SELECT_QUESTION = "SELECT " + QUESTION_COLUMNS + " FROM quiz_attempt_question";
 
     private final JdbcTemplate template;
     private final JdbcClient jdbc;
@@ -242,6 +246,112 @@ class AttemptStore {
                 .param("courses", courseIds.toArray(UUID[]::new)).query(UUID.class).list();
     }
 
+    // ------------------------------------------------------------------ informe, calificación manual y recalificación
+
+    /** Los intentos reales (nunca los de vista previa) del cuestionario, en cualquier estado. */
+    @Transactional(readOnly = true)
+    List<Attempt> realAttempts(UUID itemId) {
+        return jdbc.sql(SELECT + " WHERE item_id = :item AND NOT preview ORDER BY user_id, number").param("item", itemId)
+                .query(this::attempt).list();
+    }
+
+    /** Los intentos reales ya enviados del cuestionario en los que salió esa pregunta del banco. */
+    @Transactional(readOnly = true)
+    List<UUID> submittedWithQuestion(UUID itemId, UUID questionId) {
+        return jdbc.sql("""
+                SELECT DISTINCT a.id FROM quiz_attempt a JOIN quiz_attempt_question aq ON aq.attempt_id = a.id
+                 WHERE a.item_id = :item AND NOT a.preview AND a.state <> 'IN_PROGRESS' AND aq.question_id = :question ORDER BY a.id""")
+                .param("item", itemId).param("question", questionId).query(UUID.class).list();
+    }
+
+    /** Esos intentos, por id; con {@code forUpdate}, bloqueados en orden de id (dos recalificaciones nunca se cruzan). */
+    @Transactional
+    List<Attempt> attempts(Collection<UUID> ids, boolean forUpdate) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql(SELECT + " WHERE id = ANY(CAST(:ids AS uuid[])) ORDER BY id" + (forUpdate ? " FOR UPDATE" : ""))
+                .param("ids", ids.toArray(UUID[]::new)).query(this::attempt).list();
+    }
+
+    /** Las preguntas de esos intentos, por intento y posición. */
+    @Transactional(readOnly = true)
+    Map<UUID, List<QuestionRow>> questionsOf(Collection<UUID> attemptIds) {
+        return questionsWhere(attemptIds, "TRUE", Map.of());
+    }
+
+    /** Las filas de una pregunta del banco en esos intentos. */
+    @Transactional(readOnly = true)
+    Map<UUID, List<QuestionRow>> questionsOf(Collection<UUID> attemptIds, UUID questionId) {
+        return questionsWhere(attemptIds, "question_id = :question", Map.of("question", questionId));
+    }
+
+    /** La pregunta de esa posición en esos intentos. */
+    @Transactional(readOnly = true)
+    Map<UUID, List<QuestionRow>> questionsAt(Collection<UUID> attemptIds, int position) {
+        return questionsWhere(attemptIds, "position = :position", Map.of("position", position));
+    }
+
+    /** Los ensayos aún sin calificar de esos intentos. */
+    @Transactional(readOnly = true)
+    Map<UUID, List<QuestionRow>> pendingEssays(Collection<UUID> attemptIds) {
+        return questionsWhere(attemptIds, "snapshot ->> 'type' = 'ESSAY' AND fraction IS NULL", Map.of());
+    }
+
+    /** {@code condition}: un fragmento SQL fijo de esta clase, nunca entrada de la petición. */
+    private Map<UUID, List<QuestionRow>> questionsWhere(Collection<UUID> attemptIds, String condition, Map<String, Object> params) {
+        Map<UUID, List<QuestionRow>> out = new LinkedHashMap<>();
+        if (attemptIds.isEmpty()) return out;
+        jdbc.sql("SELECT attempt_id, " + QUESTION_COLUMNS + " FROM quiz_attempt_question WHERE attempt_id = ANY(CAST(:ids AS uuid[])) AND "
+                        + condition + " ORDER BY attempt_id, position")
+                .param("ids", attemptIds.toArray(UUID[]::new)).params(params)
+                .query((ResultSet rs) -> {
+                    out.computeIfAbsent(rs.getObject("attempt_id", UUID.class), k -> new java.util.ArrayList<>()).add(question(rs, 0));
+                });
+        return out;
+    }
+
+    /** La calificación a mano de una pregunta: fracción, puntos y comentario, con quién y cuándo. */
+    @Transactional
+    void gradeManually(UUID questionRowId, BigDecimal fraction, BigDecimal points, String comment, UUID graderId, Instant at) {
+        jdbc.sql("""
+                UPDATE quiz_attempt_question SET fraction = :fraction, points = :points, comment = :comment, manual = true,
+                       graded_by = :grader, graded_at = :at
+                 WHERE id = :id""")
+                .param("fraction", fraction).param("points", points).param("comment", comment).param("grader", graderId)
+                .param("at", odt(at)).param("id", questionRowId).update();
+    }
+
+    /**
+     * Recalificar una pregunta no calificada a mano: reemplaza {@code data} en su foto y deja la fracción y los puntos nuevos;
+     * {@code gradedAt} solo si los puntos cambiaron (nula: se conserva).
+     */
+    @Transactional
+    void regrade(UUID questionRowId, String dataJson, BigDecimal fraction, BigDecimal points, Instant gradedAt) {
+        jdbc.sql("""
+                UPDATE quiz_attempt_question SET snapshot = jsonb_set(snapshot, '{data}', CAST(:data AS jsonb)), fraction = :fraction,
+                       points = :points, graded_at = COALESCE(:at, graded_at)
+                 WHERE id = :id AND NOT manual""")
+                .param("data", dataJson).param("fraction", fraction).param("points", points).param("at", odt(gradedAt))
+                .param("id", questionRowId).update();
+    }
+
+    /** Estado y puntos de un intento ya enviado, tras calificar a mano o recalificar. */
+    @Transactional
+    void updateResult(UUID attemptId, String state, BigDecimal rawPoints) {
+        jdbc.sql("UPDATE quiz_attempt SET state = :state, raw_points = :points WHERE id = :id AND state <> 'IN_PROGRESS'")
+                .param("state", state).param("points", rawPoints).param("id", attemptId).update();
+    }
+
+    /** Una fila del historial de calificación ({@code MANUAL} o {@code REGRADE}); solo se inserta, nunca se cambia ni se borra. */
+    @Transactional
+    void history(UUID questionRowId, UUID attemptId, String beforeJson, String afterJson, String source, UUID actorId, Instant at) {
+        jdbc.sql("""
+                INSERT INTO quiz_grade_history (id, tenant_id, attempt_question_id, attempt_id, before, after, source, actor_id, at)
+                VALUES (:id, :tenant, :row, :attempt, CAST(:before AS jsonb), CAST(:after AS jsonb), :source, :actor, :at)""")
+                .param("id", UUID.randomUUID()).param("tenant", TenantContext.require()).param("row", questionRowId)
+                .param("attempt", attemptId).param("before", beforeJson).param("after", afterJson).param("source", source)
+                .param("actor", actorId).param("at", odt(at)).update();
+    }
+
     /** Quienes tienen algún intento real enviado (por calificar o calificado) en el cuestionario. */
     @Transactional(readOnly = true)
     Set<UUID> submitterIds(UUID itemId) {
@@ -314,7 +424,7 @@ class AttemptStore {
                 rs.getObject("question_id", UUID.class), rs.getInt("question_version"),
                 json.readValue(rs.getString("snapshot"), Snapshot.class), order == null ? null : json.readValue(order, OptionOrder.class),
                 rs.getBigDecimal("points_max"), rs.getString("response"), rs.getInt("seq"), rs.getBoolean("flagged"),
-                rs.getBigDecimal("fraction"), rs.getBigDecimal("points"), rs.getString("comment"));
+                rs.getBigDecimal("fraction"), rs.getBigDecimal("points"), rs.getString("comment"), rs.getBoolean("manual"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

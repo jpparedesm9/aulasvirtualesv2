@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.quiz.internal;
 
+import cloud.aulasvirtuales.lms.quiz.internal.grading.QuestionType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Comparator;
@@ -41,6 +42,15 @@ final class QuizGrades {
             case FIRST -> of(graded.stream().min(byNumber).orElseThrow(), maxPoints);
             case LAST -> of(graded.stream().max(byNumber).orElseThrow(), maxPoints);
         });
+    }
+
+    /**
+     * Los puntos de un intento enviado: la suma de los puntos de sus preguntas que puntúan (un ensayo aún sin calificar no suma), como
+     * al enviarlo; tras calificar a mano o recalificar se vuelven a sumar así.
+     */
+    static BigDecimal rawPoints(List<AttemptStore.QuestionRow> rows) {
+        return rows.stream().filter(r -> r.snapshot().type() != QuestionType.DESCRIPTION && r.points() != null)
+                .map(AttemptStore.QuestionRow::points).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static BigDecimal of(AttemptGrade a, BigDecimal maxPoints) { return attemptGrade(a.rawPoints(), a.rawMax(), maxPoints); }

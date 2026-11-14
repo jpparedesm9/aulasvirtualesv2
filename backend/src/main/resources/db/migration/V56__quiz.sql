@@ -189,7 +189,7 @@ CREATE TABLE quiz_attempt_question (
   fraction         numeric(8,7),
   points           numeric(9,4),
   manual           boolean NOT NULL DEFAULT false,
-  comment          text CHECK (comment IS NULL OR char_length(comment) <= 5000),
+  comment          text CHECK (comment IS NULL OR char_length(comment) <= 10000),
   graded_by        uuid REFERENCES app_user(id) ON DELETE SET NULL,
   graded_at        timestamptz,
   CONSTRAINT quiz_attempt_question_pos_uq UNIQUE (attempt_id, position)

@@ -195,6 +195,41 @@ public abstract class QuizFlowSupport extends AbstractIntegrationTest {
         assertThat(api.put(teacher, "/api/tenant/items/" + itemId + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
     }
 
+    /** Estudiante nuevo matriculado en el curso; devuelve su id (entra con {@code ClaveUser123}). */
+    protected UUID newStudent(String username) {
+        UUID id = UUID.fromString(api.createUser(admin, username));
+        enrol(courseId, id, "student");
+        return id;
+    }
+
+    /** Empieza (o retoma) por la API el intento de {@code token} en el cuestionario; devuelve su id. */
+    protected String startAttemptAs(String token, String itemId) {
+        var r = api.post(token, quiz(itemId) + "/attempts", "{}");
+        assertThat(r.getResponse().getStatus()).as(TenantApi.body(r)).isIn(200, 201);
+        return TenantApi.json(r, "$.attemptId");
+    }
+
+    /** La clave opaca, en ese intento, de la opción con ese texto en la pregunta {@code position}. */
+    protected String optionKeyAs(String token, String itemId, String attemptId, int position, String text) {
+        List<String> keys = TenantApi.json(api.get(token, quiz(itemId) + "/attempts/" + attemptId),
+                "$.questions[" + position + "].options[?(@.text=='" + text + "')].id");
+        assertThat(keys).hasSize(1);
+        return keys.getFirst();
+    }
+
+    /** Guarda una respuesta (JSON de {@code Response}, con las claves del intento) con la secuencia 1. */
+    protected void answerAs(String token, String itemId, String attemptId, int position, String responseJson) {
+        var r = api.put(token, quiz(itemId) + "/attempts/" + attemptId + "/answers/" + position,
+                "{\"response\":%s,\"seq\":1}".formatted(responseJson));
+        assertThat(r).as(TenantApi.body(r)).hasStatus(204);
+    }
+
+    /** Envía el intento por la API. */
+    protected void submitAs(String token, String itemId, String attemptId) {
+        var r = api.post(token, quiz(itemId) + "/attempts/" + attemptId + "/submit", "{}");
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+    }
+
     /** Intento ya enviado de la alumna (vista previa o real); devuelve su id. */
     protected UUID attempt(UUID item, String course, int number, boolean preview) {
         UUID id = UUID.randomUUID();

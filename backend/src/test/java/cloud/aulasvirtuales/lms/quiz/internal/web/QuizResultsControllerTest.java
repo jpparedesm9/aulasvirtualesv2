@@ -1,0 +1,272 @@
+package cloud.aulasvirtuales.lms.quiz.internal.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.quiz.QuizFlowSupport;
+import cloud.aulasvirtuales.lms.quiz.QuizGradeChanged;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+/**
+ * El informe del personal (spec §8): la tabla de intentos por paralelo, la vista completa de un intento, calificar ensayos (el último
+ * deja el intento calificado y publica el evento), las estadísticas por pregunta (también con casillas al azar) y el CSV.
+ */
+@RecordApplicationEvents
+class QuizResultsControllerTest extends QuizFlowSupport {
+
+    /** Opción múltiple: «Cuatro» vale todo. */
+    static final String CHOICE = """
+            {"type":"choice","shuffle":true,"options":[{"id":"a","text":"Cuatro","fraction":1},{"id":"b","text":"Cinco","fraction":0}]}""";
+
+    @Autowired ApplicationEvents events;
+
+    String quizId;
+    String choice;
+
+    @BeforeEach
+    void publishedQuiz() {
+        choice = question(courseId, "SINGLE_CHOICE", "Suma", CHOICE, null);
+        String essay1 = newQuestion(courseId, "ESSAY", "Ensayo uno", null);
+        String essay2 = newQuestion(courseId, "ESSAY", "Ensayo dos", null);
+        quizId = newQuiz(courseId, "Parcial");
+        structure(quizId, "[{\"questionId\":\"%s\",\"points\":2},{\"questionId\":\"%s\",\"points\":3},{\"questionId\":\"%s\",\"points\":5}]"
+                .formatted(choice, essay1, essay2));
+        publish(quizId);
+    }
+
+    // ------------------------------------------------------------------ ayudas
+
+    private String results() { return quiz(quizId) + "/results"; }
+
+    /** Intento enviado: la opción con ese texto y los dos ensayos respondidos. Devuelve su id. */
+    private String take(String token, String option) {
+        String id = startAttemptAs(token, quizId);
+        answerAs(token, quizId, id, 0, "{\"type\":\"chosen\",\"optionIds\":[\"%s\"]}".formatted(optionKeyAs(token, quizId, id, 0, option)));
+        answerAs(token, quizId, id, 1, "{\"type\":\"text\",\"value\":\"Mi primer ensayo\"}");
+        answerAs(token, quizId, id, 2, "{\"type\":\"text\",\"value\":\"Mi segundo ensayo\"}");
+        submitAs(token, quizId, id);
+        return id;
+    }
+
+    private MvcTestResult grade(String token, String attemptId, int position, String body) {
+        return api.put(token, results() + "/attempts/" + attemptId + "/questions/" + position + "/grade", body);
+    }
+
+    private String state(String attemptId) {
+        return tenantQuery(String.class, "SELECT state FROM quiz_attempt WHERE id = ?::uuid", attemptId);
+    }
+
+    private List<QuizGradeChanged> gradeEvents() { return events.stream(QuizGradeChanged.class).toList(); }
+
+    private String createGroup(String name) {
+        var r = api.post(admin, "/api/tenant/courses/" + courseId + "/groups", "{\"name\":\"%s\"}".formatted(name));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.id");
+    }
+
+    private void addToGroup(String group, UUID... userIds) {
+        String ids = String.join("\",\"", Arrays.stream(userIds).map(UUID::toString).toList());
+        assertThat(api.post(admin, "/api/tenant/courses/" + courseId + "/groups/" + group + "/members", "{\"userIds\":[\"" + ids + "\"]}"))
+                .hasStatusOk();
+    }
+
+    private static void assertCode(MvcTestResult r, int status, String code) {
+        assertThat(r).as(TenantApi.body(r)).hasStatus(status);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo(code);
+    }
+
+    // ------------------------------------------------------------------ pruebas
+
+    @Test
+    void aRestrictedTeacherOnlySeesHerGroup() {
+        String groupA = createGroup("A");
+        String groupB = createGroup("B");
+        UUID betoId = newStudent("beto");
+        UUID profeAId = UUID.fromString(api.createUser(admin, "profea"));
+        enrol(courseId, profeAId, "assistant");
+        addToGroup(groupA, studentId, profeAId);
+        addToGroup(groupB, betoId);
+        assertThat(api.put(admin, "/api/tenant/courses/" + courseId + "/groups/mode", "{\"mode\":\"SEPARATE\"}")).hasStatusOk();
+        String profeA = api.login("profea", "ClaveUser123");
+        String mine = take(student, "Cuatro");
+        String other = take(api.login("beto", "ClaveUser123"), "Cinco");
+
+        var list = api.get(profeA, results() + "/attempts");
+        assertThat(list).as(TenantApi.body(list)).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(list, "$.items[*].attemptId")).containsExactly(mine);
+        assertThat(TenantApi.<String>json(list, "$.items[0].name")).isEqualTo("Usuario alumna");
+        assertThat(TenantApi.<String>json(list, "$.items[0].state")).isEqualTo("NEEDS_GRADING");
+        assertThat(TenantApi.<Integer>json(list, "$.items[0].number")).isEqualTo(1);
+        assertThat(TenantApi.<List<String>>json(api.get(profeA, results() + "/attempts?group=" + groupB), "$.items[*].attemptId")).isEmpty();
+        assertThat(TenantApi.<List<String>>json(api.get(teacher, results() + "/attempts"), "$.items[*].attemptId"))
+                .containsExactlyInAnyOrder(mine, other);
+        assertThat(TenantApi.<List<String>>json(api.get(teacher, results() + "/attempts?group=" + groupB), "$.items[*].attemptId"))
+                .containsExactly(other);
+        assertThat(TenantApi.<List<String>>json(api.get(teacher, results() + "/attempts?state=GRADED"), "$.items[*].attemptId")).isEmpty();
+
+        // la persona de otro paralelo «no existe»: ni su intento, ni calificarlo; tampoco aparece en lo pendiente ni en el CSV
+        assertThat(api.get(profeA, results() + "/attempts/" + mine)).hasStatusOk();
+        assertCode(api.get(profeA, results() + "/attempts/" + other), 404, "NOT_FOUND");
+        assertCode(grade(profeA, other, 1, "{\"points\":1}"), 404, "NOT_FOUND");
+        assertThat(state(other)).isEqualTo("NEEDS_GRADING");
+        assertThat(TenantApi.<List<String>>json(api.get(profeA, results() + "/to-grade"), "$[*].attemptId")).containsOnly(mine);
+        String csv = new String(api.get(profeA, results() + "/export.csv").getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+        assertThat(csv).contains("alumna").doesNotContain("beto");
+        assertThat(grade(profeA, mine, 1, "{\"points\":1}")).hasStatusOk();
+    }
+
+    @Test
+    void gradingTheLastEssayGradesTheAttemptAndPublishes() {
+        String id = take(student, "Cuatro");
+        assertThat(state(id)).isEqualTo("NEEDS_GRADING");
+        var pending = api.get(teacher, results() + "/to-grade");
+        assertThat(pending).as(TenantApi.body(pending)).hasStatusOk();
+        assertThat(TenantApi.<List<Integer>>json(pending, "$[*].position")).containsExactly(1, 2);
+        assertThat(TenantApi.<String>json(pending, "$[0].response.value")).isEqualTo("Mi primer ensayo");
+        events.clear();
+
+        var first = grade(teacher, id, 1, "{\"points\":2.5,\"comment\":\"Bien argumentado\"}");
+        assertThat(first).as(TenantApi.body(first)).hasStatusOk();
+        assertThat(state(id)).isEqualTo("NEEDS_GRADING");
+        assertThat(gradeEvents()).isEmpty();
+        assertThat(TenantApi.<List<Integer>>json(api.get(teacher, results() + "/to-grade"), "$[*].position")).containsExactly(2);
+
+        var last = grade(teacher, id, 2, "{\"points\":5}");
+        assertThat(last).as(TenantApi.body(last)).hasStatusOk();
+        assertThat(state(id)).isEqualTo("GRADED");
+        assertThat(TenantApi.<String>json(last, "$.state")).isEqualTo("GRADED");
+        assertThat(TenantApi.<String>json(last, "$.questions[1].comment")).isEqualTo("Bien argumentado");
+        assertThat(gradeEvents()).singleElement().satisfies(e -> {
+            assertThat(e.userId()).isEqualTo(studentId);
+            assertThat(e.itemId()).isEqualTo(UUID.fromString(quizId));
+        });
+        assertThat(tenantQuery(String.class, "SELECT raw_points::text FROM quiz_attempt WHERE id = ?::uuid", id)).isEqualTo("9.5000");
+        assertThat(tenantQuery(Integer.class, """
+                SELECT count(*) FROM quiz_grade_history WHERE attempt_id = ?::uuid AND source = 'MANUAL' AND actor_id = ?""", id, teacherId))
+                .isEqualTo(2);
+        assertThat(tenantQuery(Boolean.class, "SELECT bool_and(manual) FROM quiz_attempt_question WHERE attempt_id = ?::uuid AND position > 0", id))
+                .isTrue();
+        assertThat(TenantApi.<List<Object>>json(api.get(teacher, results() + "/to-grade"), "$")).isEmpty();
+        assertThat(TenantApi.<Number>json(api.get(teacher, results() + "/attempts"), "$.items[0].grade").doubleValue()).isEqualTo(9.5);
+        // la alumna recibe el aviso con su nota
+        List<String> notices = TenantApi.json(api.get(student, "/api/tenant/notifications"), "$.items[?(@.type=='quiz.graded')].link");
+        assertThat(notices).hasSize(1);
+
+        // corregir a mano una pregunta automática también queda en el historial y vuelve a publicar
+        events.clear();
+        assertThat(grade(teacher, id, 0, "{\"points\":1}")).hasStatusOk();
+        assertThat(tenantQuery(String.class, "SELECT raw_points::text FROM quiz_attempt WHERE id = ?::uuid", id)).isEqualTo("8.5000");
+        assertThat(gradeEvents()).hasSize(1);
+        assertThat(tenantQuery(Integer.class, "SELECT count(*) FROM quiz_grade_history WHERE attempt_id = ?::uuid", id)).isEqualTo(3);
+    }
+
+    @Test
+    void pointsOutOfRangeAre422() {
+        String id = take(student, "Cuatro");
+        assertInvalid(grade(teacher, id, 1, "{\"points\":3.01}"), "points", "range");
+        assertInvalid(grade(teacher, id, 1, "{\"points\":-1}"), "points", "range");
+        assertInvalid(grade(teacher, id, 1, "{\"points\":1.005}"), "points", "range");
+        assertInvalid(grade(teacher, id, 1, "{\"comment\":\"x\"}"), "points", "required");
+        assertInvalid(grade(teacher, id, 1, "{\"points\":1,\"comment\":\"%s\"}".formatted("x".repeat(10_001))), "comment", "length");
+        assertThat(grade(teacher, id, 1, "{\"points\":3,\"comment\":\"%s\"}".formatted("x".repeat(10_000)))).hasStatusOk();
+        assertCode(grade(teacher, id, 9, "{\"points\":1}"), 404, "NOT_FOUND");
+        assertThat(tenantQuery(Integer.class, "SELECT count(*) FROM quiz_grade_history WHERE attempt_id = ?::uuid", id)).isEqualTo(1);
+    }
+
+    @Test
+    void statsGroupByQuestionAlsoWithRandomSlots() {
+        String pool = newCategory(courseId, "Azar");
+        for (String name : List.of("VF uno", "VF dos", "VF tres")) newQuestion(courseId, "TRUE_FALSE", name, pool);
+        String randomQuiz = newQuiz(courseId, "Azaroso");
+        structure(randomQuiz, "[{\"questionId\":\"%s\"},{\"randomCategoryId\":\"%s\"},{\"randomCategoryId\":\"%s\"}]".formatted(choice, pool, pool));
+        publish(randomQuiz);
+        newStudent("ana");
+        newStudent("bruno");
+        List<String> tokens = List.of(student, api.login("ana", "ClaveUser123"), api.login("bruno", "ClaveUser123"));
+        List<String> picks = List.of("Cuatro", "Cuatro", "Cinco");
+        for (int i = 0; i < 3; i++) {
+            String id = startAttemptAs(tokens.get(i), randomQuiz);
+            answerAs(tokens.get(i), randomQuiz, id, 0, "{\"type\":\"chosen\",\"optionIds\":[\"%s\"]}"
+                    .formatted(optionKeyAs(tokens.get(i), randomQuiz, id, 0, picks.get(i))));
+            submitAs(tokens.get(i), randomQuiz, id);
+        }
+        // la vista previa de la docente no cuenta
+        String preview = TenantApi.json(api.post(teacher, quiz(randomQuiz) + "/preview", "{}"), "$.attemptId");
+        answerAs(teacher, randomQuiz, preview, 0, "{\"type\":\"chosen\",\"optionIds\":[\"%s\"]}"
+                .formatted(optionKeyAs(teacher, randomQuiz, preview, 0, "Cinco")));
+        submitAs(teacher, randomQuiz, preview);
+
+        var r = api.get(teacher, quiz(randomQuiz) + "/results/stats");
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+        int used = tenantQuery(Integer.class, """
+                SELECT count(DISTINCT aq.question_id) FROM quiz_attempt_question aq JOIN quiz_attempt a ON a.id = aq.attempt_id
+                 WHERE a.item_id = ?::uuid AND NOT a.preview""", randomQuiz);
+        List<Map<String, Object>> rows = TenantApi.json(r, "$");
+        assertThat(rows).hasSize(used);
+        assertThat(rows.stream().map(m -> m.get("questionId")).distinct()).hasSize(used);
+        assertThat(TenantApi.<List<String>>json(r, "$[?(@.type=='TRUE_FALSE')].name")).isSubsetOf("VF uno", "VF dos", "VF tres");
+        assertThat(TenantApi.<List<Integer>>json(r, "$[?(@.type=='TRUE_FALSE')].answered")).containsOnly(0);
+
+        assertThat(TenantApi.<List<Integer>>json(r, "$[?(@.questionId=='" + choice + "')].position")).containsExactly(0);
+        assertThat(TenantApi.<List<Integer>>json(r, "$[?(@.questionId=='" + choice + "')].answered")).containsExactly(3);
+        assertThat(TenantApi.<List<Number>>json(r, "$[?(@.questionId=='" + choice + "')].meanFraction").getFirst().doubleValue())
+                .isEqualTo(0.6666667);
+        assertThat(TenantApi.<List<Map<String, Object>>>json(r, "$[?(@.questionId=='" + choice + "')].options[*]")).containsExactly(
+                Map.of("optionId", "a", "text", "Cuatro", "chosen", 2), Map.of("optionId", "b", "text", "Cinco", "chosen", 1));
+    }
+
+    @Test
+    void csvHasBomSemicolonsDecimalCommaAndFormulaGuard() {
+        tenantSql(j -> j.update("UPDATE app_user SET display_name = ? WHERE id = ?", "=SUMA(A1)", studentId));
+        String id = take(student, "Cuatro");
+        assertThat(grade(teacher, id, 1, "{\"points\":1.25}")).hasStatusOk();
+        assertThat(grade(teacher, id, 2, "{\"points\":0}")).hasStatusOk();
+
+        var r = api.get(teacher, results() + "/export.csv");
+        assertThat(r).hasStatusOk();
+        assertThat(r.getResponse().getContentType()).startsWith("text/csv");
+        assertThat(r.getResponse().getHeader("Content-Disposition")).contains("attachment").contains(".csv");
+        byte[] bytes = r.getResponse().getContentAsByteArray();
+        assertThat(Arrays.copyOf(bytes, 3)).containsExactly(0xEF, 0xBB, 0xBF);
+        String[] lines = new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8).split("\r\n");
+        assertThat(lines).hasSize(2);
+        assertThat(lines[0]).isEqualTo("Nombre;Correo;Intento;Estado;Inicio;Duración (min);Nota;P1;P2;P3");
+        Timestamp started = tenantQuery(Timestamp.class, "SELECT started_at FROM quiz_attempt WHERE id = ?::uuid", id);
+        String start = started.toInstant().atZone(ZoneId.of("America/Guayaquil")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+        // una celda con coma decimal va entre comillas (CsvWriter: así no se confunde con el separador)
+        assertThat(lines[1]).contains(";\"3,25\";");
+        String[] cells = Arrays.stream(lines[1].split(";", -1)).map(c -> c.replaceAll("^\"|\"$", "")).toArray(String[]::new);
+        assertThat(cells[0]).isEqualTo("'=SUMA(A1)");
+        assertThat(cells[1]).isEqualTo("alumna@" + t.host().split("\\.")[0] + ".test");
+        assertThat(cells[2]).isEqualTo("1");
+        assertThat(cells[3]).isEqualTo("Calificado");
+        assertThat(cells[4]).isEqualTo(start);
+        assertThat(cells[5]).matches("\\d+,\\d{2}");
+        assertThat(cells[6]).isEqualTo("3,25");
+        assertThat(Arrays.copyOfRange(cells, 7, 10)).containsExactly("2,00", "1,25", "0,00");
+    }
+
+    @Test
+    void aStudentGets403() {
+        String id = take(student, "Cuatro");
+        for (String path : List.of("/attempts", "/attempts/" + id, "/to-grade", "/stats", "/export.csv")) {
+            assertCode(api.get(student, results() + path), 403, "FORBIDDEN");
+        }
+        assertCode(grade(student, id, 1, "{\"points\":3}"), 403, "FORBIDDEN");
+        assertCode(api.post(student, results() + "/regrade/preview", "{\"questionId\":\"%s\"}".formatted(choice)), 403, "FORBIDDEN");
+        assertCode(api.post(student, results() + "/regrade", "{\"questionId\":\"%s\"}".formatted(choice)), 403, "FORBIDDEN");
+    }
+}

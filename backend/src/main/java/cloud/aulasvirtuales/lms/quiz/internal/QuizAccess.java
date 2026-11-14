@@ -6,10 +6,14 @@ import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.enrollment.CourseGroups;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.enrollment.GroupRef;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -102,6 +106,22 @@ public class QuizAccess {
     /** De estas personas, los estudiantes del curso que {@code viewer} puede ver ({@link CourseGroups#visibleStudents}). */
     Set<UUID> visibleStudents(UUID viewer, UUID courseId, Collection<UUID> userIds) {
         return groups.visibleStudents(viewer, courseId, userIds);
+    }
+
+    /**
+     * De {@code visible} (ya filtradas por {@link #visibleStudents}), las del paralelo pedido ({@link CourseGroups#parseGroup}): nulo =
+     * todas, {@link CourseGroups#NO_GROUP} = las que no tienen paralelo, otro valor = las de ese paralelo.
+     */
+    Set<UUID> inGroup(UUID courseId, Set<UUID> visible, UUID group) {
+        if (group == null || visible.isEmpty()) return visible;
+        Map<UUID, List<GroupRef>> byUser = groups.groupsByUser(courseId, visible);
+        Set<UUID> out = new HashSet<>();
+        for (UUID u : visible) {
+            List<GroupRef> mine = byUser.getOrDefault(u, List.of());
+            boolean match = CourseGroups.NO_GROUP.equals(group) ? mine.isEmpty() : mine.stream().anyMatch(g -> g.id().equals(group));
+            if (match) out.add(u);
+        }
+        return out;
     }
 
     /** ¿Es un estudiante con matrícula vigente del curso que {@code viewer} puede ver ({@link CourseGroups#canSeeStudent})? */
