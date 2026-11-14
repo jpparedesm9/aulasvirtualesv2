@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { isApiError } from '@/lib/api/problem';
 import { bankApi, quizApi } from './api';
 import type {
-  BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, OverrideInput, QuestionDto,
+  AttemptDto, BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, OverrideInput, QuestionDto,
   QuestionFilter, QuestionInput, QuestionPage, QuizDto, QuizMe, QuizOverride, QuizPatch, SlotInput, StartedAttempt, StructureDto,
 } from './types';
 
@@ -176,4 +176,31 @@ export function useStartAttempt(courseId: string, itemId: string) {
 
 export function usePreviewAttempt(courseId: string, itemId: string) {
   return useMutation<StartedAttempt, Error, void>({ mutationFn: () => quizApi.preview(courseId, itemId) });
+}
+
+// ---- el intento
+
+export const attemptKey = (courseId: string, itemId: string, attemptId: string) => [...quizKey(courseId, itemId), 'attempt', attemptId] as const;
+
+/**
+ * El intento. No se relee solo (ni al volver a la pestaña ni a la red): la pantalla lleva sus respuestas en memoria y el autoguardado, y
+ * `serverNow` se toma al cargar para el contador. Se relee a propósito cuando el servidor dice que el intento se cerró.
+ */
+export function useAttempt(courseId: string, itemId: string, attemptId: string) {
+  return useQuery<AttemptDto>({
+    queryKey: attemptKey(courseId, itemId, attemptId),
+    queryFn: () => quizApi.attempt(courseId, itemId, attemptId),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/** Envía el intento (idempotente). Quien llama pone la revisión devuelta en la consulta; la vista del estudiante en el aula se relee. */
+export function useSubmitAttempt(courseId: string, itemId: string, attemptId: string) {
+  const qc = useQueryClient();
+  return useMutation<AttemptDto, Error, void>({
+    mutationFn: () => quizApi.submit(courseId, itemId, attemptId),
+    onSettled: () => qc.invalidateQueries({ queryKey: quizMeKey(courseId, itemId) }),
+  });
 }

@@ -5577,6 +5577,115 @@
           "minWords": "A whole number from 1 to 10,000."
         }
       }
+    },
+    "attempt": {
+      "crumb": "Attempt",
+      "title": "Attempt {number}",
+      "previewTitle": "Quiz preview",
+      "previewNote": "This is a preview: it doesn't count for anyone and is deleted automatically after 24 hours.",
+      "page": "Page {page} of {total}",
+      "previous": "Previous",
+      "next": "Next",
+      "finish": "Finish attempt",
+      "question": "Question {number}",
+      "info": "Information",
+      "pointsMax": "{points, plural, one {Worth # point} other {Worth # points}}",
+      "flag": "Flag for review",
+      "flagError": "The flag couldn't be changed. Try again.",
+      "imageAlt": "Question image {n}",
+      "nav": {
+        "label": "Attempt questions",
+        "toggle": "Questions: {answered} of {total} answered",
+        "question": "Question",
+        "answered": "answered",
+        "unanswered": "not answered",
+        "flagged": "flagged",
+        "legendAnswered": "Answered",
+        "legendUnanswered": "Not answered",
+        "legendFlagged": "Flagged for review"
+      },
+      "timer": {
+        "label": "Time left",
+        "fiveMinutes": "5 minutes left.",
+        "oneMinute": "1 minute left."
+      },
+      "save": {
+        "idle": "Your answers are saved automatically.",
+        "pending": "Saving…",
+        "saved": "Saved",
+        "unsaved": "Not saved",
+        "unsavedDetail": "You're offline: your answers stay in this browser and will be sent when the connection is back.",
+        "error": "An answer couldn't be saved: check it and try again."
+      },
+      "summary": {
+        "title": "Finish the attempt?",
+        "answered": "You answered {answered} of {total} questions.",
+        "unanswered": "Not answered: {count, plural, one {question} other {questions}} {numbers}.",
+        "flagged": "Flagged for review: {count, plural, one {question} other {questions}} {numbers}.",
+        "unsaved": "Some answers aren't saved: if you submit now, the last saved version counts.",
+        "after": "Once submitted, you can't change your answers.",
+        "confirm": "Submit and finish"
+      },
+      "notice": {
+        "submitted": "You submitted the attempt.",
+        "timeUp": "Time is up: the attempt was submitted with what was saved.",
+        "closed": "The attempt had already been submitted with what was saved (time ran out or it was submitted from another window). Answers that weren't saved were discarded.",
+        "readOnly": "The course period has closed: the attempt no longer accepts changes and is submitted automatically with what was saved.",
+        "timeUpOffline": "Time is up and you're offline. The attempt is submitted with what was saved; you'll see the review when the connection is back."
+      },
+      "input": {
+        "chooseOne": "Choose one answer",
+        "chooseMany": "Choose one or more answers",
+        "true": "True",
+        "false": "False",
+        "clear": "Clear my choice",
+        "answer": "Your answer",
+        "decimalHint": "Use a comma or a point for decimals: 3,5 or 3.5. Don't group thousands («1,000» means 1).",
+        "matchLegend": "Choose the answer for each prompt",
+        "matchChoose": "Choose…",
+        "orderLegend": "Order of the items",
+        "orderHelp": "Use “Move up” and “Move down” to change the order.",
+        "up": "Move up",
+      "down": "Move down",
+      "moveUp": "Move up “{item}”",
+        "moveDown": "Move down “{item}”",
+        "moved": "“{item}” is now in position {position} of {total}.",
+        "words": "{count, plural, one {# word} other {# words}}",
+        "wordsBetween": "Between {min} and {max} words.",
+        "wordsMin": "At least {min} words.",
+        "wordsMax": "Up to {max} words."
+      },
+      "review": {
+        "title": "Review of attempt {number}",
+        "summary": "Attempt summary",
+        "state": "Status",
+        "submittedAt": "Submitted",
+        "grade": "Grade",
+        "points": "Points",
+        "of": "{value} of {max}",
+        "questionPoints": "{points} of {max} points",
+        "unanswered": "Not answered",
+        "yourChoice": "Your choice",
+        "rightChoice": "Correct answer",
+        "yourAnswer": "Your answer: {answer}",
+        "rightAnswer": "Correct answer: {answer}",
+        "prompt": "Prompt",
+        "yourMatch": "Your answer",
+        "rightMatch": "Correct answer",
+        "noMatch": "Not chosen",
+        "yourOrder": "Your order",
+        "rightOrder": "Correct order",
+        "outcome": {
+          "correct": "Correct",
+          "partial": "Partially correct",
+          "incorrect": "Incorrect",
+          "needsGrading": "Needs grading"
+        },
+        "feedback": "Feedback",
+        "generalFeedback": "General feedback",
+        "comment": "Grader's comment",
+        "back": "Back to the quiz"
+      }
     }
   }
 }

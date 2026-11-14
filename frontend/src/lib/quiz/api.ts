@@ -1,7 +1,7 @@
 import { api } from '@/lib/api/client';
 import type { UploadTicket } from '@/lib/api/types';
 import type {
-  BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, OverrideInput, QuestionDto,
+  AnswerInput, AttemptDto, BankCategory, CopyInput, CopyResult, CopySource, CreateQuizInput, DeletedQuestion, ImportConfirmInput, ImportPreview, ImportResult, OverrideInput, QuestionDto,
   QuestionFilter, QuestionImage, QuestionImageUploadRequest, QuestionInput, QuestionPage, QuizDto, QuizMe, QuizOverride, QuizPatch, SlotInput, StartedAttempt, StructureDto,
 } from './types';
 
@@ -50,6 +50,7 @@ export const bankApi = {
 
 const quizBase = (courseId: string) => `tenant/courses/${enc(courseId)}/quizzes`;
 const quizPath = (courseId: string, itemId: string) => `${quizBase(courseId)}/${enc(itemId)}`;
+const attemptPath = (courseId: string, itemId: string, attemptId: string) => `${quizPath(courseId, itemId)}/attempts/${enc(attemptId)}`;
 
 /** Cliente del cuestionario (BFF: `/bff/tenant/courses/{courseId}/quizzes/…`). */
 export const quizApi = {
@@ -76,4 +77,14 @@ export const quizApi = {
     api.post<StartedAttempt>(`${quizPath(courseId, itemId)}/attempts`, password ? { password } : {}),
   /** Vista previa del personal: no cuenta y se borra sola. */
   preview: (courseId: string, itemId: string) => api.post<StartedAttempt>(`${quizPath(courseId, itemId)}/preview`),
+
+  /** El intento; leer uno vencido lo envía antes de responder (llega ya en revisión). */
+  attempt: (courseId: string, itemId: string, attemptId: string) => api.get<AttemptDto>(attemptPath(courseId, itemId, attemptId)),
+  /** 204, o 409 `QUIZ_STALE_ANSWER` (con la respuesta y el `seq` actuales), `QUIZ_ATTEMPT_CLOSED` o `COURSE_READ_ONLY`. */
+  answer: (courseId: string, itemId: string, attemptId: string, position: number, input: AnswerInput) =>
+    api.put<void>(`${attemptPath(courseId, itemId, attemptId)}/answers/${position}`, input),
+  flag: (courseId: string, itemId: string, attemptId: string, position: number, flagged: boolean) =>
+    api.put<void>(`${attemptPath(courseId, itemId, attemptId)}/flags/${position}`, { flagged }),
+  /** Idempotente: devuelve la revisión. */
+  submit: (courseId: string, itemId: string, attemptId: string) => api.post<AttemptDto>(`${attemptPath(courseId, itemId, attemptId)}/submit`),
 };

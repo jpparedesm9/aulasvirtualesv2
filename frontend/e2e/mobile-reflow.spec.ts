@@ -43,6 +43,8 @@ test.use({ viewport: { width: 320, height: 640 } });
 let fixture: SectionsFixture;
 /** Un cuestionario publicado (sin preguntas) en la unidad del fixture: el panel del personal y la vista de la estudiante en el aula. */
 let quizId: string;
+/** Otro cuestionario publicado, con límite de tiempo y tres preguntas (opción única, emparejar y ordenar): la pantalla del intento y su revisión. */
+let quizIntentoId: string;
 /** Un periodo cerrado con un curso propio (el del fixture sigue escribible para el resto de rutas), y otro activo para que la tabla de periodos pinte varios estados. */
 let periodos: { closedName: string; activeName: string; closedCourseId: string };
 /** Una cuenta que nunca entra con un usuario de 64 caracteres (el máximo, como los que deriva la carga masiva) y un correo largo. */
@@ -64,6 +66,25 @@ test.beforeAll(async ({ browser, tenant }) => {
   const quiz = await call<{ itemId: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/quizzes/sections/${fixture.sectionId}`, { title: 'Prueba de la unidad con un título largo para probar el ajuste' });
   await call(page, 'PUT', `tenant/items/${quiz.itemId}/publication`, { status: 'PUBLISHED' });
   quizId = quiz.itemId;
+  const intento = await call<{ itemId: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/quizzes/sections/${fixture.sectionId}`, { title: 'Cuestionario con preguntas y un título largo para probar el ajuste' });
+  await call(page, 'GET', `tenant/courses/${fixture.courseId}/question-bank/categories`); // crea «General», la categoría por omisión
+  const pregunta = (type: string, name: string, data: unknown) => call<{ id: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/question-bank/questions`, {
+    type, categoryId: null, name, textMd: `${name}: un enunciado con **negrita** y bastante texto para que tenga que ajustarse en pantallas estrechas.`, images: [], defaultPoints: null, generalFeedbackMd: null, data,
+  });
+  const preguntas = await Promise.all([
+    pregunta('SINGLE_CHOICE', 'Capital', { type: 'choice', shuffle: false, options: [
+      { id: 'a', text: 'Quito, la capital con un nombre de opción bastante largo', fraction: 1, feedbackMd: null },
+      { id: 'b', text: 'Guayaquil', fraction: 0, feedbackMd: null },
+    ] }),
+    pregunta('MATCHING', 'Colores', { type: 'matching', distractors: ['Azul'], pairs: [
+      { id: 'a', prompt: 'Plátano maduro de la costa', answer: 'Amarillo intenso' }, { id: 'b', prompt: 'Fresa', answer: 'Rojo' },
+    ] }),
+    pregunta('ORDERING', 'Números', { type: 'ordering', items: [{ id: 'a', text: 'Uno' }, { id: 'b', text: 'Dos' }, { id: 'c', text: 'Tres, con un texto largo' }] }),
+  ]);
+  await call(page, 'PUT', `tenant/courses/${fixture.courseId}/quizzes/${intento.itemId}/structure`, preguntas.map((p) => ({ questionId: p.id, points: 1, page: 0 })));
+  await call(page, 'PATCH', `tenant/courses/${fixture.courseId}/quizzes/${intento.itemId}`, { timeLimitMinutes: 30 });
+  await call(page, 'PUT', `tenant/items/${intento.itemId}/publication`, { status: 'PUBLISHED' });
+  quizIntentoId = intento.itemId;
   // Certificado de participación con visto bueno: la pantalla de certificados y el recuadro de la estudiante se pintan con datos.
   await call(page, 'PUT', `tenant/courses/${fixture.courseId}/certificate`, { participation: true, approval: false, minAttendancePercent: null, minGradePercent: 70, requireEndorsement: true });
   const issued = await call<{ code: string }>(page, 'POST', `tenant/courses/${fixture.courseId}/certificate/issue`, { userId: fixture.studentAId, type: 'PARTICIPATION' });
@@ -272,6 +293,25 @@ test('el cuestionario de la estudiante a 320 px: sin desbordamiento y accesible'
   await loginAs(page, tenant, fixture.studentUsername);
   await page.waitForURL(`http://${tenant.host}/`);
   await comprobar(page, tenant.host, `/courses/${fixture.courseId}/learn?item=${quizId}`, cuestionarioEstudianteListo);
+});
+
+test('el intento de un cuestionario y su revisión a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {
+  await loginAs(page, tenant, fixture.studentUsername);
+  await page.waitForURL(`http://${tenant.host}/`);
+  const base = `tenant/courses/${fixture.courseId}/quizzes/${quizIntentoId}`;
+  const { attemptId } = await call<{ attemptId: string }>(page, 'POST', `${base}/attempts`, {});
+  const ruta = `/courses/${fixture.courseId}/quizzes/${quizIntentoId}/attempt/${attemptId}`;
+  // En curso: el contador fijo arriba, el panel plegado y las tres preguntas.
+  await comprobar(page, tenant.host, ruta, async (p) => {
+    await expect(p.getByRole('heading', { level: 1, name: 'Intento 1' })).toBeVisible();
+    await expect(p.getByRole('timer')).toBeVisible();
+    await expect(p.getByRole('button', { name: /^Preguntas: 0 de 3 respondidas/ })).toBeVisible();
+    await expect(p.getByRole('button', { name: 'Bajar «Uno»' }).or(p.getByRole('button', { name: 'Subir «Uno»' }))).toBeVisible();
+  });
+  await call(page, 'POST', `${base}/attempts/${attemptId}/submit`);
+  await comprobar(page, tenant.host, ruta, async (p) => {
+    await expect(p.getByRole('heading', { level: 1, name: 'Revisión del intento 1' })).toBeVisible();
+  });
 });
 
 test('«Mis certificados» de la estudiante a 320 px: sin desbordamiento y accesible', async ({ page, tenant }) => {

@@ -123,3 +123,47 @@ export interface QuizMe {
   gradeMethod: GradeMethod; maxPoints: number; passwordRequired: boolean; bestGrade?: number | null; inProgressAttemptId?: string | null; attempts: MyAttempt[];
 }
 export interface StartedAttempt { attemptId: string }
+
+// ---- el intento (backend: `AttemptViews`, `grading/Response`). Las claves de opciones, elementos, enunciados y respuestas son opacas y
+// propias del intento (nunca los ids del banco): lo que se manda usa esas mismas claves y el servidor las traduce.
+
+/** Respuesta a una pregunta; el discriminador `type` elige la forma (como `Response` del backend). */
+export type QuizResponse =
+  | { type: 'chosen'; optionIds: string[] }
+  | { type: 'bool'; value: boolean }
+  /** Respuesta corta, numérica y ensayo. */
+  | { type: 'text'; value: string }
+  /** Clave del enunciado → clave de la respuesta elegida. */
+  | { type: 'matched'; pairIdToAnswer: Record<string, string> }
+  | { type: 'ordered'; itemIds: string[] };
+
+/** Opción, elemento, enunciado o respuesta de emparejar, con su clave del intento. */
+export interface AttemptOption { id: string; text: string }
+
+/** «correct», «partial», «incorrect» o «needsGrading» (ensayo sin calificar). */
+export type AttemptOutcome = 'correct' | 'partial' | 'incorrect' | 'needsGrading';
+
+/**
+ * Una pregunta del intento. `options`: opciones (opción múltiple), elementos (ordenar, barajados) o enunciados (emparejar); `answers`: las
+ * respuestas sueltas de emparejar. Lo demás solo llega en la revisión y si la revisión lo deja ver; los campos ausentes no vienen.
+ */
+export interface AttemptQuestion {
+  position: number; page: number; type: QuestionType; textMd: string; images: QuestionImage[]; pointsMax: number;
+  options?: AttemptOption[]; answers?: AttemptOption[]; minWords?: number; maxWords?: number;
+  response?: QuizResponse | null; seq: number; flagged: boolean;
+  points?: number; outcome?: AttemptOutcome; rightAnswer?: QuizResponse; feedbackMd?: string; generalFeedbackMd?: string; comment?: string;
+}
+
+/**
+ * El intento (`GET …/attempts/{id}` y la respuesta de `submit`). `serverNow`: la hora del servidor (el contador no se fía del reloj del
+ * dispositivo). `review`: qué deja ver la revisión (ausente en curso); `grade` (sobre `maxPoints`), `rawPoints` y `rawMax`, solo si se ve
+ * la nota y ya está calificado.
+ */
+export interface AttemptDto {
+  id: string; number: number; state: AttemptState; preview?: boolean; startedAt: string; deadlineAt?: string | null; submittedAt?: string | null;
+  serverNow: string; pages: number[][]; questions: AttemptQuestion[]; review?: ReviewMoment;
+  grade?: number; rawPoints?: number; rawMax?: number; maxPoints?: number;
+}
+
+/** Cuerpo de `PUT …/answers/{position}`: `response` nula borra la respuesta; `seq` mayor que el guardado o 409 `QUIZ_STALE_ANSWER`. */
+export interface AnswerInput { response: QuizResponse | null; seq: number }

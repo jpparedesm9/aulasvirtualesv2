@@ -5577,6 +5577,115 @@
           "minWords": "Un número entero de 1 a 10 000."
         }
       }
+    },
+    "attempt": {
+      "crumb": "Intento",
+      "title": "Intento {number}",
+      "previewTitle": "Vista previa del cuestionario",
+      "previewNote": "Es una vista previa: no cuenta para nadie y se borra sola en 24 horas.",
+      "page": "Página {page} de {total}",
+      "previous": "Anterior",
+      "next": "Siguiente",
+      "finish": "Terminar intento",
+      "question": "Pregunta {number}",
+      "info": "Información",
+      "pointsMax": "{points, plural, one {Vale # punto} other {Vale # puntos}}",
+      "flag": "Marcar para revisar",
+      "flagError": "No se pudo cambiar la marca. Inténtalo de nuevo.",
+      "imageAlt": "Imagen {n} de la pregunta",
+      "nav": {
+        "label": "Preguntas del intento",
+        "toggle": "Preguntas: {answered} de {total} respondidas",
+        "question": "Pregunta",
+        "answered": "respondida",
+        "unanswered": "sin responder",
+        "flagged": "marcada",
+        "legendAnswered": "Respondida",
+        "legendUnanswered": "Sin responder",
+        "legendFlagged": "Marcada para revisar"
+      },
+      "timer": {
+        "label": "Tiempo restante",
+        "fiveMinutes": "Quedan 5 minutos.",
+        "oneMinute": "Queda 1 minuto."
+      },
+      "save": {
+        "idle": "Tus respuestas se guardan solas.",
+        "pending": "Guardando…",
+        "saved": "Guardado",
+        "unsaved": "Sin guardar",
+        "unsavedDetail": "Sin conexión: tus respuestas quedan en este navegador y se enviarán al volver la conexión.",
+        "error": "Una respuesta no se pudo guardar: revísala y vuelve a intentarlo."
+      },
+      "summary": {
+        "title": "¿Terminar el intento?",
+        "answered": "Respondiste {answered} de {total} preguntas.",
+        "unanswered": "Sin responder: {count, plural, one {pregunta} other {preguntas}} {numbers}.",
+        "flagged": "Marcadas para revisar: {count, plural, one {pregunta} other {preguntas}} {numbers}.",
+        "unsaved": "Hay respuestas sin guardar: si envías ahora, cuenta lo último que se guardó.",
+        "after": "Después de enviarlo no podrás cambiar tus respuestas.",
+        "confirm": "Enviar y terminar"
+      },
+      "notice": {
+        "submitted": "Enviaste el intento.",
+        "timeUp": "Se acabó el tiempo: el intento se envió con lo que estaba guardado.",
+        "closed": "El intento ya se había enviado con lo que estaba guardado (se acabó el tiempo o se envió desde otra ventana). Las respuestas que no se llegaron a guardar se descartaron.",
+        "readOnly": "El periodo del curso se cerró: el intento ya no admite cambios y se envía solo con lo que estaba guardado.",
+        "timeUpOffline": "Se acabó el tiempo y no hay conexión. El intento se envía con lo que estaba guardado; al volver la conexión verás la revisión."
+      },
+      "input": {
+        "chooseOne": "Elige una respuesta",
+        "chooseMany": "Elige una o más respuestas",
+        "true": "Verdadero",
+        "false": "Falso",
+        "clear": "Borrar mi elección",
+        "answer": "Tu respuesta",
+        "decimalHint": "La coma es el separador decimal: escribe 3,5. No separes los miles («1,000» vale 1).",
+        "matchLegend": "Elige la respuesta de cada enunciado",
+        "matchChoose": "Elige…",
+        "orderLegend": "Orden de los elementos",
+        "orderHelp": "Usa «Subir» y «Bajar» para cambiar el orden.",
+        "up": "Subir",
+      "down": "Bajar",
+      "moveUp": "Subir «{item}»",
+        "moveDown": "Bajar «{item}»",
+        "moved": "«{item}» ahora está en la posición {position} de {total}.",
+        "words": "{count, plural, one {# palabra} other {# palabras}}",
+        "wordsBetween": "Entre {min} y {max} palabras.",
+        "wordsMin": "Al menos {min} palabras.",
+        "wordsMax": "Hasta {max} palabras."
+      },
+      "review": {
+        "title": "Revisión del intento {number}",
+        "summary": "Resumen del intento",
+        "state": "Estado",
+        "submittedAt": "Enviado",
+        "grade": "Nota",
+        "points": "Puntos",
+        "of": "{value} de {max}",
+        "questionPoints": "{points} de {max} puntos",
+        "unanswered": "Sin responder",
+        "yourChoice": "Tu elección",
+        "rightChoice": "Respuesta correcta",
+        "yourAnswer": "Tu respuesta: {answer}",
+        "rightAnswer": "Respuesta correcta: {answer}",
+        "prompt": "Enunciado",
+        "yourMatch": "Tu respuesta",
+        "rightMatch": "Respuesta correcta",
+        "noMatch": "Sin elegir",
+        "yourOrder": "Tu orden",
+        "rightOrder": "Orden correcto",
+        "outcome": {
+          "correct": "Correcta",
+          "partial": "Parcialmente correcta",
+          "incorrect": "Incorrecta",
+          "needsGrading": "Por calificar"
+        },
+        "feedback": "Retroalimentación",
+        "generalFeedback": "Retroalimentación general",
+        "comment": "Comentario de quien calificó",
+        "back": "Volver al cuestionario"
+      }
     }
   }
 }

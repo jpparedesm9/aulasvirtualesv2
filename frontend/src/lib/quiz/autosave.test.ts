@@ -1,0 +1,185 @@
+import { ApiError } from '@/lib/api/problem';
+import { createAutosave, type AutosaveEvent, type AutosaveStorage } from './autosave';
+import type { AnswerInput, QuizResponse } from './types';
+
+const chosen = (...optionIds: string[]): QuizResponse => ({ type: 'chosen', optionIds });
+
+function memoryStorage(initial: Record<string, string> = {}): AutosaveStorage & { data: Map<string, string> } {
+  const data = new Map(Object.entries(initial));
+  return {
+    data,
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => { data.set(k, v); },
+    removeItem: (k) => { data.delete(k); },
+  };
+}
+
+const conflict = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+  new ApiError(status, code, '', {}, { status, code, ...extra } as never);
+const offline = () => new TypeError('Failed to fetch');
+
+/** `send` simulado: cada llamada se resuelve con lo que diga `reply` (por defecto, 204). */
+function sender(reply: (position: number, body: AnswerInput, n: number) => Promise<unknown> = () => Promise.resolve()) {
+  const calls: Array<{ position: number; body: AnswerInput }> = [];
+  const send = vi.fn((position: number, body: AnswerInput) => {
+    calls.push({ position, body });
+    return reply(position, body, calls.length);
+  });
+  return { send, calls };
+}
+
+function setup(opts: { seqs?: Record<number, number>; storage?: ReturnType<typeof memoryStorage>; reply?: Parameters<typeof sender>[0] } = {}) {
+  const storage = opts.storage ?? memoryStorage();
+  const { send, calls } = sender(opts.reply);
+  const events: AutosaveEvent[] = [];
+  const autosave = createAutosave({ attemptId: 'at1', send, storage, seqs: opts.seqs ?? { 1: 3, 2: 0 } });
+  autosave.on((e) => events.push(e));
+  return { autosave, send, calls, storage, events };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('createAutosave', () => {
+  it('espera 800 ms por pregunta: los cambios seguidos se mandan una sola vez, con el último valor', async () => {
+    const { autosave, calls } = setup();
+    autosave.change(1, chosen('a'));
+    await vi.advanceTimersByTimeAsync(500);
+    autosave.change(1, chosen('b'));
+    autosave.change(2, { type: 'text', value: 'hola' });
+    await vi.advanceTimersByTimeAsync(799);
+    expect(calls).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toEqual([{ position: 1, body: { response: chosen('b'), seq: 4 } }, { position: 2, body: { response: { type: 'text', value: 'hola' }, seq: 1 } }]);
+  });
+
+  it('incrementa el seq de cada pregunta en cada envío y avisa «guardado»', async () => {
+    const { autosave, calls, events } = setup();
+    autosave.change(1, chosen('a'));
+    await vi.advanceTimersByTimeAsync(800);
+    autosave.change(1, null);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls.map((c) => c.body)).toEqual([{ response: chosen('a'), seq: 4 }, { response: null, seq: 5 }]);
+    expect(events.filter((e) => e.type === 'status').map((e) => (e as { status: string }).status)).toEqual(['pending', 'saving', 'saved', 'pending', 'saving', 'saved']);
+    expect(autosave.pending()).toEqual([]);
+  });
+
+  it('un cambio durante un envío espera a que termine y sale con el seq siguiente', async () => {
+    let release!: () => void;
+    const { autosave, calls } = setup({ reply: (_p, _b, n) => (n === 1 ? new Promise<void>((r) => { release = r; }) : Promise.resolve()) });
+    autosave.change(1, chosen('a'));
+    await vi.advanceTimersByTimeAsync(800);
+    autosave.change(1, chosen('b'));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls).toHaveLength(1);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.map((c) => c.body.seq)).toEqual([4, 5]);
+    expect(calls[1]!.body.response).toEqual(chosen('b'));
+  });
+
+  it('sin red: guarda lo no confirmado en localStorage, reintenta con espera creciente y lo borra al confirmarse', async () => {
+    let online = false;
+    const { autosave, calls, storage, events } = setup({ reply: () => (online ? Promise.resolve() : Promise.reject(offline())) });
+    autosave.change(1, chosen('a'));
+    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toEqual({ response: chosen('a') });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls).toHaveLength(1);
+    expect(events.at(-1)).toEqual({ type: 'status', position: 1, status: 'unsaved' });
+    expect(JSON.parse(storage.data.get('quiz:at1:1')!)).toEqual({ response: chosen('a'), seq: 4 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toHaveLength(3);
+    // Al volver la conexión no espera al próximo reintento.
+    online = true;
+    autosave.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(4);
+    expect(calls.at(-1)!.body.response).toEqual(chosen('a'));
+    expect(storage.data.has('quiz:at1:1')).toBe(false);
+    expect(events.at(-1)).toEqual({ type: 'status', position: 1, status: 'saved' });
+    expect(autosave.pending()).toEqual([]);
+  });
+
+  it('al recargar, recupera (y con retryNow reenvía) lo que quedó en localStorage si el servidor no lo tiene y descarta lo que ya superó', async () => {
+    const storage = memoryStorage({
+      'quiz:at1:1': JSON.stringify({ response: chosen('b'), seq: 4 }),
+      'quiz:at1:2': JSON.stringify({ response: { type: 'text', value: 'viejo' }, seq: 2 }),
+      'quiz:otro:1': JSON.stringify({ response: chosen('z') }),
+    });
+    const { autosave, calls } = setup({ storage, seqs: { 1: 3, 2: 2 } });
+    expect(autosave.restore()).toEqual({ 1: chosen('b') });
+    expect(storage.data.has('quiz:at1:2')).toBe(false);
+    expect(storage.data.has('quiz:otro:1')).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual([]);
+    autosave.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual([{ position: 1, body: { response: chosen('b'), seq: 4 } }]);
+  });
+
+  it('conflicto (otra pestaña guardó un seq mayor): adopta la respuesta del servidor, avisa y sigue desde su seq', async () => {
+    const { autosave, calls, storage, events } = setup({
+      reply: (_p, _b, n) => (n === 1 ? Promise.reject(conflict(409, 'QUIZ_STALE_ANSWER', { response: chosen('c'), seq: 9 })) : Promise.resolve()),
+    });
+    autosave.change(1, chosen('a'));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(events).toContainEqual({ type: 'conflict', position: 1, response: chosen('c'), seq: 9 });
+    expect(storage.data.has('quiz:at1:1')).toBe(false);
+    autosave.change(1, chosen('d'));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls.at(-1)!.body).toEqual({ response: chosen('d'), seq: 10 });
+  });
+
+  it('un 409 de seq viejo con la misma respuesta (el envío ya había llegado) cuenta como guardado, sin conflicto', async () => {
+    const { autosave, events } = setup({ reply: () => Promise.reject(conflict(409, 'QUIZ_STALE_ANSWER', { response: chosen('a'), seq: 4 })) });
+    autosave.change(1, chosen('a'));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(events.some((e) => e.type === 'conflict')).toBe(false);
+    expect(events.at(-1)).toEqual({ type: 'status', position: 1, status: 'saved' });
+  });
+
+  it.each(['QUIZ_ATTEMPT_CLOSED', 'COURSE_READ_ONLY'])('%s: vacía la cola (y localStorage), avisa «closed» y no manda nada más', async (code) => {
+    let online = false;
+    const { autosave, calls, storage, events } = setup({
+      reply: () => (online ? Promise.reject(conflict(409, code)) : Promise.reject(offline())),
+    });
+    autosave.change(1, chosen('a'));
+    autosave.change(2, { type: 'text', value: 'x' });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(storage.data.size).toBe(2);
+    online = true;
+    autosave.retryNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.filter((e) => e.type === 'closed')).toEqual([{ type: 'closed', code }]);
+    expect(storage.data.size).toBe(0);
+    expect(autosave.pending()).toEqual([]);
+    const sent = calls.length;
+    autosave.change(1, chosen('b'));
+    autosave.retryNow();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(sent);
+    expect(storage.data.size).toBe(0);
+  });
+
+  it('flush manda ya lo que esperaba y se resuelve cuando todo terminó', async () => {
+    const { autosave, calls } = setup();
+    autosave.change(1, chosen('a'));
+    await autosave.flush();
+    expect(calls).toHaveLength(1);
+    expect(autosave.pending()).toEqual([]);
+  });
+
+  it('otro error (p. ej. 422) se avisa y no se reintenta', async () => {
+    const { autosave, calls, storage, events } = setup({ reply: () => Promise.reject(conflict(422, 'VALIDATION')) });
+    autosave.change(1, chosen('a'));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(events.at(-1)).toMatchObject({ type: 'status', position: 1, status: 'error' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(1);
+    expect(storage.data.size).toBe(0);
+  });
+});

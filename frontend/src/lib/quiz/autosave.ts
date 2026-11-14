@@ -1,0 +1,235 @@
+import { isApiError } from '@/lib/api/problem';
+import type { AnswerInput, QuizResponse } from './types';
+
+/**
+ * Autoguardado de un intento (spec frente E entrega 2 §7, «Responder»). Sin React ni DOM: `send`, `storage` y los temporizadores se
+ * inyectan, así que se prueba con temporizadores falsos.
+ *
+ * - Cada pregunta espera `delayMs` (800 ms) tras el último cambio y sale sola, con su `seq` siguiente; una pregunta nunca tiene dos
+ *   envíos en vuelo: un cambio durante el envío sale al terminar este.
+ * - Lo no confirmado se guarda en `storage` (`quiz:<attemptId>:<position>`): sin red se reintenta con espera creciente (1 s, 2 s, 4 s…
+ *   hasta 30 s) o ya con `retryNow()` (al volver la conexión); al recargar, `restore()` lo recupera y `retryNow()` lo reenvía.
+ * - 409 `QUIZ_STALE_ANSWER` (otra pestaña guardó un `seq` mayor): gana el servidor. Se adopta su respuesta y su `seq` y se emite
+ *   `conflict`; nunca se pisa en silencio. Si el servidor tiene la misma respuesta (el envío había llegado), cuenta como guardado.
+ * - 409 `QUIZ_ATTEMPT_CLOSED` o `COURSE_READ_ONLY`: el intento ya no admite cambios. Se vacía la cola y `storage` y se emite `closed`.
+ */
+
+export type AutosaveStatus = 'pending' | 'saving' | 'saved' | 'unsaved' | 'error';
+export type ClosedCode = 'QUIZ_ATTEMPT_CLOSED' | 'COURSE_READ_ONLY';
+export type AutosaveEvent =
+  | { type: 'status'; position: number; status: AutosaveStatus }
+  | { type: 'conflict'; position: number; response: QuizResponse | null; seq: number }
+  | { type: 'closed'; code: ClosedCode };
+
+export type AutosaveStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+export interface AutosaveTimers { setTimeout: (fn: () => void, ms: number) => unknown; clearTimeout: (id: unknown) => void }
+
+export interface AutosaveOptions {
+  attemptId: string;
+  send: (position: number, body: AnswerInput) => Promise<unknown>;
+  /** `localStorage`; nulo (o si falla, p. ej. en navegación privada) no guarda nada en el navegador. */
+  storage?: AutosaveStorage | null;
+  /** El `seq` que el servidor tiene de cada pregunta (la vista del intento). */
+  seqs: Record<number, number>;
+  delayMs?: number;
+  timers?: AutosaveTimers;
+}
+
+export interface Autosave {
+  change: (position: number, response: QuizResponse | null) => void;
+  /** Manda ya lo que esperaba y se resuelve cuando no queda nada en vuelo (lo que falle queda «sin guardar»). */
+  flush: () => Promise<void>;
+  /** Reintenta ya lo que quedó sin guardar (al volver la conexión). */
+  retryNow: () => void;
+  /**
+   * Lo que quedó en el navegador de una visita anterior y el servidor no tiene, para mostrarlo. No manda nada (sirve al preparar el
+   * estado inicial): queda «sin confirmar» y sale con `retryNow()`.
+   */
+  restore: () => Record<number, QuizResponse | null>;
+  /** Preguntas con cambios aún no confirmados. */
+  pending: () => number[];
+  on: (listener: (event: AutosaveEvent) => void) => () => void;
+  dispose: () => void;
+}
+
+const MAX_RETRY_MS = 30_000;
+/** Los del entorno, leídos en cada llamada (así los temporizadores falsos de las pruebas también valen). */
+const globalTimers: AutosaveTimers = {
+  setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+  clearTimeout: (id) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>),
+};
+const CLOSED: ReadonlySet<string> = new Set<ClosedCode>(['QUIZ_ATTEMPT_CLOSED', 'COURSE_READ_ONLY']);
+
+interface Slot {
+  /** Último `seq` usado o visto en el servidor. */
+  seq: number;
+  /** El último cambio, si aún no se mandó. */
+  draft?: { response: QuizResponse | null };
+  /** El último envío, si no se confirmó (para reintentar). */
+  unconfirmed?: { response: QuizResponse | null };
+  timer?: unknown;
+  inflight?: Promise<void>;
+  retries: number;
+}
+
+/** Igualdad estructural de dos respuestas (JSON con las claves en el mismo orden que las manda el servidor no está garantizado). */
+export function sameResponse(a: QuizResponse | null | undefined, b: QuizResponse | null | undefined): boolean {
+  return JSON.stringify(normalize(a ?? null)) === JSON.stringify(normalize(b ?? null));
+}
+
+function normalize(r: QuizResponse | null): unknown {
+  if (!r) return null;
+  switch (r.type) {
+    case 'chosen': return { type: r.type, optionIds: [...r.optionIds].sort() };
+    case 'matched': return { type: r.type, pairs: Object.entries(r.pairIdToAnswer).sort(([a], [b]) => a.localeCompare(b)) };
+    default: return r;
+  }
+}
+
+/** El servidor no respondió (red caída, 5xx): se reintenta. */
+const transient = (e: unknown) => !isApiError(e) || e.status >= 500 || e.status === 0 || e.status === 429;
+
+export function createAutosave({ attemptId, send, storage = null, seqs, delayMs = 800, timers = globalTimers }: AutosaveOptions): Autosave {
+  const slots = new Map<number, Slot>();
+  const listeners = new Set<(e: AutosaveEvent) => void>();
+  let closed = false;
+
+  const key = (position: number) => `quiz:${attemptId}:${position}`;
+  const emit = (e: AutosaveEvent) => listeners.forEach((l) => l(e));
+  const status = (position: number, s: AutosaveStatus) => emit({ type: 'status', position, status: s });
+  const slot = (position: number): Slot => {
+    let s = slots.get(position);
+    if (!s) slots.set(position, (s = { seq: seqs[position] ?? 0, retries: 0 }));
+    return s;
+  };
+  const clearTimer = (s: Slot) => {
+    if (s.timer !== undefined) timers.clearTimeout(s.timer);
+    s.timer = undefined;
+  };
+  const store = (position: number, value: { response: QuizResponse | null; seq?: number }) => {
+    try { storage?.setItem(key(position), JSON.stringify(value)); } catch { /* sin espacio o sin permiso: solo queda en memoria */ }
+  };
+  const forget = (position: number) => {
+    try { storage?.removeItem(key(position)); } catch { /* ídem */ }
+  };
+
+  function close(code: ClosedCode) {
+    if (closed) return;
+    closed = true;
+    for (const [position, s] of slots) {
+      clearTimer(s);
+      s.draft = undefined;
+      s.unconfirmed = undefined;
+      forget(position);
+    }
+    emit({ type: 'closed', code });
+  }
+
+  function sendNow(position: number) {
+    const s = slot(position);
+    clearTimer(s);
+    if (closed || s.inflight) return;
+    const next = s.draft ?? s.unconfirmed;
+    if (!next) return;
+    s.draft = undefined;
+    s.unconfirmed = next;
+    const body: AnswerInput = { response: next.response, seq: ++s.seq };
+    store(position, body);
+    status(position, 'saving');
+    s.inflight = send(position, body).then(
+      () => {
+        s.retries = 0;
+        s.unconfirmed = undefined;
+        if (!s.draft) { forget(position); status(position, 'saved'); }
+      },
+      (e: unknown) => {
+        if (closed) return;
+        if (isApiError(e) && CLOSED.has(e.code)) { close(e.code as ClosedCode); return; }
+        if (isApiError(e) && e.code === 'QUIZ_STALE_ANSWER') {
+          const p = (e.problem ?? {}) as { response?: QuizResponse | null; seq?: number };
+          s.seq = Math.max(s.seq, typeof p.seq === 'number' ? p.seq : s.seq);
+          s.unconfirmed = undefined;
+          s.retries = 0;
+          if (sameResponse(p.response, body.response)) {
+            if (!s.draft) { forget(position); status(position, 'saved'); }
+            return;
+          }
+          // Gana el servidor: también se descarta un cambio hecho mientras tanto (se hizo sin saber del otro).
+          clearTimer(s);
+          s.draft = undefined;
+          forget(position);
+          emit({ type: 'conflict', position, response: p.response ?? null, seq: s.seq });
+          status(position, 'saved');
+          return;
+        }
+        if (transient(e)) {
+          status(position, 'unsaved');
+          if (!s.draft) s.timer = timers.setTimeout(() => sendNow(position), Math.min(MAX_RETRY_MS, 1000 * 2 ** s.retries++));
+          return;
+        }
+        // Cualquier otro rechazo (422, 404…) no mejora reintentando.
+        s.unconfirmed = undefined;
+        if (!s.draft) { forget(position); status(position, 'error'); }
+      },
+    ).finally(() => {
+      s.inflight = undefined;
+      if (!closed && s.draft && s.timer === undefined) sendNow(position);
+    });
+  }
+
+  return {
+    change(position, response) {
+      if (closed) return;
+      const s = slot(position);
+      s.draft = { response };
+      store(position, { response });
+      clearTimer(s);
+      status(position, 'pending');
+      s.timer = timers.setTimeout(() => sendNow(position), delayMs);
+    },
+
+    async flush() {
+      for (const [position, s] of slots) if (s.draft || (s.unconfirmed && !s.inflight)) sendNow(position);
+      // Un cambio hecho durante un envío sale al terminar este: se espera hasta que no quede nada en vuelo.
+      let inflight = [...slots.values()].map((s) => s.inflight).filter(Boolean);
+      while (inflight.length) {
+        await Promise.all(inflight);
+        inflight = [...slots.values()].map((s) => s.inflight).filter(Boolean);
+      }
+    },
+
+    retryNow() {
+      for (const [position, s] of slots) {
+        if (s.unconfirmed && !s.inflight && !s.draft) { s.retries = 0; sendNow(position); }
+      }
+    },
+
+    restore() {
+      const out: Record<number, QuizResponse | null> = {};
+      if (!storage) return out;
+      for (const [p, serverSeq] of Object.entries(seqs)) {
+        const position = Number(p);
+        let saved: { response: QuizResponse | null; seq?: number } | null = null;
+        try { saved = JSON.parse(storage.getItem(key(position)) ?? 'null'); } catch { saved = null; }
+        if (!saved || !('response' in saved)) continue;
+        // Con un `seq` que el servidor ya alcanzó, lo suyo es igual o más nuevo (este envío llegó, u otra pestaña escribió después).
+        if (typeof saved.seq === 'number' && saved.seq <= serverSeq) { forget(position); continue; }
+        out[position] = saved.response;
+        slot(position).unconfirmed = { response: saved.response };
+      }
+      return out;
+    },
+
+    pending: () => [...slots].filter(([, s]) => s.draft || s.unconfirmed).map(([position]) => position),
+
+    on(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    dispose() {
+      for (const s of slots.values()) clearTimer(s);
+      listeners.clear();
+    },
+  };
+}
