@@ -112,6 +112,43 @@ class ScormReplacementTest extends ScormFixtures {
         assertThat(rows("SELECT count(*) FROM scorm_attempt WHERE package_id = ?::uuid", old)).as("el viejo queda para el barrido").isZero();
     }
 
+    /**
+     * Tras restaurar, el reproceso puede dejar FAILED (fallo del almacén, cuota) un paquete que tenía intentos: el intento en curso también
+     * se muda al vigente cuando se vuelve a subir, como con UNAVAILABLE (si no, respondería 409 para siempre).
+     */
+    @Test
+    void failedPackageAttemptMovesToTheReuploadedOne() {
+        String item = playableActivity("Actividad", "una-12-sin-maestria");
+        String old = currentPackage(item);
+        var launch = launched(student, item);
+        String attempt = TenantApi.json(launch, "$.attemptId");
+        committed(student, item, attempt, scoId(old, "I1"), 2, "{\"cmi.core.lesson_location\":\"p2\"}");
+        tenantSql(j -> j.update("UPDATE scorm_package SET status = 'FAILED', failure_reason = 'storage' WHERE id = ?::uuid", old));
+        assertThat(launch(student, item, false)).hasStatus(409);
+
+        String fresh = uploadReady(item, "una-12-sin-maestria");
+        assertThat(currentPackage(item)).isEqualTo(fresh);
+        var moved = launched(student, item);
+        assertThat(TenantApi.<String>json(moved, "$.attemptId")).isEqualTo(attempt);
+        assertThat(attemptPackage(attempt)).isEqualTo(fresh);
+        assertThat(tokenPackage(moved)).isEqualTo(fresh);
+        String i1 = scoId(fresh, "I1");
+        assertThat(TenantApi.<String>json(moved, "$.scos['" + i1 + "'].cmi['cmi.core.lesson_location']")).isEqualTo("p2");
+    }
+
+    /** Un intento cuyo paquete sigue en proceso (reproceso tras restaurar) no se muda: espera a que quede listo. */
+    @Test
+    void processingPackageAttemptIsNotMoved() {
+        String item = playableActivity("Actividad", "una-12-sin-maestria");
+        String old = currentPackage(item);
+        String attempt = TenantApi.json(launched(student, item), "$.attemptId");
+        String fresh = uploadReady(item, "una-12");
+        tenantSql(j -> j.update("UPDATE scorm_package SET status = 'PROCESSING', claimed_at = now(), claim_token = gen_random_uuid() WHERE id = ?::uuid", old));
+        assertThat(launch(student, item, false)).hasStatus(409);
+        assertThat(attemptPackage(attempt)).isEqualTo(old);
+        assertThat(currentPackage(item)).isEqualTo(fresh);
+    }
+
     @Test
     void unavailablePackageWithoutReuploadKeepsTheAttemptBlocked() {
         String item = playableActivity("Actividad", "una-12-sin-maestria");

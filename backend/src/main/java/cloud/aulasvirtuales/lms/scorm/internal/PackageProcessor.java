@@ -50,7 +50,8 @@ import org.springframework.stereotype.Component;
  * </ol>
  *
  * <p>Renueva la concesión tras descargar, antes de descomprimir y cada {@link #CLAIM_RENEWAL} mientras escribe; si deja de ser el dueño
- * (su ficha ya no es la vigente) para sin marcar ni borrar nada, porque el paquete es de otra réplica.
+ * (su ficha ya no es la vigente) para sin marcar nada; solo borra los archivos del prefijo si la fila del paquete ya no existe (se borró con
+ * su ítem a mitad), porque si existe el paquete es de otra réplica.
  *
  * <p>Un {@link PackageFailure}, o un fallo del almacén ({@code storage}), marca {@code FAILED} y borra lo escrito. Cualquier otro
  * {@link Throwable} (p. ej. un {@link Error}) también lo marca {@code storage}, para que un paquete venenoso no se reclame para siempre;
@@ -112,7 +113,13 @@ public class PackageProcessor {
             renew(claim);
             extract(claim, row, tmp, prefix);
         } catch (ClaimLost e) {
-            log.warn("Paquete SCORM {}: otra réplica tomó el reclamo; se deja sin tocar", packageId);
+            if (packageGone(packageId)) {
+                // el paquete se borró (con su ítem) a mitad: nadie más reclamará este prefijo, así que sus archivos sobran
+                log.info("Paquete SCORM {} borrado mientras se procesaba; se borran sus archivos", packageId);
+                deleteFilesQuietly(prefix);
+            } else {
+                log.warn("Paquete SCORM {}: otra réplica tomó el reclamo; se deja sin tocar", packageId);
+            }
         } catch (PackageFailure f) {
             log.info("Paquete SCORM {} rechazado: {}", packageId, f.getMessage());
             fail(claim, prefix, f.reason());
@@ -254,7 +261,17 @@ public class PackageProcessor {
         if (marked || store.find(claim.packageId()).isEmpty()) deleteFilesQuietly(prefix);
     }
 
-    /** Este reclamo ya no es el vigente: otra réplica tiene el paquete. */
+    /** ¿Ya no existe la fila del paquete? Ante la duda (la consulta falla), {@code false}: no se borra nada que pueda ser de otra réplica. */
+    private boolean packageGone(UUID packageId) {
+        try {
+            return store.find(packageId).isEmpty();
+        } catch (RuntimeException e) {
+            log.warn("Paquete SCORM {}: no se pudo comprobar si sigue existiendo: {}", packageId, e.toString());
+            return false;
+        }
+    }
+
+    /** Este reclamo ya no es el vigente: otra réplica tiene el paquete (o el paquete ya no existe). */
     static final class ClaimLost extends RuntimeException {
         ClaimLost() { super("claim lost", null, false, false); }
     }

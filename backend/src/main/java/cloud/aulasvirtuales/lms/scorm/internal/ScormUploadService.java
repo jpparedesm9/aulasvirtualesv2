@@ -37,7 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>Sin transacción propia en la petición: {@code Assets#complete} hace el HEAD a S3 fuera de ella; el alta va en su propia transacción
  * con la actividad bloqueada (la misma fila que bloquea {@code PackageStore} al marcar un paquete listo), así la decisión vigente/reemplazo
- * no compite con el trabajo de fondo.
+ * no compite con el trabajo de fondo, y después la institución, para la comprobación dura de la cuota.
  */
 @Service
 public class ScormUploadService {
@@ -85,6 +85,10 @@ public class ScormUploadService {
     /**
      * Cierra la subida y da de alta el paquete en proceso. Solo el dueño de un asset {@code SCORM_PACKAGE}; cualquier otro caso es 404
      * (no revela existencia). Completar otra vez el mismo {@code .zip} devuelve su paquete (idempotente).
+     *
+     * <p>Con el {@code .zip} ya {@code READY}, la cuota se vuelve a comprobar bajo el bloqueo de la institución (como el material): si no
+     * cabe, 409 {@code QUOTA_EXCEEDED} y el {@code .zip} se borra. Si el alta no llega a hacerse por cualquier motivo (otro reemplazo en
+     * proceso, el ítem se borró entretanto, un fallo), el {@code .zip} sin paquete también se borra: si no, contaría en la cuota para siempre.
      */
     public PackageView complete(UUID courseId, UUID itemId, UUID assetId) {
         ScormAccess.Ctx ctx = access.requireEdit(courseId);
@@ -97,27 +101,45 @@ public class ScormUploadService {
         Optional<PackageView> again = existing(itemId, assetId);
         if (again.isPresent()) return again.get();
         if (replacementInProgress(itemId)) throw processing();
-        assets.complete(assetId);
-        Optional<PackageView> created = tx.execute(s -> register(itemId, assetId, ctx.userId()));
-        if (created == null || created.isEmpty()) {
-            // Otra subida dejó un reemplazo en proceso entre la comprobación y el alta: este .zip ya no tiene dueño.
-            assets.delete(assetId);
-            throw processing();
+        AssetView ready = assets.complete(assetId);
+        Registered result;
+        try {
+            result = tx.execute(s -> register(itemId, assetId, ready.sizeBytes(), ctx.userId()));
+        } catch (RuntimeException e) {
+            discardUnregistered(assetId);
+            throw e;
         }
-        return created.get();
+        if (result == null) throw new IllegalStateException("alta sin resultado");
+        if (result.rejection() != null) throw result.rejection();
+        return result.view();
     }
 
+    /** El paquete dado de alta, o el rechazo (con el {@code .zip} ya borrado en la misma transacción). */
+    private record Registered(PackageView view, DomainException rejection) { }
+
     /**
-     * El alta, con la actividad bloqueada. Vacío si hay un reemplazo en proceso (quien llama responde 409). Descarta los paquetes
-     * fallidos que este alta deja atrás (vigente sin intentos o reemplazo): fila y {@code .zip} ya, archivos tras el commit.
+     * El alta, con la actividad bloqueada y después la institución (cuota). Si hay un reemplazo en proceso o la cuota no cabe, borra el
+     * {@code .zip} y devuelve el rechazo (409) para que la transacción confirme el borrado. Descarta los paquetes fallidos que este alta
+     * deja atrás (vigente sin intentos o reemplazo): fila y {@code .zip} ya, archivos tras el commit.
      */
-    private Optional<PackageView> register(UUID itemId, UUID assetId, UUID userId) {
+    private Registered register(UUID itemId, UUID assetId, long zipBytes, UUID userId) {
         activities.findForUpdate(itemId).orElseThrow(ScormInput::notFound);
         Optional<PackageView> again = existing(itemId, assetId);
-        if (again.isPresent()) return again;
+        if (again.isPresent()) return new Registered(again.get(), null);
         Optional<PackageRow> current = packages.current(itemId);
         Optional<PackageRow> pending = packages.pendingReplacement(itemId);
-        if (pending.filter(p -> "PROCESSING".equals(p.status())).isPresent()) return Optional.empty();
+        if (pending.filter(p -> "PROCESSING".equals(p.status())).isPresent()) {
+            // Otra subida dejó un reemplazo en proceso entre la comprobación y el alta: este .zip ya no tiene dueño.
+            assets.delete(assetId);
+            return new Registered(null, processing());
+        }
+        try {
+            materials.checkFileQuotaAfterUpload(zipBytes);
+        } catch (DomainException e) {
+            if (e.code() != ErrorCode.QUOTA_EXCEEDED) throw e;
+            assets.delete(assetId);   // dentro del bloqueo de la institución: quien espera ya no cuenta con él
+            return new Registered(null, e);
+        }
 
         boolean asCurrent = current.filter(p -> "READY".equals(p.status())).isEmpty();
         List<PackageRow> discard = new ArrayList<>();
@@ -130,7 +152,19 @@ public class ScormUploadService {
             throw new DomainException(ErrorCode.CONFLICT).withProperty("reason", "replaced");   // no debería pasar: la actividad está bloqueada
         }
         discard(discard);
-        return Optional.of(views.packageView(packages.find(id).orElseThrow()));
+        return new Registered(views.packageView(packages.find(id).orElseThrow()), null);
+    }
+
+    /**
+     * El alta falló: borra el {@code .zip} si ningún paquete lo usa (de mejor esfuerzo; se propaga el error original). Un {@code .zip} que
+     * ya es de un paquete (de esta actividad o de otra) no se toca.
+     */
+    private void discardUnregistered(UUID assetId) {
+        try {
+            tx.executeWithoutResult(s -> { if (activities.packageOfAsset(assetId).isEmpty()) assets.delete(assetId); });
+        } catch (RuntimeException e) {
+            log.warn("No se pudo descartar el .zip {} sin paquete: {}", assetId, e.toString());
+        }
     }
 
     /** Borra los paquetes fallidos que ya no son vigentes ni tienen intentos: fila y {@code .zip} ya; sus archivos (si quedó alguno), tras el commit. */

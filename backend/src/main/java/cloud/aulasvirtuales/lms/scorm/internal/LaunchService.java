@@ -51,7 +51,7 @@ import tools.jackson.databind.JsonNode;
  *   <li>el estudiante (matrícula vigente; si no, 403) necesita el ítem vivo (404), el contenido configurado (409
  *       {@code SCORM_UNAVAILABLE}) y la actividad ya abierta (409 {@code SCORM_NOT_OPEN});</li>
  *   <li>un intento sin terminar se retoma: {@code NORMAL}, o {@code REVIEW} si la actividad cerró o el curso es de solo lectura
- *       (★ decisión 3). Si su paquete quedó {@code UNAVAILABLE} y el vigente está {@code READY}, el intento pasa al vigente con sus
+ *       (★ decisión 3). Si su paquete quedó {@code UNAVAILABLE} o {@code FAILED} y el vigente está {@code READY}, el intento pasa al vigente con sus
  *       registros por {@code identifier} (★ decisión 9);</li>
  *   <li>con el último terminado: {@code newAttempt} abre el siguiente con el vigente si quedan intentos (409
  *       {@code SCORM_NO_ATTEMPTS_LEFT}), la actividad está abierta y el curso admite escrituras; sin {@code newAttempt}, revisión del
@@ -258,12 +258,13 @@ public class LaunchService {
     }
 
     /**
-     * ★ Decisión 9: un intento sin terminar cuyo paquete quedó {@code UNAVAILABLE} (restaurado sin archivos) pasa al vigente si está
-     * {@code READY}, con sus registros por {@code identifier}; los que no casan se descartan (y la nota puede cambiar).
+     * ★ Decisión 9: un intento sin terminar cuyo paquete ya no se puede usar ({@code UNAVAILABLE}: restaurado sin archivos; o
+     * {@code FAILED}: el reproceso tras restaurar falló por el almacén o la cuota) pasa al vigente si está {@code READY}, con sus registros
+     * por {@code identifier}; los que no casan se descartan (y la nota puede cambiar). Uno {@code PROCESSING} espera a quedar listo.
      */
     private AttemptRow followReupload(Config c, AttemptRow a, Instant now) {
-        boolean unavailable = packages.find(a.packageId()).filter(p -> "UNAVAILABLE".equals(p.status())).isPresent();
-        if (!unavailable) return a;
+        boolean unusable = packages.find(a.packageId()).filter(p -> "UNAVAILABLE".equals(p.status()) || "FAILED".equals(p.status())).isPresent();
+        if (!unusable) return a;
         Optional<PackageRow> current = packages.current(a.itemId()).filter(p -> READY.equals(p.status()) && !p.id().equals(a.packageId()));
         if (current.isEmpty()) return a;
         Optional<BigDecimal> before = grades.current(c, a.userId());

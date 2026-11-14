@@ -45,6 +45,12 @@ public class InMemoryObjectStorage implements ObjectStorage {
     /** Simula un {@link Error} al escribir (p. ej. falta de memoria): {@code putStream} lo lanza mientras no sea nulo. */
     public void failPutsWith(Error error) { this.putError = error; }
     private volatile Error putError;
+    /** Se ejecuta una vez en la siguiente lectura ({@code read}), antes de devolver el flujo: simula algo que pasa mientras se descarga. */
+    public void onNextRead(Runnable hook) { this.readHook = hook; }
+    private volatile Runnable readHook;
+    /** Se ejecuta una vez en el siguiente {@code head}, antes de responder: simula algo que pasa mientras se completa una subida. */
+    public void onNextHead(Runnable hook) { this.headHook = hook; }
+    private volatile Runnable headHook;
 
     /** Objeto en otro bucket (la bandeja). */
     public void putIn(String bucket, String key, String contentType, byte[] bytes) {
@@ -69,6 +75,9 @@ public class InMemoryObjectStorage implements ObjectStorage {
         return "memory://get/" + key + "?disposition=" + URLEncoder.encode(contentDisposition, StandardCharsets.UTF_8);
     }
     @Override public Optional<ObjectMeta> head(String key) {
+        Runnable hook = headHook;
+        headHook = null;
+        if (hook != null) hook.run();
         byte[] b = objects.get(key);
         return b == null ? Optional.empty() : Optional.of(new ObjectMeta(b.length, types.get(key), "etag"));
     }
@@ -121,6 +130,9 @@ public class InMemoryObjectStorage implements ObjectStorage {
         put(dstKey, contentType, b.clone());
     }
     @Override public InputStream read(String key) {
+        Runnable hook = readHook;
+        readHook = null;
+        if (hook != null) hook.run();
         if (!objects.containsKey(key)) throw new MissingObjectException(key, null);
         return getObject(MAIN_BUCKET, key);
     }

@@ -20,6 +20,13 @@ public interface Materials {
      */
     void checkFileUpload(long sizeBytes);
     /**
+     * La comprobación dura de la cuota de archivos al completar una subida ya {@code READY} de {@code justCompletedBytes}: toma el bloqueo
+     * asesor de la institución (hasta el fin de la transacción en curso, que es obligatoria) y comprueba el uso real, como el material al
+     * completar. 409 {@code QUOTA_EXCEEDED} si no cabe, sin marcar la transacción para deshacer: quien llama borra el archivo dentro del
+     * bloqueo y confirma. Orden de bloqueos: lo propio de quien llama (curso, actividad) antes que la institución.
+     */
+    void checkFileQuotaAfterUpload(long justCompletedBytes);
+    /**
      * Crea un ítem FORUM en borrador al final de la sección. Exige {@code course:update} (403); 404 si la sección no es del curso.
      * Publicar, programar, ordenar y borrar el ítem usan las rutas normales del material.
      * La fila queda escrita (flush) en la transacción en curso: quien llama puede referenciarla por SQL en la misma transacción.

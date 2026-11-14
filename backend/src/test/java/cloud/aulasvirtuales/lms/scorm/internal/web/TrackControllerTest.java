@@ -158,6 +158,17 @@ class TrackControllerTest extends ScormFixtures {
         assertThat(put(3, "{\"cmi.interactions.0.learner_response\":\"%s\"}".formatted("x".repeat(200_000)))).hasStatusOk();
     }
 
+    /** El cuerpo entero tiene tope (512 KiB) antes de leerlo: aunque lo que trae sea pequeño (aquí, relleno), por encima es 422. */
+    @Test
+    void commitBodyOver512KiBIs422BeforeParsing() {
+        start("una-12-sin-maestria");
+        String padded = "{\"cmi.core.lesson_location\":\"p1\"" + " ".repeat(CommitBodyLimitAdvice.MAX_BYTES) + "}";
+        assertInvalid(put(1, padded), "cmi", "tooLarge");
+        assertThat(rows("SELECT count(*) FROM scorm_track WHERE attempt_id = ?::uuid", attempt)).as("nada guardado").isZero();
+        assertThat(put(1, "{\"cmi.core.lesson_location\":\"p1\"" + " ".repeat(400_000) + "}")).hasStatusOk();
+        assertThat(stored("cmi.core.lesson_location")).isEqualTo("p1");
+    }
+
     @Test
     void suspendDataOf64KiBIsAcceptedAndOneByteMoreIs422() {
         start("una-12-sin-maestria");

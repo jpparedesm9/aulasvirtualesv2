@@ -167,6 +167,13 @@ public class MaterialService implements Materials {
     public void checkFileUpload(long sizeBytes) { quotas.checkFileUpload(sizeBytes); }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DomainException.class)
+    public void checkFileQuotaAfterUpload(long justCompletedBytes) {
+        quotas.lockInstitution();
+        quotas.checkAfterUpload(justCompletedBytes);
+    }
+
+    @Override
     public UUID createActivityItem(UUID courseId, UUID sectionId, String title) {
         return createActivityItem(courseId, sectionId, title, ItemKind.FORUM);
     }

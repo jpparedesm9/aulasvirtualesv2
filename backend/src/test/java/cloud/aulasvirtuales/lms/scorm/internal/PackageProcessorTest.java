@@ -46,6 +46,7 @@ class PackageProcessorTest extends ScormTestSupport {
     void restoreStorage() {
         storage.failPuts(false);
         storage.failPutsWith(null);
+        storage.onNextRead(null);
     }
 
     private void process(UUID pkg) {
@@ -454,6 +455,36 @@ class PackageProcessorTest extends ScormTestSupport {
 
         assertThat(row(pkg).status()).isEqualTo("UNAVAILABLE");
         assertThat(filesOf(pkg)).isEmpty();
+    }
+
+    /**
+     * El ítem se borra mientras se descarga el {@code .zip}: el reclamo se pierde (la fila ya no está) y los restos bajo su prefijo se borran,
+     * porque nadie más los reclamará nunca.
+     */
+    @Test
+    void aClaimLostBecauseThePackageWasDeletedDeletesItsLeftovers() {
+        UUID item = scormItem();
+        UUID pkg = newPackage(item, ScormTestZips.zip("una-12"), true);
+        storage.put(prefix(pkg) + "resto.html", "text/html", new byte[]{1});
+        storage.onNextRead(() -> sql(j -> j.update("DELETE FROM course_item WHERE id = ?", item)));
+
+        process(pkg);
+
+        assertThat(asTenant(() -> packages.find(pkg))).isEmpty();
+        assertThat(filesOf(pkg)).isEmpty();
+    }
+
+    /** Una réplica que pierde el reclamo pero cuyo paquete sigue existiendo no toca sus archivos: son de quien lo tiene ahora. */
+    @Test
+    void aClaimLostToAnotherReplicaKeepsItsFiles() {
+        UUID pkg = newPackage(scormItem(), ScormTestZips.zip("una-12"), true);
+        storage.put(prefix(pkg) + "de-otra.html", "text/html", new byte[]{1});
+        storage.onNextRead(() -> sql(j -> j.update("UPDATE scorm_package SET claim_token = gen_random_uuid() WHERE id = ?", pkg)));
+
+        process(pkg);
+
+        assertThat(row(pkg).status()).isEqualTo("PROCESSING");
+        assertThat(filesOf(pkg)).containsExactly(prefix(pkg) + "de-otra.html");
     }
 
     /** Los temporales que dejó una réplica que murió a mitad se borran pasada la concesión; los recientes y los ajenos no. */

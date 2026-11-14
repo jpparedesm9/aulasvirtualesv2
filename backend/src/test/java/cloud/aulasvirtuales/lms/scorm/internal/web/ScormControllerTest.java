@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
@@ -27,6 +28,17 @@ class ScormControllerTest extends ScormFixtures {
     }
 
     private int count(String sql, Object... args) { return tenantQuery(Integer.class, sql, args); }
+
+    @AfterEach
+    void clearStorageHooks() {
+        storage.onNextHead(null);
+    }
+
+    private void fileBytesLimit(long bytes) {
+        tenantSql(j -> j.update("""
+                INSERT INTO tenant_quota(tenant_id, file_bytes_limit, max_file_bytes) VALUES (?, ?, NULL)
+                ON CONFLICT (tenant_id) DO UPDATE SET file_bytes_limit = EXCLUDED.file_bytes_limit""", t.tenantId(), bytes));
+    }
 
     private void maxFileBytes(long bytes) {
         tenantSql(j -> j.update("""
@@ -272,6 +284,31 @@ class ScormControllerTest extends ScormFixtures {
         assertThat(TenantApi.<String>json(view, "$.current.version")).isEqualTo("2004");
         assertThat(TenantApi.<Object>json(view, "$.replacement")).isNull();
         assertThat(tenantQuery(Boolean.class, "SELECT superseded_at IS NOT NULL FROM scorm_package WHERE id = ?::uuid", first)).isTrue();
+    }
+
+    /** La cuota se vuelve a comprobar al completar, con el .zip ya READY y bajo el bloqueo de la institución: si no cabe, se borra. */
+    @Test
+    void completeRechecksTheQuotaAndDeletesTheZipThatDoesNotFit() {
+        String id = newScorm("S");
+        String asset = stageZip(id, ScormTestZips.zip("una-12"));
+        fileBytesLimit(1);   // se bajó la cuota mientras subía
+
+        var r = complete(teacher, id, asset);
+        assertThat(r).hasStatus(409);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo("QUOTA_EXCEEDED");
+        assertThat(count("SELECT count(*) FROM asset WHERE id = ?::uuid", asset)).isZero();
+        assertThat(count("SELECT count(*) FROM scorm_package WHERE item_id = ?::uuid", id)).isZero();
+    }
+
+    /** El ítem se borra mientras se completa la subida: el .zip ya READY no queda huérfano contando en la cuota. */
+    @Test
+    void completeDeletesTheZipWhenTheItemIsDeletedMeanwhile() {
+        String id = newScorm("S");
+        String asset = stageZip(id, ScormTestZips.zip("una-12"));
+        storage.onNextHead(() -> tenantSql(j -> j.update("DELETE FROM course_item WHERE id = ?::uuid", id)));
+
+        assertThat(complete(teacher, id, asset)).hasStatus(404);
+        assertThat(count("SELECT count(*) FROM asset WHERE id = ?::uuid", asset)).isZero();
     }
 
     @Test
