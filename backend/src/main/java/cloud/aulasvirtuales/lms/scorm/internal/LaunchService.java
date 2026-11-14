@@ -159,7 +159,7 @@ public class LaunchService {
 
     /** Lanza la actividad para quien pregunta; {@code host}: el host real de la petición, del que sale el origen firmado. */
     public LaunchView launch(UUID courseId, UUID itemId, boolean newAttempt, String host) {
-        String origin = AulaOrigin.of(host);
+        String origin = AulaOrigin.of(host, props.aulaPort());
         try {
             return tx.execute(s -> launchOnce(courseId, itemId, newAttempt, origin));
         } catch (DuplicateKeyException e) {

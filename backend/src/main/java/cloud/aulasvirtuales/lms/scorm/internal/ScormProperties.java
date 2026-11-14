@@ -20,13 +20,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *       (24 h). Las primeras pasadas ({@code initial-delay}, {@code sweep-initial-delay}) las lee solo el programador.</li>
  *   <li>{@code workDir}: carpeta del {@code .zip} temporal mientras se procesa (el temporal del sistema por omisión); hace falta espacio
  *       del tamaño del {@code .zip} por réplica.</li>
+ *   <li>{@code aulaPort} ({@code SCORM_AULA_PORT}): puerto del aula para los hosts locales ({@code localhost}, {@code *.localhost},
+ *       {@code 127.0.0.1}) que llegan sin puerto, para el origen firmado ({@link AulaOrigin#of(String, Integer)}). Solo en {@code dev}
+ *       ({@code 3000}); en producción, vacío.</li>
  * </ul>
  */
 @ConfigurationProperties("app.scorm")
 public record ScormProperties(String contentBaseUrl, String signingKey, Duration tokenTtl, Duration processDelay, Duration sweepDelay,
-                              Duration sweepMinAge, Path workDir) {
+                              Duration sweepMinAge, Path workDir, Integer aulaPort) {
 
     public ScormProperties {
+        if (aulaPort != null && (aulaPort < 1 || aulaPort > 65_535)) throw new IllegalArgumentException("app.scorm.aula-port debe estar entre 1 y 65535");
         contentBaseUrl = contentBaseUrl == null ? "" : stripTrailingSlash(contentBaseUrl.strip());
         signingKey = signingKey == null ? "" : signingKey;
         tokenTtl = tokenTtl == null ? Duration.ofHours(6) : tokenTtl;
@@ -78,6 +82,6 @@ public record ScormProperties(String contentBaseUrl, String signingKey, Duration
     public String toString() {
         return "ScormProperties[contentBaseUrl=" + contentBaseUrl + ", signingKey=" + (signingKey.isBlank() ? "" : "****") + ", tokenTtl="
                 + tokenTtl + ", processDelay=" + processDelay + ", sweepDelay=" + sweepDelay + ", sweepMinAge=" + sweepMinAge + ", workDir="
-                + workDir + "]";
+                + workDir + ", aulaPort=" + aulaPort + "]";
     }
 }

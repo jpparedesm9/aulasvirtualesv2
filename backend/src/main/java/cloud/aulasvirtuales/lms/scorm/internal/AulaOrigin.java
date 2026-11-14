@@ -19,12 +19,23 @@ public final class AulaOrigin {
     private AulaOrigin() { }
 
     public static String of(String host) {
+        return of(host, null);
+    }
+
+    /**
+     * Como {@link #of(String)}, pero un host local que llega sin puerto toma {@code localPort} ({@code app.scorm.aula-port}): el BFF
+     * reenvía el host sin puerto ({@code normalizeHost}) y en desarrollo y en la e2e el aula está en {@code http://<slug>.localhost:3000},
+     * así que sin él la firma diría {@code http://<slug>.localhost} y el navegador no dejaría incrustar ni hablar a la contenedora. Los
+     * hosts públicos nunca lo toman.
+     */
+    public static String of(String host, Integer localPort) {
         Matcher m = host == null ? null : HOST.matcher(host);
         if (m == null || !m.matches()) throw invalid();
         String name = m.group(1).toLowerCase(Locale.ROOT);
         Integer port = m.group(2) == null ? null : Integer.valueOf(m.group(2));
         if (port != null && (port < 1 || port > 65_535)) throw invalid();
         boolean local = name.equals("localhost") || name.equals("127.0.0.1") || name.endsWith(".localhost");
+        if (local && port == null) port = localPort;
         String scheme = local ? "http" : "https";
         boolean defaultPort = port != null && port == (local ? 80 : 443);
         return scheme + "://" + name + (port == null || defaultPort ? "" : ":" + port);

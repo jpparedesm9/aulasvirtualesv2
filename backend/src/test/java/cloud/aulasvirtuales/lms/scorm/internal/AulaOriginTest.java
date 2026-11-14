@@ -32,6 +32,18 @@ class AulaOriginTest {
         assertThat(AulaOrigin.of("127.0.0.10")).as("solo esa dirección").isEqualTo("https://127.0.0.10");
     }
 
+    /** El BFF reenvía el host sin puerto: en desarrollo el aula local toma el puerto configurado ({@code app.scorm.aula-port}). */
+    @Test
+    void localHostWithoutPortTakesTheConfiguredAulaPort() {
+        assertThat(AulaOrigin.of("acme.localhost", 3000)).isEqualTo("http://acme.localhost:3000");
+        assertThat(AulaOrigin.of("localhost", 3000)).isEqualTo("http://localhost:3000");
+        assertThat(AulaOrigin.of("127.0.0.1", 3000)).isEqualTo("http://127.0.0.1:3000");
+        assertThat(AulaOrigin.of("acme.localhost:3001", 3000)).as("un puerto explícito manda").isEqualTo("http://acme.localhost:3001");
+        assertThat(AulaOrigin.of("acme.localhost", 80)).as("sin el puerto por defecto").isEqualTo("http://acme.localhost");
+        assertThat(AulaOrigin.of("acme.aulasvirtuales.cloud", 3000)).as("un host público nunca lo toma").isEqualTo("https://acme.aulasvirtuales.cloud");
+        assertThat(AulaOrigin.of("acme.localhost", null)).isEqualTo("http://acme.localhost");
+    }
+
     @Test
     void oddHostIs422() {
         for (String bad : List.of("acme.cloud/evil", "acme\".cloud", "acme.cloud:", "acme.cloud:123456", "acme.cloud:0", "acme.cloud:99999",
