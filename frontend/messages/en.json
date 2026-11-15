@@ -2271,7 +2271,7 @@
     "alreadyMember": "Already a member"
   },
   "backups": {
-    "detail": "Details", "detailTitle": "Backup details", "warnings": "Warnings", "schemaVersion": "Schema version", "filesCount": "Files", "sha256": "SHA-256 fingerprint", "sourceTenant": "Source institution", "contents": "Package contents", "table": "Table", "rows": "Rows",
+    "detail": "Details", "detailTitle": "Backup details", "warnings": "Warnings", "schemaVersion": "Schema version", "filesCount": "Files", "sha256": "SHA-256 fingerprint", "sourceTenant": "Source institution", "contents": "Package contents", "table": "Table", "rows": "Rows", "filesSkipped": "No files: they exceeded the {limit} limit", "filesSkippedDetail": "The automatic backup was saved with the data only: the files exceeded the {limit} limit per backup. They are still stored on the platform.",
     "title": "Backups",
     "description": "Backup of the whole institution, stored in S3 storage.",
     "create": "Create backup",

@@ -57,13 +57,15 @@ public class BackupService implements DisposableBean {
     private final BackupProperties props;
     private final TransactionTemplate tx;
     private final ApplicationEventPublisher events;
+    private final BackupNotifier notifier;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public BackupService(BackupJobRepository jobs, BackupEngine engine, ObjectStorage storage, TenantLookup tenants,
                          Permissions permissions, BackupProperties props, PlatformTransactionManager txManager,
-                         ApplicationEventPublisher events) {
+                         ApplicationEventPublisher events, BackupNotifier notifier) {
         this.jobs = jobs;
         this.events = events;
+        this.notifier = notifier;
         this.engine = engine;
         this.storage = storage;
         this.tenants = tenants;
@@ -208,17 +210,37 @@ public class BackupService implements DisposableBean {
     private void doBackup(BackupJob job, Path dir) throws IOException {
         TenantInfo tenant = tenants.require();
         Path zip = dir.resolve("backup.zip");
-        BackupEngine.Manifest m = engine.create(zip, job.isIncludeFiles());
+        BackupEngine.Manifest m;
+        BackupEngine.FilesTooLargeException skipped = null;
+        try {
+            m = engine.create(zip, job.isIncludeFiles());
+        } catch (BackupEngine.FilesTooLargeException e) {
+            // El manual falla (quien lo pidió ve el motivo al momento); el programado no puede dejar a la institución sin respaldo:
+            // se descarta el paquete a medias y se guarda solo con los datos, dejando constancia y avisando a quien gestiona respaldos.
+            if (job.getTrigger() != BackupJob.Trigger.SCHEDULED) throw e;
+            log.warn("Respaldo programado {} sin archivos: ocupan {} bytes y el tope es {}", job.getId(), e.totalBytes(), e.limitBytes());
+            skipped = e;
+            Files.deleteIfExists(zip);
+            m = engine.create(zip, false);
+        }
         String sha = BackupEngine.sha256Of(zip);
         String key = storageKey(job.getId());
         String filename = "backup-" + tenant.slug() + "-" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").withZone(ZoneOffset.UTC).format(Instant.now()) + ".zip";
         storage.upload(key, "application/zip", zip);
         long size = Files.size(zip);
+        Map<String, Object> stats = statsOf(m);
+        if (skipped != null) {
+            stats.put("filesSkipped", Map.of("reason", "too-large", "totalBytes", skipped.totalBytes(), "limitBytes", skipped.limitBytes()));
+        }
+        boolean filesExcluded = skipped != null;
+        String schemaVersion = m.schemaVersion();
         tx.executeWithoutResult(s -> {
             BackupJob j = jobs.findById(job.getId()).orElseThrow();
             j.setStorage(key, filename);
-            j.markCompleted(size, sha, m.schemaVersion(), statsOf(m));
+            j.markCompleted(size, sha, schemaVersion, stats);
+            if (filesExcluded) j.markFilesExcluded();
         });
+        if (skipped != null) notifier.filesSkipped(skipped.totalBytes(), skipped.limitBytes());
     }
 
     private void doRestore(BackupJob job, Path dir) throws IOException {

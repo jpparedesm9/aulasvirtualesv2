@@ -8,6 +8,10 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
+## Respaldo programado sin archivos si no caben (2026-11-14)
+
+Un respaldo **programado** con archivos que superan el tope (2 GiB) ya no falla: se guarda solo con los datos (`COMPLETED`, `includeFiles` falso, `stats.filesSkipped`), la lista lo marca y se avisa por `backup.files-skipped` a quien tenga `backup:manage` (nuevo `Permissions.usersWithCapability`). El manual sigue fallando. Ver [[0120-respaldo-programado-cae-a-solo-datos-si-los-archivos-no-caben]]. En la rama `claude/platform-requirements-strategy-5d89e4`, sin fusionar ni desplegar; `docs/deploy.md` §7 enmendado.
+
 ## Frente E, entrega 5: xAPI (2026-11-14) — APLAZADO, A DISCUTIR
 
 **Decidido por el usuario** («Si por E5, xAP también aplazarlo»). Ver [[0119-xapi-aplazado-hasta-definir-quien-envia-sentencias]]: misma duda que LTI (qué herramientas enviarían sentencias); sin spec ni código. **El frente E queda cerrado en lo construible:** calificador, cuestionarios y SCORM, desplegados hasta `v2.7.0`; la tarjeta 2 («xAPI y LTI 1.3») sin cumplir. **Siguiente:** los pendientes del [[backlog]]; orden recomendado: respaldos y llaves fuera del servidor → humos con sesión de lo desplegado → cobros PayPal → SSO, textos legales y accesibilidad (acciones del dueño) → recorte del tamaño de la página del curso y arreglo de cuestionarios.

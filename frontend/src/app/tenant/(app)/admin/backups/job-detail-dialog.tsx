@@ -3,6 +3,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { Alert, Dialog, DialogContent, KeyValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui';
 import type { BackupJob } from '@/lib/api/types';
 import { formatBytes } from '@/lib/utils/datetime';
+import { filesSkippedLimit } from './job-status';
 
 /** Contenido del paquete: filas por tabla, versión del esquema, huella y avisos de la restauración. */
 export function JobDetailDialog({ job, onOpenChange }: { job: BackupJob; onOpenChange: (o: boolean) => void }) {
@@ -11,7 +12,11 @@ export function JobDetailDialog({ job, onOpenChange }: { job: BackupJob; onOpenC
   const f = useFormatter();
   const stats = job.stats as Record<string, unknown>;
   const tables = Object.entries(stats).filter(([k, v]) => typeof v === 'number' && k !== 'files' && k !== 'filesRestored').sort(([a], [b]) => a.localeCompare(b)) as [string, number][];
-  const warnings = Array.isArray(stats.warnings) ? (stats.warnings as unknown[]).map(String) : [];
+  const skippedLimit = filesSkippedLimit(job);
+  const warnings = [
+    ...(skippedLimit !== null ? [t('filesSkippedDetail', { limit: formatBytes(skippedLimit) })] : []),
+    ...(Array.isArray(stats.warnings) ? (stats.warnings as unknown[]).map(String) : []),
+  ];
   const files = typeof stats.files === 'number' ? stats.files : typeof stats.filesRestored === 'number' ? stats.filesRestored : null;
   return (
     <Dialog open onOpenChange={onOpenChange}>

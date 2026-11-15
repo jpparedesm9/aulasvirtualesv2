@@ -578,7 +578,7 @@ El orden evita que un comando dependa de algo que se crea después: **primero** 
     ```
 
     Si alguna supera el tope, avisar a esa institución y desmarcar «incluir archivos» en su política (el respaldo de datos sigue llevando las
-    notas) antes de desplegar. Que un respaldo programado con archivos caiga a «solo datos» en vez de fallar queda en el backlog.
+    notas) antes de desplegar. **Después de `v2.7.0`** un respaldo **programado** con archivos que supere el tope ya no falla: se guarda solo con los datos (`includeFiles` pasa a falso y `stats.filesSkipped` guarda motivo, total y tope), la lista lo marca «Sin archivos: superaban el tope» y se avisa (`backup.files-skipped`, campana y correo) a quien tenga `backup:manage`. El **manual** sigue fallando con el motivo. La consulta sigue sirviendo para avisar antes a las instituciones afectadas.
   - **Tras un rollback a la versión anterior, no restaurar paquetes creados con esta.** La versión anterior ignora las tres tablas pero sí inserta
     las filas de `asset` de las entregas, que quedan sin entrega asociada; su barrido diario de huérfanos borra entonces esas filas **y sus
     objetos en S3**, sin vuelta atrás. Si hay que volver a la versión anterior: restaurar solo paquetes de antes del cambio, o apagar las tareas

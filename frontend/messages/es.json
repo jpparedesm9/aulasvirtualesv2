@@ -2271,7 +2271,7 @@
     "alreadyMember": "Ya es miembro"
   },
   "backups": {
-    "detail": "Detalle", "detailTitle": "Detalle del respaldo", "warnings": "Avisos", "schemaVersion": "Versión del esquema", "filesCount": "Archivos", "sha256": "Huella SHA-256", "sourceTenant": "Institución de origen", "contents": "Contenido del paquete", "table": "Tabla", "rows": "Filas",
+    "detail": "Detalle", "detailTitle": "Detalle del respaldo", "warnings": "Avisos", "schemaVersion": "Versión del esquema", "filesCount": "Archivos", "sha256": "Huella SHA-256", "sourceTenant": "Institución de origen", "contents": "Contenido del paquete", "table": "Tabla", "rows": "Filas", "filesSkipped": "Sin archivos: superaban el tope de {limit}", "filesSkippedDetail": "El respaldo automático se guardó solo con los datos: los archivos superaban el tope de {limit} por respaldo. Siguen guardados en la plataforma.",
     "title": "Respaldos",
     "description": "Copia de seguridad de toda la institución, guardada en el almacenamiento S3.",
     "create": "Crear respaldo",

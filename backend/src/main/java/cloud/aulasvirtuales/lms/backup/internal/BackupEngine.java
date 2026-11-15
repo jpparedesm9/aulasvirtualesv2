@@ -136,9 +136,28 @@ class BackupEngine {
     }
 
     /**
+     * Los archivos a incluir superan {@code app.backup.max-archive-bytes}. Es un BACKUP_INVALID con el mismo mensaje de siempre (el
+     * respaldo manual falla con él); el programado lo atrapa para guardar el respaldo solo con los datos ({@link BackupService}).
+     */
+    static final class FilesTooLargeException extends DomainException {
+        private final long totalBytes;
+        private final long limitBytes;
+
+        FilesTooLargeException(long totalBytes, long limitBytes) {
+            super(ErrorCode.BACKUP_INVALID, "the files to include exceed the maximum backup size of " + limitBytes
+                    + " bytes; create the backup without files");
+            this.totalBytes = totalBytes;
+            this.limitBytes = limitBytes;
+        }
+
+        long totalBytes() { return totalBytes; }
+        long limitBytes() { return limitBytes; }
+    }
+
+    /**
      * Copia el contenido de los archivos READY del tenant (desde S3) dentro del paquete. Si el total supera
      * {@code app.backup.max-archive-bytes} (el tope con el que luego se importa o restaura un paquete) falla pronto con
-     * BACKUP_INVALID, antes de descargar nada, en vez de generar un paquete que no se podría usar o que agotaría el disco.
+     * {@link FilesTooLargeException}, antes de descargar nada, en vez de generar un paquete que no se podría usar o que agotaría el disco.
      */
     private long dumpFiles(ZipOutputStream zip, Path workDir) throws IOException {
         String assetFilter = tables().stream().filter(t -> t.name().equals("asset") && t.rowFilter() != null)
@@ -147,12 +166,8 @@ class BackupEngine {
                 "SELECT t.id, t.storage_key, t.size_bytes FROM asset t WHERE t.status = 'READY'" + assetFilter + " ORDER BY t.created_at, t.id");
         long limit = props.maxArchiveBytes();
         long total = 0;
-        for (Map<String, Object> a : assets) {
-            total += ((Number) a.get("size_bytes")).longValue();
-            if (total > limit) {
-                throw invalid("the files to include exceed the maximum backup size of " + limit + " bytes; create the backup without files");
-            }
-        }
+        for (Map<String, Object> a : assets) total += ((Number) a.get("size_bytes")).longValue();
+        if (total > limit) throw new FilesTooLargeException(total, limit);
         long count = 0;
         for (Map<String, Object> a : assets) {
             Path tmp = workDir.resolve("asset-" + a.get("id"));

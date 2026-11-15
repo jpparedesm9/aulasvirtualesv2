@@ -155,6 +155,14 @@ public class PermissionService implements Permissions {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<UUID> usersWithCapability(String capability) {
+        long systemId = systemNodeId();
+        return assignments.findUserIdsWithCapabilityAt(systemId, capability).stream()
+                .filter(userId -> has(userId, capability, systemId)).toList();
+    }
+
+    @Override
     @Transactional
     public void assignRoles(UUID userId, List<String> roleCodes) {
         long systemId = systemNodeId();

@@ -19,6 +19,11 @@ public interface Permissions {
     void assignRoles(UUID userId, List<String> roleCodes);
     /** Usuarios del tenant actual con una asignación (de cualquier origen) del rol dado. */
     List<UUID> usersWithRole(String roleCode);
+    /**
+     * Usuarios del tenant actual que tienen {@code capability} en el nodo raíz (lo que comprueba {@code @perm.has(...)}), sea cual sea el
+     * rol que la conceda; respeta PROHIBIT. Solo cuenta a quien tiene alguna asignación en la raíz (no el rol implícito «Usuario»).
+     */
+    List<UUID> usersWithCapability(String capability);
 
     // ---- árbol de contextos (categorías, cursos)
     /** Crea un nodo hijo de {@code parentNodeId} y devuelve su id. */

@@ -21,6 +21,11 @@ public interface RoleAssignmentRepository extends JpaRepository<RoleAssignment, 
     @Query("select distinct ra.userId from RoleAssignment ra where ra.role.code = :code")
     List<UUID> findUserIdsByRoleCode(@Param("code") String code);
 
+    /** Candidatos: usuarios asignados en el nodo con un rol que menciona la capability en ese nodo (el permiso final lo decide {@code has}). */
+    @Query("select distinct ra.userId from RoleAssignment ra, RoleCapability rc where rc.role = ra.role and ra.node.id = :nodeId "
+            + "and rc.node.id = :nodeId and rc.capabilityCode = :cap")
+    List<UUID> findUserIdsWithCapabilityAt(@Param("nodeId") long nodeId, @Param("cap") String capability);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from RoleAssignment ra where ra.userId = :userId and ra.node.id = :nodeId and ra.sourceType = :sourceType and ra.sourceId = :sourceId")
     int deleteBySource(@Param("userId") UUID userId, @Param("nodeId") long nodeId,

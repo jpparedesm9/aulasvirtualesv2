@@ -78,6 +78,8 @@ public class BackupJob {
         if (stats != null) this.stats = new HashMap<>(stats);
         this.error = null;
     }
+    /** El respaldo se guardó sin los archivos pedidos (no cabían en el tope): la ficha no debe decir «con archivos». */
+    public void markFilesExcluded() { this.includeFiles = false; }
     public void markFailed(String error) {
         this.status = Status.FAILED;
         this.finishedAt = Instant.now();

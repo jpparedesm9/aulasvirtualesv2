@@ -1,7 +1,7 @@
 import type { BackupJob, BackupPolicy, PageResponse } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { expectStackedLabels } from '@/test/stacked-table';
-import { renderWithProviders as render, screen, userEvent } from '@/test/render';
+import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
 import { BackupsView } from './backups-view';
 
 vi.mock('./lazy', async () => ({
@@ -56,6 +56,21 @@ describe('BackupsView', () => {
     expect(await screen.findByText('table x ignored')).toBeInTheDocument();
     expect(screen.getByText('app_user')).toBeInTheDocument();
     expect(screen.getByText('abc123')).toBeInTheDocument();
+  });
+
+  it('marks an automatic backup saved without files because they exceeded the limit', async () => {
+    const j = job({ trigger: 'SCHEDULED', includeFiles: false, stats: { files: 0, filesSkipped: { reason: 'too-large', totalBytes: 3221225472, limitBytes: 2147483648 } } });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(page([j])));
+    render(<BackupsView initial={page([j])} initialPolicy={policy} slug="demo" />);
+    expect(screen.getByText('Sin archivos: superaban el tope de 2.00 GB')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).queryByText('Incluir el contenido de los archivos')).not.toBeInTheDocument();   // la fila no dice «con archivos»
+    await userEvent.click(screen.getByRole('button', { name: 'Detalle: backup-demo.zip' }));
+    expect(await screen.findByText(/los archivos superaban el tope de 2.00 GB por respaldo/)).toBeInTheDocument();
+  });
+
+  it('shows no files warning on a normal backup', () => {
+    render(<BackupsView initial={page([job({ includeFiles: true, stats: { files: 3 } })])} initialPolicy={policy} slug="demo" />);
+    expect(screen.queryByText(/Sin archivos/)).not.toBeInTheDocument();
   });
 
   it('shows the empty state', () => {

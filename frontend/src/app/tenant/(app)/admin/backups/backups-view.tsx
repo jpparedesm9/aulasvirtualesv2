@@ -8,7 +8,7 @@ import { AlertDialog, AlertDialogContent, Badge, Button, IconButton, Table, Tabl
 import { api, useApiQuery } from '@/lib/api/hooks';
 import type { BackupDownload, BackupJob, BackupPolicy, PageResponse } from '@/lib/api/types';
 import { formatBytes } from '@/lib/utils/datetime';
-import { isActiveJob, JOB_TONE } from './job-status';
+import { filesSkippedLimit, isActiveJob, JOB_TONE } from './job-status';
 import { LazyCreateBackupDialog, LazyImportBackupDialog, LazyRestoreDialog } from './lazy';
 import { JobDetailDialog } from './job-detail-dialog';
 import { PolicyCard } from './policy-card';
@@ -68,7 +68,7 @@ export function BackupsView({ initial, initialPolicy, slug }: { initial: PageRes
                 <div className="flex flex-wrap items-center gap-3">{t(`kind${j.kind}`)}{j.kind === 'BACKUP' ? <Badge tone="neutral">{t(`trigger${j.trigger}`)}</Badge> : null}{j.includeFiles && j.kind === 'BACKUP' ? <Badge tone="accent">{t('policyFiles')}</Badge> : null}</div>
               </TableCell>
               <TableCell label={t('status')}>
-                <div className="grid gap-2"><Badge tone={JOB_TONE[j.status]} dot>{t(`status${j.status}`)}</Badge>{j.error ? <span className="text-xs text-status-danger-fg" title={t('errorDetail')}>{j.error}</span> : null}</div>
+                <div className="grid gap-2"><Badge tone={JOB_TONE[j.status]} dot>{t(`status${j.status}`)}</Badge>{j.error ? <span className="text-xs text-status-danger-fg" title={t('errorDetail')}>{j.error}</span> : null}{filesSkippedLimit(j) !== null ? <span className="text-xs text-status-warning-fg">{t('filesSkipped', { limit: formatBytes(filesSkippedLimit(j)) })}</span> : null}</div>
               </TableCell>
               <TableCell label={t('size')}>{formatBytes(j.sizeBytes)}</TableCell>
               <TableCell>
