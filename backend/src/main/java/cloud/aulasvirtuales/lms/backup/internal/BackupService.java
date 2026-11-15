@@ -240,7 +240,18 @@ public class BackupService implements DisposableBean {
             j.markCompleted(size, sha, schemaVersion, stats);
             if (filesExcluded) j.markFilesExcluded();
         });
-        if (skipped != null) notifier.filesSkipped(skipped.totalBytes(), skipped.limitBytes());
+        if (skipped != null && !previousScheduledSkippedFiles(job.getId())) notifier.filesSkipped(skipped.totalBytes(), skipped.limitBytes());
+    }
+
+    /**
+     * Se avisa solo al empezar a quedarse sin archivos, no en cada ejecución (con un intervalo de 1 h serían 24 correos al día):
+     * si el respaldo programado anterior ya cayó a «solo datos», ya se avisó.
+     */
+    private boolean previousScheduledSkippedFiles(UUID current) {
+        List<BackupJob> done = tx.execute(s -> jobs.findByKindAndTriggerAndStatusOrderByCreatedAtDesc(
+                BackupJob.Kind.BACKUP, BackupJob.Trigger.SCHEDULED, BackupJob.Status.COMPLETED));
+        return done != null && done.stream().filter(j -> !j.getId().equals(current)).findFirst()
+                .map(j -> j.getStats() != null && j.getStats().containsKey("filesSkipped")).orElse(false);
     }
 
     private void doRestore(BackupJob job, Path dir) throws IOException {

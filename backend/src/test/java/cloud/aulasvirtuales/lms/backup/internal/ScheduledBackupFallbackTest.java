@@ -133,6 +133,16 @@ class ScheduledBackupFallbackTest extends AbstractIntegrationTest {
         assertThat(notices(" AND user_id = '" + custodian + "'")).isEqualTo(1);              // por permiso, no solo por rol admin
         assertThat(notices(" AND user_id = '" + student + "'")).isZero();
         assertThat(notices(" AND params->>0 = '11 B' AND params->>1 = '10 B'")).isEqualTo(2);
+
+        String again = scheduledBackup(true);                                                 // sigue sin caber: no se repite el aviso
+        assertThat(api.get(admin, "/api/tenant/backups/" + again)).bodyJson().extractingPath("$.stats.filesSkipped.reason").isEqualTo("too-large");
+        assertThat(notices("")).isEqualTo(2);
+
+        capAt(original.maxArchiveBytes());                                                    // vuelve a caber...
+        assertThat(api.get(admin, "/api/tenant/backups/" + scheduledBackup(true))).bodyJson().extractingPath("$.includeFiles").isEqualTo(true);
+        capAt(10);                                                                            // ...y deja de caber: aviso nuevo
+        scheduledBackup(true);
+        assertThat(notices("")).isEqualTo(4);
     }
 
     @Test
