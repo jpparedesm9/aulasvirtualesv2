@@ -8,6 +8,10 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
+## Humos de producción (2026-11-15) — SIN SESIÓN HECHO; CON SESIÓN APLAZADO AL FINAL
+
+Bloque 2 del orden recomendado. El humo sin sesión pasó entero. Los ~70 puntos con sesión de `docs/deploy.md` §38–§47 necesitan que el usuario inicie sesión con varios roles; por decisión del usuario se revisan **al final** del orden (tras PayPal, SSO/legales/accesibilidad y el recorte del bundle). Hallazgo: el límite de verificación de certificados es por réplica (~60/min con 2 réplicas, no 30). Detalle en [[backlog]] («Repaso de producción: humos con sesión pendientes»).
+
 ## Respaldos fuera del servidor: R2 en marcha (2026-11-15)
 
 Bloque 1 del orden recomendado, en producción (CT 103):
