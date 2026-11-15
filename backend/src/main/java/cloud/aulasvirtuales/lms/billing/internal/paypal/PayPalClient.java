@@ -2,7 +2,6 @@ package cloud.aulasvirtuales.lms.billing.internal.paypal;
 
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -15,6 +14,10 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -254,14 +257,24 @@ public class PayPalClient {
         return send(b.build(), op);
     }
 
+    /**
+     * El {@code timeout} de {@link HttpRequest} solo cubre hasta las cabeceras: un cuerpo que no termina colgaría la hebra (y el candado
+     * del repaso). Por eso la llamada entera tiene el mismo plazo y, si se pasa, se cancela el intercambio.
+     */
     private JsonNode send(HttpRequest req, String op) {
         HttpResponse<byte[]> r;
+        CompletableFuture<HttpResponse<byte[]>> call = http.sendAsync(req, HttpResponse.BodyHandlers.ofByteArray());
         try {
-            r = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
-        } catch (IOException e) {
-            log.warn("PayPal {}: sin respuesta ({})", op, e.getClass().getSimpleName());
+            r = call.get(props.paypal().timeout().toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            call.cancel(true);
+            log.warn("PayPal {}: sin respuesta completa en {}", op, props.paypal().timeout());
+            throw new DomainException(ErrorCode.PAYPAL_ERROR);
+        } catch (ExecutionException e) {
+            log.warn("PayPal {}: sin respuesta ({})", op, (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName());
             throw new DomainException(ErrorCode.PAYPAL_ERROR);
         } catch (InterruptedException e) {
+            call.cancel(true);
             Thread.currentThread().interrupt();
             throw new DomainException(ErrorCode.PAYPAL_ERROR);
         }
