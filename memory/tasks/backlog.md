@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-11-14
+actualizado: 2026-11-15
 tags: [tarea, backlog, frente-e, calificador, cuestionarios, scorm, frente-d, sso]
 ---
 
@@ -1311,3 +1311,10 @@ Implementada y revisada en la rama (V57, `docs/deploy.md` §47); no fusionada ni
 - [ ] **Tras la revisión final (2026-11-14):** tras un 409 de secuencia vieja, la copia local más nueva de la misma instancia sobrevive y podría reenviarse en la siguiente visita si otra pestaña o dispositivo ganó con la misma secuencia (acotar el borrado por el máximo entre `body.seq` y la secuencia pendiente); un archivo de inicio que falta dentro de la contenedora deja la página en blanco (sondear con `HEAD` o avisar si el módulo no llama a `Initialize`); en iPhone no hay «Pantalla completa» aunque el aviso de pantalla pequeña la sugiere; un 403 por pérdida de matrícula se muestra como «sesión terminada» y reintenta; `make check` no instala las dependencias de `scorm-worker`; sin prueba determinista del orden de bloqueos al borrar el ítem; el humo de §47 con token vigente solo se simuló contra `handler.ts`.
 - [ ] **E2E (ajenas a SCORM, pasan solas):** la prueba de 320 px «aula: vídeo» falla a veces por axe **dentro del `iframe` de YouTube** (`aria-prohibited-attr` en `#movie_player`, marcado de un tercero): excluir el `iframe` como en el reproductor SCORM (`expectAccessible(page, {exclude: ['iframe']})`); `site-home` «an image uploaded through the editor…» falla bajo carga por axe `target-size` (un botón tapado a medias, probablemente un aviso): apartar el puntero y esperar a los avisos antes de axe.
 
+
+## Repaso de producción: humos con sesión pendientes (2026-11-15, revisar al final del orden recomendado)
+
+Bloque 2 del orden recomendado (ver [[estado-actual]]). El humo **sin sesión** pasó el 2026-11-15: portada, `/privacidad`, `/terminos`, login de `testing`, redirección de `admin.`, `ready` de la API, `/sso/callback/google` → 404 en el subdominio de la institución y certificado inexistente → 404 (PDF y verificación).
+
+- [ ] **Humos con sesión de `docs/deploy.md` §38–§47** (unos 70 puntos), en el tenant `testing`. Hacen falta inicios de sesión que solo hace el usuario: administrador, profesor, «Profesor sin edición», dos estudiantes y portal de plataforma. Orden propuesto como admin: §43 plantillas y vista previa del PDF, §40 periodos, §45 esquema de calificación, §47 SCORM con `dos-modulos-2004.zip`, §46 importación GIFT; luego la parte del estudiante. No disparar correos a las cuentas Gmail reales sin preguntar. Correo, SSO y PayPal van con los bloques 3 y 4.
+- [ ] **Límite de verificación de certificados por réplica:** `app.*.certificate-verify-per-minute: 30` lo cuenta `RateLimitFilter` en memoria de cada réplica; con 2 réplicas el efectivo es ~60/min (medido: 42 respuestas 404 seguidas antes del primer 429, luego alternan 404/429 según la réplica). Decidir: corregir el texto de §43/§45 de `docs/deploy.md` («30/min por IP») o compartir el contador (BD o Redis), igual que el resto de límites por IP (ver «Límites por IP son por réplica» en Cobros A).
