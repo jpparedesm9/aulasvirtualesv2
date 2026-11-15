@@ -52,6 +52,6 @@ Cada respuesta cambia el diseño:
 ## Consecuencias
 
 - La tarjeta 2 solo se podrá afirmar a medias mientras LTI siga aplazado.
-- El frente E sigue con E5 (xAPI) si el usuario lo confirma. xAPI tiene la misma duda de fondo: qué herramienta externa enviaría sentencias.
+- E5 (xAPI) también quedó aplazado el mismo día por la misma duda de fondo: [[0119-xapi-aplazado-hasta-definir-quien-envia-sentencias]].
 - Retomarlo empieza por la pregunta 1 de la lista, dentro de un diseño nuevo (brainstorming → spec → plan).
 - Queda en el [[backlog]] como «a discutir».
