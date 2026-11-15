@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy.sh <etiqueta> [--image <archivo.tar>] [--yes] [--dry-run]
 #
-# Despliega una versión en el servidor: git checkout de la etiqueta, respaldo previo, build de la
+# Despliega una versión en el servidor: respaldo previo, git checkout de la etiqueta, build de la
 # imagen aulasvirtuales/backend:<etiqueta> (o `docker load` con --image), escalado por etapas y humo.
 #
 #   --image <tar>  carga la imagen con `docker load -i` en vez de construirla en el servidor
@@ -12,9 +12,11 @@
 # directorio) y BACKUP_ENV_FILE (defecto /etc/default/aulasvirtuales-backup: AGE_RECIPIENT,
 # BACKUP_REMOTE... que backup.sh necesita, igual que en cron).
 #
-# Orden (cada paso aborta con mensaje y no toca lo siguiente): fetch y etiqueta -> checkout ->
-# respaldo pre-deploy-<etiqueta> -> migraciones breaking + confirmación -> build -> APP_VERSION en
+# Orden (cada paso aborta con mensaje y no toca lo siguiente): fetch y etiqueta -> respaldo
+# pre-deploy-<etiqueta> -> checkout -> migraciones breaking + confirmación -> build -> APP_VERSION en
 # el .env y .previous -> up app=1 y readiness -> up app=N y healthy -> humo -> Caddy si cambió.
+# El respaldo va ANTES del checkout: se hace con el backup.sh y el compose de la versión en marcha
+# (los que corresponden a la base que se vuelca) y su manifest anota esa versión, no la nueva.
 # .previous (destino de rollback.sh) solo se escribe al activar la versión, y solo si la que estaba
 # en marcha es una etiqueta git (en el primer despliegue APP_VERSION=latest no lo es).
 # Si algo falla DESPUÉS de cambiar APP_VERSION no se hace rollback solo: se imprime el comando.
@@ -89,8 +91,8 @@ print_plan() {
 deploy.sh $TAG --dry-run: se muestran los pasos; no se ejecuta nada.
  1. git -C $APP_DIR fetch --tags; comprobar que la etiqueta $TAG existe; leer la versión de Flyway aplicada
  2. leer la versión en marcha (APP_VERSION del .env); .previous se escribirá en el paso 7
- 3. git -C $APP_DIR checkout -f $TAG
- 4. $BACKUP_SH pre-deploy-$TAG   (si falla, se detiene todo)
+ 3. $BACKUP_SH pre-deploy-$TAG   (con el árbol de la versión en marcha; si falla, se detiene todo)
+ 4. git -C $APP_DIR checkout -f $TAG
  5. listar las migraciones breaking o sin cabecera pendientes y pedir confirmación (--yes solo la omite si no hay ninguna)
  6. $build_step
  7. escribir APP_VERSION=$TAG en $ENV_FILE y la versión anterior en $ENV_DIR/.previous (solo si es una etiqueta git)
@@ -286,8 +288,8 @@ main() {
   if [ "$DRY_RUN" = 1 ]; then print_plan; exit 0; fi
   take_lock
   preflight
-  checkout_tag
   take_backup
+  checkout_tag
   confirm_migrations
   build_image
   activate_version

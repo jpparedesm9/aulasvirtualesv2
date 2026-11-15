@@ -100,6 +100,7 @@ export BACKUP_DIR="$TMP/backups"
 export BACKUP_REMOTE="$TMP/remote"
 export SECRETS_FILES="$TMP/secrets/.env $TMP/secrets/deploy_key"
 export KEEP_LOCAL=1
+export BACKUP_LOCK_FILE="$TMP/backup.lock"
 export HC_BACKUP_URL="http://127.0.0.1:$PORT/hc"
 export ENV_FILE="$TMP/env"
 export APP_DIR="$TMP/no-hay-clon"
@@ -253,6 +254,58 @@ t "pre-deploy-* no se rota al hacer un respaldo normal" test -f "$PRE"
 t "tras pre-deploy y test3 quedan 2 dumps locales: pre-deploy y el último" [ "$(files_in "$BACKUP_DIR" '*.dump.age')" = 2 ]
 t "el último respaldo normal está en local" test -f "$LAST_OUT"
 t "no queda ningún .tmp en BACKUP_DIR" [ "$(files_in "$BACKUP_DIR" '*.tmp')" = 0 ]
+
+# Rotación de pre-deploy-*: se conservan los KEEP_PREDEPLOY (3) más recientes, con su manifest.
+: > "$BACKUP_DIR/20200101T000001Z-pre-deploy-va.dump.age"
+: > "$BACKUP_DIR/20200101T000001Z-pre-deploy-va.manifest.json"
+: > "$BACKUP_DIR/20200102T000001Z-pre-deploy-vb.dump.age"
+: > "$BACKUP_DIR/20200103T000001Z-pre-deploy-vc.dump.age"
+OLDEST_PRE="$(ls -1 "$BACKUP_DIR" | grep -E '^2020.*-pre-deploy-.*\.dump\.age$' | LC_ALL=C sort | head -n 1)"
+sleep 1; run_backup pre-deploy-v2
+t "[rotación pre-deploy] sale con 0" [ "$LAST_RC" = 0 ]
+t "[rotación pre-deploy] quedan 3 pre-deploy locales" [ "$(files_in "$BACKUP_DIR" '*-pre-deploy-*.dump.age')" = 3 ]
+t "[rotación pre-deploy] se borra el más antiguo" test ! -e "$BACKUP_DIR/$OLDEST_PRE"
+t "[rotación pre-deploy] y su manifest" test ! -e "$BACKUP_DIR/${OLDEST_PRE%.dump.age}.manifest.json"
+t "[rotación pre-deploy] el nuevo y el anterior real se conservan" test -f "$LAST_OUT" -a -f "$PRE"
+t "[rotación pre-deploy] el respaldo normal no se toca" [ "$(files_in "$BACKUP_DIR" '*Z-test3.dump.age')" = 1 ]
+rm -f "$BACKUP_DIR"/2020*-pre-deploy-*
+
+# Candado: con otro respaldo en curso, el segundo espera y, pasado BACKUP_LOCK_WAIT, falla sin escribir nada.
+ok0="$(hits /hc)"; fail0="$(hits /hc/fail)"; n0="$(files_in "$BACKUP_DIR" '*.dump.age')"
+flock "$BACKUP_LOCK_FILE" sleep 5 &
+LOCK_PID=$!
+sleep 0.5
+if BACKUP_LOCK_WAIT=1 bash "$BIN/backup.sh" bloqueado >/dev/null 2>"$TMP/lock.err"; then rc=0; else rc=$?; fi
+t "[candado] con otro respaldo en curso sale distinto de 0" [ "$rc" != 0 ]
+t "[candado] el mensaje explica que otro respaldo sigue en curso" grep -q 'otro respaldo sigue en curso' "$TMP/lock.err"
+t "[candado] no escribe ningún dump" [ "$(files_in "$BACKUP_DIR" '*.dump.age')" = "$n0" ]
+t "[candado] envía el latido de fallo" [ "$(hits /hc/fail)" = "$((fail0 + 1))" ]
+t "[candado] no envía el de éxito" [ "$(hits /hc)" = "$ok0" ]
+wait "$LOCK_PID" || true
+run_backup tras-candado
+t "[candado] liberado, el siguiente respaldo sale con 0" [ "$LAST_RC" = 0 ]
+
+# Aviso de tamaño: un dump nuevo de menos de la mitad que el anterior se avisa (sin fallar).
+# (con la fecha de ahora: es «el anterior», el más reciente, y la rotación de KEEP_LOCAL=1 lo borra, no al nuevo)
+sleep 1; GRANDE="$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)-grande.dump.age"
+truncate -s 100M "$GRANDE"
+sleep 1; run_backup test-pequeno
+t "[tamaño] un dump mucho menor que el anterior no falla" [ "$LAST_RC" = 0 ]
+t "[tamaño] avisa de que ocupa menos de la mitad" grep -q 'menos de la mitad que el anterior' "$TMP/backup.err"
+t "[tamaño] el dump nuevo se conserva en local" test -f "$LAST_OUT"
+rm -f "$GRANDE"
+
+# Espacio libre: si el anterior pide más sitio del que hay, se aborta antes de volcar.
+GOOD_OUT="$LAST_OUT"   # el último respaldo bueno: la sección 5 lo restaura
+truncate -s 4T "$BACKUP_DIR/29990101T000000Z-enorme.dump.age"
+fail0="$(hits /hc/fail)"
+sleep 1; run_backup sin-espacio
+t "[espacio] sin sitio para el volcado sale distinto de 0" [ "$LAST_RC" != 0 ]
+t "[espacio] el mensaje habla de espacio insuficiente" grep -q 'espacio insuficiente' "$TMP/backup.err"
+t "[espacio] no deja temporales" [ "$(files_in "$BACKUP_DIR" '*.tmp')" = 0 ]
+t "[espacio] envía el latido de fallo" [ "$(hits /hc/fail)" = "$((fail0 + 1))" ]
+rm -f "$BACKUP_DIR/29990101T000000Z-enorme.dump.age"
+LAST_OUT="$GOOD_OUT"
 
 # === 5. restore.sh (Task 2) =================================================================
 # Cada ejecución usa su propio TMPDIR para comprobar que no quedan temporales (la identidad

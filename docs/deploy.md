@@ -309,8 +309,8 @@ tmux new -A -s deploy
 `deploy.sh <etiqueta> [--image ARCHIVO.tar] [--yes] [--dry-run]` ejecuta, en este orden, y **cada paso aborta con un mensaje sin tocar el siguiente**:
 
 1. `git fetch --tags`, comprueba que la etiqueta existe y que sus migraciones están planas, y lee la versión de Flyway aplicada (si aún no hay tabla de Flyway, §6.12).
-2. Lee la versión en marcha (`APP_VERSION` del `.env`) y hace `git checkout -f <etiqueta>` (con `umask 022`: el `umask 077` del script no debe llegar a los archivos del clon).
-3. **Respaldo `pre-deploy-<etiqueta>`** con `backup.sh` (cifrado y subido a R2). Si falla, **no se despliega nada**.
+2. Lee la versión en marcha (`APP_VERSION` del `.env`) y toma el **respaldo `pre-deploy-<etiqueta>`** con `backup.sh` (cifrado y subido a R2), todavía con el árbol y el compose de la versión en marcha: el manifest anota esa versión, que es la de la base volcada. Si falla, **no se despliega nada** y el árbol no se ha tocado. `backup.sh` espera (hasta `BACKUP_LOCK_WAIT`, 3600 s) si hay un respaldo de cron en curso.
+3. `git checkout -f <etiqueta>` (con `umask 022`: el `umask 077` del script no debe llegar a los archivos del clon).
 4. Lista las migraciones pendientes que sean `-- compat: breaking`, no traigan cabecera o tengan un número no entero, y **pide confirmación** (`si`/`no`). `--yes` solo omite la pregunta si **no** hay ninguna de esas.
 5. Construye la imagen `aulasvirtuales/backend:<etiqueta>` en el servidor (`docker compose build app`) o, con `--image`, la carga con `docker load -i` (§6.5.1).
 6. Escribe `APP_VERSION=<etiqueta>` en el `.env` (de forma atómica, modo 600): **punto de no retorno**. Solo entonces guarda la versión que estaba en marcha en `/opt/aulasvirtuales-env/.previous` (un despliegue abortado antes de este paso no pierde el destino del rollback), y solo si esa versión es una etiqueta git: en el primer despliegue es `latest`, que no lo es, y `.previous` se deja como estaba (§6.12, paso 5).

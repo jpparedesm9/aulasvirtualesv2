@@ -180,7 +180,7 @@ t "[ok] .previous aún no existe al hacer el respaldo ni el build" has '^#prev b
 t "[ok] .previous existe ya cuando arranca el primer up (se escribe al activar la versión)" has '^#prev up: v0\.0\.1$'
 t "[ok] el checkout deja HEAD en v0.0.2" head_is v0.0.2
 t "[ok] backup.sh recibe pre-deploy-v0.0.2" has '^backup\.sh pre-deploy-v0\.0\.2$'
-t "[ok] el checkout va antes del backup" before 'checkout .*v0\.0\.2' '^backup\.sh'
+t "[ok] el backup va antes del checkout (versión en marcha)" before '^backup\.sh' 'checkout .*v0\.0\.2'
 t "[ok] backup ANTES de build" before '^backup\.sh' 'docker compose .* build'
 t "[ok] al hacer el backup APP_VERSION del .env sigue siendo la anterior" has '^#state backup: env=v0\.0\.1$'
 t "[ok] build ANTES del primer up" before 'docker compose .* build' 'docker compose .* up '
@@ -231,7 +231,8 @@ t "[backup-falla] no hay build" nolines 'docker compose .* build'
 t "[backup-falla] no hay up" nolines 'docker compose .* up '
 t "[backup-falla] no se crea ni carga ninguna imagen" nolines 'docker (load|tag)'
 t "[backup-falla] el .env conserva APP_VERSION=v0.0.1" env_is v0.0.1
-t "[backup-falla] el árbol de trabajo vuelve a v0.0.1" head_is v0.0.1
+t "[backup-falla] el árbol de trabajo sigue en v0.0.1" head_is v0.0.1
+t "[backup-falla] no llega a hacer checkout (el respaldo va antes)" nolines 'git .*checkout '
 t "[backup-falla] el mensaje habla del respaldo" out_has -i 'respaldo'
 t "[backup-falla] el bloqueo se libera" test ! -e "$S/lock"
 
@@ -432,7 +433,7 @@ run deploy.sh v0.0.2 --yes
 t "[primer despliegue, respaldo falla] sale distinto de 0" rc_not0
 t "[primer despliegue, respaldo falla] no intenta git checkout de latest" nolines 'checkout .*latest'
 t "[primer despliegue, respaldo falla] no sugiere git checkout -f latest" out_hasnt 'checkout -f latest'
-t "[primer despliegue, respaldo falla] explica que el árbol se queda en la etiqueta nueva" out_has 'latest.*no es una etiqueta'
+t "[primer despliegue, respaldo falla] no hay checkout: el árbol no cambia" nolines 'git .*checkout '
 t "[primer despliegue, respaldo falla] el .env conserva latest" env_is latest
 
 # rollback.sh con un .previous que no es etiqueta (restos de una versión anterior de deploy.sh).

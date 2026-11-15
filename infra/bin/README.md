@@ -67,7 +67,9 @@ Aquí van los respaldos y la restauración. El despliegue por etiqueta (`deploy.
    AGE_RECIPIENT_CHECK=age1...           # clave pública de verificación (paso 2)
    BACKUP_REMOTE=r2:aulasvirtuales-backups
    SECRETS_FILES="/opt/aulasvirtuales-env/.env /opt/aulasvirtuales-env/deploy_key"
-   KEEP_LOCAL=1
+   KEEP_LOCAL=1                          # respaldos normales en local
+   # KEEP_PREDEPLOY=3                    # pre-deploy-* en local (defecto 3)
+   # BACKUP_LOCK_WAIT=3600               # espera a otro respaldo en curso (candado /run/lock/aulasvirtuales-backup.lock)
    HC_BACKUP_URL=https://hc-ping.com/<uuid-respaldo>
    HC_RESTORECHECK_URL=https://hc-ping.com/<uuid-restore-check>
    HC_STATUS_URL=https://hc-ping.com/<uuid-status>
