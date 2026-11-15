@@ -973,3 +973,11 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Dos instancias de la misma pantalla comparten la clave de `localStorage`:** al salir y volver a entrar durante el margen de escucha, la respuesta tardía de la vieja borraba la copia que la nueva acababa de escribir. Borrar una copia por clave solo si su `seq` no supera el confirmado.
 - **Un `Content-Type` con `charset` pisa el `<meta charset>`:** forzar `text/html; charset=utf-8` rompe los paquetes antiguos en Latin-1. Para HTML de terceros, `text/html` sin `charset` (con `nosniff`) y que decida la página.
 - **Las pestañas de Radix desmontan lo inactivo:** una subida en curso dentro de una pestaña se cancela al cambiar de pestaña. `forceMount` con `data-[state=inactive]:hidden` (como el editor de la comunidad) la mantiene viva; montarla solo tras abrirla conserva el chunk aparte.
+
+## 2026-11-15 — PayPal: plazo de las llamadas y ventas perdidas ([[0121-relleno-de-ventas-perdidas-de-paypal-en-el-repaso]])
+
+- **`HttpRequest.timeout` no cubre el cuerpo.** En el `HttpClient` del JDK el plazo de la petición vence al recibir las cabeceras; un servidor que manda cabeceras y deja el cuerpo a medias cuelga `send()` sin límite. Para un plazo real: `sendAsync(...).get(plazo)` y `cancel(true)` al vencer. Se reproduce con un `HttpServer` que promete N bytes y manda menos.
+- **Un webhook no es la única fuente de verdad.** Todo efecto que dependa de un webhook necesita un relleno desde la API del proveedor en el repaso, por el mismo camino e idempotente por el id externo; si no, un evento perdido es dinero o acceso perdido.
+- **Comprobar que la prueba nueva falla sin el cambio:** desactivar la pieza (aquí `recover` → `return 0`) y ver las pruebas en rojo antes de darlas por buenas.
+- **Números de ADR:** mirar `decisions/` antes de citar uno en el código; el 0120 ya estaba tomado.
+

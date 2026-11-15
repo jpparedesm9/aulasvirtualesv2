@@ -8,6 +8,13 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
+## Cobros: refuerzo del aviso de PayPal (2026-11-15) — EN LA RAMA, SIN SUBIR NI DESPLEGAR
+
+Bloque 3 del orden recomendado, puntos 1 y 2 ([[0121-relleno-de-ventas-perdidas-de-paypal-en-el-repaso]]):
+- **Plazo total en las llamadas a PayPal:** el `timeout` de `HttpRequest` solo cubría hasta las cabeceras; un cuerpo colgado bloqueaba la hebra y el candado del repaso.
+- **Relleno de ventas perdidas:** el repaso lee en PayPal las ventas de los últimos 35 días de cada suscripción abierta (planes y membresías) y las que no constan entran por el camino del webhook, antes de decidir si vence.
+- **Antes de desplegar:** sandbox de PayPal (usuario) para comprobar que el id de la transacción es el de la venta, más el doble cobro (punto 3) y lo pendiente de sandbox de la cancelación.
+
 ## Humos de producción (2026-11-15) — SIN SESIÓN HECHO; CON SESIÓN APLAZADO AL FINAL
 
 Bloque 2 del orden recomendado. El humo sin sesión pasó entero. Los ~70 puntos con sesión de `docs/deploy.md` §38–§47 necesitan que el usuario inicie sesión con varios roles; por decisión del usuario se revisan **al final** del orden (tras PayPal, SSO/legales/accesibilidad y el recorte del bundle). Hallazgo: el límite de verificación de certificados es por réplica (~60/min con 2 réplicas, no 30). Detalle en [[backlog]] («Repaso de producción: humos con sesión pendientes»).
