@@ -48,7 +48,7 @@ Junto con esto, `PayPalClient.send` pasa a tener un **plazo total** por llamada.
 ## Riesgo y condición para desplegar
 
 > [!warning] Comprobar en sandbox antes de desplegar
-> Se supone que el `id` de la transacción es **el mismo** id de venta v1 que trae el webhook (`resource.id`). También hay que comprobar que PayPal admite la ventana de 35 días. Si no lo fuera, una venta recuperada y su webhook tardío se registrarían dos veces: doble pago y doble asiento. Hay que comprobarlo en el sandbox de PayPal (bloque 3, junto al doble cobro).
+> Se supone que el `id` de la transacción es **el mismo** id de venta v1 que trae el webhook (`resource.id`). Si no lo fuera, una venta recuperada y su webhook tardío se registrarían dos veces: doble pago y doble asiento. También hay que comprobar que PayPal admite la ventana de 35 días. Las dos cosas se comprueban en el sandbox de PayPal (bloque 3, junto al doble cobro).
 
 ## Consecuencias
 
