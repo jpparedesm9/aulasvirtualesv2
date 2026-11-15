@@ -2,11 +2,22 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-14
+actualizado: 2026-11-15
 tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Respaldos fuera del servidor: R2 en marcha (2026-11-15)
+
+Bloque 1 del orden recomendado, en producción (CT 103):
+- **R2:** bucket `aulasvirtuales-backups` con Bucket Lock de 35 días y ciclo de vida; token S3 `Object Read & Write` solo para ese bucket, cargado por el usuario con `/root/av-r2-keys.sh`.
+- **Clave `age` rotada:** la del usuario se había perdido; creó una nueva en su Mac y la guardó en su gestor. `AGE_RECIPIENT` apunta a ella; la de verificación no cambia.
+- **Comprobado:** `backup.sh manual` subió dump, manifiesto y tar de secretos a R2; ambos descifrados en el Mac del usuario; `restore-check.sh` correcto (Flyway 57). Desde ahora el cron de cada 6 h sube a R2.
+- **CT 103 ya está en el `vzdump`** del host (último 2026-11-14, 4,29 GB).
+- **Falta:** copiar `SETTINGS_MASTER_KEY` al gestor (usuario), Healthchecks.io (usuario), restauración completa cronometrada. Los cambios de `backup.sh`/`deploy.sh` de la rama (candado, respaldo antes del checkout, rotación, espacio) llegan con la próxima versión.
+
+Registro en [[infra-produccion]]; casillas en [[backlog]].
 
 ## Respaldo programado sin archivos si no caben (2026-11-14)
 

@@ -2,7 +2,7 @@
 tipo: conocimiento
 estado: vigente
 fecha: 2026-10-07
-actualizado: 2026-11-04
+actualizado: 2026-11-15
 tags: [infraestructura, produccion, proxmox, cloudflare, dns, portal-superadmin, respaldos, despliegue, age, restauracion]
 ---
 
@@ -85,11 +85,13 @@ Decisión: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]]. Operación:
 ### Registro (se rellena en la puesta en marcha, plan Tarea 11)
 | Dato | Valor |
 |---|---|
-| Primer `backup.sh manual` correcto y comprobado en el bucket | 2026-11-05 00:31 UTC: correcto **en local**; **sin bucket aún** (`BACKUP_REMOTE` vacío; bucket R2 y Bucket Lock pendientes del usuario) |
+| Primer `backup.sh manual` correcto y comprobado en el bucket | 2026-11-05 00:31 UTC: correcto en local, sin bucket. **2026-11-15 13:56 UTC: correcto en R2** (`BACKUP_REMOTE=r2:aulasvirtuales-backups`): dump 8,5 MB, manifiesto y `secrets-20261115.tar.age` en el bucket; ambos descifrados en el Mac del usuario con su clave nueva (dump `PGDMP`; tar con `.env` y `deploy_key`) |
 | Tamaño de `aulas` y duración del volcado (confirmar o ajustar las 6 h) | volcado cifrado 8,3 MB en 2 s; las 6 h sobran |
-| Última prueba de restauración (fecha, quién, desde qué dump) | 2026-11-05 00:32 UTC, `restore-check.sh` en producción con la clave de verificación: Flyway 39 y mismas filas (tenant 2, course 2, asset 4, event 4); **no** es la restauración completa cronometrada |
+| Última prueba de restauración (fecha, quién, desde qué dump) | **2026-11-15 13:57 UTC**, `restore-check.sh` sobre `20261115T135628Z-manual`: Flyway 57 y mismas filas (tenant 2, course 2, asset 10, event 5). Antes: 2026-11-05 00:32 UTC, `restore-check.sh` en producción con la clave de verificación: Flyway 39 y mismas filas (tenant 2, course 2, asset 4, event 4); **no** es la restauración completa cronometrada |
 | RTO medido (restauración completa cronometrada; repetir cada trimestre) | _por rellenar_ |
 | Primer despliegue con `deploy.sh` (etiqueta, fecha, resultado) | `v1.0.0`, 2026-11-05 00:33–00:41 UTC: imagen construida en el CT, Flyway 39 sin cambios, `app` ×2 + `platform-app` + `postgres` + `caddy` sanos y URLs públicas bien; **el script terminó con error en el humo** (defecto: `jwks.json` sin `Host` de plataforma da 404), corregido en `v1.0.1`; sin rollback automático ni necesidad de él. **Segundo despliegue `v1.0.1`**, 2026-11-05 01:04–01:06 UTC: código 0, humo correcto, `.previous=v1.0.0`, Flyway 39; sin recrear `postgres` (solo `app`, `platform-app` y `caddy` por no haber `sha` guardado). `rollback.sh` real **sin probar** (no tiene `--dry-run`; probarlo cuesta otra caída de 1-2 min). **Tercer despliegue `v1.1.0`** (curso por unidades, primera migración real por `deploy.sh`), 2026-11-05 11:04–11:06 UTC, lanzado con `tmux new -d` y `--yes` (V40 aditiva con cabecera: sin confirmación pendiente): código 0, respaldo `pre-deploy-v1.1.0`, Flyway **V39 → V40**, canario ~22 s, todo sano a los ~70 s, `.previous=v1.0.1`; Workers `510fbf06` (público) y `d289440c` (admin). **`v1.1.1`** (navegación del curso, solo frontend), 2026-11-05 ~16:45 UTC: **sin `deploy.sh`** (el backend no cambió), solo `pnpm cf:build && pnpm cf:deploy:public && pnpm cf:deploy:admin` desde el Mac; humo público correcto (apex 200, `testing` login 200, `/courses` 307 a autenticación, API readiness 200, admin 302). **`v1.2.0`** (precios v2 + cupones por correo, V41 y V42 aditivas), 2026-11-06 14:41–14:43 UTC, `tmux new -d` y `--yes`: código 0, respaldo `pre-deploy-v1.2.0` (local), imagen en 36 s, Flyway **V40 → V42**, canario ~23 s, todo sano a los ~60 s, `.previous=v1.1.5`; Workers `c3737b58` (público) y `02280da1` (admin); humo público correcto. Pendiente del operador: registrar de nuevo el webhook de PayPal (§36) |
-| Bucket Lock disponible en la cuenta de Cloudflare (sí/no; si no, segundo bucket en otra cuenta) | _por rellenar_ |
+| Bucket Lock disponible en la cuenta de Cloudflare (sí/no; si no, segundo bucket en otra cuenta) | **sí** (2026-11-15): regla de 35 días en `aulasvirtuales-backups`, misma cuenta |
+| Clave `age` del usuario | **rotada el 2026-11-15**: la anterior (`age1na3u…`) se perdió; nueva creada en el Mac del usuario y guardada en su gestor. Los dumps locales anteriores solo los abre la clave de verificación; los tar de secretos anteriores (solo locales) ya no se pueden abrir |
+| rclone en el CT 103 | 1.53.3 de apt, `provider=Other` por variables `RCLONE_CONFIG_R2_*` en `/etc/default/aulasvirtuales-backup` (cargadas con `/root/av-r2-keys.sh`); `/root/.config/rclone/rclone.conf` vacío para silenciar el aviso «Config file not found» |
 
 Volver a [[00-index]] · [[estado-actual]] · [[backlog]]

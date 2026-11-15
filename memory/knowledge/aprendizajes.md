@@ -1,12 +1,18 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-14
+actualizado: 2026-11-15
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## Respaldos a R2 (2026-11-15)
+- **rclone 1.53 (apt de Ubuntu 22.04) funciona con R2** aunque no conozca el proveedor `Cloudflare`: `provider=Other`, `region=auto`, `no_check_bucket=true` y el endpoint de la cuenta. Configurarlo por variables `RCLONE_CONFIG_R2_*` en el archivo de entorno evita un `rclone.conf` con secretos; un `rclone.conf` vacío silencia el aviso «Config file not found».
+- **Bucket Lock y subidas repetidas:** el tar de secretos lleva la fecha del día y se sube con `copyto --ignore-existing`; sin eso, la segunda subida del día chocaría con el objeto bloqueado.
+- **La clave del usuario se pierde si no se comprueba:** la `age` original no estaba en ningún gestor. Comprobar el descifrado **en la máquina del usuario** (no en el servidor) justo al configurar el destino es la única prueba de que la restauración real es posible; `restore-check` solo prueba la clave de verificación.
+- **Cargar secretos sin pasar por el chat:** un script en el servidor con `read -s` que escribe el archivo 600 y prueba escritura y listado, y que imprime solo «CORRECTO»/«FALLÓ».
 
 ## Cobros: cancelación de suscripciones (2026-11-10)
 - **Intención primero, PayPal después:** escribir la baja en una transacción corta y llamar a PayPal fuera de ella convierte un fallo de PayPal en «pendiente de confirmar» (reintento) en vez de un 502 que pierde la baja. Cada escritura posterior relee la fila bajo su bloqueo.
