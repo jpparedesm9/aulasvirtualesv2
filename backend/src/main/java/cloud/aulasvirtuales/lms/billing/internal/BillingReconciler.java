@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
 import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
+import cloud.aulasvirtuales.lms.billing.SaleRecovery;
 import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
@@ -42,11 +43,12 @@ public class BillingReconciler {
     private final ObjectProvider<PayPalSubscriptionHandler> handlers;
     private final LateChargeRefunds lateCharges;
     private final TenantLookup tenants;
+    private final SaleRecovery sales;
 
     BillingReconciler(SubscriptionStore subs, SubscriptionService service, BillingSettings settings, DataSource dataSource,
-                      ObjectProvider<PayPalSubscriptionHandler> handlers, LateChargeRefunds lateCharges, TenantLookup tenants) {
+                      ObjectProvider<PayPalSubscriptionHandler> handlers, LateChargeRefunds lateCharges, TenantLookup tenants, SaleRecovery sales) {
         this.subs = subs; this.service = service; this.settings = settings; this.dataSource = dataSource; this.handlers = handlers;
-        this.lateCharges = lateCharges; this.tenants = tenants;
+        this.lateCharges = lateCharges; this.tenants = tenants; this.sales = sales;
     }
 
     @Scheduled(fixedDelayString = "${app.billing.reconcile-delay:PT6H}", initialDelayString = "${app.billing.reconcile-initial-delay:PT5M}")
@@ -176,6 +178,12 @@ public class BillingReconciler {
         if (s.status().open() && !SubscriptionService.cancelRequested(s) && suspended(s)) {
             service.cancelForSuspension(s.tenantId());
             return;
+        }
+        // relleno (ADR-0121): antes de decidir si vence, las ventas que PayPal cobró y cuyo webhook no llegó entran como si hubiera
+        // llegado (alargan o reabren el periodo); si PayPal falla, la fila no se procesa en esta pasada (no se vence a ciegas)
+        if (s.status() != SubscriptionStatus.PENDING && sales.recover(s.paypalSubscriptionId()) > 0) {
+            s = subs.byId(s.id()).orElse(s);
+            if (!s.status().open()) return;
         }
         if (s.status() == SubscriptionStatus.PENDING && s.createdAt().isBefore(now.minus(PENDING_MAX_AGE))) {
             service.abandonPending(s);

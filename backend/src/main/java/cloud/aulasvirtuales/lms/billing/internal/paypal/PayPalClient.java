@@ -145,6 +145,54 @@ public class PayPalClient {
         return subscription(call(c, "GET", "/v1/billing/subscriptions/" + id, null, "getSubscription"));
     }
 
+    /**
+     * Transacción de una suscripción ({@code GET /v1/billing/subscriptions/{id}/transactions}). {@code id} es el id de la venta v1 (el
+     * mismo que {@code resource.id} de {@code PAYMENT.SALE.COMPLETED}; pendiente de comprobar en sandbox). Importes en centavos USD, nulos
+     * si faltan o no son legibles; {@code currency} es la de {@code gross_amount} (vacía si falta); {@code time} nulo si no es legible
+     * (se acepta con o sin fracción de segundo y con desfase {@code Z}, {@code +00:00} o {@code +0000}).
+     */
+    public record Transaction(String id, String status, Integer grossCents, Integer feeCents, String currency, Instant time) { }
+
+    private static final java.time.format.DateTimeFormatter PAYPAL_TIME = new java.time.format.DateTimeFormatterBuilder()
+            .append(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+            .optionalStart().appendOffset("+HH:MM", "Z").optionalEnd()
+            .optionalStart().appendOffset("+HHMM", "Z").optionalEnd()
+            .toFormatter(java.util.Locale.ROOT);
+
+    /** Transacciones de la suscripción con hora en {@code [from, to]} (PayPal exige las dos fechas). */
+    public List<Transaction> listTransactions(PayPalConfig c, String subscriptionId, Instant from, Instant to) {
+        String path = "/v1/billing/subscriptions/" + subscriptionId + "/transactions?start_time="
+                + java.net.URLEncoder.encode(from.toString(), StandardCharsets.UTF_8) + "&end_time=" + java.net.URLEncoder.encode(to.toString(), StandardCharsets.UTF_8);
+        List<Transaction> out = new ArrayList<>();
+        for (JsonNode t : call(c, "GET", path, null, "listTransactions").path("transactions")) {
+            JsonNode amounts = t.path("amount_with_breakdown");
+            out.add(new Transaction(t.path("id").asString(""), t.path("status").asString(""), cents(amounts.path("gross_amount").path("value")),
+                    cents(amounts.path("fee_amount").path("value")), amounts.path("gross_amount").path("currency_code").asString(""), paypalTime(t.path("time"))));
+        }
+        return out;
+    }
+
+    /** Hora de PayPal con o sin fracción y con cualquiera de sus formas de desfase; {@code null} si falta o no es legible. */
+    static Instant paypalTime(JsonNode n) {
+        if (n == null || n.isMissingNode() || n.isNull()) return null;
+        try {
+            return java.time.OffsetDateTime.parse(n.asString(), PAYPAL_TIME).toInstant();
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /** Centavos de un importe decimal no negativo, o {@code null} si falta o no es válido. */
+    private static Integer cents(JsonNode value) {
+        if (value == null || value.isMissingNode() || value.isNull()) return null;
+        try {
+            java.math.BigDecimal v = new java.math.BigDecimal(value.asString());
+            return v.signum() < 0 ? null : v.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).intValueExact();
+        } catch (NumberFormatException | ArithmeticException e) {
+            return null;
+        }
+    }
+
     public void cancelSubscription(PayPalConfig c, String id, String reason) {
         call(c, "POST", "/v1/billing/subscriptions/" + id + "/cancel", mapper.createObjectNode().put("reason", reason), "cancelSubscription");
     }

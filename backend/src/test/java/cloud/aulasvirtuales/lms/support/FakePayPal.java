@@ -67,6 +67,10 @@ public final class FakePayPal {
     private volatile String lastWebhookEvent;   // texto crudo (bytes UTF-8) del último webhook_event verificado
     private volatile String forcedBody;   // si no es nulo, toda petición responde 200 con este cuerpo (no JSON, vacío...)
     private volatile boolean omitNextBillingTime;   // activate() deja la suscripción sin billing_info.next_billing_time
+    /** {@code time} es el texto tal cual lo mandaría PayPal (nulo = sin campo); {@code at} la hora para filtrar (nula = siempre dentro). */
+    private record FakeTransaction(String id, String status, String total, String fee, String currency, String time, Instant at) { }
+    private final Map<String, List<FakeTransaction>> transactions = new ConcurrentHashMap<>();   // suscripción -> cobros (GET .../transactions)
+    private volatile boolean failTransactionReads;   // GET .../transactions responde 500
 
     private FakePayPal() {
         try {
@@ -82,7 +86,8 @@ public final class FakePayPal {
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
     public void reset() { subs.clear(); plans.clear(); orders.clear(); sales.clear(); refundsByKey.clear(); refundIds.clear(); refundKeys.clear(); refundBodies.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false; failRefund = false; refundState = "completed"; refundOutage = false;
-        refusedRefunds.clear(); refusedCancellations.clear(); failSubscriptionReads = false; lastWebhookEvent = null; omitNextBillingTime = false; }
+        refusedRefunds.clear(); refusedCancellations.clear(); failSubscriptionReads = false; lastWebhookEvent = null; omitNextBillingTime = false;
+        transactions.clear(); failTransactionReads = false; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), {@link #activate} no informa {@code next_billing_time}. */
     public void omitNextBillingTime(boolean omit) { omitNextBillingTime = omit; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la creación de planes de facturación falla con 422. */
@@ -108,6 +113,29 @@ public final class FakePayPal {
     }
     /** Declara una venta v1 con su total en dólares («20.00»); una venta no declarada se reembolsa por 20.00. */
     public void registerSale(String saleId, String total) { sales.put(saleId, total); }
+    /**
+     * PayPal cobró la suscripción (sin mandar el webhook): la venta sale en {@code GET .../transactions} con estado {@code COMPLETED},
+     * importe bruto {@code total} («20.00»), tarifa {@code fee} (o sin ella si es nula) y hora {@code time}. También queda declarada.
+     */
+    public void charged(String subscriptionId, String saleId, String total, String fee, Instant time) {
+        transactionsOf(subscriptionId, saleId, "COMPLETED", total, fee, time);
+        registerSale(saleId, total);
+    }
+    /** Transacción con un estado cualquiera ({@code DECLINED}, {@code REFUNDED}...), para ver que la recuperación la ignora. */
+    public void transactionsOf(String subscriptionId, String saleId, String status, String total, String fee, Instant time) {
+        transactions.computeIfAbsent(subscriptionId, k -> new CopyOnWriteArrayList<>())
+                .add(new FakeTransaction(saleId, status, total, fee, "USD", time.toString(), time));
+    }
+    /**
+     * Transacción con moneda y texto de hora libres ({@code null} = sin campo {@code time}, p. ej. «2026-11-15T10:00:00+0000»): para ver
+     * cómo se leen formas raras. Siempre cae dentro del intervalo pedido.
+     */
+    public void rawTransaction(String subscriptionId, String saleId, String status, String total, String currency, String timeText) {
+        transactions.computeIfAbsent(subscriptionId, k -> new CopyOnWriteArrayList<>())
+                .add(new FakeTransaction(saleId, status, total, null, currency, timeText, null));
+    }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), listar transacciones responde 500. */
+    public void failTransactionReads(boolean fail) { failTransactionReads = fail; }
     /** Ids de los reembolsos creados para la venta (uno por clave de idempotencia distinta). */
     public List<String> refundIds(String saleId) { return List.copyOf(refundIds.getOrDefault(saleId, List.of())); }
     /** Valores de {@code PayPal-Request-Id} recibidos para la venta, en orden de llegada (con repeticiones). */
@@ -257,6 +285,8 @@ public final class FakePayPal {
                     } else {
                         reply(ex, 404, "{\"name\":\"NOT_FOUND\"}");
                     }
+                } else if (method.equals("GET") && path.matches("/v1/billing/subscriptions/[^/]+/transactions")) {
+                    listTransactions(ex, path.split("/")[4]);
                 } else if (method.equals("GET") && path.startsWith("/v1/billing/subscriptions/")) {
                     if (failSubscriptionReads) {
                         reply(ex, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
@@ -325,6 +355,45 @@ public final class FakePayPal {
             }
             reply(ex, 201, "{\"id\":\"" + id + "\",\"state\":\"" + refundState + "\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"" + total + "\",\"currency\":\"USD\"}}");
         }
+    }
+
+    /**
+     * Como PayPal: exige {@code start_time} y {@code end_time} (si faltan, 400) y devuelve las transacciones de la suscripción con hora
+     * dentro de ese intervalo. Suscripción desconocida ⇒ 404.
+     */
+    private void listTransactions(HttpExchange ex, String subscriptionId) throws IOException {
+        if (failTransactionReads) {
+            reply(ex, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
+            return;
+        }
+        Map<String, String> q = new java.util.HashMap<>();
+        String raw = ex.getRequestURI().getRawQuery();
+        if (raw != null) for (String kv : raw.split("&")) {
+            int i = kv.indexOf('=');
+            if (i > 0) q.put(kv.substring(0, i), java.net.URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8));
+        }
+        if (!q.containsKey("start_time") || !q.containsKey("end_time")) {
+            reply(ex, 400, "{\"name\":\"INVALID_REQUEST\"}");
+            return;
+        }
+        if (!subs.containsKey(subscriptionId)) {
+            reply(ex, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
+            return;
+        }
+        Instant from = Instant.parse(q.get("start_time"));
+        Instant to = Instant.parse(q.get("end_time"));
+        StringBuilder sb = new StringBuilder("{\"transactions\":[");
+        for (FakeTransaction t : transactions.getOrDefault(subscriptionId, List.of())) {
+            if (t.at() != null && (t.at().isBefore(from) || t.at().isAfter(to))) continue;
+            sb.append("{\"id\":\"").append(t.id()).append("\",\"status\":\"").append(t.status()).append("\",\"amount_with_breakdown\":{\"gross_amount\":{\"currency_code\":\"").append(t.currency()).append("\",\"value\":\"")
+                    .append(t.total()).append("\"}");
+            if (t.fee() != null) sb.append(",\"fee_amount\":{\"currency_code\":\"USD\",\"value\":\"").append(t.fee()).append("\"}");
+            sb.append("}");
+            if (t.time() != null) sb.append(",\"time\":\"").append(t.time()).append("\"");
+            sb.append("},");
+        }
+        if (sb.charAt(sb.length() - 1) == ',') sb.setLength(sb.length() - 1);
+        reply(ex, 200, sb.append("],\"total_items\":0,\"total_pages\":1}").toString());
     }
 
     /** Subcadena de bytes del valor de {@code webhook_event} en el cuerpo, sin pasar por el árbol (que normaliza números). */

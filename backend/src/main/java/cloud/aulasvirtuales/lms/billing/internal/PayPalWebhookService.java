@@ -134,6 +134,14 @@ public class PayPalWebhookService {
         };
     }
 
+    /**
+     * Venta recuperada por el repaso ({@link SaleRecoveryImpl}): su {@code PAYMENT.SALE.COMPLETED} no llegó. Mismo camino que el webhook
+     * (plan de plataforma o el manejador que la reclame), sin pasar por {@code paypal_event}: la idempotencia es la del id de venta.
+     */
+    String replaySale(String paypalSubscriptionId, PayPalSubscriptionHandler.Sale sale) {
+        return withSub(paypalSubscriptionId, s -> saleCompleted(s, sale), new PayPalSubscriptionHandler.Event("PAYMENT.SALE.COMPLETED", paypalSubscriptionId, sale));
+    }
+
     /** Suscripción de plataforma por su id de PayPal; si no lo es, la primera SPI que la reclame; si nadie, «unknown subscription». */
     private String withSub(String paypalId, Function<Sub, String> action, PayPalSubscriptionHandler.Event forward) {
         if (paypalId == null || paypalId.isBlank()) return UNKNOWN_SUBSCRIPTION;

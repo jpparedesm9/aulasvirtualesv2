@@ -415,6 +415,59 @@ class MembershipKeepTest extends MembershipTestSupport {
         assertThat(reload(s).currentPeriodEnd()).isEqualTo(reopened.currentPeriodEnd());
     }
 
+    // ------------------------------------------------------------------ relleno de ventas perdidas (ADR-0121)
+
+    private long ledgerEntries(UUID memberSubscriptionId) {
+        return superuserCount("SELECT count(*) FROM ledger_entry l JOIN billing_payment p ON p.id = l.payment_id WHERE p.member_subscription_id = '"
+                + memberSubscriptionId + "' AND NOT p.late_charge");
+    }
+
+    /** La renovación se cobró antes de la baja y su webhook se perdió: el repaso la encuentra en PayPal, la asienta y no la vence. */
+    @Test
+    void aLostRenewalOfTheCancelledRowIsRecoveredByTheSweepWithItsLedgerEntry() {
+        MemberSub s = activeMember("keep30");
+        periodEndsNow(s);
+        Instant renewal = reload(s).currentPeriodEnd();
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        long entries = ledgerEntries(s.id());
+        String saleId = "SALE-KR-" + UUID.randomUUID();
+        FakePayPal.get().charged(s.paypalSubscriptionId(), saleId, "15.00", "0.80", renewal);   // cobrada, sin webhook
+
+        lifecycle.sweep();
+
+        MemberSub after = reload(s);
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(after.currentPeriodEnd()).isAfter(Instant.now().plus(Duration.ofDays(27)));
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE paypal_sale_id = '" + saleId + "' AND NOT late_charge")).isEqualTo(1);
+        assertThat(ledgerEntries(s.id())).isGreaterThan(entries);
+        assertThat(active(s.userId())).isTrue();
+
+        long recorded = ledgerEntries(s.id());
+        lifecycle.sweep();   // otra pasada: nada nuevo
+        assertThat(ledgerEntries(s.id())).isEqualTo(recorded);
+    }
+
+    /** La sucesora ya empezó y su primer cobro solo se ve en PayPal: el repaso lo asienta y la sucesora recibe su periodo. */
+    @Test
+    void aStartedSuccessorWhoseFirstSaleWasLostGetsItsPeriodFromTheSweep() {
+        Member m = member("keep31");
+        MemberSub succ = keptAndApproved(m);
+        MemberSub pred = reload(m.sub());
+        handOverNow(pred, succ);
+        Instant at = reload(succ).currentPeriodStart();
+        String saleId = "SALE-KS-" + UUID.randomUUID();
+        FakePayPal.get().charged(succ.paypalSubscriptionId(), saleId, "15.00", null, at.plusSeconds(5));
+
+        lifecycle.sweep();
+
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE member_subscription_id = '" + succ.id() + "' AND NOT late_charge")).isEqualTo(1);
+        assertThat(ledgerEntries(succ.id())).isPositive();
+        MemberSub s = reload(succ);
+        assertThat(s.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(s.currentPeriodEnd()).isAfter(Instant.now().plus(Duration.ofDays(27)));
+        assertThat(active(pred.userId())).isTrue();
+    }
+
     @Test
     void aLateChargeOrARowExpiredLongAgoIsNeverReopened() {
         MemberSub late = activeMember("keep15");

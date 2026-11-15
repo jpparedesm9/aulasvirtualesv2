@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.billing.MembershipPayments;
 import cloud.aulasvirtuales.lms.billing.PayPalGateway;
 import cloud.aulasvirtuales.lms.billing.PayPalStatus;
 import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
+import cloud.aulasvirtuales.lms.billing.SaleRecovery;
 import cloud.aulasvirtuales.lms.billing.SaleCharges;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
@@ -83,6 +84,7 @@ public class MemberSubscriptionService implements Memberships {
 
     private final MemberSubscriptionStore subs;
     private final PayPalGateway paypal;
+    private final SaleRecovery sales;
     private final BillingTerms terms;
     private final MembershipPayments payments;
     private final LedgerService ledger;
@@ -95,7 +97,8 @@ public class MemberSubscriptionService implements Memberships {
 
     MemberSubscriptionService(MemberSubscriptionStore subs, PayPalGateway paypal, BillingTerms terms, MembershipPayments payments, LedgerService ledger,
                               UserAccounts accounts, MembershipNotifier notifier, ApplicationEventPublisher events, TenantLookup tenants,
-                              PlatformTransactionManager txManager) {
+                              PlatformTransactionManager txManager, SaleRecovery sales) {
+        this.sales = sales;
         this.subs = subs; this.paypal = paypal; this.terms = terms; this.payments = payments; this.ledger = ledger;
         this.accounts = accounts; this.notifier = notifier; this.events = events; this.tenants = tenants;
         this.tx = new TransactionTemplate(txManager);
@@ -853,6 +856,12 @@ public class MemberSubscriptionService implements Memberships {
             if (s.createdAt().isBefore(now.minus(PENDING_MAX_AGE))) abandonPending(s);
             else if (s.paypalSubscriptionId() != null) reconcile(s);
             return;
+        }
+        // relleno (ADR-0121): antes de decidir si vence, las ventas que PayPal cobró y cuyo webhook no llegó entran como si hubiera
+        // llegado (asiento en el libro mayor, periodo alargado o reabierto); si PayPal falla, la fila no se procesa en esta pasada
+        if (s.source() == MemberSource.PAYPAL && s.paypalSubscriptionId() != null && sales.recover(s.paypalSubscriptionId()) > 0) {
+            s = subs.byId(s.id()).orElse(s);
+            if (!s.status().open()) return;
         }
         if (isDue(s, now, grace)) {
             expireIfDue(s, grace);

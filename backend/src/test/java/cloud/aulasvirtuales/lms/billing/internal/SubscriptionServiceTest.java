@@ -233,6 +233,148 @@ class SubscriptionServiceTest extends BillingTestSupport {
         inForceUntilThenFree(basic, plusMonth(renewal));
     }
 
+    // ------------------------------------------------------------------ relleno de ventas perdidas (ADR-0121)
+
+    /** La renovación se cobró antes de la baja y su webhook se perdió: el repaso la encuentra en PayPal y da el periodo, no vence. */
+    @Test
+    void aRenewalWhoseWebhookWasLostIsRecoveredByTheSweepInsteadOfExpiring() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        Instant renewal = sub(basic).currentPeriodEnd();
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        long received = notices("billing.payment-received");
+        String saleId = "SALE-REC-" + UUID.randomUUID();
+        FakePayPal.get().charged(paypalIdOf(basic), saleId, "25.00", "1.20", renewal);   // cobrada, sin webhook
+
+        reconciler.tick();
+
+        PaymentStore.Payment p = payments.bySaleId(saleId).orElseThrow();
+        assertThat(p.lateCharge()).isFalse();
+        assertThat(p.amountCents()).isEqualTo(2500);
+        assertThat(p.paidAt()).isEqualTo(renewal);
+        assertThat(notices("billing.payment-received")).isGreaterThan(received);
+        inForceUntilThenFree(basic, plusMonth(renewal));
+    }
+
+    /** Un segundo repaso y el webhook que llega tarde no duplican el pago ni el aviso. */
+    @Test
+    void aRecoveredSaleIsNotRecordedTwiceByAnotherSweepOrItsLateWebhook() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        Instant renewal = sub(basic).currentPeriodEnd();
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        String saleId = "SALE-REC-" + UUID.randomUUID();
+        FakePayPal.get().charged(paypalIdOf(basic), saleId, "25.00", null, renewal);
+        reconciler.tick();
+        Instant end = sub(basic).currentPeriodEnd();
+        long received = notices("billing.payment-received");
+
+        reconciler.tick();
+        sale(basic, saleId, renewal);   // el webhook perdido llega por fin
+
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE paypal_sale_id = '" + saleId + "'")).isEqualTo(1);
+        assertThat(notices("billing.payment-received")).isEqualTo(received);
+        assertThat(sub(basic).currentPeriodEnd()).isEqualTo(end);
+    }
+
+    /** Un cobro posterior a la baja que solo se ve en PayPal se recupera como tardío: se reembolsa y la fila vence igual. */
+    @Test
+    void aLostLateChargeIsRecoveredAsLateAndRefunded() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        String saleId = "SALE-RECL-" + UUID.randomUUID();
+        FakePayPal.get().charged(paypalIdOf(basic), saleId, "25.00", null, Instant.now().minusMillis(1));
+
+        reconciler.tick();
+
+        assertThat(payments.bySaleId(saleId).orElseThrow().lateCharge()).isTrue();
+        assertThat(payments.bySaleId(saleId).orElseThrow().status()).isEqualTo("REFUNDED");
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(planCode()).isEqualTo(plans.free().code());
+    }
+
+    /**
+     * Sin poder leer las ventas en PayPal la fila no se vence a ciegas en esa pasada; una transacción que no es COMPLETED no se
+     * recupera y, sin venta, la siguiente pasada la vence.
+     */
+    @Test
+    void withoutReadingTheSalesTheRowIsNotExpiredAndOnlyCompletedOnesAreRecovered() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        FakePayPal.get().transactionsOf(paypalIdOf(basic), "SALE-DECL-" + UUID.randomUUID(), "DECLINED", "25.00", null, Instant.now().minusSeconds(120));
+        FakePayPal.get().failTransactionReads(true);
+
+        reconciler.tick();
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+
+        FakePayPal.get().failTransactionReads(false);
+        reconciler.tick();
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE subscription_id = '" + basic + "' AND paypal_sale_id LIKE 'SALE-DECL-%'")).isZero();
+    }
+
+    /** Sin hora de cobro (podría ser tardío) o en otra moneda no se recupera nada: solo queda el aviso para revisar; la fila vence. */
+    @Test
+    void aSaleWithoutAChargeTimeOrInAnotherCurrencyIsNotRecovered() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        String noTime = "SALE-NT-" + UUID.randomUUID();
+        String euros = "SALE-EU-" + UUID.randomUUID();
+        FakePayPal.get().rawTransaction(paypalIdOf(basic), noTime, "COMPLETED", "25.00", "USD", null);
+        FakePayPal.get().rawTransaction(paypalIdOf(basic), euros, "COMPLETED", "25.00", "EUR", Instant.now().minusSeconds(120).toString());
+
+        reconciler.tick();
+
+        assertThat(payments.bySaleId(noTime)).isEmpty();
+        assertThat(payments.bySaleId(euros)).isEmpty();
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+    }
+
+    /** PayPal puede mandar la hora sin fracción y con desfase «+0000»: se lee igual y la venta se recupera. */
+    @Test
+    void aChargeTimeWithACompactOffsetIsRead() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + basic + "'");
+        Instant renewal = sub(basic).currentPeriodEnd();
+        service.cancel(t.tenantId(), t.adminUserId(), CancelReason.NONE);
+        String saleId = "SALE-OFF-" + UUID.randomUUID();
+        String text = java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssxx").withZone(ZoneOffset.UTC).format(renewal);
+        FakePayPal.get().rawTransaction(paypalIdOf(basic), saleId, "COMPLETED", "25.00", "USD", text);
+
+        reconciler.tick();
+
+        assertThat(payments.bySaleId(saleId).orElseThrow().paidAt()).isEqualTo(renewal.truncatedTo(ChronoUnit.SECONDS));
+        assertThat(payments.bySaleId(saleId).orElseThrow().lateCharge()).isFalse();
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    @Autowired SaleRecoveryImpl recovery;
+
+    @AfterEach
+    void closeTheOutageBreaker() { recovery.resetOutages(); }
+
+    /** Tras 5 caídas seguidas de PayPal la recuperación falla al momento, sin ir a PayPal (el repaso no espera plazos con el candado). */
+    @Test
+    void afterFiveOutagesInARowRecoveryFailsFastWithoutCallingPayPal() {
+        UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
+        FakePayPal.get().failTransactionReads(true);
+        for (int i = 0; i < SaleRecoveryImpl.OUTAGE_LIMIT; i++) {
+            assertThatThrownBy(() -> recovery.recover(paypalIdOf(basic))).isInstanceOf(DomainException.class);
+        }
+        long calls = FakePayPal.get().count("GET", "/v1/billing/subscriptions/" + paypalIdOf(basic) + "/transactions");
+        assertThat(calls).isEqualTo(SaleRecoveryImpl.OUTAGE_LIMIT);
+
+        FakePayPal.get().failTransactionReads(false);
+        assertThatThrownBy(() -> recovery.recover(paypalIdOf(basic))).isInstanceOf(DomainException.class);
+        assertThat(FakePayPal.get().count("GET", "/v1/billing/subscriptions/" + paypalIdOf(basic) + "/transactions")).isEqualTo(calls);
+
+        recovery.resetOutages();
+        assertThat(recovery.recover(paypalIdOf(basic))).isZero();
+    }
+
     @Test
     void aLateChargeOnAnExpiredRowIsRefundedAndDoesNotReopenIt() {
         UUID basic = activePlan("BASIC", SubscriptionPeriod.MONTHLY);
