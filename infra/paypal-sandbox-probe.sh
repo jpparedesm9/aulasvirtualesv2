@@ -75,7 +75,7 @@ check() {
   jq -r '.transactions[]? | "  \(.id)  \(.status)  \(.time)  \(.amount_with_breakdown.gross_amount.value) \(.amount_with_breakdown.gross_amount.currency_code)  comisión \(.amount_with_breakdown.fee_amount.value // "-")"' <<<"$BODY"
   tx=$(jq -r '[.transactions[]?.id] | join(" ")' <<<"$BODY")
 
-  call GET "/v1/notifications/webhooks-events?event_type=PAYMENT.SALE.COMPLETED&page_size=300&start_time=$from&end_time=$to"
+  call GET "/v1/notifications/webhooks-events?event_type=PAYMENT.SALE.COMPLETED&page_size=100&start_time=$from&end_time=$to"
   echo
   echo "== Webhooks PAYMENT.SALE.COMPLETED de esta suscripción: HTTP $CODE"
   [[ $CODE == 200 ]] || { echo "RESULTADO id-venta: SIN DATOS (no se pudieron leer los eventos: $(detail))"; return; }
@@ -91,7 +91,7 @@ check() {
   fi
 
   for ev in PAYMENT.SALE.REFUNDED PAYMENT.SALE.REVERSED; do
-    call GET "/v1/notifications/webhooks-events?event_type=$ev&page_size=300&start_time=$from&end_time=$to"
+    call GET "/v1/notifications/webhooks-events?event_type=$ev&page_size=100&start_time=$from&end_time=$to"
     [[ $CODE == 200 ]] || continue
     echo
     echo "== Webhooks $ev ligados a estas ventas (forma del recurso)"
@@ -106,7 +106,7 @@ list() {
   local to from
   to=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   from=$(date -u -v-35d +%Y-%m-%dT%H:%M:%SZ)
-  call GET "/v1/notifications/webhooks-events?event_type=BILLING.SUBSCRIPTION.ACTIVATED&page_size=300&start_time=$from&end_time=$to"
+  call GET "/v1/notifications/webhooks-events?event_type=BILLING.SUBSCRIPTION.ACTIVATED&page_size=100&start_time=$from&end_time=$to"
   [[ $CODE == 200 ]] || { echo "No se pudieron leer los eventos (HTTP $CODE): $(detail)"; exit 1; }
   echo "== Suscripciones activadas en los últimos 35 días (la más reciente primero)"
   jq -r '[.events[]? | {t: .create_time, id: .resource.id, plan: .resource.plan_id}] | sort_by(.t) | reverse | .[]
