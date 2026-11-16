@@ -94,6 +94,15 @@ describe('QuestionEditorDialog: cada tipo crea su data', () => {
     expect((await saved(calls)).data).toEqual({ type: 'trueFalse', correct: false, feedbackTrueMd: null, feedbackFalseMd: null });
   });
 
+  it('el aviso de subida es una región viva montada desde el principio y vacía', async () => {
+    api();
+    create('ESSAY');
+    const dialog = await screen.findByRole('dialog');
+    const live = within(dialog).getAllByRole('status').filter((el) => el.textContent === '' || /Subiendo/.test(el.textContent ?? ''));
+    expect(live.length).toBeGreaterThan(0);
+    expect(live.every((el) => el.textContent === '')).toBe(true);
+  });
+
   it('respuesta corta: respuestas aceptadas y las dos opciones de comparación', async () => {
     const calls = api();
     create('SHORT_ANSWER');

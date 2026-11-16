@@ -5233,7 +5233,7 @@
         "body": "From a Moodle XML or GIFT file (up to 10 MB and 2000 questions). You will see what gets imported first.",
         "file": "File (Moodle XML or GIFT)",
         "preview": "Preview",
-        "summary": "{format}: {count} of the {total} questions in the file will be imported.",
+        "summary": "{format}: {count, plural, one {# question} other {# questions}} out of {total} in the file will be imported.",
         "formatXML": "Moodle XML",
         "formatGIFT": "GIFT",
         "byType": "By type",
@@ -5255,11 +5255,11 @@
             "defaultPoints": "its mark is not valid.",
             "data": "its answers are not valid."
           },
-          "other": "it cannot be imported ({reason})."
+          "other": "it cannot be imported."
         },
         "target": "Category for questions with no category",
         "confirm": "{count, plural, one {Import # question} other {Import # questions}}",
-        "done": "{imported} questions and {categories} new categories were imported."
+        "done": "{imported, plural, one {# question was} other {# questions were}} imported, with {categories, plural, =0 {no new categories} one {# new category} other {# new categories}}."
       },
       "copy": "Copy from another course",
       "list": "Questions",

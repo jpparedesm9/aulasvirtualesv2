@@ -59,9 +59,12 @@ export function ImportDialog({ courseId, open, onOpenChange, onDone }: { courseI
     if (r.startsWith('unsupportedType:')) return t('skip.unsupportedType', { type: r.slice('unsupportedType:'.length) });
     if (r.startsWith('invalid:')) {
       const field = r.slice('invalid:'.length);
-      return t(`skip.invalid.${INVALID_FIELDS.has(field) ? field : 'data'}` as 'skip.invalid.data');
+      // `data.options`, `data.pairs`…: el contenido propio del tipo. Cualquier otro campo no se explica con el código crudo.
+      if (INVALID_FIELDS.has(field)) return t(`skip.invalid.${field}` as 'skip.invalid.name');
+      if (field === 'data' || field.startsWith('data.') || field.startsWith('data[')) return t('skip.invalid.data');
     }
-    return t('skip.other', { reason: r });
+    // Código desconocido: mensaje genérico, sin el código interno.
+    return t('skip.other');
   };
   const listHeading = 'text-sm font-semibold text-fg-primary';
 
@@ -70,13 +73,16 @@ export function ImportDialog({ courseId, open, onOpenChange, onDone }: { courseI
       <DialogContent title={t('title')} description={t('body')} closeLabel={tc('close')} size="lg">
         <div className="grid gap-7">
           {error ? <Alert tone="danger">{error}</Alert> : null}
+          {/* Región viva siempre montada (vacía hasta tener la vista previa): una región que nace con su texto no se anuncia. */}
+          <p role="status" className={preview ? 'text-sm text-fg-default' : 'sr-only'}>
+            {preview ? t('summary', { format: t(preview.format === 'GIFT' ? 'formatGIFT' : 'formatXML'), count, total: preview.total }) : ''}
+          </p>
           <Field htmlFor={`${uid}-file`} label={t('file')}>
             <input id={`${uid}-file`} type="file" accept=".xml,.gift,.txt,text/xml,application/xml,text/plain" onChange={onFile}
               className="block w-full text-sm text-fg-default file:mr-5 file:rounded-md file:border-0 file:bg-fill-subtle file:px-6 file:py-3 file:text-sm file:font-medium" />
           </Field>
           {preview ? (
             <div className="grid gap-6">
-              <p className="text-sm text-fg-default" aria-live="polite">{t('summary', { format: t(preview.format === 'GIFT' ? 'formatGIFT' : 'formatXML'), count, total: preview.total })}</p>
               {count > 0 ? (
                 <div className="grid gap-3">
                   <h3 id={`${uid}-types`} className={listHeading}>{t('byType')}</h3>

@@ -198,7 +198,8 @@ function ImagesField({ courseId, images, onChange, error, disabled }: { courseId
         <input id={uid} type="file" multiple accept={[...QUESTION_IMAGE_TYPES].join(',')} disabled={disabled || full || uploading !== null} onChange={onFiles}
           className="block w-full text-sm text-fg-default file:mr-5 file:rounded-md file:border-0 file:bg-fill-subtle file:px-6 file:py-3 file:text-sm file:font-medium disabled:opacity-50" />
       </Field>
-      {uploading ? <p className="text-sm text-fg-muted" aria-live="polite">{t('uploading', { name: uploading })}</p> : null}
+      {/* Región viva siempre montada: solo cambia su texto (una que nace con él no se anuncia). */}
+      <p role="status" className={uploading ? 'text-sm text-fg-muted' : 'sr-only'}>{uploading ? t('uploading', { name: uploading }) : ''}</p>
       {images.length > 0 ? (
         <ul className="flex flex-wrap gap-4">
           {images.map((img, i) => (

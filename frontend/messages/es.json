@@ -5233,7 +5233,7 @@
         "body": "Desde un archivo de Moodle XML o GIFT (hasta 10 MB y 2000 preguntas). Primero verás qué se importa.",
         "file": "Archivo (Moodle XML o GIFT)",
         "preview": "Vista previa",
-        "summary": "{format}: se importarán {count} de las {total} preguntas del archivo.",
+        "summary": "{format}: {count, plural, one {se importará # pregunta} other {se importarán # preguntas}} de un total de {total} en el archivo.",
         "formatXML": "Moodle XML",
         "formatGIFT": "GIFT",
         "byType": "Por tipo",
@@ -5255,11 +5255,11 @@
             "defaultPoints": "su puntaje no es válido.",
             "data": "sus respuestas no son válidas."
           },
-          "other": "no se puede importar ({reason})."
+          "other": "no se puede importar."
         },
         "target": "Categoría para las preguntas sin categoría",
         "confirm": "{count, plural, one {Importar # pregunta} other {Importar # preguntas}}",
-        "done": "Se importaron {imported} preguntas y {categories} categorías nuevas."
+        "done": "{imported, plural, one {Se importó # pregunta} other {Se importaron # preguntas}} y {categories, plural, =0 {ninguna categoría nueva} one {# categoría nueva} other {# categorías nuevas}}."
       },
       "copy": "Copiar desde otro curso",
       "list": "Preguntas",
