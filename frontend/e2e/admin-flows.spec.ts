@@ -12,8 +12,8 @@ test('theme change is applied as CSS variables', async ({ page, tenant }) => {
   await page.goto(`http://${tenant.host}/`);
   // El tema del tenant llega como hoja externa del mismo origen y gana sobre el valor por defecto.
   await expect(page.locator('link[href^="/theme.css"]')).toHaveCount(1);
-  const value = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
-  expect(value).toBe('#112233');
+  // La hoja puede no haber cargado aún (bajo carga): se espera a que el valor se aplique.
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())).toBe('#112233');
 });
 
 test('custom domain shows TXT and verify fails with a callout', async ({ page, tenant }) => {
