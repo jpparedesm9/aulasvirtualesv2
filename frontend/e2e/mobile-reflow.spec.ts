@@ -290,7 +290,10 @@ const misNotasListas: Listo = async (page) => {
   await expect(page.getByRole('rowheader', { name: new RegExp(NOTA_MANUAL) })).toBeVisible();
 };
 
-const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
+/** axe sin el reproductor de YouTube: su marcado es de un tercero (`aria-prohibited-attr` en `#movie_player`) y falla a veces. */
+const SIN_IFRAME = { exclude: ['iframe'] };
+
+const rutas = (c: () => SectionsFixture): [string, () => string, Listo?, { exclude?: string[] }?][] => [
   ['inicio', () => '/'],
   ['catálogo de cursos', () => '/courses'],
   ['ficha: Unidades', () => `/courses/${c().courseId}`],
@@ -306,7 +309,7 @@ const rutas = (c: () => SectionsFixture): [string, () => string, Listo?][] => [
   ['admin: calificación', () => '/admin/grading', calificacionLista],
   ['página de unidad', () => `/courses/${c().courseId}/units/${c().sectionId}`],
   ['aula: enlace', () => `/courses/${c().courseId}/learn?item=${c().linkId}`],
-  ['aula: vídeo', () => `/courses/${c().courseId}/learn?item=${c().videoId}`],
+  ['aula: vídeo', () => `/courses/${c().courseId}/learn?item=${c().videoId}`, undefined, SIN_IFRAME],
   ['aula: tarea', () => `/courses/${c().courseId}/learn?item=${c().assignmentId}`],
   ['aula: cuestionario', () => `/courses/${c().courseId}/learn?item=${quizId}`, cuestionarioPersonalListo],
   ['aula: resultados del cuestionario', () => `/courses/${c().courseId}/learn?item=${quizIntentoId}`, resultadosListos],
@@ -550,13 +553,13 @@ test.describe('con la sesión del administrador', () => {
     await login(page, tenant);
   });
 
-  for (const [nombre, ruta, listo] of rutas(() => fixture)) {
+  for (const [nombre, ruta, listo, axe] of rutas(() => fixture)) {
     test(`${nombre} a 320 px: sin desbordamiento y accesible`, async ({ page, tenant, browser }) => {
       const path = ruta();
       test.skip(REFLOW_EXCLUIDAS.includes(path), 'Excluida del reflow: ver el comentario de REFLOW_EXCLUIDAS');
       test.skip(path === ACCESIBILIDAD && (!platformEmail || !platformPassword), 'E2E_PLATFORM_EMAIL / E2E_PLATFORM_PASSWORD no definidas: sin ellas no se puede configurar el contacto y la declaración responde 404');
       if (path === ACCESIBILIDAD) return conContactoDePlataforma(browser, () => comprobar(page, tenant.host, path));
-      await comprobar(page, tenant.host, path, listo);
+      await comprobar(page, tenant.host, path, listo, axe);
     });
   }
 

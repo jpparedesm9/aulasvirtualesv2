@@ -56,6 +56,10 @@ test('an image uploaded through the editor is stored, saved and published', asyn
   // Sin «decorativa» y sin alt el documento es inválido y no se guarda: el guardado llega al escribir el texto alternativo.
   await panel.getByRole('switch', { name: 'Imagen decorativa' }).click();
   await editAndSave(page, () => panel.getByRole('textbox', { name: /^Texto alternativo/ }).fill('Un píxel de prueba'));
+  // axe con la página asentada: un aviso (toast) que tapa a medias un botón da `target-size` bajo carga. Se aparta el puntero (Radix
+  // retiene los avisos si está encima) y se espera a que se vayan.
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('region', { name: /^Notifications/ }).getByRole('status')).toHaveCount(0, { timeout: 15_000 });
   await expectAccessible(page);
   await publishHome(page);
   const published = await call<{ draft: { blocks: { type: string; props: { image: { assetId: string; alt?: Record<string, string> } } }[] }; assets: Record<string, string> }>(page, 'GET', 'tenant/site/home');
