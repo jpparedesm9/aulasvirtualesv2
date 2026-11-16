@@ -8,7 +8,17 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
-## Riesgos de producción (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
+## Despliegue `v2.9.0` (2026-11-16 11:14–11:17 UTC) — EN PRODUCCIÓN
+
+**Pedido por el usuario** («Desplegar ya»). Lleva los riesgos de producción de abajo (topes de login y del webhook de PayPal, `PAYMENT.FAILED` tardío, minutos de reunión una vez, índices de IA en una réplica, aviso al cerrar sesión). Guía: `docs/deploy.md` §49.
+- **Pruebas antes:** backend **4671/0** (`BUILD SUCCESS`); frontend `vitest` **467 archivos, 5281/0**, `eslint` y `tsc` limpios; presupuesto del bundle cumplido.
+- **Git:** `CHANGELOG.md` `v2.9.0` (`df852500`); `main` por fast-forward (`7297f520` → `df852500`) y etiqueta anotada `v2.9.0`, ambas empujadas.
+- **Backend:** `deploy.sh v2.9.0 --dry-run` y luego `--yes` en `tmux` en el CT 103 (log `/root/deploy-v2.9.0.log`): `EXIT=0`; respaldo `pre-deploy-v2.9.0` cifrado y subido a R2; Flyway **V57 → V57**; `app` ×2 y `platform-app` sanos; Caddy sin recrear; 0 `ERROR` en las dos `app` tras el arranque. Conexión de la app directa a `postgres:5432` (sin pooler): el candado de sesión de `SessionTryLock` vale.
+- **Workers** (desde `main` en `v2.9.0`, `make deploy-workers YES=1`): `aulasvirtuales-frontend` `62271530`, `aulasvirtuales-admin` `86f653fd`.
+- **Humo §49 sin sesión:** readiness 200; `testing` `/login` 200; `/privacidad` 200; webhook de PayPal sin firma ×25 → 25 × 401 (ningún 429).
+- **Pendiente:** con sesión, el aviso de «Cerrar sesión» con respuestas sin enviar (junto con §38–§48). Vuelta atrás: `rollback.sh` a `v2.8.0` (sin restaurar la base).
+
+## Riesgos de producción (2026-11-16) — DESPLEGADOS EN `v2.9.0`
 
 Pedido por el usuario («Continúa con el trabajo que puedes hacerlo tú»). Bloque 1 de los riesgos del triaje:
 - **Ingreso con contraseña** (`b3ab079c`): `login-per-minute` cuenta solo los fallos (4xx); un aula entera puede entrar a la vez tras la IP del colegio.
