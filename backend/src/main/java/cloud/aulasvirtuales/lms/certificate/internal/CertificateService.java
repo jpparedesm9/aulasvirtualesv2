@@ -50,11 +50,12 @@ public class CertificateService {
     /**
      * Configuración para la pantalla de gestión; {@code requiredItems}/{@code requiredAssignments}: obligatorios vivos ahora (todos / las
      * actividades calificables, tarea o cuestionario: el nombre del campo se conserva por compatibilidad del contrato);
-     * {@code minGradePercent}: la guardada o, si el curso nunca configuró su certificado, la nota mínima del curso (spec frente E §10).
+     * {@code minGradePercent}: la guardada o, si el curso nunca configuró su certificado, la nota mínima del curso (spec frente E §10);
+     * {@code gradedItems}: el libro de calificaciones tiene algún ítem que entra en la nota (lo que exige la aprobación).
      */
     public record CertificateSettings(boolean participation, boolean approval, Integer minAttendancePercent, int minGradePercent,
                                       boolean requireEndorsement, int requiredItems, int requiredAssignments, boolean canConfigure,
-                                      UUID templateId) { }
+                                      UUID templateId, boolean gradedItems) { }
 
     /** Lo que envía quien configura; {@code minAttendancePercent} nulo = sin mínimo; {@code templateId} nulo = la plantilla por defecto. */
     public record SettingsInput(boolean participation, boolean approval, Integer minAttendancePercent, Integer minGradePercent,
@@ -150,7 +151,8 @@ public class CertificateService {
         if (!editor && !permissions.has(me, Capabilities.CERTIFICATE_ISSUE, course.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         CertificateConfig config = configs.find(courseId)
                 .orElseGet(() -> CertificateConfig.disabled(courseId, defaultMinGrade(gradebook.passingPercent(courseId))));
-        return view(config, templateOf(courseId), completion.requiredLiveItems(courseId, clock.now()), editor && !course.readOnly());
+        return view(config, templateOf(courseId), completion.requiredLiveItems(courseId, clock.now()), editor && !course.readOnly(),
+                gradebook.hasGradedItems(courseId, clock.now()));
     }
 
     /**
@@ -175,13 +177,13 @@ public class CertificateService {
         }
         if (in.templateId() != null && templates.find(in.templateId()).isEmpty()) throw new DomainException(ErrorCode.VALIDATION);
         List<RequiredItem> required = completion.requiredLiveItems(courseId, clock.now());
-        if (in.approval() && required.stream().noneMatch(i -> i.kind().isGradable())) {
-            throw new DomainException(ErrorCode.CERTIFICATE_NO_GRADED_ITEMS);
-        }
+        // la aprobación lee la nota oficial del libro (spec frente E §10): basta con que algo entre en ella, obligatorio o no
+        boolean graded = gradebook.hasGradedItems(courseId, clock.now());
+        if (in.approval() && !graded) throw new DomainException(ErrorCode.CERTIFICATE_NO_GRADED_ITEMS);
         CertificateConfig config = new CertificateConfig(courseId, in.participation(), in.approval(), in.minAttendancePercent(),
                 in.minGradePercent(), in.requireEndorsement());
         configs.save(config, in.templateId(), me);
-        return view(config, in.templateId(), required, true);
+        return view(config, in.templateId(), required, true, graded);
     }
 
     /** 404 si el curso no existe o quien pregunta no es estudiante del curso (con cualquier estado de matrícula). */
@@ -307,10 +309,11 @@ public class CertificateService {
 
     private UUID templateOf(UUID courseId) { return templates.courseTemplateId(courseId).orElse(null); }
 
-    private static CertificateSettings view(CertificateConfig c, UUID templateId, List<RequiredItem> required, boolean canConfigure) {
+    private static CertificateSettings view(CertificateConfig c, UUID templateId, List<RequiredItem> required, boolean canConfigure,
+                                            boolean gradedItems) {
         int gradable = (int) required.stream().filter(i -> i.kind().isGradable()).count();
         return new CertificateSettings(c.participation(), c.approval(), c.minAttendancePercent(), c.minGradePercent(),
-                c.requireEndorsement(), required.size(), gradable, canConfigure, templateId);
+                c.requireEndorsement(), required.size(), gradable, canConfigure, templateId, gradedItems);
     }
 
     private static boolean percent(int value) { return value >= 1 && value <= 100; }

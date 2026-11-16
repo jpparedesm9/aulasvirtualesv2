@@ -5,10 +5,13 @@ export type { GroupRef };
 /** Estado de un participante frente a un tipo de certificado (`Outcome` del servidor). */
 export type Outcome = 'NOT_ENABLED' | 'IN_PROGRESS' | 'AWAITING_GRADING' | 'AWAITING_ENDORSEMENT' | 'NOT_REACHED' | 'QUALIFIED';
 
-/** `requiredItems`/`requiredAssignments`: obligatorios vivos ahora; `minAttendancePercent` nulo = sin mínimo. */
+/**
+ * `requiredItems`/`requiredAssignments`: obligatorios vivos ahora; `minAttendancePercent` nulo = sin mínimo; `gradedItems`: el libro de
+ * calificaciones tiene algo que entra en la nota (sin eso la aprobación no se puede activar).
+ */
 export interface CertificateSettings {
   participation: boolean; approval: boolean; minAttendancePercent: number | null; minGradePercent: number; requireEndorsement: boolean;
-  requiredItems: number; requiredAssignments: number; canConfigure: boolean;
+  requiredItems: number; requiredAssignments: number; canConfigure: boolean; gradedItems: boolean;
   /** Plantilla elegida para el curso; nulo = la por defecto de la institución. */
   templateId: string | null;
 }

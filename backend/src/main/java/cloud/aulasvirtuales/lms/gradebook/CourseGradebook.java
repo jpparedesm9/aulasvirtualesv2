@@ -26,6 +26,12 @@ public interface CourseGradebook {
     /** Nota oficial de cada persona pedida (todas aparecen en el mapa). 404 si el curso no existe en la institución actual. */
     Map<UUID, OfficialGrade> official(UUID courseId, Collection<UUID> userIds, Instant now);
 
+    /**
+     * ¿Tiene el libro del curso algún ítem que entre en la nota (una actividad calificable o un ítem manual con puntos; no los
+     * cualitativos)? Publicado o no: el docente puede activar la aprobación antes de publicarlo. Sin ninguno, nadie tendría nota.
+     */
+    boolean hasGradedItems(UUID courseId, Instant now);
+
     /** Actividades calificables (ids de ítem del curso: tareas y cuestionarios) en las que la persona está exonerada en el libro. */
     Set<UUID> exemptActivityItems(UUID courseId, UUID userId);
 

@@ -48,18 +48,30 @@ class CertificateSettingsFlowTest extends CertificateFlowSupport {
     }
 
     @Test
-    void approvalNeedsARequiredAssignment() {
+    void approvalNeedsSomethingThatCountsInTheGradebook() {
         link("Lectura");
+        assertThat(api.get(teacher, certificate())).bodyJson().extractingPath("$.gradedItems").isEqualTo(false);
         assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatus(422)
                 .bodyJson().extractingPath("$.code").isEqualTo("CERTIFICATE_NO_GRADED_ITEMS");
 
-        // una tarea que no es obligatoria tampoco cuenta
+        // un ítem cualitativo no da nota
+        assertThat(api.post(teacher, base() + "/gradebook/structure/items",
+                "{\"categoryId\":null,\"source\":\"QUALITATIVE\",\"name\":\"Actitud\",\"labels\":[\"Buena\",\"Regular\"]}")).hasStatus(201);
+        assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatus(422);
+
+        // la nota oficial sale del libro: una tarea que no es obligatoria para el certificado también cuenta (spec frente E §10)
         String essay = assignment("Ensayo");
         assertThat(api.put(teacher, "/api/tenant/items/" + essay + "/required-for-certificate", "{\"required\":false}")).hasStatusOk();
-        assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatus(422)
-                .bodyJson().extractingPath("$.code").isEqualTo("CERTIFICATE_NO_GRADED_ITEMS");
+        MvcTestResult ok = configure(teacher, settings(false, true, null, 70, false));
+        assertThat(ok).hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                {"approval":true,"requiredAssignments":0,"gradedItems":true}""");
+    }
 
-        assertThat(api.put(teacher, "/api/tenant/items/" + essay + "/required-for-certificate", "{\"required\":true}")).hasStatusOk();
+    @Test
+    void aManualGradebookItemIsEnoughForApproval() {
+        link("Lectura");
+        assertThat(api.post(teacher, base() + "/gradebook/structure/items",
+                "{\"categoryId\":null,\"source\":\"MANUAL\",\"name\":\"Examen\",\"maxPoints\":20}")).hasStatus(201);
         assertThat(configure(teacher, settings(false, true, null, 70, false))).hasStatusOk()
                 .bodyJson().extractingPath("$.approval").isEqualTo(true);
     }

@@ -93,12 +93,31 @@ describe('MyGradesView («Mis notas» del curso)', () => {
     const t2 = region('Trimestre 2');
     expect(row(t2, 'Proyecto')).toHaveTextContent('Exonerado — Viaje');
     expect(row(t2, 'Proyecto')).toHaveTextContent('—');
+    expect(row(t2, 'Proyecto')).toHaveTextContent('No cuenta: exonerado');
     const loose = region('Ítems sin bloque');
     expect(row(loose, 'Proyecto final')).toHaveTextContent('Pendiente');
     expect(row(loose, 'Proyecto final')).toHaveTextContent('Aún no cuenta');
     const attitude = row(region('Trimestre 1'), 'Actitud');
     expect(attitude).toHaveTextContent('B');
     expect(attitude).toHaveTextContent('Cualitativa, no suma');
+  });
+
+  it('un ítem exonerado en un bloque abierto dice que no cuenta por la exoneración, no «Aún no cuenta»', () => {
+    mockApi();
+    const data = myGrades({
+      root: myCategory({
+        id: 'root', kind: 'ROOT', name: 'Matemática', method: 'PERCENT', effectiveWeight: 100, total: grade(8),
+        categories: [myCategory({ id: 'b1', kind: 'BLOCK', name: 'Trimestre 1', weight: 100, effectiveWeight: 100, total: grade(8), items: [
+          myItem({ ref: 'm1', name: 'Examen', source: 'MANUAL', points: 8, effectiveWeight: 100 }),
+          myItem({ ref: 'm2', name: 'Lección', source: 'MANUAL', state: 'EXEMPT', exemptReason: 'Enfermedad', effectiveWeight: 0 }),
+        ] })],
+      }),
+    });
+    render(<MyGradesView courseId="c1" initial={data} />);
+    const lesson = row(region('Trimestre 1'), 'Lección');
+    expect(lesson).toHaveTextContent('Exonerado — Enfermedad');
+    expect(lesson).toHaveTextContent('No cuenta: exonerado');
+    expect(lesson).not.toHaveTextContent('Aún no cuenta');
   });
 
   it('un bloque cerrado lista las columnas que se veían al cerrar (Ruling 29) con el valor de la foto, sin peso por ítem', () => {

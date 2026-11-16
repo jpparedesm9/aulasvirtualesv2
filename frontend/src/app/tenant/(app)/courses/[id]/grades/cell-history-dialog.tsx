@@ -1,12 +1,17 @@
 'use client';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { Alert, Dialog, DialogContent, Skeleton } from '@/components/ui';
+import { isApiError } from '@/lib/api/problem';
 import { errorKey } from '@/lib/gradebook/errors';
 import { formatPoints, NO_GRADE } from '@/lib/gradebook/format';
 import { useCellHistory } from '@/lib/gradebook/hooks';
 import type { GridColumn, GridRow, HistoryValue } from '@/lib/gradebook/types';
 
-/** Historial de una celda (la cuadrícula, una importación, un cierre o reapertura, la exoneración…), del más reciente al más antiguo. */
+/**
+ * Historial de una celda (la cuadrícula, una importación, un cierre o reapertura, la exoneración…), del más reciente al más antiguo. Si el
+ * ítem o la actividad se borró mientras la cuadrícula estaba abierta, el servidor responde 404: se explica que ya no está en el libro (su
+ * historial se conserva en la base) en vez de un error genérico.
+ */
 export function CellHistoryDialog({ courseId, row, column, open, onOpenChange }: { courseId: string; row: GridRow; column: GridColumn; open: boolean; onOpenChange: (o: boolean) => void }) {
   const t = useTranslations('gradebook');
   const tc = useTranslations('common');
@@ -24,7 +29,8 @@ export function CellHistoryDialog({ courseId, row, column, open, onOpenChange }:
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title={t('historyTitle', { name: row.name, item: column.name })} closeLabel={tc('close')}>
         {isPending ? <div className="grid gap-4" aria-hidden><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
-          : isError ? <Alert tone="danger">{t(errorKey(error) as 'errors.generic')}</Alert>
+          : isError ? (isApiError(error) && error.code === 'NOT_FOUND' ? <Alert tone="info">{t('historyGone')}</Alert>
+            : <Alert tone="danger">{t(errorKey(error) as 'errors.generic')}</Alert>)
             : data.length === 0 ? <p className="text-sm text-fg-muted">{t('historyEmpty')}</p> : (
               <ol className="grid gap-5">
                 {data.map((h) => (

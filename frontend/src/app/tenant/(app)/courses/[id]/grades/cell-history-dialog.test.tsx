@@ -48,6 +48,14 @@ describe('CellHistoryDialog', () => {
     expect(await screen.findByText('Esta celda no tiene cambios registrados.')).toBeInTheDocument();
   });
 
+  it('un ítem borrado (404) explica que ya no está en el libro, sin error genérico', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ status: 404, code: 'NOT_FOUND', title: 'x' },
+      { status: 404, headers: { 'content-type': 'application/problem+json' } }));
+    render(<CellHistoryDialog courseId="c1" row={rows[0]!} column={columns[1]!} open onOpenChange={vi.fn()} />);
+    expect(await screen.findByText(/Este ítem ya no está en el libro/)).toBeInTheDocument();
+    expect(screen.queryByText('No se encontró: puede que ya no exista.')).toBeNull();
+  });
+
   it('no tiene violaciones de axe', async () => {
     show();
     await screen.findAllByRole('listitem');

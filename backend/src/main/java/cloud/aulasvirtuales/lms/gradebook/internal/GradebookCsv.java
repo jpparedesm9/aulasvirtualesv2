@@ -421,7 +421,7 @@ public class GradebookCsv {
      * distinguir mayúsculas ni tildes) es de la persona aunque un ítem se llame igual: así las primeras columnas de la exportación nunca
      * se leen como notas. Las demás, por el nombre del ítem manual o cualitativo (sin distinguir mayúsculas, en NFC); el resto se ignora,
      * con aviso si es de una tarea, de un total, repetida, ambigua (dos ítems con ese nombre, o un ítem con el nombre de una columna de la
-     * persona que no aparece otra vez) o desconocida. Más de {@value #MAX_COLUMNS} columnas: 422 {@code too-many-columns}.
+     * persona que no aparece otra vez en un archivo sin ninguna otra columna de ítem) o desconocida. Más de {@value #MAX_COLUMNS} columnas: 422 {@code too-many-columns}.
      */
     private Header header(List<String> cellsOfHeader, Model m, CourseBook book) {
         if (cellsOfHeader.size() > MAX_COLUMNS) throw fileInvalid("too-many-columns");
@@ -464,8 +464,10 @@ public class GradebookCsv {
             }
             if (reason != null) warnings.add(new Warning(i + 1, title, reason));
         }
-        // un ítem que se llama como una columna de la persona y no tiene otra columna: no se importa, se avisa
-        for (int pos : identity.values()) {
+        // un ítem que se llama como una columna de la persona y no tiene otra columna: no se importa, se avisa. Solo si el archivo no trae
+        // ninguna columna de ítem: con otras notas, esa columna es claramente el dato de la persona (la exportación siempre trae «Nombre»)
+        // y avisar de un ítem que el archivo no trae sería ruido
+        for (int pos : items.isEmpty() ? identity.values() : List.<Integer>of()) {
             String title = nfc(unguard(cellsOfHeader.get(pos).strip()));
             List<Itm> match = gradable.getOrDefault(key(title), List.of());
             if (!match.isEmpty() && match.stream().noneMatch(it -> items.containsValue(it.id()))) warnings.add(new Warning(pos + 1, title, "ambiguous_column"));

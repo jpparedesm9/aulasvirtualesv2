@@ -30,7 +30,8 @@ export function SettingsForm({ courseId, settings, editable }: { courseId: strin
   const effectiveTemplateId = templateGone ? DEFAULT_TEMPLATE : templateId;
   const [saved, setSaved] = useState(false);
   const summary = <p className="text-sm text-fg-muted">{t('summary', { items: settings.requiredItems, assignments: settings.requiredAssignments })}</p>;
-  const noAssignments = approval && settings.requiredAssignments === 0
+  // La aprobación lee la nota del libro de calificaciones: lo que importa es que algo entre en ella, obligatorio o no.
+  const noAssignments = approval && !settings.gradedItems
     ? <Alert tone="warning">{t('noAssignments')}</Alert> : null;
 
   if (!editable) {

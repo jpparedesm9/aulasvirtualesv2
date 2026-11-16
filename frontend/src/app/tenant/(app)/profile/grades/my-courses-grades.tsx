@@ -5,7 +5,7 @@ import { AppLink } from '@/components/ui/app-link';
 import { formatPoints, NO_GRADE } from '@/lib/gradebook/format';
 import { useMyCoursesGrades } from '@/lib/gradebook/hooks';
 import type { MyCourseGrade } from '@/lib/gradebook/types';
-import { GradeFacts } from '../../courses/[id]/grades/my-grades-view';
+import { GradeFacts } from '@/components/gradebook/grade-facts';
 
 /**
  * Todos los cursos en los que la persona es estudiante (cualquier estado de matrícula), con su nota oficial en la escala de cada curso:

@@ -7,7 +7,7 @@ import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor, w
 import { CertificatesView } from './certificates-view';
 
 const course = (over: Partial<CourseDto> = {}): CourseDto => ({ id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null, groupMode: 'NONE', periodId: null, readOnly: false, ...over });
-const settings = (over: Partial<CertificateSettings> = {}): CertificateSettings => ({ participation: true, approval: true, minAttendancePercent: null, minGradePercent: 60, requireEndorsement: false, requiredItems: 3, requiredAssignments: 2, canConfigure: true, templateId: null, ...over });
+const settings = (over: Partial<CertificateSettings> = {}): CertificateSettings => ({ participation: true, approval: true, minAttendancePercent: null, minGradePercent: 60, requireEndorsement: false, requiredItems: 3, requiredAssignments: 2, canConfigure: true, templateId: null, gradedItems: true, ...over });
 const row = (id: string, name: string, over: Partial<ParticipantRow> = {}): ParticipantRow => ({
   userId: id, displayName: name, username: id, groups: [{ id: 'g1', name: 'Paralelo A' }], enrolmentStatus: 'ACTIVE', requiredDone: 2, requiredTotal: 3,
   attendance: { held: 4, attended: 3, percent: 75 }, grade: { percent: 82, ungraded: 0, awaitingSubmission: 0 }, endorsed: false, endorsedBy: null, endorsedAt: null,
@@ -92,7 +92,7 @@ describe('CertificatesView', () => {
     mockApi({ put: () => Response.json({ status: 422, code: 'CERTIFICATE_NO_GRADED_ITEMS', title: 'x' }, { status: 422, headers: { 'content-type': 'application/problem+json' } }) });
     show();
     await userEvent.click(await screen.findByRole('button', { name: 'Guardar configuración' }));
-    expect(await screen.findByText(/no tiene actividades calificables obligatorias \(tarea o cuestionario\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/no tiene nada que entre en la nota \(una tarea, un cuestionario o un ítem con puntos\)\. Añade/)).toBeInTheDocument();
   });
 
   it('sin canConfigure la configuración es de solo lectura', async () => {
@@ -190,13 +190,21 @@ describe('CertificatesView', () => {
     expect(await screen.findByText('Ves solo a los estudiantes de tus paralelos.')).toBeInTheDocument();
   });
 
-  it('aviso cuando no hay actividades calificables obligatorias (tareas o cuestionarios) y se activa aprobación', async () => {
-    mockApi({ settings: settings({ approval: false, requiredAssignments: 0 }) });
+  it('aviso cuando el libro no tiene nada que entre en la nota y se activa aprobación', async () => {
+    mockApi({ settings: settings({ approval: false, requiredAssignments: 0, gradedItems: false }) });
     show();
     await screen.findByText('3 ítems obligatorios · 0 actividades calificables obligatorias');
-    expect(screen.queryByText(/no tiene actividades calificables obligatorias/)).toBeNull();
+    expect(screen.queryByText(/no tiene nada que entre en la nota/)).toBeNull();
     await userEvent.click(screen.getByRole('checkbox', { name: 'Certificado de aprobación' }));
-    expect(screen.getByText(/El curso no tiene actividades calificables obligatorias \(tareas o cuestionarios\): sin ellas/)).toBeInTheDocument();
+    expect(screen.getByText(/El libro de calificaciones no tiene nada que entre en la nota/)).toBeInTheDocument();
+  });
+
+  it('sin actividades obligatorias pero con ítems en el libro, la aprobación no avisa', async () => {
+    mockApi({ settings: settings({ approval: false, requiredAssignments: 0, gradedItems: true }) });
+    show();
+    await screen.findByText('3 ítems obligatorios · 0 actividades calificables obligatorias');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Certificado de aprobación' }));
+    expect(screen.queryByText(/no tiene nada que entre en la nota/)).toBeNull();
   });
 
   it('sin canIssue no pide ni pinta la lista', async () => {

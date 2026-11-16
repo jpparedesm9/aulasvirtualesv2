@@ -442,6 +442,13 @@ class GradebookCsvTest extends AbstractIntegrationTest {
         MvcTestResult alone = apply(teacher, "usuario;Nombre\r\nalumna;9\r\n");
         assertThat(TenantApi.<List<Object>>json(alone, "$.warnings[*].reason")).containsExactly("ambiguous_column");
         assertThat(cell(grid(), studentId, n, "points")).isEqualTo(7.0);
+        // con otra columna de ítem, «Nombre» es el nombre de la persona: sin aviso espurio de un ítem que el archivo no trae
+        String p = manual(null, "Prueba", 10);
+        MvcTestResult withOther = apply(teacher, "usuario;Nombre;Prueba\r\nalumna;Ana;6\r\n");
+        assertThat(withOther).hasStatusOk();
+        assertThat(TenantApi.<List<Object>>json(withOther, "$.warnings")).isEmpty();
+        assertThat(cell(grid(), studentId, p, "points")).isEqualTo(6.0);
+        assertThat(cell(grid(), studentId, n, "points")).isEqualTo(7.0);
         // «Usuario» repetida: la primera es la persona, la segunda el ítem que se llama así
         String u = manual(null, "Usuario", 10);
         assertThat(apply(teacher, "Usuario;Usuario\r\nalumna;4\r\n")).hasStatusOk();

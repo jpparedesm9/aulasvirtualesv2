@@ -349,6 +349,13 @@ public class GradebookReader implements CourseGradebook {
 
     @Override
     @Transactional(readOnly = true)
+    public boolean hasGradedItems(UUID courseId, Instant now) {
+        CourseBook book = new CourseBook(structure.readModel(courses.require(courseId), now, false));
+        return book.columns().stream().anyMatch(c -> c.counts() && c.maxPoints() != null && c.maxPoints().signum() > 0);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Set<UUID> exemptActivityItems(UUID courseId, UUID userId) {
         return store.exemptActivities(courseId, userId);
     }

@@ -3,10 +3,11 @@ import { FileText, ListChecks, Package } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { createContext, useContext, useId, type ReactNode } from 'react';
 import { Alert, Badge, Button, EmptyState, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui';
+import { GradeFacts } from '@/components/gradebook/grade-facts';
 import { AppLink } from '@/components/ui/app-link';
 import { formatDecimal, formatPercent, formatPoints, NO_GRADE } from '@/lib/gradebook/format';
 import { useMyGrades } from '@/lib/gradebook/hooks';
-import type { Grade, MyCategory, MyGrades, MyItem } from '@/lib/gradebook/types';
+import type { MyCategory, MyGrades, MyItem } from '@/lib/gradebook/types';
 import { learnHref } from '@/lib/material/classroom';
 
 /** El curso de «Mis notas»: las actividades enlazan a su ítem del aula. */
@@ -47,25 +48,6 @@ export function MyGradesView({ courseId, initial }: { courseId: string; initial?
       </div>
       <Summary data={data} />
       {empty ? <EmptyState title={t('empty')} /> : <CourseContext.Provider value={courseId}><Composition data={data} /></CourseContext.Provider>}
-    </div>
-  );
-}
-
-/**
- * Lo que dice una nota del curso: al día o definitiva (`showKind`), si alcanza la mínima y la equivalencia (solo con nota; la etiqueta solo
- * si el servidor la manda: un curso con escala propia no tiene bandas) y lo pendiente. También la usa la lista de todos los cursos.
- */
-export function GradeFacts({ grade, ungraded = 0, showKind = true }: { grade: Grade; ungraded?: number; showKind?: boolean }) {
-  const t = useTranslations('gradebook.mine');
-  const graded = grade.value !== null;
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      {showKind ? <Badge tone={grade.definitive ? 'neutral' : 'info'}>{grade.definitive ? t('final') : t('current')}</Badge> : null}
-      {graded && grade.passed !== null ? <Badge tone={grade.passed ? 'success' : 'warning'}>{grade.passed ? t('passed') : t('notPassed')}</Badge> : null}
-      {/* La etiqueta llega a 40 caracteres: la insignia parte líneas para caber en 320 px. */}
-      {graded && grade.label ? <Badge tone="accent" className="h-auto min-h-8 whitespace-normal py-1">{t('equivalence', { label: grade.label })}</Badge> : null}
-      {grade.pending > 0 ? <span className="text-sm text-fg-muted">{t('pending', { count: grade.pending })}</span> : null}
-      {ungraded > 0 ? <span className="text-sm text-fg-muted">{t('ungraded', { count: ungraded })}</span> : null}
     </div>
   );
 }
@@ -187,7 +169,9 @@ function ItemRow({ item: i, parentPct }: { item: MyItem; parentPct: number | nul
     : points === null ? NO_GRADE : i.maxPoints === null ? formatPoints(points, locale) : t('pointsOf', { points: formatPoints(points, locale), max: formatDecimal(i.maxPoints, locale) });
   const status = i.state === 'EXEMPT' && i.exemptReason ? t('exemptWith', { reason: i.exemptReason }) : t(`states.${i.state}`);
   const pct = shareOf(parentPct, i.effectiveWeight);
-  const weight = qualitative ? tg('qualitative') : pct === null ? NO_GRADE : pct === 0 ? t('notCounting') : formatPercent(pct, locale);
+  // Exonerado no es «aún no cuenta»: no va a contar (la institución lo excusó), y así se dice aunque su bloque siga abierto.
+  const weight = qualitative ? tg('qualitative') : i.state === 'EXEMPT' ? t('exemptWeight') : pct === null ? NO_GRADE
+    : pct === 0 ? t('notCounting') : formatPercent(pct, locale);
   return (
     <TableRow>
       <TableCell primary rowHeader>
