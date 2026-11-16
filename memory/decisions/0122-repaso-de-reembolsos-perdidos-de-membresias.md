@@ -36,8 +36,8 @@ Pedido por el usuario dentro del orden «1 → 2 → 4» de los pendientes del a
 
 ## Pendiente
 
-> [!warning] Supuesto sin comprobar en el sandbox
-> Que una venta de suscripción reembolsada responda `state = refunded` en `GET /v1/payments/sale/{id}` con el mismo id. La sonda `infra/paypal-sandbox-probe.sh check` imprime ahora el estado de cada venta y `RESULTADO estado-venta`. Prueba: reembolsar en el sandbox la venta `5LE16506TE356910G` del plan diario y repetir el `check`.
+> [!success] Supuesto comprobado en el sandbox (2026-11-16 14:12Z)
+> Reembolsada la venta `5LE16506TE356910G` del plan diario `I-J1CYTT5XBTAF`: `GET /v1/payments/sale/{id}` responde `refunded` con el mismo id (`RESULTADO estado-venta: OK`); en transacciones figura `REFUNDED`. El webhook `PAYMENT.SALE.REFUNDED` trae `id` (del reembolso, `6K02…`), `sale_id`, `amount.total` y `total_refunded_amount`: la forma que lee `saleReversed`.
 
 - **Reversiones (contracargos):** no se sabe qué estado devuelve la venta; caen en «otro estado» y se avisan, sin debitar.
 

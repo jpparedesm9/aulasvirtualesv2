@@ -1006,4 +1006,5 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 
 - **Presupuesto del bundle — `React.lazy` no es una rebaja si el componente se carga siempre (2026-11-16):** `check-bundle` no cuenta los chunks de `React.lazy`; usarlo solo es honesto si el componente se monta tras una acción (p. ej. «Editar contenido»). En `/tenant/design` la galería se monta al abrir la página: pasarla a `React.lazy` solo la ocultaría del contador. Ver [[0122-repaso-de-reembolsos-perdidos-de-membresias]] para el resto del día.
 - **Text blocks de Java comen la sangría común:** `"SELECT " + COLS + """\n FROM …"""` pierde el espacio inicial (`late_chargeFROM`). Concatenar `" " +` antes del text block.
+- **PayPal cobra la renovación DESPUÉS de `next_billing_time`, nunca antes (sandbox, 2026-11-16):** `next_billing_time` 10:00Z, cobro a las 13:43Z. El ciclo sigue la fecha del Pacífico a las 02:00 PT: un primer cobro a las 01:35Z (aún día anterior en PT) deja el segundo ~12 h después en UTC. Una venta reembolsada responde `state = refunded` en `GET /v1/payments/sale/{id}` y `REFUNDED` en las transacciones de la suscripción.
 
