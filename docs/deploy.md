@@ -3690,7 +3690,7 @@ ADR [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]. **Solo cambia el 
 - CPU de `app` pegada al 100 % en una entrada masiva: bajarlo.
 - Conexiones activas del pool durante una matrícula masiva con clave: no deben llegar al máximo.
 
-**Humo sin sesión:** el de §52, y la línea «Hash de contraseñas (Argon2): hasta 8 cálculos a la vez» en el log de las dos `app` y de `platform-app`.
+**Humo sin sesión:** el de §52, y la línea «Hash de contraseñas (Argon2): hasta 8 cálculos a la vez» en el log de las dos `app` y de `platform-app`. Un enlace de restablecimiento inventado, por el BFF de una institución (`POST https://<institución>/bff/auth/password-reset/confirm`), responde 401 `TOKEN_INVALID`; no probarlo contra el dominio de la API con otra cabecera `Host`: ahí contesta Caddy con 200 vacío sin llegar al backend.
 
 **Con sesión:** crear una cuenta desde administración y entrar con ella; cambiar la contraseña desde el perfil; pedir «¿Olvidaste tu contraseña?» y completar el enlace; poner clave a la automatrícula de un curso y matricularse con una clave mala (rechazo) y con la buena.
 

@@ -8,16 +8,20 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
-## Restos de Argon2 cerrados (2026-11-16) — EN EL ÁRBOL DE TRABAJO, SIN COMMIT NI DESPLIEGUE
+## Despliegue `v2.12.1` (2026-11-16 23:11–23:13 UTC) — EN PRODUCCIÓN
 
-**Pedido por el usuario** («Sí, cerrar Argon2»). ADR [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]; guía `docs/deploy.md` §53. Sin migración.
+**Pedido por el usuario** («Sí, cerrar Argon2» y después «merge a main, push a repositorio y desplegar cambios a produccion»). ADR [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]; guía `docs/deploy.md` §53. Sin migración.
 - **Hash antes de la transacción:** `UserAccounts.preparePassword` (política y hash, sin transacción) y variantes que guardan un `PreparedPassword`. Lo usan el alta de cuentas desde administración, el cambio de contraseña del perfil, el enlace de restablecimiento (`PasswordResetService.confirm`, que mira el enlace sin gastarlo antes de calcular) y el alta pública de membresía.
 - **Automatrícula con clave:** nuevo `SelfEnrolment`; `EnrollmentService.selfEnrol` es un paso que devuelve qué clave falta comprobar y el Argon2 se calcula fuera. Mismas reglas, tope de comprobaciones y freno.
-- **Tope:** `app.security.password-hash-concurrency` (`APP_SECURITY_PASSWORD_HASH_CONCURRENCY`, declarada en `compose.prod.yml`); por defecto los núcleos entre 2 y 8 (en producción pasará de 48 a 8) y el valor sale en el log de arranque.
-- **Pruebas:** escritas antes y vistas fallar (`support/HashProbe`: conexión tomada durante el hash en los cinco caminos; tope 48). Suite completa del backend **4746/0** (`mvnw verify`, 24 min); no se corrió `make check` entero ni `e2e-mobile` (el frontend no cambió).
+- **Tope:** `app.security.password-hash-concurrency` (`APP_SECURITY_PASSWORD_HASH_CONCURRENCY`, declarada en `compose.prod.yml`, sin fijar en el `.env`); por defecto los núcleos entre 2 y 8. **Leído en producción:** las dos `app` y `platform-app` registran «hasta 8 cálculos a la vez» (antes 48).
+- **Pruebas:** escritas antes y vistas fallar (`support/HashProbe`: conexión tomada durante el hash en los cinco caminos; tope 48). Backend **4746/0** (`mvnw verify`; corrió antes de un retoque al helper de prueba, tras el cual se repitieron las cuatro clases que lo usan); frontend 5312/0, lint, tipos, build y Worker SCORM 39/0; `make e2e-mobile` **64 pasan / 0 fallan / 10 omitidas** contra una pila local desechable (Postgres y MinIO en Docker, eliminados).
 - **Revisión independiente del diff:** sin bloqueantes ni regresión de seguridad; se aplicó el único arreglo (limpieza de `HashProbe.install` si falla a medias).
+- **Integración:** `main` no se había movido desde `v2.12.0`; fast-forward `69093ff1` → `5d001d1f`, etiqueta anotada `v2.12.1`, empujadas.
+- **Backend:** `deploy.sh v2.12.1 --dry-run` y `--yes` en `tmux` (log `/root/deploy-v2.12.1.log`): `EXIT=0`; respaldo `pre-deploy-v2.12.1`; Flyway V59 → V59; Caddy sin recrear; 0 `ERROR` y 0 `WARN` en `infra-app-21`, `infra-app-22` e `infra-platform-app-1`.
+- **Workers:** sin redesplegar (el frontend no cambió).
+- **Humo sin sesión:** readiness 200; `testing` `/login` 200; ingreso con credenciales falsas 401; enlace de restablecimiento inventado por el BFF 401 `TOKEN_INVALID`; webhook de PayPal sin firma 401; host desconocido 404; portada 200.
 - **Queda dentro de su transacción, a propósito:** poner la clave de un método de matrícula, el alta del administrador de una institución nueva y la contraseña de plataforma.
-- **Pendiente:** commit, etiqueta y despliegue cuando el usuario lo pida; humo con sesión de §53.
+- **Pendiente con el usuario:** humo con sesión de §53 (crear una cuenta y entrar, cambiar la contraseña, completar un enlace de restablecimiento, matricularse con clave mala y buena); vigilar ingresos lentos con la CPU libre (tope corto) en hora de clase. Vuelta atrás: `rollback.sh` a `v2.12.0` (sin migración).
 
 ## Despliegue `v2.12.0` (2026-11-16 19:38–19:40 UTC) — EN PRODUCCIÓN
 
