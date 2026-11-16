@@ -8,7 +8,16 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
-## Cierre de pendientes diferidos (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
+## Despliegue `v2.11.0` (2026-11-16 18:50–18:52 UTC) — EN PRODUCCIÓN
+
+**Pedido por el usuario** («Sí, despliega»). Cierre de pendientes diferidos (ver abajo). Guía `docs/deploy.md` §51.
+- **Git:** `CHANGELOG.md` `v2.11.0`; `main` por fast-forward (`ba95e7f2` → `ee957ac0`) y etiqueta anotada `v2.11.0`, empujadas.
+- **Backend:** `deploy.sh v2.11.0` (log `/root/deploy-v2.11.0.log`): `EXIT=0`; respaldo `pre-deploy-v2.11.0` subido a R2; sin migraciones breaking; Flyway **V57 → V58**; 0 `ERROR` en las dos `app`.
+- **Workers** (desde `main` en `v2.11.0`, `make deploy-workers YES=1 WORKERS=scorm`): frontend `78627a7d`, admin `a5ae7e65`, SCORM `1699c16c`.
+- **Humo:** readiness 200; `testing` `/login` 200; webhook PayPal sin firma 401; `HEAD` del reproductor SCORM con token inválido 400 (antes 405).
+- **Pendiente con el usuario:** humos con sesión §38–§51; sandbox `start_time` futuro de la sucesora. Vuelta atrás: `rollback.sh` a `v2.10.0` (V58 aditiva).
+
+## Cierre de pendientes diferidos (2026-11-16) — DESPLEGADO EN `v2.11.0`
 
 **Pedido por el usuario** («me interesa que todo lo pendiente se cubra»; lo que depende de él, al final). 27 commits sobre `v2.10.0`, hechos con subagentes por área y una revisión independiente de toda la tanda (4 hallazgos, todos corregidos en `f8d6a8a0`).
 - **Cobros:** pruebas que faltaban del relleno (carrera webhook/repaso, vencida reabierta, transacción no completada); prueba intermitente del candado del repaso arreglada (`e8586843`: soltar el candado antes de cerrar la conexión).
@@ -22,7 +31,7 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 - **Al desplegar:** migración V58 (aditiva); cambian backend, frontend, admin y el **Worker SCORM** (sondeo HEAD del archivo de inicio).
 - **Pendiente con el usuario (al final):** humos con sesión §38–§50 y el caso `start_time` futuro de la sucesora en sandbox.
 
-## Diferidos de SCORM (E3) y e2e inestables (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
+## Diferidos de SCORM (E3) y e2e inestables (2026-11-16) — DESPLEGADO EN `v2.11.0`
 
 Cerrados uno por uno en [[backlog]] («Frente E, entrega 3: SCORM»), **sin migración**. Backend: el intento solo toma paquetes de su actividad y el guardado exige el ítem vivo; frontend: 403 al guardar con aviso propio y sin reintento, borrado acotado tras 409, aviso de archivo de inicio que falta, sin «Pantalla completa» donde no existe, calificador por tipo desde `lib/gradebook/activity-kind.tsx`; Worker: `HEAD /player` y sondeo `HEAD` del inicio en la contenedora; `make check` instala `scorm-worker`; e2e de 320 px «aula: vídeo» y `site-home` ajustadas (sin correr).
 - **Pruebas:** backend `verify` **4715/0**; vitest 468 archivos / 5312 pruebas (+ las nuevas de `activity-kind`); eslint y tsc limpios; build con «Presupuesto OK»; Worker 39/39 y tipos.
