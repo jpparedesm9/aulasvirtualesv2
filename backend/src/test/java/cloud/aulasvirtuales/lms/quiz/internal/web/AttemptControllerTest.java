@@ -563,8 +563,13 @@ class AttemptControllerTest extends QuizFlowSupport {
 
         // un intento real en curso no se vuelve vista previa ni se toca desde ella
         String real = openAttempt(teacherId, false);
-        assertCode(api.post(teacher, base() + "/preview", "{}"), 409, "CONFLICT");
+        var conflict = api.post(teacher, base() + "/preview", "{}");
+        assertCode(conflict, 409, "CONFLICT");
+        assertThat(TenantApi.<String>json(conflict, "$.attemptId")).isEqualTo(real);   // la pantalla ofrece abrirlo
         assertThat(state(real)).isEqualTo("IN_PROGRESS");
+        // y desde ahí la persona lo envía ella misma: luego la vista previa funciona
+        assertThat(api.post(teacher, base() + "/attempts/" + real + "/submit", "{}")).hasStatus(200);
+        assertThat(api.post(teacher, base() + "/preview", "{}")).hasStatus(201);
     }
 
     // ------------------------------------------------------------------ versión

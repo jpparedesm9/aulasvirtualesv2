@@ -240,8 +240,11 @@ public class AttemptService {
         Optional<Attempt> open = store.inProgressForUpdate(itemId, me);
         if (open.isPresent() && open.get().preview() == preview) return new Started(open.get().id(), false);
         // Una vista previa nunca se vuelve intento real ni al revés (comparten «uno en curso por persona»): una vista previa olvidada
-        // (de cuando la persona era del personal) se envía y no cuenta; un intento real en curso no se toca desde la vista previa.
-        if (open.isPresent() && !open.get().preview()) throw new DomainException(ErrorCode.CONFLICT);
+        // (de cuando la persona era del personal) se envía y no cuenta; un intento real en curso no se toca desde la vista previa. El 409 lleva
+        // su id para que la pantalla ofrezca abrirlo (la persona lo envía ella misma): sin eso nadie podía cerrarlo desde la interfaz.
+        if (open.isPresent() && !open.get().preview()) {
+            throw new DomainException(ErrorCode.CONFLICT).withProperty("attemptId", open.get().id());
+        }
         if (open.isPresent()) finish(open.get(), now);
 
         QuizRules.Override o = preview ? null : override(itemId, me);

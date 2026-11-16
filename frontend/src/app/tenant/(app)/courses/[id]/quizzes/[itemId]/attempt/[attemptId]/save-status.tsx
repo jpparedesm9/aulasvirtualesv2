@@ -1,5 +1,6 @@
 'use client';
 import { AlertTriangle, CheckCircle2, CloudOff, Loader2 } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { AutosaveStatus } from '@/lib/quiz/autosave';
 import { cn } from '@/lib/utils/cn';
@@ -24,6 +25,7 @@ const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
  */
 export function SaveStatus({ state }: { state: SaveState }) {
   const t = useTranslations('quiz.attempt.save');
+  const pathname = usePathname();
   const problem = state === 'unsaved' || state === 'auth' || state === 'error';
   const detail = state === 'auth' ? 'authDetail' : state === 'error' ? 'error' : 'unsavedDetail';
   return (
@@ -36,6 +38,11 @@ export function SaveStatus({ state }: { state: SaveState }) {
         <span>{t(problem ? 'unsaved' : state)}</span>
       </p>
       {problem ? <p className="text-xs text-fg-muted">{t(detail)}</p> : null}
+      {/* Volver a entrar sin «Cerrar sesión»: el cierre de sesión borra las respuestas guardadas en el navegador (equipos compartidos) y el
+          login devuelve aquí, donde el autoguardado las reenvía. */}
+      {state === 'auth' ? (
+        <a href={`/login?next=${encodeURIComponent(pathname)}`} className="text-xs font-medium text-fg-primary underline underline-offset-2 focus-visible:focus-ring">{t('signInAgain')}</a>
+      ) : null}
       <p role="status" className="sr-only">{problem ? `${t('unsaved')}. ${t(detail)}` : ''}</p>
     </div>
   );

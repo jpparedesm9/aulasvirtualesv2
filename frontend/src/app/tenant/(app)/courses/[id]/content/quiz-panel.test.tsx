@@ -198,6 +198,33 @@ describe('QuizPanel: personal', () => {
     expect(calls.some((c) => c.url === `${BASE}/me`)).toBe(false);
   });
 
+  it('un intento real propio en curso bloquea la vista previa: el aviso ofrece abrirlo para enviarlo', async () => {
+    mockFetch((method, url) => {
+      if (method === 'GET' && url === BASE) return Response.json(quiz());
+      if (method === 'POST' && url === `${BASE}/preview`) return problem(409, { code: 'CONFLICT', attemptId: 'real1' });
+      if (method === 'GET' && url === `${BASE}/me`) return problem(403, { code: 'FORBIDDEN' });
+      return undefined;
+    });
+    render(<QuizPanel courseId="c1" item={quizItem} canEdit />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Vista previa' }));
+    expect(await screen.findByText(/ábrelo y envíalo antes de usar la vista previa/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir mi intento' }));
+    expect(useRouter().push).toHaveBeenCalledWith(attemptHref('real1'));
+  });
+
+  it('un 409 sin intento identificado (respuesta antigua) avisa sin el botón', async () => {
+    mockFetch((method, url) => {
+      if (method === 'GET' && url === BASE) return Response.json(quiz());
+      if (method === 'POST' && url === `${BASE}/preview`) return problem(409, { code: 'CONFLICT' });
+      if (method === 'GET' && url === `${BASE}/me`) return problem(403, { code: 'FORBIDDEN' });
+      return undefined;
+    });
+    render(<QuizPanel courseId="c1" item={quizItem} canEdit />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Vista previa' }));
+    expect(await screen.findByText(/ábrelo y envíalo/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Abrir mi intento' })).toBeNull();
+  });
+
   it('sin acceso ni como estudiante ni como personal: un aviso simple, sin «Reintentar»', async () => {
     mockFetch((method, url) => {
       if (url === `${BASE}/me`) return problem(403, { code: 'FORBIDDEN' });

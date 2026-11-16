@@ -47,6 +47,8 @@ export function StaffQuizPanel({ courseId, itemId, noAccessOnError = false }: { 
   const preview = usePreviewAttempt(courseId, itemId);
   const [tab, setTab] = useState<Tab>('settings');
   const [previewError, setPreviewError] = useState<string | null>(null);
+  // Un intento real propio en curso (de cuando la persona rendía como estudiante) bloquea la vista previa: se ofrece abrirlo para enviarlo.
+  const [openAttemptId, setOpenAttemptId] = useState<string | null>(null);
   const resultsTab = useRef<HTMLButtonElement>(null);
   const previewHelp = useId();
   if (q.isPending) return loading;
@@ -56,11 +58,15 @@ export function StaffQuizPanel({ courseId, itemId, noAccessOnError = false }: { 
 
   const startPreview = async () => {
     setPreviewError(null);
+    setOpenAttemptId(null);
     try {
       const { attemptId } = await preview.mutateAsync();
       router.push(attemptHref(courseId, itemId, attemptId));
     } catch (e) {
-      setPreviewError(isApiError(e) && e.code === 'CONFLICT' ? t('previewConflict') : quizErrorMessage(e, te, 'quiz'));
+      const conflict = isApiError(e) && e.code === 'CONFLICT';
+      const open = conflict ? e.problem?.attemptId : undefined;
+      setOpenAttemptId(typeof open === 'string' ? open : null);
+      setPreviewError(conflict ? t('previewConflict') : quizErrorMessage(e, te, 'quiz'));
     }
   };
   // «Ir a "Recalificar"»: abre «Resultados» y le lleva el foco.
@@ -77,7 +83,12 @@ export function StaffQuizPanel({ courseId, itemId, noAccessOnError = false }: { 
           <Button variant="secondary" size="sm" leading={<Eye {...ICON} />} loading={preview.isPending} onClick={() => void startPreview()} aria-describedby={previewHelp}>{t('preview')}</Button>
         </div>
       </div>
-      {previewError ? <Alert tone="danger" onDismiss={() => setPreviewError(null)} dismissLabel={tc('close')}>{previewError}</Alert> : null}
+      {previewError ? (
+        <Alert tone="danger" onDismiss={() => { setPreviewError(null); setOpenAttemptId(null); }} dismissLabel={tc('close')}
+          action={openAttemptId ? <Button variant="secondary" size="sm" onClick={() => router.push(attemptHref(courseId, itemId, openAttemptId))}>{t('previewOpenAttempt')}</Button> : undefined}>
+          {previewError}
+        </Alert>
+      ) : null}
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList aria-label={t('tabsLabel')}>
           <TabsTrigger value="settings">{t('tabs.settings')}</TabsTrigger>

@@ -5405,7 +5405,8 @@
       },
       "preview": "Preview",
       "previewHelp": "Take it as a student would: it does not count and is deleted automatically.",
-      "previewConflict": "You have a real attempt in progress on this quiz: finish it before using the preview.",
+      "previewConflict": "You have a real attempt in progress on this quiz: open it and submit it before using the preview.",
+      "previewOpenAttempt": "Open my attempt",
       "draft": "Draft: students cannot see it yet.",
       "attemptsCount": "{count, plural, =0 {No attempts yet} one {# attempt} other {# attempts}}"
     },
@@ -5808,6 +5809,7 @@
         "unsaved": "Not saved",
         "unsavedDetail": "You're offline: your answers stay in this browser and will be sent when the connection is back.",
         "authDetail": "Your session expired: sign in again. Your answers are kept in this browser and will be sent when you're back.",
+        "signInAgain": "Sign in again",
         "error": "An answer couldn't be saved: check it and try again."
       },
       "summary": {

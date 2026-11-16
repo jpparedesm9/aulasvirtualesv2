@@ -67,4 +67,6 @@ export interface Problem {
   /** Propiedades de dominio de MEETING_CLOSED (ventana de la reunión, ISO UTC). */
   opensAt?: string;
   closesAt?: string;
+  /** CONFLICT de la vista previa de un cuestionario: el intento real propio que sigue en curso (la pantalla ofrece abrirlo). */
+  attemptId?: string;
 }

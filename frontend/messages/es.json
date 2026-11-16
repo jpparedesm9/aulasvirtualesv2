@@ -5405,7 +5405,8 @@
       },
       "preview": "Vista previa",
       "previewHelp": "Ríndelo como lo vería un estudiante: no cuenta y se borra solo.",
-      "previewConflict": "Tienes un intento real en curso en este cuestionario: termínalo antes de usar la vista previa.",
+      "previewConflict": "Tienes un intento real en curso en este cuestionario: ábrelo y envíalo antes de usar la vista previa.",
+      "previewOpenAttempt": "Abrir mi intento",
       "draft": "Borrador: los estudiantes aún no lo ven.",
       "attemptsCount": "{count, plural, =0 {Sin intentos todavía} one {# intento} other {# intentos}}"
     },
@@ -5808,6 +5809,7 @@
         "unsaved": "Sin guardar",
         "unsavedDetail": "Sin conexión: tus respuestas quedan en este navegador y se enviarán al volver la conexión.",
         "authDetail": "Tu sesión expiró: vuelve a entrar. Tus respuestas están guardadas en este navegador y se enviarán al volver.",
+        "signInAgain": "Volver a entrar",
         "error": "Una respuesta no se pudo guardar: revísala y vuelve a intentarlo."
       },
       "summary": {
