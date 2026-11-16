@@ -1,5 +1,7 @@
 package cloud.aulasvirtuales.lms.scorm.internal;
 
+import cloud.aulasvirtuales.lms.material.ItemKind;
+import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.material.ProgressRecorder;
 import cloud.aulasvirtuales.lms.scorm.ScormAttemptFinished;
 import cloud.aulasvirtuales.lms.scorm.internal.PackageStore.PackageRow;
@@ -40,10 +42,11 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * El guardado de un módulo por {@code commit} (spec §6), en una transacción:
  * <ol>
- *   <li>bloquea el intento ({@code FOR UPDATE}, serializa los guardados); de otra persona o de otro ítem, 404;</li>
+ *   <li>bloquea el intento ({@code FOR UPDATE}, serializa los guardados); de otra persona o de otro ítem, 404; el ítem tiene que seguir
+ *       vivo (publicado y visible para los estudiantes, como al lanzar): si se ocultó o se borró, 404;</li>
  *   <li>terminado y abierto después en revisión ({@code finished_at < last_launch_at}): 409 {@code SCORM_ATTEMPT_FINISHED};</li>
  *   <li>fuera de la ventana: 409 {@code SCORM_NOT_OPEN}; curso de solo lectura: 409 {@code COURSE_READ_ONLY};</li>
- *   <li>un módulo que no es un {@code SCO} del paquete del intento: 404;</li>
+ *   <li>un módulo que no es un {@code SCO} del paquete del intento, o un paquete de otra actividad: 404;</li>
  *   <li>un {@code seq} menor o igual al guardado: 409 {@code SCORM_STALE_COMMIT} con {@code {seq, cmi}} del servidor (el CMI de
  *       lanzamiento, listo para recargar el módulo);</li>
  *   <li>sin los elementos que gestiona la plataforma ({@link LmsElements#accepted}), se fusiona en el {@code cmi} y se miden los topes:
@@ -71,6 +74,7 @@ public class TrackService {
     private record Commit(int seq, Map<String, String> changes, boolean terminate) { }
 
     private final ScormAccess access;
+    private final Materials materials;
     private final ScormActivityStore activities;
     private final PackageStore packages;
     private final ScormAttemptStore attempts;
@@ -82,10 +86,11 @@ public class TrackService {
     private final ObjectMapper json;
     private final TransactionTemplate tx;
 
-    TrackService(ScormAccess access, ScormActivityStore activities, PackageStore packages, ScormAttemptStore attempts, TrackStore tracks,
-                 ScormGradeUpdates grades, LaunchService launches, ProgressRecorder progress, ApplicationEventPublisher events,
+    TrackService(ScormAccess access, Materials materials, ScormActivityStore activities, PackageStore packages, ScormAttemptStore attempts,
+                 TrackStore tracks, ScormGradeUpdates grades, LaunchService launches, ProgressRecorder progress, ApplicationEventPublisher events,
                  ObjectMapper json, PlatformTransactionManager txManager) {
         this.access = access;
+        this.materials = materials;
         this.activities = activities;
         this.packages = packages;
         this.attempts = attempts;
@@ -107,6 +112,7 @@ public class TrackService {
             Config c = activities.find(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(ScormInput::notFound);
             Ctx ctx = access.requireLearner(courseId);
             Instant now = LaunchService.now();
+            materials.liveActivityItem(courseId, itemId, now, ItemKind.SCORM).orElseThrow(ScormInput::notFound);
             if (a.finished() && a.lastLaunchAt() != null && a.finishedAt().isBefore(a.lastLaunchAt())) {
                 throw new DomainException(ErrorCode.SCORM_ATTEMPT_FINISHED);
             }
@@ -114,7 +120,7 @@ public class TrackService {
             ctx.course().requireWritable();
             ScoRow sco = packages.sco(scoId).filter(x -> x.packageId().equals(a.packageId()) && x.kind() == ScoKind.SCO)
                     .orElseThrow(ScormInput::notFound);
-            PackageRow p = packages.find(a.packageId()).orElseThrow(ScormInput::notFound);
+            PackageRow p = packages.find(a.packageId()).filter(x -> x.itemId().equals(itemId)).orElseThrow(ScormInput::notFound);
 
             Optional<TrackRow> track = tracks.find(a.id(), sco.id());
             int storedSeq = track.map(TrackRow::seq).orElse(0);

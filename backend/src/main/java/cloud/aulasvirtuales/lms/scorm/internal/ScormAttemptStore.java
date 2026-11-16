@@ -238,14 +238,18 @@ public class ScormAttemptStore {
     /**
      * Intento nuevo de la persona con ese paquete, lanzado ahora ({@code last_launch_at = now}) y, si {@code finished}, ya terminado. Un
      * intento sin terminar a la vez, o el mismo número, viola {@link #OPEN_UNIQUE} / {@link #NUMBER_UNIQUE} ({@code DuplicateKeyException}).
+     * El paquete tiene que ser de la misma actividad (la base no lo ata: {@code package_id} solo referencia {@code scorm_package}); si no,
+     * {@link IllegalStateException} sin escribir nada.
      */
     public AttemptRow insert(UUID itemId, UUID userId, int number, UUID packageId, boolean finished, Instant now) {
         UUID id = UUID.randomUUID();
-        jdbc.sql("""
+        int n = jdbc.sql("""
                 INSERT INTO scorm_attempt(id, tenant_id, item_id, user_id, number, package_id, started_at, last_activity_at, finished_at, last_launch_at)
-                VALUES (:id, :tenant, :item, :user, :number, :pkg, :now, :now, :finished, :now)""")
+                SELECT :id, :tenant, :item, :user, :number, p.id, :now, :now, :finished, :now
+                  FROM scorm_package p WHERE p.id = :pkg AND p.item_id = :item""")
                 .param("id", id).param("tenant", TenantContext.require()).param("item", itemId).param("user", userId).param("number", number)
                 .param("pkg", packageId).param("now", ts(now)).param("finished", finished ? ts(now) : null).update();
+        if (n == 0) throw new IllegalStateException("package " + packageId + " is not of SCORM activity " + itemId);
         return new AttemptRow(id, itemId, userId, number, packageId, now, now, finished ? now : null, now);
     }
 
@@ -271,9 +275,16 @@ public class ScormAttemptStore {
                 .param("now", ts(now)).param("id", id).update() > 0;
     }
 
-    /** El intento pasa a otro paquete (★ decisión 9); quien llama traslada antes sus registros. */
+    /**
+     * El intento pasa a otro paquete (★ decisión 9); quien llama traslada antes sus registros. Solo a un paquete de su misma actividad: si
+     * no, {@link IllegalStateException} sin tocar nada.
+     */
     public void movePackage(UUID id, UUID packageId) {
-        jdbc.sql("UPDATE scorm_attempt SET package_id = :pkg WHERE id = :id").param("pkg", packageId).param("id", id).update();
+        int n = jdbc.sql("""
+                UPDATE scorm_attempt a SET package_id = :pkg
+                 WHERE a.id = :id AND EXISTS (SELECT 1 FROM scorm_package p WHERE p.id = :pkg AND p.item_id = a.item_id)""")
+                .param("pkg", packageId).param("id", id).update();
+        if (n == 0) throw new IllegalStateException("attempt " + id + " cannot move to package " + packageId);
     }
 
     // ------------------------------------------------------------------ auxiliares

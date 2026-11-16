@@ -63,8 +63,8 @@ class ScormScoringTest {
 
     @Test
     void failedIsNotDone() {
-        Normalized failed = new Normalized(ScoCompletion.UNKNOWN, ScoSuccess.FAILED, null, null, null, null, null, -1, null);
-        Normalized passed = new Normalized(ScoCompletion.UNKNOWN, ScoSuccess.PASSED, null, null, null, null, null, -1, null);
+        Normalized failed = new Normalized(ScoCompletion.UNKNOWN, ScoSuccess.FAILED, null, null, null, null, null, null);
+        Normalized passed = new Normalized(ScoCompletion.UNKNOWN, ScoSuccess.PASSED, null, null, null, null, null, null);
         assertThat(ScormScoring.finished(List.of(new ScoResult(failed.done(), null)))).isFalse();
         assertThat(ScormScoring.finished(List.of(new ScoResult(passed.done(), null)))).isTrue();
     }

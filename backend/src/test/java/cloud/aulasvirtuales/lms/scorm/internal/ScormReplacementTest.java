@@ -1,12 +1,15 @@
 package cloud.aulasvirtuales.lms.scorm.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.scorm.ScormFixtures;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -18,6 +21,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 class ScormReplacementTest extends ScormFixtures {
 
     @Autowired ScormProperties props;
+    @Autowired ScormAttemptStore attempts;
 
     private String tokenPackage(MvcTestResult r) {
         String url = TenantApi.json(r, "$.playerUrl");
@@ -157,5 +161,22 @@ class ScormReplacementTest extends ScormFixtures {
         tenantSql(j -> j.update("UPDATE scorm_package SET status = 'UNAVAILABLE' WHERE id = ?::uuid", old));
         assertThat(launch(student, item, false)).hasStatus(409);
         assertThat(attemptPackage(attempt)).isEqualTo(old);
+    }
+
+    @Test
+    void anAttemptNeverTakesAPackageOfAnotherActivity() {
+        String item = playableActivity("Actividad", "una-12-sin-maestria");
+        var launch = launched(student, item);
+        String attempt = TenantApi.json(launch, "$.attemptId");
+        String own = attemptPackage(attempt);
+        UUID foreign = UUID.fromString(currentPackage(readyActivity("Otra", "una-12-sin-maestria")));
+
+        TenantContext.runAs(t.tenantId(), () -> {
+            assertThatThrownBy(() -> attempts.movePackage(UUID.fromString(attempt), foreign)).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> attempts.insert(UUID.fromString(item), studentId, 9, foreign, false, Instant.now()))
+                    .isInstanceOf(IllegalStateException.class);
+        });
+        assertThat(attemptPackage(attempt)).isEqualTo(own);
+        assertThat(rows("SELECT count(*) FROM scorm_attempt WHERE item_id = ?::uuid", item)).isEqualTo(1);
     }
 }

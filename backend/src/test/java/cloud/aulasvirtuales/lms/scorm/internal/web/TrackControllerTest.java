@@ -209,6 +209,28 @@ class TrackControllerTest extends ScormFixtures {
     }
 
     @Test
+    void anItemNoLongerLiveRejectsCommits() {
+        start("una-12-sin-maestria");
+        assertThat(api.put(teacher, "/api/tenant/items/" + item + "/publication", "{\"status\":\"DRAFT\"}")).hasStatusOk();
+        assertCode(put(1, "{\"cmi.core.lesson_location\":\"p2\"}"), 404, "NOT_FOUND");
+        assertThat(rows("SELECT count(*) FROM scorm_track")).isZero();
+        assertThat(api.put(teacher, "/api/tenant/items/" + item + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        assertThat(put(1, "{\"cmi.core.lesson_location\":\"p2\"}")).hasStatusOk();
+    }
+
+    @Test
+    void anAttemptPointingAtAPackageOfAnotherActivityIs404() {
+        start("una-12-sin-maestria");
+        String another = readyActivity("Otra", "una-12-sin-maestria");
+        String foreignPkg = currentPackage(another);
+        // La base no ata el paquete del intento a su ítem: se fuerza por SQL lo que la aplicación ya no escribe.
+        tenantSql(j -> j.update("UPDATE scorm_attempt SET package_id = ?::uuid WHERE id = ?::uuid", foreignPkg, attempt));
+        assertCode(commit(student, item, attempt, currentSco(another, "I1"), 1, "{\"cmi.core.lesson_status\":\"completed\"}", false),
+                404, "NOT_FOUND");
+        assertThat(rows("SELECT count(*) FROM scorm_track")).isZero();
+    }
+
+    @Test
     void assetOrFolderIs404() {
         start("varios-12-anidado");
         String pkg = currentPackage(item);

@@ -136,15 +136,13 @@ class CmiNormalizerTest {
     }
 
     @Test
-    void vocabulary2004AndSessionAndExit() {
+    void vocabulary2004AndExit() {
         Normalized n = CmiNormalizer.normalize(V04, Map.of("cmi.completion_status", "bogus", "cmi.success_status", "bogus",
                 "cmi.session_time", "PT1M", "cmi.exit", "suspend"), NONE);
         assertThat(n.completion()).isEqualTo(ScoCompletion.UNKNOWN);
         assertThat(n.success()).isEqualTo(ScoSuccess.UNKNOWN);
-        assertThat(n.sessionSeconds()).isEqualTo(60);
         assertThat(n.exit()).isEqualTo("suspend");
         Normalized none = n12(Map.of());
-        assertThat(none.sessionSeconds()).isEqualTo(-1);
         assertThat(none.exit()).isNull();
     }
 

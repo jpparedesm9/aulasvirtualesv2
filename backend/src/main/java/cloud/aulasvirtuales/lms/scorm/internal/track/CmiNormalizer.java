@@ -46,8 +46,7 @@ public final class CmiNormalizer {
             case "failed" -> ScoSuccess.FAILED;
             default -> ScoSuccess.UNKNOWN;
         };
-        long session = CmiTime.parse(ScormVersion.V12, cmi.get("cmi.core.session_time"));
-        return new Normalized(completion, success, raw, min, max, null, score(null, raw, min, max), session, cmi.get("cmi.core.exit"));
+        return new Normalized(completion, success, raw, min, max, null, score(null, raw, min, max), cmi.get("cmi.core.exit"));
     }
 
     private static Normalized normalize2004(Map<String, String> cmi, Thresholds t) {
@@ -73,8 +72,7 @@ public final class CmiNormalizer {
         BigDecimal raw = number(cmi.get("cmi.score.raw"));
         BigDecimal min = number(cmi.get("cmi.score.min"));
         BigDecimal max = number(cmi.get("cmi.score.max"));
-        long session = CmiTime.parse(ScormVersion.V2004, cmi.get("cmi.session_time"));
-        return new Normalized(completion, success, raw, min, max, scaled, score(scaled, raw, min, max), session, cmi.get("cmi.exit"));
+        return new Normalized(completion, success, raw, min, max, scaled, score(scaled, raw, min, max), cmi.get("cmi.exit"));
     }
 
     /** {@code scaled} si existe; si no, (raw − min) / (max − min) con min 0 y max 100 por defecto. Acotado a [0, 1]. */

@@ -5,7 +5,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Al borrar una actividad calificable (una tarea) se borran su fila del libro y las celdas y exoneraciones de esa actividad. El evento llega después de borrar la
+ * Al borrar una actividad calificable (tarea, cuestionario o paquete SCORM) se borran su fila del libro y las celdas y exoneraciones de esa actividad. El evento llega después de borrar la
  * fila de {@code course_item} y en la misma transacción: la cascada de V55 ya se las llevó, y esto lo deja explícito (y a salvo si un
  * día cambia la clave).
  */
