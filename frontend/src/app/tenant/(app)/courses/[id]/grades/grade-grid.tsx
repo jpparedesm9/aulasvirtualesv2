@@ -1,12 +1,12 @@
 'use client';
-import { Eye, EyeOff, FileText, History, ListChecks, Lock, LockOpen, Package } from 'lucide-react';
+import { Eye, EyeOff, History, Lock, LockOpen } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, IconButton } from '@/components/ui';
 import { AppLink } from '@/components/ui/app-link';
+import { ActivityKindIcon, activityHref, activityLabelKey } from '@/lib/gradebook/activity-kind';
 import { formatPercent, formatPoints, NO_GRADE } from '@/lib/gradebook/format';
 import type { Grade, GridCategory, GridCell, GridColumn, GridRow, GridView } from '@/lib/gradebook/types';
-import { learnHref } from '@/lib/material/classroom';
 import { cn } from '@/lib/utils/cn';
 import { CellEditor, type CellInput, type Move, type SubmitError } from './cell-editor';
 
@@ -78,7 +78,7 @@ export interface GradeGridProps {
 /**
  * Cuadrícula del docente: tabla semántica (`role="grid"`) con la primera columna fija y un solo punto de tabulación (roving tabindex).
  * Flechas, Inicio y Fin mueven el foco; Tab avanza dentro de la fila (al final sale de la cuadrícula); Intro edita una celda manual o
- * cualitativa y confirma; Esc cancela. Las actividades (tareas y cuestionarios) son de solo lectura: se califican en su pantalla, enlazada
+ * cualitativa y confirma; Esc cancela. Las actividades (tareas, cuestionarios y paquetes SCORM) son de solo lectura: se califican en su pantalla, enlazada
  * en la cabecera con su tipo; una columna que los estudiantes aún no ven (`marksVisible=false`) dice «Oculta hasta el cierre».
  * Memorizada: con manejadores estables solo se vuelve a pintar cuando cambian los datos, los permisos o el ítem que se publica.
  */
@@ -224,22 +224,15 @@ function GroupHeader({ category, closed, canManage, onCloseCategory, locale }: {
   );
 }
 
-/** El enlace de una actividad: la tarea, a sus entregas; el cuestionario y el paquete SCORM, a su ítem del aula (donde está su panel de resultados). */
-function activityHref(courseId: string, column: GridColumn): string {
-  const id = column.activityItemId ?? column.ref;
-  return column.kind === 'QUIZ' || column.kind === 'SCORM' ? learnHref(courseId, { item: id }) : `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(id)}`;
-}
-
 function ItemHeader({ courseId, column, closed, canManage, publishing, onTogglePublish, locale }: { courseId: string; column: GridColumn; closed: boolean; canManage: boolean; publishing: boolean; onTogglePublish: GradeGridProps['onTogglePublish']; locale: string }) {
   const t = useTranslations('gradebook');
   const task = column.source === 'ACTIVITY';
   const Icon = column.published ? Eye : EyeOff;
-  const KindIcon = column.kind === 'QUIZ' ? ListChecks : column.kind === 'SCORM' ? Package : FileText;
   return (
     <span className="flex min-w-[6rem] flex-col gap-1">
       <span className="flex items-center gap-2">
-        {task ? <KindIcon className="size-icon-sm shrink-0 text-fg-muted" aria-hidden strokeWidth={1.75} /> : null}
-        {task ? <AppLink href={activityHref(courseId, column)} className="text-fg-link underline-offset-2 hover:underline">{column.name}</AppLink> : <span>{column.name}</span>}
+        {task ? <ActivityKindIcon kind={column.kind} className="size-icon-sm shrink-0 text-fg-muted" /> : null}
+        {task ? <AppLink href={activityHref(courseId, column.kind, column.activityItemId ?? column.ref)} className="text-fg-link underline-offset-2 hover:underline">{column.name}</AppLink> : <span>{column.name}</span>}
         {!task && canManage && !closed && column.itemId ? (
           <IconButton size="sm" variant="ghost" label={t(column.published ? 'hideNamed' : 'publishNamed', { name: column.name })} data-published={column.published} loading={publishing}
             onClick={() => onTogglePublish(column)}>
@@ -251,7 +244,7 @@ function ItemHeader({ courseId, column, closed, canManage, publishing, onToggleP
       </span>
       <span className="text-2xs font-normal text-fg-muted">
         {column.source === 'QUALITATIVE' ? t('qualitative') : column.maxPoints !== null ? t('maxOf', { max: formatPoints(column.maxPoints, locale) }) : null}
-        {task ? ` · ${t(column.kind === 'QUIZ' ? 'quiz' : column.kind === 'SCORM' ? 'scorm' : 'task')}` : null}
+        {task ? ` · ${t(activityLabelKey(column.kind))}` : null}
         {task && column.live === false ? ` · ${t('notVisible')}` : null}
       </span>
       {/* La explicación va también como texto oculto: `title` no llega al teclado ni al lector de pantalla. */}

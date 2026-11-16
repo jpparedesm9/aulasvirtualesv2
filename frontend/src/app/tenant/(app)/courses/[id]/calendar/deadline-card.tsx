@@ -8,8 +8,8 @@ import { formatTime } from './format';
 const TEXTS = {
   ASSIGNMENT: ['deadlineChip', 'deadlineAssignment', 'goToAssignment'],
   ACTIVITY: ['deadlineChip', 'deadlineActivity', 'goToActivity'],
-  QUIZ: ['deadlineChipQuiz', 'deadlineQuiz', 'goToQuiz'],
-  SCORM: ['deadlineChipQuiz', 'deadlineScorm', 'goToScorm'],
+  QUIZ: ['deadlineChipClose', 'deadlineQuiz', 'goToQuiz'],
+  SCORM: ['deadlineChipClose', 'deadlineScorm', 'goToScorm'],
 } as const;
 
 /** El chip de una fecha límite según su tipo: «Entrega» (tarea, actividad del foro) o «Cierre» (cuestionario, paquete SCORM). */

@@ -8,6 +8,7 @@ import {
 } from '@/components/ui';
 import type { CourseDto } from '@/lib/api/types';
 import { structureApi } from '@/lib/gradebook/api';
+import { activityLabelKey } from '@/lib/gradebook/activity-kind';
 import { errorKey } from '@/lib/gradebook/errors';
 import { formatPercent, formatPoints } from '@/lib/gradebook/format';
 import { useGradebookStructure, useInvalidateGradebook, useStructureWrite } from '@/lib/gradebook/hooks';
@@ -274,7 +275,7 @@ function ItemNode({ item, closedBy: by, canManage, onOpen, onPublish }: Omit<Nod
   const detail = item.source === 'QUALITATIVE' ? (item.labels ?? []).join(' · ') : item.maxPoints !== null ? tg('maxOf', { max: formatPoints(item.maxPoints, locale) }) : null;
   const visibility = task ? (item.live === false ? tg('notVisible') : null) : item.published ? tg('published') : tg('hidden');
   // una actividad se nombra por su tipo (tarea, cuestionario o paquete SCORM); un ítem del libro, por su origen
-  const sourceLabel = task ? tg(item.kind === 'QUIZ' ? 'quiz' : item.kind === 'SCORM' ? 'scorm' : 'task') : t(`source.${item.source}`);
+  const sourceLabel = task ? tg(activityLabelKey(item.kind)) : t(`source.${item.source}`);
   const entries: Entry[] = [];
   if (!task) {
     entries.push(

@@ -1,10 +1,10 @@
 'use client';
-import { FileText, ListChecks, Package } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { createContext, useContext, useId, type ReactNode } from 'react';
 import { Alert, Badge, Button, EmptyState, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui';
 import { GradeFacts } from '@/components/gradebook/grade-facts';
 import { AppLink } from '@/components/ui/app-link';
+import { ActivityKindIcon, activityLabelKey } from '@/lib/gradebook/activity-kind';
 import { formatDecimal, formatPercent, formatPoints, NO_GRADE } from '@/lib/gradebook/format';
 import { useMyGrades } from '@/lib/gradebook/hooks';
 import type { MyCategory, MyGrades, MyItem } from '@/lib/gradebook/types';
@@ -162,7 +162,6 @@ function ItemRow({ item: i, parentPct }: { item: MyItem; parentPct: number | nul
   const courseId = useContext(CourseContext);
   const qualitative = i.source === 'QUALITATIVE';
   const activity = i.source === 'ACTIVITY';
-  const KindIcon = i.kind === 'QUIZ' ? ListChecks : i.kind === 'SCORM' ? Package : FileText;
   // MISSED: cerrada sin entrega, vale 0 (no es «sin nota»).
   const points = i.state === 'MISSED' ? (i.points ?? 0) : i.state === 'GRADED' ? i.points : null;
   const value = qualitative ? (i.label ?? NO_GRADE)
@@ -177,9 +176,9 @@ function ItemRow({ item: i, parentPct }: { item: MyItem; parentPct: number | nul
       <TableCell primary rowHeader>
         {activity ? (
           <>
-            <KindIcon className="mr-2 inline size-icon-sm align-[-0.125em] text-fg-muted" aria-hidden strokeWidth={1.75} />
+            <ActivityKindIcon kind={i.kind} className="mr-2 inline size-icon-sm align-[-0.125em] text-fg-muted" />
             <AppLink href={learnHref(courseId, { item: i.ref })} className="font-medium text-fg-link underline-offset-2 hover:underline">{i.name}</AppLink>
-            <span className="ml-3 text-xs text-fg-muted">{tg(i.kind === 'QUIZ' ? 'quiz' : i.kind === 'SCORM' ? 'scorm' : 'task')}</span>
+            <span className="ml-3 text-xs text-fg-muted">{tg(activityLabelKey(i.kind))}</span>
           </>
         ) : <span className="font-medium text-fg-primary">{i.name}</span>}
         {i.feedback ? <span className="mt-1 block text-xs font-normal text-fg-muted">{t('feedback', { text: i.feedback })}</span> : null}

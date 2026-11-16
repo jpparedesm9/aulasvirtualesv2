@@ -21,7 +21,7 @@ export type ActivityKind = 'ASSIGNMENT' | 'QUIZ' | 'SCORM';
 
 /**
  * `ref`: la actividad o la fila del ítem (clave de las celdas de cada fila). `itemId`: la fila del ítem (nula en una actividad sin fila);
- * `activityItemId`: la actividad (tarea o cuestionario, según `kind`). `live`: solo actividades, visible para los estudiantes.
+ * `activityItemId`: la actividad (tarea, cuestionario o paquete SCORM, según `kind`). `live`: solo actividades, visible para los estudiantes.
  * `addedAfterClose`: actividad que llegó por su fecha a un bloque ya cerrado; no cuenta en él hasta reabrirlo y volver a cerrarlo
  * (Ruling 24). `marksVisible=false`: los estudiantes aún no ven sus notas (un cuestionario con «nota después del cierre», hasta su cierre
  * general): la columna no entra en «Mis notas» ni en la nota oficial; el docente la ve igual.
