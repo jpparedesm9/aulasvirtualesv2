@@ -5,6 +5,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- (nada)
+
+## v2.12.1 (2026-11-16)
+
 - backend: el hash de contraseñas (Argon2) ya no se calcula con una conexión del pool tomada (ADR-0124; `docs/deploy.md` §53; **sin migración**). `UserAccounts.preparePassword` valida la política y calcula el hash sin transacción; el alta de cuentas desde administración, el cambio de contraseña del perfil, el enlace de restablecimiento y el alta pública de membresía lo preparan antes de abrir la transacción que lo guarda. `changePassword(UUID, String)` deja de existir.
 - backend: matrícula, la clave de la automatrícula se comprueba fuera de la transacción (`SelfEnrolment`): `EnrollmentService.selfEnrol` decide en una transacción corta y, si falta comprobar la clave contra un método, lo devuelve sin escribir para repetir el paso con el resultado. Mismas reglas, tope de comprobaciones y freno de intentos.
 - backend: `PasswordHasher`, el tope de cálculos a la vez es configurable (`APP_SECURITY_PASSWORD_HASH_CONCURRENCY`; 0 = automático) y por defecto son los núcleos que ve la JVM, nunca menos de 2 ni más de 8 (antes todos los núcleos: 48 en producción). El valor efectivo sale en el log al arrancar.

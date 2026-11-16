@@ -3669,9 +3669,11 @@ ADR [[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]]. **Solo cambia
 
 **Vuelta atrás:** `rollback.sh` a `v2.11.0` (V59 aditiva: no hace falta restaurar la base).
 
-## 53. Hash de contraseñas fuera de la transacción y tope configurable (sin publicar, sin migración)
+## 53. Hash de contraseñas fuera de la transacción y tope configurable (`v2.12.1`, sin migración)
 
-ADR [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]. **Solo cambia el backend**: los Workers no se redespliegan. **Sin migración.** Aún sin etiqueta: al publicar, es un cambio de `Z` (corrección sin esquema).
+ADR [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]. **Solo cambia el backend**: los Workers no se redespliegan. **Sin migración.**
+
+**Orden:** `deploy.sh v2.12.1 --yes` en `tmux` en el CT 103 (respaldo `pre-deploy-v2.12.1`; Flyway se queda en V59).
 
 **Variable nueva, opcional:** `APP_SECURITY_PASSWORD_HASH_CONCURRENCY` en el `.env` de `infra/` (ya declarada en `compose.prod.yml` para `app`). Cuántos Argon2 a la vez calcula cada réplica; cada uno ocupa 16 MiB y un núcleo.
 - Sin fijar o `0`: automático, los núcleos que ve la JVM, nunca menos de 2 ni más de 8. En el CT 103 (48 núcleos visibles) son **8** por réplica; antes eran 48.
@@ -3692,4 +3694,4 @@ ADR [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]. **Solo cambia el 
 
 **Con sesión:** crear una cuenta desde administración y entrar con ella; cambiar la contraseña desde el perfil; pedir «¿Olvidaste tu contraseña?» y completar el enlace; poner clave a la automatrícula de un curso y matricularse con una clave mala (rechazo) y con la buena.
 
-**Vuelta atrás:** `rollback.sh` a la etiqueta anterior (sin migración).
+**Vuelta atrás:** `rollback.sh` a `v2.12.0` (sin migración).
