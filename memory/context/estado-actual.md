@@ -8,6 +8,17 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
+## Restos de Argon2 cerrados (2026-11-16) — EN EL ÁRBOL DE TRABAJO, SIN COMMIT NI DESPLIEGUE
+
+**Pedido por el usuario** («Sí, cerrar Argon2»). ADR [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]; guía `docs/deploy.md` §53. Sin migración.
+- **Hash antes de la transacción:** `UserAccounts.preparePassword` (política y hash, sin transacción) y variantes que guardan un `PreparedPassword`. Lo usan el alta de cuentas desde administración, el cambio de contraseña del perfil, el enlace de restablecimiento (`PasswordResetService.confirm`, que mira el enlace sin gastarlo antes de calcular) y el alta pública de membresía.
+- **Automatrícula con clave:** nuevo `SelfEnrolment`; `EnrollmentService.selfEnrol` es un paso que devuelve qué clave falta comprobar y el Argon2 se calcula fuera. Mismas reglas, tope de comprobaciones y freno.
+- **Tope:** `app.security.password-hash-concurrency` (`APP_SECURITY_PASSWORD_HASH_CONCURRENCY`, declarada en `compose.prod.yml`); por defecto los núcleos entre 2 y 8 (en producción pasará de 48 a 8) y el valor sale en el log de arranque.
+- **Pruebas:** escritas antes y vistas fallar (`support/HashProbe`: conexión tomada durante el hash en los cinco caminos; tope 48). Suite completa del backend **4746/0** (`mvnw verify`, 24 min); no se corrió `make check` entero ni `e2e-mobile` (el frontend no cambió).
+- **Revisión independiente del diff:** sin bloqueantes ni regresión de seguridad; se aplicó el único arreglo (limpieza de `HashProbe.install` si falla a medias).
+- **Queda dentro de su transacción, a propósito:** poner la clave de un método de matrícula, el alta del administrador de una institución nueva y la contraseña de plataforma.
+- **Pendiente:** commit, etiqueta y despliegue cuando el usuario lo pida; humo con sesión de §53.
+
 ## Despliegue `v2.12.0` (2026-11-16 19:38–19:40 UTC) — EN PRODUCCIÓN
 
 **Pedido por el usuario** («revisa main y has merge de tu trabajo a main, luego push a repositorio y despliegue en produccion»). Camino caliente del backend (ver abajo). Guía `docs/deploy.md` §52.
@@ -29,7 +40,7 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 - **V59:** índice `quiz_attempt(item_id, user_id)` (`-- compat: additive`; `CREATE INDEX` normal: bloquea escrituras de la tabla mientras se crea, hoy pequeña).
 - **Pruebas:** tras integrar con `main`, backend 4733/0 (`make check` completo).
 - **Revisión independiente del diff:** sin fallos de corrección.
-- **Pendiente:** `create`, `changePassword` y las claves de matrícula siguen calculando el hash dentro de su transacción; el resto de [[rendimiento-backend-auditoria]] (infraestructura, tareas de fondo, archivos A1/A2).
+- **Pendiente:** el resto de [[rendimiento-backend-auditoria]] (los restos de Argon2 se cerraron después, ver arriba y [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]) (infraestructura, tareas de fondo, archivos A1/A2).
 
 ## Auditoría de rendimiento del backend (2026-11-16) — PROPUESTA; HECHO SOLO EL CAMINO CALIENTE
 

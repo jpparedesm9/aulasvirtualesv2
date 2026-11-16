@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.HashProbe;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Instant;
@@ -17,6 +18,7 @@ class EnrollmentFlowTest extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired org.springframework.context.ApplicationContext context;
     @Autowired EnrollmentJobs jobs;
     @Autowired cloud.aulasvirtuales.lms.enrollment.Enrollments enrollmentsApi;
 
@@ -526,5 +528,25 @@ class EnrollmentFlowTest extends AbstractIntegrationTest {
 
         var ids = TenantContext.runAs(t.tenantId(), () -> enrollmentsApi.enrolledUserIds(java.util.UUID.fromString(courseId)));
         assertThat(ids).containsExactly(java.util.UUID.fromString(vigente));
+    }
+
+    /**
+     * Comprobar la clave es un Argon2, caro a propósito: se calcula sin transacción abierta, para que un aula que se matricula a la
+     * vez no retenga las conexiones del pool mientras dura (ni mientras espera turno para calcularlo).
+     */
+    @Test
+    void theEnrolmentKeyIsCheckedWithNoConnectionHeld() {
+        user("aluk");
+        String token = api.login("aluk", "ClaveUser123");
+        String base = "/api/tenant/courses/" + courseId + "/self-enrol";
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId + "/enrol-methods/" + methodId("SELF"),
+                "{\"enabled\":true,\"key\":\"abre-sesamo\"}")).hasStatusOk();
+
+        try (HashProbe probe = HashProbe.install(context)) {
+            assertThat(api.post(token, base, "{\"key\":\"mala\"}")).hasStatus(403);
+            assertThat(api.post(token, base, "{\"key\":\"abre-sesamo\"}")).hasStatusOk();
+            assertThat(probe.withConnection()).containsExactly(false, false);
+        }
+        assertThat(inMyCourses(token)).isTrue();
     }
 }

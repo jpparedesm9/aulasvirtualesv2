@@ -435,7 +435,25 @@ public class EnrollmentService implements Enrollments {
         }).toList();
     }
 
-    public Enrollment selfEnrol(UUID courseId, UUID methodId, String key) {
+    /** Una clave ya comprobada fuera de la transacción: contra qué hash se comprobó y si coincidía. */
+    public record KeyCheck(String keyHash, boolean matches) { }
+
+    /** Lo que da un paso de {@link #selfEnrol}: la matrícula, o el método (con su hash) contra el que falta comprobar la clave. */
+    public record SelfEnrolStep(Enrollment enrollment, UUID methodId, String keyHash) {
+        static SelfEnrolStep done(Enrollment enrollment) { return new SelfEnrolStep(enrollment, null, null); }
+
+        static SelfEnrolStep check(EnrolMethod method) { return new SelfEnrolStep(null, method.getId(), method.getKeyHash()); }
+
+        public boolean done() { return enrollment != null; }
+    }
+
+    /**
+     * Un paso de la automatrícula; lo repite {@link SelfEnrolment}. Aquí no se calcula nada caro: comprobar la clave es un Argon2 y se
+     * hace fuera de la transacción. Si hace falta saber si la clave vale para un método y {@code checked} no lo trae (o lo trae para
+     * otro hash: cambiaron la clave entretanto), no se escribe nada y se devuelve qué comprobar; el intento cuenta para el freno de
+     * claves en ese momento, una vez por cálculo. Con lo necesario ya comprobado, decide igual que si lo hubiera calculado aquí.
+     */
+    public SelfEnrolStep selfEnrol(UUID courseId, UUID methodId, String key, Map<UUID, KeyCheck> checked) {
         UUID me = userId();
         CourseView c = visibleCourse(courseId, me);
         if (!permissions.has(me, Capabilities.ENROL_SELF, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
@@ -451,7 +469,7 @@ public class EnrollmentService implements Enrollments {
             Optional<Enrollment> existing = enrollments.findByMethodIdAndUserId(m.getId(), me);
             if (existing.isPresent()) {
                 if (existing.get().getStatus() == Enrollment.Status.SUSPENDED) throw new DomainException(ErrorCode.ENROLMENT_CLOSED);
-                return existing.get();
+                return SelfEnrolStep.done(existing.get());
             }
         }
         // Una suspensión en el curso, por cualquier método, no se sortea con una matrícula nueva.
@@ -470,8 +488,12 @@ public class EnrollmentService implements Enrollments {
                 // Los métodos con clave por curso no tienen límite: pasado el tope, el resto cuenta como clave incorrecta, sin KDF.
                 if (keyChecks >= MAX_KEY_CHECKS_PER_REQUEST) { keyRejected = true; continue; }
                 keyChecks++;
-                throttleKey(me, m.getId());
-                if (hasher.matches(key, m.getKeyHash())) { chosen = m; break; }
+                KeyCheck check = checked.get(m.getId());
+                if (check == null || !check.keyHash().equals(m.getKeyHash())) {
+                    throttleKey(me, m.getId());
+                    return SelfEnrolStep.check(m);
+                }
+                if (check.matches()) { chosen = m; break; }
                 keyRejected = true;
             }
         }
@@ -491,7 +513,7 @@ public class EnrollmentService implements Enrollments {
         enrollments.saveAndFlush(e);
         syncRoles(e, chosen, c.nodeId(), false);
         groups.reconcileTargets(courseId, me);
-        return e;
+        return SelfEnrolStep.done(e);
     }
 
     /** Darse de baja de un curso al que se entró por autoservicio (≈ {@code enrol/self:unenrolself}). */

@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.auth.internal;
 
 import cloud.aulasvirtuales.lms.auth.internal.domain.PasswordResetToken;
 import cloud.aulasvirtuales.lms.auth.internal.repo.PasswordResetTokenRepository;
+import cloud.aulasvirtuales.lms.identity.PreparedPassword;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.identity.UserCreated;
@@ -44,6 +45,7 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     private final AuthProperties props;
     private final TokenService tokenService;
     private final TransactionTemplate ownTransaction;
+    private final TransactionTemplate transaction;
     private final SecureRandom random = new SecureRandom();
 
     public PasswordResetService(PasswordResetTokenRepository tokens, UserAccounts accounts, TenantLookup tenants,
@@ -57,6 +59,7 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
         this.props = props;
         this.tokenService = tokenService;
         this.ownTransaction = new TransactionTemplate(txManager);
+        this.transaction = new TransactionTemplate(txManager);
         this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
@@ -215,21 +218,27 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
     }
 
     /**
-     * Consume el token de forma atómica y cambia la contraseña en la misma transacción: si la política rechaza la
-     * contraseña (PASSWORD_POLICY) el consumo se revierte y el token sigue siendo utilizable. Devuelve el usuario para
-     * que el llamador limpie el bloqueo por intentos fallidos una vez confirmada la transacción.
+     * Cambia la contraseña con el enlace del correo. El hash de la nueva (Argon2, caro a propósito) se calcula sin transacción
+     * abierta, para no retener una conexión del pool; antes se mira, sin gastarlo, que el enlace sirve, de modo que uno inventado,
+     * vencido o ya usado no cuesta un cálculo (el formulario es público). Después, en una sola transacción, el consumo atómico del
+     * token (repite la comprobación: de varios confirm simultáneos con el mismo enlace solo gana uno) y el cambio. Si la política
+     * rechaza la contraseña (PASSWORD_POLICY) el token no se consume y sigue siendo utilizable. Devuelve el usuario para que el
+     * llamador limpie el bloqueo por intentos fallidos una vez confirmada la transacción.
      */
-    @Transactional
     public UUID confirm(String rawToken, String newPassword) {
-        Instant now = Instant.now();
-        PasswordResetToken token = tokens.findByTokenHash(TokenService.hash(rawToken))
+        PasswordResetToken token = tokens.findByTokenHash(TokenService.hash(rawToken)).filter(t -> t.isUsable(Instant.now()))
                 .orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
-        if (tokens.consume(token.getId(), now) != 1) throw new DomainException(ErrorCode.TOKEN_INVALID);
-        // Solo cuentas ACTIVE: un enlace de confirmación de membresía (cuenta PENDING) no fija contraseñas; deshace el consumo.
-        requireStatus(token.getUserId(), UserAccount.UserStatusView.ACTIVE);
-        accounts.changePassword(token.getUserId(), newPassword);
-        tokenService.revokeAllForUser(token.getUserId());
-        notifyPasswordChanged(token.getUserId());
-        return token.getUserId();
+        UUID userId = token.getUserId();
+        // Solo cuentas ACTIVE: un enlace de confirmación de membresía (cuenta PENDING) no fija contraseñas.
+        requireStatus(userId, UserAccount.UserStatusView.ACTIVE);
+        PreparedPassword prepared = accounts.preparePassword(newPassword);
+        return transaction.execute(status -> {
+            if (tokens.consume(token.getId(), Instant.now()) != 1) throw new DomainException(ErrorCode.TOKEN_INVALID);
+            requireStatus(userId, UserAccount.UserStatusView.ACTIVE);   // pudo cambiar mientras se calculaba: deshace el consumo
+            accounts.changePassword(userId, prepared);
+            tokenService.revokeAllForUser(userId);
+            notifyPasswordChanged(userId);
+            return userId;
+        });
     }
 }

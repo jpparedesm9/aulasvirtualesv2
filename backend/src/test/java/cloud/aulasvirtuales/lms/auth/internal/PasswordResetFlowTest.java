@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.auth.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.support.HashProbe;
 import cloud.aulasvirtuales.lms.support.RecordingEmailSender;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
@@ -30,6 +31,7 @@ class PasswordResetFlowTest extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired org.springframework.context.ApplicationContext context;
     @Autowired RecordingEmailSender mails;
     @Autowired TransactionTemplate tx;
     @PersistenceContext EntityManager em;
@@ -316,5 +318,44 @@ class PasswordResetFlowTest extends AbstractIntegrationTest {
             assertThat(m.to()).isEqualTo(t.adminEmail());
             assertThat(m.subject()).contains("contraseña");
         });
+    }
+
+    // ---- el hash de la contraseña (Argon2, caro a propósito) se calcula sin transacción abierta: no retiene una conexión del pool
+
+    @Test
+    void confirmingAResetHashesTheNewPasswordWithNoConnectionHeld() {
+        assertThat(requestReset(t.adminEmail())).isEqualTo(202);
+        String token = lastTokenFromMail();
+        try (HashProbe probe = HashProbe.install(context)) {
+            assertThat(confirm(token, "NuevaClave456")).isEqualTo(204);
+            assertThat(probe.withConnection()).containsExactly(false);
+        }
+        assertThat(login("NuevaClave456")).isEqualTo(200);
+    }
+
+    /** Un enlace inventado o ya usado se rechaza antes de calcular nada: el formulario es público y cada cálculo cuesta 16 MiB. */
+    @Test
+    void aTokenThatIsNotUsableCostsNoHash() {
+        assertThat(requestReset(t.adminEmail())).isEqualTo(202);
+        String token = lastTokenFromMail();
+        assertThat(confirm(token, "NuevaClave456")).isEqualTo(204);
+        try (HashProbe probe = HashProbe.install(context)) {
+            assertThat(confirm("no-existe", "OtraClave789")).isEqualTo(401);
+            assertThat(confirm(token, "OtraClave789")).isEqualTo(401);
+            assertThat(probe.withConnection()).isEmpty();
+        }
+        assertThat(login("NuevaClave456")).isEqualTo(200);
+    }
+
+    @Test
+    void changingThePasswordFromTheProfileHashesWithNoConnectionHeld() throws Exception {
+        String access = accessToken(t.adminPassword());
+        try (HashProbe probe = HashProbe.install(context)) {
+            assertThat(mvc.post().uri("/api/auth/password/change").header("Host", t.host()).header("Authorization", "Bearer " + access)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"currentPassword\":\"%s\",\"newPassword\":\"NuevaClave456\"}".formatted(t.adminPassword()))).hasStatus(204);
+            assertThat(probe.withConnection()).containsExactly(false, false);   // comprobar la actual y calcular la nueva
+        }
+        assertThat(login("NuevaClave456")).isEqualTo(200);
     }
 }

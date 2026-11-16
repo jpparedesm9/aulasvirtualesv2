@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.identity.internal.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.support.HashProbe;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +16,7 @@ class TenantUserAdminTest extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired org.springframework.context.ApplicationContext context;
 
     TestFixtures.ProvisionedTenant t;
     String admin;
@@ -168,5 +170,15 @@ class TenantUserAdminTest extends AbstractIntegrationTest {
         assertThat(put(url, admin, "{\"settings\":{\"lockout\":{\"threshold\":\"3\"}}}")).hasStatus(422);
         assertThat(put(url, admin, "{\"settings\":{\"password\":{\"nested\":{\"a\":1}}}}")).hasStatus(422);
         assertThat(put(url, admin, "{\"settings\":{\"password\":{\"minLength\":10,\"requireDigit\":false}}}")).hasStatusOk();
+    }
+
+    /** El Argon2 de la contraseña inicial se calcula antes de abrir la transacción del alta: no retiene una conexión del pool. */
+    @Test
+    void theInitialPasswordIsHashedWithNoConnectionHeld() throws Exception {
+        try (HashProbe probe = HashProbe.install(context)) {
+            createUser("sinconexion");
+            assertThat(probe.withConnection()).containsExactly(false);
+        }
+        assertThat(login("sinconexion", "ClaveUser123")).isNotBlank();
     }
 }

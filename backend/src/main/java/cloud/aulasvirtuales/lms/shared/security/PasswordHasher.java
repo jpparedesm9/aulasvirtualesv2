@@ -5,6 +5,10 @@ import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
@@ -22,6 +26,9 @@ public class PasswordHasher {
     static final int MAX_ARGON2_PARALLELISM = 1;
     private static final int MIN_ARGON2_MEMORY_KIB = 8;
     private static final int MAX_HASH_LENGTH = 256;
+    private static final int DEFAULT_MAX_CONCURRENT = 8;
+
+    private static final Logger log = LoggerFactory.getLogger(PasswordHasher.class);
 
     // Anclados (se usan con matches()), solo ASCII y con cuantificadores acotados: sin retroceso catastrófico.
     private static final Pattern BCRYPT = Pattern.compile("\\{bcrypt\\}\\$2[aby]\\$([0-9]{2})\\$[./A-Za-z0-9]{53}");
@@ -30,13 +37,35 @@ public class PasswordHasher {
 
     private final PasswordEncoder encoder;
     private final Semaphore permits;
+    private final int maxConcurrent;
 
+    /** Con el tope por defecto (el de {@link #concurrencyFor} sin configurar). */
     public PasswordHasher() {
-        this(new Semaphore(Math.max(2, Runtime.getRuntime().availableProcessors())));
+        this(new Semaphore(concurrencyFor(0, Runtime.getRuntime().availableProcessors())));
     }
+
+    /** {@code configured}: {@code app.security.password-hash-concurrency}; 0 o menos = por defecto. */
+    @Autowired
+    public PasswordHasher(@Value("${app.security.password-hash-concurrency:0}") int configured) {
+        this(new Semaphore(concurrencyFor(configured, Runtime.getRuntime().availableProcessors())));
+        log.info("Hash de contraseñas (Argon2): hasta {} cálculos a la vez", maxConcurrent);
+    }
+
+    /**
+     * Cuántos cálculos a la vez: lo configurado o, sin configurar, los núcleos que ve la JVM, nunca menos de 2 ni más de
+     * {@value #DEFAULT_MAX_CONCURRENT}. El techo importa en un servidor grande y compartido: la JVM puede ver decenas de núcleos (48 en
+     * producción) y un tope igual a todos ellos no frena nada.
+     */
+    static int concurrencyFor(int configured, int cores) {
+        return configured > 0 ? configured : Math.min(DEFAULT_MAX_CONCURRENT, Math.max(2, cores));
+    }
+
+    /** El tope de cálculos a la vez con el que se creó. */
+    public int maxConcurrent() { return maxConcurrent; }
 
     PasswordHasher(Semaphore permits) {
         this.permits = permits;
+        this.maxConcurrent = permits.availablePermits();
         Argon2PasswordEncoder argon2 = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
         DelegatingPasswordEncoder delegating = new DelegatingPasswordEncoder("argon2",
                 Map.of("argon2", argon2, "bcrypt", new BCryptPasswordEncoder()));
@@ -50,9 +79,10 @@ public class PasswordHasher {
     public boolean matches(String raw, String hash) { return costWithinLimits(hash) && limited(() -> encoder.matches(raw, hash)); }
 
     /**
-     * Como mucho tantos cálculos a la vez como permisos (por defecto, los núcleos): cada Argon2 ocupa 16 MiB y un núcleo entero durante
+     * Como mucho tantos cálculos a la vez como permisos ({@link #concurrencyFor}): cada Argon2 ocupa 16 MiB y un núcleo entero durante
      * decenas de milisegundos, y sin tope un aula que entra a la vez los lanza todos juntos (cientos de MiB de golpe y la CPU sin sitio
      * para el resto de peticiones). Quien no tiene permiso espera su turno; con hilos virtuales la espera no ocupa un hilo del sistema.
+     * Por eso quien llama no debe tener una transacción abierta: esperaría turno con una conexión del pool tomada.
      */
     private <T> T limited(Supplier<T> kdf) {
         permits.acquireUninterruptibly();

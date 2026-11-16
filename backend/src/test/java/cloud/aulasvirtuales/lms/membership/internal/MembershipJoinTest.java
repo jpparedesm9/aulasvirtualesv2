@@ -13,6 +13,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.HashProbe;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +33,7 @@ class MembershipJoinTest extends MembershipTestSupport {
     @Autowired Memberships memberships;
     @Autowired AccountConfirmations confirmations;
     @Autowired PasswordResetService resets;
+    @Autowired org.springframework.context.ApplicationContext context;
 
     private MvcTestResult publicGet(String host, String uri) { return mvc.get().uri(uri).header("Host", host).exchange(); }
 
@@ -399,5 +401,16 @@ class MembershipJoinTest extends MembershipTestSupport {
         String body = TenantApi.body(publicGet(t.host(), "/api/public/membership"));
         assertThat(TenantApi.<List<String>>json(publicGet(t.host(), "/api/public/membership"), "$.courses[0].*")).hasSize(3);
         assertThat(body).doesNotContain("idNumber", "nodeId", "shortName", "categoryId");
+    }
+
+    /** El alta es pública: el Argon2 de la contraseña se calcula antes de abrir la transacción del alta, sin retener una conexión. */
+    @Test
+    void thePasswordOfAJoinIsHashedWithNoConnectionHeld() {
+        freeOffer();
+        try (HashProbe probe = HashProbe.install(context)) {
+            assertThat(join("Nora", "nora@x.test", "ClaveSocia123")).hasStatusOk();
+            assertThat(probe.withConnection()).containsExactly(false);
+        }
+        assertThat(statusOf(userIdOf("nora@x.test"))).isEqualTo(UserAccount.UserStatusView.PENDING);
     }
 }

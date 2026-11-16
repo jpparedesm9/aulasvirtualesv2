@@ -3668,3 +3668,28 @@ ADR [[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]]. **Solo cambia
 **Con sesión (pendiente, con §38–§51):** entrar con una cuenta real, navegar (carga `/api/auth/me`), matricular a alguien y comprobar que ve el curso al momento.
 
 **Vuelta atrás:** `rollback.sh` a `v2.11.0` (V59 aditiva: no hace falta restaurar la base).
+
+## 53. Hash de contraseñas fuera de la transacción y tope configurable (sin publicar, sin migración)
+
+ADR [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]. **Solo cambia el backend**: los Workers no se redespliegan. **Sin migración.** Aún sin etiqueta: al publicar, es un cambio de `Z` (corrección sin esquema).
+
+**Variable nueva, opcional:** `APP_SECURITY_PASSWORD_HASH_CONCURRENCY` en el `.env` de `infra/` (ya declarada en `compose.prod.yml` para `app`). Cuántos Argon2 a la vez calcula cada réplica; cada uno ocupa 16 MiB y un núcleo.
+- Sin fijar o `0`: automático, los núcleos que ve la JVM, nunca menos de 2 ni más de 8. En el CT 103 (48 núcleos visibles) son **8** por réplica; antes eran 48.
+- `platform-app` usa siempre el automático.
+- El valor efectivo sale al arrancar: `docker logs <contenedor> 2>&1 | grep "Hash de contraseñas"` → «hasta N cálculos a la vez».
+
+**Qué cambia:**
+- El hash de la contraseña se calcula antes de abrir la transacción en: alta de una cuenta desde administración, cambio de contraseña del perfil, enlace de restablecimiento o de bienvenida, alta pública de membresía.
+- La clave de la automatrícula se comprueba fuera de la transacción; la matrícula con clave hace dos transacciones cortas en vez de una.
+- Al crear una cuenta, una contraseña que no cumple la política se rechaza antes de mirar si el correo ya existe.
+
+**Qué vigilar:**
+- Ingresos o matrículas con clave lentos con la CPU libre: el tope se queda corto; subir `APP_SECURITY_PASSWORD_HASH_CONCURRENCY` y recrear `app`.
+- CPU de `app` pegada al 100 % en una entrada masiva: bajarlo.
+- Conexiones activas del pool durante una matrícula masiva con clave: no deben llegar al máximo.
+
+**Humo sin sesión:** el de §52, y la línea «Hash de contraseñas (Argon2): hasta 8 cálculos a la vez» en el log de las dos `app` y de `platform-app`.
+
+**Con sesión:** crear una cuenta desde administración y entrar con ella; cambiar la contraseña desde el perfil; pedir «¿Olvidaste tu contraseña?» y completar el enlace; poner clave a la automatrícula de un curso y matricularse con una clave mala (rechazo) y con la buena.
+
+**Vuelta atrás:** `rollback.sh` a la etiqueta anterior (sin migración).

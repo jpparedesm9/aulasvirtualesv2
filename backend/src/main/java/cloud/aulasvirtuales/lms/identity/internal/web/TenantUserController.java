@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.identity.internal.web;
 
 import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.identity.NewUser;
+import cloud.aulasvirtuales.lms.identity.PreparedPassword;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.identity.UserCreated;
@@ -70,8 +71,10 @@ public class TenantUserController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("@perm.has('users:manage')")
     public UserWithRoles create(@Valid @RequestBody CreateUser body) {
-        UserAccount u = accounts.create(new NewUser(body.username(), body.email(), body.displayName(), body.password(),
-                body.locale() == null ? "es" : body.locale()));
+        // el hash (Argon2, caro a propósito) antes de abrir la transacción del alta: no retiene una conexión mientras se calcula
+        PreparedPassword password = accounts.preparePassword(body.password());
+        UserAccount u = accounts.create(new NewUser(body.username(), body.email(), body.displayName(), null,
+                body.locale() == null ? "es" : body.locale()), password);
         // la cuenta ya está confirmada: el correo de bienvenida (por defecto sí) no puede deshacer el alta
         events.publishEvent(new UserCreated(u.id(), !Boolean.FALSE.equals(body.sendWelcome())));
         return new UserWithRoles(u, permissions.rolesOf(u.id()));

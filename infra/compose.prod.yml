@@ -54,6 +54,8 @@ services:
       DB_MIGRATION_USER: ${DB_MIGRATION_USER:-aulas}
       DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?DB_MIGRATION_PASSWORD es obligatoria}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-8}
+      # Cálculos de Argon2 a la vez por réplica (docs/deploy.md §53). 0 = automático: núcleos visibles, entre 2 y 8.
+      APP_SECURITY_PASSWORD_HASH_CONCURRENCY: ${APP_SECURITY_PASSWORD_HASH_CONCURRENCY:-0}
       APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
       APP_PLATFORM_HOSTS: ${APP_PLATFORM_HOSTS:-${APP_BASE_DOMAIN},www.${APP_BASE_DOMAIN}}
       AUTH_ISSUER: ${AUTH_ISSUER:-https://${APP_BASE_DOMAIN}}

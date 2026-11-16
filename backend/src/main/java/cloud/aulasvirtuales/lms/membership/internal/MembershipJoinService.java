@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.billing.PayPalStatus;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.identity.NewUser;
+import cloud.aulasvirtuales.lms.identity.PreparedPassword;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.identity.UsernameSuggester;
@@ -111,11 +112,13 @@ public class MembershipJoinService {
         boolean free = offer.priceCents() == 0;
         MembershipOfferService.PayPalPlan plan = free ? null : offers.ensurePayPalPlan(tenantId);
         int price = free ? 0 : plan.priceCents();
-        NewUser newUser = new NewUser(UsernameSuggester.fromEmail(mail), mail, displayName.trim(), password, locale == null ? "es" : locale);
+        // El hash (Argon2, caro a propósito) antes de abrir la transacción del alta: no retiene una conexión del pool mientras se calcula.
+        PreparedPassword prepared = TenantContext.runAs(tenantId, () -> accounts.preparePassword(password));
+        NewUser newUser = new NewUser(UsernameSuggester.fromEmail(mail), mail, displayName.trim(), null, locale == null ? "es" : locale);
         MemberSub pending;
         try {
             pending = TenantContext.runAs(tenantId, () -> tx.execute(st -> {
-                UserAccount u = accounts.createPending(newUser);   // hash y plaza fuera del candado de altas (no se retiene durante el hash)
+                UserAccount u = accounts.createPending(newUser, prepared);   // la plaza, fuera del candado de altas
                 subs.lockJoins(tenantId);
                 throttle(tenantId, ipHash);
                 MemberSub s = MemberSub.pending(tenantId, u.id(), price, free ? MemberSource.FREE : MemberSource.PAYPAL);

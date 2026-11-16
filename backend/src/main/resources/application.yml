@@ -191,6 +191,10 @@ app:
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}
     rls-guard: ${APP_RLS_GUARD:true}
     reserved-slugs: www,api,app,admin,mail,static,cdn,assets,status,docs,auth,login,platform,internal,s3,admin-api,media
+  security:
+    # Cálculos de Argon2 (contraseñas y claves de matrícula) a la vez en esta réplica; cada uno ocupa 16 MiB y un núcleo.
+    # 0 = automático: los núcleos que ve la JVM, nunca menos de 2 ni más de 8. El valor efectivo sale en el log al arrancar.
+    password-hash-concurrency: 0
   auth:
     issuer: ${AUTH_ISSUER:https://aulasvirtuales.cloud}
     access-token-ttl: 15m

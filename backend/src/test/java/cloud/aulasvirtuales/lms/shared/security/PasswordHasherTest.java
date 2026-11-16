@@ -14,6 +14,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 class PasswordHasherTest {
@@ -68,6 +69,29 @@ class PasswordHasherTest {
         PasswordHasher saturated = new PasswordHasher(new Semaphore(0));
         assertTimeoutPreemptively(Duration.ofSeconds(2),
                 () -> assertThat(saturated.matches("x", argon2("m=4194304,t=2,p=1"))).isFalse());
+    }
+
+    // ---- cuántos a la vez: por defecto los núcleos, entre 2 y 8; el servidor de producción enseña 48 y sin techo el tope no frenaba nada
+
+    @Test
+    void byDefaultAsManyAtOnceAsCoresButBetweenTwoAndEight() {
+        assertThat(PasswordHasher.concurrencyFor(0, 1)).isEqualTo(2);
+        assertThat(PasswordHasher.concurrencyFor(0, 4)).isEqualTo(4);
+        assertThat(PasswordHasher.concurrencyFor(0, 48)).isEqualTo(8);
+    }
+
+    @Test
+    void aConfiguredLimitIsUsedAsIs() {
+        assertThat(PasswordHasher.concurrencyFor(1, 48)).isEqualTo(1);
+        assertThat(PasswordHasher.concurrencyFor(24, 4)).isEqualTo(24);
+        assertThat(new PasswordHasher(3).maxConcurrent()).isEqualTo(3);
+    }
+
+    /** La propiedad llega al bean: con el nombre mal escrito se quedaría el valor por defecto sin avisar. */
+    @Test
+    void theLimitComesFromConfiguration() {
+        new ApplicationContextRunner().withBean(PasswordHasher.class).withPropertyValues("app.security.password-hash-concurrency=3")
+                .run(context -> assertThat(context.getBean(PasswordHasher.class).maxConcurrent()).isEqualTo(3));
     }
 
     @Test

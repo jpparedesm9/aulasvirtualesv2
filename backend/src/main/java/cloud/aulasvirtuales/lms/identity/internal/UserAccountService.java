@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.identity.internal;
 import cloud.aulasvirtuales.lms.identity.NewUser;
 import cloud.aulasvirtuales.lms.identity.NewUserFromProvider;
 import cloud.aulasvirtuales.lms.identity.NewUserWithoutPassword;
+import cloud.aulasvirtuales.lms.identity.PreparedPassword;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.identity.UserSlotGuard;
@@ -67,11 +68,41 @@ public class UserAccountService implements UserAccounts {
         this.events = events;
     }
 
+    /** Lo que devuelve {@link #preparePassword}. No es un record: el hash no debe salir en un {@code toString}. */
+    private static final class Hashed implements PreparedPassword {
+        private final String hash;
+
+        Hashed(String hash) { this.hash = hash; }
+    }
+
+    private static String hashOf(PreparedPassword password) {
+        if (password instanceof Hashed hashed) return hashed.hash;
+        throw new IllegalArgumentException("Solo vale la contraseña que devuelve preparePassword");
+    }
+
+    /**
+     * SUPPORTS: no abre transacción. El hash es caro a propósito (Argon2: 16 MiB y decenas de milisegundos) y tiene un tope de cálculos
+     * a la vez; quien va a guardar el resultado llama aquí antes de abrir su transacción, para no retener una conexión del pool mientras
+     * se calcula ni mientras se espera turno.
+     */
     @Override
-    public UserAccount create(NewUser n) { return create(n, UserStatus.ACTIVE); }
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public PreparedPassword preparePassword(String raw) {
+        policy.validate(raw, policies.passwordRules());
+        return new Hashed(hasher.hash(raw));
+    }
 
     @Override
-    public UserAccount createPending(NewUser n) { return create(n, UserStatus.PENDING); }
+    public UserAccount create(NewUser n) { return create(n, UserStatus.ACTIVE, null); }
+
+    @Override
+    public UserAccount create(NewUser n, PreparedPassword password) { return create(n, UserStatus.ACTIVE, hashOf(password)); }
+
+    @Override
+    public UserAccount createPending(NewUser n) { return create(n, UserStatus.PENDING, null); }
+
+    @Override
+    public UserAccount createPending(NewUser n, PreparedPassword password) { return create(n, UserStatus.PENDING, hashOf(password)); }
 
     @Override
     public UserAccount createWithoutPassword(NewUserWithoutPassword n) {
@@ -128,15 +159,20 @@ public class UserAccountService implements UserAccounts {
         }).orElse(false);
     }
 
-    private UserAccount create(NewUser n, UserStatus status) {
+    /** {@code preparedHash} nulo: la contraseña viene en claro en {@code n} y se valida y se calcula aquí, dentro de la transacción. */
+    private UserAccount create(NewUser n, UserStatus status, String preparedHash) {
         String username = n.username().trim().toLowerCase();
         String email = n.email().trim();
         if (users.existsByEmailIgnoreCase(email) || users.existsByUsername(username)) {
             throw new DomainException(ErrorCode.CONFLICT);
         }
-        policy.validate(n.rawPassword(), policies.passwordRules());
+        String hash = preparedHash;
+        if (hash == null) {
+            policy.validate(n.rawPassword(), policies.passwordRules());
+            hash = hasher.hash(n.rawPassword());
+        }
         AppUser u = new AppUser(username, email, n.displayName().trim(), n.locale());
-        u.setPasswordHash(hasher.hash(n.rawPassword()));
+        u.setPasswordHash(hash);
         u.setStatus(status);
         // tope del plan (spec cobros A §8): toma el bloqueo por institución hasta el commit, así que va después del hash (caro), justo antes de insertar
         slotGuard.ifAvailable(UserSlotGuard::requireSlot);
@@ -259,10 +295,9 @@ public class UserAccountService implements UserAccounts {
     }
 
     @Override
-    public void changePassword(UUID userId, String raw) {
+    public void changePassword(UUID userId, PreparedPassword password) {
         AppUser u = users.findById(userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        policy.validate(raw, policies.passwordRules());
-        u.setPasswordHash(hasher.hash(raw));
+        u.setPasswordHash(hashOf(password));
     }
 
     /** NOT_SUPPORTED: LoginAttemptService es dueño de la única transacción (evita dos conexiones por login). */

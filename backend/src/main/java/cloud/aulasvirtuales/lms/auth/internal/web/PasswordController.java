@@ -61,7 +61,8 @@ public class PasswordController {
         }
         if (p.kind() != AuthenticatedPrincipal.Kind.USER) throw new DomainException(ErrorCode.FORBIDDEN);
         if (!accounts.verifyPassword(p.userId(), body.currentPassword())) throw new DomainException(ErrorCode.INVALID_CREDENTIALS);
-        accounts.changePassword(p.userId(), body.newPassword());
+        // preparada (política y hash) antes de la transacción que la guarda: el Argon2 no retiene una conexión del pool
+        accounts.changePassword(p.userId(), accounts.preparePassword(body.newPassword()));
         tokens.revokeAllForUser(p.userId());
         resets.notifyPasswordChanged(p.userId());
     }

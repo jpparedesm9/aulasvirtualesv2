@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.identity.NewUser;
+import cloud.aulasvirtuales.lms.identity.PreparedPassword;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.identity.UserSlotGuard;
@@ -177,12 +178,12 @@ class UserAccountServiceTest extends AbstractIntegrationTest {
     @Test
     void changePasswordEnforcesPolicyThenNewPasswordVerifies() {
         UserAccount u = accounts.create(new NewUser("cambio", "cambio@idn.test", "Cambio", "ClaveLarga123", "es"));
-        assertThatThrownBy(() -> accounts.changePassword(u.id(), "corta"))
+        assertThatThrownBy(() -> accounts.changePassword(u.id(), accounts.preparePassword("corta")))
                 .isInstanceOf(DomainException.class)
                 .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.PASSWORD_POLICY);
         assertThat(accounts.verifyPassword(u.id(), "ClaveLarga123")).isTrue();
 
-        accounts.changePassword(u.id(), "NuevaClave456");
+        accounts.changePassword(u.id(), accounts.preparePassword("NuevaClave456"));
         assertThat(accounts.verifyPassword(u.id(), "NuevaClave456")).isTrue();
         assertThat(accounts.verifyPassword(u.id(), "ClaveLarga123")).isFalse();
     }
@@ -215,6 +216,53 @@ class UserAccountServiceTest extends AbstractIntegrationTest {
         assertThat(proxied.verifyPassword(u.id(), "ClaveLarga123")).isTrue();
         assertThat(proxied.verifyPassword(u.id(), "otra")).isFalse();
         assertThat(inTransaction).containsExactly(false, false);
+    }
+
+    // ---- contraseña preparada: la política y el hash, antes de la transacción que la guarda
+
+    @Test
+    void anAccountCreatedWithAPreparedPasswordVerifiesWithIt() {
+        UserAccount active = accounts.create(new NewUser("prep", "prep@idn.test", "Prep", null, "es"), accounts.preparePassword("ClaveLarga123"));
+        assertThat(active.status()).isEqualTo(UserAccount.UserStatusView.ACTIVE);
+        assertThat(accounts.verifyPassword(active.id(), "ClaveLarga123")).isTrue();
+
+        UserAccount pending = accounts.createPending(new NewUser("pend", "pend@idn.test", "Pend", null, "es"), accounts.preparePassword("ClaveLarga456"));
+        assertThat(pending.status()).isEqualTo(UserAccount.UserStatusView.PENDING);
+        assertThat(accounts.verifyPassword(pending.id(), "ClaveLarga456")).isTrue();
+    }
+
+    @Test
+    void preparingAPasswordEnforcesThePolicy() {
+        assertThatThrownBy(() -> accounts.preparePassword("corta")).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.PASSWORD_POLICY);
+    }
+
+    /** Solo vale lo que devuelve {@code preparePassword}: nadie fija un hash a su gusto pasando su propia implementación. */
+    @Test
+    void aPreparedPasswordFromSomewhereElseIsRefused() {
+        UserAccount u = accounts.create(new NewUser("ajena", "ajena@idn.test", "Ajena", "ClaveLarga123", "es"));
+        assertThatThrownBy(() -> accounts.changePassword(u.id(), new PreparedPassword() { })).isInstanceOf(IllegalArgumentException.class);
+        assertThat(accounts.verifyPassword(u.id(), "ClaveLarga123")).isTrue();
+    }
+
+    /** Mismas anotaciones que le pone Spring (ver {@link #thePasswordIsVerifiedWithNoTransactionOpen}): preparar no abre transacción. */
+    @Test
+    void aPasswordIsPreparedWithNoTransactionOpen() {
+        List<Boolean> inTransaction = new ArrayList<>();
+        PasswordHasher probe = new PasswordHasher() {
+            @Override
+            public String hash(String raw) {
+                inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+                return super.hash(raw);
+            }
+        };
+        UserAccounts proxied = transactional(new UserAccountService(repo, probe, policy, policies, attempts, slotGuard, messages, events));
+
+        UserAccount u = proxied.create(new NewUser("sintx", "sintx@idn.test", "Sin Tx", null, "es"), proxied.preparePassword("ClaveLarga123"));
+        proxied.changePassword(u.id(), proxied.preparePassword("NuevaClave456"));
+
+        assertThat(inTransaction).containsExactly(false, false);
+        assertThat(accounts.verifyPassword(u.id(), "NuevaClave456")).isTrue();
     }
 
     private UserAccounts transactional(UserAccountService target) {

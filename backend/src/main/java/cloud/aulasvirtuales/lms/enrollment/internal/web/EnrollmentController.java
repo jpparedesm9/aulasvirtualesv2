@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.access.RoleView;
 import cloud.aulasvirtuales.lms.enrollment.internal.EnrolmentCsv;
 import cloud.aulasvirtuales.lms.enrollment.internal.EnrollmentService;
+import cloud.aulasvirtuales.lms.enrollment.internal.SelfEnrolment;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.EnrolMethod;
 import cloud.aulasvirtuales.lms.enrollment.internal.domain.Enrollment;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
@@ -95,10 +96,12 @@ public class EnrollmentController {
 
     private final EnrollmentService enrollment;
     private final Permissions permissions;
+    private final SelfEnrolment selfEnrolment;
 
-    public EnrollmentController(EnrollmentService enrollment, Permissions permissions) {
+    public EnrollmentController(EnrollmentService enrollment, Permissions permissions, SelfEnrolment selfEnrolment) {
         this.enrollment = enrollment;
         this.permissions = permissions;
+        this.selfEnrolment = selfEnrolment;
     }
 
     // ---- roles de curso y «mis cursos»
@@ -240,7 +243,7 @@ public class EnrollmentController {
 
     @PostMapping("/courses/{courseId}/self-enrol")
     public EnrollmentDto selfEnrol(@PathVariable UUID courseId, @Valid @RequestBody(required = false) SelfEnrolBody b) {
-        return EnrollmentDto.of(enrollment.selfEnrol(courseId, b == null ? null : b.methodId(), b == null ? null : b.key()));
+        return EnrollmentDto.of(selfEnrolment.enrol(courseId, b == null ? null : b.methodId(), b == null ? null : b.key()));
     }
 
     @DeleteMapping("/courses/{courseId}/self-enrol")

@@ -108,7 +108,7 @@ class PasswordlessAccountTest extends AbstractIntegrationTest {
         assertThat(failedCount(u.id())).isZero();
         assertThat(TenantContext.runAs(t.tenantId(), () -> accounts.findById(u.id()).orElseThrow().locked())).isFalse();
         // y al elegir su contraseña (restablecimiento) entra: nunca quedó bloqueada
-        TenantContext.runAs(t.tenantId(), () -> accounts.changePassword(u.id(), "ClaveNueva12345"));
+        TenantContext.runAs(t.tenantId(), () -> accounts.changePassword(u.id(), accounts.preparePassword("ClaveNueva12345")));
         assertThat(login("sin.clave", "ClaveNueva12345")).isEqualTo(200);
     }
 
