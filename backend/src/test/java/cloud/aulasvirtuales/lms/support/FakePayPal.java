@@ -71,6 +71,8 @@ public final class FakePayPal {
     private record FakeTransaction(String id, String status, String total, String fee, String currency, String time, Instant at) { }
     private final Map<String, List<FakeTransaction>> transactions = new ConcurrentHashMap<>();   // suscripción -> cobros (GET .../transactions)
     private volatile boolean failTransactionReads;   // GET .../transactions responde 500
+    private final Map<String, String> saleStates = new ConcurrentHashMap<>();   // saleId -> estado de GET /v1/payments/sale/{id}
+    private volatile boolean failSaleReads;   // GET /v1/payments/sale/{id} responde 503
 
     private FakePayPal() {
         try {
@@ -87,7 +89,7 @@ public final class FakePayPal {
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
     public void reset() { subs.clear(); plans.clear(); orders.clear(); sales.clear(); refundsByKey.clear(); refundIds.clear(); refundKeys.clear(); refundBodies.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false; failRefund = false; refundState = "completed"; refundOutage = false;
         refusedRefunds.clear(); refusedCancellations.clear(); failSubscriptionReads = false; lastWebhookEvent = null; omitNextBillingTime = false;
-        transactions.clear(); failTransactionReads = false; }
+        transactions.clear(); failTransactionReads = false; saleStates.clear(); failSaleReads = false; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), {@link #activate} no informa {@code next_billing_time}. */
     public void omitNextBillingTime(boolean omit) { omitNextBillingTime = omit; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la creación de planes de facturación falla con 422. */
@@ -136,6 +138,11 @@ public final class FakePayPal {
     }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), listar transacciones responde 500. */
     public void failTransactionReads(boolean fail) { failTransactionReads = fail; }
+
+    /** Estado que devuelve {@code GET /v1/payments/sale/{id}} (por defecto «refunded» si se le pidió un reembolso; si no, «completed»). */
+    public void saleState(String saleId, String state) { saleStates.put(saleId, state); }
+
+    public void failSaleReads(boolean fail) { failSaleReads = fail; }
     /** Ids de los reembolsos creados para la venta (uno por clave de idempotencia distinta). */
     public List<String> refundIds(String saleId) { return List.copyOf(refundIds.getOrDefault(saleId, List.of())); }
     /** Valores de {@code PayPal-Request-Id} recibidos para la venta, en orden de llegada (con repeticiones). */
@@ -301,6 +308,14 @@ public final class FakePayPal {
                             + (s.nextBillingTime() == null ? "" : ",\"billing_info\":{\"next_billing_time\":\"" + s.nextBillingTime() + "\"}")
                             // como PayPal: mientras espera la aprobación, la suscripción sigue ofreciendo su enlace de aprobación
                             + ("APPROVAL_PENDING".equals(s.status()) ? ",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/approve/" + s.id() + "\"}]" : "") + "}");
+                } else if (method.equals("GET") && path.matches("/v1/payments/sale/[^/]+")) {
+                    String saleId = path.split("/")[4];
+                    if (failSaleReads) {
+                        reply(ex, 503, "{\"name\":\"SERVICE_UNAVAILABLE\"}");
+                        return;
+                    }
+                    String state = saleStates.getOrDefault(saleId, refundIds.getOrDefault(saleId, List.of()).isEmpty() ? "completed" : "refunded");
+                    reply(ex, 200, "{\"id\":\"" + saleId + "\",\"state\":\"" + state + "\",\"amount\":{\"total\":\"" + sales.getOrDefault(saleId, "20.00") + "\",\"currency\":\"USD\"}}");
                 } else if (method.equals("POST") && path.matches("/v1/payments/sale/[^/]+/refund")) {
                     refundSale(ex, path.split("/")[4], n);
                 } else if (method.equals("POST") && path.matches("/v1/billing/subscriptions/[^/]+/cancel")) {

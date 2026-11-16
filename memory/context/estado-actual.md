@@ -8,6 +8,15 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
+## Reembolsos perdidos de membresías (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
+
+**Pedido por el usuario** (orden «1 → 2 → 4», «Sí, adelante»). ADR [[0122-repaso-de-reembolsos-perdidos-de-membresias]].
+- **Qué:** `LostRefundRecovery` (billing), diario y en una réplica: cobros de membresía `COMPLETED` de los últimos `hold_days` + 7 días → `GET /v1/payments/sale/{id}`; `refunded` = reembolso entero por el camino del webhook (ref. `recovered-refund:<venta>`, sin doble débito si el webhook llega luego); `partially_refunded`/otros → `WARN`. Sonda: `check` imprime el estado de cada venta y `RESULTADO estado-venta`.
+- **Pruebas:** `LostRefundRecoveryTest` 4/4; backend completo **4675/0** `BUILD SUCCESS`. Sonda probada contra un PayPal falso local (OK y FALLA).
+- **Falta:** comprobar en el sandbox que una venta de suscripción reembolsada responde `refunded` (reembolsar `5LE16506TE356910G` y repetir `check I-J1CYTT5XBTAF`); desplegar.
+- **`/tenant/design` (punto 4):** revisado y se deja en 306 KB (la galería se carga siempre; ver backlog).
+- **Notas de memoria** (v2.9.0 y Microsoft) ya en `main` (`e2c04c1e`).
+
 ## Despliegue `v2.9.0` (2026-11-16 11:14–11:17 UTC) — EN PRODUCCIÓN
 
 **Pedido por el usuario** («Desplegar ya»). Lleva los riesgos de producción de abajo (topes de login y del webhook de PayPal, `PAYMENT.FAILED` tardío, minutos de reunión una vez, índices de IA en una réplica, aviso al cerrar sesión). Guía: `docs/deploy.md` §49.

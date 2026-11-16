@@ -318,6 +318,19 @@ public class PayPalWebhookService {
         });
     }
 
+    /**
+     * Reembolso TOTAL cuyo webhook no llegó (ADR-0122), por el mismo camino que {@code PAYMENT.SALE.REFUNDED}: sin importe (el pago
+     * entero) y con la referencia {@link #recoveredRefundRef}. Si el webhook llega después, el libro mayor no debita más que el pago.
+     *
+     * @return la nota que habría guardado el evento ({@code null} = sin nota)
+     */
+    String replayRefund(String saleId) {
+        return saleReversed(recoveredRefundRef(saleId), "PAYMENT.SALE.REFUNDED", mapper.createObjectNode().put("sale_id", saleId));
+    }
+
+    /** Referencia externa de un reembolso recuperado por el repaso (no hay id de reembolso de PayPal). */
+    static String recoveredRefundRef(String saleId) { return "recovered-refund:" + saleId; }
+
     /** Importe reembolsado ({@code amount.total} del reembolso) limitado al del pago; si falta o no es válido, el pago entero. */
     static long refundedCents(JsonNode resource, int paymentCents) {
         try {

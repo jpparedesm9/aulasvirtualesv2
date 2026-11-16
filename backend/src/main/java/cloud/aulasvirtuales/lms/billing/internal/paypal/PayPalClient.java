@@ -193,6 +193,15 @@ public class PayPalClient {
         }
     }
 
+    /**
+     * Estado de una venta v1 ({@code GET /v1/payments/sale/{sale_id}}): {@code completed}, {@code partially_refunded}, {@code refunded},
+     * {@code pending} o {@code denied}, en minúsculas (vacío si falta). No dice cuánto se reembolsó. La misma familia de rutas que
+     * {@link #refundSale}: <a href="https://developer.paypal.com/api/deprecated/payments/v1/sale-get">Show sale details</a>.
+     */
+    public String saleState(PayPalConfig c, String saleId) {
+        return call(c, "GET", "/v1/payments/sale/" + saleId, null, "saleState").path("state").asString("").toLowerCase(java.util.Locale.ROOT);
+    }
+
     public void cancelSubscription(PayPalConfig c, String id, String reason) {
         call(c, "POST", "/v1/billing/subscriptions/" + id + "/cancel", mapper.createObjectNode().put("reason", reason), "cancelSubscription");
     }

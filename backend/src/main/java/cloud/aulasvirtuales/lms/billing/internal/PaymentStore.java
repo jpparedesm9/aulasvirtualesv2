@@ -115,6 +115,18 @@ public class PaymentStore {
                 .param("paid", SubscriptionStore.odt(paidAt)).update() == 1;
     }
 
+    /**
+     * Cobros de membresía (no tardíos) aún COMPLETED pagados desde {@code since}, los más antiguos primero: los que antes se vuelven
+     * retirables (ADR-0122).
+     */
+    @Transactional(readOnly = true)
+    public List<Payment> membershipSalesToVerify(Instant since, int limit) {
+        return jdbc.sql("SELECT " + COLS + " " + """
+                FROM billing_payment WHERE kind = 'MEMBERSHIP' AND status = 'COMPLETED' AND NOT late_charge AND paypal_sale_id IS NOT NULL
+                   AND paid_at >= :since ORDER BY paid_at, id LIMIT :l""")
+                .param("since", SubscriptionStore.odt(since)).param("l", limit).query(PaymentStore::map).list();
+    }
+
     /** Cobros tardíos (de cualquier tipo) aún sin reembolsar, los más antiguos primero. */
     @Transactional(readOnly = true)
     public List<LateCharge> lateChargesToRefund(int limit) {

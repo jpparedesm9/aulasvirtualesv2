@@ -13,6 +13,8 @@
 #       Lee la suscripción, sus transacciones de los últimos 35 días y los webhooks PAYMENT.SALE.COMPLETED/REFUNDED/REVERSED.
 #       RESULTADO ventana-35-dias: PayPal acepta la ventana que usa el repaso.
 #       RESULTADO id-venta: el id de cada transacción es el id de venta (resource.id) que trae el webhook.
+#       Estado de cada venta en GET /v1/payments/sale/{id} (el repaso de reembolsos perdidos, ADR-0122, espera «refunded»
+#       tras un reembolso total). RESULTADO estado-venta: lo comprueba si alguna transacción figura reembolsada.
 #
 #   ./infra/paypal-sandbox-probe.sh daily-plan
 #       Crea un producto, un plan diario de 1 USD y una suscripción, e imprime el enlace para aprobarla con una cuenta buyer.
@@ -27,7 +29,7 @@ if [[ -n ${PAYPAL_PROBE_API:-} ]]; then
 fi
 command -v jq >/dev/null || { echo "Falta jq"; exit 1; }
 
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 ask_creds() {
   : "${PAYPAL_CLIENT_ID:=}" "${PAYPAL_CLIENT_SECRET:=}"
@@ -76,6 +78,7 @@ check() {
   echo "RESULTADO ventana-35-dias: OK"
   jq -r '.transactions[]? | "  \(.id)  \(.status)  \(.time)  \(.amount_with_breakdown.gross_amount.value) \(.amount_with_breakdown.gross_amount.currency_code)  comisión \(.amount_with_breakdown.fee_amount.value // "-")"' <<<"$BODY"
   tx=$(jq -r '[.transactions[]?.id] | join(" ")' <<<"$BODY")
+  TXBODY=$BODY
 
   call GET "/v1/notifications/webhooks-events?event_type=PAYMENT.SALE.COMPLETED&page_size=100&start_time=$evfrom&end_time=$to"
   echo
@@ -90,6 +93,22 @@ check() {
     for s in $sales; do [[ " $tx " == *" $s "* ]] || missing+=" $s"; done
     if [[ -z $missing ]]; then echo "RESULTADO id-venta: OK (todas las ventas del webhook aparecen con el mismo id en transacciones)"
     else echo "RESULTADO id-venta: FALLA (ventas del webhook sin transacción con el mismo id:$missing)"; fi
+  fi
+
+  if [[ -n $tx ]]; then
+    echo
+    echo "== Estado de cada venta (GET /v1/payments/sale/{id})"
+    local t st refunded_tx mismatch=""
+    refunded_tx=$(jq -r '[.transactions[]? | select(.status == "REFUNDED" or .status == "PARTIALLY_REFUNDED") | .id] | join(" ")' <<<"$TXBODY")
+    for t in $tx; do
+      call GET "/v1/payments/sale/$t"
+      if [[ $CODE == 200 ]]; then st=$(jq -r '.state // "-"' <<<"$BODY"); else st="HTTP $CODE $(detail)"; fi
+      echo "  $t  $st"
+      [[ " $refunded_tx " == *" $t "* && $st != refunded && $st != partially_refunded ]] && mismatch+=" $t"
+    done
+    if [[ -z $refunded_tx ]]; then echo "RESULTADO estado-venta: SIN DATOS (ninguna venta reembolsada todavía)"
+    elif [[ -z $mismatch ]]; then echo "RESULTADO estado-venta: OK (las ventas reembolsadas responden refunded/partially_refunded)"
+    else echo "RESULTADO estado-venta: FALLA (reembolsadas en transacciones pero no en la venta:$mismatch)"; fi
   fi
 
   for ev in PAYMENT.SALE.REFUNDED PAYMENT.SALE.REVERSED; do
