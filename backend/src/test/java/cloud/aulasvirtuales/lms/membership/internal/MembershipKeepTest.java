@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.billing.CancelOrigin;
 import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
+import cloud.aulasvirtuales.lms.billing.SaleRecovery;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.membership.Memberships;
@@ -34,6 +35,7 @@ class MembershipKeepTest extends MembershipTestSupport {
     @Autowired Memberships memberships;
     @Autowired MembershipJoinService join;
     @Autowired LedgerService ledger;
+    @Autowired SaleRecovery sales;
 
     private record Member(String token, MemberSub sub) { }
 
@@ -466,6 +468,70 @@ class MembershipKeepTest extends MembershipTestSupport {
         assertThat(s.status()).isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(s.currentPeriodEnd()).isAfter(Instant.now().plus(Duration.ofDays(27)));
         assertThat(active(pred.userId())).isTrue();
+    }
+
+    /** Revisión del relleno: una venta legítima que aparece en PayPal después de que la fila venciera la reabre con su periodo y su asiento. */
+    @Test
+    void anExpiredRowIsReopenedByARecoveredLegitimateRenewal() {
+        MemberSub s = activeMember("keep32");
+        periodEndsNow(s);
+        Instant renewal = reload(s).currentPeriodEnd();
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        lifecycle.expireIfDue(reload(s), GRACE);
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        String saleId = "SALE-KX-" + UUID.randomUUID();
+        FakePayPal.get().charged(s.paypalSubscriptionId(), saleId, "15.00", "0.80", renewal);   // cobrada antes de la baja, sin webhook
+
+        assertThat(sales.recover(s.paypalSubscriptionId())).isEqualTo(1);
+
+        MemberSub after = reload(s);
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(after.cancelAtPeriodEnd()).isTrue();   // la baja sigue pedida para el fin del periodo nuevo
+        assertThat(after.currentPeriodEnd()).isAfter(Instant.now().plus(Duration.ofDays(27)));
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE paypal_sale_id = '" + saleId + "' AND NOT late_charge")).isEqualTo(1);
+        assertThat(ledgerEntries(s.id())).isPositive();
+        assertThat(active(s.userId())).isTrue();
+    }
+
+    /** Revisión del relleno: una transacción no COMPLETED de una membresía no se registra ni asienta (solo un aviso para revisarla). */
+    @Test
+    void aNonCompletedMembershipTransactionIsNeitherRecordedNorBooked() {
+        MemberSub s = activeMember("keep33");
+        long entries = ledgerEntries(s.id());
+        String saleId = "SALE-KP-" + UUID.randomUUID();
+        FakePayPal.get().transactionsOf(s.paypalSubscriptionId(), saleId, "PENDING", "15.00", "0.80", Instant.now().minusSeconds(60));
+
+        assertThat(sales.recover(s.paypalSubscriptionId())).isZero();
+
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE paypal_sale_id = '" + saleId + "'")).isZero();
+        assertThat(ledgerEntries(s.id())).isEqualTo(entries);
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    /** Revisión del relleno: el webhook y el repaso procesan la misma venta a la vez; queda un solo pago y una sola venta en el libro mayor. */
+    @Test
+    void theWebhookAndTheSweepRacingOnTheSameSaleBookItOnce() throws Exception {
+        MemberSub s = activeMember("keep34");
+        String saleId = "SALE-KR2-" + UUID.randomUUID();
+        Instant paidAt = Instant.now().minusSeconds(30);
+        FakePayPal.get().charged(s.paypalSubscriptionId(), saleId, "15.00", "0.80", paidAt);
+        String resource = "{\"id\":\"%s\",\"billing_agreement_id\":\"%s\",\"amount\":{\"total\":\"15.00\"},\"transaction_fee\":{\"value\":\"0.80\"},\"create_time\":\"%s\"}"
+                .formatted(saleId, s.paypalSubscriptionId(), paidAt);
+        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var hook = pool.submit(() -> { start.await(); return webhook("PAYMENT.SALE.COMPLETED", resource).getResponse().getStatus(); });
+            var sweep = pool.submit(() -> { start.await(); return sales.recover(s.paypalSubscriptionId()); });
+            assertThat(hook.get(30, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(sweep.get(30, java.util.concurrent.TimeUnit.SECONDS)).isBetween(0, 1);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE paypal_sale_id = '" + saleId + "'")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry l JOIN billing_payment p ON p.id = l.payment_id WHERE p.paypal_sale_id = '"
+                + saleId + "' AND l.kind = 'SALE'")).isEqualTo(1);
+        assertThat(sales.recover(s.paypalSubscriptionId())).isZero();   // ya consta: otra pasada no hace nada
     }
 
     @Test
