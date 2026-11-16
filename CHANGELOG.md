@@ -5,7 +5,7 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
-- (nada)
+- backend: cuestionarios, el recordatorio de 24 h también llega a quien tiene una excepción con cierre propio, 24 h antes de ese cierre y una sola vez (**V58 `quiz_override.reminder_sent_at`, additive**; la marca se reclama con un `UPDATE` condicional y se rearma si cambia el cierre de la excepción; `docs/deploy.md` §46).
 
 ## v2.10.0 (2026-11-16)
 

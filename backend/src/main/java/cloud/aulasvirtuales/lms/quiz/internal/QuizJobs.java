@@ -83,6 +83,7 @@ class QuizJobs {
     void tick(Instant now) {
         step("envío automático", () -> submitDue(now));
         step("recordatorio", () -> remind(now));
+        step("recordatorio de excepciones", () -> remindOverrides(now));
         step("vistas previas", () -> {
             int previews = Optional.ofNullable(tx.execute(st -> attempts.deletePreviewsStartedBefore(now.minus(PREVIEW_AGE)))).orElse(0);
             if (previews > 0) log.debug("Cuestionarios: {} vistas previas borradas", previews);
@@ -161,6 +162,35 @@ class QuizJobs {
                 })
                 .toList();
         notifier.reminder(c.courseId(), c.itemId(), item.get().title(), recipients);
+        // quien recibe este aviso por su cierre propio dentro de la ventana no recibe otro a la misma hora
+        quizzes.markOverrideRemindersSent(c.itemId(), recipients.stream().filter(ownClose::containsKey).toList(), now);
+    }
+
+    /**
+     * El recordatorio al cierre propio de cada excepción (cierre dentro de {@link #REMINDER_LEAD}, sin aviso): el mismo aviso, una vez,
+     * a esa persona si sigue matriculada y no tiene un intento enviado. Un curso de solo lectura se salta sin reclamar.
+     */
+    private void remindOverrides(Instant now) {
+        List<QuizStore.OverrideReminder> candidates = tx.execute(st -> {
+            List<QuizStore.OverrideReminder> due = quizzes.overrideReminderCandidates(now, REMINDER_LEAD);
+            Set<UUID> readOnly = courses.readOnlyAmong(due.stream().map(QuizStore.OverrideReminder::courseId).distinct().toList());
+            return due.stream().filter(c -> !readOnly.contains(c.courseId())).toList();
+        });
+        for (QuizStore.OverrideReminder c : candidates) {
+            try {
+                tx.executeWithoutResult(st -> remindOverride(c, now));
+            } catch (RuntimeException e) {
+                log.warn("Recordatorio de excepción de cuestionario fallido (ítem {}): {}", c.itemId(), e.getClass().getName());
+            }
+        }
+    }
+
+    /** Sin publicar no se avisa ni se marca; si no, se reclama la marca de la excepción y se avisa, o se deja marcada si ya no corresponde. */
+    private void remindOverride(QuizStore.OverrideReminder c, Instant now) {
+        Optional<ActivityItemView> item = materials.liveActivityItem(c.courseId(), c.itemId(), now, ItemKind.QUIZ);
+        if (item.isEmpty() || !quizzes.claimOverrideReminder(c.itemId(), c.userId(), now, REMINDER_LEAD)) return;
+        if (!enrollments.enrolledStudentIds(c.courseId()).contains(c.userId()) || attempts.submitterIds(c.itemId()).contains(c.userId())) return;
+        notifier.reminder(c.courseId(), c.itemId(), item.get().title(), List.of(c.userId()));
     }
 
     /**

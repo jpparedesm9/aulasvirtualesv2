@@ -181,6 +181,67 @@ class QuizJobsTest extends QuizFlowSupport {
         assertThat(reminded()).isTrue();
     }
 
+    @Test
+    void anExceptionGetsItsOwnReminderOnceAtItsOwnClose() {
+        UUID betoId = newStudent("beto");                                       // su excepción cierra en 5 h; el cierre general, en 3 días
+        UUID carlaId = newStudent("carla");                                     // la suya cierra en 3 días: aún no
+        closeIn(Duration.ofDays(3));
+        override(betoId, Duration.ofHours(5));
+        override(carlaId, Duration.ofDays(3));
+
+        tick(Instant.now());
+        tick(Instant.now().plusSeconds(60));                                    // ni el general ni una segunda pasada repiten
+
+        assertThat(notices(api.login("beto", "ClaveUser123"))).hasSize(1);
+        assertThat(notices(api.login("carla", "ClaveUser123"))).isEmpty();
+        assertThat(notices(student)).isEmpty();
+        assertThat(reminded()).isFalse();                                       // la marca general no se tocó
+        assertThat(overrideReminded(betoId)).isTrue();
+        assertThat(overrideReminded(carlaId)).isFalse();
+    }
+
+    @Test
+    void theExceptionReminderSkipsWhoSubmittedOrIsNotEnrolled() {
+        UUID betoId = newStudent("beto");
+        closeIn(Duration.ofDays(3));
+        override(betoId, Duration.ofHours(5));
+        override(studentId, Duration.ofHours(6));
+        assertThat(api.post(student, quiz(quizId) + "/attempts/" + started(student) + "/submit", "{}")).hasStatusOk();
+        tenantSql(j -> j.update("UPDATE enrollment SET status = 'SUSPENDED', effective = false WHERE user_id = ?::uuid", betoId.toString()));
+
+        tick(Instant.now());
+
+        assertThat(notices(student)).isEmpty();
+        assertThat(notices(api.login("beto", "ClaveUser123"))).isEmpty();
+    }
+
+    @Test
+    void whoseExceptionAndGeneralCloseBothFallInTheWindowGetsOneReminder() {
+        UUID betoId = newStudent("beto");
+        closeIn(Duration.ofHours(10));
+        override(betoId, Duration.ofHours(5));
+
+        tick(Instant.now());
+        tick(Instant.now().plusSeconds(60));
+
+        assertThat(notices(api.login("beto", "ClaveUser123"))).hasSize(1);
+        assertThat(notices(student)).hasSize(1);
+    }
+
+    @Test
+    void movingTheExceptionCloseRearmsItsReminder() {
+        UUID betoId = newStudent("beto");
+        closeIn(Duration.ofDays(3));
+        override(betoId, Duration.ofHours(5));
+        tick(Instant.now());
+        assertThat(overrideReminded(betoId)).isTrue();
+
+        override(betoId, Duration.ofHours(8));                                  // otro cierre propio: vuelve a avisar
+        assertThat(overrideReminded(betoId)).isFalse();
+        tick(Instant.now());
+        assertThat(notices(api.login("beto", "ClaveUser123"))).hasSize(2);
+    }
+
     // ------------------------------------------------------------------ limpiezas
 
     @Test
@@ -265,6 +326,11 @@ class QuizJobsTest extends QuizFlowSupport {
         var r = api.put(teacher, quiz(quizId) + "/overrides/" + userId,
                 "{\"closeAt\":\"%s\"}".formatted(Instant.now().plus(closeIn).truncatedTo(ChronoUnit.SECONDS)));
         assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+    }
+
+    private boolean overrideReminded(UUID userId) {
+        return tenantQuery(Boolean.class, "SELECT reminder_sent_at IS NOT NULL FROM quiz_override WHERE item_id = ?::uuid AND user_id = ?::uuid",
+                quizId, userId.toString());
     }
 
     private boolean reminded() {

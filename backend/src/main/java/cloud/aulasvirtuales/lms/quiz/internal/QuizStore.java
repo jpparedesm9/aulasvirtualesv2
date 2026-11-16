@@ -153,6 +153,42 @@ public class QuizStore {
                 .param("now", odt(now)).param("limit", odt(now.plus(lead))).param("item", itemId).update() == 1;
     }
 
+    /** Una excepción con cierre propio en la ventana del recordatorio, sin avisar. */
+    record OverrideReminder(UUID itemId, UUID courseId, UUID userId) { }
+
+    /** Excepciones de la institución cuyo cierre propio cae dentro de {@code lead} y sin recordatorio enviado. */
+    @Transactional(readOnly = true)
+    List<OverrideReminder> overrideReminderCandidates(Instant now, Duration lead) {
+        return jdbc.sql("""
+                SELECT o.item_id, i.course_id, o.user_id FROM quiz_override o JOIN course_item i ON i.id = o.item_id
+                 WHERE o.reminder_sent_at IS NULL AND o.close_at IS NOT NULL AND o.close_at > :now AND o.close_at <= :limit
+                 ORDER BY o.close_at, o.item_id, o.user_id""")
+                .param("now", odt(now)).param("limit", odt(now.plus(lead)))
+                .query((rs, n) -> new OverrideReminder(rs.getObject("item_id", UUID.class), rs.getObject("course_id", UUID.class),
+                        rs.getObject("user_id", UUID.class))).list();
+    }
+
+    /** Como {@link #claimReminder} para la excepción de la persona: solo quien consigue la fila avisa. */
+    @Transactional
+    boolean claimOverrideReminder(UUID itemId, UUID userId, Instant now, Duration lead) {
+        return jdbc.sql("""
+                UPDATE quiz_override SET reminder_sent_at = :now
+                 WHERE item_id = :item AND user_id = :user AND reminder_sent_at IS NULL AND close_at IS NOT NULL
+                   AND close_at > :now AND close_at <= :limit""")
+                .param("now", odt(now)).param("limit", odt(now.plus(lead))).param("item", itemId).param("user", userId).update() == 1;
+    }
+
+    /**
+     * Marca como avisadas las excepciones del cuestionario con cierre en la ventana: el recordatorio general ya llegó a esas personas,
+     * así que el suyo propio no las avisa dos veces.
+     */
+    @Transactional
+    void markOverrideRemindersSent(UUID itemId, Collection<UUID> userIds, Instant now) {
+        if (userIds.isEmpty()) return;
+        jdbc.sql("UPDATE quiz_override SET reminder_sent_at = :now WHERE item_id = :item AND user_id IN (:users) AND reminder_sent_at IS NULL")
+                .param("now", odt(now)).param("item", itemId).param("users", userIds).update();
+    }
+
     /** Intentos reales (no de vista previa) del cuestionario; con uno ya, la estructura queda bloqueada. */
     @Transactional(readOnly = true)
     public int realAttempts(UUID itemId) {
@@ -263,7 +299,9 @@ public class QuizStore {
                 INSERT INTO quiz_override (id, tenant_id, item_id, user_id, open_at, close_at, time_limit_minutes, max_attempts)
                 VALUES (:id, :tenant, :item, :user, :open, :close, :limit, :attempts)
                 ON CONFLICT (item_id, user_id) DO UPDATE SET open_at = EXCLUDED.open_at, close_at = EXCLUDED.close_at,
-                       time_limit_minutes = EXCLUDED.time_limit_minutes, max_attempts = EXCLUDED.max_attempts""")
+                       time_limit_minutes = EXCLUDED.time_limit_minutes, max_attempts = EXCLUDED.max_attempts,
+                       reminder_sent_at = CASE WHEN quiz_override.close_at IS DISTINCT FROM EXCLUDED.close_at THEN NULL
+                                               ELSE quiz_override.reminder_sent_at END""")
                 .param("id", UUID.randomUUID()).param("tenant", TenantContext.require()).param("item", itemId)
                 .param("user", o.userId()).param("open", odt(o.openAt())).param("close", odt(o.closeAt()))
                 .param("limit", o.timeLimitMinutes()).param("attempts", o.maxAttempts()).update();
