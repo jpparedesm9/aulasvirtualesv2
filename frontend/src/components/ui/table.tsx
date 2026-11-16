@@ -15,7 +15,9 @@ const role = (stack: boolean, r: string) => (stack ? r : undefined);
 /** `stack`: modo apilado opt-in para pantallas estrechas. Las celdas usan `label`, `primary` y `detail`; el encabezado sigue para lectores de pantalla. */
 export function Table({ className, stack, ...p }: HTMLAttributes<HTMLTableElement> & { stack?: boolean }) {
   return (
-    <div className="w-full overflow-x-auto rounded-xl ring-1 ring-inset ring-border-subtle">
+    // `relative`: los textos `sr-only` (absolutos) de las celdas se quedan dentro del desplazamiento; sin él, una tabla ancha ensancha la
+    // página a 320 px (lo mismo que la cuadrícula del libro).
+    <div className="relative w-full overflow-x-auto rounded-xl ring-1 ring-inset ring-border-subtle">
       <StackContext.Provider value={!!stack}>
         <table role={role(!!stack, 'table')} data-stack={stack || undefined} className={cn('w-full border-collapse text-sm', className)} {...p} />
       </StackContext.Provider>

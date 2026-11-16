@@ -11,14 +11,14 @@ vi.mock('@/lib/auth/server', () => ({
   serverApiOrNull: (...a: unknown[]) => m.serverApiOrNull(...a),
 }));
 vi.mock('./lazy', () => ({
-  LazyGradebookView: ({ courseId, canGrade, canViewAll, canUpdate }: { courseId: string; canGrade: boolean; canViewAll: boolean; canUpdate: boolean }) =>
-    <p>libro:{courseId}:{String(canGrade)}:{String(canViewAll)}:{String(canUpdate)}</p>,
+  LazyGradebookView: ({ courseId, canGrade, canViewAll, canUpdate, initialTab }: { courseId: string; canGrade: boolean; canViewAll: boolean; canUpdate: boolean; initialTab: string }) =>
+    <p>libro:{courseId}:{String(canGrade)}:{String(canViewAll)}:{String(canUpdate)}<span>pestaña:{initialTab}</span></p>,
   LazyStructurePanel: ({ courseId, canManage, standalone }: { courseId: string; canManage: boolean; standalone: boolean }) =>
     <p>estructura:{courseId}:{String(canManage)}:{String(standalone)}</p>,
   LazyMyGradesView: ({ courseId, initial }: { courseId: string; initial: { official: { value: number } } }) => <p>mis notas:{courseId}:{initial.official.value}</p>,
 }));
 
-const params = { params: Promise.resolve({ id: 'c1' }) };
+const params = { params: Promise.resolve({ id: 'c1' }), searchParams: Promise.resolve({}) };
 const respond = (access: Partial<CourseAccess> | null, c: unknown = course(), mine: unknown = null) =>
   m.serverApiOrNull.mockImplementation(async (path: string) => (path.endsWith('/access') ? access : path.endsWith('/gradebook/me') ? mine : c));
 
@@ -32,6 +32,18 @@ describe('grades page', () => {
     expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/access', 'tok');
     expect(screen.getByText('libro:c1:true:false:true')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Ruta de navegación' })).toHaveTextContent('Calificaciones');
+  });
+
+  it('la pestaña de la URL (`?tab=structure`) abre la estructura, solo para quien administra el libro', async () => {
+    respond({ canGrade: true, canViewAllGrades: false, canUpdate: true });
+    render(await GradesPage({ ...params, searchParams: Promise.resolve({ tab: 'structure' }) }));
+    expect(screen.getByText('pestaña:structure')).toBeInTheDocument();
+  });
+
+  it('sin course:update la pestaña de la URL no abre la estructura', async () => {
+    respond({ canGrade: true, canViewAllGrades: false, canUpdate: false });
+    render(await GradesPage({ ...params, searchParams: Promise.resolve({ tab: 'structure' }) }));
+    expect(screen.getByText('pestaña:grid')).toBeInTheDocument();
   });
 
   it('quien solo ve todas las notas también entra', async () => {

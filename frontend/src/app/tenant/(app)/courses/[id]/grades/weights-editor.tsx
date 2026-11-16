@@ -3,29 +3,17 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Input, Skeleton, useToast } from '@/components/ui';
 import { structureApi } from '@/lib/gradebook/api';
-import { errorKey, fieldProblems, isConflict, STALE, structureErrorKey, type FieldProblem } from '@/lib/gradebook/errors';
+import { fieldProblems, isConflict, STALE } from '@/lib/gradebook/errors';
 import { formatDecimal, formatPercent, parseDecimal, type ParsedDecimal } from '@/lib/gradebook/format';
 import { useGradebookStructure, useStructureWrite } from '@/lib/gradebook/hooks';
 import { childKey, childName, childWeight, findCategory, omittableTask, percentChildren, weightsPayload, type WeightedChild } from '@/lib/gradebook/tree';
 import type { WeightInput } from '@/lib/gradebook/types';
+import { useProblemText } from './problem-text';
 
 const HUNDRED = 10_000;           // 100,00 % en centésimas
 const RANGE = { min: 0, max: 100 };
 
-/**
- * Textos de los errores de una escritura de la estructura: `ofField`, el de un 422 por campo (con su suma, si la trae); `ofError`, el del
- * primer 422 o, si no lo hay, el del código del dominio.
- */
-export function useProblemText() {
-  const t = useTranslations('gradebook');
-  const locale = useLocale();
-  const ofField = (p: FieldProblem) => t(structureErrorKey(p.reason) as 'errors.generic', { sum: formatPercent(p.sum ?? 0, locale) });
-  const ofError = (e: unknown): string => {
-    const p = fieldProblems(e)[0];
-    return p ? ofField(p) : t(errorKey(e) as 'errors.generic');
-  };
-  return { ofField, ofError };
-}
+export { useProblemText };
 
 /** Un reparto en edición: lo escrito en cada campo (o, si no se tocó, el porcentaje actual), su valor en centésimas y la suma en vivo. */
 export interface WeightDraft {

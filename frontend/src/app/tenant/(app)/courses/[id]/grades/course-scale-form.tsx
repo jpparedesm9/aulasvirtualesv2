@@ -60,7 +60,8 @@ function ScaleForm({ courseId, data, canManage, onRefetch }: { courseId: string;
       toast({ title: t('saved'), tone: 'success' });
     } catch (err) {
       if (isConflict(err)) { setError(t('conflict')); onRefetch(); return; }
-      if (isApiError(err) && err.code === 'GRADEBOOK_OVERRIDE_FORBIDDEN') { onRefetch(); return; }      // la sección queda de solo lectura con el aviso
+      // La relectura deja la sección de solo lectura con el mismo aviso; se pone ya, por si la relectura falla (red, servidor caído).
+      if (isApiError(err) && err.code === 'GRADEBOOK_OVERRIDE_FORBIDDEN') { setError(tg('errors.GRADEBOOK_OVERRIDE_FORBIDDEN')); onRefetch(); return; }
       const byField = problemsByField(err);
       const mine = {
         scale: byField.scale ? t('scaleInvalid') : undefined,

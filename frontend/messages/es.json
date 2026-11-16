@@ -4600,7 +4600,8 @@
       "id": "Identificador {id}",
       "newId": "Nuevo: el identificador se asigna al guardar.",
       "remove": "Quitar {name}",
-      "untitled": "sin nombre",
+      "untitledAt": "sin nombre (n.º {position})",
+      "full": "Como mucho {max} en cada nivel.",
       "save": "Guardar la plantilla",
       "saved": "Plantilla guardada.",
       "fixErrors": "Revisa los datos marcados."
@@ -4921,7 +4922,8 @@
         "out_of_scale": "La nota mínima está fuera de la escala.",
         "activity_read_only": "Las tareas se editan en su pantalla.",
         "activity_always_published": "Las tareas siempre son visibles para los estudiantes.",
-        "percent_without_children": "Con porcentajes hace falta al menos una categoría dentro (si no, sus tareas quedarían al 0 %): añade una o usa la suma de puntos."
+        "percent_without_children": "Con porcentajes hace falta al menos una categoría dentro (si no, sus tareas quedarían al 0 %): añade una o usa la suma de puntos.",
+        "too_many": "Como mucho 20 en cada nivel: quita alguno."
       },
       "scale": {
         "title": "Escala y nota mínima del curso",

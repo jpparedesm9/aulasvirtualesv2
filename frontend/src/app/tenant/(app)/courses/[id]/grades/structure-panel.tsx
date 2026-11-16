@@ -1,7 +1,7 @@
 'use client';
 import { MoreHorizontal } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ReadOnlyNotice } from '@/components/app/read-only-notice';
 import {
   Alert, AlertDialog, AlertDialogContent, Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton, Skeleton, useToast,
@@ -13,12 +13,17 @@ import { formatPercent, formatPoints } from '@/lib/gradebook/format';
 import { useGradebookStructure, useInvalidateGradebook, useStructureWrite } from '@/lib/gradebook/hooks';
 import { closedIn, findCategory, flatten, hasWeightedChildren, itemKey, itemParent, lockedForAdd, MAX_DEPTH, percentChildren, type Placed } from '@/lib/gradebook/tree';
 import type { StructureCategory, StructureItem } from '@/lib/gradebook/types';
-import { CategoryDialog } from './category-dialog';
-import { CloseBlockDialog } from './close-block-dialog';
 import { CourseScaleForm } from './course-scale-form';
-import { ItemDialog } from './item-dialog';
-import { DeleteDialog, MoveDialog, type NodeRef } from './leave-dialogs';
-import { useProblemText, WeightsEditor } from './weights-editor';
+import type { NodeRef } from './leave-dialogs';
+import { useProblemText } from './problem-text';
+
+// Los diálogos solo se abren a petición: cada uno en su chunk, que se baja al abrirlo (no al montar el panel).
+const CategoryDialog = lazy(() => import('./category-dialog').then((m) => ({ default: m.CategoryDialog })));
+const CloseBlockDialog = lazy(() => import('./close-block-dialog').then((m) => ({ default: m.CloseBlockDialog })));
+const ItemDialog = lazy(() => import('./item-dialog').then((m) => ({ default: m.ItemDialog })));
+const MoveDialog = lazy(() => import('./leave-dialogs').then((m) => ({ default: m.MoveDialog })));
+const DeleteDialog = lazy(() => import('./leave-dialogs').then((m) => ({ default: m.DeleteDialog })));
+const WeightsEditor = lazy(() => import('./weights-editor').then((m) => ({ default: m.WeightsEditor })));
 
 type Dialog =
   | { kind: 'category'; mode: { create: string } | { edit: string } }
@@ -145,12 +150,14 @@ export function StructurePanel({ courseId, course, canManage, standalone = false
       </section>
       <CourseScaleForm courseId={courseId} canManage={canManage} />
 
+      <Suspense fallback={null}>
       {dialog?.kind === 'category' ? <CategoryDialog courseId={courseId} mode={dialog.mode} open onOpenChange={close} onDone={done} /> : null}
       {dialog?.kind === 'item' ? <ItemDialog courseId={courseId} mode={dialog.mode} open onOpenChange={close} onDone={done} /> : null}
       {dialog?.kind === 'weights' ? <WeightsEditor courseId={courseId} parentId={dialog.parentId} open onOpenChange={close} onDone={done} /> : null}
       {dialog?.kind === 'move' ? <MoveDialog courseId={courseId} target={dialog.target} open onOpenChange={close} onDone={left(dialog.target)} /> : null}
       {dialog?.kind === 'delete' ? <DeleteDialog courseId={courseId} target={dialog.target} open onOpenChange={close} onDone={left(dialog.target)} /> : null}
       {dialog?.kind === 'close' ? <CloseBlockDialog courseId={courseId} category={dialog.category} mode={dialog.mode} open onOpenChange={close} onDone={() => void invalidate()} /> : null}
+      </Suspense>
       <AlertDialog open={templateOpen} onOpenChange={setTemplateOpen}>
         <AlertDialogContent title={t('applyTemplate')} description={t('applyTemplateBody')} confirmLabel={t('applyTemplateConfirm')} cancelLabel={tc('cancel')} onConfirm={applyTemplate} />
       </AlertDialog>

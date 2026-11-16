@@ -4600,7 +4600,8 @@
       "id": "Identifier {id}",
       "newId": "New: the identifier is assigned on save.",
       "remove": "Remove {name}",
-      "untitled": "untitled",
+      "untitledAt": "untitled (no. {position})",
+      "full": "At most {max} on each level.",
       "save": "Save the template",
       "saved": "Template saved.",
       "fixErrors": "Check the highlighted fields."
@@ -4921,7 +4922,8 @@
         "out_of_scale": "The passing grade is outside the scale.",
         "activity_read_only": "Assignments are edited on their own screen.",
         "activity_always_published": "Assignments are always visible to students.",
-        "percent_without_children": "Percentages need at least one category inside (otherwise its tasks would count 0 %): add one or use a sum of points."
+        "percent_without_children": "Percentages need at least one category inside (otherwise its tasks would count 0 %): add one or use a sum of points.",
+        "too_many": "At most 20 on each level: remove some."
       },
       "scale": {
         "title": "Course scale and passing grade",

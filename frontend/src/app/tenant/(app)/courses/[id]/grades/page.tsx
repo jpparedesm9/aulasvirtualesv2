@@ -14,8 +14,9 @@ import { LazyGradebookView, LazyMyGradesView, LazyStructurePanel } from './lazy'
  * Ver la estructura es una lectura: sigue al permiso real (`canViewAsEditor`), no a `canUpdate`, que baja con el periodo cerrado; así quien
  * solo administra el curso la sigue viendo (de solo lectura) en un periodo cerrado en vez de caer en el acceso denegado.
  */
-export default async function GradesPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function GradesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {
   const { id } = await params;
+  const { tab } = await searchParams;
   const { access } = await requireSession(`/courses/${id}/grades`);
   const enc = encodeURIComponent(id);
   const [caps, course] = await Promise.all([
@@ -38,7 +39,8 @@ export default async function GradesPage({ params }: { params: Promise<{ id: str
     <div className="mx-auto w-full max-w-7xl px-5 py-8">
       <CourseBreadcrumbs courseId={id} course={course} trail={[{ msg: 'gradebook.title' }]} />
       {caps.canGrade || caps.canViewAllGrades
-        ? <LazyGradebookView courseId={id} course={course} canGrade={caps.canGrade} canViewAll={caps.canViewAllGrades} canUpdate={editor} />
+        ? <LazyGradebookView courseId={id} course={course} canGrade={caps.canGrade} canViewAll={caps.canViewAllGrades} canUpdate={editor}
+          initialTab={tab === 'structure' && editor ? 'structure' : 'grid'} />
         : <LazyStructurePanel courseId={id} course={course} canManage={caps.canUpdate && !course.readOnly} standalone />}
     </div>
   );

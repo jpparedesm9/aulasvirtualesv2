@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils/cn';
 
 const HUNDRED = 10_000;          // 100,00 % en centésimas
 const MAX_NAME = 100;
+/** Hermanos por nivel, como `TemplateValidator.MAX_CHILDREN`. */
+export const MAX_SIBLINGS = 20;
 const WEIGHT = { min: 0, max: 100 };
 
 /**
@@ -35,12 +37,13 @@ const nextKey = () => ++lastKey;
 /**
  * Reglas de la plantilla, como `TemplateValidator` y con sus mismas rutas: nombre de 1 a 100, porcentaje de 0 a 100 con 2 decimales, fin no
  * anterior al inicio, una suma de puntos sin categorías, unos porcentajes con al menos una (si no, sus tareas quedarían al 0 % sin aviso),
- * los porcentajes de cada nivel suman exactamente 100,00 y los bloques hermanos con las dos fechas no se cruzan (el error va al inicio del
- * segundo).
+ * los porcentajes de cada nivel suman exactamente 100,00, como mucho {@link MAX_SIBLINGS} por nivel (`too_many`, en la ruta del nivel) y
+ * los bloques hermanos con las dos fechas no se cruzan (el error va al inicio del segundo).
  */
 export function validateTemplate(nodes: NodeDraft[]): Problems {
   const out: Problems = {};
   const level = (list: NodeDraft[], path: string, depth: number) => {
+    if (list.length > MAX_SIBLINGS) out[path] = { reason: 'too_many' };
     list.forEach((n, i) => {
       const at = `${path}[${i}]`;
       const name = n.name.trim();
@@ -168,9 +171,13 @@ export function TemplateEditor({ initial }: { initial: GradingTemplate }) {
     );
   };
 
-  const renderNode = (n: NodeDraft, path: string, depth: 1 | 2) => {
+  /** Aviso bajo los botones de añadir de un nivel lleno (los botones quedan deshabilitados). */
+  const full = (list: NodeDraft[]) => (list.length >= MAX_SIBLINGS ? <p className="text-sm text-fg-muted">{t('full', { max: MAX_SIBLINGS })}</p> : null);
+
+  /** `position`: «2» en el primer nivel, «2.1» dentro: un nodo sin nombre se nombra por ella, así ningún nombre accesible se repite. */
+  const renderNode = (n: NodeDraft, path: string, depth: 1 | 2, position: string) => {
     const f = (name: string) => `${uid}-${n.key}-${name}`;
-    const label = n.name.trim() || t('untitled');
+    const label = n.name.trim() || t('untitledAt', { position });
     const err = (name: string) => message(`${path}.${name}`);
     const childPath = `${path}.children`;
     const childrenProblem = problems[childPath] && problems[childPath].reason !== 'weights_must_sum_100' ? message(childPath) : null;
@@ -217,14 +224,18 @@ export function TemplateEditor({ initial }: { initial: GradingTemplate }) {
           </div>
           {n.children.length > 0 ? (
             <div className="grid gap-4">
-              <ol aria-label={t('childrenOf', { name: label })} className="grid gap-4">{n.children.map((c, j) => renderNode(c, `${childPath}[${j}]`, 2))}</ol>
+              <ol aria-label={t('childrenOf', { name: label })} className="grid gap-4">{n.children.map((c, j) => renderNode(c, `${childPath}[${j}]`, 2, `${position}.${j + 1}`))}</ol>
               {sumLine(n.children, childPath)}
             </div>
           ) : null}
           {childrenProblem && n.children.length === 0 ? <p className="text-sm font-medium text-status-danger-fg">{childrenProblem}</p> : null}
           {depth === 1 && n.method === 'PERCENT' ? (
             // El nombre del bloque solo va en el nombre accesible: en el texto visible, uno largo no cabría en 320 px (el botón no parte líneas).
-            <div><Button size="sm" variant="secondary" aria-label={t('addChild', { name: label })} onClick={() => update(n.key, (x) => ({ ...x, children: [...x.children, blank('CATEGORY')] }))}>{t('addCategory')}</Button></div>
+            <div className="grid gap-2">
+              <div><Button size="sm" variant="secondary" aria-label={t('addChild', { name: label })} disabled={n.children.length >= MAX_SIBLINGS}
+                onClick={() => update(n.key, (x) => ({ ...x, children: [...x.children, blank('CATEGORY')] }))}>{t('addCategory')}</Button></div>
+              {full(n.children)}
+            </div>
           ) : null}
         </fieldset>
       </li>
@@ -246,13 +257,16 @@ export function TemplateEditor({ initial }: { initial: GradingTemplate }) {
         </div>
         {nodes.length === 0 ? <p className="text-sm text-fg-muted">{t('empty')}</p> : (
           <div className="grid gap-4">
-            <ol aria-label={t('nodes')} className="grid gap-5">{nodes.map((n, i) => renderNode(n, `nodes[${i}]`, 1))}</ol>
+            <ol aria-label={t('nodes')} className="grid gap-5">{nodes.map((n, i) => renderNode(n, `nodes[${i}]`, 1, String(i + 1)))}</ol>
             {sumLine(nodes, 'nodes')}
           </div>
         )}
-        <div className="flex flex-wrap gap-4">
-          <Button variant="secondary" onClick={() => { edited(); setNodes((old) => [...old, blank('BLOCK')]); }}>{t('addBlock')}</Button>
-          <Button variant="secondary" onClick={() => { edited(); setNodes((old) => [...old, blank('CATEGORY')]); }}>{t('addCategory')}</Button>
+        <div className="grid gap-2">
+          <div className="flex flex-wrap gap-4">
+            <Button variant="secondary" disabled={nodes.length >= MAX_SIBLINGS} onClick={() => { edited(); setNodes((old) => [...old, blank('BLOCK')]); }}>{t('addBlock')}</Button>
+            <Button variant="secondary" disabled={nodes.length >= MAX_SIBLINGS} onClick={() => { edited(); setNodes((old) => [...old, blank('CATEGORY')]); }}>{t('addCategory')}</Button>
+          </div>
+          {full(nodes)}
         </div>
         <div><Button type="submit" loading={save.isPending}>{t('save')}</Button></div>
       </form>

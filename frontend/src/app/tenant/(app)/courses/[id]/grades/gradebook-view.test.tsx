@@ -1,3 +1,4 @@
+import { useRouter } from 'next/navigation';
 import type { GroupDto } from '@/lib/groups/types';
 import type { GridView } from '@/lib/gradebook/types';
 import { expectNoA11yViolations } from '@/test/a11y';
@@ -34,8 +35,9 @@ function mockApi(initial: GridView = grid(), h: Handler = () => undefined) {
   });
 }
 
-const show = (over: { canGrade?: boolean; canViewAll?: boolean; canUpdate?: boolean; readOnly?: boolean } = {}) =>
-  render(<GradebookView courseId="c1" course={course({ readOnly: over.readOnly ?? false })} canGrade={over.canGrade ?? true} canViewAll={over.canViewAll ?? false} canUpdate={over.canUpdate ?? true} />);
+const show = (over: { canGrade?: boolean; canViewAll?: boolean; canUpdate?: boolean; readOnly?: boolean; initialTab?: 'grid' | 'structure' } = {}) =>
+  render(<GradebookView courseId="c1" course={course({ readOnly: over.readOnly ?? false })} canGrade={over.canGrade ?? true} canViewAll={over.canViewAll ?? false} canUpdate={over.canUpdate ?? true}
+    initialTab={over.initialTab} />);
 
 const cellAt = (r: number, c: number) => {
   const el = document.querySelector<HTMLElement>(`[data-r="${r}"][data-c="${c}"]`);
@@ -490,8 +492,17 @@ describe('GradebookView', () => {
     await userEvent.click(within(tabs).getByRole('tab', { name: 'Estructura' }));
     expect(await screen.findByRole('list', { name: 'Estructura del libro' })).toBeInTheDocument();
     expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    expect(useRouter().replace).toHaveBeenLastCalledWith('/?tab=structure', { scroll: false });
     await userEvent.click(within(tabs).getByRole('tab', { name: 'Notas' }));
     expect(await screen.findByRole('grid', { name: 'Calificaciones' })).toBeInTheDocument();
+    expect(useRouter().replace).toHaveBeenLastCalledWith('/', { scroll: false });
+  });
+
+  it('abre en la pestaña que trae la URL', async () => {
+    mockApi(grid(), ({ url }) => (url.endsWith('/gradebook/structure') ? Response.json(tree()) : url.endsWith('/gradebook/settings') ? Response.json(settings()) : undefined));
+    show({ initialTab: 'structure' });
+    expect(await screen.findByRole('list', { name: 'Estructura del libro' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Estructura' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('sin course:update no hay pestaña de estructura', async () => {

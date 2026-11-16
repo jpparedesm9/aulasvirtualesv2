@@ -1,5 +1,6 @@
 'use client';
 import { ChevronDown, Download, Upload } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ReadOnlyNotice } from '@/components/app/read-only-notice';
@@ -14,14 +15,18 @@ import type { CellValue, ExportView, GridCategory, GridColumn } from '@/lib/grad
 import { GroupFilter } from '../group-filter';
 import { useDebounced } from '../use-debounced';
 import type { CellInput } from './cell-editor';
-import { CellHistoryDialog } from './cell-history-dialog';
-import { CloseBlockDialog } from './close-block-dialog';
-import { ExemptDialog } from './exempt-dialog';
 import { closedIn, GradeGrid, type CellRef, type CommitOutcome } from './grade-grid';
-import { GradebookImportDialog } from './import-dialog';
 
 /** El editor de la estructura solo se baja al abrir su pestaña (no cuenta en lo que la ruta necesita para quedar usable). */
 const StructurePanel = lazy(() => import('./structure-panel').then((m) => ({ default: m.StructurePanel })));
+// Los diálogos de la cuadrícula, igual: solo se abren a petición y cada uno se baja al abrirlo.
+const CellHistoryDialog = lazy(() => import('./cell-history-dialog').then((m) => ({ default: m.CellHistoryDialog })));
+const CloseBlockDialog = lazy(() => import('./close-block-dialog').then((m) => ({ default: m.CloseBlockDialog })));
+const ExemptDialog = lazy(() => import('./exempt-dialog').then((m) => ({ default: m.ExemptDialog })));
+const GradebookImportDialog = lazy(() => import('./import-dialog').then((m) => ({ default: m.GradebookImportDialog })));
+
+/** Las pestañas de quien también administra el curso. */
+export type GradebookTab = 'grid' | 'structure';
 
 type Dialog =
   | { kind: 'exempt' | 'history'; userId: string; ref: string }
@@ -36,7 +41,7 @@ interface Conflict { target: CellRef; mine: CellInput; current: CellValue }
  * exonerar, historial, publicar u ocultar, cerrar y reabrir con vista previa; exportar e importar CSV. Quien solo tiene `grades:viewall`
  * lee y exporta (también la vista completa) sin editar. Con `course:update`, una segunda pestaña abre el editor de la estructura.
  */
-export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdate }: { courseId: string; course: CourseDto; canGrade: boolean; canViewAll: boolean; canUpdate: boolean }) {
+export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdate, initialTab = 'grid' }: { courseId: string; course: CourseDto; canGrade: boolean; canViewAll: boolean; canUpdate: boolean; initialTab?: GradebookTab }) {
   const t = useTranslations('gradebook');
   const tc = useTranslations('common');
   const locale = useLocale();
@@ -56,7 +61,15 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
   const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [overwriting, setOverwriting] = useState(false);
-  const [tab, setTab] = useState<'grid' | 'structure'>('grid');
+  // La pestaña va en la URL (`?tab=structure`): recargar, volver atrás o compartir el enlace abre la misma vista.
+  const [tab, setTab] = useState<GradebookTab>(initialTab);
+  const router = useRouter();
+  const pathname = usePathname();
+  const changeTab = (v: string) => {
+    const next: GradebookTab = v === 'structure' ? 'structure' : 'grid';
+    setTab(next);
+    router.replace(next === 'structure' ? `${pathname}?tab=structure` : pathname, { scroll: false });
+  };
 
   const show = (v: { points?: number | null; label?: string | null }) => (v.label ? v.label : v.points !== null && v.points !== undefined ? formatPoints(v.points, locale) : NO_GRADE);
   const resolve = (userId: string, ref: string): CellRef | null => {
@@ -198,6 +211,7 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
       ) : null}
       <p className="sr-only" aria-live="polite">{announcement}</p>
 
+      <Suspense fallback={null}>
       {dialog?.kind === 'exempt' && dialogTarget ? (
         <ExemptDialog courseId={courseId} row={dialogTarget.row} column={dialogTarget.column} cell={dialogTarget.row.cells[dialogTarget.column.ref]} open onOpenChange={closeDialog}
           onDone={() => { setAnnouncement(t('exemptDone', { name: dialogTarget.row.name, item: dialogTarget.column.name })); void invalidate(); }} />
@@ -205,6 +219,7 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
       {dialog?.kind === 'history' && dialogTarget ? <CellHistoryDialog courseId={courseId} row={dialogTarget.row} column={dialogTarget.column} open onOpenChange={closeDialog} /> : null}
       {dialog?.kind === 'close' ? <CloseBlockDialog courseId={courseId} category={dialog.category} mode={dialog.mode} open onOpenChange={closeDialog} onDone={() => void invalidate()} /> : null}
       {dialog?.kind === 'import' ? <GradebookImportDialog courseId={courseId} open onOpenChange={closeDialog} onDone={() => void invalidate()} /> : null}
+      </Suspense>
     </>
   );
 
@@ -217,7 +232,7 @@ export function GradebookView({ courseId, course, canGrade, canViewAll, canUpdat
       {course.readOnly ? <ReadOnlyNotice /> : null}
       {canUpdate ? (
         // Quien también administra el curso abre la estructura del libro en otra pestaña (su código se baja solo al abrirla).
-        <Tabs value={tab} onValueChange={(v) => setTab(v as 'grid' | 'structure')}>
+        <Tabs value={tab} onValueChange={changeTab}>
           <TabsList aria-label={t('views')}>
             <TabsTrigger value="grid">{t('tabGrid')}</TabsTrigger>
             <TabsTrigger value="structure">{t('tabStructure')}</TabsTrigger>

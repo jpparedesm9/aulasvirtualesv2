@@ -18,6 +18,13 @@ const tabla = (
 
 beforeEach(() => abrir.mockClear());
 
+it('el contenedor con desplazamiento es `relative`: lo absoluto (sr-only) de las celdas no ensancha la página', () => {
+  render(tabla);
+  const scroller = screen.getByRole('table').closest('div')!;
+  expect(scroller).toHaveClass('overflow-x-auto');
+  expect(scroller).toHaveClass('relative');
+});
+
 it('declara los roles de tabla', () => {
   render(tabla);
   expect(screen.getByRole('table')).toHaveAttribute('data-stack');

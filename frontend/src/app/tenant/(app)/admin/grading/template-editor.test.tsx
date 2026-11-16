@@ -1,7 +1,7 @@
 import type { GradingTemplate, TemplateNode } from '@/lib/gradebook/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
-import { TemplateEditor } from './template-editor';
+import { MAX_SIBLINGS, TemplateEditor } from './template-editor';
 
 interface Call { method: string; url: string; body: unknown }
 const calls: Call[] = [];
@@ -94,7 +94,7 @@ describe('TemplateEditor', () => {
     show(template({ nodes: [] }));
     expect(screen.getByText('Sin plantilla: cada curso empieza sumando los puntos de sus tareas.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Añadir bloque' }));
-    const fresh = group('Bloque de evaluación: sin nombre');
+    const fresh = group('Bloque de evaluación: sin nombre (n.º 1)');
     expect(fresh).toHaveTextContent('Nuevo: el identificador se asigna al guardar.');
     await setField(fresh, 'Nombre', 'Trimestre 1');
     await setField(t1(), 'Porcentaje', '100');
@@ -126,7 +126,7 @@ describe('TemplateEditor', () => {
     await setField(t2(), 'Nombre', '');
     await save();
     expect(t1()).toHaveTextContent('Una suma de puntos solo puede tener ítems: mueve o borra antes sus categorías.');
-    expect(field(group('Bloque de evaluación: sin nombre'), 'Nombre')).toHaveAccessibleDescription('Escribe un nombre de hasta 100 caracteres.');
+    expect(field(group('Bloque de evaluación: sin nombre (n.º 2)'), 'Nombre')).toHaveAccessibleDescription('Escribe un nombre de hasta 100 caracteres.');
     expect(puts()).toHaveLength(0);
   });
 
@@ -161,6 +161,37 @@ describe('TemplateEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Quitar Trimestre 2' }));
     expect(screen.queryByRole('group', { name: 'Bloque de evaluación: Trimestre 2' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Añadir categoría en Trimestre 1' }));
-    expect(within(t1()).getByRole('group', { name: 'Categoría: sin nombre' })).toBeInTheDocument();
+    expect(within(t1()).getByRole('group', { name: 'Categoría: sin nombre (n.º 1.3)' })).toBeInTheDocument();
+  });
+
+  it('varios sin nombre tienen nombres accesibles distintos (nada de «Quitar sin nombre» repetido)', async () => {
+    mockApi();
+    show(template({ nodes: [] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Añadir bloque' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Añadir categoría' }));
+    expect(screen.getByRole('button', { name: 'Quitar sin nombre (n.º 1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Quitar sin nombre (n.º 2)' })).toBeInTheDocument();
+    const names = screen.getAllByRole('button', { name: /^Quitar/ }).map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('como mucho 20 por nivel: los botones de añadir se deshabilitan con un aviso, y un 422 too_many tiene texto', async () => {
+    const twenty = Array.from({ length: MAX_SIBLINGS }, (_, i) => node({ id: `c${i}`, name: `C${i + 1}`, weight: 5 }));
+    mockApi(() => problem(422, { code: 'VALIDATION', errors: [{ field: 'nodes', reason: 'too_many' }] }));
+    show(template({ nodes: twenty }));
+    expect(screen.getByRole('button', { name: 'Añadir bloque' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Añadir categoría' })).toBeDisabled();
+    expect(screen.getByText('Como mucho 20 en cada nivel.')).toBeInTheDocument();
+    await save();
+    expect(await screen.findByText('Como mucho 20 en cada nivel: quita alguno.')).toBeInTheDocument();
+  });
+
+  it('más de 20 en un nivel (llegados así del servidor) no se manda', async () => {
+    const many = Array.from({ length: MAX_SIBLINGS + 1 }, (_, i) => node({ id: `c${i}`, name: `C${i + 1}`, weight: i === 0 ? 100 : 0 }));
+    mockApi();
+    show(template({ nodes: many }));
+    await save();
+    expect(await screen.findByText('Como mucho 20 en cada nivel: quita alguno.')).toBeInTheDocument();
+    expect(puts()).toHaveLength(0);
   });
 });

@@ -87,6 +87,22 @@ describe('CourseScaleForm', () => {
     expect(within(form).queryByRole('button', { name: 'Guardar escala y nota mínima' })).not.toBeInTheDocument();
   });
 
+  it('si la institución deja de permitirlo y la relectura falla, el aviso sale igual', async () => {
+    mockApi(settings(), () => problem(409, { code: 'GRADEBOOK_OVERRIDE_FORBIDDEN' }));
+    show();
+    const form = await section();
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const call = { method: String(init?.method ?? 'GET'), url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined };
+      calls.push(call);
+      return call.method === 'GET' ? new Response('boom', { status: 503 }) : problem(409, { code: 'GRADEBOOK_OVERRIDE_FORBIDDEN' });
+    });
+    await userEvent.selectOptions(within(form).getByLabelText('Escala'), '100');
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar escala y nota mínima' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('La institución no permite que los cursos cambien la escala ni la nota mínima.');
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2));
+    expect(within(form).getByRole('alert')).toHaveTextContent('La institución no permite');
+  });
+
   it('un 409 por versión conserva lo escrito y el aviso; el reintento va con la versión vigente', async () => {
     let n = 0;
     mockApi(settings(), (c) => {
