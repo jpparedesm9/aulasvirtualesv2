@@ -18,7 +18,7 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 - **SCORM:** intento ligado al paquete de su actividad, guardar exige ítem vivo, copia local tras 409 acotada, archivo de inicio que falta detectado (HEAD), estado 403 propio, `HEAD /player` en el Worker, `make check` instala el Worker, claves i18n sin uso fuera, tipo de actividad en un solo sitio del calificador.
 - **E2E:** `expect.poll` del tema, iframe de YouTube fuera de axe, puntero apartado antes de axe; tipos de `e2e/` sin errores.
 - **Aceptados con razón** (en el backlog): los que piden migraciones de restricciones, el roving tabindex de la cabecera, N+1 compartido del calendario, etc.
-- **Pruebas:** frontend 5312/0, eslint y tsc limpios, presupuesto OK; Worker 39/39; infra 467/0; backend completo (ver commit de memoria siguiente).
+- **Pruebas:** frontend 5312/0, eslint y tsc limpios, presupuesto OK; Worker 39/39; infra 467/0; backend completo **4718/0** `BUILD SUCCESS` (limpio, sin otras cargas).
 - **Al desplegar:** migración V58 (aditiva); cambian backend, frontend, admin y el **Worker SCORM** (sondeo HEAD del archivo de inicio).
 - **Pendiente con el usuario (al final):** humos con sesión §38–§50 y el caso `start_time` futuro de la sucesora en sandbox.
 
