@@ -128,6 +128,16 @@ class RateLimitFilterTest {
         return res.getStatus();
     }
 
+    /** Como {@link #request}, pero la aplicación responde {@code status} (p. ej. 401 a un webhook con firma inválida). */
+    private int requestAnswering(int status, String method, String path, String ip) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest(method, path);
+        req.setServletPath(path);
+        req.addHeader("X-Forwarded-For", ip);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        filter.doFilter(req, res, (rq, rs) -> ((MockHttpServletResponse) rs).setStatus(status));
+        return res.getStatus();
+    }
+
     @Test
     void bunnyWebhookIsLimitedToThreeHundredPerMinutePerIp() throws Exception {
         String path = "/api/webhooks/bunny-stream";
@@ -157,12 +167,19 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void paypalWebhookIsLimitedToSixtyPerMinutePerIp() throws Exception {
+    void paypalWebhookBurstsOfVerifiedEventsAreNotLimited() throws Exception {
+        // las renovaciones se cobran a la vez: una ráfaga legítima (200) no gasta cupo
+        for (int i = 0; i < 200; i++) assertThat(request("POST", "/api/webhooks/paypal", "203.0.113.20")).isEqualTo(200);
+    }
+
+    @Test
+    void paypalWebhookRejectionsAreLimitedToSixtyPerMinutePerIp() throws Exception {
         String path = "/api/webhooks/paypal";
-        for (int i = 0; i < 60; i++) assertThat(request("POST", path, "203.0.113.20")).isEqualTo(200);
-        assertThat(request("POST", path, "203.0.113.20")).isEqualTo(429);
-        assertThat(request("POST", path, "203.0.113.21")).isEqualTo(200);          // por IP
-        assertThat(request("GET", path, "203.0.113.20")).isEqualTo(200);           // solo POST
+        for (int i = 0; i < 60; i++) assertThat(requestAnswering(401, "POST", path, "203.0.113.20")).isEqualTo(401);
+        assertThat(requestAnswering(401, "POST", path, "203.0.113.20")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.20")).isEqualTo(429);           // agotado, tampoco pasa uno válido
+        assertThat(requestAnswering(401, "POST", path, "203.0.113.21")).isEqualTo(401);   // por IP
+        assertThat(request("GET", path, "203.0.113.20")).isEqualTo(200);            // solo POST
     }
 
     @Test

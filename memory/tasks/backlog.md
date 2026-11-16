@@ -474,7 +474,7 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresi
 - [ ] Una `PAYMENT.SALE.COMPLETED` perdida o fuera de orden nunca se recupera: conciliar con `/v1/billing/subscriptions/{id}/transactions`.
 - [ ] Un reembolso parcial marca el pago entero `REFUNDED` (el asiento sí lleva el importe parcial).
 - [ ] Crear un curso matricula a todos los miembros en el hilo de la petición: pasarlo a asíncrono.
-- [ ] Límite del webhook: 60/min por IP (PayPal envía en ráfagas desde pocas IP).
+- [x] (hecho el 2026-11-16: solo cuentan los rechazados, 4xx; los avisos verificados no gastan cupo) Límite del webhook: 60/min por IP (PayPal envía en ráfagas desde pocas IP).
 - [ ] La página de retorno pide «Iniciar sesión» también a quien ya tiene sesión (alta con sesión).
 - [ ] Tarea 15: `/profile/membership` responde 403 a un principal de plataforma (debería ocultarse o explicar).
 - [ ] Un profesor que se une a la membresía recibe una matrícula de estudiante en los cursos que imparte.
@@ -1065,7 +1065,7 @@ Rama `feat/cobros-cancelacion`, integrada con `main` (`97f5a8ed`) por un commit 
 - [ ] Guarda `charges` nula con carrera (TOCTOU).
 - [ ] `cancelStrict`: un 422 seguido de un 5xx relanza el 422 y no cuenta como caída.
 - [ ] Comentarios confusos en `FakePayPal` (`refundState`, `refusedCancellations`).
-- [ ] `RateLimitFilter` fijo en 60 webhooks por minuto hace frágil la suite: hacerlo configurable en pruebas.
+- [x] (resuelto el 2026-11-16: los webhooks aceptados ya no cuentan, así que la suite no lo agota) `RateLimitFilter` fijo en 60 webhooks por minuto hace frágil la suite: hacerlo configurable en pruebas.
 - [ ] `lateChargesToRefund` sin índice parcial.
 - [ ] Línea en blanco que falta en `BillingReconcilerTest`.
 - [ ] El log engaña cuando `markRefunded` lanza.

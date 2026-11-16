@@ -1415,7 +1415,7 @@ Todas viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla)
 | `APP_BILLING_RECONCILE_DELAY` | `PT6H` | Propiedad `app.billing.reconcile-delay`: cadencia del repaso programado. |
 | `APP_BILLING_RECONCILE_INITIAL_DELAY` | `PT5M` | Propiedad `app.billing.reconcile-initial-delay`: espera tras arrancar antes del primer repaso. |
 
-Límites que **no** se configuran (constantes en el código): **10 suscripciones de PayPal por institución y hora** (429 `RATE_LIMITED` con `retryAfterSeconds`; se cuenta en BD, así que vale entre réplicas; reutilizar un pendiente no cuenta), además del tope por IP anterior, y **60 peticiones por minuto y por IP** en `POST /api/webhooks/paypal`.
+Límites que **no** se configuran (constantes en el código): **10 suscripciones de PayPal por institución y hora** (429 `RATE_LIMITED` con `retryAfterSeconds`; se cuenta en BD, así que vale entre réplicas; reutilizar un pendiente no cuenta), además del tope por IP anterior, y **60 peticiones rechazadas (4xx, p. ej. firma inválida) por minuto y por IP** en `POST /api/webhooks/paypal`; los avisos verificados no gastan cupo (PayPal entrega las renovaciones en ráfaga, desde 2026-11-16).
 
 ### 20.3 Reconstruir y desplegar
 

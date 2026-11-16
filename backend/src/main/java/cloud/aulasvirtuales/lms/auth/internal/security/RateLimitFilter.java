@@ -70,8 +70,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
      */
     private static final String CERTIFICATE_VERIFY_PREFIX = "/api/public/certificates/";
     private static final String CERTIFICATE_VERIFY_KEY = "GET " + CERTIFICATE_VERIFY_PREFIX + "*";
-    /** Ingreso con contraseña: su tope ({@code login-per-minute}) cuenta solo los intentos fallidos (ver {@link #loginWithFailureBudget}). */
+    /**
+     * Rutas cuyo tope cuenta solo las peticiones rechazadas (ver {@link #withFailureBudget}): el ingreso con contraseña
+     * ({@code login-per-minute}) y el webhook de PayPal (60 por IP y minuto).
+     */
     private static final String LOGIN = "/api/auth/login";
+    private static final String PAYPAL_WEBHOOK = "/api/webhooks/paypal";
 
     private final Cache<String, AtomicInteger> counters = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(200_000).build();
@@ -160,8 +164,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String route = routeKey(req.getMethod(), path(req));
         String key = route + "|" + proxy.clientIp(req);
-        if (LOGIN.equals(route)) {
-            loginWithFailureBudget(req, res, chain, counters.get(key, k -> new AtomicInteger()), limitOf(route));
+        if (LOGIN.equals(route) || PAYPAL_WEBHOOK.equals(route)) {
+            withFailureBudget(req, res, chain, counters.get(key, k -> new AtomicInteger()), limitOf(route));
             return;
         }
         int count = counters.get(key, k -> new AtomicInteger()).incrementAndGet();
@@ -175,13 +179,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     /**
-     * El ingreso con contraseña solo gasta cupo cuando falla (respuesta 4xx: clave equivocada, cuenta bloqueada o suspendida, cuerpo
-     * inválido). Detrás de la IP de un colegio entra un aula entera a la vez y casi todos aciertan: con un tope sobre todos los intentos,
-     * los primeros 20 dejaban fuera al resto. El reparto de claves en masa desde una IP sigue frenado (solo produce fallos), y cada
-     * cuenta tiene además su propio bloqueo por intentos fallidos. Con peticiones simultáneas el tope puede pasarse en las que ya estaban
-     * en curso: es un freno, no un contador exacto.
+     * Solo gasta cupo lo rechazado (respuesta 4xx); los éxitos y los errores del servidor no.
+     * <ul>
+     *   <li>Ingreso con contraseña (clave equivocada, cuenta bloqueada o suspendida, cuerpo inválido): detrás de la IP de un colegio entra
+     *   un aula entera a la vez y casi todos aciertan; con un tope sobre todos los intentos, los primeros 20 dejaban fuera al resto. El
+     *   reparto de claves en masa sigue frenado (solo produce fallos) y cada cuenta tiene además su propio bloqueo.</li>
+     *   <li>Webhook de PayPal (firma inválida, cuerpo ilegible): PayPal cobra las renovaciones a la vez (por fecha, a las 10:00 UTC) y
+     *   entrega ráfagas desde pocas IP; un tope sobre todo devolvía 429 a avisos legítimos (PayPal reintenta, pero se retrasan). Cada aviso
+     *   falso cuesta una verificación contra PayPal: ese abuso sigue acotado.</li>
+     * </ul>
+     * Con peticiones simultáneas el tope puede pasarse en las que ya estaban en curso: es un freno, no un contador exacto.
      */
-    private void loginWithFailureBudget(HttpServletRequest req, HttpServletResponse res, FilterChain chain, AtomicInteger failures, int limit)
+    private void withFailureBudget(HttpServletRequest req, HttpServletResponse res, FilterChain chain, AtomicInteger failures, int limit)
             throws ServletException, IOException {
         if (failures.get() >= limit) {
             ProblemDetail pd = problems.problem(ErrorCode.RATE_LIMITED);
