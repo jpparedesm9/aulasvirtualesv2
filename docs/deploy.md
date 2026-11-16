@@ -3643,3 +3643,28 @@ ADR [[0122-repaso-de-reembolsos-perdidos-de-membresias]]. **Sin migración** (Fl
 
 **Vuelta atrás:** `rollback.sh` a `v2.10.0` (V58 aditiva: no hace falta restaurar la base).
 
+
+## 52. Camino caliente del backend (`v2.12.0`, **V59 aditiva**)
+
+ADR [[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]]. **Solo cambia el backend**: los Workers no se redespliegan. **Sin variables nuevas.**
+
+**Migración V59** (`-- compat: additive`): índice `quiz_attempt_item_user_idx (item_id, user_id)`. Es un `CREATE INDEX` normal dentro de la transacción de Flyway: mientras se crea no se puede escribir en `quiz_attempt` (sí leer). Con la tabla pequeña es instantáneo; si llegara a tener millones de filas, desplegar fuera de horario de exámenes. `rollback.sh` admitido: el backend anterior ignora el índice.
+
+**Orden:** `deploy.sh v2.12.0 --yes` en `tmux` en el CT 103 (respaldo `pre-deploy-v2.12.0`; Flyway V58 → V59).
+
+**Qué cambia:**
+- Resolver la institución por el host y comprobar un permiso ya decidido no toman conexión del pool; solo al fallar la caché (60 s).
+- `/api/auth/me`: las capacidades se resuelven en lote y quedan en caché por persona.
+- Un cambio de rol descarta solo las decisiones de esa persona; la otra réplica lo ve con hasta 60 s de retraso, como antes.
+- El ingreso calcula Argon2 sin transacción abierta y hay un tope de cálculos simultáneos (`max(2, núcleos que ve la JVM)`).
+
+**Qué vigilar:**
+- Conexiones activas del pool (`hikaricp.connections.active` en `/actuator/metrics`, o `pg_stat_activity`) en hora de clase: deben bajar frente a `v2.11.0`.
+- Un permiso recién quitado o dado que tarda más de 60 s en aplicarse apuntaría a un fallo de la invalidación.
+- Ingresos lentos con la CPU libre apuntarían al tope de Argon2 (no debería notarse: el tope es el número de núcleos).
+
+**Humo sin sesión:** readiness de la API 200; `testing` `/login` 200; un ingreso con credenciales falsas en una institución responde 401 (no 5xx); webhook de PayPal sin firma 401.
+
+**Con sesión (pendiente, con §38–§51):** entrar con una cuenta real, navegar (carga `/api/auth/me`), matricular a alguien y comprobar que ve el curso al momento.
+
+**Vuelta atrás:** `rollback.sh` a `v2.11.0` (V59 aditiva: no hace falta restaurar la base).

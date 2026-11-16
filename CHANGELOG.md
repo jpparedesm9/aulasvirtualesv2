@@ -7,6 +7,14 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v2.12.0 (2026-11-16)
+
+- backend: camino caliente sin conexiones ociosas (ADR-0123; `docs/deploy.md` §52). Las lecturas con caché de `TenantResolver` (institución por host, datos de la institución) y de `PermissionService` (`has`, `systemNodeId`, `capabilitiesOf`) ya no llevan `@Transactional`: la transacción se abre solo al fallar la caché (antes cada petición tomaba una conexión del pool para resolver el host y otra por cada `@perm.has`, aunque la respuesta estuviera en memoria).
+- backend: permisos, las decisiones se guardan agrupadas por persona: un cambio de rol (cada matrícula asigna uno) descarta solo las de esa persona y un cambio del árbol o de lo que conceden los roles solo las de la institución (antes se vaciaba la caché de todas). `capabilitiesOf` resuelve en lote lo que falte y el nodo raíz y el catálogo de capacidades quedan en caché: `/api/auth/me` pasa de 40 sentencias a 0 con la caché caliente.
+- backend: ingreso con contraseña, `verifyPassword` calcula Argon2 sin transacción abierta (el re-hash se guarda con una actualización condicionada) y `PasswordHasher` limita los cálculos simultáneos a `max(2, núcleos)`.
+- backend: cuestionarios, índice `quiz_attempt(item_id, user_id)` sin predicado (**V59, additive**): los de V56 son parciales y no servían a las consultas de todos los intentos de una persona en un cuestionario ni al borrado en cascada.
+- backend (pruebas): `support/DbStats` cuenta sentencias y conexiones de Hibernate para afirmar «esto no toca la base».
+
 ## v2.11.0 (2026-11-16)
 
 - backend: cuestionarios, el recordatorio de 24 h también llega a quien tiene una excepción con cierre propio, 24 h antes de ese cierre y una sola vez (**V58 `quiz_override.reminder_sent_at`, additive**; la marca se reclama con un `UPDATE` condicional y se rearma si cambia el cierre de la excepción; `docs/deploy.md` §46).
