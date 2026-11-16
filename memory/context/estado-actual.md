@@ -8,6 +8,20 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
+## Cierre de pendientes diferidos (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
+
+**Pedido por el usuario** («me interesa que todo lo pendiente se cubra»; lo que depende de él, al final). 27 commits sobre `v2.10.0`, hechos con subagentes por área y una revisión independiente de toda la tanda (4 hallazgos, todos corregidos en `f8d6a8a0`).
+- **Cobros:** pruebas que faltaban del relleno (carrera webhook/repaso, vencida reabierta, transacción no completada); prueba intermitente del candado del repaso arreglada (`e8586843`: soltar el candado antes de cerrar la conexión).
+- **Banco de preguntas:** plurales ICU, sin códigos internos, regiones `aria-live` siempre montadas (`19985fb2`).
+- **Cuestionarios:** rótulos por tipo («Cuestionario», «Cierre»); excepciones de no matriculados no bloquean el cierre; exoneradas con nota oculta cuentan; tarea por minuto con pasos aislados y tope de 500 envíos automáticos; `question_version` al recalificar; importación (imágenes por carpeta, énfasis, Markdown real, `plain_text`); **V58 aditiva** `quiz_override.reminder_sent_at` con recordatorio de 24 h al cierre de cada excepción y relleno acotado al migrar.
+- **Calificador:** validaciones de cálculo, aprobación sin exigir tarea obligatoria (basta algo que cuente), historial de ítem borrado, aviso «Nombre», exonerado en «Mis notas», diálogos diferidos, pestaña en la URL, tope de 20 en plantilla, nombres únicos, `table.tsx` `relative`.
+- **SCORM:** intento ligado al paquete de su actividad, guardar exige ítem vivo, copia local tras 409 acotada, archivo de inicio que falta detectado (HEAD), estado 403 propio, `HEAD /player` en el Worker, `make check` instala el Worker, claves i18n sin uso fuera, tipo de actividad en un solo sitio del calificador.
+- **E2E:** `expect.poll` del tema, iframe de YouTube fuera de axe, puntero apartado antes de axe; tipos de `e2e/` sin errores.
+- **Aceptados con razón** (en el backlog): los que piden migraciones de restricciones, el roving tabindex de la cabecera, N+1 compartido del calendario, etc.
+- **Pruebas:** frontend 5312/0, eslint y tsc limpios, presupuesto OK; Worker 39/39; infra 467/0; backend completo (ver commit de memoria siguiente).
+- **Al desplegar:** migración V58 (aditiva); cambian backend, frontend, admin y el **Worker SCORM** (sondeo HEAD del archivo de inicio).
+- **Pendiente con el usuario (al final):** humos con sesión §38–§50 y el caso `start_time` futuro de la sucesora en sandbox.
+
 ## Diferidos de SCORM (E3) y e2e inestables (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
 
 Cerrados uno por uno en [[backlog]] («Frente E, entrega 3: SCORM»), **sin migración**. Backend: el intento solo toma paquetes de su actividad y el guardado exige el ítem vivo; frontend: 403 al guardar con aviso propio y sin reintento, borrado acotado tras 409, aviso de archivo de inicio que falta, sin «Pantalla completa» donde no existe, calificador por tipo desde `lib/gradebook/activity-kind.tsx`; Worker: `HEAD /player` y sondeo `HEAD` del inicio en la contenedora; `make check` instala `scorm-worker`; e2e de 320 px «aula: vídeo» y `site-home` ajustadas (sin correr).
