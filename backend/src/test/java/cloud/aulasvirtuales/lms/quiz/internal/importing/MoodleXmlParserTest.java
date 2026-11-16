@@ -177,6 +177,41 @@ class MoodleXmlParserTest {
     }
 
     @Test
+    void imagesArePairedByFolderAndNameAndTheirNamesMayBeEncoded() {
+        String gif = Base64.getEncoder().encodeToString("GIF89a".getBytes(StandardCharsets.UTF_8));
+        String text = "<text><![CDATA[<p>Dos con el mismo nombre <img src=\"@@PLUGINFILE@@/b/f.png\"> <img src=\"@@PLUGINFILE@@/f.png\">"
+                + " y con espacio <img src=\"@@PLUGINFILE@@/mi%20foto.png\"></p>]]></text>"
+                + "<file name=\"f.png\" path=\"/\" encoding=\"base64\">" + PNG_B64 + "</file>"
+                + "<file name=\"f.png\" path=\"/b/\" encoding=\"base64\">" + gif + "</file>"
+                + "<file name=\"mi foto.png\" path=\"/\" encoding=\"base64\">" + PNG_B64 + "</file>";
+        ImportedQuestion q = parse(quiz(trueFalse("Carpetas", "1", text))).getFirst();
+        assertThat(q.images()).extracting(ImportedQuestion.Image::filename).containsExactly("f.png", "f.png", "mi foto.png");
+        assertThat(new String(q.images().getFirst().bytes(), StandardCharsets.UTF_8)).isEqualTo("GIF89a");   // la de /b/
+        assertThat(q.images().get(1).bytes()).isEqualTo(Base64.getDecoder().decode(PNG_B64));                // la de /
+        assertThat(q.simplified()).isFalse();
+    }
+
+    @Test
+    void aMatchingWithMoreSubquestionsThanTheCapIsReportedAsSkipped() {
+        StringBuilder subs = new StringBuilder();
+        for (int i = 1; i <= 20; i++) {
+            subs.append("<subquestion format=\"html\"><text>P").append(i).append("</text><answer><text>R").append(i).append("</text></answer></subquestion>");
+        }
+        for (int i = 1; i <= 13; i++) {
+            subs.append("<subquestion format=\"html\"><text></text><answer><text>D").append(i).append("</text></answer></subquestion>");
+        }
+        String xml = quiz("""
+                <question type="matching">
+                  <name><text>Muchas</text></name>
+                  <questiontext format="html"><text>Empareja</text></questiontext>
+                  %s
+                </question>""".formatted(subs));
+        ImportedQuestion q = parse(xml).getFirst();
+        assertThat(q.importable()).isFalse();
+        assertThat(q.skipReason()).startsWith("invalid:data.");
+    }
+
+    @Test
     void defaultGradeIsRoundedAndChecked() {
         List<ImportedQuestion> qs = parse(quiz(trueFalse("Redondeo", "1.255", "<text>Uno</text>") + trueFalse("Cero", "0", "<text>Dos</text>")
                 + trueFalse("Mucho", "150", "<text>Tres</text>") + trueFalse("Sin nombre", "1", "<text>Cuatro</text>").replace("Sin nombre", "")));

@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * El HTML de Moodle al Markdown restringido de la plataforma (el de {@code frontend/src/lib/site/markdown.tsx}): párrafos, saltos de
@@ -58,26 +60,243 @@ public final class HtmlToMarkdown {
     }
 
     /**
-     * Según el formato de origen de Moodle: {@code markdown} y {@code plain_text}/{@code plain} se toman tal cual (recortados);
+     * Según el formato de origen de Moodle: {@code markdown} pasa al subconjunto de la plataforma ({@link MarkdownSource});
+     * {@code plain_text}/{@code plain} es texto literal: se conservan sus líneas y párrafos, con los espacios juntados;
      * {@code moodle_auto_format}/{@code moodle} convierte antes los saltos de línea en {@code <br>}; el resto se trata como HTML.
      */
     public static Result fromFormat(String text, String format) {
         String raw = text == null ? "" : text;
         String f = format == null ? "" : format.strip().toLowerCase(Locale.ROOT);
         return switch (f) {
-            case "markdown", "plain_text", "plain" -> new Result(raw.strip(), List.of(), false);
+            case "markdown" -> MarkdownSource.convert(raw, false);
+            case "plain_text", "plain" -> new Result(plainText(raw), List.of(), false);
             case "moodle_auto_format", "moodle" -> convert(raw.replace("\r\n", "\n").replace('\r', '\n').replace("\n", "<br>"));
             default -> convert(raw);
         };
     }
 
-    /** Opción en el formato de origen: los formatos de texto se toman tal cual (con los espacios juntados); el resto, {@link #plain}. */
+    /**
+     * Opción en el formato de origen: el texto plano, tal cual con los espacios juntados; el Markdown, sin su formato (perderlo la marca
+     * {@code simplified}); el resto, {@link #plain}.
+     */
     public static Result plainFromFormat(String text, String format) {
         String f = format == null ? "" : format.strip().toLowerCase(Locale.ROOT);
-        if (f.equals("markdown") || f.equals("plain_text") || f.equals("plain")) {
-            return new Result(collapse(text == null ? "" : text).strip(), List.of(), false);
-        }
+        if (f.equals("markdown")) return MarkdownSource.convert(text == null ? "" : text, true);
+        if (f.equals("plain_text") || f.equals("plain")) return new Result(collapse(text == null ? "" : text).strip(), List.of(), false);
         return plain(text);
+    }
+
+    /** Texto plano: cada línea con los espacios juntados y recortada; las líneas en blanco separan párrafos (una sola entre ellos). */
+    private static String plainText(String raw) {
+        List<String> paragraphs = new ArrayList<>();
+        List<String> lines = new ArrayList<>();
+        for (String line : raw.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)) {
+            String t = collapse(line).strip();
+            if (!t.isEmpty()) {
+                lines.add(t);
+            } else if (!lines.isEmpty()) {
+                paragraphs.add(String.join("\n", lines));
+                lines.clear();
+            }
+        }
+        if (!lines.isEmpty()) paragraphs.add(String.join("\n", lines));
+        return String.join("\n\n", paragraphs);
+    }
+
+    /**
+     * El Markdown de Moodle (Markdown Extra) al subconjunto de la plataforma: párrafos (las líneas seguidas se unen con un espacio;
+     * dos espacios o {@code \\} al final son un salto), {@code **negrita**} y {@code __negrita__}, {@code *cursiva*} y
+     * {@code _cursiva_}, listas ({@code *}, {@code +}, {@code -} y numeradas, que pasan a {@code -}) y enlaces {@code https} seguros.
+     * Lo que la plataforma no tiene se convierte en texto y marca {@code simplified}: títulos (en negrita), citas, código, imágenes
+     * (su texto alternativo), separadores, énfasis triple. Los escapes ({@code \\*}) dejan el carácter. Con {@code plain} (opciones)
+     * se quita además todo el formato. Expresiones sin retroceso costoso: cada clase negada se detiene en su delimitador.
+     */
+    private static final class MarkdownSource {
+
+        private static final Pattern ESCAPE = Pattern.compile("\\\\([\\\\`*_{}\\[\\]()#+\\-.!|>~])");
+        private static final Pattern CODE = Pattern.compile("`([^`\\n]+)`");
+        private static final Pattern IMAGE = Pattern.compile("!\\[([^\\[\\]\\n]*)]\\(([^()\\n]*)\\)");
+        private static final Pattern LINK = Pattern.compile("\\[([^\\[\\]\\n]+)]\\(([^()\\s]+)(?:\\s+\"[^\"\\n]*\")?\\)");
+        private static final Pattern TRIPLE = Pattern.compile("(?:\\*\\*\\*|___)(?!\\s)([^*_\\n]+?)(?:\\*\\*\\*|___)");
+        private static final Pattern STRONG_UNDERSCORE = Pattern.compile("__(?!\\s)([^_\\n]+?)__");
+        private static final Pattern EM_UNDERSCORE = Pattern.compile("(?<![\\p{L}\\p{N}_*])_(?![\\s_])([^_\\n]*?[^\\s_])?_(?![\\p{L}\\p{N}_])");
+        private static final Pattern STRONG = Pattern.compile("\\*\\*([^*\\n]+)\\*\\*");
+        private static final Pattern EM = Pattern.compile("\\*([^*\\n]+)\\*");
+        private static final Pattern HEADING = Pattern.compile("#{1,6}\\s+(.*?)(?:\\s+#+)?");
+        private static final Pattern BULLET = Pattern.compile("[*+-]\\s+(.*)");
+        private static final Pattern NUMBERED = Pattern.compile("\\d{1,9}[.)]\\s+(.*)");
+        private static final Pattern RULE = Pattern.compile("(?:\\*\\s*){3,}|(?:-\\s*){3,}|(?:_\\s*){3,}");
+        private static final Pattern SETEXT = Pattern.compile("=+|-+");
+        /** Base de la zona de uso privado donde se aparcan los caracteres que no deben leerse como marcas (escapes, código, URLs). */
+        private static final char PARK = '\uE000';
+        private static final String PARKABLE = "\\`*_{}[]()#+-.!|>~";
+
+        private final boolean plain;
+        private final List<String> blocks = new ArrayList<>();
+        private final List<String> para = new ArrayList<>();
+        private final List<String> items = new ArrayList<>();
+        private boolean simplified;
+        private boolean hardBreak;
+
+        private MarkdownSource(boolean plain) { this.plain = plain; }
+
+        static Result convert(String md, boolean plain) {
+            MarkdownSource m = new MarkdownSource(plain);
+            String out = m.run(md);
+            return new Result(plain ? collapse(out.replace('\n', ' ')).strip() : out, List.of(), m.simplified);
+        }
+
+        private String run(String md) {
+            for (String line : md.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)) {
+                String t = line.strip();
+                if (t.startsWith("```") || t.startsWith("~~~")) {
+                    simplified = true;            // el bloque de código queda como texto
+                    continue;
+                }
+                if (t.isEmpty()) {
+                    flushPara();
+                    flushList();
+                    continue;
+                }
+                if (!para.isEmpty() && SETEXT.matcher(t).matches()) {
+                    heading(String.join(" ", para));
+                    para.clear();
+                    continue;
+                }
+                if (RULE.matcher(t).matches()) {
+                    simplified = true;
+                    flushPara();
+                    flushList();
+                    continue;
+                }
+                Matcher h = HEADING.matcher(collapse(t));   // un solo espacio entre palabras: sin retroceso en las rachas de espacios
+                if (h.matches()) {
+                    flushPara();
+                    flushList();
+                    heading(h.group(1));
+                    continue;
+                }
+                if (t.startsWith(">")) {
+                    simplified = true;
+                    int k = 0;
+                    while (k < t.length() && (t.charAt(k) == '>' || t.charAt(k) == ' ')) k++;
+                    t = t.substring(k);
+                    if (t.isEmpty()) continue;
+                }
+                Matcher b = BULLET.matcher(t);
+                Matcher n = NUMBERED.matcher(t);
+                if (b.matches() || n.matches()) {
+                    if (n.matches() && !b.matches()) simplified = true;
+                    flushPara();
+                    items.add(b.matches() ? b.group(1) : n.group(1));
+                } else if (!items.isEmpty() && !line.isEmpty() && Character.isWhitespace(line.charAt(0))) {
+                    items.set(items.size() - 1, items.getLast() + " " + t);     // continuación del elemento
+                } else {
+                    flushList();
+                    boolean hard = line.endsWith("  ") || t.endsWith("\\");
+                    if (t.endsWith("\\") && !t.endsWith("\\\\")) t = t.substring(0, t.length() - 1).strip();
+                    para.add(t + (hard ? "\n" : ""));
+                }
+            }
+            flushPara();
+            flushList();
+            return String.join("\n\n", blocks);
+        }
+
+        private void heading(String text) {
+            simplified = true;
+            String inner = strip(inline(text));
+            if (inner.isEmpty()) return;
+            blocks.add(plain ? inner : "**" + inner + "**");
+        }
+
+        private void flushPara() {
+            if (para.isEmpty()) return;
+            StringBuilder joined = new StringBuilder();
+            for (String p : para) {
+                if (!joined.isEmpty() && joined.charAt(joined.length() - 1) != '\n') joined.append(' ');
+                joined.append(p);
+            }
+            para.clear();
+            List<String> lines = new ArrayList<>();
+            for (String l : inline(joined.toString()).split("\n", -1)) {
+                String c = collapse(l).strip();
+                if (!c.isEmpty()) lines.add(c);
+            }
+            if (!lines.isEmpty()) blocks.add(String.join("\n", lines));
+        }
+
+        private void flushList() {
+            if (items.isEmpty()) return;
+            List<String> out = new ArrayList<>();
+            for (String i : items) {
+                String c = collapse(inline(i)).strip();
+                if (!c.isEmpty()) out.add(c);
+            }
+            items.clear();
+            if (!out.isEmpty()) blocks.add(plain ? String.join(" ", out) : "- " + String.join("\n- ", out));
+        }
+
+        /** Las marcas en línea de un párrafo o elemento. */
+        private String inline(String text) {
+            String s = replace(ESCAPE, text, m -> park(m.group(1)), false);
+            s = replace(CODE, s, m -> park(m.group(1)), true);
+            s = replace(IMAGE, s, m -> m.group(1), true);
+            s = replace(LINK, s, m -> {
+                String href = plain ? null : safeHref(m.group(2));
+                if (href == null) {
+                    simplified = true;
+                    return m.group(1);
+                }
+                return "[" + m.group(1) + "](" + park(href) + ")";
+            }, false);
+            s = replace(TRIPLE, s, m -> "**" + m.group(1) + "**", true);
+            s = replace(STRONG_UNDERSCORE, s, m -> "**" + m.group(1) + "**", false);
+            s = replace(EM_UNDERSCORE, s, m -> m.group(1) == null ? m.group() : "*" + m.group(1) + "*", false);
+            if (plain) s = strip(s);
+            return unpark(s);
+        }
+
+        /** Sin negrita ni cursiva (las marcas emparejadas se quitan; perderlas marca {@code simplified}). */
+        private String strip(String s) {
+            String out = replace(STRONG, s, m -> m.group(1), true);
+            return replace(EM, out, m -> m.group(1), true);
+        }
+
+        private String replace(Pattern p, String s, java.util.function.Function<Matcher, String> f, boolean lossy) {
+            Matcher m = p.matcher(s);
+            StringBuilder out = new StringBuilder(s.length());
+            boolean any = false;
+            while (m.find()) {
+                any = true;
+                m.appendReplacement(out, Matcher.quoteReplacement(f.apply(m)));
+            }
+            if (!any) return s;
+            if (lossy) simplified = true;
+            m.appendTail(out);
+            return out.toString();
+        }
+
+        /** Los caracteres que serían marcas, aparcados en la zona de uso privado hasta el final. */
+        private static String park(String s) {
+            StringBuilder out = new StringBuilder(s.length());
+            for (int j = 0; j < s.length(); j++) {
+                char c = s.charAt(j);
+                int k = PARKABLE.indexOf(c);
+                out.append(k >= 0 ? (char) (PARK + k) : c);
+            }
+            return out.toString();
+        }
+
+        private static String unpark(String s) {
+            StringBuilder out = new StringBuilder(s.length());
+            for (int j = 0; j < s.length(); j++) {
+                char c = s.charAt(j);
+                int k = c - PARK;
+                out.append(k >= 0 && k < PARKABLE.length() ? PARKABLE.charAt(k) : c);
+            }
+            return out.toString();
+        }
     }
 
     // ------------------------------------------------------------------ conversión
@@ -96,6 +315,9 @@ public final class HtmlToMarkdown {
         private int generation;
         private int listDepth;
         private boolean simplified;
+        /** El último énfasis cerrado y dónde acaba su marcador de cierre: uno igual que se abre justo ahí lo continúa. */
+        private Open lastClosed;
+        private int lastClosedEnd = -1;
 
         Converter(boolean plain) { this.plain = plain; }
 
@@ -233,9 +455,29 @@ public final class HtmlToMarkdown {
             if (!cur.isEmpty() && !endsWithSpace(cur)) cur.append(' ');
         }
 
+        /**
+         * Abre negrita o cursiva. El Markdown de la plataforma no lee énfasis anidados ({@code ***x***}) ni pegados a otro marcador
+         * ({@code **a****b**}, {@code *a***b**}): uno dentro de otro se descarta (queda el de fuera); pegado al cierre de uno igual, lo
+         * continúa ({@code **ab**}); pegado a otro asterisco, se descarta. Descartar marca {@code simplified}.
+         */
         private void marker(String tag, String marker) {
             if (plain || open.size() >= MAX_OPEN) {
                 simplified = true;
+                return;
+            }
+            if (lastClosed != null && lastClosed.marker().equals(marker) && lastClosed.generation() == generation
+                    && lastClosedEnd == cur.length() && cur.length() >= marker.length()
+                    && cur.substring(cur.length() - marker.length()).equals(marker)) {
+                cur.setLength(cur.length() - marker.length());
+                open.push(new Open(tag, marker, generation, lastClosed.pos(), null));
+                lastClosed = null;
+                return;
+            }
+            boolean nested = open.stream().anyMatch(o -> o.marker().startsWith("*"));
+            boolean glued = !cur.isEmpty() && cur.charAt(cur.length() - 1) == '*';
+            if (nested || glued) {
+                simplified = true;
+                open.push(new Open(tag, "", generation, cur.length(), null));
                 return;
             }
             open.push(new Open(tag, marker, generation, cur.length(), null));
@@ -278,8 +520,11 @@ public final class HtmlToMarkdown {
                     String label = inner.replace("[", "\\[").replace("]", "\\]");
                     cur.setLength(o.pos() + 1);
                     cur.append(label).append("](").append(o.href()).append(')');
+                } else {
+                    cur.append(o.marker());
+                    lastClosed = o;
+                    lastClosedEnd = cur.length();
                 }
-                else cur.append(o.marker());
                 return;
             }
         }

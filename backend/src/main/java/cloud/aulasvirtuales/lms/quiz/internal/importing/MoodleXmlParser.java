@@ -357,17 +357,28 @@ public final class MoodleXmlParser {
         return ImportedQuestion.blankToNull(r.markdown());
     }
 
-    /** Las imágenes referidas por el enunciado, con su archivo base64 y un tipo raster admitido; las demás se pierden. */
+    /**
+     * Las imágenes referidas por el enunciado, con su archivo base64 y un tipo raster admitido; las demás se pierden. Cada referencia
+     * ({@code @@PLUGINFILE@@/carpeta/nombre}, ya decodificada) se empareja con el {@code <file>} de esa carpeta ({@code path}) y ese
+     * nombre; si ninguno está en esa carpeta, con el único de ese nombre (si hay varios, no se adivina).
+     */
     private static List<ImportedQuestion.Image> images(List<String> refs, Node questionText, Lossy lossy) {
         if (refs.isEmpty()) return List.of();
         Map<String, Node> files = new LinkedHashMap<>();
+        Map<String, List<Node>> byName = new LinkedHashMap<>();
         if (questionText != null) {
-            for (Node f : questionText.all("file")) files.putIfAbsent(f.attr("name", ""), f);
+            for (Node f : questionText.all("file")) {
+                String name = f.attr("name", "");
+                files.putIfAbsent(folder(f.attr("path", "/")) + name, f);
+                byName.computeIfAbsent(name, k -> new ArrayList<>()).add(f);
+            }
         }
         List<ImportedQuestion.Image> out = new ArrayList<>();
         for (String ref : refs) {
-            String filename = ref.contains("/") ? ref.substring(ref.lastIndexOf('/') + 1) : ref;
-            Node file = files.get(filename);
+            int slash = ref.lastIndexOf('/');
+            String filename = slash >= 0 ? ref.substring(slash + 1) : ref;
+            Node file = files.get(folder(slash >= 0 ? ref.substring(0, slash) : "") + filename);
+            if (file == null && byName.getOrDefault(filename, List.of()).size() == 1) file = byName.get(filename).getFirst();
             String ext = filename.contains(".") ? filename.substring(filename.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT) : "";
             String contentType = IMAGE_TYPES.get(ext);
             if (file == null || contentType == null || !"base64".equalsIgnoreCase(file.attr("encoding", "base64"))) {
@@ -386,6 +397,13 @@ public final class MoodleXmlParser {
             }
         }
         return out;
+    }
+
+    /** Carpeta de Moodle normalizada: con {@code /} al principio y al final ({@code ""}, {@code "/"} y {@code "b"} → {@code "/"}, {@code "/b/"}). */
+    private static String folder(String path) {
+        String p = path == null ? "" : path.strip();
+        if (!p.startsWith("/")) p = "/" + p;
+        return p.endsWith("/") ? p : p + "/";
     }
 
     private static boolean bool(String raw, boolean fallback) {

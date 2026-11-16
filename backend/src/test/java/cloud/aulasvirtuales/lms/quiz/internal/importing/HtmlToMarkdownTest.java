@@ -130,12 +130,65 @@ class HtmlToMarkdownTest {
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> HtmlToMarkdown.convert(tags));
         String quotes = "<a href=\"".repeat(500_000);
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> HtmlToMarkdown.convert(quotes));
+        for (String unit : new String[] {"_a", "__a", "*a", "**a", "***a", "[a", "[a](", "![a](", "`a", "\\_", "a_"}) {
+            String md = unit.repeat(1_000_000 / unit.length());
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> HtmlToMarkdown.fromFormat(md, "markdown"));
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> HtmlToMarkdown.plainFromFormat(md, "markdown"));
+        }
+        String spaces = "# " + " ".repeat(1_000_000) + "x # " + "\t".repeat(1_000_000) + "y";
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> HtmlToMarkdown.fromFormat(spaces, "markdown"));
+    }
+
+    @Test
+    void nestedOrGluedEmphasisNeverLeavesLiteralAsterisks() {
+        // el Markdown de la plataforma no lee «***x***», «**a****b**» ni «*a***b**»: se queda el marcador de fuera o se juntan
+        var nested = HtmlToMarkdown.convert("<p><b><i>Ojo</i></b> y <strong>Negrita <em>con cursiva</em></strong></p>");
+        assertThat(nested.markdown()).isEqualTo("**Ojo** y **Negrita con cursiva**");
+        assertThat(nested.simplified()).isTrue();
+        var same = HtmlToMarkdown.convert("<p><b>uno</b><b>dos</b> y <i>tres</i><i>cuatro</i></p>");
+        assertThat(same.markdown()).isEqualTo("**unodos** y *trescuatro*");
+        assertThat(same.simplified()).isFalse();
+        var mixed = HtmlToMarkdown.convert("<p><i>uno</i><b>dos</b></p>");
+        assertThat(mixed.markdown()).isEqualTo("*uno*dos");
+        assertThat(mixed.simplified()).isTrue();
+        assertThat(HtmlToMarkdown.convert("<p><b>a</b> <b>b</b></p>").markdown()).isEqualTo("**a** **b**");
+    }
+
+    @Test
+    void moodleMarkdownBecomesThePlatformSubset() {
+        var r = HtmlToMarkdown.fromFormat("""
+                # Título
+
+                Un __fuerte__ y _suave_ con [enlace](https://x.org/a_b) e ![figura](https://x.org/f.png),
+                en dos líneas; `código` y snake_case_name.\\_ok
+
+                * uno
+                + dos
+                1. tres
+                """, "markdown");
+        assertThat(r.markdown()).isEqualTo("**Título**\n\nUn **fuerte** y *suave* con [enlace](https://x.org/a_b) e figura, en dos líneas; código y "
+                + "snake_case_name._ok\n\n- uno\n- dos\n- tres");
+        assertThat(r.simplified()).isTrue();
+        var kept = HtmlToMarkdown.fromFormat("**ya** es *Markdown*\nde la plataforma", "markdown");
+        assertThat(kept.markdown()).isEqualTo("**ya** es *Markdown* de la plataforma");
+        assertThat(kept.simplified()).isFalse();
+        assertThat(HtmlToMarkdown.fromFormat("con salto  \nduro", "markdown").markdown()).isEqualTo("con salto\nduro");
+        assertThat(HtmlToMarkdown.fromFormat("[interno](/mod/x) y [js](javascript:x)", "markdown").markdown()).isEqualTo("interno y js");
+        var option = HtmlToMarkdown.plainFromFormat("**París** y _Lima_", "markdown");
+        assertThat(option.markdown()).isEqualTo("París y Lima");
+        assertThat(option.simplified()).isTrue();
+    }
+
+    @Test
+    void plainTextKeepsItsLinesAndParagraphs() {
+        assertThat(HtmlToMarkdown.fromFormat("texto <b>plano</b> &amp; más", "plain_text").markdown()).isEqualTo("texto <b>plano</b> &amp; más");
+        assertThat(HtmlToMarkdown.fromFormat("  a   b\r\nc  \r\n\r\n\r\n d\n", "plain_text").markdown()).isEqualTo("a b\nc\n\nd");
+        assertThat(HtmlToMarkdown.fromFormat("a\tb", "plain").markdown()).isEqualTo("a b");
+        assertThat(HtmlToMarkdown.plainFromFormat("**literal**", "plain_text").markdown()).isEqualTo("**literal**");
     }
 
     @Test
     void formatsOfTheSourceText() {
-        assertThat(HtmlToMarkdown.fromFormat("**ya** es Markdown", "markdown").markdown()).isEqualTo("**ya** es Markdown");
-        assertThat(HtmlToMarkdown.fromFormat("texto <b>plano</b>", "plain_text").markdown()).isEqualTo("texto <b>plano</b>");
         assertThat(HtmlToMarkdown.fromFormat("línea 1\nlínea <b>2</b>", "moodle_auto_format").markdown()).isEqualTo("línea 1\nlínea **2**");
         assertThat(HtmlToMarkdown.fromFormat("línea 1\nlínea 2", "html").markdown()).isEqualTo("línea 1 línea 2");
     }
