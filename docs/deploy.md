@@ -3574,3 +3574,21 @@ ADR [[0117-scorm-contenido-en-dominio-aparte-y-nota-calculada]] (`memory/decisio
 - **La vuelta atrás de arriba se ejecutó** sobre la base desechable tras la e2e (17 actividades SCORM de 14 instituciones): con un rol sin `BYPASSRLS` aborta en la primera guarda; con el superusuario borra todo, deja 17 filas apartadas y confirma; el SQL de vuelta las reinserta y borra la tabla.
 - Backend: `scorm` + `ModularityTest` 228 / 0 tras el arreglo; la suite completa la corre el coordinador con la revisión final de la rama.
 
+## 48. Cobros robustos, ficha del curso más ligera y salidas en cuestionarios (`v2.8.0`, sin migración)
+
+ADR [[0121-relleno-de-ventas-perdidas-de-paypal-en-el-repaso]] y [[0120-respaldo-programado-cae-a-solo-datos-si-los-archivos-no-caben]]. **Sin migración** (Flyway sigue en V57) **ni variables nuevas.**
+
+**Orden:** `deploy.sh v2.8.0 --yes` en `tmux` en el CT 103 (respaldo `pre-deploy-v2.8.0`, ahora antes del checkout y también a R2) → Workers `make deploy-workers YES=1` desde el árbol limpio de la etiqueta (cambian el frontend y el admin; el Worker SCORM no).
+
+**Qué vigilar:**
+- **`WARN` «… recuperada por el repaso (no llegó su webhook)»** en los registros de `app`: una venta de PayPal entró por el relleno y no por su webhook. Alguna aislada es normal (PayPal pierde webhooks); muchas seguidas apuntan a que el webhook no llega (revisar «Registrar webhook» en `/console/settings/paypal`, el WAF delante de `api.` y `paypal_event`).
+- **`WARN` «Transacción … sin registrar aquí (…): no se recupera, revisar»:** una transacción no `COMPLETED`, en otra moneda o sin hora; revisar a mano en PayPal.
+- **`WARN` «Relleno de ventas: 5 caídas seguidas de PayPal, se pausa»:** PayPal no responde; el repaso no vence nada mientras tanto.
+- Con el respaldo programado: el aviso de «solo datos» si los archivos superan el tope (ADR-0120).
+
+**Humo sin sesión:** readiness de la API 200; `testing` `/login` 200 con «Entrar con Google» y «Entrar con Microsoft»; `/privacidad` y `/terminos` 200 con la fecha 16 de noviembre de 2026; webhook de PayPal sin firma 401.
+
+**Con sesión (pendiente, junto con §38–§47):** en un curso, «Editar contenido» abre el editor (carga diferida); en un cuestionario, la vista previa de quien tiene un intento real propio en curso muestra «Abrir mi intento»; con la sesión caída a mitad de un intento, «Volver a entrar» devuelve al intento con las respuestas.
+
+**Vuelta atrás:** `rollback.sh` a `v2.7.0` (sin migración: no hace falta restaurar la base).
+
