@@ -1043,7 +1043,7 @@ Rama `feat/cobros-cancelacion`, integrada con `main` (`97f5a8ed`) por un commit 
 - [ ] **Sandbox de PayPal** (todo se probó con `FakePayPal`): reembolso de una venta de suscripción v1 con `PayPal-Request-Id` (`/v1/payments` está marcado obsoleto, pero los ids de venta vienen de v1); cancelación de suscripción; suscripción creada con `start_time` futuro y qué `start_time` y `next_billing_time` devuelve; forma y momento de `PAYMENT.SALE.REFUNDED`; que el webhook registrado incluya `PAYMENT.SALE.REFUNDED` (`docs/deploy.md` §38).
 - [ ] Humo con sesión en un navegador (cancelar, mantener, cancelar con reembolso, suspender con aviso, «Bajas pendientes»): no se hizo ninguno.
 - [ ] Poner la etiqueta `v2.2.0` (sube la `Y`; `v2.1.0` ya la usó `main`) y fechar su entrada en `CHANGELOG.md`; hoy está en «Sin publicar», junto con el respaldo ampliado del frente B.
-- [ ] Límite conocido: la cola de correo masivo guarda 2000 mensajes; suspender una institución con más de unos 2000 miembros de pago podría perder correos (los avisos en la aplicación se conservan).
+- [ ] Límite conocido (revisado el 2026-11-16: la cola es en memoria, `app.mail.send.queue-capacity`; evitar la pérdida exige una cola persistente en BD con migración, aplazado mientras no haya instituciones de ese tamaño): la cola de correo masivo guarda 2000 mensajes; suspender una institución con más de unos 2000 miembros de pago podría perder correos (los avisos en la aplicación se conservan).
 
 ### Tarea 1 (V45, antes V44, y datos de la baja)
 - [ ] Mapeo de la baja duplicado en los dos stores; ramas nulas muertas en `cancelParams`.
