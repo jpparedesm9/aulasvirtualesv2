@@ -8,14 +8,24 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
-## Bloques 4 y 5 del repaso (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
+## Despliegue `v2.8.0` (2026-11-16 03:28–03:31 UTC) — EN PRODUCCIÓN
+
+**Pedido por el usuario** («Antes despliega»). Lleva el bloque 3 (PayPal: relleno de ventas y plazo total), los bloques 4 y 5 (legales, bundle, cuestionarios) y los arreglos de respaldo/despliegue del bloque 1 (ADR-0120).
+- **Pruebas antes:** backend `./mvnw -o -B verify` **4658/0** (`BUILD SUCCESS`); frontend `vitest` **467 archivos, 5279/0**, `eslint` limpio; infra en Docker **467/0** (208 + 34 + 225).
+- **Git:** `CHANGELOG.md` `v2.8.0` (`8d1cf923`); `main` por fast-forward (`4be7594c` → `8d1cf923`) y etiqueta anotada `v2.8.0`, ambas empujadas.
+- **Backend:** `deploy.sh v2.8.0 --dry-run` y luego `--yes` en `tmux` en el CT 103 (log `/root/deploy-v2.8.0.log`): `EXIT=0`; respaldo `pre-deploy-v2.8.0` **cifrado y subido a R2**; Flyway **V57 → V57** (sin migración); `app` ×2 y `platform-app` sanos; Caddy sin recrear; 0 `ERROR` en `app` tras el arranque.
+- **Workers** (desde `main` en `v2.8.0`, `make deploy-workers YES=1`): `aulasvirtuales-frontend` `ac8d8f37`, `aulasvirtuales-admin` `a9c3cf7b` (SCORM sin cambios).
+- **Humo §48 sin sesión:** readiness 200; apex, `testing` `/login`, `/privacidad` y `/terminos` 200 (fecha 16 de noviembre, Hetzner); `auth-methods` de `testing` `local, google, microsoft`; webhook de PayPal sin firma 401.
+- **Pendiente:** comprobaciones con sesión de §48 (editor diferido, «Abrir mi intento», «Volver a entrar») junto con §38–§47; vigilar los `WARN` del relleno de ventas (§48). Vuelta atrás: `rollback.sh` a `v2.7.0` (sin restaurar la base).
+
+## Bloques 4 y 5 del repaso (2026-11-16) — DESPLEGADOS EN `v2.8.0`
 
 - **Textos legales** (`12402069`): privacidad y términos contrastados con el código (Hetzner/Alemania, respaldos de 60 días, IA, certificados, planes y membresías). Siguen como borrador: decisiones del dueño en [[backlog]].
 - **SSO:** apps de Google (proyecto `aulas-virtuales-514902`, en producción) y Microsoft (id `cf618c3c-…`) registradas y credenciales en `/console/settings/sso`; `testing` con ambos activos («Nadie nuevo»). **Google funciona de punta a punta; Microsoft con cuenta personal da `unauthorized_client`** (probable propagación). Sin publicador verificado, las cuentas de organización no podrán consentir.
 - **Bloque 5:** la ficha del curso baja de 323 a 294 KB (editor de contenido en `React.lazy`, `5bfe6633`); cuestionarios con «Abrir mi intento» en la vista previa bloqueada y «Volver a entrar» con la sesión caída (`e413688c`). No probado en navegador.
 - **Pendiente del usuario:** medir el doble cobro (`check I-J1CYTT5XBTAF` tras las 10:00Z), reintentar Microsoft, decisiones legales, correo de accesibilidad y VoiceOver; después, los humos con sesión de §38–§47.
 
-## Cobros: refuerzo del aviso de PayPal (2026-11-15) — EN LA RAMA, SIN SUBIR NI DESPLEGAR
+## Cobros: refuerzo del aviso de PayPal (2026-11-15) — DESPLEGADO EN `v2.8.0`
 
 Bloque 3 del orden recomendado, puntos 1 y 2 ([[0121-relleno-de-ventas-perdidas-de-paypal-en-el-repaso]]):
 - **Plazo total en las llamadas a PayPal:** el `timeout` de `HttpRequest` solo cubría hasta las cabeceras; un cuerpo colgado bloqueaba la hebra y el candado del repaso.
