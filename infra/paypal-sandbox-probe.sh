@@ -19,6 +19,9 @@
 #   ./infra/paypal-sandbox-probe.sh daily-plan
 #       Crea un producto, un plan diario de 1 USD y una suscripción, e imprime el enlace para aprobarla con una cuenta buyer.
 #       Sirve para ver si PayPal cobra la renovación antes de next_billing_time (posible doble cobro de la sucesora).
+#
+#   ./infra/paypal-sandbox-probe.sh cancel I-XXXXXXXXXXXX
+#       Cancela una suscripción de prueba creada con daily-plan. Se niega si su plan no es diario (no toca planes reales).
 set -euo pipefail
 
 API=https://api-m.sandbox.paypal.com
@@ -29,7 +32,7 @@ if [[ -n ${PAYPAL_PROBE_API:-} ]]; then
 fi
 command -v jq >/dev/null || { echo "Falta jq"; exit 1; }
 
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 ask_creds() {
   : "${PAYPAL_CLIENT_ID:=}" "${PAYPAL_CLIENT_SECRET:=}"
@@ -158,9 +161,26 @@ daily_plan() {
 }
 
 [[ $# -ge 1 ]] || usage
+cancel_daily() {
+  local sub=$1 plan unit st
+  call GET "/v1/billing/subscriptions/$sub"
+  [[ $CODE == 200 ]] || { echo "No se pudo leer $sub: HTTP $CODE $(detail)"; exit 1; }
+  st=$(jq -r '.status' <<<"$BODY"); plan=$(jq -r '.plan_id' <<<"$BODY")
+  call GET "/v1/billing/plans/$plan"
+  [[ $CODE == 200 ]] || { echo "No se pudo leer el plan $plan: HTTP $CODE $(detail)"; exit 1; }
+  unit=$(jq -r '[.billing_cycles[]? | select(.tenure_type == "REGULAR") | .frequency.interval_unit] | first // "-"' <<<"$BODY")
+  if [[ $unit != DAY ]]; then echo "NO se cancela $sub: su plan $plan es de periodo $unit, no diario (solo se cancelan las de daily-plan)"; exit 1; fi
+  if [[ $st == CANCELLED ]]; then echo "$sub ya estaba CANCELLED"; return; fi
+  call POST "/v1/billing/subscriptions/$sub/cancel" '{"reason":"Fin de la prueba de la sonda"}'
+  [[ $CODE == 204 ]] || { echo "PayPal no la canceló: HTTP $CODE $(detail)"; exit 1; }
+  call GET "/v1/billing/subscriptions/$sub"
+  echo "$sub (plan diario $plan): estado ahora $(jq -r '.status' <<<"$BODY")"
+}
+
 case $1 in
   check) [[ $# -eq 2 && $2 == I-* ]] || usage; ask_creds; token; check "$2" ;;
   list) ask_creds; token; list ;;
   daily-plan) ask_creds; token; daily_plan ;;
+  cancel) [[ $# -eq 2 && $2 == I-* ]] || usage; ask_creds; token; cancel_daily "$2" ;;
   *) usage ;;
 esac
