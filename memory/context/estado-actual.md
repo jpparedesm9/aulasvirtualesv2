@@ -2,7 +2,7 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-15
+actualizado: 2026-11-16
 tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
