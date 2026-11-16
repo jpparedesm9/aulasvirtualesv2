@@ -1,5 +1,4 @@
 'use client';
-import dynamic from 'next/dynamic';
 import { type ComponentProps, Suspense, lazy } from 'react';
 import { DialogLoading } from '@/components/ui/dialog-loading';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -45,7 +44,14 @@ export function LazyScormEditorDialog(props: ComponentProps<typeof ScormEditorDi
   return <Suspense fallback={<DialogLoading />}><ScormEditorDialog {...props} /></Suspense>;
 }
 
-const loading = () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
+const loading = <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
 
-/** El editor en su propio chunk: la ficha del curso no lo descarga hasta abrirlo (presupuesto de bundle). */
-export const LazyContentEditor = dynamic(() => import('./content-editor').then((m) => m.ContentEditor), { loading });
+/*
+ * El editor en su propio chunk (≈30 KB gzip). Va con `React.lazy` y no con `next/dynamic`: al cargar la ficha se ve la rejilla de unidades y el
+ * editor solo se monta al pulsar «Editar contenido» (o con el enlace `?edit=1` que el personal comparte), así que según la REGLA de
+ * `scripts/check-bundle.mjs` no cuenta en el presupuesto de la ficha.
+ */
+const ContentEditor = lazy(() => import('./content-editor').then((m) => ({ default: m.ContentEditor })));
+export function LazyContentEditor(props: ComponentProps<typeof ContentEditor>) {
+  return <Suspense fallback={loading}><ContentEditor {...props} /></Suspense>;
+}

@@ -14,7 +14,7 @@
 // EXCEPCIÓN (spec de la fase 3, §3A «Presupuesto»): los enlaces directos que el usuario elige y comparte, `?tab=calendar&vista=mes` y
 // `?tab=calendar&evento=ID`, montan al cargar piezas con `React.lazy` (la vista de mes ≈ 2,5 KB y el Markdown del detalle ≈ 2,7 KB) y quedan
 // FUERA del presupuesto por decisión de la spec. El presupuesto mide la carga por defecto de la ruta (agenda, sin evento abierto).
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import vm from 'node:vm';
@@ -55,7 +55,10 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // «Paquete SCORM» (frente E, entrega 3, tarea 11), medido 2026-11-14: el elemento del menú «Agregar» con su comprobación de disponibilidad (módulo propio, sin el cliente completo),
 // el botón «Configurar» de la fila, el icono y los envoltorios `React.lazy` de los dos diálogos se montan al cargar la ficha (cuentan): 323 KB (265 inicial + 58 lazy), +1 KB sobre 322;
 // /tenant/design comparte esos chunks y pasa de 305 a 306 KB. El panel SCORM (`next/dynamic`, solo en el aula) y todo lo del personal (`React.lazy`) quedan fuera de la ficha. Límites 323 y 306.
-const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/courses/[id]': 323, '/tenant/design': 306 };
+// Recorte (bloque 5 del repaso, 2026-11-16): el editor de contenido (≈30 KB) iba con `next/dynamic` y contaba, pero solo se monta al pulsar
+// «Editar contenido» (o con `?edit=1`, enlace del personal): pasa a `React.lazy` según la REGLA. La ficha queda en 294 KB (265 inicial + 29 lazy)
+// y vuelve al límite general de 300: se quita su excepción. La carga por defecto es la rejilla de unidades; el muro y el calendario siguen contando.
+const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/design': 306 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
@@ -77,15 +80,23 @@ function clientManifest(entry) {
   return sandbox.globalThis.__RSC_MANIFEST[entry] ?? {};
 }
 
-/** Chunks cargados por `next/dynamic` en esa página (react-loadable-manifest.json por página; puede no existir). */
+/**
+ * Chunks cargados por `next/dynamic` en esa página (react-loadable-manifest.json por página; puede no existir). Turbopack puede dejar en
+ * ese manifiesto entradas cuyo archivo no emitió (visto 2026-11-16 al pasar el editor de contenido de la ficha a `React.lazy`: tres ids
+ * huérfanos que ningún chunk del navegador pide). Un archivo que no existe no se descarga: pesa 0 y se avisa, sin abortar la medición.
+ */
 function loadableFiles(entry) {
   const dir = entry.slice(0, -'/page'.length);
+  let m;
   try {
-    const m = JSON.parse(readFileSync(join(root, 'server', 'app', dir, 'page', 'react-loadable-manifest.json'), 'utf8'));
-    return Object.values(m).flatMap((v) => v.files ?? []);
+    m = JSON.parse(readFileSync(join(root, 'server', 'app', dir, 'page', 'react-loadable-manifest.json'), 'utf8'));
   } catch {
     return [];
   }
+  const files = Object.values(m).flatMap((v) => v.files ?? []);
+  const missing = files.filter((f) => !existsSync(join(root, f)));
+  if (missing.length) console.warn(`⚠ check-bundle: ${entry} lista en react-loadable-manifest chunks que no existen (no se descargan, cuentan 0): ${missing.join(', ')}`);
+  return files.filter((f) => existsSync(join(root, f)));
 }
 
 const sumKb = (files) => [...files].filter((f) => f.endsWith('.js')).reduce((sum, f) => sum + gzipKb(f), 0);
