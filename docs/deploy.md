@@ -3592,3 +3592,20 @@ ADR [[0121-relleno-de-ventas-perdidas-de-paypal-en-el-repaso]] y [[0120-respaldo
 
 **Vuelta atrás:** `rollback.sh` a `v2.7.0` (sin migración: no hace falta restaurar la base).
 
+## 49. Riesgos de producción: topes, pagos tardíos, reuniones e índices en una réplica (`v2.9.0`, sin migración)
+
+**Sin migración** (Flyway sigue en V57) **ni variables nuevas.** `SessionTryLock` usa un candado consultivo de sesión en una conexión propia: exige conexión directa a Postgres (hoy `postgres:5432`, sin pooler); si algún día se pone PgBouncer delante, tiene que ir en modo sesión.
+
+**Orden:** `deploy.sh v2.9.0 --yes` en `tmux` en el CT 103 (respaldo `pre-deploy-v2.9.0`) → Workers `make deploy-workers YES=1` desde el árbol limpio de la etiqueta (cambia el frontend; el admin y el Worker SCORM no, se redespliegan igual).
+
+**Qué vigilar:**
+- **429 en `/api/auth/login`:** ahora solo tras 20 fallos por IP y minuto; si aparecen con ingresos correctos, revisar que la IP del cliente llegue bien (cabecera de Cloudflare).
+- **`INFO` «… cobrado después del fallo: no se marca el pago atrasado»** en `paypal_event`: un `PAYMENT.FAILED` llegó tras un cobro bueno. **`WARN`** al consultar las transacciones: PayPal no respondió y se aplicó el fallo como antes.
+- **Minutos de reunión:** el consumo del mes no debería saltar al doble en reuniones con fin repetido.
+- **`INFO` «Candado … no disponible» / «Sin conexión para el candado …»:** la tarea de índice se salta esa vuelta (la siguiente la retoma).
+
+**Humo sin sesión:** readiness de la API 200; `testing` `/login` 200; webhook de PayPal sin firma 401 (y ya no 429 tras una ráfaga de 401 por debajo de 60 por minuto).
+
+**Con sesión (pendiente, junto con §38–§48):** con un intento de cuestionario abierto y respuestas sin enviar, «Cerrar sesión» muestra el aviso; «Cancelar» mantiene la sesión.
+
+**Vuelta atrás:** `rollback.sh` a `v2.8.0` (sin migración: no hace falta restaurar la base).

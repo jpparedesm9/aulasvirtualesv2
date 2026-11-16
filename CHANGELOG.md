@@ -7,6 +7,11 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v2.9.0 (2026-11-16)
+
+- backend: riesgos de producción (**sin migración**). Ingreso con contraseña: el tope de 20 por IP y minuto cuenta solo las respuestas 4xx (un aula entera entra a la vez desde la IP del colegio; el reparto de contraseñas sigue frenado). Webhook de PayPal: mismo criterio, solo cuentan los rechazos (las ráfagas de renovaciones de las 10:00 UTC ya no reciben 429). Un `BILLING.SUBSCRIPTION.PAYMENT.FAILED` tardío no marca atrasada una suscripción (plan o membresía) si PayPal tiene una venta `COMPLETED` posterior al fallo. Reuniones: cada reunión se reclama (`UPDATE … WHERE meeting_live_since = <leído>`) antes de medir sus minutos, así que con dos réplicas o un aviso de fin repetido se mide una sola vez. IA: el índice semántico del foro y el de los vídeos de cada institución se calcula en una sola réplica (`SessionTryLock`, candado consultivo de sesión sin espera) y no paga dos veces los mismos embeddings.
+- frontend: «Cerrar sesión» con respuestas de un cuestionario sin enviar (de menos de 24 h) pide confirmación antes de borrarlas; el diálogo se carga solo en ese caso.
+
 ## v2.8.0 (2026-11-16)
 
 - backend: cobros con PayPal más robustos (ADR-0121, **sin migración**): el repaso de cada 6 h recupera de PayPal las ventas cuyo webhook `PAYMENT.SALE.COMPLETED` se perdió (`GET /v1/billing/subscriptions/{id}/transactions`, 35 días) antes de decidir si una suscripción vence, en planes de plataforma y membresías, por el mismo camino que el webhook (idempotente por id de venta, reembolso del cobro tardío, asiento en el libro mayor); solo `COMPLETED` en USD con importe y hora; tras 5 caídas seguidas de PayPal se pausa 10 min sin vencer nada. Supuestos comprobados en el sandbox (el id de la transacción es el de la venta; PayPal admite 35 días). Las llamadas a PayPal tienen **plazo total** (antes el `timeout` solo cubría hasta las cabeceras y un cuerpo colgado bloqueaba el repaso). Cuestionarios: el 409 de la vista previa del personal con un intento real propio en curso lleva `attemptId`.
