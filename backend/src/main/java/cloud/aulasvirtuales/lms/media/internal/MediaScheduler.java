@@ -5,12 +5,14 @@ import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoChunkIndexJobs;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoKnowledgeJobs;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceClients;
+import cloud.aulasvirtuales.lms.shared.db.SessionTryLock;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -30,9 +32,18 @@ class MediaScheduler {
     private final VideoKnowledgeJobs knowledge;
     private final VideoChunkIndexJobs index;
     private final Entitlements entitlements;
+    private final SessionTryLock locks;
 
+    /** Sin candado entre réplicas: para las pruebas que lo construyen a mano. */
     MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins, VideoKnowledgeJobs knowledge, VideoChunkIndexJobs index,
                    Entitlements entitlements) {
+        this(tenants, jobs, origins, knowledge, index, entitlements, SessionTryLock.UNLOCKED);
+    }
+
+    @Autowired
+    MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins, VideoKnowledgeJobs knowledge, VideoChunkIndexJobs index,
+                   Entitlements entitlements, SessionTryLock locks) {
+        this.locks = locks;
         this.tenants = tenants;
         this.jobs = jobs;
         this.origins = origins;
@@ -118,7 +129,8 @@ class MediaScheduler {
         for (UUID tenantId : active) {
             try {
                 if (!entitlements.current(tenantId).aiEnabled()) continue;   // sin plan de pago no se gasta IA (spec cobros A §8)
-                TenantContext.runAs(tenantId, () -> index.tick());
+                // una sola réplica por institución: sin el candado, las dos mandaban los mismos fragmentos al proveedor de embeddings
+                locks.runWithTryLock("media-chunk-index:" + tenantId, () -> TenantContext.runAs(tenantId, () -> index.tick()));
             } catch (RuntimeException e) {
                 log.warn("Embeddings de los vídeos fallidos para el tenant {}: {}", tenantId, e.getClass().getName());
             }

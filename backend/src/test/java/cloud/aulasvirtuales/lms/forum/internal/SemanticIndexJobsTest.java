@@ -633,6 +633,7 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
                 .withBean(SemanticIndexJobs.class, () -> mock(SemanticIndexJobs.class))
                 .withBean(Entitlements.class, () -> mock(Entitlements.class))
                 .withBean(SemanticProperties.class, () -> bind(Map.of()))
+                .withBean(cloud.aulasvirtuales.lms.shared.db.SessionTryLock.class, () -> cloud.aulasvirtuales.lms.shared.db.SessionTryLock.UNLOCKED)
                 .withUserConfiguration(SemanticIndexScheduler.class);
         runner.withPropertyValues("app.scheduling.enabled=false").run(ctx -> assertThat(ctx).doesNotHaveBean(SemanticIndexScheduler.class));
         runner.withPropertyValues("app.scheduling.enabled=true").run(ctx -> assertThat(ctx).hasSingleBean(SemanticIndexScheduler.class));
