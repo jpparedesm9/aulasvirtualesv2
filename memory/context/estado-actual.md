@@ -42,9 +42,9 @@ Pedido por el usuario («Continúa con el trabajo que puedes hacerlo tú»). Blo
 ## Bloques 4 y 5 del repaso (2026-11-16) — DESPLEGADOS EN `v2.8.0`
 
 - **Textos legales** (`12402069`): privacidad y términos contrastados con el código (Hetzner/Alemania, respaldos de 60 días, IA, certificados, planes y membresías). Siguen como borrador: decisiones del dueño en [[backlog]].
-- **SSO:** apps de Google (proyecto `aulas-virtuales-514902`, en producción) y Microsoft (id `cf618c3c-…`) registradas y credenciales en `/console/settings/sso`; `testing` con ambos activos («Nadie nuevo»). **Google funciona de punta a punta; Microsoft con cuenta personal da `unauthorized_client`** (probable propagación). Sin publicador verificado, las cuentas de organización no podrán consentir.
+- **SSO:** apps de Google (proyecto `aulas-virtuales-514902`, en producción) y Microsoft (id `cf618c3c-…`) registradas y credenciales en `/console/settings/sso`; `testing` con ambos activos («Nadie nuevo»). **Google y Microsoft funcionan de punta a punta (Microsoft con Hotmail, 2026-11-16 13:30Z).** El `unauthorized_client` de Microsoft era el **Client ID mal pegado**: en la consola estaba el *valor del secreto* (`o7r…~…`) en lugar del GUID `cf618c3c-41af-4da0-a27c-d58492ec6903`; como viajó en la URL de `login.live.com`, el secreto se rotó (nuevo `aulasvirtuales-sso-2026-11`, caduca 2028-11-15; el viejo `aulasvirtuales-secret` borrado en Entra). Con «Nadie nuevo», una cuenta Microsoft sin alta ve «Tu cuenta no está registrada en testing»; dada de alta a mano, entra. Sin publicador verificado, las cuentas de organización no podrán consentir.
 - **Bloque 5:** la ficha del curso baja de 323 a 294 KB (editor de contenido en `React.lazy`, `5bfe6633`); cuestionarios con «Abrir mi intento» en la vista previa bloqueada y «Volver a entrar» con la sesión caída (`e413688c`). No probado en navegador.
-- **Pendiente del usuario:** medir el doble cobro (`check I-J1CYTT5XBTAF` tras las 10:00Z), reintentar Microsoft, decisiones legales, correo de accesibilidad y VoiceOver; después, los humos con sesión de §38–§47.
+- **Pendiente del usuario:** medir el doble cobro (`check I-J1CYTT5XBTAF` tras las 10:00Z), decisiones legales, correo de accesibilidad y VoiceOver; después, los humos con sesión de §38–§47.
 
 ## Cobros: refuerzo del aviso de PayPal (2026-11-15) — DESPLEGADO EN `v2.8.0`
 
