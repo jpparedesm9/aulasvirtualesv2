@@ -997,3 +997,10 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Turbopack puede dejar entradas huérfanas en `react-loadable-manifest.json`** (archivo que no emite y que ningún chunk pide); `check-bundle` las cuenta 0 con aviso.
 - **SSO en Microsoft con cuentas personales:** una app recién registrada puede responder `unauthorized_client: … not enabled for consumers` en `login.live.com` aunque el manifiesto esté bien (`AzureADandPersonalMicrosoftAccount`, token v2); Google funcionó a la primera.
 
+## 2026-11-16 — Topes por IP que cuentan solo los fallos; candados entre réplicas
+
+- **Un tope por IP sobre todos los intentos castiga el tráfico legítimo concentrado** (un aula tras la NAT del colegio, las ráfagas de PayPal a las 10:00 UTC). Contar solo las respuestas 4xx mantiene el freno contra el abuso (que solo produce rechazos) sin bloquear a quien acierta. Con peticiones simultáneas puede pasarse por las que ya estaban en curso: es un freno, no un contador exacto.
+- **Un `UPDATE` de reclamo en `EventStore` sin `@Transactional` no ve ninguna fila:** la institución de RLS se fija al abrir la transacción. Todo método nuevo del store que escriba necesita la anotación como sus vecinos.
+- **Leer y luego limpiar en dos pasos deja medir dos veces** con dos réplicas o con avisos repetidos: reclamar cada fila con `UPDATE … WHERE campo = valor_leído` y medir solo si devolvió 1.
+- **Trabajos que llaman a servicios externos fuera de transacción** (embeddings) necesitan candado consultivo de SESIÓN sin espera (`shared.db.SessionTryLock`); el `ON CONFLICT` deja los datos bien pero no evita pagar dos veces.
+

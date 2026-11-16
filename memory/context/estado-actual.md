@@ -8,6 +8,17 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
+## Riesgos de producción (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
+
+Pedido por el usuario («Continúa con el trabajo que puedes hacerlo tú»). Bloque 1 de los riesgos del triaje:
+- **Ingreso con contraseña** (`b3ab079c`): `login-per-minute` cuenta solo los fallos (4xx); un aula entera puede entrar a la vez tras la IP del colegio.
+- **Webhook de PayPal** (`ca88e907`): mismo criterio, solo cuentan los rechazados; las ráfagas de renovaciones (10:00 UTC) ya no reciben 429.
+- **`PAYMENT.FAILED` tardío** (`baaa1535`): si PayPal tiene una venta posterior al fallo, no se marca `PAST_DUE` (planes y membresías).
+- **Cerrar sesión con respuestas sin enviar** (`b1f1d4f6`): confirmación cargada aparte; el presupuesto no cambia.
+- **Tareas programadas** (auditoría de las 28): minutos de reunión medidos una vez con un reclamo por fila (`76cf62c8`); embeddings del foro y de los vídeos en una sola réplica con `shared.db.SessionTryLock` (`44297e93`).
+- **Cola de correo masivo:** revisada y aplazada (exige cola persistente con migración).
+- **Pruebas:** backend `./mvnw -o -B verify` **4671/0**; frontend **5281/0**, `eslint` y `tsc` limpios; build con presupuesto OK (ficha del curso 294 KB).
+
 ## Despliegue `v2.8.0` (2026-11-16 03:28–03:31 UTC) — EN PRODUCCIÓN
 
 **Pedido por el usuario** («Antes despliega»). Lleva el bloque 3 (PayPal: relleno de ventas y plazo total), los bloques 4 y 5 (legales, bundle, cuestionarios) y los arreglos de respaldo/despliegue del bloque 1 (ADR-0120).
