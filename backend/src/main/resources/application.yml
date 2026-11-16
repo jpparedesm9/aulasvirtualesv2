@@ -235,6 +235,7 @@ app:
       api-base-url: ${BILLING_PAYPAL_API_BASE_URL:}
       timeout: 15s
   rate-limit:
+    # Ingreso con contraseña: intentos FALLIDOS (4xx) por IP y minuto; los correctos no cuentan (un aula entera entra tras la IP del colegio)
     login-per-minute: 20
     refresh-per-minute: 60
     registrations-per-minute: 5

@@ -27,23 +27,56 @@ class RateLimitFilterTest {
         return res.getStatus();
     }
 
+    /** Como {@link #post}, pero la aplicación responde {@code status} (un ingreso fallido, 401; un error del servidor, 500…). */
+    private int postAnswering(int status, String requestUri, String servletPath) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
+        req.setServletPath(servletPath);
+        req.addHeader("X-Forwarded-For", "198.51.100.7");
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        FilterChain chain = (rq, rs) -> ((MockHttpServletResponse) rs).setStatus(status);
+        filter.doFilter(req, res, chain);
+        return res.getStatus();
+    }
+
     @Test
-    void secondLoginIsRateLimited() throws Exception {
-        assertThat(post("/api/auth/login", "/api/auth/login")).isEqualTo(200);
+    void successfulLoginsBehindOneIpAreNotLimited() throws Exception {
+        // un aula entera entra a la vez detrás de la IP del colegio: los ingresos correctos no gastan cupo (tope 1 en esta prueba)
+        for (int i = 0; i < 40; i++) assertThat(post("/api/auth/login", "/api/auth/login")).isEqualTo(200);
+    }
+
+    @Test
+    void failedLoginsAreLimitedPerIp() throws Exception {
+        assertThat(postAnswering(401, "/api/auth/login", "/api/auth/login")).isEqualTo(401);
+        assertThat(postAnswering(401, "/api/auth/login", "/api/auth/login")).isEqualTo(429);
+        // agotado el cupo de fallos, tampoco pasa un ingreso que habría acertado (no se sabe hasta procesarlo)
         assertThat(post("/api/auth/login", "/api/auth/login")).isEqualTo(429);
     }
 
     @Test
+    void lockedSuspendedAndMalformedLoginsCountAsFailures() throws Exception {
+        assertThat(postAnswering(423, "/api/auth/login", "/api/auth/login")).isEqualTo(423);
+        assertThat(postAnswering(400, "/api/auth/login", "/api/auth/login")).isEqualTo(429);
+    }
+
+    @Test
+    void serverErrorsDoNotSpendTheLoginBudget() throws Exception {
+        assertThat(postAnswering(500, "/api/auth/login", "/api/auth/login")).isEqualTo(500);
+        assertThat(postAnswering(503, "/api/auth/login", "/api/auth/login")).isEqualTo(503);
+        assertThat(postAnswering(401, "/api/auth/login", "/api/auth/login")).isEqualTo(401);
+        assertThat(postAnswering(401, "/api/auth/login", "/api/auth/login")).isEqualTo(429);
+    }
+
+    @Test
     void percentEncodedPathCountsAgainstTheSameLimit() throws Exception {
-        assertThat(post("/api/auth/login", "/api/auth/login")).isEqualTo(200);
+        assertThat(postAnswering(401, "/api/auth/login", "/api/auth/login")).isEqualTo(401);
         // /api/auth/%6Cogin se decodifica a /api/auth/login: no debe eludir el contador
-        assertThat(post("/api/auth/%6Cogin", "/api/auth/login")).isEqualTo(429);
+        assertThat(postAnswering(401, "/api/auth/%6Cogin", "/api/auth/login")).isEqualTo(429);
     }
 
     @Test
     void percentEncodedPathAloneIsLimitedToo() throws Exception {
-        assertThat(post("/api/auth/%6Cogin", "/api/auth/login")).isEqualTo(200);
-        assertThat(post("/api/auth/%6Cogin", "/api/auth/login")).isEqualTo(429);
+        assertThat(postAnswering(401, "/api/auth/%6Cogin", "/api/auth/login")).isEqualTo(401);
+        assertThat(postAnswering(401, "/api/auth/%6Cogin", "/api/auth/login")).isEqualTo(429);
     }
 
     private static MockHttpServletRequest withXff(String remote, String... xffValues) {

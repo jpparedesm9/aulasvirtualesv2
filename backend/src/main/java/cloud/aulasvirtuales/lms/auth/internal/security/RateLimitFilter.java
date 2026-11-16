@@ -70,6 +70,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
      */
     private static final String CERTIFICATE_VERIFY_PREFIX = "/api/public/certificates/";
     private static final String CERTIFICATE_VERIFY_KEY = "GET " + CERTIFICATE_VERIFY_PREFIX + "*";
+    /** Ingreso con contraseña: su tope ({@code login-per-minute}) cuenta solo los intentos fallidos (ver {@link #loginWithFailureBudget}). */
+    private static final String LOGIN = "/api/auth/login";
 
     private final Cache<String, AtomicInteger> counters = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(200_000).build();
@@ -158,6 +160,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String route = routeKey(req.getMethod(), path(req));
         String key = route + "|" + proxy.clientIp(req);
+        if (LOGIN.equals(route)) {
+            loginWithFailureBudget(req, res, chain, counters.get(key, k -> new AtomicInteger()), limitOf(route));
+            return;
+        }
         int count = counters.get(key, k -> new AtomicInteger()).incrementAndGet();
         if (count > limitOf(route)) {
             ProblemDetail pd = problems.problem(ErrorCode.RATE_LIMITED);
@@ -166,6 +172,26 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(req, res);
+    }
+
+    /**
+     * El ingreso con contraseña solo gasta cupo cuando falla (respuesta 4xx: clave equivocada, cuenta bloqueada o suspendida, cuerpo
+     * inválido). Detrás de la IP de un colegio entra un aula entera a la vez y casi todos aciertan: con un tope sobre todos los intentos,
+     * los primeros 20 dejaban fuera al resto. El reparto de claves en masa desde una IP sigue frenado (solo produce fallos), y cada
+     * cuenta tiene además su propio bloqueo por intentos fallidos. Con peticiones simultáneas el tope puede pasarse en las que ya estaban
+     * en curso: es un freno, no un contador exacto.
+     */
+    private void loginWithFailureBudget(HttpServletRequest req, HttpServletResponse res, FilterChain chain, AtomicInteger failures, int limit)
+            throws ServletException, IOException {
+        if (failures.get() >= limit) {
+            ProblemDetail pd = problems.problem(ErrorCode.RATE_LIMITED);
+            res.setHeader("Retry-After", "60");
+            problems.write(res, pd);
+            return;
+        }
+        chain.doFilter(req, res);
+        int status = res.getStatus();
+        if (status >= 400 && status < 500) failures.incrementAndGet();
     }
 
     /** Path decodificado y normalizado dentro de la aplicación: evita eludir el límite con %6Cogin, ;jsessionid, etc. */
