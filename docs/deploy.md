@@ -3625,3 +3625,21 @@ ADR [[0122-repaso-de-reembolsos-perdidos-de-membresias]]. **Sin migración** (Fl
 
 **Vuelta atrás:** `rollback.sh` a `v2.9.0` (sin migración: no hace falta restaurar la base). Un reembolso ya aplicado por el repaso queda aplicado (es el mismo asiento que habría hecho el webhook).
 
+## 51. Cierre de pendientes diferidos (`v2.11.0`, **V58 aditiva**)
+
+**Migración V58** (`-- compat: additive`): columna anulable `quiz_override.reminder_sent_at`, índice parcial `quiz_override_close_idx` y un relleno acotado por institución (marca avisadas las excepciones de cuestionarios ya recordados cuyo cierre cae en las próximas 24 h). `rollback.sh` admitido: el backend anterior ignora la columna.
+
+**Orden:** `deploy.sh v2.11.0 --yes` en `tmux` en el CT 103 (respaldo `pre-deploy-v2.11.0`; Flyway V57 → V58) → Workers desde el árbol limpio de la etiqueta con **`make deploy-workers YES=1 WORKERS=scorm`** (frontend, admin y el Worker SCORM, que ahora sondea con `HEAD` el archivo de inicio).
+
+**Qué vigilar:**
+- Recordatorios de cuestionarios: uno por persona y cierre (excepciones incluidas).
+- Envío automático: si hubiera más de 500 intentos vencidos en un minuto, el resto sale el minuto siguiente con su hora límite.
+- Calificador: un curso puede activar la aprobación sin tarea obligatoria si algo cuenta para la nota.
+- SCORM: un 403 al guardar muestra «Ya no tienes acceso…» sin reintentar; un módulo sin archivo de inicio avisa en lugar de quedar en blanco.
+
+**Humo sin sesión:** readiness 200; `testing` `/login` 200; webhook de PayPal sin firma 401; `HEAD` del reproductor SCORM con una ruta sin token válido no da 405.
+
+**Con sesión (pendiente, con §38–§50):** banco de preguntas (importar, plurales, borrar con el foco), calificador (pestaña en la URL, plantilla, historial de un ítem borrado), un paquete SCORM en el aula.
+
+**Vuelta atrás:** `rollback.sh` a `v2.10.0` (V58 aditiva: no hace falta restaurar la base).
+
