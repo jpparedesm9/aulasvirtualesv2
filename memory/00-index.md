@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-11-12
+actualizado: 2026-11-16
 tags: [memoria, indice]
 ---
 
@@ -17,6 +17,7 @@ tags: [memoria, indice]
 - [[aprendizajes]] — conocimiento acumulado
 - [[didactica-analitica]] — reunión con Jessica (2026-10-19): marco de 6 componentes, alcance propuesto para Freddy y hoja de ruta; documento `docs/didactica-analitica-alcance-y-hoja-de-ruta.docx`
 - [[rendimiento-frontend-diagnostico]] — por qué las páginas de institución son lentas y la estrategia por fases (2026-10-17)
+- [[rendimiento-backend-auditoria]] — auditoría de carga y concurrencia del backend: archivos por S3, pool de conexiones, camino caliente y tareas de fondo (2026-11-16, propuesta, sin medidas)
 - Precios v2 [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] (implementado) · exención [[0103-exencion-de-cobros-por-institucion]] · cupones por correo [[0102-cupones-de-invitacion-por-correo]] · spec `docs/superpowers/specs/2026-11-06-modelo-de-precios-v2-diseno.md` · plan `docs/superpowers/plans/2026-11-06-modelo-de-precios-v2.md` · despliegue `docs/deploy.md` §35–§36
 - Cobros: dinero correcto [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] (en `main`, desplegado como `v2.0.0`) · spec `docs/superpowers/specs/2026-11-09-cobros-dinero-correcto-diseno.md` · despliegue `docs/deploy.md` §37
 - Requisitos técnicos (SCORM, xAPI/LTI 1.3, inicio de sesión único, adaptable, WCAG 2.1, administración y certificados): hoja de ruta en cinco frentes A → B → C → D → E, calificador antes que SCORM y LTI · [[0105-hoja-de-ruta-de-requisitos-tecnicos-y-calificador-primero]] · `docs/superpowers/specs/2026-11-10-requisitos-tecnicos-hoja-de-ruta.md` (auditoría de `main` y criterio de «cumplido» por tarjeta; **solo documentos, sin código**, 2026-11-10) · frente A: spec `docs/superpowers/specs/2026-11-10-frente-a-adaptable-accesibilidad-diseno.md` (aprobada, 2026-11-10) y plan `docs/superpowers/plans/2026-11-10-frente-a-adaptable-accesibilidad.md` (16 tareas; **1–15 implementadas en la rama `claude/platform-requirements-strategy-5d89e4`, sin fusionar ni desplegar**; revisión manual y pasos para VoiceOver en `docs/accesibilidad/revision-manual.md`; pendientes en [[backlog]] y [[estado-actual]])

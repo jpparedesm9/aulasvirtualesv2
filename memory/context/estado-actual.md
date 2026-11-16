@@ -8,6 +8,25 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
+## Camino caliente del backend (2026-11-16) — COMMIT EN LA RAMA, SIN PR NI DESPLIEGUE
+
+**Pedido por el usuario** («Sí, camino caliente»). ADR [[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]]; rama `claude/backend-performance-review-b672e3`.
+- **Institución por host y permisos:** las lecturas con caché (`TenantResolver.resolveHost`/`byId`, `PermissionService.has`/`systemNodeId`/`capabilitiesOf`) ya no abren transacción; solo al fallar la caché. Medido en pruebas: antes una conexión por llamada, ahora 0.
+- **`/api/auth/me`:** capacidades resueltas en lote y nodo raíz en caché; de 40 sentencias a 0 con la caché caliente, ≤ 6 con la fría. Decisiones agrupadas por persona: una matrícula descarta solo las de esa persona.
+- **Ingreso:** `verifyPassword` calcula Argon2 sin transacción; `PasswordHasher` limita los cálculos a la vez a `max(2, núcleos)`.
+- **V59:** índice `quiz_attempt(item_id, user_id)` (`-- compat: additive`; `CREATE INDEX` normal: bloquea escrituras de la tabla mientras se crea, hoy pequeña).
+- **Pruebas:** suite completa del backend 4690, 1 fallo (faltaba la cabecera `compat` de V59); corregido y repetidas las clases afectadas en verde. No se repitió la suite entera tras ese arreglo de una línea.
+- **Revisión independiente del diff:** sin fallos de corrección.
+- **Pendiente:** PR y despliegue (los decide el usuario); `create`, `changePassword` y las claves de matrícula siguen calculando el hash dentro de su transacción; el resto de [[rendimiento-backend-auditoria]] (infraestructura, tareas de fondo, archivos A1/A2).
+
+## Auditoría de rendimiento del backend (2026-11-16) — PROPUESTA; HECHO SOLO EL CAMINO CALIENTE
+
+**Pedido por el usuario** (revisión: backend liviano, archivos directo a S3, muchos usuarios a la vez). Solo lectura sobre `v2.10.0`; sin medidas de producción. Detalle y orden sugerido en [[rendimiento-backend-auditoria]].
+- **Archivos:** las subidas y descargas ya van directas a S3/R2. Excepciones: PDF público de certificado reenviado por el backend, importación de preguntas (multipart 10 MiB + `bytea`), respaldo con archivos y SCORM dentro de la JVM de `app`.
+- **Techo real:** el pool de 8 conexiones por réplica, gastado en una transacción por petición para leer la caché de institución, ~40 consultas en `/api/auth/me`, Argon2 con la conexión tomada y tareas programadas por institución.
+- **Infraestructura:** `app` sin `mem_limit` (75 % de la RAM del host por réplica), sin `stop_grace_period`, Postgres con valores de fábrica.
+- **Pendiente:** decidir qué bloque se implementa primero; medir antes (`pg_stat_statements`, Hikari, prueba de carga).
+
 ## Despliegue `v2.11.0` (2026-11-16 18:50–18:52 UTC) — EN PRODUCCIÓN
 
 **Pedido por el usuario** («Sí, despliega»). Cierre de pendientes diferidos (ver abajo). Guía `docs/deploy.md` §51.

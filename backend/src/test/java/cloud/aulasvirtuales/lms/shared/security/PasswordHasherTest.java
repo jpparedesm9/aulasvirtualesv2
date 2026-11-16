@@ -1,9 +1,16 @@
 package cloud.aulasvirtuales.lms.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -18,6 +25,50 @@ class PasswordHasherTest {
     private final PasswordHasher hasher = new PasswordHasher();
 
     private static String argon2(String params) { return "$argon2id$v=19$" + params + "$" + SALT + "$" + HASH; }
+
+    // ---- tope de cálculos a la vez: cada Argon2 ocupa 16 MiB y un núcleo; un aula entrando a la vez no puede lanzarlos todos juntos
+
+    @Test
+    void aVerificationWaitsWhileEveryPermitIsTaken() throws Exception {
+        Semaphore permits = new Semaphore(1);
+        PasswordHasher limited = new PasswordHasher(permits);
+        String hash = limited.hash("ClaveUser123");
+        permits.acquire();
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Boolean> pending = pool.submit(() -> limited.matches("ClaveUser123", hash));
+            assertThatThrownBy(() -> pending.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            permits.release();
+            assertThat(pending.get(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(permits.availablePermits()).isEqualTo(1);   // lo devuelve al terminar
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void aNewHashWaitsWhileEveryPermitIsTaken() throws Exception {
+        Semaphore permits = new Semaphore(0);
+        PasswordHasher limited = new PasswordHasher(permits);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<String> pending = pool.submit(() -> limited.hash("ClaveUser123"));
+            assertThatThrownBy(() -> pending.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            permits.release();
+            assertThat(pending.get(10, TimeUnit.SECONDS)).startsWith("{argon2}");
+            assertThat(permits.availablePermits()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** Lo que se rechaza por formato o por coste no calcula nada: no hace cola detrás de los cálculos de verdad. */
+    @Test
+    void aHashOutsideTheLimitsIsRejectedWithoutWaitingForAPermit() {
+        PasswordHasher saturated = new PasswordHasher(new Semaphore(0));
+        assertTimeoutPreemptively(Duration.ofSeconds(2),
+                () -> assertThat(saturated.matches("x", argon2("m=4194304,t=2,p=1"))).isFalse());
+    }
 
     @Test
     void ownHashesVerifyAndStayWithinLimits() {

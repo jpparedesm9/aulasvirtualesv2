@@ -19,8 +19,10 @@ import cloud.aulasvirtuales.lms.identity.internal.domain.AppUser;
 import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.DbStats;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
+import jakarta.persistence.EntityManagerFactory;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -40,6 +42,7 @@ class PermissionServiceTest extends AbstractIntegrationTest {
     @Autowired RoleAssignmentRepository assignments;
     @Autowired ScopeNodeRepository nodes;
     @Autowired TransactionTemplate tx;
+    @Autowired EntityManagerFactory emf;
 
     UUID tenantId; UUID adminId; UUID plainId;
 
@@ -197,5 +200,74 @@ class PermissionServiceTest extends AbstractIntegrationTest {
         // bajo el contexto del tenant A el administrador de B no tiene nada
         assertThat(permissions.has(adminB, Capabilities.USERS_MANAGE)).isFalse();
         assertThat(permissions.rolesOf(adminB)).isEmpty();
+    }
+
+    // ---- carga: {@code /api/auth/me} y {@code @perm.has} se ejecutan en cada petición
+
+    @Test
+    void capabilitiesOfHonoursProhibitLikeHas() {
+        tx.executeWithoutResult(s -> roleCaps.save(new RoleCapability(roles.findByCode("user").orElseThrow(), Capabilities.USERS_MANAGE,
+                nodes.findById(permissions.systemNodeId()).orElseThrow(), Permission.PROHIBIT)));
+        service.evictAll();
+        List<String> caps = permissions.capabilitiesOf(adminId);
+        assertThat(caps).contains(Capabilities.ROLES_MANAGE).doesNotContain(Capabilities.USERS_MANAGE).isSorted();
+        assertThat(caps).allMatch(code -> permissions.has(adminId, code));
+        assertThat(permissions.capabilitiesOf(plainId)).doesNotContain(Capabilities.ROLES_MANAGE, Capabilities.USERS_MANAGE);
+    }
+
+    @Test
+    void coldCapabilitiesOfResolvesEveryCapabilityInAFewStatements() {
+        service.evictAll();
+        DbStats db = DbStats.start(emf);
+        assertThat(permissions.capabilitiesOf(adminId)).contains(Capabilities.USERS_MANAGE);
+        assertThat(db.statements()).isLessThanOrEqualTo(6);
+    }
+
+    @Test
+    void warmCapabilitiesOfDoesNotTouchTheDatabase() {
+        permissions.capabilitiesOf(adminId);
+        DbStats db = DbStats.start(emf);
+        assertThat(permissions.capabilitiesOf(adminId)).contains(Capabilities.USERS_MANAGE);
+        assertThat(db.statements()).isZero();
+        assertThat(db.connections()).isZero();
+    }
+
+    @Test
+    void aCachedDecisionOpensNoTransaction() {
+        permissions.has(adminId, Capabilities.USERS_MANAGE);
+        DbStats db = DbStats.start(emf);
+        for (int i = 0; i < 20; i++) assertThat(permissions.has(adminId, Capabilities.USERS_MANAGE)).isTrue();
+        assertThat(db.connections()).isZero();
+    }
+
+    @Test
+    void changingOnePersonsRolesKeepsEveryoneElsesCachedDecisions() {
+        long system = permissions.systemNodeId();
+        permissions.has(adminId, Capabilities.USERS_MANAGE, system);
+        permissions.has(plainId, Capabilities.USERS_MANAGE, system);
+        permissions.assignRoles(plainId, List.of("admin"));
+        DbStats db = DbStats.start(emf);
+        assertThat(permissions.has(adminId, Capabilities.USERS_MANAGE, system)).isTrue();
+        assertThat(db.statements()).isZero();
+        assertThat(permissions.has(plainId, Capabilities.USERS_MANAGE, system)).isTrue();   // la persona afectada sí se recalcula
+    }
+
+    @Test
+    void aRoleGivenInACourseNodeIsSeenAtOnce() {
+        long child = childNode();
+        assertThat(permissions.has(plainId, Capabilities.USERS_MANAGE, child)).isFalse();
+        permissions.assignRole(plainId, "admin", child, "enrol", "e1");
+        assertThat(permissions.has(plainId, Capabilities.USERS_MANAGE, child)).isTrue();
+        permissions.unassignRole(plainId, child, "enrol", "e1");
+        assertThat(permissions.has(plainId, Capabilities.USERS_MANAGE, child)).isFalse();
+    }
+
+    @Test
+    void deletingANodeForgetsTheDecisionsCachedUnderIt() {
+        long child = childNode();
+        permissions.assignRole(plainId, "admin", child, "enrol", "e1");
+        assertThat(permissions.has(plainId, Capabilities.USERS_MANAGE, child)).isTrue();
+        permissions.deleteNode(child);
+        assertThat(permissions.has(plainId, Capabilities.USERS_MANAGE, child)).isFalse();
     }
 }

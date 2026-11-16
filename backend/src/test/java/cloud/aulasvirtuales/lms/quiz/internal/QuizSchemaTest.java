@@ -200,4 +200,15 @@ class QuizSchemaTest extends AbstractIntegrationTest {
         }
         assertThat(j.queryForObject("SELECT count(*) FROM quiz_question WHERE tenant_id = ?", Integer.class, tenant)).isEqualTo(1);
     }
+
+    /**
+     * V59: los índices de V56 sobre (item_id, user_id) son parciales (solo no-vista-previa, solo en curso); las consultas que piden todos
+     * los intentos de una persona en un cuestionario —y el borrado en cascada desde quiz_activity— necesitan uno sin predicado.
+     */
+    @Test
+    void attemptsOfAPersonInAQuizHaveAnIndexWithoutPredicate() {
+        List<String> definitions = j.queryForList("SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'quiz_attempt'",
+                String.class);
+        assertThat(definitions).anyMatch(d -> d.contains("(item_id, user_id)") && !d.contains(" WHERE "));
+    }
 }

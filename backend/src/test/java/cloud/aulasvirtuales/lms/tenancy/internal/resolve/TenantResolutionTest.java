@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.DbStats;
+import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.TenantDomain;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantDomainRepository;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
+import jakarta.persistence.EntityManagerFactory;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,7 @@ class TenantResolutionTest extends AbstractIntegrationTest {
     @Autowired TenantDomainRepository domains;
     @Autowired TransactionTemplate tx;
     @Autowired TenantResolver resolver;
+    @Autowired EntityManagerFactory emf;
 
     UUID tenantId;
     String slug;
@@ -109,6 +113,37 @@ class TenantResolutionTest extends AbstractIntegrationTest {
         resolver.evict(tenantId);
         assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", lateHost))
                 .hasStatusOk().hasBodyTextEqualTo(tenantId.toString());
+    }
+
+    /** El filtro resuelve el host en cada petición: con la caché caliente no puede costar una conexión del pool. */
+    @Test
+    void aCachedHostIsResolvedWithoutTakingAConnection() {
+        String host = slug + ".aulasvirtuales.cloud";
+        assertThat(resolver.resolveHost(host)).contains(tenantId);
+        assertThat(resolver.resolveHostForVerification(host)).contains(tenantId);
+        DbStats db = DbStats.start(emf);
+        for (int i = 0; i < 20; i++) {
+            assertThat(resolver.resolveHost(host)).contains(tenantId);
+            assertThat(resolver.resolveHostForVerification(host)).contains(tenantId);
+        }
+        assertThat(db.connections()).isZero();
+    }
+
+    @Test
+    void aCachedUnknownHostIsRejectedWithoutTakingAConnection() {
+        String host = "nadie-" + slug + ".aulasvirtuales.cloud";
+        assertThat(resolver.resolveHost(host)).isEmpty();
+        DbStats db = DbStats.start(emf);
+        for (int i = 0; i < 20; i++) assertThat(resolver.resolveHost(host)).isEmpty();
+        assertThat(db.connections()).isZero();
+    }
+
+    @Test
+    void cachedTenantInfoIsReadWithoutTakingAConnection() {
+        assertThat(resolver.byId(tenantId)).map(TenantInfo::slug).contains(slug);
+        DbStats db = DbStats.start(emf);
+        for (int i = 0; i < 20; i++) assertThat(resolver.byId(tenantId)).map(TenantInfo::slug).contains(slug);
+        assertThat(db.connections()).isZero();
     }
 
     @Test

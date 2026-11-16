@@ -17,11 +17,14 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 public class TenantResolver implements TenantLookup {
@@ -38,10 +41,20 @@ public class TenantResolver implements TenantLookup {
     private final Cache<UUID, TenantInfo> infoCache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(10_000).build();
 
-    public TenantResolver(TenantRepository tenants, TenantDomainRepository domains, TenancyProperties props) {
+    /**
+     * Las lecturas con caché abren transacción solo al fallar la caché: anotarlas con {@code @Transactional} tomaba una conexión del
+     * pool (y los {@code set_config} de la RLS) en cada petición aunque la respuesta ya estuviera en memoria. REQUIRED: si el llamador
+     * ya tiene transacción, se une a ella.
+     */
+    private final TransactionTemplate readTx;
+
+    public TenantResolver(TenantRepository tenants, TenantDomainRepository domains, TenancyProperties props,
+                          PlatformTransactionManager txManager) {
         this.tenants = tenants;
         this.domains = domains;
         this.props = props;
+        this.readTx = new TransactionTemplate(txManager);
+        this.readTx.setReadOnly(true);
     }
 
     @Override
@@ -50,25 +63,25 @@ public class TenantResolver implements TenantLookup {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Optional<UUID> resolveHost(String host) {
         if (host.isEmpty() || isPlatformHost(host)) return Optional.empty();
-        UUID id = hostCache.get(host, h -> domains.findVerifiedByHostname(h)
-                .filter(d -> d.getTenant().getStatus() == TenantStatus.ACTIVE)
-                .map(d -> d.getTenant().getId())
-                .orElse(TenantContext.PLATFORM));
+        UUID id = hostCache.get(host, h -> tenantOfHost(h, Set.of(TenantStatus.ACTIVE)));
         return TenantContext.PLATFORM.equals(id) ? Optional.empty() : Optional.of(id);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Optional<UUID> resolveHostForVerification(String host) {
         if (host.isEmpty() || isPlatformHost(host)) return Optional.empty();
-        UUID id = verificationHostCache.get(host, h -> domains.findVerifiedByHostname(h)
-                .filter(d -> d.getTenant().getStatus() == TenantStatus.ACTIVE || d.getTenant().getStatus() == TenantStatus.SUSPENDED)
+        UUID id = verificationHostCache.get(host, h -> tenantOfHost(h, Set.of(TenantStatus.ACTIVE, TenantStatus.SUSPENDED)));
+        return TenantContext.PLATFORM.equals(id) ? Optional.empty() : Optional.of(id);
+    }
+
+    /** La institución dueña del host verificado si su estado está entre los admitidos; si no, {@code PLATFORM} («no existe»). */
+    private UUID tenantOfHost(String host, Set<TenantStatus> admitted) {
+        return readTx.execute(status -> domains.findVerifiedByHostname(host)
+                .filter(d -> admitted.contains(d.getTenant().getStatus()))
                 .map(d -> d.getTenant().getId())
                 .orElse(TenantContext.PLATFORM));
-        return TenantContext.PLATFORM.equals(id) ? Optional.empty() : Optional.of(id);
     }
 
     @Override
@@ -94,11 +107,10 @@ public class TenantResolver implements TenantLookup {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Optional<TenantInfo> byId(UUID tenantId) {
         TenantInfo cached = infoCache.getIfPresent(tenantId);
         if (cached != null) return Optional.of(cached);
-        Optional<TenantInfo> loaded = tenants.findById(tenantId).map(this::toInfo);
+        Optional<TenantInfo> loaded = readTx.execute(status -> tenants.findById(tenantId).map(this::toInfo));
         loaded.ifPresent(i -> infoCache.put(tenantId, i));
         return loaded;
     }

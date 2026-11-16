@@ -243,12 +243,18 @@ public class UserAccountService implements UserAccounts {
         });
     }
 
+    /**
+     * NOT_SUPPORTED: el hash es caro a propósito (Argon2: 16 MiB y decenas de milisegundos) y se calcula sin transacción, para no retener
+     * una conexión del pool mientras dura (un aula entrando a la vez lo vaciaba). La lectura y el re-hash van cada uno en la transacción
+     * corta del repositorio.
+     */
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean verifyPassword(UUID userId, String raw) {
-        AppUser u = users.findById(userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (u.getPasswordHash() == null) return false;   // cuenta sin contraseña (carga masiva): nada con qué comparar
-        if (!hasher.matches(raw, u.getPasswordHash())) return false;
-        if (hasher.needsRehash(u.getPasswordHash())) u.setPasswordHash(hasher.hash(raw));
+        String stored = users.findById(userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)).getPasswordHash();
+        if (stored == null) return false;   // cuenta sin contraseña (carga masiva): nada con qué comparar
+        if (!hasher.matches(raw, stored)) return false;
+        if (hasher.needsRehash(stored)) users.replacePasswordHash(userId, stored, hasher.hash(raw), Instant.now());
         return true;
     }
 

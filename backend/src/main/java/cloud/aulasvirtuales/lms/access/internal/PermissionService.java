@@ -12,6 +12,8 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -25,7 +27,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PermissionService implements Permissions {
 
-    private record Key(UUID tenantId, UUID userId, String capability, long nodeId) { }
+    private record UserKey(UUID tenantId, UUID userId) { }
+
+    private record Grant(String capability, long nodeId) { }
+
+    private static final Duration TTL = Duration.ofSeconds(60);
 
     private final ScopeNodeRepository nodes;
     private final RoleRepository roles;
@@ -33,8 +39,23 @@ public class PermissionService implements Permissions {
     private final RoleAssignmentRepository assignments;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate newTx;
-    private final Cache<Key, Boolean> cache = Caffeine.newBuilder()
-            .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(100_000).build();
+    /**
+     * Lo que no está en caché se lee aquí (REQUIRED: se une a la transacción del llamador si la hay). Las lecturas con caché no llevan
+     * {@code @Transactional}: {@code @perm.has} y {@code /api/auth/me} corren en cada petición y anotadas tomaban una conexión del pool
+     * aunque la respuesta ya estuviera en memoria.
+     */
+    private final TransactionTemplate readTx;
+    /**
+     * Decisiones ya calculadas, agrupadas por persona: un cambio en los roles de alguien descarta solo lo suyo (cada matrícula asigna
+     * un rol; vaciarlo todo obligaba a recalcular a todas las instituciones). Quien calculaba mientras se descartaba escribe en un mapa
+     * que ya no está en la caché. Caducan a los 60 s, que es también lo que tarda la otra réplica en ver un cambio.
+     */
+    private final Cache<UserKey, ConcurrentMap<Grant, Boolean>> cache = Caffeine.newBuilder()
+            .expireAfterWrite(TTL).maximumSize(20_000).build();
+    /** Nodo raíz de cada institución: no cambia salvo al restaurar un respaldo (que vacía las cachés). */
+    private final Cache<UUID, Long> systemNodes = Caffeine.newBuilder().expireAfterWrite(TTL).maximumSize(10_000).build();
+    /** Catálogo de capacidades, ordenado: solo lo cambian las migraciones. */
+    private volatile List<String> capabilityCodes;
 
     public PermissionService(ScopeNodeRepository nodes, RoleRepository roles,
                              RoleCapabilityRepository roleCaps, RoleAssignmentRepository assignments,
@@ -46,24 +67,37 @@ public class PermissionService implements Permissions {
         this.jdbc = jdbc;
         this.newTx = new TransactionTemplate(txManager);
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.readTx = new TransactionTemplate(txManager);
+        this.readTx.setReadOnly(true);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public boolean has(UUID userId, String capability) {
         return has(userId, capability, systemNodeId());
     }
 
     @Override
-    @Transactional(readOnly = true)
     public boolean has(UUID userId, String capability, long nodeId) {
-        Key key = new Key(TenantContext.require(), userId, capability, nodeId);
-        return cache.get(key, k -> evaluate(userId, capability, nodeId));
+        ConcurrentMap<Grant, Boolean> decisions = decisionsOf(userId);
+        Grant grant = new Grant(capability, nodeId);
+        Boolean cached = decisions.get(grant);
+        if (cached != null) return cached;
+        boolean allowed = readTx.execute(status -> evaluate(userId, List.of(capability), nodeId)).contains(capability);
+        decisions.put(grant, allowed);
+        return allowed;
     }
 
-    private boolean evaluate(UUID userId, String capability, long nodeId) {
+    private ConcurrentMap<Grant, Boolean> decisionsOf(UUID userId) {
+        return cache.get(new UserKey(TenantContext.require(), userId), key -> new ConcurrentHashMap<>());
+    }
+
+    /**
+     * De {@code capabilities}, las que la persona tiene en el nodo. Por capacidad: un PROHIBIT de cualquiera de sus roles en la cadena
+     * la veta; si no, de cada rol cuenta su definición más cercana al nodo y basta un ALLOW.
+     */
+    private Set<String> evaluate(UUID userId, Collection<String> capabilities, long nodeId) {
         List<ScopeNode> chain = nodes.chainOf(nodeId);                  // del más profundo al raíz
-        if (chain.isEmpty()) return false;
+        if (chain.isEmpty()) return Set.of();
         List<Long> chainIds = chain.stream().map(ScopeNode::getId).toList();
         Map<Long, Integer> depthOf = new HashMap<>();
         for (int i = 0; i < chain.size(); i++) depthOf.put(chain.get(i).getId(), chain.size() - i); // raíz = 1
@@ -71,28 +105,39 @@ public class PermissionService implements Permissions {
         Set<UUID> roleIds = assignments.findByUserInNodes(userId, chainIds).stream()
                 .map(a -> a.getRole().getId()).collect(Collectors.toCollection(HashSet::new));
         roles.findByArchetype(Role.ARCHETYPE_AUTHENTICATED).ifPresent(r -> roleIds.add(r.getId()));
-        if (roleIds.isEmpty()) return false;
+        if (roleIds.isEmpty()) return Set.of();
 
-        boolean anyAllow = false;
-        Map<UUID, RoleCapability> nearestByRole = new HashMap<>();
-        for (RoleCapability rc : roleCaps.findFor(roleIds, capability, chainIds)) {
-            if (rc.getPermission() == Permission.PROHIBIT) return false;    // PROHIBIT absoluto en la cadena
-            RoleCapability current = nearestByRole.get(rc.getRole().getId());
+        Set<String> prohibited = new HashSet<>();
+        Map<String, Map<UUID, RoleCapability>> nearestByRole = new HashMap<>();
+        for (RoleCapability rc : roleCaps.findFor(roleIds, capabilities, chainIds)) {
+            if (rc.getPermission() == Permission.PROHIBIT) {            // PROHIBIT absoluto en la cadena
+                prohibited.add(rc.getCapabilityCode());
+                continue;
+            }
+            Map<UUID, RoleCapability> ofCapability = nearestByRole.computeIfAbsent(rc.getCapabilityCode(), code -> new HashMap<>());
+            RoleCapability current = ofCapability.get(rc.getRole().getId());
             if (current == null || depthOf.get(rc.getNode().getId()) > depthOf.get(current.getNode().getId())) {
-                nearestByRole.put(rc.getRole().getId(), rc);
+                ofCapability.put(rc.getRole().getId(), rc);
             }
         }
-        for (RoleCapability rc : nearestByRole.values()) {
-            if (rc.getPermission() == Permission.ALLOW) anyAllow = true;
-        }
-        return anyAllow;
+        Set<String> allowed = new HashSet<>();
+        nearestByRole.forEach((code, ofCapability) -> {
+            if (!prohibited.contains(code) && ofCapability.values().stream().anyMatch(rc -> rc.getPermission() == Permission.ALLOW)) {
+                allowed.add(code);
+            }
+        });
+        return allowed;
     }
 
     @Override
-    @Transactional(readOnly = true)
     public long systemNodeId() {
-        return nodes.findByLevel(ScopeNode.LEVEL_SYSTEM)
-                .orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED)).getId();
+        UUID tenant = TenantContext.require();
+        Long cached = systemNodes.getIfPresent(tenant);
+        if (cached != null) return cached;
+        long id = readTx.execute(status -> nodes.findByLevel(ScopeNode.LEVEL_SYSTEM)
+                .orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED)).getId());
+        systemNodes.put(tenant, id);
+        return id;
     }
 
     /**
@@ -113,7 +158,7 @@ public class PermissionService implements Permissions {
             assignments.save(new RoleAssignment(adminUserId, admin, system, "provisioning", tenantId.toString()));
             nodes.flush();
         }));
-        cache.invalidateAll(); // la transacción propia ya hizo commit
+        forgetTenant(tenantId); // la transacción propia ya hizo commit
     }
 
     @Override
@@ -141,11 +186,27 @@ public class PermissionService implements Permissions {
         return assignments.findByUser(userId).stream().map(a -> a.getRole().getCode()).distinct().sorted().toList();
     }
 
+    /** Lo que falte por decidir se resuelve de una vez (antes: una evaluación de cuatro consultas por capacidad). */
     @Override
-    @Transactional(readOnly = true)
     public List<String> capabilitiesOf(UUID userId) {
-        List<String> all = jdbc.queryForList("SELECT code FROM capability ORDER BY code", String.class);
-        return all.stream().filter(code -> has(userId, code)).toList();
+        long node = systemNodeId();
+        ConcurrentMap<Grant, Boolean> decisions = decisionsOf(userId);
+        List<String> all = capabilityCodes();
+        List<String> pending = all.stream().filter(code -> !decisions.containsKey(new Grant(code, node))).toList();
+        if (!pending.isEmpty()) {
+            Set<String> allowed = readTx.execute(status -> evaluate(userId, pending, node));
+            for (String code : pending) decisions.put(new Grant(code, node), allowed.contains(code));
+        }
+        return all.stream().filter(code -> decisions.getOrDefault(new Grant(code, node), false)).toList();
+    }
+
+    private List<String> capabilityCodes() {
+        List<String> codes = capabilityCodes;
+        if (codes == null) {
+            codes = List.copyOf(readTx.execute(status -> jdbc.queryForList("SELECT code FROM capability ORDER BY code", String.class)));
+            capabilityCodes = codes;
+        }
+        return codes;
     }
 
     @Override
@@ -184,7 +245,7 @@ public class PermissionService implements Permissions {
                 assignments.save(new RoleAssignment(userId, role, system, "manual", ""));
             }
         }
-        invalidateAfterCommit();
+        forgetUserAfterCommit(userId);
     }
 
     @Override
@@ -206,7 +267,7 @@ public class PermissionService implements Permissions {
         String newPath = parent.getPath() + "." + node.getId();
         if (oldPath.equals(newPath)) return;
         nodes.moveSubtree(oldPath, newPath);
-        invalidateAfterCommit();
+        forgetTenantAfterCommit();
     }
 
     @Override
@@ -214,7 +275,7 @@ public class PermissionService implements Permissions {
     public void deleteNode(long nodeId) {
         ScopeNode node = nodes.findById(nodeId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         nodes.deleteSubtree(node.getPath());
-        invalidateAfterCommit();
+        forgetTenantAfterCommit();
     }
 
     @Override
@@ -226,14 +287,14 @@ public class PermissionService implements Permissions {
                 .anyMatch(a -> a.getRole().getId().equals(role.getId()) && a.getSourceType().equals(sourceType)
                         && a.getSourceId().equals(sourceId));
         if (!exists) assignments.save(new RoleAssignment(userId, role, node, sourceType, sourceId));
-        invalidateAfterCommit();
+        forgetUserAfterCommit(userId);
     }
 
     @Override
     @Transactional
     public void unassignRole(UUID userId, long nodeId, String sourceType, String sourceId) {
         assignments.deleteBySource(userId, nodeId, sourceType, sourceId);
-        invalidateAfterCommit();
+        forgetUserAfterCommit(userId);
     }
 
     @Override
@@ -244,7 +305,7 @@ public class PermissionService implements Permissions {
     }
 
     @Override
-    public void invalidateCaches() { cache.invalidateAll(); }
+    public void invalidateCaches() { evictAll(); }
 
     @Override
     @Transactional
@@ -263,21 +324,42 @@ public class PermissionService implements Permissions {
                     tenant, role.get("id"), system.get(0), defaults.toArray(String[]::new));
             added.stream().sorted().forEach(cap -> granted.add(role.get("code") + " " + cap));
         }
-        if (!granted.isEmpty()) invalidateAfterCommit();
+        if (!granted.isEmpty()) forgetTenantAfterCommit();
         return granted;
     }
 
-    /** Invalida tras el commit para que un {@code has()} concurrente no vuelva a cachear datos previos. */
-    private void invalidateAfterCommit() {
+    /** Cambiaron los roles de una persona: solo sus decisiones dejan de valer. */
+    private void forgetUserAfterCommit(UUID userId) {
+        UserKey key = new UserKey(TenantContext.require(), userId);
+        afterCommit(() -> cache.invalidate(key));
+    }
+
+    /** Cambió el árbol o lo que conceden los roles: dejan de valer las decisiones de toda la institución (y solo de ella). */
+    private void forgetTenantAfterCommit() {
+        UUID tenant = TenantContext.require();
+        afterCommit(() -> forgetTenant(tenant));
+    }
+
+    private void forgetTenant(UUID tenant) {
+        cache.asMap().keySet().removeIf(key -> key.tenantId().equals(tenant));
+        systemNodes.invalidate(tenant);
+    }
+
+    /** Tras el commit, para que un {@code has()} concurrente no vuelva a cachear datos previos. */
+    private void afterCommit(Runnable action) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
-                public void afterCommit() { cache.invalidateAll(); }
+                public void afterCommit() { action.run(); }
             });
         } else {
-            cache.invalidateAll();
+            action.run();
         }
     }
 
-    public void evictAll() { cache.invalidateAll(); }
+    public void evictAll() {
+        cache.invalidateAll();
+        systemNodes.invalidateAll();
+        capabilityCodes = null;
+    }
 }

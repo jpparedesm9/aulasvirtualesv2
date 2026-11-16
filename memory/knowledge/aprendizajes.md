@@ -1,12 +1,20 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-15
+actualizado: 2026-11-16
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## Camino caliente del backend (2026-11-16)
+- **`@Transactional` en un método que casi siempre responde de caché cuesta una conexión por llamada.** Con el modo de conexión por defecto de Hibernate, abrir la transacción ya toma la conexión del pool (y aquí, los dos `set_config` de la RLS) aunque no se ejecute ninguna consulta. Medido con `Statistics.getConnectCount()`: 20 llamadas con caché caliente, 20 conexiones. Patrón: sin anotación y `TransactionTemplate` de lectura solo al fallar la caché. Ver [[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]].
+- **Las estadísticas de Hibernate se encienden en caliente** (`sessionFactory.getStatistics().setStatisticsEnabled(true)`): sirven para pruebas que afirman «esto no toca la base» sin un contexto de Spring aparte (`support/DbStats`). No cuentan las sentencias de `JdbcTemplate`, pero sí la conexión que toma dentro de una transacción.
+- **Agrupar una caché por «a quién afecta un cambio» hace barata la invalidación:** con `Cache<(institución, persona), Map<…>>`, quitar a una persona es O(1) y quien estaba calculando escribe en un mapa que ya no está en la caché (no hace falta contador de generación).
+- **Probar el efecto de una anotación de un bean sin sustituirlo en el contexto:** `ProxyFactory` + `TransactionInterceptor(txManager, new AnnotationTransactionAttributeSource())` sobre una instancia armada a mano aplica las mismas anotaciones que Spring; un `@MockitoSpyBean` crearía otro contexto (y otro pool).
+- **Una actualización HQL en bloque se salta `@PreUpdate`:** `AppUserRepository.replacePasswordHash` pone `updatedAt` a mano.
+- **Un semáforo delante de una KDF convierte «hash dentro de la transacción» en «esperar turno con la conexión tomada»:** al poner el tope hay que sacar el hash de la transacción en el camino caliente (hecho en `verifyPassword`; pendiente en `create`, `changePassword` y las claves de matrícula).
 
 ## Respaldos a R2 (2026-11-15)
 - **rclone 1.53 (apt de Ubuntu 22.04) funciona con R2** aunque no conozca el proveedor `Cloudflare`: `provider=Other`, `region=auto`, `no_check_bucket=true` y el endpoint de la cuenta. Configurarlo por variables `RCLONE_CONFIG_R2_*` en el archivo de entorno evita un `rclone.conf` con secretos; un `rclone.conf` vacío silencia el aviso «Config file not found».

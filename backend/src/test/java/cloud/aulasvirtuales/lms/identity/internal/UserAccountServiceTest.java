@@ -7,9 +7,13 @@ import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.identity.NewUser;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.identity.UserSlotGuard;
 import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.i18n.Messages;
+import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
+import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
@@ -25,8 +29,15 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 class UserAccountServiceTest extends AbstractIntegrationTest {
@@ -35,6 +46,13 @@ class UserAccountServiceTest extends AbstractIntegrationTest {
     @Autowired AppUserRepository repo;
     @Autowired TenantRepository tenants;
     @Autowired TransactionTemplate tx;
+    @Autowired PlatformTransactionManager txManager;
+    @Autowired PasswordPolicy policy;
+    @Autowired SecurityPolicies policies;
+    @Autowired LoginAttemptService attempts;
+    @Autowired ObjectProvider<UserSlotGuard> slotGuard;
+    @Autowired Messages messages;
+    @Autowired ApplicationEventPublisher events;
 
     UUID tenantId;
 
@@ -174,5 +192,34 @@ class UserAccountServiceTest extends AbstractIntegrationTest {
         accounts.create(new NewUser("Laura", "laura2@idn.test", "Laura", "ClaveLarga123", "es"));
         assertThat(accounts.findByLogin("LAURA")).isPresent();
         assertThat(accounts.findByLogin("LAURA2@IDN.TEST")).isPresent();
+    }
+
+    /**
+     * El hash es caro a propósito (Argon2, 16 MiB): se calcula sin transacción abierta para no retener una conexión del pool mientras
+     * dura. Se arma el servicio a mano con un hasher que mira si hay transacción y se le ponen las mismas anotaciones que le pone Spring
+     * (un contexto propio con el bean sustituido agota las conexiones de la suite).
+     */
+    @Test
+    void thePasswordIsVerifiedWithNoTransactionOpen() {
+        UserAccount u = accounts.create(new NewUser("tx", "tx@idn.test", "Tx", "ClaveLarga123", "es"));
+        List<Boolean> inTransaction = new ArrayList<>();
+        PasswordHasher probe = new PasswordHasher() {
+            @Override
+            public boolean matches(String raw, String hash) {
+                inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+                return super.matches(raw, hash);
+            }
+        };
+        UserAccounts proxied = transactional(new UserAccountService(repo, probe, policy, policies, attempts, slotGuard, messages, events));
+
+        assertThat(proxied.verifyPassword(u.id(), "ClaveLarga123")).isTrue();
+        assertThat(proxied.verifyPassword(u.id(), "otra")).isFalse();
+        assertThat(inTransaction).containsExactly(false, false);
+    }
+
+    private UserAccounts transactional(UserAccountService target) {
+        ProxyFactory factory = new ProxyFactory(target);
+        factory.addAdvice(new TransactionInterceptor(txManager, new AnnotationTransactionAttributeSource()));
+        return (UserAccounts) factory.getProxy();
     }
 }

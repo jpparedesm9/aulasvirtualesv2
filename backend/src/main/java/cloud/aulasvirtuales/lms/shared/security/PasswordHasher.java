@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.shared.security;
 
 import java.util.Map;
+import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
@@ -27,8 +29,14 @@ public class PasswordHasher {
             + "\\$m=([0-9]{1,6}),t=([0-9]{1,2}),p=([0-9]{1,2})\\$[A-Za-z0-9+/]{11,86}\\$[A-Za-z0-9+/]{16,86}");
 
     private final PasswordEncoder encoder;
+    private final Semaphore permits;
 
     public PasswordHasher() {
+        this(new Semaphore(Math.max(2, Runtime.getRuntime().availableProcessors())));
+    }
+
+    PasswordHasher(Semaphore permits) {
+        this.permits = permits;
         Argon2PasswordEncoder argon2 = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
         DelegatingPasswordEncoder delegating = new DelegatingPasswordEncoder("argon2",
                 Map.of("argon2", argon2, "bcrypt", new BCryptPasswordEncoder()));
@@ -36,10 +44,24 @@ public class PasswordHasher {
         this.encoder = delegating;
     }
 
-    public String hash(String raw) { return encoder.encode(raw); }
+    public String hash(String raw) { return limited(() -> encoder.encode(raw)); }
 
     /** Nunca ejecuta una KDF con parámetros fuera de los topes: el hash puede venir de un respaldo subido por el tenant. */
-    public boolean matches(String raw, String hash) { return costWithinLimits(hash) && encoder.matches(raw, hash); }
+    public boolean matches(String raw, String hash) { return costWithinLimits(hash) && limited(() -> encoder.matches(raw, hash)); }
+
+    /**
+     * Como mucho tantos cálculos a la vez como permisos (por defecto, los núcleos): cada Argon2 ocupa 16 MiB y un núcleo entero durante
+     * decenas de milisegundos, y sin tope un aula que entra a la vez los lanza todos juntos (cientos de MiB de golpe y la CPU sin sitio
+     * para el resto de peticiones). Quien no tiene permiso espera su turno; con hilos virtuales la espera no ocupa un hilo del sistema.
+     */
+    private <T> T limited(Supplier<T> kdf) {
+        permits.acquireUninterruptibly();
+        try {
+            return kdf.get();
+        } finally {
+            permits.release();
+        }
+    }
 
     /**
      * true solo si el hash tiene una de las formas que esta aplicación escribe o admite ({@code {bcrypt}} con coste acotado, o
