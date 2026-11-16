@@ -83,6 +83,10 @@ class RegradeServiceTest extends QuizFlowSupport {
         return tenantQuery(String.class, "SELECT raw_points::text FROM quiz_attempt WHERE id = ?::uuid", attemptId);
     }
 
+    private int version(String attemptId) {
+        return tenantQuery(Integer.class, "SELECT question_version FROM quiz_attempt_question WHERE attempt_id = ?::uuid AND position = 0", attemptId);
+    }
+
     private String row(String attemptId) {
         return tenantQuery(String.class, """
                 SELECT concat_ws('|', fraction, points, manual::text, comment,
@@ -145,6 +149,41 @@ class RegradeServiceTest extends QuizFlowSupport {
         var again = apply();
         assertThat(TenantApi.<Integer>json(again, "$.changed")).isZero();
         assertThat(events.stream(QuizGradeChanged.class)).isEmpty();
+    }
+
+    @Test
+    void theRegradedSnapshotTakesTheCurrentQuestionVersion() {
+        editChoice(KEY_B);
+        int current = tenantQuery(Integer.class, "SELECT version FROM quiz_question WHERE id = ?::uuid", choice);
+        assertThat(current).isGreaterThan(1);
+        assertThat(apply()).hasStatusOk();
+        assertThat(version(betoAttempt)).isEqualTo(current);
+        assertThat(version(carlaAttempt)).isEqualTo(current);                   // sin cambio de nota, pero con los datos nuevos
+        assertThat(version(darioAttempt)).isEqualTo(1);                          // calificada a mano: su foto no cambia
+    }
+
+    @Test
+    void aChangedTypeWinsOverChangedOptionsWhateverTheOrderOfTheAttempts() {
+        editChoice(KEY_B);
+        for (String[] pair : new String[][] {{alumnaAttempt, carlaAttempt}, {carlaAttempt, alumnaAttempt}}) {
+            tenantSql(j -> {
+                j.update("""
+                        UPDATE quiz_attempt_question SET snapshot = jsonb_set(snapshot, '{type}', '"MULTI_CHOICE"')
+                         WHERE attempt_id = ?::uuid AND position = 0""", pair[0]);
+                j.update("""
+                        UPDATE quiz_attempt_question
+                           SET snapshot = jsonb_set(snapshot, '{data,options}', (snapshot -> 'data' -> 'options') || '[{"id":"z","text":"Otra","fraction":0}]')
+                         WHERE attempt_id = ?::uuid AND position = 0""", pair[1]);
+            });
+            var p = preview();
+            assertThat(p).as(TenantApi.body(p)).hasStatusOk();
+            assertThat(TenantApi.<String>json(p, "$.incompatible.reason")).isEqualTo("typeChanged");
+            // deshace para el otro orden
+            tenantSql(j -> j.update("""
+                    UPDATE quiz_attempt_question SET snapshot = jsonb_set(jsonb_set(snapshot, '{type}', '"SINGLE_CHOICE"'), '{data,options}',
+                           jsonb_path_query_array(snapshot -> 'data' -> 'options', '$[*] ? (@.id != "z")'))
+                     WHERE attempt_id IN (?::uuid, ?::uuid) AND position = 0""", pair[0], pair[1]));
+        }
     }
 
     @Test

@@ -340,17 +340,17 @@ class AttemptStore {
     }
 
     /**
-     * Recalificar una pregunta no calificada a mano: reemplaza {@code data} en su foto y deja la fracción y los puntos nuevos;
-     * {@code gradedAt} solo si los puntos cambiaron (nula: se conserva).
+     * Recalificar una pregunta no calificada a mano: reemplaza {@code data} en su foto, anota la versión de la pregunta de la que salen
+     * ({@code question_version}) y deja la fracción y los puntos nuevos; {@code gradedAt} solo si los puntos cambiaron (nula: se conserva).
      */
     @Transactional
-    void regrade(UUID questionRowId, String dataJson, BigDecimal fraction, BigDecimal points, Instant gradedAt) {
+    void regrade(UUID questionRowId, String dataJson, int questionVersion, BigDecimal fraction, BigDecimal points, Instant gradedAt) {
         jdbc.sql("""
-                UPDATE quiz_attempt_question SET snapshot = jsonb_set(snapshot, '{data}', CAST(:data AS jsonb)), fraction = :fraction,
-                       points = :points, graded_at = COALESCE(:at, graded_at)
+                UPDATE quiz_attempt_question SET snapshot = jsonb_set(snapshot, '{data}', CAST(:data AS jsonb)), question_version = :version,
+                       fraction = :fraction, points = :points, graded_at = COALESCE(:at, graded_at)
                  WHERE id = :id AND NOT manual""")
-                .param("data", dataJson).param("fraction", fraction).param("points", points).param("at", odt(gradedAt))
-                .param("id", questionRowId).update();
+                .param("data", dataJson).param("version", questionVersion).param("fraction", fraction).param("points", points)
+                .param("at", odt(gradedAt)).param("id", questionRowId).update();
     }
 
     /** Estado y puntos de un intento ya enviado, tras calificar a mano o recalificar. */

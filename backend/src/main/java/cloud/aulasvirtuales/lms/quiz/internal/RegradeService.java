@@ -34,11 +34,13 @@ import tools.jackson.databind.ObjectMapper;
  * <ul>
  *   <li>Solo si es compatible con la foto de cada intento: el mismo tipo ({@code typeChanged}) y el mismo conjunto de {@code id} de
  *       opciones, pares o elementos y, en emparejar, los mismos textos de respuesta ({@code optionsChanged}; {@link #shape}); si no,
- *       409 {@code QUIZ_REGRADE_INCOMPATIBLE} con {@code reason}.</li>
+ *       409 {@code QUIZ_REGRADE_INCOMPATIBLE} con {@code reason}. Si en unas fotos cambió el tipo y en otras las opciones, gana
+ *       {@code typeChanged}, sea cual sea el orden de los intentos.</li>
  *   <li>Una respuesta calificada a mano ({@code manual}) no cambia, ni su foto: la vista previa la cuenta aparte.</li>
- *   <li>Al aplicar, reemplaza {@code data} en la foto de las demás, guarda la corrección nueva, escribe el historial {@code REGRADE} de
- *       cada pregunta cuya corrección cambia (fracción o puntos) y, por cada persona cuya nota del cuestionario cambia, publica
- *       {@code QuizGradeChanged} y avisa {@code quiz.graded} ({@link QuizGradeUpdates}).</li>
+ *   <li>Al aplicar, reemplaza {@code data} en la foto de las demás (con {@code question_version}, la versión de la que sale), guarda
+ *       la corrección nueva, escribe el historial {@code REGRADE} de cada pregunta cuya corrección cambia (fracción o puntos) y, por
+ *       cada persona cuya nota del cuestionario cambia, publica {@code QuizGradeChanged} y avisa {@code quiz.graded}
+ *       ({@link QuizGradeUpdates}).</li>
  * </ul>
  * La vista previa no escribe nada. Bloqueos como el intento: {@code course_item FOR KEY SHARE} y luego los intentos {@code FOR UPDATE}
  * en orden de id.
@@ -118,7 +120,7 @@ public class RegradeService {
             boolean any = false;
             for (Regraded r : regraded) {
                 boolean changed = r.changed();
-                store.regrade(r.row().id(), data, r.fraction(), r.points(), changed ? now : null);
+                store.regrade(r.row().id(), data, q.version(), r.fraction(), r.points(), changed ? now : null);
                 if (!changed) continue;
                 any = true;
                 store.history(r.row().id(), a.id(), json.writeValueAsString(GradeState.of(r.row())),
