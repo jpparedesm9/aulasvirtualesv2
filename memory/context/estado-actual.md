@@ -8,12 +8,21 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
-## Reembolsos perdidos de membresías (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
+## Despliegue `v2.10.0` (2026-11-16 14:16–14:18 UTC) — EN PRODUCCIÓN
+
+**Pedido por el usuario** («Sí, despliega»). Solo backend: repaso diario de reembolsos perdidos de membresías ([[0122-repaso-de-reembolsos-perdidos-de-membresias]]). Guía `docs/deploy.md` §50.
+- **Git:** `CHANGELOG.md` `v2.10.0` (`fd4626c0`); `main` por fast-forward (`e2c04c1e` → `fd4626c0`) y etiqueta anotada `v2.10.0`, empujadas.
+- **Backend:** `deploy.sh v2.10.0 --dry-run` y `--yes` en `tmux` (log `/root/deploy-v2.10.0.log`): `EXIT=0`; respaldo `pre-deploy-v2.10.0` subido a R2; Flyway **V57 → V57**; Caddy sin recrear; 0 `ERROR` en las dos `app`.
+- **Workers:** sin redesplegar (el frontend no cambió desde `v2.9.0`).
+- **Humo:** readiness 200; webhook de PayPal sin firma 401. Primera pasada del repaso a los 30 min del arranque (~14:48Z).
+- **Vuelta atrás:** `rollback.sh` a `v2.9.0`.
+
+## Reembolsos perdidos de membresías (2026-11-16) — DESPLEGADO EN `v2.10.0`
 
 **Pedido por el usuario** (orden «1 → 2 → 4», «Sí, adelante»). ADR [[0122-repaso-de-reembolsos-perdidos-de-membresias]].
 - **Qué:** `LostRefundRecovery` (billing), diario y en una réplica: cobros de membresía `COMPLETED` de los últimos `hold_days` + 7 días → `GET /v1/payments/sale/{id}`; `refunded` = reembolso entero por el camino del webhook (ref. `recovered-refund:<venta>`, sin doble débito si el webhook llega luego); `partially_refunded`/otros → `WARN`. Sonda: `check` imprime el estado de cada venta y `RESULTADO estado-venta`.
 - **Pruebas:** `LostRefundRecoveryTest` 4/4; backend completo **4675/0** `BUILD SUCCESS`. Sonda probada contra un PayPal falso local (OK y FALLA).
-- **Sandbox (2026-11-16 14:12Z):** `RESULTADO estado-venta: OK` — la venta reembolsada `5LE16506TE356910G` responde `refunded`; el webhook de reembolso trae `sale_id` y `amount.total`. **Doble cobro descartado:** la renovación llegó 3 h 43 min DESPUÉS de `next_billing_time` (nunca antes). Falta: desplegar; cancelar `I-J1CYTT5XBTAF` en el sandbox.
+- **Sandbox (2026-11-16 14:12Z):** `RESULTADO estado-venta: OK` — la venta reembolsada `5LE16506TE356910G` responde `refunded`; el webhook de reembolso trae `sale_id` y `amount.total`. **Doble cobro descartado:** la renovación llegó 3 h 43 min DESPUÉS de `next_billing_time` (nunca antes). Falta: cancelar `I-J1CYTT5XBTAF` en el sandbox.
 - **`/tenant/design` (punto 4):** revisado y se deja en 306 KB (la galería se carga siempre; ver backlog).
 - **Notas de memoria** (v2.9.0 y Microsoft) ya en `main` (`e2c04c1e`).
 
