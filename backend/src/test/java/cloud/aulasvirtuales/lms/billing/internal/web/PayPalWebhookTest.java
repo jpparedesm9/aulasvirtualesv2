@@ -95,6 +95,46 @@ class PayPalWebhookTest extends BillingTestSupport {
     }
 
     @Test
+    void aLatePaymentFailedAfterARetryChargedDoesNotMarkPastDue() {
+        String pp = pendingCheckout();
+        FakePayPal.get().activate(pp);
+        post(FakePayPal.get().webhookEvent("WH-41", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + pp + "\"}"), "ok");
+        Instant failedAt = Instant.now().minusSeconds(3600);
+        FakePayPal.get().charged(pp, "S-RETRY", "25.00", "1.20", failedAt.plusSeconds(600));   // el reintento de PayPal sí cobró
+        String failed = "{\"id\":\"" + pp + "\",\"billing_info\":{\"last_failed_payment\":{\"time\":\"" + failedAt + "\"}}}";
+        assertThat(post(FakePayPal.get().webhookEvent("WH-42", "BILLING.SUBSCRIPTION.PAYMENT.FAILED", failed), "ok").getResponse().getStatus()).isEqualTo(200);
+        assertThat(subs.byPayPalId(pp).orElseThrow().status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(notices("type = 'billing.payment-failed'")).isZero();
+        assertThat(eventStore.errorOf("WH-42").orElse("")).contains("cobrado después del fallo");
+    }
+
+    @Test
+    void aPaymentFailedWithoutALaterChargeStillMarksPastDue() {
+        String pp = pendingCheckout();
+        FakePayPal.get().activate(pp);
+        post(FakePayPal.get().webhookEvent("WH-43", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + pp + "\"}"), "ok");
+        Instant failedAt = Instant.now().minusSeconds(3600);
+        FakePayPal.get().charged(pp, "S-BEFORE", "25.00", "1.20", failedAt.minusSeconds(86_400));   // el cobro anterior al fallo no cuenta
+        String failed = "{\"id\":\"" + pp + "\",\"billing_info\":{\"last_failed_payment\":{\"time\":\"" + failedAt + "\"}}}";
+        post(FakePayPal.get().webhookEvent("WH-44", "BILLING.SUBSCRIPTION.PAYMENT.FAILED", failed), "ok");
+        assertThat(subs.byPayPalId(pp).orElseThrow().status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(notices("type = 'billing.payment-failed'")).isEqualTo(1);
+    }
+
+    @Test
+    void ifPayPalCannotListTheSalesAPaymentFailedMarksPastDueAsBefore() {
+        String pp = pendingCheckout();
+        FakePayPal.get().activate(pp);
+        post(FakePayPal.get().webhookEvent("WH-45", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + pp + "\"}"), "ok");
+        Instant failedAt = Instant.now().minusSeconds(3600);
+        FakePayPal.get().charged(pp, "S-RETRY2", "25.00", "1.20", failedAt.plusSeconds(600));
+        FakePayPal.get().failTransactionReads(true);
+        String failed = "{\"id\":\"" + pp + "\",\"billing_info\":{\"last_failed_payment\":{\"time\":\"" + failedAt + "\"}}}";
+        post(FakePayPal.get().webhookEvent("WH-46", "BILLING.SUBSCRIPTION.PAYMENT.FAILED", failed), "ok");
+        assertThat(subs.byPayPalId(pp).orElseThrow().status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+    }
+
+    @Test
     void unknownSubscriptionAndUnknownTypesAre200AndOversizedBodyIs401() {
         assertThat(post(FakePayPal.get().webhookEvent("WH-7", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"I-unknown\"}"), "ok").getResponse().getStatus()).isEqualTo(200);
         assertThat(eventStore.errorOf("WH-7")).contains("unknown subscription");

@@ -39,6 +39,8 @@ public class PayPalWebhookService {
     static final String UNKNOWN_SUBSCRIPTION = "unknown subscription";
     /** Nota del evento de un cobro tardío de plan (spec §4.1.3). */
     public static final String LATE_CHARGE = "cobro tardío: se reembolsa entero";
+    /** Nota de un {@code PAYMENT.FAILED} que llegó después de que un reintento sí cobrara: no se marca {@code PAST_DUE}. */
+    static final String PAID_AFTER_FAILURE = "cobrado después del fallo: no se marca el pago atrasado";
     /** Nota del evento del reembolso o reversión de un cobro tardío: no se asienta nada. */
     public static final String LATE_CHARGE_ABSORBED = "cobro tardío: lo absorbe la plataforma";
 
@@ -114,6 +116,7 @@ public class PayPalWebhookService {
             }
             case "BILLING.SUBSCRIPTION.PAYMENT.FAILED", "BILLING.SUBSCRIPTION.SUSPENDED" -> {
                 String paypalId = resource.path("id").asString(null);
+                if ("BILLING.SUBSCRIPTION.PAYMENT.FAILED".equals(type) && paidAfterFailure(paypalId, resource)) yield PAID_AFTER_FAILURE;
                 yield withSub(paypalId, s -> { subscriptions.markPastDue(s); return null; }, new PayPalSubscriptionHandler.Event(type, paypalId, null));
             }
             case "PAYMENT.SALE.COMPLETED" -> {
@@ -132,6 +135,25 @@ public class PayPalWebhookService {
             }
             default -> null;   // otros tipos: se guardan y se marcan procesados sin acción
         };
+    }
+
+    /**
+     * PayPal reintenta un cobro fallido y la suscripción sigue {@code ACTIVE} mientras tanto, así que un {@code PAYMENT.FAILED} puede llegar
+     * (o reentregarse) cuando un reintento ya cobró: marcarlo {@code PAST_DUE} avisaría de un pago atrasado que ya está pagado. Se miran en
+     * PayPal las ventas {@code COMPLETED} posteriores a la hora del fallo ({@code billing_info.last_failed_payment.time} del aviso); vale
+     * igual para planes y membresías. Sin hora del fallo, o si PayPal no responde, se marca como antes (el repaso y el webhook de la venta
+     * lo devuelven a {@code ACTIVE}).
+     */
+    private boolean paidAfterFailure(String paypalId, JsonNode resource) {
+        Instant failedAt = PayPalClient.paypalTime(resource.path("billing_info").path("last_failed_payment").path("time"));
+        if (paypalId == null || failedAt == null) return false;
+        try {
+            return paypal.listTransactions(config.current(), paypalId, failedAt, Instant.now()).stream()
+                    .anyMatch(t -> "COMPLETED".equals(t.status()) && t.time() != null && t.time().isAfter(failedAt));
+        } catch (RuntimeException e) {
+            log.warn("PAYMENT.FAILED de {}: no se pudieron leer las ventas posteriores ({}); se marca el pago atrasado", paypalId, e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /**

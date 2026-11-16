@@ -203,6 +203,17 @@ class MemberLifecycleTest extends MembershipTestSupport {
     }
 
     @Test
+    void aLateFailedPaymentAfterARetryChargedKeepsTheMembershipActive() {
+        MemberSub s = activeMember("socio5b");
+        java.time.Instant failedAt = java.time.Instant.now().minusSeconds(3600);
+        FakePayPal.get().charged(s.paypalSubscriptionId(), "S-MEM-RETRY", "15.00", "0.90", failedAt.plusSeconds(600));
+        webhook("BILLING.SUBSCRIPTION.PAYMENT.FAILED", "{\"id\":\"" + s.paypalSubscriptionId()
+                + "\",\"billing_info\":{\"last_failed_payment\":{\"time\":\"" + failedAt + "\"}}}");
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(notices("membership.payment-failed")).isZero();
+    }
+
+    @Test
     void aFailedPaymentGivesGraceAndTheSweepExpiresItAfterwards() {
         MemberSub s = activeMember("socio5");
         FakePayPal.get().suspend(s.paypalSubscriptionId());

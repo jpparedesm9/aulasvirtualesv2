@@ -173,7 +173,7 @@ public class PayPalClient {
     }
 
     /** Hora de PayPal con o sin fracción y con cualquiera de sus formas de desfase; {@code null} si falta o no es legible. */
-    static Instant paypalTime(JsonNode n) {
+    public static Instant paypalTime(JsonNode n) {
         if (n == null || n.isMissingNode() || n.isNull()) return null;
         try {
             return java.time.OffsetDateTime.parse(n.asString(), PAYPAL_TIME).toInstant();

@@ -390,7 +390,7 @@ Fuente: libro de la ejecución (`.superpowers/sdd/2026-10-14-cobros-a-planes-de-
 ### Webhook
 - [ ] Decodificación UTF-8 estricta antes de validar e incrustar y comprobación de que la cabecera termina en `}`.
 - [ ] Importes: casos límite lanzan `ArithmeticException` (500 y reintento infinito), no se comprueba la moneda, se acepta total cero.
-- [ ] Un `PAYMENT.FAILED` tardío puede marcar `PAST_DUE` una suscripción ya pagada (comparar `create_time` con el último pago); reembolso: el respaldo `resource.id` es incorrecto para `REFUNDED`, `REVERSED` sin `sale_id` verificado, reembolso parcial marca todo el pago; sin aviso al cancelarse la suscripción dentro de PayPal.
+- [ ] ~~Un `PAYMENT.FAILED` tardío puede marcar `PAST_DUE` una suscripción ya pagada~~ (hecho el 2026-11-16: si PayPal tiene una venta `COMPLETED` posterior a `billing_info.last_failed_payment.time`, no se marca; planes y membresías); reembolso: el respaldo `resource.id` es incorrecto para `REFUNDED`, `REVERSED` sin `sale_id` verificado, reembolso parcial marca todo el pago; sin aviso al cancelarse la suscripción dentro de PayPal.
 - [ ] `config.current()` fuera del `try` da 500 con cuerpo; `markProcessed` puede escribir `error` en una fila ya procesada; la fecha del aviso de pago usa `now()`.
 - [ ] Pruebas: ids `WH-n` fijos sin limpieza, falta «venta tras 500» (1 pago, 1 aviso), falta `REVERSED`; mover la limpieza de ids de plan a `BillingTestSupport`.
 
