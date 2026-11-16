@@ -364,7 +364,7 @@ Rama `feat/progreso-estudiante` ([[0050-progreso-del-estudiante-latido-y-servido
 - [ ] **`POST progress/complete` manual** de ASSIGNMENT y FORUM (hoy el completado lo decide el servidor al entregar/publicar).
 - [ ] **Notificaciones con puntos formateados por locale** (hoy se formatean con el locale del texto del aviso).
 - [ ] **`FORUM_ATTACHMENT` en los respaldos:** las filas y objetos de adjuntos del foro se respaldan aunque sus tablas no; aplicar el mismo `BackupTable.withRowFilter` o respaldar las tablas del foro.
-- [ ] **Margen del bundle:** `/tenant/courses/[id]` está en 296/300 KB. Opción `React.lazy` para los diálogos (tarea, material); OJO: `check-bundle.mjs` no cuenta `React.lazy`, así que «ganaría» margen en el script sin bajar la carga real; decidir con [[0010-frontend-accesibilidad-presupuesto]] si se ajusta el script.
+- [x] (hecho el 2026-11-16, `5bfe6633`: el editor de contenido pasa a `React.lazy`; la ficha queda en 294 KB y sin excepción) **Margen del bundle:** `/tenant/courses/[id]` está en 296/300 KB. Opción `React.lazy` para los diálogos (tarea, material); OJO: `check-bundle.mjs` no cuenta `React.lazy`, así que «ganaría» margen en el script sin bajar la carga real; decidir con [[0010-frontend-accesibilidad-presupuesto]] si se ajusta el script.
 
 ## Cobros A: pendientes y diferidos (2026-10-14, [[0062-derecho-derivado-tope-de-usuarios-y-puerta-de-ia]], [[0063-ciclo-de-vida-paypal-un-solo-plan-vivo-y-bajas-confirmadas]])
 Fuente: libro de la ejecución (`.superpowers/sdd/2026-10-14-cobros-a-planes-de-plataforma/progress.md`, líneas `minor (deferred)`). Producto primero, luego por área.
@@ -622,7 +622,7 @@ Producción en `main` (Flyway 31). Lo desplegado y verificado está en [[estado-
 - [ ] Clasificación a 30 días por puntos del foro (temas, comentarios, reacciones recibidas) sobre los eventos que ya alimentan las insignias ([[0046-insignias-por-eventos-del-foro]]); widget bajo la tarjeta del curso.
 - [ ] Contadores en la tarjeta del curso (miembros, activos esta semana, docentes) cuando exista endpoint; nada de «en línea» ([[0038-sondeo-en-lugar-de-tiempo-real]]).
 - [ ] Ocultar la barra lateral al estudiante dentro del curso (como ya hace `/learn`) o `topbar` por defecto para instituciones pequeñas.
-- [ ] Recortar `/tenant/courses/[id]` por debajo de 300 KB (319 hoy; excepción 325, subida por el calendario en [[0072-calendario-de-eventos-fase-1]]): candidatos, el panel de métodos con MEMBERSHIP y la preparación del vídeo (ya en backlog), y el chunk del muro con sus diálogos.
+- [x] (hecho el 2026-11-16: 294 KB, ver arriba) Recortar `/tenant/courses/[id]` por debajo de 300 KB (319 hoy; excepción 325, subida por el calendario en [[0072-calendario-de-eventos-fase-1]]): candidatos, el panel de métodos con MEMBERSHIP y la preparación del vídeo (ya en backlog), y el chunk del muro con sus diálogos.
 
 ## Calendario de eventos: pendientes tras la fase 1 (2026-10-15, [[0072-calendario-de-eventos-fase-1]])
 Fase 1 fusionada y desplegada (`docs/deploy.md` §26). Estado en [[estado-actual]].
@@ -1257,7 +1257,7 @@ Entrega 1 hecha en la rama (V55, `docs/deploy.md` §45); no fusionada ni despleg
 - [x] **E2 cuestionarios:** **desplegado en `v2.6.0` (2026-11-14)**; hecho en la rama (2026-11-13, quince tareas revisadas; V56 `additive`, `docs/deploy.md` §46), [[0116-cuestionarios-foto-por-intento-y-puerto-comun-de-actividades]], plan `docs/superpowers/plans/2026-11-13-frente-e-entrega-2-cuestionarios.md`. El puerto común `grading` reemplaza la idea de `GradeSources`. Falta: revisión final de la rama, humos con sesión de §46 y avisar a las instituciones de las decisiones ★ cuando se despliegue.
 - [ ] **Cuestionarios: diferidos que vale la pena seguir** (registro `docs/superpowers/plans/2026-11-13-frente-e-entrega-2-cuestionarios-decisiones.md`, líneas «minor (deferred)»; la revisión final decide):
   - [x] **Privacidad: borrar las entradas `quiz:*` de `localStorage` al cerrar sesión.** Hecho en la ronda final (2026-11-13): se borran al cerrar sesión, al abrir un intento que ya no está en curso y a las 24 h. Queda: una sesión que solo caduca sin abrir otro intento las deja hasta entonces.
-  - [ ] **La vista previa del personal da 409 si tiene un intento real abierto sin hora límite** y nadie puede cerrarlo desde la pantalla (quien rindió como estudiante y luego pasó a docente).
+  - [x] (hecho el 2026-11-16, `e413688c`: el 409 lleva `attemptId` y el aviso ofrece «Abrir mi intento» para enviarlo) **La vista previa del personal da 409 si tiene un intento real abierto sin hora límite** y nadie puede cerrarlo desde la pantalla (quien rindió como estudiante y luego pasó a docente).
   - [ ] **Rótulos de los cuestionarios:** el panel de estructura del calificador dice «Tarea» y el chip del calendario «Entrega».
   - [ ] **El recordatorio de 24 h ignora los cierres por excepción** (mira el cierre general).
   - [ ] Una excepción de alguien ya no matriculado bloquea el cierre del bloque; una celda exonerada con la nota oculta cuenta como pendiente; la tarea periódica salta el resto del minuto si una consulta falla y el lote de vencidos no tiene tope.
@@ -1333,3 +1333,11 @@ Bloque 3 del orden recomendado. Hecho en la rama: plazo total en `PayPalClient.s
 - [ ] Sandbox: comprobar el intervalo máximo que admite `.../transactions` (se piden 35 días).
 - [ ] `docs/deploy.md`: añadir a la sección de cobros que el `WARN` «recuperada por el repaso» en los registros indica webhooks perdidos (revisar la entrega de webhooks en PayPal).
 
+## Bloque 5 del repaso: bundle y cuestionarios (2026-11-16)
+
+Hecho en la rama, sin desplegar: la ficha del curso baja de 323 a 294 KB (`5bfe6633`) y dos salidas en los cuestionarios (`e413688c`).
+- [ ] **`/tenant/design` sigue en 306 KB** (excepción 306): comparte chunks con la portada; candidatos en el análisis del 2026-11-16 (bloque «membership»).
+- [ ] **Más margen en la ficha (opcional):** el muro (≈7,6 KB) y el calendario (≈12,7 KB) van con `next/dynamic` y cuentan; solo se montan al cargar con `?tab=community`/`?tab=calendar` o si la persona no ve el contenido (pestaña por defecto `community`). Pasarlos a `React.lazy` exigiría declarar esas excepciones como la de `?vista=mes`. El comentario de `check-bundle.mjs` que dice que el muro se monta al cargar (ADR-0070) está desfasado: hoy la pestaña por defecto es el contenido.
+- [ ] **Turbopack deja entradas huérfanas en `react-loadable-manifest.json`** (tres ids en la ficha tras el cambio; ningún chunk del navegador las pide). `check-bundle` ahora las cuenta 0 con aviso; vigilar si aparecen en otras rutas o si alguna vez sí se pide uno (404 en el navegador).
+- [ ] **No probado en un navegador:** abrir «Editar contenido» en la ficha (carga del editor por `React.lazy`), «Abrir mi intento» y «Volver a entrar» con una sesión real; solo pruebas unitarias, `tsc`, `eslint` y el build.
+- [ ] **Cerrar sesión con respuestas de examen sin enviar** sigue borrándolas sin avisar (privacidad en equipos compartidos); ahora hay «Volver a entrar», pero un aviso en «Cerrar sesión» cuando quedan respuestas pendientes completaría el arreglo (cuidado: el menú está en todas las rutas, presupuesto).

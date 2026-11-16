@@ -990,3 +990,10 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **`GET /v1/billing/subscriptions/{id}/transactions`:** admite 35 días; devuelve el mismo id que `resource.id` del webhook `PAYMENT.SALE.COMPLETED`; la hora llega como `2026-11-16T01:22:58.000Z`; con la suscripción en `APPROVAL_PENDING` responde 404.
 - **PayPal cuenta los periodos por fecha del Pacífico y cobra a las 02:00 de esa zona (10:00 UTC en invierno):** una anual pagada el 2026-11-16 01:22Z (15 nov en California) trae `next_billing_time` 2027-11-15T10:00:00Z; una diaria pagada el 2026-11-16 01:35Z trae `next_billing_time` 2026-11-16T10:00:00Z, solo 8,5 h después. El fin de periodo en UTC puede quedar horas antes del aniversario exacto: la app usa `next_billing_time` como fin de periodo, así que esto ya está cubierto, pero no hay que calcular el periodo como inicio + 1 año.
 - **El portal no muestra el id `I-…` de PayPal.** `infra/paypal-sandbox-probe.sh list` lo saca de los webhooks `BILLING.SUBSCRIPTION.ACTIVATED`.
+
+## 2026-11-16 — Presupuesto de bundle: `next/dynamic` frente a `React.lazy`
+
+- **`check-bundle` cuenta `next/dynamic` y no `React.lazy`.** Un componente que solo se monta tras una acción (el editor de contenido tras «Editar contenido») y va con `next/dynamic` infla la ruta sin cargarse al abrirla: pasarlo a `React.lazy` + `Suspense` bajó la ficha de 323 a 294 KB sin cambiar lo que ve el usuario. Antes de pedir una excepción, revisar qué `next/dynamic` de la ruta no se monta al cargar.
+- **Turbopack puede dejar entradas huérfanas en `react-loadable-manifest.json`** (archivo que no emite y que ningún chunk pide); `check-bundle` las cuenta 0 con aviso.
+- **SSO en Microsoft con cuentas personales:** una app recién registrada puede responder `unauthorized_client: … not enabled for consumers` en `login.live.com` aunque el manifiesto esté bien (`AzureADandPersonalMicrosoftAccount`, token v2); Google funcionó a la primera.
+
