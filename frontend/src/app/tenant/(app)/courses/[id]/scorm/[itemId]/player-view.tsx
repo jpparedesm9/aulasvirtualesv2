@@ -140,7 +140,8 @@ function Shell({ courseId, itemId, title, actions, children }: { courseId: strin
 }
 
 type ReadOnly = { reason: 'otherTab' } | { reason: 'closed'; code: ClosedCode };
-type LoadState = 'loading' | 'ready' | 'failed';
+/** `missing`: la contenedora avisó de que el archivo de inicio del módulo no está en el paquete. */
+type LoadState = 'loading' | 'ready' | 'failed' | 'missing';
 
 const noSubscribe = () => () => undefined;
 const fullscreenSupported = () => typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.requestFullscreen === 'function' && document.fullscreenEnabled !== false;
@@ -227,7 +228,7 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
       return;
     }
     if (m.type === 'error') {
-      if (mounted) setLoad('failed');
+      if (mounted) setLoad(m.code === 'missing' ? 'missing' : 'failed');
       return;
     }
     // Solo los módulos con seguimiento de este paquete (un `scoId` ajeno se ignora) y solo mientras se guarda.
@@ -378,7 +379,8 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
   const launchable = launch.toc.filter((n) => n.launchPath != null);
   const unsaved = Object.values(saveStates).includes('unsaved');
   const expired = Object.values(saveStates).includes('expired');
-  const notice = readOnly ? null : expired ? t('sessionExpired') : unsaved ? t('offline') : null;
+  const forbidden = Object.values(saveStates).includes('forbidden');
+  const notice = readOnly ? null : forbidden ? t('forbidden') : expired ? t('sessionExpired') : unsaved ? t('offline') : null;
   const saveFailed = Object.values(saveStates).includes('error');
 
   return (
@@ -396,7 +398,7 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
         {!readOnly && saveFailed ? <Alert tone="warning" className="rounded-none">{t('saveError')}</Alert> : null}
         <p role="status" className={notice ? 'bg-status-info-soft px-4 py-2 text-sm text-status-info-fg sm:px-6' : 'sr-only'}>{notice ?? ''}</p>
       </div>
-      <SmallScreenNotice />
+      <SmallScreenNotice canFullscreen={canFullscreen} />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {launchable.length > 1 ? <Toc nodes={launch.toc} statuses={statuses} current={current} onSelect={(id) => void select(id)} small={small} /> : null}
         <main id="main" className="flex min-h-[70dvh] flex-1 flex-col">
@@ -404,6 +406,9 @@ function Player({ courseId, itemId, title, launch, readyTimeoutMs, onRelaunch }:
             <div className="p-4 sm:p-6">
               <Alert tone="danger" title={t('loadFailed')} action={<Button variant="secondary" size="sm" onClick={retry}>{tc('retry')}</Button>}>{t('loadFailedDetail')}</Alert>
             </div>
+          ) : null}
+          {load === 'missing' ? (
+            <div className="p-4 sm:p-6"><Alert tone="danger" title={t('missingFile')}>{t('missingFileDetail')}</Alert></div>
           ) : null}
           {load === 'loading' ? <p role="status" className="sr-only">{t('loading')}</p> : null}
           <div ref={stage} className="relative flex-1 bg-white">

@@ -192,8 +192,22 @@ describe('handle — /p/<token>/<ruta>', () => {
   it('405OnPost', async () => {
     const e = withPackage();
     expect((await handle(get(await fileUrl('m1/index.html'), {}, 'POST'), e)).status).toBe(405);
-    expect((await handle(get(await playerUrl(), {}, 'POST'), e)).status).toBe(405);
+    const post = await handle(get(await playerUrl(), {}, 'POST'), e);
+    expect(post.status).toBe(405);
+    expect(post.headers.get('allow')).toBe('GET, HEAD');
     expect((await handle(get(`${HOST}/otra`), e)).status).toBe(404);
+  });
+
+  it('headOnThePlayerHasTheHeadersWithoutTheBody', async () => {
+    const e = withPackage();
+    const head = await handle(get(await playerUrl({ origin: OTRA }), {}, 'HEAD'), e);
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-security-policy')).toBe(`frame-ancestors ${OTRA}`);
+    expect(head.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(head.headers.get('cache-control')).toBe('no-store');
+    expect(await head.text()).toBe('');
+    expect((await handle(get(`${await playerUrl()}/x`, {}, 'HEAD'), e)).status).toBe(404);
+    expect((await handle(get(await playerUrl(), {}, 'HEAD'), env({ now: () => EXP }))).status).toBe(403);
   });
 
   it('aBucketFailureIs502AndIsNotCached', async () => {

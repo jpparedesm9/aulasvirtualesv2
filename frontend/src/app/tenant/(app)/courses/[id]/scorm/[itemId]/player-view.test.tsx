@@ -373,6 +373,31 @@ describe('PlayerView', () => {
     expect(await screen.findByText('El contenido no se pudo cargar.')).toBeInTheDocument();
   });
 
+  it('aMissingLaunchFileSaysSoInsteadOfABlankPage', async () => {
+    server();
+    render(view());
+    const { win } = await player();
+    fromPlayer(win, { type: 'ready' });
+    fromPlayer(win, { type: 'error', code: 'missing' });
+    expect(await screen.findByText('Falta el archivo de inicio de este módulo.')).toBeInTheDocument();
+    expect(screen.getByText('El paquete no trae el archivo con el que empieza este módulo. Avisa a tu docente.')).toBeInTheDocument();
+    expect(screen.queryByText('El contenido no se pudo cargar.')).toBeNull();
+  });
+
+  it('theSmallScreenNoticeOnlySuggestsFullscreenWhereItExists', async () => {
+    matchMedia(true);
+    server();
+    const { unmount } = render(view());
+    await player();
+    expect(screen.getByText(/prueba con el teléfono en horizontal/)).toBeInTheDocument();       // como en iPhone: sin API
+    expect(screen.queryByRole('button', { name: 'Pantalla completa' })).toBeNull();
+    unmount();
+    (HTMLElement.prototype as { requestFullscreen?: unknown }).requestFullscreen = vi.fn();
+    render(view());
+    await player();
+    expect(screen.getByText(/prueba en pantalla completa/)).toBeInTheDocument();
+  });
+
   it('aFailedLaunchSaysWhyAndOffersRetry', async () => {
     server(() => problem(409, { code: 'SCORM_NO_ATTEMPTS_LEFT' }));
     render(view({ newAttempt: true }));
@@ -421,6 +446,20 @@ describe('PlayerView', () => {
     expect(await screen.findByText('Tu sesión terminó; vuelve a iniciar sesión para guardar el avance.')).toBeInTheDocument();
     expect(screen.queryByText('Sin conexión: tu avance se guardará cuando vuelva la red.')).toBeNull();
     expect(localStorage.getItem('scorm:a1:n1')).not.toBeNull();   // se conserva para cuando vuelva a entrar
+  });
+
+  it('aLostEnrollmentSaysSoAndIsNotRetried', async () => {
+    const calls = server(launchView(), (method) => (method === 'PUT' ? problem(403, { code: 'FORBIDDEN' }) : undefined));
+    render(view());
+    const { win } = await player();
+    fromPlayer(win, { type: 'ready' });
+    fromPlayer(win, { type: 'commit', scoId: 'n1', seq: 9, changes: { 'cmi.core.lesson_location': 'sin-matricula' } });
+    expect(await screen.findByText(/Ya no tienes acceso a esta actividad/)).toBeInTheDocument();
+    expect(screen.queryByText('Tu sesión terminó; vuelve a iniciar sesión para guardar el avance.')).toBeNull();
+    await new Promise((r) => setTimeout(r, 1_200));                // sin reintento (con 401 o sin red saldría otro a 1 s)
+    // Solo los envíos de esta prueba (el autoguardado de la anterior sigue reintentando su 401 durante el margen de escucha).
+    const mine = calls.filter((c) => c.method === 'PUT' && (c.body as { seq?: number } | null)?.seq === 9);
+    expect(mine).toHaveLength(1);
   });
 
   it('closingTheTabSendsWhatIsPendingWithKeepalive', async () => {

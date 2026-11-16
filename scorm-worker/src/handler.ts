@@ -11,7 +11,7 @@ const empty = (status: number, headers: Record<string, string> = {}) => new Resp
 
 /**
  * - `GET|HEAD /p/<token>/<ruta>`: un archivo del paquete firmado (`t/<tenant>/scorm/<packageId>/<ruta>`).
- * - `GET /player/<token>`: la contenedora (`generated/player.html`).
+ * - `GET|HEAD /player/<token>`: la contenedora (`generated/player.html`).
  *
  * Orden: secreto (503) → método (405) → ruta (404) → forma del token (400) → firma y caducidad (403) → ruta dentro del paquete (404).
  * Nunca pone cookies. `frame-ancestors` sale del origen firmado y se añade **después** de leer la caché, que no lo guarda.
@@ -23,16 +23,12 @@ export async function handle(request: Request, env: HandlerEnv): Promise<Respons
   const route = /^\/(p|player)\/([^/]*)(?:\/(.*))?$/s.exec(url.pathname);
   if (!route) return isGetOrHead(request) ? empty(404) : empty(405, { allow: 'GET, HEAD' });
   const [, kind, rawToken, rest] = route as unknown as [string, 'p' | 'player', string, string | undefined];
-  if (kind === 'player') {
-    if (request.method !== 'GET') return empty(405, { allow: 'GET' });
-    if (rest !== undefined) return empty(404);
-  } else if (!isGetOrHead(request)) {
-    return empty(405, { allow: 'GET, HEAD' });
-  }
+  if (!isGetOrHead(request)) return empty(405, { allow: 'GET, HEAD' });
+  if (kind === 'player' && rest !== undefined) return empty(404);
 
   const claims = await authorize(rawToken, env);
   if (claims instanceof Response) return claims;
-  return kind === 'player' ? player(claims, env) : file(request, url, claims, rest ?? '', env);
+  return kind === 'player' ? player(request, claims, env) : file(request, url, claims, rest ?? '', env);
 }
 
 function isGetOrHead(request: Request): boolean {
@@ -56,8 +52,9 @@ function securityHeaders(frameAncestors: string): Record<string, string> {
   };
 }
 
-function player(claims: Claims, env: HandlerEnv): Response {
-  return new Response(env.playerHtml, {
+/** La contenedora; con `HEAD`, las mismas cabeceras sin cuerpo. */
+function player(request: Request, claims: Claims, env: HandlerEnv): Response {
+  return new Response(request.method === 'HEAD' ? null : env.playerHtml, {
     status: 200,
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...securityHeaders(claims.origin) },
   });

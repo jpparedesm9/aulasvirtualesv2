@@ -321,6 +321,39 @@ describe('bridge', () => {
     expect(scoFrame().src).toBe(`https://aulas-contenido.kiwikoders.com/api/dev/scorm/p/${TOKEN}/index.html`);
   });
 
+  it('aMissingLaunchFileIsReportedAfterAHeadProbe', async () => {
+    const statuses: Record<string, number> = { [`/p/${TOKEN}/m1/index.html`]: 404, [`/p/${TOKEN}/m2/index.html`]: 200 };
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      expect(init.method).toBe('HEAD');
+      return new Response(null, { status: statuses[new URL(url).pathname] ?? 500 });
+    });
+    W.history.replaceState(null, '', `/player/${TOKEN}`);
+    bridge = startBridge({ window: W, parent: W, post: (message, origin) => sent.push({ message, origin }), fetch });
+    fromAula(load({ sco: { id: 'sco-1', launchPath: 'm1/index.html?x=1' } }));
+    await flush();
+    expect(fetch).toHaveBeenCalledWith(`https://aulas-contenido.kiwikoders.com/p/${TOKEN}/m1/index.html?x=1`, expect.anything());
+    expect(messages()).toEqual([{ type: 'ready' }, { type: 'error', code: 'missing' }]);
+
+    sent = [];
+    fromAula(load({ type: 'navigate', sco: { id: 'sco-2', launchPath: 'm2/index.html' } }));
+    await flush();
+    expect(messages()).toEqual([]);
+  });
+
+  it('aProbeForAModuleNoLongerOpenOrThatFailsSaysNothing', async () => {
+    let answer!: (r: Response) => void;
+    const fetch = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }))
+      .mockImplementationOnce(() => Promise.reject(new TypeError('offline')));
+    W.history.replaceState(null, '', `/player/${TOKEN}`);
+    bridge = startBridge({ window: W, parent: W, post: (message, origin) => sent.push({ message, origin }), fetch });
+    fromAula(load({ sco: { id: 'sco-1', launchPath: 'm1/index.html' } }));
+    fromAula(load({ type: 'navigate', sco: { id: 'sco-2', launchPath: 'm2/index.html' } }));
+    answer(new Response(null, { status: 404 }));
+    await flush();
+    expect(messages()).toEqual([{ type: 'ready' }]);
+  });
+
   it('aLaunchPathOutsideThePackageIsALoadError', () => {
     start();
     for (const launchPath of ['https://evil.example/x.html', '//evil.example/x.html', '/x.html', '../../x.html', 'javascript:alert(1)']) {

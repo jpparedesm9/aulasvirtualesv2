@@ -62,7 +62,7 @@ check: test ## Todo lo que debe pasar antes de integrar: test + lint + typecheck
 	cd frontend && pnpm lint
 	cd frontend && pnpm typecheck
 	cd frontend && pnpm build
-	$(NODE24) && cd scorm-worker && pnpm test && pnpm typecheck
+	$(NODE24) && cd scorm-worker && pnpm install --frozen-lockfile && pnpm test && pnpm typecheck
 
 e2e-mobile: ## Suite móvil (Pixel 7): reflow a 320 px, WCAG 2.1 en axe y ahorro de datos; con el backend de desarrollo en marcha
 	cd frontend && pnpm e2e --project=mobile

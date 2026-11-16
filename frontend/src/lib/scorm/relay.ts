@@ -31,7 +31,7 @@ export function isToAula(data: unknown): data is ToAula {
   const m = data as Record<string, unknown>;
   switch (m.type) {
     case 'ready': return true;
-    case 'error': return m.code === 'load' || m.code === 'api';
+    case 'error': return m.code === 'load' || m.code === 'api' || m.code === 'missing';
     case 'commit':
     case 'terminate':
       return typeof m.scoId === 'string' && typeof m.seq === 'number' && Number.isSafeInteger(m.seq) && m.seq >= 1 && isChanges(m.changes);

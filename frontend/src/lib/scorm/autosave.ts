@@ -14,10 +14,13 @@ export type { CommitBody } from './types';
  *   (salir y volver a entrar durante el margen de escucha) puede haber escrito ya una más nueva en la misma clave.
  * - Un módulo nunca tiene dos envíos en vuelo: lo que llega durante uno se fusiona y sale al terminar, con el `seq` más nuevo (el servidor
  *   solo exige que crezca). Un `seq` igual o menor que el último visto se ignora (un mensaje repetido nunca se envía dos veces).
- * - Sin red (o 5xx, 429), y con la sesión caída (401, 403), se reintenta con espera creciente (1 s, 2 s, 4 s… hasta 30 s) o ya con
+ * - Sin red (o 5xx, 429), y con la sesión caída (401), se reintenta con espera creciente (1 s, 2 s, 4 s… hasta 30 s) o ya con
  *   `retryNow()` (al volver la red). El estado es `unsaved` sin red y `expired` con la sesión caída (el aviso pide iniciar sesión).
+ * - 403 (la persona ya no puede rendir la actividad, p. ej. perdió la matrícula): no se reintenta; el estado es `forbidden` y la copia
+ *   queda (en la próxima visita se envía antes del lanzamiento y, si vuelve a dar 403, se descarta).
  * - 409 `SCORM_STALE_COMMIT` (otra pestaña u otro equipo guardó un `seq` mayor): gana el servidor. Se descarta lo pendiente de ese módulo
- *   y se emite `stale` con su `{seq, cmi}` para recargarlo; nunca se pisa en silencio.
+ *   (también su copia local, hasta el mayor `seq` entre lo enviado y lo pendiente) y se emite `stale` con su `{seq, cmi}` para recargarlo;
+ *   nunca se pisa en silencio.
  * - 409 `SCORM_NOT_OPEN`, `COURSE_READ_ONLY` o `SCORM_ATTEMPT_FINISHED`: el intento ya no admite cambios. Se vacía la cola y `storage`
  *   y se emite `closed`.
  * - `pagehide()` (la pestaña se cierra): lo no confirmado sale con `fetch(…, {keepalive: true})` **solo si el cuerpo no pasa de 60 KiB**
@@ -25,7 +28,7 @@ export type { CommitBody } from './types';
  *   ({@link sendStoredScormCopies}).
  */
 
-export type SaveStatus = 'saving' | 'saved' | 'unsaved' | 'expired' | 'error';
+export type SaveStatus = 'saving' | 'saved' | 'unsaved' | 'expired' | 'forbidden' | 'error';
 export type ClosedCode = 'SCORM_NOT_OPEN' | 'COURSE_READ_ONLY' | 'SCORM_ATTEMPT_FINISHED';
 export type ScormAutosaveEvent =
   | { type: 'status'; scoId: string; status: SaveStatus }
@@ -77,9 +80,11 @@ const globalTimers: AutosaveTimers = {
   clearTimeout: (id) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>),
 };
 
-/** La sesión cayó (401, 403): se conserva y se reintenta, pero el aviso no es «sin conexión». */
-const sessionLost = (e: unknown) => isApiError(e) && (e.status === 401 || e.status === 403);
-/** El servidor no respondió (red caída, 5xx, 429) o la sesión cayó (401, 403): se conserva y se reintenta. */
+/** La sesión cayó (401): se conserva y se reintenta, pero el aviso no es «sin conexión». */
+const sessionLost = (e: unknown) => isApiError(e) && e.status === 401;
+/** Sin permiso (403: p. ej. ya no está matriculada): reintentar no sirve. */
+const forbidden = (e: unknown) => isApiError(e) && e.status === 403;
+/** El servidor no respondió (red caída, 5xx, 429) o la sesión cayó (401): se conserva y se reintenta. */
 const retriable = (e: unknown) => !isApiError(e) || e.status >= 500 || e.status === 0 || e.status === 429 || sessionLost(e);
 /** El `seq` de una copia guardada (cero si no hay o no se lee: se puede borrar). */
 function storedSeq(raw: string | null): number {
@@ -175,13 +180,17 @@ export function createScormAutosave(options: ScormAutosaveOptions): ScormAutosav
           // ese `seq`, así que el siguiente válido es `seq + 1` aunque aquí se hubiera visto uno mayor. Carrera estrecha y aceptada: un
           // `commit` de la sesión vieja con `seq` > `seq` del servidor que llegue antes de que la contenedora reciba el `init` también se
           // acepta (el protocolo no distingue sesiones); el siguiente de la sesión nueva recibirá otro 409 y recargará de nuevo.
+          // La copia local puede ser ya la de lo pendiente (llegó otro `commit` mientras este iba en vuelo): se borra hasta ese `seq`, o
+          // sobreviviría y se reenviaría en la próxima visita (si otra ventana ganó con ese mismo `seq`, el servidor la aceptaría).
+          const upTo = Math.max(body.seq, s.pending?.seq ?? 0);
           s.seq = seq;
           s.pending = undefined;
           s.retries = 0;
-          forget(scoId, body.seq);
+          forget(scoId, upTo);
           emit({ type: 'stale', scoId, seq, cmi });
           return;
         }
+        if (forbidden(e)) { status(scoId, 'forbidden'); return; }
         if (retriable(e)) {
           status(scoId, sessionLost(e) ? 'expired' : 'unsaved');
           if (!disposed) s.timer = timers.setTimeout(() => sendNow(scoId), Math.min(MAX_RETRY_MS, 1000 * 2 ** s.retries++));
@@ -267,8 +276,8 @@ export function createScormAutosave(options: ScormAutosaveOptions): ScormAutosav
 
 /**
  * Antes de lanzar (R7): envía las copias que quedaron en el navegador de esta actividad (de cualquier intento), cada una con su `seq`.
- * Confirmada o con un 409 (el servidor tiene algo igual o más nuevo, o el intento ya no admite cambios), un 404 o un 422 (no se podrá
- * guardar nunca), la copia se borra; sin red o con la sesión caída queda y el autoguardado del intento la recoge tras el lanzamiento.
+ * Confirmada o con un 409 (el servidor tiene algo igual o más nuevo, o el intento ya no admite cambios), un 403, un 404 o un 422 (no se
+ * podrá guardar nunca), la copia se borra; sin red o con la sesión caída queda y el autoguardado del intento la recoge tras el lanzamiento.
  */
 export async function sendStoredScormCopies({ storage, courseId, itemId, send, now = Date.now }: {
   storage: AutosaveStorage | null;

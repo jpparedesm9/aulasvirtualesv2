@@ -2721,7 +2721,7 @@
     "deadlineActivity": "Actividad del foro",
     "goToAssignment": "Ir a la tarea",
     "goToActivity": "Ir a la actividad",
-    "deadlineChipQuiz": "Cierre",
+    "deadlineChipClose": "Cierre",
     "deadlineQuiz": "Cuestionario del aula",
     "goToQuiz": "Ir al cuestionario",
     "deadlineScorm": "Paquete SCORM del aula",
@@ -5121,14 +5121,14 @@
       "title": "Paquete SCORM", "body": "Sube un paquete SCORM 1.2 o 2004 (.zip). Se crea en borrador y se procesa en segundo plano; después, con «Configurar», ajusta sus fechas e intentos.",
       "titleLabel": "Título", "titleError": "Escribe un título de hasta {max} caracteres.", "fileLabel": "Paquete (.zip)", "fileHelp": "Máximo {max}. Solo archivos .zip.",
       "fileRequired": "Elige el archivo .zip del paquete.", "fileType": "Solo se admiten paquetes en formato .zip.", "fileTooLarge": "El archivo supera el máximo de {max}.",
-      "blockLabel": "Apartado", "blockHelp": "Para un paquete SCORM se propone «Recursos de aprendizaje».", "create": "Agregar paquete", "uploading": "Subiendo el paquete",
+      "create": "Agregar paquete", "uploading": "Subiendo el paquete",
       "processing": "Procesando el paquete…", "created": "Paquete agregado en borrador. Se está procesando."
     },
     "panel": {
       "loadError": "No se pudo cargar la actividad.", "noAccess": "Solo quien edita el curso o califica ve la configuración de esta actividad.", "editorTitle": "Configurar «{title}»",
       "tabsLabel": "Secciones de la actividad SCORM", "tabs": { "settings": "Configuración", "package": "Paquete", "results": "Resultados" }, "draft": "Borrador",
       "attemptsCount": "{count, plural, =0 {Sin intentos} one {# intento} other {# intentos}}", "preview": "Vista previa", "previewHelp": "Se abre sin guardar nada.",
-      "previewUnavailable": "La vista previa estará lista cuando el paquete termine de procesarse.", "unavailable": "El contenido SCORM no está disponible"
+      "previewUnavailable": "La vista previa estará lista cuando el paquete termine de procesarse."
     },
     "student": {
       "details": "Datos de la actividad", "opensAt": "Abre", "closesAt": "Cierra", "attempts": "Intentos", "attemptsOf": "{used} de {allowed} usados", "attemptsUnlimited": "{used} usados, sin límite",
@@ -5187,10 +5187,12 @@
     "player": {
       "back": "Volver al aula", "untitled": "Contenido SCORM", "loading": "Abriendo el contenido…", "fullscreen": "Pantalla completa", "exitFullscreen": "Salir de pantalla completa",
       "smallScreen": "Este contenido es de un tercero; si algo no se ve bien, prueba en pantalla completa o en una computadora",
+      "smallScreenNoFullscreen": "Este contenido es de un tercero; si algo no se ve bien, prueba con el teléfono en horizontal o en una computadora",
       "review": "Modo revisión: no se guarda el avance", "preview": "Vista previa: no se guarda nada",
       "otherTab": "Este contenido se abrió en otra ventana; aquí ya no se guarda el avance.", "readOnly": "Ya no se guarda el avance en esta pantalla.",
-      "offline": "Sin conexión: tu avance se guardará cuando vuelva la red.", "sessionExpired": "Tu sesión terminó; vuelve a iniciar sesión para guardar el avance.", "saveError": "No se pudo guardar parte del avance. Si el problema sigue, avisa a tu docente.",
+      "offline": "Sin conexión: tu avance se guardará cuando vuelva la red.", "sessionExpired": "Tu sesión terminó; vuelve a iniciar sesión para guardar el avance.", "forbidden": "Ya no tienes acceso a esta actividad (por ejemplo, ya no estás matriculado en el curso): aquí no se guarda tu avance.", "saveError": "No se pudo guardar parte del avance. Si el problema sigue, avisa a tu docente.",
       "loadFailed": "El contenido no se pudo cargar.", "loadFailedDetail": "Revisa tu conexión e inténtalo de nuevo. Si el problema sigue, avisa a tu docente.",
+      "missingFile": "Falta el archivo de inicio de este módulo.", "missingFileDetail": "El paquete no trae el archivo con el que empieza este módulo. Avisa a tu docente.",
       "toc": "Índice", "tocLabel": "Índice del contenido",
       "status": { "NOT_STARTED": "Sin empezar", "IN_PROGRESS": "En curso", "COMPLETED": "Completado", "PASSED": "Aprobado", "FAILED": "Reprobado" }
     }

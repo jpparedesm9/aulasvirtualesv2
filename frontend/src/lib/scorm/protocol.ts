@@ -8,6 +8,8 @@
  * - `seq`: el aula manda el `seq` guardado del módulo; la contenedora suma 1 en cada `commit` o `terminate` que envía.
  * - `changes`: los elementos CMI que el módulo cambió con `SetValue`/`LMSSetValue` desde el envío anterior (el último valor de cada uno).
  * - En `REVIEW` y `PREVIEW` no se envía `commit` y `terminate` va con `changes` vacío: el aula nunca guarda fuera de `NORMAL`.
+ * - `error`: `load` (el inicio no es una ruta válida del paquete), `api` (la API SCORM no arrancó) o `missing` (el archivo de inicio no
+ *   está en el paquete: la contenedora lo sondea con `HEAD` al abrir el módulo y responde 404).
  */
 export type ScormVersion = '1.2' | '2004';
 export type LaunchMode = 'NORMAL' | 'REVIEW' | 'PREVIEW';
@@ -30,7 +32,7 @@ export type ToPlayer = LoadMessage;
 export type ToAula =
   | { type: 'ready' }
   | { type: 'commit' | 'terminate'; scoId: string; seq: number; changes: Record<string, string> }
-  | { type: 'error'; code: 'load' | 'api' };
+  | { type: 'error'; code: 'load' | 'api' | 'missing' };
 
 /** ¿Es `data` un mensaje del aula bien formado? */
 export function isToPlayer(data: unknown): data is ToPlayer {

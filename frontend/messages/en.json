@@ -2721,7 +2721,7 @@
     "deadlineActivity": "Forum activity",
     "goToAssignment": "Go to the assignment",
     "goToActivity": "Go to the activity",
-    "deadlineChipQuiz": "Closes",
+    "deadlineChipClose": "Closes",
     "deadlineQuiz": "Classroom quiz",
     "goToQuiz": "Go to the quiz",
     "deadlineScorm": "Classroom SCORM package",
@@ -5121,14 +5121,14 @@
       "title": "SCORM package", "body": "Upload a SCORM 1.2 or 2004 package (.zip). It is created as a draft and processed in the background; then use “Set up” to adjust its dates and attempts.",
       "titleLabel": "Title", "titleError": "Enter a title of up to {max} characters.", "fileLabel": "Package (.zip)", "fileHelp": "Up to {max}. Only .zip files.",
       "fileRequired": "Choose the package's .zip file.", "fileType": "Only .zip packages are supported.", "fileTooLarge": "The file exceeds the maximum of {max}.",
-      "blockLabel": "Section", "blockHelp": "A SCORM package is suggested for “Learning resources”.", "create": "Add package", "uploading": "Uploading the package",
+      "create": "Add package", "uploading": "Uploading the package",
       "processing": "Processing the package…", "created": "Package added as a draft. It is being processed."
     },
     "panel": {
       "loadError": "The activity could not be loaded.", "noAccess": "Only people who edit or grade the course can see this activity's settings.", "editorTitle": "Set up “{title}”",
       "tabsLabel": "SCORM activity sections", "tabs": { "settings": "Settings", "package": "Package", "results": "Results" }, "draft": "Draft",
       "attemptsCount": "{count, plural, =0 {No attempts} one {# attempt} other {# attempts}}", "preview": "Preview", "previewHelp": "Opens without saving anything.",
-      "previewUnavailable": "The preview will be ready once the package finishes processing.", "unavailable": "SCORM content is not available"
+      "previewUnavailable": "The preview will be ready once the package finishes processing."
     },
     "student": {
       "details": "Activity details", "opensAt": "Opens", "closesAt": "Closes", "attempts": "Attempts", "attemptsOf": "{used} of {allowed} used", "attemptsUnlimited": "{used} used, no limit",
@@ -5187,10 +5187,12 @@
     "player": {
       "back": "Back to the classroom", "untitled": "SCORM content", "loading": "Opening the content…", "fullscreen": "Full screen", "exitFullscreen": "Exit full screen",
       "smallScreen": "This content comes from a third party; if something doesn't look right, try full screen or a computer",
+      "smallScreenNoFullscreen": "This content comes from a third party; if something doesn't look right, try turning your phone sideways or use a computer",
       "review": "Review mode: progress is not saved", "preview": "Preview: nothing is saved",
       "otherTab": "This content was opened in another window; progress is no longer saved here.", "readOnly": "Progress is no longer saved on this screen.",
-      "offline": "You're offline: your progress will be saved when the connection returns.", "sessionExpired": "Your session has ended; sign in again to save your progress.", "saveError": "Part of your progress couldn't be saved. If the problem continues, let your teacher know.",
+      "offline": "You're offline: your progress will be saved when the connection returns.", "sessionExpired": "Your session has ended; sign in again to save your progress.", "forbidden": "You no longer have access to this activity (for example, you are no longer enrolled in the course): your progress is not being saved here.", "saveError": "Part of your progress couldn't be saved. If the problem continues, let your teacher know.",
       "loadFailed": "The content couldn't be loaded.", "loadFailedDetail": "Check your connection and try again. If the problem continues, let your teacher know.",
+      "missingFile": "This module's start file is missing.", "missingFileDetail": "The package doesn't include the file this module starts from. Let your teacher know.",
       "toc": "Contents", "tocLabel": "Content index",
       "status": { "NOT_STARTED": "Not started", "IN_PROGRESS": "In progress", "COMPLETED": "Completed", "PASSED": "Passed", "FAILED": "Failed" }
     }

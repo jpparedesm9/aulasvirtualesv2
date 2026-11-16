@@ -70,6 +70,35 @@ describe('createScormAutosave', () => {
     expect(stored()).toMatchObject({ seq: 6, changes: { a: 'nueva' } });
   });
 
+  it('aStaleRejectionDeletesTheCopyOfWhatArrivedDuringTheSend', async () => {
+    // 3 en vuelo; llega 4 (su copia pisa la de 3) y el servidor responde 409 con 4 (otra ventana ganó con el mismo `seq`): la copia de 4
+    // de esta instancia también es vieja; si sobreviviera, se reenviaría en la próxima visita.
+    const first = deferred();
+    const send = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({});
+    const { autosave, events } = setup(send);
+    autosave.commit('s1', 3, { a: '3' }, false);
+    autosave.commit('s1', 4, { a: '4' }, false);
+    expect(stored()).toMatchObject({ seq: 4 });
+    first.reject(conflict('SCORM_STALE_COMMIT', { seq: 4, cmi: { a: 'otra' } }));
+    await autosave.flushPending();
+    expect(events).toContainEqual({ type: 'stale', scoId: 's1', seq: 4, cmi: { a: 'otra' } });
+    expect(stored()).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('aForbiddenSaveIsNotRetriedNorReportedAsAnEndedSession', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn().mockRejectedValue(new ApiError(403, 'FORBIDDEN', '', {}, undefined));
+    const { autosave, events } = setup(send);
+    autosave.commit('s1', 1, { a: '1' }, false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events).toContainEqual({ type: 'status', scoId: 's1', status: 'forbidden' });
+    expect(events).not.toContainEqual({ type: 'status', scoId: 's1', status: 'expired' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(stored()).toMatchObject({ seq: 1 });   // la copia queda para la próxima visita
+  });
+
   it('aSessionThatEndedIsNotReportedAsOffline', async () => {
     vi.useFakeTimers();
     const send = vi.fn().mockRejectedValueOnce(new ApiError(401, 'UNAUTHENTICATED', '', {}, undefined)).mockResolvedValue({});
@@ -231,14 +260,17 @@ describe('sendStoredScormCopies', () => {
     put('scorm:a1:s1');
     put('scorm:a1:s2', { seq: 4, terminate: true });
     put('scorm:a1:s3');
+    put('scorm:a1:s4');
     put('scorm:a9:s1', { itemId: 'otro' });
     const send = vi.fn(async (_attemptId: string, scoId: string) => {
       if (scoId === 's2') throw conflict('SCORM_STALE_COMMIT', { seq: 6, cmi: {} });
       if (scoId === 's3') throw offline();
+      if (scoId === 's4') throw new ApiError(403, 'FORBIDDEN', '', {}, undefined);
       return {};
     });
     await sendStoredScormCopies({ storage: localStorage, courseId: 'c1', itemId: 'i1', send, now: () => NOW });
-    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(stored('s4')).toBeNull();             // 403: ya no puede guardar
     expect(send).toHaveBeenCalledWith('a1', 's2', { seq: 4, changes: { a: '1' }, terminate: true });
     expect(stored('s1')).toBeNull();             // confirmada
     expect(stored('s2')).toBeNull();             // 409: el servidor tiene algo igual o más nuevo

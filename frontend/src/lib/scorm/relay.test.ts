@@ -70,7 +70,7 @@ describe('createRelay', () => {
     for (const data of bad) post(data, { source: player });
     expect(onMessage).not.toHaveBeenCalled();
     for (const data of bad) expect(isToAula(data)).toBe(false);
-    for (const ok of [{ type: 'ready' }, { type: 'error', code: 'load' }, { type: 'terminate', scoId: 's1', seq: 3, changes: {} }]) post(ok, { source: player });
-    expect(onMessage).toHaveBeenCalledTimes(3);
+    for (const ok of [{ type: 'ready' }, { type: 'error', code: 'load' }, { type: 'error', code: 'missing' }, { type: 'terminate', scoId: 's1', seq: 3, changes: {} }]) post(ok, { source: player });
+    expect(onMessage).toHaveBeenCalledTimes(4);
   });
 });

@@ -13,6 +13,11 @@ export interface BridgeHost {
   parent: MessageEventSource | null;
   /** `parent.postMessage(message, targetOrigin)`. */
   post(message: ToAula, targetOrigin: string): void;
+  /**
+   * Para sondear con `HEAD` el archivo de inicio de cada módulo (si falta, el `iframe` quedaría en blanco: su evento `error` no salta con
+   * un 404). Sin él no se sondea.
+   */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 export interface Bridge {
@@ -199,6 +204,23 @@ export function startBridge(host: BridgeHost): Bridge | null {
     frame.addEventListener('error', () => send({ type: 'error', code: 'load' }));
     frame.src = src;
     win.document.body.appendChild(frame);
+    probe(src, frame);
+  }
+
+  /**
+   * El archivo de inicio, con `HEAD` (mismo origen: el token va en la ruta): si responde 404, el módulo no está en el paquete y el aula
+   * lo dice en vez de dejar la página en blanco. Solo cuenta si ese módulo sigue abierto; un fallo de red o cualquier otra respuesta no
+   * dice nada (el aviso de carga del aula sigue cubriendo la contenedora que no responde).
+   */
+  function probe(src: string, opened: HTMLIFrameElement): void {
+    if (!host.fetch) return;
+    let pending: Promise<Response>;
+    try {
+      pending = host.fetch(src, { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' });
+    } catch {
+      return;
+    }
+    pending.then((r) => { if (r.status === 404 && frame === opened) send({ type: 'error', code: 'missing' }); }, () => undefined);
   }
 
   function onMessage(event: MessageEvent): void {
