@@ -24,9 +24,11 @@ describe('/terminos', () => {
     const { container } = await show('es');
     expect(screen.getByRole('heading', { level: 1, name: 'Términos de uso' })).toBeInTheDocument();
     expect(screen.getByText('Borrador — pendiente de revisión')).toBeInTheDocument();
-    expect(screen.getByText('Última actualización: 12 de noviembre de 2026')).toBeInTheDocument();
+    expect(screen.getByText('Última actualización: 16 de noviembre de 2026')).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(expect.arrayContaining(['El servicio', 'Cuentas y acceso', 'Uso aceptable', 'Responsabilidad']));
     expect(screen.getByText(/Contacto de la plataforma: \[correo de contacto\]/)).toBeInTheDocument();
+    expect(screen.getByText(/no se cobra la renovación; si PayPal llegara a cobrarla después de pedir la baja, se reembolsa/)).toBeInTheDocument();
+    expect(screen.getByText(/descuenta una comisión por venta según su plan/)).toBeInTheDocument();
     await expectNoA11yViolations(container);
   });
 
@@ -34,7 +36,7 @@ describe('/terminos', () => {
     const { container } = await show('en');
     expect(screen.getByRole('heading', { level: 1, name: 'Terms of use' })).toBeInTheDocument();
     expect(screen.getByText('Draft — pending review')).toBeInTheDocument();
-    expect(screen.getByText('Last updated: November 12, 2026')).toBeInTheDocument();
+    expect(screen.getByText('Last updated: November 16, 2026')).toBeInTheDocument();
     expect(screen.getByText(/Platform contact: \[contact email\]/)).toBeInTheDocument();
     await expectNoA11yViolations(container);
   });

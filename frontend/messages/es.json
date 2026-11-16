@@ -4942,7 +4942,7 @@
   "legal": {
     "draftBanner": "Borrador — pendiente de revisión",
     "draftNote": "Este texto es un borrador en lenguaje claro. El propietario de la plataforma lo revisará antes de darlo por definitivo. No es asesoría legal.",
-    "updated": "Última actualización: 12 de noviembre de 2026",
+    "updated": "Última actualización: 16 de noviembre de 2026",
     "contactPlaceholder": "[correo de contacto]",
     "navLabel": "Documentos legales",
     "privacyLink": "Privacidad",
@@ -4969,12 +4969,13 @@
           "items": {
             "1": "Cuenta: nombre, nombre de usuario, correo electrónico y, cuando la institución lo registra, cédula o documento de identidad.",
             "2": "Actividad en los cursos: matrículas, avance, mensajes y publicaciones en la comunidad.",
-            "3": "Entregas y notas: archivos y textos que entregas, calificaciones y comentarios del docente.",
-            "4": "Certificados emitidos y su código de verificación.",
+            "3": "Entregas, intentos y notas: archivos y textos que entregas, respuestas de cuestionarios, avance en paquetes SCORM, calificaciones y comentarios del docente.",
+            "4": "Certificados emitidos y su código de verificación. Quien tenga el código puede comprobar el certificado y ver tu nombre, el curso, las fechas y tu cédula parcialmente oculta.",
             "5": "Notificaciones por correo electrónico (por ejemplo, avisos de cursos, recuperación de contraseña).",
             "6": "Datos técnicos necesarios para operar y proteger el servicio: registros de acceso y de auditoría, dirección IP y navegador.",
             "7": "Reuniones en vivo (si la institución las usa): cámara y micrófono durante la sesión, grabaciones cuando la institución graba, y asistencia (quién entró y cuándo).",
-            "8": "Membresías y cobros (si la institución usa cobros): importes, estado de los pagos y, para los retiros de la institución, los datos del destino del pago (titular, banco o correo de PayPal, número de cuenta y documento), guardados cifrados."
+            "8": "Membresías y cobros (si la institución usa cobros): importes, estado de los pagos y, para los retiros de la institución, los datos del destino del pago (titular, banco o correo de PayPal, número de cuenta y documento), guardados cifrados.",
+            "9": "Consultas a la inteligencia artificial (si la plataforma la activa): la pregunta y el contenido del curso necesario para responderla. Guardamos la respuesta durante un tiempo limitado para no repetir la misma consulta, y un registro de uso (modelo, tamaño y coste) sin el texto."
           }
         },
         "3": {
@@ -5000,19 +5001,21 @@
             "1": "Para prestar el servicio usamos proveedores que tratan datos por encargo nuestro:"
           },
           "items": {
-            "1": "Cloudflare: alojamiento, red de entrega de contenido, almacenamiento de archivos (R2) y, en las reuniones en vivo, el servicio de reuniones y grabaciones (RealtimeKit).",
-            "2": "Google y Microsoft: solo para el ingreso con sus cuentas, si lo usas.",
-            "3": "Servicio de vídeo (Bunny Stream y el servicio de vídeo de la plataforma): almacenamiento y reproducción de las clases en vídeo.",
-            "4": "Proveedores de correo electrónico (Brevo y Cloudflare Email Sending, según configure la plataforma): envío de notificaciones.",
-            "5": "Proveedores de inteligencia artificial (Amazon Bedrock, DeepInfra y Anthropic): solo si la plataforma activa funciones de IA, y únicamente con el contenido necesario para responder cada consulta.",
-            "6": "PayPal: cobro de membresías y suscripciones, si la institución usa cobros.",
-            "7": "Además, podemos entregar datos si una autoridad competente lo exige conforme a la ley."
+            "1": "Hetzner: servidores en Alemania donde funcionan la aplicación y la base de datos.",
+            "2": "Cloudflare: red de entrega de contenido y protección, parte de la aplicación web, almacenamiento de archivos y de las copias de seguridad cifradas (R2) y, en las reuniones en vivo, el servicio de reuniones y grabaciones (RealtimeKit).",
+            "3": "Google y Microsoft: solo para el ingreso con sus cuentas, si lo usas.",
+            "4": "Servicio de vídeo (Bunny Stream y el servicio de vídeo de la plataforma): almacenamiento y reproducción de las clases en vídeo.",
+            "5": "Proveedores de correo electrónico (Brevo y Cloudflare Email Sending, según configure la plataforma): envío de notificaciones.",
+            "6": "Proveedores de inteligencia artificial (Amazon Bedrock, DeepInfra y Anthropic): solo si la plataforma activa funciones de IA, y únicamente con el contenido necesario para responder cada consulta.",
+            "7": "PayPal: cobro de membresías y suscripciones, si la institución usa cobros. Los datos de tu tarjeta o de tu cuenta de PayPal los recibe PayPal, no la plataforma.",
+            "8": "Además, podemos entregar datos si una autoridad competente lo exige conforme a la ley."
           }
         },
         "6": {
           "title": "Respaldos y conservación",
           "paragraphs": {
-            "1": "Hacemos copias de seguridad para poder recuperar el servicio. Conservamos los datos mientras tu cuenta o tu institución estén activas y, después, el tiempo necesario para cumplir obligaciones legales o resolver reclamaciones. Los respaldos se renuevan de forma periódica."
+            "1": "Los datos se guardan en servidores en Alemania. Algunos proveedores de la lista anterior pueden tratarlos en otros países, incluidos los Estados Unidos.",
+            "2": "Hacemos copias de seguridad cifradas de la base de datos cada pocas horas y las guardamos fuera del servidor; cada copia se borra a los 60 días. Conservamos los datos mientras tu cuenta o tu institución estén activas y, después, el tiempo necesario para cumplir obligaciones legales o resolver reclamaciones."
           }
         },
         "7": {
@@ -5077,7 +5080,8 @@
         "5": {
           "title": "Planes y pagos",
           "paragraphs": {
-            "1": "Algunos planes tienen costo según el número de usuarios, como se muestra en la página principal. Los cobros entre una institución y sus estudiantes son responsabilidad de esa institución."
+            "1": "Los planes de la plataforma se pagan por adelantado, por mes o por año, con PayPal, y se renuevan solos hasta que la institución los cancela. Al cancelar, el plan sigue hasta el final del periodo pagado y no se cobra la renovación; si PayPal llegara a cobrarla después de pedir la baja, se reembolsa. Los precios, límites de usuarios y cupos de cada plan están en la página principal.",
+            "2": "Si una institución vende membresías a sus estudiantes, la plataforma cobra por cuenta de la institución, descuenta una comisión por venta según su plan y la tarifa del procesador de pagos, y le entrega el saldo cuando lo solicita, pasado un periodo de retención. El precio, el acceso y los reembolsos entre una institución y sus estudiantes son responsabilidad de esa institución."
           }
         },
         "6": {

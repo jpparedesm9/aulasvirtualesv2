@@ -4942,7 +4942,7 @@
   "legal": {
     "draftBanner": "Draft — pending review",
     "draftNote": "This text is a plain-language draft. The platform owner will review it before it is final. It is not legal advice.",
-    "updated": "Last updated: November 12, 2026",
+    "updated": "Last updated: November 16, 2026",
     "contactPlaceholder": "[contact email]",
     "navLabel": "Legal documents",
     "privacyLink": "Privacy",
@@ -4969,12 +4969,13 @@
           "items": {
             "1": "Account: name, username, email address and, when the institution records it, national ID or identity document number.",
             "2": "Course activity: enrolments, progress, messages and community posts.",
-            "3": "Submissions and grades: files and text you hand in, marks and teacher comments.",
-            "4": "Certificates issued and their verification code.",
+            "3": "Submissions, attempts and grades: files and text you submit, quiz answers, progress in SCORM packages, grades and teacher feedback.",
+            "4": "Issued certificates and their verification code. Anyone with the code can check the certificate and see your name, the course, the dates and your ID number partly hidden.",
             "5": "Email notifications (for example course notices and password recovery).",
             "6": "Technical data needed to run and protect the service: access and audit logs, IP address and browser.",
             "7": "Live meetings (if the institution uses them): camera and microphone during the session, recordings when the institution records, and attendance (who joined and when).",
-            "8": "Memberships and charges (if the institution uses charges): amounts, payment status and, for the institution's payouts, the payout destination details (holder, bank or PayPal email, account number and ID document), stored encrypted."
+            "8": "Memberships and charges (if the institution uses charges): amounts, payment status and, for the institution's payouts, the payout destination details (holder, bank or PayPal email, account number and ID document), stored encrypted.",
+            "9": "Artificial intelligence queries (if the platform enables it): the question and the course content needed to answer it. We keep the answer for a limited time so the same query is not repeated, and a usage log (model, size and cost) without the text."
           }
         },
         "3": {
@@ -5000,19 +5001,21 @@
             "1": "To provide the service we use providers that process data on our behalf:"
           },
           "items": {
-            "1": "Cloudflare: hosting, content delivery network, file storage (R2) and, for live meetings, the meetings and recordings service (RealtimeKit).",
-            "2": "Google and Microsoft: only for signing in with their accounts, if you use it.",
-            "3": "Video service (Bunny Stream and the platform's own video service): storage and playback of video lessons.",
-            "4": "Email providers (Brevo and Cloudflare Email Sending, as the platform configures): sending notifications.",
-            "5": "Artificial intelligence providers (Amazon Bedrock, DeepInfra and Anthropic): only if the platform turns on AI features, and only with the content needed to answer each request.",
-            "6": "PayPal: collecting memberships and subscriptions, if the institution uses charges.",
-            "7": "We may also hand over data if a competent authority requires it by law."
+            "1": "Hetzner: servers in Germany where the application and the database run.",
+            "2": "Cloudflare: content delivery network and protection, part of the web application, storage of files and of the encrypted backups (R2) and, for live meetings, the meetings and recordings service (RealtimeKit).",
+            "3": "Google and Microsoft: only for signing in with their accounts, if you use it.",
+            "4": "Video service (Bunny Stream and the platform's own video service): storage and playback of video lessons.",
+            "5": "Email providers (Brevo and Cloudflare Email Sending, as the platform configures): sending notifications.",
+            "6": "Artificial intelligence providers (Amazon Bedrock, DeepInfra and Anthropic): only if the platform turns on AI features, and only with the content needed to answer each request.",
+            "7": "PayPal: payments for memberships and subscriptions, if the institution uses payments. Your card or PayPal account details go to PayPal, not to the platform.",
+            "8": "We may also hand over data if a competent authority requires it by law."
           }
         },
         "6": {
           "title": "Backups and retention",
           "paragraphs": {
-            "1": "We make backups so the service can be restored. We keep data while your account or institution is active and, afterwards, for as long as needed to meet legal obligations or settle claims. Backups are rotated periodically."
+            "1": "Data is stored on servers in Germany. Some of the providers listed above may process it in other countries, including the United States.",
+            "2": "We make encrypted backups of the database every few hours and keep them off the server; each copy is deleted after 60 days. We keep data while your account or your institution is active and, after that, for as long as needed to meet legal obligations or resolve claims."
           }
         },
         "7": {
@@ -5077,7 +5080,8 @@
         "5": {
           "title": "Plans and payments",
           "paragraphs": {
-            "1": "Some plans have a cost based on the number of users, as shown on the main page. Charges between an institution and its students are the institution's responsibility."
+            "1": "Platform plans are paid in advance, monthly or yearly, with PayPal, and renew automatically until the institution cancels. After cancelling, the plan stays active until the end of the paid period and the renewal is not charged; if PayPal still charges it after the cancellation request, it is refunded. Prices, user limits and quotas for each plan are on the home page.",
+            "2": "If an institution sells memberships to its students, the platform collects payments on the institution's behalf, deducts a per-sale commission according to its plan plus the payment processor fee, and pays out the balance when the institution requests it, after a holding period. Price, access and refunds between an institution and its students are that institution's responsibility."
           }
         },
         "6": {
