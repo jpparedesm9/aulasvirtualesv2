@@ -26,7 +26,9 @@ public final class GradeCalculator {
 
     private GradeCalculator() {}
 
+    /** {@code root} es una categoría: un ítem suelto no es un libro. */
     public static Result compute(Node root) {
+        if (root.isItem()) throw new IllegalArgumentException("the root must be a category: " + root.id());
         Map<String, NodeResult> out = new LinkedHashMap<>();
         NodeResult r = eval(root, out);
         out.put(root.id(), r.withEffectiveWeight(r.ratio() == null ? BigDecimal.ZERO : HUNDRED));
@@ -52,6 +54,8 @@ public final class GradeCalculator {
         int pending = 0;
         for (Node child : n.children()) {
             if (!child.isItem()) throw new IllegalArgumentException("a SUM category only contains items: " + child.id());
+            // el peso de un ítem bajo una suma es su máximo: un porcentaje aquí sería un error de quien arma el árbol, no algo que ignorar
+            if (child.weight() != null) throw new IllegalArgumentException("a child of a SUM category has no weight: " + child.id());
             NodeResult cr = eval(child, out);
             pending += cr.pending();
             if (child.cell().counts()) {

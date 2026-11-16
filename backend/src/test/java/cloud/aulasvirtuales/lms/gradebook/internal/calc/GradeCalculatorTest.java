@@ -194,4 +194,23 @@ class GradeCalculatorTest {
         assertThatThrownBy(() -> CellValue.graded(n("1"), n("0"))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new CellValue(CellValue.State.GRADED, null, n("10"))).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void negativePointsAreRejected() {
+        assertThatThrownBy(() -> CellValue.graded(n("-0.01"), n("10"))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("points");
+        assertThat(CellValue.graded(n("0"), n("10")).points()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void aPercentageUnderASumIsRejectedInsteadOfIgnored() {
+        assertThatThrownBy(() -> GradeCalculator.compute(sum("root", graded("a", "1", "2"), graded("b", "50", "1", "2"))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("b");
+    }
+
+    @Test
+    void anItemIsNotARoot() {
+        assertThatThrownBy(() -> GradeCalculator.compute(graded("a", "1", "2"))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("root");
+    }
 }

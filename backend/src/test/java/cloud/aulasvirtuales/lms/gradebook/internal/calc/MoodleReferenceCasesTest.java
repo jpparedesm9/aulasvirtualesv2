@@ -13,8 +13,10 @@ import org.junit.jupiter.api.Test;
  * Casos de referencia de Moodle 5.0.11 (verificados en instancia real) que caen dentro de nuestras reglas: «Natural» con «solo
  * calificadas» (suma de puntos; vacío = no cuenta) y «Media ponderada» (porcentajes). Fuentes:
  * memory/knowledge/moodle/moodle-profundo-calificaciones-casos-dorados.md y moodle-validacion-calificaciones-casos-dorados.md.
- * Tolerancia 1e-5, la misma que usa Moodle ({@code grade_floats_different}). Un «vacío» de Moodle es una celda PENDING; el «vacío
- * cuenta 0» (onlyGraded=0) es una celda MISSED.
+ * Un resultado que es un decimal finito (66,25 %, 78 %, los pesos 12,5/25/62,5) se compara exacto: el cálculo no redondea y
+ * {@code DECIMAL128} lo da tal cual. Solo los periódicos (38/60 = 0,6333…) usan la tolerancia 1e-5 de Moodle
+ * ({@code grade_floats_different}): Moodle los guarda en coma flotante y su caso dorado solo trae 6 decimales. Un «vacío» de Moodle es
+ * una celda PENDING; el «vacío cuenta 0» (onlyGraded=0) es una celda MISSED.
  *
  * <p>Adoptados: GC-03, GC-06, GC-08, GC-18, GC-19a, GC-19b (adaptado), GC-26b.
  *
@@ -51,8 +53,14 @@ class MoodleReferenceCasesTest {
     private static Node missed(String id, String max) { return Node.item(id, null, CellValue.missed(n(max))); }
     private static Node exempt(String id, String max) { return Node.item(id, null, CellValue.exempt(n(max))); }
 
+    /** Periódico: con la tolerancia de Moodle. */
     private static void assertPoints(NodeResult root, String expectedPoints, String maxOfCounted) {
         assertThat(root.ratio().multiply(n(maxOfCounted))).isCloseTo(n(expectedPoints), within(TOLERANCE));
+    }
+
+    /** Decimal finito: exacto. */
+    private static void assertExactPoints(NodeResult root, String expectedPoints, String maxOfCounted) {
+        assertThat(root.ratio().multiply(n(maxOfCounted))).isEqualByComparingTo(expectedPoints);
     }
 
     /** GC-03: todo vacío da nota «null», no 0. */
@@ -70,10 +78,10 @@ class MoodleReferenceCasesTest {
         Result r = GradeCalculator.compute(Node.category("c", PERCENT, null,
                 graded("A", "60", "8", "10"), graded("B", "40", "15", "20"), graded("C", "0", "6", "10")));
 
-        assertThat(r.root().ratio()).isCloseTo(n("0.78"), within(TOLERANCE));
-        assertThat(r.of("A").effectiveWeight()).isCloseTo(n("60"), within(TOLERANCE));
-        assertThat(r.of("B").effectiveWeight()).isCloseTo(n("40"), within(TOLERANCE));
-        assertThat(r.of("C").effectiveWeight()).isCloseTo(n("0"), within(TOLERANCE));
+        assertThat(r.root().ratio()).isEqualByComparingTo("0.78");
+        assertThat(r.of("A").effectiveWeight()).isEqualByComparingTo("60");
+        assertThat(r.of("B").effectiveWeight()).isEqualByComparingTo("40");
+        assertThat(r.of("C").effectiveWeight()).isEqualByComparingTo("0");
     }
 
     /** GC-08 y GC-18: A 8/10, B 15/20, C 30/50 -> 53/80 = 66.25 %; pesos por máximo 10/80, 20/80, 50/80. */
@@ -81,11 +89,11 @@ class MoodleReferenceCasesTest {
     void GC_18_naturalSumIsPointsOverMaximums() {
         Result r = GradeCalculator.compute(Node.category("c", SUM, null, graded("A", "8", "10"), graded("B", "15", "20"), graded("C", "30", "50")));
 
-        assertThat(r.root().ratio()).isCloseTo(n("0.6625"), within(TOLERANCE));
-        assertPoints(r.root(), "53", "80");
-        assertThat(r.of("A").effectiveWeight()).isCloseTo(n("12.5"), within(TOLERANCE));
-        assertThat(r.of("B").effectiveWeight()).isCloseTo(n("25"), within(TOLERANCE));
-        assertThat(r.of("C").effectiveWeight()).isCloseTo(n("62.5"), within(TOLERANCE));
+        assertThat(r.root().ratio()).isEqualByComparingTo("0.6625");
+        assertExactPoints(r.root(), "53", "80");
+        assertThat(r.of("A").effectiveWeight()).isEqualByComparingTo("12.5");
+        assertThat(r.of("B").effectiveWeight()).isEqualByComparingTo("25");
+        assertThat(r.of("C").effectiveWeight()).isEqualByComparingTo("62.5");
         assertThat(r.root().definitive()).isTrue();
     }
 
@@ -104,8 +112,8 @@ class MoodleReferenceCasesTest {
     void GC_19b_missedItemCountsZeroOverItsMaximum() {
         Result r = GradeCalculator.compute(Node.category("c", SUM, null, graded("A", "8", "10"), missed("B", "20"), graded("C", "30", "50")));
 
-        assertThat(r.root().ratio()).isCloseTo(n("0.475"), within(TOLERANCE));
-        assertPoints(r.root(), "38", "80");
+        assertThat(r.root().ratio()).isEqualByComparingTo("0.475");
+        assertExactPoints(r.root(), "38", "80");
         assertThat(r.root().definitive()).isTrue();
     }
 
