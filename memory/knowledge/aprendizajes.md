@@ -981,3 +981,12 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Comprobar que la prueba nueva falla sin el cambio:** desactivar la pieza (aquí `recover` → `return 0`) y ver las pruebas en rojo antes de darlas por buenas.
 - **Números de ADR:** mirar `decisions/` antes de citar uno en el código; el 0120 ya estaba tomado.
 
+## 2026-11-16 — Sandbox de PayPal: lo que no sale en la documentación ([[0121-relleno-de-ventas-perdidas-de-paypal-en-el-repaso]])
+
+- **`PAYER_INVALID_FOR_PAYMENT` produce un bucle de login.** Tras aceptar el login, la página de pago de PayPal llama a `session/create` o `session/authorize`; con esa respuesta cierra la sesión (`auth/logout`) y vuelve a pedir el login, sin volver nunca a la plataforma. Se ve en la pestaña de red, no en pantalla. Pasó con compradores de Ecuador y de EE. UU. sobre la tienda (Business) de Ecuador; después funcionó con el comprador de EE. UU., una vez registrado el webhook. La causa exacta no se aisló.
+- **El sandbox crea las cuentas con el país del desarrollador** (aquí Ecuador). Ante pagos rechazados, probar con un comprador y una tienda de **EE. UU.**
+- **Hacer login dos veces en el sandbox es normal:** el primero es el general de PayPal y el segundo el de la página de pago.
+- **`GET /v1/notifications/webhooks-events`:** `page_size` como máximo 100, y no admite periodos largos (35 días da «Search duration exceeds max interval»; 7 días funciona).
+- **`GET /v1/billing/subscriptions/{id}/transactions`:** admite 35 días; devuelve el mismo id que `resource.id` del webhook `PAYMENT.SALE.COMPLETED`; la hora llega como `2026-11-16T01:22:58.000Z`; con la suscripción en `APPROVAL_PENDING` responde 404.
+- **La fecha del próximo cobro no cae en el aniversario exacto:** una suscripción anual empezada el 2026-11-16 01:22Z trae `next_billing_time` 2027-11-15T10:00:00Z, varias horas antes de cumplirse el año. Vale para el posible doble cobro: PayPal programa el cobro por fecha, a las 10:00 UTC.
+- **El portal no muestra el id `I-…` de PayPal.** `infra/paypal-sandbox-probe.sh list` lo saca de los webhooks `BILLING.SUBSCRIPTION.ACTIVATED`.

@@ -47,8 +47,15 @@ Junto con esto, `PayPalClient.send` pasa a tener un **plazo total** por llamada.
 
 ## Riesgo y condición para desplegar
 
-> [!warning] Comprobar en sandbox antes de desplegar
-> Se supone que el `id` de la transacción es **el mismo** id de venta v1 que trae el webhook (`resource.id`). Si no lo fuera, una venta recuperada y su webhook tardío se registrarían dos veces: doble pago y doble asiento. También hay que comprobar que PayPal admite la ventana de 35 días. Las dos cosas se comprueban en el sandbox de PayPal (bloque 3, junto al doble cobro).
+> [!success] Comprobado en el sandbox de PayPal (2026-11-16)
+> Los dos supuestos se cumplen, con `infra/paypal-sandbox-probe.sh check` sobre una suscripción real del sandbox (plan Pro anual de la institución `testing`, pagada desde producción en modo sandbox):
+> - **El `id` de la transacción es el id de venta del webhook:** la transacción `COMPLETED` y el `resource.id` de `PAYMENT.SALE.COMPLETED` traen el mismo id. Una venta recuperada y su webhook tardío no se duplican.
+> - **PayPal admite la ventana de 35 días** en `GET /v1/billing/subscriptions/{id}/transactions` (HTTP 200).
+> - **La hora llega con milisegundos y `Z`** (`2026-11-16T01:22:58.000Z`). `PAYPAL_TIME` la lee.
+>
+> De paso: una suscripción en `APPROVAL_PENDING` devuelve **404** en `transactions`. No afecta al relleno, que solo corre en filas que no son `PENDING`.
+>
+> Sigue pendiente de sandbox, aparte de este ADR: el doble cobro de la sucesora (punto 3) y lo de la cancelación (reembolso v1, `start_time` futuro, `PAYMENT.SALE.REFUNDED`).
 
 ## Consecuencias
 

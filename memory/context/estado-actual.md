@@ -13,7 +13,7 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 Bloque 3 del orden recomendado, puntos 1 y 2 ([[0121-relleno-de-ventas-perdidas-de-paypal-en-el-repaso]]):
 - **Plazo total en las llamadas a PayPal:** el `timeout` de `HttpRequest` solo cubría hasta las cabeceras; un cuerpo colgado bloqueaba la hebra y el candado del repaso.
 - **Relleno de ventas perdidas:** el repaso lee en PayPal las ventas de los últimos 35 días de cada suscripción abierta (planes y membresías) y las que no constan entran por el camino del webhook, antes de decidir si vence.
-- **Antes de desplegar:** sandbox de PayPal (usuario) para comprobar que el id de la transacción es el de la venta, más el doble cobro (punto 3) y lo pendiente de sandbox de la cancelación.
+- **Sandbox (2026-11-16):** configurado y probado de punta a punta. La institución `testing` pagó el plan Pro anual en sandbox desde producción: suscripción `ACTIVE`, cobro registrado por el webhook. La sonda `infra/paypal-sandbox-probe.sh` confirmó que el id de la transacción es el de la venta y que PayPal admite la ventana de 35 días: **el relleno ya puede desplegarse**. Siguen pendientes de sandbox el doble cobro de la sucesora (punto 3) y lo de la cancelación.
 
 ## Humos de producción (2026-11-15) — SIN SESIÓN HECHO; CON SESIÓN APLAZADO AL FINAL
 
