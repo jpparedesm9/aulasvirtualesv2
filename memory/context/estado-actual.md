@@ -8,6 +8,11 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
+## Diferidos de SCORM (E3) y e2e inestables (2026-11-16) — EN LA RAMA, SIN DESPLEGAR
+
+Cerrados uno por uno en [[backlog]] («Frente E, entrega 3: SCORM»), **sin migración**. Backend: el intento solo toma paquetes de su actividad y el guardado exige el ítem vivo; frontend: 403 al guardar con aviso propio y sin reintento, borrado acotado tras 409, aviso de archivo de inicio que falta, sin «Pantalla completa» donde no existe, calificador por tipo desde `lib/gradebook/activity-kind.tsx`; Worker: `HEAD /player` y sondeo `HEAD` del inicio en la contenedora; `make check` instala `scorm-worker`; e2e de 320 px «aula: vídeo» y `site-home` ajustadas (sin correr).
+- **Pruebas:** backend `verify` **4715/0**; vitest 468 archivos / 5312 pruebas (+ las nuevas de `activity-kind`); eslint y tsc limpios; build con «Presupuesto OK»; Worker 39/39 y tipos.
+
 ## Despliegue `v2.10.0` (2026-11-16 14:16–14:18 UTC) — EN PRODUCCIÓN
 
 **Pedido por el usuario** («Sí, despliega»). Solo backend: repaso diario de reembolsos perdidos de membresías ([[0122-repaso-de-reembolsos-perdidos-de-membresias]]). Guía `docs/deploy.md` §50.

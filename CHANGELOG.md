@@ -6,6 +6,11 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 ## Sin publicar
 
 - backend: cuestionarios, el recordatorio de 24 h también llega a quien tiene una excepción con cierre propio, 24 h antes de ese cierre y una sola vez (**V58 `quiz_override.reminder_sent_at`, additive**; la marca se reclama con un `UPDATE` condicional y se rearma si cambia el cierre de la excepción; `docs/deploy.md` §46).
+- backend: SCORM, diferidos de la entrega 3 (**sin migración**): un intento solo se crea o se pasa a un paquete de su misma actividad (`IllegalStateException` si no) y el guardado responde 404 si el paquete del intento es de otra actividad o si el ítem ya no está publicado ni visible (como al lanzar); `Normalized.sessionSeconds` (sin uso) fuera y prueba propia del presupuesto de bytes al descomprimir.
+- frontend: SCORM, diferidos de la entrega 3: un 403 al guardar (p. ej. matrícula perdida) muestra «Ya no tienes acceso a esta actividad…» y no se reintenta (antes, «Tu sesión terminó» con reintentos); tras un 409 de secuencia vieja se borra también la copia local de lo que llegó durante el envío; un archivo de inicio que falta en el paquete muestra «Falta el archivo de inicio de este módulo.» en vez de la página en blanco; el aviso de pantalla pequeña ya no sugiere «Pantalla completa» donde no existe (iPhone). El calificador nombra, ilustra y enlaza cada tipo de actividad desde `lib/gradebook/activity-kind.tsx` (sin ternarias por `kind`); el chip del calendario usa `deadlineChipClose`; fuera las claves sin uso `scorm.add.blockLabel/blockHelp` y `scorm.panel.unavailable`.
+- scorm-worker: `HEAD /player/<token>` responde 200 sin cuerpo (antes 405); la contenedora sondea con `HEAD` el archivo de inicio de cada módulo y avisa al aula con `error`/`missing` si responde 404 (`player.html` regenerado, también la copia del backend).
+- infra: `make check` instala las dependencias de `scorm-worker` (`pnpm install --frozen-lockfile`) antes de sus pruebas y tipos.
+- e2e: la ruta de 320 px «aula: vídeo» pasa axe sin el `iframe` de YouTube; `site-home` aparta el puntero y espera a que se vayan los avisos antes de axe.
 
 ## v2.10.0 (2026-11-16)
 
