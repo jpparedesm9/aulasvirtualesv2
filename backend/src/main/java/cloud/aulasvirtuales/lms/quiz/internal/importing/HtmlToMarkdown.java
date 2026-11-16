@@ -123,13 +123,14 @@ public final class HtmlToMarkdown {
         private static final Pattern STRONG = Pattern.compile("\\*\\*([^*\\n]+)\\*\\*");
         private static final Pattern EM = Pattern.compile("\\*([^*\\n]+)\\*");
         private static final Pattern HEADING = Pattern.compile("#{1,6}\\s+(.*?)(?:\\s+#+)?");
-        private static final Pattern BULLET = Pattern.compile("[*+-]\\s+(.*)");
-        private static final Pattern NUMBERED = Pattern.compile("\\d{1,9}[.)]\\s+(.*)");
+        private static final Pattern BULLET = Pattern.compile("[*+-]\\s++(.*)", Pattern.DOTALL);   // posesivo y DOTALL: sin retroceso cuadrático ante \r, U+0085 o U+2028
+        private static final Pattern NUMBERED = Pattern.compile("\\d{1,9}[.)]\\s++(.*)", Pattern.DOTALL);
         private static final Pattern RULE = Pattern.compile("(?:\\*\\s*){3,}|(?:-\\s*){3,}|(?:_\\s*){3,}");
         private static final Pattern SETEXT = Pattern.compile("=+|-+");
         /** Base de la zona de uso privado donde se aparcan los caracteres que no deben leerse como marcas (escapes, código, URLs). */
         private static final char PARK = '\uE000';
         private static final String PARKABLE = "\\`*_{}[]()#+-.!|>~";
+        private static final Pattern PARKED = Pattern.compile("[\uE000-\uE011]");
 
         private final boolean plain;
         private final List<String> blocks = new ArrayList<>();
@@ -239,6 +240,7 @@ public final class HtmlToMarkdown {
 
         /** Las marcas en línea de un párrafo o elemento. */
         private String inline(String text) {
+            text = PARKED.matcher(text).replaceAll("");   // los de la zona de aparcamiento que traiga el archivo se quitan: nunca se vuelven marcas
             String s = replace(ESCAPE, text, m -> park(m.group(1)), false);
             s = replace(CODE, s, m -> park(m.group(1)), true);
             s = replace(IMAGE, s, m -> m.group(1), true);

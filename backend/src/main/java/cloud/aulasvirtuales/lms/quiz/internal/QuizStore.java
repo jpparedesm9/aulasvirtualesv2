@@ -13,6 +13,7 @@ import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -176,6 +177,13 @@ public class QuizStore {
                  WHERE item_id = :item AND user_id = :user AND reminder_sent_at IS NULL AND close_at IS NOT NULL
                    AND close_at > :now AND close_at <= :limit""")
                 .param("now", odt(now)).param("limit", odt(now.plus(lead))).param("item", itemId).param("user", userId).update() == 1;
+    }
+
+    /** Quienes ya recibieron el recordatorio de su excepción en este cuestionario: el recordatorio general no se lo repite. */
+    @Transactional(readOnly = true)
+    Set<UUID> overrideRemindedUsers(UUID itemId) {
+        return new java.util.HashSet<>(jdbc.sql("SELECT user_id FROM quiz_override WHERE item_id = :item AND reminder_sent_at IS NOT NULL")
+                .param("item", itemId).query(UUID.class).list());
     }
 
     /**

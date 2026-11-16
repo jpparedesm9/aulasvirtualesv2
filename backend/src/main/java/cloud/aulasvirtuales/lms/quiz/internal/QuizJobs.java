@@ -151,11 +151,13 @@ class QuizJobs {
         Optional<ActivityItemView> item = materials.liveActivityItem(c.courseId(), c.itemId(), now, ItemKind.QUIZ);
         if (item.isEmpty() || !quizzes.claimReminder(c.itemId(), now, REMINDER_LEAD)) return;
         Set<UUID> submitted = attempts.submitterIds(c.itemId());
+        Set<UUID> remindedByOverride = quizzes.overrideRemindedUsers(c.itemId());   // ya avisados al cierre de su excepción
         Map<UUID, Instant> ownClose = new HashMap<>();
         for (QuizStore.OverrideRow o : quizzes.overrides(c.itemId())) if (o.closeAt() != null) ownClose.put(o.userId(), o.closeAt());
         Instant limit = now.plus(REMINDER_LEAD);
         List<UUID> recipients = enrollments.enrolledStudentIds(c.courseId()).stream()
                 .filter(id -> !submitted.contains(id))
+                .filter(id -> !remindedByOverride.contains(id))
                 .filter(id -> {
                     Instant own = ownClose.get(id);
                     return own == null || (own.isAfter(now) && !own.isAfter(limit));

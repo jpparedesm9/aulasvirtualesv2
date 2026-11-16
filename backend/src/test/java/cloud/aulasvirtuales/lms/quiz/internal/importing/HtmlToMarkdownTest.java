@@ -111,6 +111,25 @@ class HtmlToMarkdownTest {
         assertThat(bold.simplified()).isTrue();
     }
 
+    /** Revisión: líneas de lista con una racha enorme de espacios y un salto que {@code .} no cruza ({@code \r}, U+0085, U+2028). */
+    @Test
+    void markdownListLinesWithLongSpaceRunsStayLinear() {
+        for (String br : new String[] {"\r", "\u0085", "\u2028"}) {
+            String bullet = "*" + " ".repeat(200_000) + br + "x";
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> HtmlToMarkdown.fromFormat(bullet, "markdown"));
+            String numbered = "1." + " ".repeat(200_000) + br + "x";
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> HtmlToMarkdown.fromFormat(numbered, "markdown"));
+        }
+    }
+
+    /** Revisión: los caracteres de la zona de uso privado que se usa para aparcar marcas no se vuelven marcas al final. */
+    @Test
+    void privateUseCharactersInTheInputNeverBecomeMarkup() {
+        String forged = "\uE006x\uE007\uE008javascript:alert(1)\uE009";   // [x](javascript:alert(1)) si se desaparcaran
+        var r = HtmlToMarkdown.fromFormat("Texto " + forged + " fin", "markdown");
+        assertThat(r.markdown()).doesNotContain("[").doesNotContain("](").doesNotContain("\uE006").startsWith("Texto").endsWith("fin");
+    }
+
     @Test
     void hostileInputsStayLinear() {
         String ampersands = "&".repeat(2_000_000) + "amp;";

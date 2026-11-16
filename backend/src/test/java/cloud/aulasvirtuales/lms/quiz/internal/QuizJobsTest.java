@@ -228,6 +228,22 @@ class QuizJobsTest extends QuizFlowSupport {
         assertThat(notices(student)).hasSize(1);
     }
 
+    /** Revisión: avisado al cierre de su excepción, el recordatorio general que entra después en la ventana no se lo repite. */
+    @Test
+    void anExceptionClosingFirstIsNotRemindedAgainByTheLaterGeneralReminder() {
+        UUID betoId = newStudent("beto");
+        closeIn(Duration.ofHours(30));
+        override(betoId, Duration.ofHours(10));
+        Instant now = Instant.now();
+
+        tick(now);                                    // solo la excepción cae en la ventana
+        assertThat(overrideReminded(betoId)).isTrue();
+        tick(now.plus(Duration.ofHours(7)));          // ahora entra el cierre general: avisa a los demás, no a Beto
+
+        assertThat(notices(api.login("beto", "ClaveUser123"))).hasSize(1);
+        assertThat(notices(student)).hasSize(1);
+    }
+
     @Test
     void movingTheExceptionCloseRearmsItsReminder() {
         UUID betoId = newStudent("beto");
