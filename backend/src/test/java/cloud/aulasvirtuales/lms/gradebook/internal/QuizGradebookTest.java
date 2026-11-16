@@ -47,6 +47,10 @@ class QuizGradebookTest extends QuizFlowSupport {
         assertThat(((Number) cell(g, quiz, "points")).doubleValue()).isEqualTo(10.0);
         assertThat(cell(g, task, "state")).isEqualTo("PENDING");
         assertThat(TenantApi.<List<String>>json(api.get(student, me()), "$.root.items[*].ref")).contains(task, quiz);
+        // la estructura dice de qué tipo es cada actividad (el panel no la llama «Tarea»)
+        MvcTestResult s = api.get(teacher, base() + "/gradebook/structure");
+        assertThat(TenantApi.<List<String>>json(s, "$..items[?(@.activityItemId=='" + quiz + "')].kind")).containsExactly("QUIZ");
+        assertThat(TenantApi.<List<String>>json(s, "$..items[?(@.activityItemId=='" + task + "')].kind")).containsExactly("ASSIGNMENT");
     }
 
     @Test
@@ -108,6 +112,39 @@ class QuizGradebookTest extends QuizFlowSupport {
         assertThat(Instant.parse(TenantApi.<String>json(open, "$.open[0].until"))).isEqualTo(until);
 
         assertThat(api.delete(teacher, quiz(quiz) + "/overrides/" + studentId)).hasStatus(204);
+        assertThat(close(block)).hasStatusOk();
+    }
+
+    @Test
+    void anExemptCellOfAHiddenMarksQuizDoesNotKeepTheGradeProvisional() {
+        String task = assignment("Ensayo");
+        gradeAssignment(task, 5);
+        String quiz = trueFalseQuiz("Parcial");
+        configure(quiz, "{\"closeAt\":\"%s\",\"review\":%s}".formatted(Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS),
+                MARKS_AFTER_CLOSE));
+        assertThat(row(grid(), "official.definitive")).isEqualTo(false);      // la columna oculta queda pendiente
+
+        assertThat(api.put(teacher, base() + "/gradebook/cells/exempt",
+                "{\"activityItemId\":\"%s\",\"userId\":\"%s\",\"exempt\":true,\"reason\":\"Justificada\",\"version\":0}".formatted(quiz, studentId)))
+                .hasStatusOk();
+        MvcTestResult after = grid();
+        assertThat(cell(after, quiz, "state")).isEqualTo("EXEMPT");
+        assertThat(row(after, "official.value")).isEqualTo(5.0);
+        assertThat(row(after, "official.definitive")).isEqualTo(true);         // exonerada: no queda nada por llegar
+        assertThat(official().definitive()).isTrue();
+    }
+
+    @Test
+    void anExceptionOfSomeoneNoLongerEnrolledDoesNotBlockClosingABlock() {
+        String block = block();
+        String quiz = trueFalseQuiz("Parcial");
+        configure(quiz, "{\"closeAt\":\"%s\"}".formatted(Instant.now().minus(1, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS)));
+        UUID gone = newStudent("beto");
+        Instant until = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        assertThat(api.put(teacher, quiz(quiz) + "/overrides/" + gone, "{\"closeAt\":\"%s\"}".formatted(until))).hasStatusOk();
+        assertThat(close(block)).hasStatus(409);                               // matriculado, su excepción lo mantiene abierto
+
+        tenantSql(j -> j.update("DELETE FROM enrollment WHERE course_id = ?::uuid AND user_id = ?", courseId, gone));
         assertThat(close(block)).hasStatusOk();
     }
 

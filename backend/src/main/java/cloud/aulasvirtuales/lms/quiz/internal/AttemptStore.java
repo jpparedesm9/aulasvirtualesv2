@@ -226,11 +226,11 @@ class AttemptStore {
 
     // ------------------------------------------------------------------ tareas periódicas
 
-    /** Intentos en curso (reales o de vista previa) cuya hora límite ya llegó, por el índice de la hora límite. */
+    /** Hasta {@code limit} intentos en curso (reales o de vista previa) cuya hora límite ya llegó, los más antiguos primero (por el índice). */
     @Transactional(readOnly = true)
-    List<UUID> overdueIds(Instant now) {
-        return jdbc.sql("SELECT id FROM quiz_attempt WHERE state = 'IN_PROGRESS' AND deadline_at <= :now ORDER BY deadline_at, id")
-                .param("now", odt(now)).query(UUID.class).list();
+    List<UUID> overdueIds(Instant now, int limit) {
+        return jdbc.sql("SELECT id FROM quiz_attempt WHERE state = 'IN_PROGRESS' AND deadline_at <= :now ORDER BY deadline_at, id LIMIT :limit")
+                .param("now", odt(now)).param("limit", limit).query(UUID.class).list();
     }
 
     /** Los cursos con algún intento en curso. */
@@ -239,12 +239,13 @@ class AttemptStore {
         return jdbc.sql("SELECT DISTINCT course_id FROM quiz_attempt WHERE state = 'IN_PROGRESS'").query(UUID.class).list();
     }
 
-    /** Los intentos en curso de esos cursos. */
+    /** Hasta {@code limit} intentos en curso de esos cursos. */
     @Transactional(readOnly = true)
-    List<UUID> inProgressIn(Collection<UUID> courseIds) {
-        if (courseIds.isEmpty()) return List.of();
-        return jdbc.sql("SELECT id FROM quiz_attempt WHERE state = 'IN_PROGRESS' AND course_id = ANY(CAST(:courses AS uuid[])) ORDER BY id")
-                .param("courses", courseIds.toArray(UUID[]::new)).query(UUID.class).list();
+    List<UUID> inProgressIn(Collection<UUID> courseIds, int limit) {
+        if (courseIds.isEmpty() || limit <= 0) return List.of();
+        return jdbc.sql("""
+                SELECT id FROM quiz_attempt WHERE state = 'IN_PROGRESS' AND course_id = ANY(CAST(:courses AS uuid[])) ORDER BY id LIMIT :limit""")
+                .param("courses", courseIds.toArray(UUID[]::new)).param("limit", limit).query(UUID.class).list();
     }
 
     // ------------------------------------------------------------------ informe, calificación manual y recalificación

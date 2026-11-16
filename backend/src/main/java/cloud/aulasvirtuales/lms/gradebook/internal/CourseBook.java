@@ -145,8 +145,8 @@ final class CourseBook {
 
     /**
      * Actividad que los estudiantes ven pero cuyas notas aún no (un cuestionario con «nota después del cierre», antes del cierre general):
-     * fuera de la nota oficial, pero la deja sin ser definitiva, como una celda pendiente de cada persona (Ruling de la Tarea 2 de E2: el
-     * certificado no aprueba con una nota que cambiará al mostrarse). Las tareas nunca: sus notas siempre son visibles.
+     * fuera de la nota oficial, pero la deja sin ser definitiva, como una celda pendiente de cada persona salvo la exonerada (Ruling de
+     * la Tarea 2 de E2: el certificado no aprueba con una nota que cambiará al mostrarse). Las tareas nunca: sus notas siempre son visibles.
      */
     private static boolean marksHidden(Column col) { return col.isActivity() && Boolean.TRUE.equals(col.live()) && !col.marksVisible(); }
 
@@ -336,7 +336,12 @@ final class CourseBook {
             if (!col.counts() || col.maxPoints() == null || col.maxPoints().signum() <= 0) continue;
             BigDecimal w = percent ? (col.weight() == null ? ZERO : col.weight()) : null;
             if (view == View.OFFICIAL && !col.forStudents()) {
-                if (marksHidden(col)) kids.add(Node.item(col.ref().toString(), w, CellValue.pending(col.maxPoints())));
+                // exonerada, la nota oculta ya no llegará: no deja la nota sin ser definitiva
+                if (marksHidden(col)) {
+                    CellOut out = cells.get(col.ref());
+                    boolean exempt = out != null && "EXEMPT".equals(out.state());
+                    kids.add(Node.item(col.ref().toString(), w, exempt ? CellValue.exempt(col.maxPoints()) : CellValue.pending(col.maxPoints())));
+                }
                 continue;
             }
             CellOut out = cells.get(col.ref());

@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.quiz.internal;
 
+import cloud.aulasvirtuales.lms.enrollment.Enrollments;
 import cloud.aulasvirtuales.lms.grading.ActivityGradeSource;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.LiveSql;
@@ -14,9 +15,11 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -37,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
  * </ul>
  * Los intentos de vista previa no cuentan nunca. La columna vence ({@code dueAt}/{@code cutoffAt}) en {@code close_at}; sus notas se ven
  * al terminar el intento o desde el cierre general ({@code marksVisible}); sigue abierta ({@code openUntil}) hasta el más tardío entre el
- * cierre general, los cierres de excepción y las horas límite de los intentos en curso, si alguno es futuro.
+ * cierre general, los cierres de excepción y las horas límite de los intentos en curso de estudiantes matriculados, si alguno es futuro.
  */
 @Component
 class QuizGradeQueries implements ActivityGradeSource {
@@ -55,8 +58,12 @@ class QuizGradeQueries implements ActivityGradeSource {
                        Integer number, String state, BigDecimal rawPoints, BigDecimal rawMax, Instant gradedAt) { }
 
     private final JdbcClient jdbc;
+    private final Enrollments enrollments;
 
-    QuizGradeQueries(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+    QuizGradeQueries(JdbcTemplate template, Enrollments enrollments) {
+        this.jdbc = JdbcClient.create(template);
+        this.enrollments = enrollments;
+    }
 
     @Override
     public ItemKind kind() { return ItemKind.QUIZ; }
@@ -72,27 +79,63 @@ class QuizGradeQueries implements ActivityGradeSource {
     public Map<UUID, List<ActivityColumn>> columns(Collection<UUID> courseIds, Instant now) {
         Map<UUID, List<ActivityColumn>> out = new LinkedHashMap<>();
         if (courseIds.isEmpty()) return out;
-        jdbc.sql("""
+        record Col(UUID courseId, UUID itemId, String title, BigDecimal maxPoints, Instant close, boolean live, boolean marksVisible,
+                   boolean openForSomeone, int sectionPosition, int position) { }
+        List<Col> cols = jdbc.sql("""
                 SELECT i.course_id, i.id, i.title, q.max_points, q.close_at, %s AS live, s.position AS section_position, i.position,
                        COALESCE(CAST(q.review -> 'afterAttempt' ->> 'marks' AS boolean), true) AS marks_at_once,
-                       (SELECT max(o.close_at) FROM quiz_override o WHERE o.item_id = q.item_id) AS override_close,
-                       (SELECT max(a.deadline_at) FROM quiz_attempt a
-                         WHERE a.item_id = q.item_id AND a.state = 'IN_PROGRESS' AND NOT a.preview) AS attempt_deadline
+                       EXISTS (SELECT 1 FROM quiz_override o WHERE o.item_id = q.item_id AND o.close_at > :now)
+                       OR EXISTS (SELECT 1 FROM quiz_attempt a WHERE a.item_id = q.item_id AND a.state = 'IN_PROGRESS' AND NOT a.preview
+                                     AND a.deadline_at > :now) AS open_for_someone
                   FROM course_item i
                   JOIN course_section s ON s.id = i.section_id
                   JOIN quiz_activity q ON q.item_id = i.id
                  WHERE i.course_id = ANY(CAST(:courses AS uuid[]))
                  ORDER BY i.course_id, s.position, i.position, i.id""".formatted(LiveSql.LIVE))
                 .param("courses", courseIds.toArray(UUID[]::new)).param("now", Timestamp.from(now))
-                .query((ResultSet rs) -> {
+                .query((rs, n) -> {
                     Instant close = instant(rs, "close_at");
                     boolean marksVisible = rs.getBoolean("marks_at_once") || (close != null && !now.isBefore(close));
-                    out.computeIfAbsent(rs.getObject("course_id", UUID.class), k -> new ArrayList<>())
-                            .add(new ActivityColumn(rs.getObject("id", UUID.class), ItemKind.QUIZ, rs.getString("title"),
-                                    rs.getBigDecimal("max_points"), close, close, rs.getBoolean("live"), marksVisible,
-                                    openUntil(now, close, instant(rs, "override_close"), instant(rs, "attempt_deadline")),
-                                    rs.getInt("section_position"), rs.getInt("position")));
-                });
+                    return new Col(rs.getObject("course_id", UUID.class), rs.getObject("id", UUID.class), rs.getString("title"),
+                            rs.getBigDecimal("max_points"), close, rs.getBoolean("live"), marksVisible, rs.getBoolean("open_for_someone"),
+                            rs.getInt("section_position"), rs.getInt("position"));
+                })
+                .list();
+        Map<UUID, Instant> personal = personalCloses(cols.stream().filter(Col::openForSomeone).map(Col::itemId).toList(), now);
+        for (Col c : cols) {
+            out.computeIfAbsent(c.courseId(), k -> new ArrayList<>())
+                    .add(new ActivityColumn(c.itemId(), ItemKind.QUIZ, c.title(), c.maxPoints(), c.close(), c.close(), c.live(),
+                            c.marksVisible(), openUntil(now, c.close(), personal.get(c.itemId())), c.sectionPosition(), c.position()));
+        }
+        return out;
+    }
+
+    /**
+     * Por cuestionario, el más tardío de los cierres de excepción y las horas límite de intentos en curso todavía futuros de los
+     * estudiantes con matrícula vigente: una excepción o un intento de quien ya no está matriculado no mantiene abierto el cuestionario
+     * (ni frena el cierre de un bloque). Solo se consulta para los cuestionarios que tienen alguno futuro.
+     */
+    private Map<UUID, Instant> personalCloses(List<UUID> itemIds, Instant now) {
+        Map<UUID, Instant> out = new HashMap<>();
+        if (itemIds.isEmpty()) return out;
+        record Personal(UUID courseId, UUID itemId, UUID userId, Instant at) { }
+        List<Personal> rows = jdbc.sql("""
+                SELECT i.course_id, o.item_id, o.user_id, o.close_at AS at
+                  FROM quiz_override o JOIN course_item i ON i.id = o.item_id
+                 WHERE o.item_id = ANY(CAST(:items AS uuid[])) AND o.close_at > :now
+                UNION ALL
+                SELECT a.course_id, a.item_id, a.user_id, a.deadline_at
+                  FROM quiz_attempt a
+                 WHERE a.item_id = ANY(CAST(:items AS uuid[])) AND a.state = 'IN_PROGRESS' AND NOT a.preview AND a.deadline_at > :now""")
+                .param("items", itemIds.toArray(UUID[]::new)).param("now", Timestamp.from(now))
+                .query((rs, n) -> new Personal(rs.getObject("course_id", UUID.class), rs.getObject("item_id", UUID.class),
+                        rs.getObject("user_id", UUID.class), instant(rs, "at")))
+                .list();
+        Map<UUID, Set<UUID>> enrolled = new HashMap<>();
+        for (Personal p : rows) {
+            Set<UUID> students = enrolled.computeIfAbsent(p.courseId(), c -> new HashSet<>(enrollments.enrolledStudentIds(c)));
+            if (students.contains(p.userId())) out.merge(p.itemId(), p.at(), (a, b) -> a.isAfter(b) ? a : b);
+        }
         return out;
     }
 

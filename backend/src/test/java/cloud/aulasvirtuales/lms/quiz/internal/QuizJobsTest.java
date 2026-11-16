@@ -35,6 +35,7 @@ class QuizJobsTest extends QuizFlowSupport {
     private static final String REMINDER = "quiz.reminder";
 
     @Autowired QuizJobs jobs;
+    @Autowired AttemptStore attempts;
     @Autowired ApplicationEvents events;
     @Autowired Assets assets;
 
@@ -74,6 +75,20 @@ class QuizJobsTest extends QuizFlowSupport {
         events.clear();
         tick(Instant.now());                                                   // idempotente
         assertThat(events.stream(QuizAttemptSubmitted.class)).isEmpty();
+    }
+
+    @Test
+    void theOverdueBatchIsCappedOldestDeadlineFirst() {
+        newStudent("beto");
+        String older = started(student);
+        String newer = started(api.login("beto", "ClaveUser123"));
+        tenantSql(j -> {
+            j.update("UPDATE quiz_attempt SET deadline_at = now() - interval '5 minutes' WHERE id = ?::uuid", older);
+            j.update("UPDATE quiz_attempt SET deadline_at = now() - interval '1 minute' WHERE id = ?::uuid", newer);
+        });
+        assertThat(TenantContext.runAs(t.tenantId(), () -> attempts.overdueIds(Instant.now(), 1))).containsExactly(UUID.fromString(older));
+        assertThat(TenantContext.runAs(t.tenantId(), () -> attempts.overdueIds(Instant.now(), 5)))
+                .containsExactly(UUID.fromString(older), UUID.fromString(newer));
     }
 
     @Test
@@ -122,6 +137,24 @@ class QuizJobsTest extends QuizFlowSupport {
         assertThat(notices(beto)).containsExactly("/courses/" + courseId + "/learn?item=" + quizId);
         assertThat(notices(teacher)).isEmpty();
         assertThat(reminded()).isTrue();
+    }
+
+    @Test
+    void theGeneralReminderSkipsWhoseOwnCloseIsOutsideTheWindow() {
+        UUID betoId = newStudent("beto");                                       // su excepción cierra en 3 días
+        UUID carlaId = newStudent("carla");                                     // la suya, en 5 h: también le toca
+        UUID darioId = newStudent("dario");                                     // la suya ya cerró
+        closeIn(Duration.ofHours(10));
+        override(betoId, Duration.ofDays(3));
+        override(carlaId, Duration.ofHours(5));
+        override(darioId, Duration.ofHours(-1));
+
+        tick(Instant.now());
+
+        assertThat(notices(student)).hasSize(1);
+        assertThat(notices(api.login("carla", "ClaveUser123"))).hasSize(1);
+        assertThat(notices(api.login("beto", "ClaveUser123"))).isEmpty();
+        assertThat(notices(api.login("dario", "ClaveUser123"))).isEmpty();
     }
 
     @Test
@@ -225,6 +258,12 @@ class QuizJobsTest extends QuizFlowSupport {
 
     private void closeIn(Duration d) {
         var r = api.patch(teacher, quiz(quizId), "{\"closeAt\":\"%s\"}".formatted(Instant.now().plus(d).truncatedTo(ChronoUnit.SECONDS)));
+        assertThat(r).as(TenantApi.body(r)).hasStatusOk();
+    }
+
+    private void override(UUID userId, Duration closeIn) {
+        var r = api.put(teacher, quiz(quizId) + "/overrides/" + userId,
+                "{\"closeAt\":\"%s\"}".formatted(Instant.now().plus(closeIn).truncatedTo(ChronoUnit.SECONDS)));
         assertThat(r).as(TenantApi.body(r)).hasStatusOk();
     }
 

@@ -11,8 +11,10 @@ import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -39,6 +41,8 @@ class QuizJobs {
     static final Duration REMINDER_LEAD = Duration.ofHours(24);
     /** Las vistas previas del personal se borran pasado este tiempo desde que empezaron. */
     static final Duration PREVIEW_AGE = Duration.ofHours(24);
+    /** Intentos que el envío automático manda como mucho en una pasada. */
+    static final int SUBMIT_BATCH = 500;
     /** Una imagen completada que ninguna pregunta ni foto de intento usa pasado este tiempo se considera abandonada (como las tareas). */
     static final Duration ORPHAN_IMAGE_AGE = Duration.ofHours(24);
 
@@ -72,21 +76,42 @@ class QuizJobs {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** Una pasada a la hora {@code now} ({@code app.quiz.tick}): envíos automáticos, recordatorios y limpiezas cortas. Idempotente. */
+    /**
+     * Una pasada a la hora {@code now} ({@code app.quiz.tick}): envíos automáticos, recordatorios y limpiezas cortas. Idempotente. Cada
+     * paso por separado: si la consulta de uno falla, los demás siguen en esta misma pasada.
+     */
     void tick(Instant now) {
-        submitDue(now);
-        remind(now);
-        int previews = Optional.ofNullable(tx.execute(st -> attempts.deletePreviewsStartedBefore(now.minus(PREVIEW_AGE)))).orElse(0);
-        int expired = imports.purgeExpired();
-        if (previews > 0 || expired > 0) log.debug("Cuestionarios: {} vistas previas y {} importaciones vencidas borradas", previews, expired);
+        step("envío automático", () -> submitDue(now));
+        step("recordatorio", () -> remind(now));
+        step("vistas previas", () -> {
+            int previews = Optional.ofNullable(tx.execute(st -> attempts.deletePreviewsStartedBefore(now.minus(PREVIEW_AGE)))).orElse(0);
+            if (previews > 0) log.debug("Cuestionarios: {} vistas previas borradas", previews);
+        });
+        step("importaciones vencidas", () -> {
+            int expired = imports.purgeExpired();
+            if (expired > 0) log.debug("Cuestionarios: {} importaciones vencidas borradas", expired);
+        });
     }
 
-    /** Los vencidos de todos los cursos y todos los en curso de los cursos de solo lectura, cada uno en su transacción. */
+    private static void step(String what, Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException e) {
+            // solo la clase de la excepción: nunca el mensaje ni datos de personas
+            log.warn("Trabajo de cuestionarios fallido ({}): {}", what, e.getClass().getName());
+        }
+    }
+
+    /**
+     * Los vencidos de todos los cursos y los en curso de los cursos de solo lectura, cada uno en su transacción: como mucho
+     * {@link #SUBMIT_BATCH} por pasada (los de hora límite más antigua primero); el resto, en la siguiente. Se envían con su hora límite,
+     * así que esperar una pasada no cambia nada para la persona.
+     */
     private void submitDue(Instant now) {
         Set<UUID> due = tx.execute(st -> {
-            Set<UUID> ids = new LinkedHashSet<>(attempts.overdueIds(now));
-            List<UUID> open = attempts.coursesInProgress();
-            if (!open.isEmpty()) ids.addAll(attempts.inProgressIn(courses.readOnlyAmong(open)));
+            Set<UUID> ids = new LinkedHashSet<>(attempts.overdueIds(now, SUBMIT_BATCH));
+            List<UUID> open = ids.size() < SUBMIT_BATCH ? attempts.coursesInProgress() : List.of();
+            if (!open.isEmpty()) ids.addAll(attempts.inProgressIn(courses.readOnlyAmong(open), SUBMIT_BATCH - ids.size()));
             return ids;
         });
         for (UUID id : due) {
@@ -117,14 +142,24 @@ class QuizJobs {
 
     /**
      * Dentro de la transacción del cuestionario: sin publicar (visible para los estudiantes en {@code now}) no se avisa ni se marca; si
-     * no, se reclama la marca y se avisa a los estudiantes matriculados vigentes sin intentos enviados. Si algo falla después, la
-     * transacción deshace también la marca.
+     * no, se reclama la marca y se avisa a los estudiantes matriculados vigentes sin intentos enviados cuyo cierre es el general o, con
+     * una excepción, cae también en la ventana del recordatorio: a quien su excepción le da más tiempo (o ya le cerró) no se le avisa de
+     * un cierre que no es el suyo. Si algo falla después, la transacción deshace también la marca.
      */
     private void remind(Config c, Instant now) {
         Optional<ActivityItemView> item = materials.liveActivityItem(c.courseId(), c.itemId(), now, ItemKind.QUIZ);
         if (item.isEmpty() || !quizzes.claimReminder(c.itemId(), now, REMINDER_LEAD)) return;
         Set<UUID> submitted = attempts.submitterIds(c.itemId());
-        List<UUID> recipients = enrollments.enrolledStudentIds(c.courseId()).stream().filter(id -> !submitted.contains(id)).toList();
+        Map<UUID, Instant> ownClose = new HashMap<>();
+        for (QuizStore.OverrideRow o : quizzes.overrides(c.itemId())) if (o.closeAt() != null) ownClose.put(o.userId(), o.closeAt());
+        Instant limit = now.plus(REMINDER_LEAD);
+        List<UUID> recipients = enrollments.enrolledStudentIds(c.courseId()).stream()
+                .filter(id -> !submitted.contains(id))
+                .filter(id -> {
+                    Instant own = ownClose.get(id);
+                    return own == null || (own.isAfter(now) && !own.isAfter(limit));
+                })
+                .toList();
         notifier.reminder(c.courseId(), c.itemId(), item.get().title(), recipients);
     }
 
