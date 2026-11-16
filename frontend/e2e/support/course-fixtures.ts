@@ -104,7 +104,7 @@ export async function addSections(page: Page, browser: Browser, t: Tenant, base:
   await call(page, 'POST', `tenant/courses/${id}/enrollments`, { userIds: [editingId], roleCode: 'teacher' });
   await call(page, 'POST', `tenant/courses/${id}/enrollments`, { userIds: [studentBId], roleCode: 'student' });
   const me = await call<{ content: { user: { id: string; username?: string; email: string } }[] }>(page, 'GET', `tenant/courses/${id}/participants?size=50&query=${encodeURIComponent(base.studentUsername)}`);
-  const studentAId = me.content[0].user.id;
+  const studentAId = me.content[0]!.user.id;
   await call(page, 'POST', `tenant/courses/${id}/groups/${a.id}/members`, { userIds: [studentAId, assistantId, editingId] });
   await call(page, 'POST', `tenant/courses/${id}/groups/${b.id}/members`, { userIds: [studentBId] });
   await submitAs(browser, t, studentBUsername, id, base.assignmentId);

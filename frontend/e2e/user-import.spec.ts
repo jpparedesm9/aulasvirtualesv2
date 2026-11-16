@@ -114,6 +114,7 @@ test('un administrador importa usuarios por CSV con vista previa, informe y bien
   await expect(dialog.getByText('7 de 7 personas procesadas')).toBeVisible();
 
   const [job] = await call<Job[]>(page, 'GET', 'tenant/user-imports');
+  if (!job) throw new Error('sin importación');
   expect(job).toMatchObject({ status: 'COMPLETED', sendWelcome: true, totalPeople: 7, processedPeople: 7, createdCount: 6, existingCount: 1, errorRows: 2 });
 
   // El informe: BOM, «;», en el idioma de quien lanzó la carga, una fila por línea del archivo con el usuario que quedó.

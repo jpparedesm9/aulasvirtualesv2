@@ -153,7 +153,7 @@ test.describe('periodo académico', () => {
     await expect(sheet.getByLabel(/^Puntos/)).toBeDisabled();
     await expect(sheet.getByRole('button', { name: 'Guardar calificación' })).toBeDisabled();
     await expectAccessible(teacher);
-    const studentId = (await call<{ content: { user: { id: string } }[] }>(admin, 'GET', `tenant/courses/${fx.courseId}/participants?size=50&query=${encodeURIComponent(fx.studentUsername)}`)).content[0].user.id;
+    const studentId = (await call<{ content: { user: { id: string } }[] }>(admin, 'GET', `tenant/courses/${fx.courseId}/participants?size=50&query=${encodeURIComponent(fx.studentUsername)}`)).content[0]!.user.id;
     const grade = await probe(teacher, `tenant/courses/${fx.courseId}/assignments/${fx.assignmentId}/submissions/${studentId}/grade`, 'PUT', { points: 7, feedback: null });
     expect(grade.status).toBe(409);
     expect(grade.body).toMatchObject({ code: 'COURSE_READ_ONLY' });
