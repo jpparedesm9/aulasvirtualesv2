@@ -326,7 +326,9 @@ class CellServiceTest extends AbstractIntegrationTest {
         String m = manual(null, "Lección", 10);
         try (Connection winner = dataSource.getConnection()) {
             winner.setAutoCommit(false);
+            int winnerPid;
             try (Statement st = winner.createStatement()) {
+                try (var rs = st.executeQuery("SELECT pg_backend_pid()")) { rs.next(); winnerPid = rs.getInt(1); }
                 st.execute("SELECT set_config('app.tenant_id', '" + t.tenantId() + "', true)");
                 st.execute("INSERT INTO gradebook_cell (id, tenant_id, item_id, course_id, user_id, points, version) VALUES ('" + UUID.randomUUID() + "', '"
                         + t.tenantId() + "', '" + m + "', '" + courseId + "', '" + studentId + "', 5.00, 1)");
@@ -335,7 +337,7 @@ class CellServiceTest extends AbstractIntegrationTest {
             try {
                 Future<MvcTestResult> loser = pool.submit(() -> grade(teacher, m, studentId, "8", 0));
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-                while (!waitingOnACellInsert()) {
+                while (!waitingOnACellInsert(winnerPid)) {
                     assertThat(loser.isDone()).as("the second write should wait for the first").isFalse();
                     assertThat(System.nanoTime()).as("the second write never reached the insert").isLessThan(deadline);
                     Thread.sleep(50);
@@ -613,9 +615,12 @@ class CellServiceTest extends AbstractIntegrationTest {
     }
 
     /** ¿Hay una sesión esperando un bloqueo en un INSERT de celdas? (la segunda escritura, detenida en el índice único) */
-    boolean waitingOnACellInsert() {
+    /** Alguna sesión de esta base espera, en un INSERT de celda, justo a la transacción {@code winnerPid} (no a otra prueba ni a otra base). */
+    boolean waitingOnACellInsert(int winnerPid) {
         Integer n = new JdbcTemplate(dataSource).queryForObject("""
-                SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%INSERT INTO gradebook_cell %'""", Integer.class);
+                SELECT count(*) FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock' AND ? = ANY(pg_blocking_pids(pid))
+                  AND query ILIKE '%INSERT INTO gradebook_cell %'""", Integer.class, winnerPid);
         return n != null && n > 0;
     }
 

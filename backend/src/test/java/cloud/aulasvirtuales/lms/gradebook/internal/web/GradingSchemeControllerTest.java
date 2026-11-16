@@ -281,4 +281,49 @@ class GradingSchemeControllerTest extends AbstractIntegrationTest {
             api.put(admin, SCHEME, "{\"scale\":10}");
         }
     }
+
+    /**
+     * Determinista: otra transacción tiene la fila de la institución bloqueada; el PUT del esquema espera justo a ella (se comprueba en
+     * {@code pg_blocking_pids}, sin dormir a ciegas) y, cuando la otra confirma su sección, lee la fila nueva: no pisa lo que la otra
+     * escribió.
+     */
+    @Test
+    void theSchemeWriteWaitsForTheTenantRowAndKeepsTheOtherSection() throws Exception {
+        try (java.sql.Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            int otherPid;
+            try (java.sql.Statement st = other.createStatement()) {
+                try (var rs = st.executeQuery("SELECT pg_backend_pid()")) { rs.next(); otherPid = rs.getInt(1); }
+                st.execute("SELECT set_config('app.tenant_id', '" + tenant.tenantId() + "', true)");
+                st.execute("SELECT id FROM tenant WHERE id = '" + tenant.tenantId() + "' FOR UPDATE");
+            }
+            var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+            try {
+                var put = pool.submit(() -> api.put(admin, SCHEME, "{\"scale\":100,\"passing\":65}"));
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+                while (!blockedBy(otherPid)) {
+                    assertThat(put.isDone()).as("the scheme write should wait for the tenant row").isFalse();
+                    assertThat(System.nanoTime()).as("the scheme write never waited for the tenant row").isLessThan(deadline);
+                    Thread.sleep(20);
+                }
+                try (java.sql.Statement st = other.createStatement()) {
+                    st.execute("UPDATE tenant SET settings = settings || '{\"password\":{\"minLength\":11}}'::jsonb WHERE id = '" + tenant.tenantId() + "'");
+                }
+                other.commit();
+                assertThat(put.get(20, java.util.concurrent.TimeUnit.SECONDS)).hasStatusOk();
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+        var s = api.get(admin, "/api/tenant/settings");
+        assertThat(s).bodyJson().extractingPath("$.settings.password.minLength").isEqualTo(11);
+        assertThat(s).bodyJson().extractingPath("$.settings.grading.scale").isEqualTo(100);
+    }
+
+    /** Alguna sesión de esta base espera a la transacción {@code pid}. */
+    boolean blockedBy(int pid) {
+        Integer n = new JdbcTemplate(dataSource).queryForObject(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND ? = ANY(pg_blocking_pids(pid))", Integer.class, pid);
+        return n != null && n > 0;
+    }
 }
