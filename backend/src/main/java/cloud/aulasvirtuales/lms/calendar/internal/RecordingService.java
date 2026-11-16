@@ -87,8 +87,9 @@ public class RecordingService {
         if (tenant == null) return;
         Instant now = clock.now();
         TenantContext.runAs(tenant, () -> {
-            // Minutos × participantes desde que empezó (solo si llegó el aviso de inicio); un segundo aviso de fin ya no encuentra «en curso».
-            events.liveByMeeting(meetingId).ifPresent(live -> meter(tenant, live, now));
+            // Minutos × participantes desde que empezó (solo si llegó el aviso de inicio). Solo mide quien reclama la fila: un aviso de fin
+            // repetido o el barrido de la otra réplica a la vez ya no la encuentran «en curso» con ese inicio.
+            events.liveByMeeting(meetingId).ifPresent(live -> { if (events.claimLive(live.eventId(), live.liveSince())) meter(tenant, live, now); });
             events.setLive(meetingId, null);
         });
     }
@@ -121,10 +122,13 @@ public class RecordingService {
             guarded("importaciones pendientes", this::resumeImports);
         }
         guarded("eventos en curso", () -> {
-            // Sin aviso de fin: se mide la duración planificada más la holgura (es lo que se esperó) y se limpia.
+            // Sin aviso de fin: se mide la duración planificada (es lo que se esperó) y se limpia. Cada fila se reclama antes de medirla: las
+            // dos réplicas corren este barrido y, sin el reclamo, ambas medían la misma reunión.
             UUID tenant = TenantContext.require();
-            for (EventStore.LiveMeeting live : events.staleLive(now)) meter(tenant, live, live.liveSince().plus(Duration.ofMinutes(live.durationMinutes())));
-            int cleared = events.clearStaleLive(now);
+            for (EventStore.LiveMeeting live : events.staleLive(now)) {
+                if (events.claimLive(live.eventId(), live.liveSince())) meter(tenant, live, live.liveSince().plus(Duration.ofMinutes(live.durationMinutes())));
+            }
+            int cleared = events.clearStaleLive(now);   // las que no tienen reunión (no se miden)
             if (cleared > 0) log.info("{} eventos en curso sin aviso de fin: limpiados", cleared);
         });
     }

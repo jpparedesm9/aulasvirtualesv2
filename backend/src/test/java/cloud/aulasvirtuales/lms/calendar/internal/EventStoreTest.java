@@ -39,6 +39,27 @@ class EventStoreTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aLiveMeetingIsClaimedOnceForMetering() {
+        var t = fixtures.provision("callive");
+        Instant since = Instant.parse("2026-11-03T15:00:00.123456Z");
+        TenantContext.runAs(t.tenantId(), () -> {
+            UUID id = store.insert(row(since, t.adminUserId()));
+            UUID meeting = UUID.randomUUID();
+            store.setMeeting(id, meeting);
+            store.setLive(meeting, since);
+            EventStore.LiveMeeting live = store.liveByMeeting(meeting).orElseThrow();
+            // la otra réplica (o un aviso de fin repetido) leyó lo mismo: solo una reclama la fila y mide
+            assertThat(store.claimLive(live.eventId(), live.liveSince())).isTrue();
+            assertThat(store.claimLive(live.eventId(), live.liveSince())).isFalse();
+            assertThat(store.liveByMeeting(meeting)).isEmpty();
+            // una reunión que volvió a empezar no la reclama quien leyó el inicio anterior
+            store.setLive(meeting, since.plus(Duration.ofHours(1)));
+            assertThat(store.claimLive(live.eventId(), live.liveSince())).isFalse();
+            assertThat(store.liveByMeeting(meeting)).isPresent();
+        });
+    }
+
+    @Test
     void anotherTenantDoesNotSeeTheEvent() {
         var a = fixtures.provision("cala");
         var b = fixtures.provision("calb");

@@ -125,6 +125,17 @@ public class EventStore {
                 .param("m", meetingId).param("since", odt(since)).update() == 1;
     }
 
+    /**
+     * Reclama una reunión «en curso» para medirla: la deja de estar solo si sigue con el {@code live_since} leído. Devuelve si la reclamó.
+     * Con dos réplicas (barrido de avisos perdidos) o un aviso de fin repetido, solo quien la reclama mide sus minutos: si no, la
+     * institución pagaba dos veces los minutos de reunión (cupo del plan y paquetes comprados).
+     */
+    @Transactional
+    public boolean claimLive(UUID eventId, Instant since) {
+        return jdbc.sql("UPDATE event SET meeting_live_since = NULL WHERE id = :id AND meeting_live_since = CAST(:since AS timestamptz)")
+                .param("id", eventId).param("since", odt(since)).update() == 1;
+    }
+
     /** Reunión que termina: {@code live_since} y duración planificada, para medir minutos (ADR-0101). */
     public record LiveMeeting(UUID eventId, UUID meetingId, Instant liveSince, int durationMinutes) { }
 
