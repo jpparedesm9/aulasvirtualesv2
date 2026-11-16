@@ -2,7 +2,7 @@
 import { Award, BookOpen, Banknote, Building2, CalendarDays, CreditCard, FolderTree, DatabaseBackup, Globe, GraduationCap, Home, LayoutTemplate, LogIn, Palette, Settings, Shapes, ShieldCheck, UserPlus, Users, UsersRound, Wallet, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { NavigateProvider, useNavigate } from '@/lib/nav/use-navigate';
 import { NotificationBell } from '@/components/notifications/notification-bell';
 import { AppShell } from './app-shell';
@@ -12,11 +12,14 @@ import { useToast } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { useSessionKeepAlive } from '@/lib/auth/client';
 import { clearUploads } from '@/lib/material/video-uploads';
-import { browserStorage, clearAllQuizStorage } from '@/lib/quiz/browser-storage';
+import { browserStorage, clearAllQuizStorage, hasPendingQuizAnswers } from '@/lib/quiz/browser-storage';
 import { clearAllScormStorage } from '@/lib/scorm/browser-storage';
 import type { MeResponse } from '@/lib/tenant/types';
 
 const can = (me: MeResponse, c: string) => me.capabilities.includes(c);
+
+// Solo se monta si al cerrar sesión quedan respuestas de examen sin enviar: en su propio chunk, fuera del presupuesto de cada ruta.
+const LogoutPendingAnswersDialog = lazy(() => import('./logout-pending-answers-dialog').then((m) => ({ default: m.LogoutPendingAnswersDialog })));
 
 export interface TenantShellProps {
   me: MeResponse;
@@ -45,6 +48,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   useSessionKeepAlive();
 
   useLocaleSeed(initialLocale, me.id);
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   // Aula del estudiante y reproductor SCORM: pantalla completa, sin AppShell. Se conservan la sesión (keep-alive) y el idioma (semilla de
   // locale) porque viven aquí. Compromiso asumido: ahí NO hay campana de notificaciones, aviso de mantenimiento, NavigationFeedback, enlace
@@ -88,13 +92,18 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   const nav: NavSection[] = [{ id: 'workspace', label: t('workspace'), items: workspace }];
   if (admin.length) nav.push({ id: 'admin', label: t('admin'), items: admin, collapsible: true });
 
-  const logout = async () => {
+  const signOut = async () => {
     clearUploads();                                    // las subidas de vídeo no sobreviven a la sesión
     clearAllQuizStorage(browserStorage());             // ni las respuestas de examen sin confirmar (equipos compartidos)
     clearAllScormStorage(browserStorage());            // ni el avance SCORM sin confirmar
     await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
     navigate.replace('/login');
     router.refresh();
+  };
+  // Cerrar sesión borra las respuestas de examen sin enviar (equipos compartidos): si quedan, se pide confirmación antes.
+  const logout = async () => {
+    if (hasPendingQuizAnswers(browserStorage())) { setConfirmLogout(true); return; }
+    await signOut();
   };
   // Sincroniza la preferencia de idioma del usuario cuando puede editarse (PATCH exige users:manage; ver spec §8).
   const onLocaleChange = can(me, 'users:manage')
@@ -105,6 +114,11 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   return (
     <AppShell nav={nav} user={{ name: me.displayName, email: me.email }} brand={brand} navStyle={navStyle} currentPath={pathname} banner={banner} notifications={<NotificationBell />} onLogout={logout} supportedLocales={supportedLocales} onLocaleChange={onLocaleChange}>
       {children}
+      {confirmLogout ? (
+        <Suspense fallback={null}>
+          <LogoutPendingAnswersDialog onCancel={() => setConfirmLogout(false)} onConfirm={signOut} />
+        </Suspense>
+      ) : null}
     </AppShell>
   );
 }

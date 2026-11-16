@@ -48,6 +48,16 @@ export function clearAllQuizStorage(storage: EnumerableStorage | null | undefine
   removeAll(storage, PREFIX);
 }
 
+/** Si quedan respuestas sin confirmar recientes (de menos de 24 h) en el navegador: el cierre de sesión las borraría. */
+export function hasPendingQuizAnswers(storage: EnumerableStorage | null | undefined, now: number = Date.now()): boolean {
+  if (!storage) return false;
+  try {
+    return keysWith(storage, PREFIX).some((k) => freshEntry(storage.getItem(k), now) != null);
+  } catch {
+    return false;
+  }
+}
+
 /** Borra las entradas de más de 24 h (o ilegibles, o sin hora) de todos los intentos. */
 export function pruneQuizStorage(storage: EnumerableStorage | null | undefined, now: number = Date.now()) {
   removeAll(storage, PREFIX, (k) => freshEntry(storage!.getItem(k), now) != null);

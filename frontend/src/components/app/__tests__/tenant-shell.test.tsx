@@ -203,17 +203,44 @@ describe('TenantShell session', () => {
     expect(calls.some((c) => c.url === '/bff/auth/logout' && c.init?.method === 'POST')).toBe(true);
   });
 
-  it('logout deletes the unconfirmed quiz answers kept in the browser (shared machines), and nothing else', async () => {
+  it('logout with unsent quiz answers asks first; confirming deletes them (shared machines), and nothing else', async () => {
     localStorage.setItem('quiz:at1:1', JSON.stringify({ response: null, seq: 1, at: Date.now() }));
     localStorage.setItem('quiz:at2:3', JSON.stringify({ response: null, at: Date.now() }));
     localStorage.setItem('nav-open', '{}');
     render(shell(me([])));
     await userEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Tienes respuestas de examen sin enviar' });
+    expect(useRouter().replace).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar sesión y borrarlas' }));
     await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
     expect(localStorage.getItem('quiz:at1:1')).toBeNull();
     expect(localStorage.getItem('quiz:at2:3')).toBeNull();
     expect(localStorage.getItem('nav-open')).toBe('{}');
+    localStorage.clear();
+  });
+
+  it('«Volver» in the unsent-answers warning keeps the session and the answers', async () => {
+    localStorage.setItem('quiz:at1:1', JSON.stringify({ response: null, seq: 1, at: Date.now() }));
+    render(shell(me([])));
+    await userEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Tienes respuestas de examen sin enviar' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(useRouter().replace).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.url === '/bff/auth/logout')).toBe(false);
+    expect(localStorage.getItem('quiz:at1:1')).not.toBeNull();
+    localStorage.clear();
+  });
+
+  it('answers older than 24 h do not trigger the warning (they are already discarded)', async () => {
+    localStorage.setItem('quiz:at1:1', JSON.stringify({ response: null, seq: 1, at: Date.now() - 25 * 60 * 60 * 1000 }));
+    render(shell(me([])));
+    await userEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     localStorage.clear();
   });
 
