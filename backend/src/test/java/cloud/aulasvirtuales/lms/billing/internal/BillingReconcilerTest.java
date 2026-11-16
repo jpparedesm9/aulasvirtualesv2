@@ -360,6 +360,8 @@ class BillingReconcilerTest extends BillingTestSupport {
              var rs = st.executeQuery("SELECT pg_try_advisory_lock(hashtextextended('billing:reconcile', 0))")) {
             rs.next();
             assertThat(rs.getBoolean(1)).isTrue();
+            // soltarlo aquí: al cerrar la conexión Postgres lo suelta de forma asíncrona y la prueba siguiente podría encontrarlo tomado
+            try (var unlock = other.createStatement()) { unlock.execute("SELECT pg_advisory_unlock(hashtextextended('billing:reconcile', 0))"); }
         }
     }
 
@@ -382,6 +384,8 @@ class BillingReconcilerTest extends BillingTestSupport {
              var rs = st.executeQuery("SELECT pg_try_advisory_lock(hashtextextended('billing:reconcile', 0))")) {
             rs.next();
             assertThat(rs.getBoolean(1)).isTrue();
+            // soltarlo aquí: al cerrar la conexión Postgres lo suelta de forma asíncrona y la prueba siguiente podría encontrarlo tomado
+            try (var unlock = other.createStatement()) { unlock.execute("SELECT pg_advisory_unlock(hashtextextended('billing:reconcile', 0))"); }
         }
     }
     /**
