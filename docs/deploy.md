@@ -3609,3 +3609,21 @@ ADR [[0121-relleno-de-ventas-perdidas-de-paypal-en-el-repaso]] y [[0120-respaldo
 **Con sesión (pendiente, junto con §38–§48):** con un intento de cuestionario abierto y respuestas sin enviar, «Cerrar sesión» muestra el aviso; «Cancelar» mantiene la sesión.
 
 **Vuelta atrás:** `rollback.sh` a `v2.8.0` (sin migración: no hace falta restaurar la base).
+
+## 50. Reembolsos perdidos de membresías (`v2.10.0`, sin migración)
+
+ADR [[0122-repaso-de-reembolsos-perdidos-de-membresias]]. **Sin migración** (Flyway sigue en V57) **ni variables nuevas.** Solo cambia el backend: los Workers no se redespliegan.
+
+**Orden:** `deploy.sh v2.10.0 --yes` en `tmux` en el CT 103 (respaldo `pre-deploy-v2.10.0`).
+
+**Qué hace:** a los 30 min del arranque y luego cada 24 h, en una sola réplica (`SessionTryLock` `billing:lost-refunds`), consulta en PayPal (`GET /v1/payments/sale/{id}`) cada cobro de membresía aún `COMPLETED` de los últimos `hold_days` + 7 días.
+
+**Qué vigilar:**
+- **`WARN` «Reembolso de la venta … recuperado por el repaso (no llegó su webhook)»:** un reembolso entró por el repaso. Alguno aislado es normal; muchos apuntan a que el webhook no llega (revisar `/console/settings/paypal`).
+- **`WARN` «… reembolsada en parte en PayPal sin su webhook …» o «… en estado «…» en PayPal: revisar a mano»:** revisar en PayPal y, si procede, un `ADJUSTMENT` en el libro mayor. Se repite cada día mientras el cobro siga en la ventana.
+- **`WARN` «Reembolsos perdidos: N caídas seguidas de PayPal»:** PayPal no responde; la pasada se corta y sigue al día siguiente.
+
+**Humo sin sesión:** readiness de la API 200; webhook de PayPal sin firma 401.
+
+**Vuelta atrás:** `rollback.sh` a `v2.9.0` (sin migración: no hace falta restaurar la base). Un reembolso ya aplicado por el repaso queda aplicado (es el mismo asiento que habría hecho el webhook).
+

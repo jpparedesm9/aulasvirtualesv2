@@ -5,7 +5,11 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
-- backend: reembolsos de membresías cuyo webhook `PAYMENT.SALE.REFUNDED` se perdió (ADR-0122, **sin migración**): un repaso diario, en una sola réplica, pregunta a PayPal (`GET /v1/payments/sale/{id}`) el estado de cada cobro de membresía aún `COMPLETED` de los últimos `hold_days` + 7 días; `refunded` aplica el reembolso entero por el mismo camino que el webhook (el libro mayor nunca debita más que el pago, así que el webhook tardío no repite el débito); `partially_refunded` u otro estado se registran para revisarlos a mano. Los planes de la plataforma no se repasan (no mueven saldo).
+- (nada)
+
+## v2.10.0 (2026-11-16)
+
+- backend: reembolsos de membresías cuyo webhook `PAYMENT.SALE.REFUNDED` se perdió (ADR-0122, **sin migración**; supuesto `state = refunded` comprobado en el sandbox): un repaso diario, en una sola réplica, pregunta a PayPal (`GET /v1/payments/sale/{id}`) el estado de cada cobro de membresía aún `COMPLETED` de los últimos `hold_days` + 7 días; `refunded` aplica el reembolso entero por el mismo camino que el webhook (el libro mayor nunca debita más que el pago, así que el webhook tardío no repite el débito); `partially_refunded` u otro estado se registran para revisarlos a mano. Los planes de la plataforma no se repasan (no mueven saldo).
 - infra: `paypal-sandbox-probe.sh check` imprime el estado de cada venta y `RESULTADO estado-venta`.
 
 ## v2.9.0 (2026-11-16)
