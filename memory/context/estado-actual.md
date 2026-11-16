@@ -8,16 +8,28 @@ tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo
 
 # Estado actual
 
-## Camino caliente del backend (2026-11-16) — COMMIT EN LA RAMA, SIN PR NI DESPLIEGUE
+## Despliegue `v2.12.0` (2026-11-16 19:38–19:40 UTC) — EN PRODUCCIÓN
 
-**Pedido por el usuario** («Sí, camino caliente»). ADR [[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]]; rama `claude/backend-performance-review-b672e3`.
+**Pedido por el usuario** («revisa main y has merge de tu trabajo a main, luego push a repositorio y despliegue en produccion»). Camino caliente del backend (ver abajo). Guía `docs/deploy.md` §52.
+- **Integración:** `main` ya iba en `v2.11.0` (27 commits de otro agente) con su propia V58; el commit del camino caliente se rebasó encima y su migración pasó a **V59**. Sin solape de código; solo dos notas de memoria.
+- **Comprobaciones antes de etiquetar:** `make check` verde (backend **4733/0**, frontend 5312/0, lint, tipos, build, Worker SCORM 39/0) y `make e2e-mobile` **64 pasan / 0 fallan / 10 omitidas** (las de subida, sin bucket real), contra una pila local desechable (Postgres y MinIO en Docker: sin almacenamiento el `beforeAll` de la suite falla al emitir un certificado).
+- **Git:** `CHANGELOG.md` `v2.12.0`; `main` por fast-forward (`76d60cc5` → `45ab3549`) y etiqueta anotada `v2.12.0`, empujadas.
+- **Backend:** `deploy.sh v2.12.0 --dry-run` y `--yes` en `tmux` (log `/root/deploy-v2.12.0.log`): `EXIT=0`; respaldo `pre-deploy-v2.12.0`; Flyway **V58 → V59** (11 ms); Caddy sin recrear; 0 `ERROR` y 0 `WARN` en las dos `app` y en `platform-app`.
+- **Workers:** sin redesplegar (el frontend no cambió desde `v2.11.0`).
+- **Humo:** readiness 200; `testing` `/login` 200; ingreso con credenciales falsas 401; host desconocido 404; webhook de PayPal sin firma 401; portada de la plataforma 200.
+- **Dato de producción:** el CT 103 ve 48 núcleos (`nproc`) y `compose.prod.yml` no limita la CPU de `app`, así que el tope de Argon2 sería de 48 cálculos a la vez (≈ 768 MiB como máximo), no los pocos que se estimaron en la auditoría. No se leyó el valor dentro de la JVM.
+- **Pendiente con el usuario:** humo con sesión de §52 (entrar, navegar, matricular a alguien y ver que accede al momento); mirar las conexiones activas del pool en hora de clase. Vuelta atrás: `rollback.sh` a `v2.11.0` (V59 aditiva).
+
+## Camino caliente del backend (2026-11-16) — DESPLEGADO EN `v2.12.0`
+
+**Pedido por el usuario** («Sí, camino caliente»). ADR [[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]].
 - **Institución por host y permisos:** las lecturas con caché (`TenantResolver.resolveHost`/`byId`, `PermissionService.has`/`systemNodeId`/`capabilitiesOf`) ya no abren transacción; solo al fallar la caché. Medido en pruebas: antes una conexión por llamada, ahora 0.
 - **`/api/auth/me`:** capacidades resueltas en lote y nodo raíz en caché; de 40 sentencias a 0 con la caché caliente, ≤ 6 con la fría. Decisiones agrupadas por persona: una matrícula descarta solo las de esa persona.
 - **Ingreso:** `verifyPassword` calcula Argon2 sin transacción; `PasswordHasher` limita los cálculos a la vez a `max(2, núcleos)`.
 - **V59:** índice `quiz_attempt(item_id, user_id)` (`-- compat: additive`; `CREATE INDEX` normal: bloquea escrituras de la tabla mientras se crea, hoy pequeña).
-- **Pruebas:** suite completa del backend 4690, 1 fallo (faltaba la cabecera `compat` de V59); corregido y repetidas las clases afectadas en verde. No se repitió la suite entera tras ese arreglo de una línea.
+- **Pruebas:** tras integrar con `main`, backend 4733/0 (`make check` completo).
 - **Revisión independiente del diff:** sin fallos de corrección.
-- **Pendiente:** PR y despliegue (los decide el usuario); `create`, `changePassword` y las claves de matrícula siguen calculando el hash dentro de su transacción; el resto de [[rendimiento-backend-auditoria]] (infraestructura, tareas de fondo, archivos A1/A2).
+- **Pendiente:** `create`, `changePassword` y las claves de matrícula siguen calculando el hash dentro de su transacción; el resto de [[rendimiento-backend-auditoria]] (infraestructura, tareas de fondo, archivos A1/A2).
 
 ## Auditoría de rendimiento del backend (2026-11-16) — PROPUESTA; HECHO SOLO EL CAMINO CALIENTE
 

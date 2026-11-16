@@ -14,7 +14,7 @@ tags: [conocimiento, rendimiento, backend, concurrencia, pool, hikari, s3, hilos
 > [!warning] Sin medidas de producción
 > Todo sale de leer el código. Antes de tocar el resto conviene confirmar con `pg_stat_statements`, las métricas de Hikari y una prueba de carga (aula de 200–500 entrando a la vez). Los puntos marcados «inferido» dependen del comportamiento de Spring/Hibernate o del plan de Postgres.
 
-> [!success] Hecho el 2026-11-16 (sin desplegar): puntos 1, 2 y 3 del camino caliente y el índice del punto 8
+> [!success] Hecho y desplegado el 2026-11-16 (`v2.12.0`): puntos 1, 2 y 3 del camino caliente y el índice del punto 8
 > Decisión y números en [[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]]. Las pruebas midieron lo que aquí era inferido: con la caché caliente, resolver el host tomaba una conexión por llamada y `/api/auth/me` ejecutaba 40 sentencias; ahora 0 en ambos.
 
 ## 1. Archivos: lo que ya está bien
