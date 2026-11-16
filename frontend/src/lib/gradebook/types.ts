@@ -93,6 +93,7 @@ export type Method = 'SUM' | 'PERCENT';
 export interface StructureItem {
   id: string | null; source: ItemSource; activityItemId: string | null; name: string; maxPoints: number | null; labels: string[] | null;
   weight: number | null; unweighted: boolean; published: boolean; virtual: boolean; live: boolean | null; position: number | null;
+  /** El tipo de la actividad (nulo en los ítems del libro). */ kind: ActivityKind | null;
 }
 
 /**

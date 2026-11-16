@@ -266,6 +266,8 @@ function ItemNode({ item, closedBy: by, canManage, onOpen, onPublish }: Omit<Nod
   const closed = by !== null;
   const detail = item.source === 'QUALITATIVE' ? (item.labels ?? []).join(' · ') : item.maxPoints !== null ? tg('maxOf', { max: formatPoints(item.maxPoints, locale) }) : null;
   const visibility = task ? (item.live === false ? tg('notVisible') : null) : item.published ? tg('published') : tg('hidden');
+  // una actividad se nombra por su tipo (tarea, cuestionario o paquete SCORM); un ítem del libro, por su origen
+  const sourceLabel = task ? tg(item.kind === 'QUIZ' ? 'quiz' : item.kind === 'SCORM' ? 'scorm' : 'task') : t(`source.${item.source}`);
   const entries: Entry[] = [];
   if (!task) {
     entries.push(
@@ -283,7 +285,7 @@ function ItemNode({ item, closedBy: by, canManage, onOpen, onPublish }: Omit<Nod
             <p id={nameId} className="text-sm font-medium text-fg-primary">{item.name}</p>
             <Weight weight={item.weight} unweighted={item.unweighted} />
           </div>
-          <p className="text-xs text-fg-muted">{[t(`source.${item.source}`), detail, visibility].filter(Boolean).join(' · ')}</p>
+          <p className="text-xs text-fg-muted">{[sourceLabel, detail, visibility].filter(Boolean).join(' · ')}</p>
           {closed ? <p id={noteId} className="text-xs text-fg-muted">{t(by === 'course' ? 'courseClosedNote' : 'closedNote')}</p> : null}
         </div>
         {canManage ? <NodeMenu nodeId={key} label={t('actionsOf', { name: item.name })} describedBy={closed ? noteId : undefined} entries={entries} /> : null}

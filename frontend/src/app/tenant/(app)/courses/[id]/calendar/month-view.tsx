@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, IconButton, Skeleton } from '@/components/ui';
 import type { Deadline, EventView } from '@/lib/calendar/types';
 import { cn } from '@/lib/utils/cn';
-import { DeadlineCard } from './deadline-card';
+import { DeadlineCard, deadlineChipKey } from './deadline-card';
 import { EventCard } from './event-card';
 import { addDays, dayHeading, formatTime } from './format';
 import { byDay, monthGrid, monthOf, moveFocus, shiftMonth } from './month';
@@ -64,6 +64,7 @@ function GridSkeleton({ rows }: { rows: number }) {
  */
 export function MonthView({ month, onMonthChange, today, timezone, events, deadlines, loading, now, showCourseName, meetingsEnabled, onOpenEvent, selectedDay, onDayChange }: MonthViewProps) {
   const t = useTranslations('calendar.month');
+  const tc = useTranslations('calendar');
   const locale = useLocale();
   const [selected, setSelectedState] = useState<string | null>(selectedDay ?? null);
   const [focus, setFocus] = useState<string>(selectedDay ?? today);
@@ -210,7 +211,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
                               </button>
                             ) : (
                               <span className="flex min-w-0 gap-1 rounded-sm border-s-2 border-status-warning px-1 py-0.5 text-xs text-fg-primary">
-                                <span className="shrink-0 font-medium text-status-warning">{t('deadline')}</span>
+                                <span className="shrink-0 font-medium text-status-warning">{tc(deadlineChipKey(entry.d.kind))}</span>
                                 {' '}
                                 <span className="min-w-0 truncate">{entry.d.title}</span>
                               </span>

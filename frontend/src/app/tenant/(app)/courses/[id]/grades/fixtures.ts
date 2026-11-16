@@ -57,8 +57,9 @@ const cat = (over: Partial<StructureCategory> & Pick<StructureCategory, 'id' | '
   method: 'SUM', weight: null, unweighted: false, weightsSum: null, position: 0, startsOn: null, endsOn: null, templateBlockId: null, locked: false,
   status: 'OPEN', version: 1, categories: [], items: [], ...over,
 });
-const sitem = (over: Partial<StructureItem> & Pick<StructureItem, 'source' | 'name'>): StructureItem => ({
-  id: null, activityItemId: null, maxPoints: 10, labels: null, weight: null, unweighted: false, published: over.source === 'ACTIVITY', virtual: false, live: null, position: 0, ...over,
+export const sitem = (over: Partial<StructureItem> & Pick<StructureItem, 'source' | 'name'>): StructureItem => ({
+  id: null, activityItemId: null, maxPoints: 10, labels: null, weight: null, unweighted: false, published: over.source === 'ACTIVITY', virtual: false, live: null, position: 0,
+  kind: over.source === 'ACTIVITY' ? 'ASSIGNMENT' : null, ...over,
 });
 
 /**

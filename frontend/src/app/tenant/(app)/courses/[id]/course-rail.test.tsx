@@ -68,6 +68,15 @@ describe('CourseRail', () => {
     expect(screen.getByText('Álgebra y funciones.')).toBeInTheDocument();
   });
 
+  it('marks the close of a quiz as "cierre", not "entrega"', async () => {
+    mockApi(undefined, { events: [], deadlines: [deadline({ kind: 'QUIZ', itemId: 'z1', title: 'Prueba 1', at: '2026-11-06T04:59:00Z' })], meetingsEnabled: false });
+    render(<CourseRail course={course} categoryName={null} myRoles={['student']} viewAsEditor={false} timezone="America/Guayaquil" />);
+    await screen.findByRole('heading', { level: 2, name: 'Próximos eventos' });
+    const [item] = screen.getAllByRole('listitem');
+    expect(within(item!).getByText('cierre')).toBeInTheDocument();
+    expect(within(item!).queryByText('entrega')).toBeNull();
+  });
+
   it('shows the next three events and deadlines of the course and a link to the Calendario tab', async () => {
     mockApi();
     const { container } = render(<CourseRail course={course} categoryName={null} myRoles={['student']} viewAsEditor={false} timezone="America/Guayaquil" />);

@@ -64,6 +64,16 @@ describe('MonthView', () => {
     expect(day.queryByRole('button')).toBeNull();
   });
 
+  it('marks the close of a quiz or a SCORM package as "Cierre", not "Entrega"', () => {
+    render(<MonthView {...props({ deadlines: [
+      deadline({ kind: 'QUIZ', itemId: 'z1', title: 'Prueba 1', at: '2026-11-04T20:00:00Z' }),
+      deadline({ kind: 'SCORM', itemId: 's1', title: 'Paquete 1', at: '2026-11-04T21:00:00Z' }),
+    ] })} />);
+    const day = within(cell(/^miércoles, 4 de noviembre/));
+    expect(day.getAllByText('Cierre')).toHaveLength(2);
+    expect(day.queryByText('Entrega')).toBeNull();
+  });
+
   it('opens the event when its entry is clicked, without selecting the day', async () => {
     const onOpenEvent = vi.fn();
     render(<MonthView {...props({ events: [event()], onOpenEvent })} />);

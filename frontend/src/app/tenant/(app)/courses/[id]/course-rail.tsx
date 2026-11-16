@@ -67,15 +67,16 @@ export function CourseRail({ course, categoryName, myRoles, viewAsEditor, timezo
   );
 }
 
-type UpcomingEntry = { key: string; at: string; title: string; deadline: boolean };
+/** `deadline`: nulo en un evento; en una fecha límite, si cierra (cuestionario, paquete SCORM) o se entrega. */
+type UpcomingEntry = { key: string; at: string; title: string; deadline: 'close' | 'due' | null };
 
 /** Hasta tres eventos y entregas mezclados por fecha, con la caja del día y la hora en la zona del usuario; nada si no hay ninguno. */
 function UpcomingList({ courseId, page, timezone }: { courseId: string; page: CalendarPage; timezone: string }) {
   const t = useTranslations('calendar.rail');
   const locale = useLocale();
   const entries = useMemo<UpcomingEntry[]>(() => [
-    ...page.events.map((e) => ({ key: `e-${e.id}`, at: e.startsAt, title: e.title, deadline: false })),
-    ...page.deadlines.map((d) => ({ key: `d-${d.kind}-${d.itemId}`, at: d.at, title: d.title, deadline: true })),
+    ...page.events.map((e): UpcomingEntry => ({ key: `e-${e.id}`, at: e.startsAt, title: e.title, deadline: null })),
+    ...page.deadlines.map((d): UpcomingEntry => ({ key: `d-${d.kind}-${d.itemId}`, at: d.at, title: d.title, deadline: d.kind === 'QUIZ' || d.kind === 'SCORM' ? 'close' : 'due' })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(0, 3), [page]);
   if (entries.length === 0) return null;
   const month = new Intl.DateTimeFormat(locale, { timeZone: timezone, month: 'short' });
@@ -93,7 +94,7 @@ function UpcomingList({ courseId, page, timezone }: { courseId: string; page: Ca
             </time>
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-fg-primary">{e.title}</p>
-              <p className="text-xs tabular-nums text-fg-muted">{e.deadline ? t('deadline') : formatTime(e.at, locale, timezone)}</p>
+              <p className="text-xs tabular-nums text-fg-muted">{e.deadline === 'close' ? t('deadlineClose') : e.deadline === 'due' ? t('deadline') : formatTime(e.at, locale, timezone)}</p>
             </div>
           </li>
         ))}

@@ -31,7 +31,7 @@ export function CellHistoryDialog({ courseId, row, column, open, onOpenChange }:
                   <li key={h.id} className="grid gap-1 rounded-lg p-5 ring-1 ring-inset ring-border-subtle">
                     <p className="flex flex-wrap gap-x-4 text-xs text-fg-muted">
                       <time dateTime={h.at}>{f.dateTime(new Date(h.at), { dateStyle: 'medium', timeStyle: 'short' })}</time>
-                      <span>{t(`source.${h.source}`)}</span>
+                      <span>{h.source === 'ACTIVITY' ? t(column.kind === 'QUIZ' ? 'quiz' : column.kind === 'SCORM' ? 'scorm' : 'task') : t(`source.${h.source}`)}</span>
                       <span>{h.actorName ?? t('system')}</span>
                     </p>
                     <p className="text-sm font-medium tabular-nums text-fg-default">{show(h.before)} → {show(h.after)}</p>

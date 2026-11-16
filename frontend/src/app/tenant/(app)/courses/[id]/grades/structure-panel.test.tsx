@@ -1,7 +1,7 @@
 import type { CourseSettings, StructureView } from '@/lib/gradebook/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
-import { course, problem, settings, tree } from './fixtures';
+import { course, problem, settings, sitem, tree } from './fixtures';
 import { StructurePanel } from './structure-panel';
 
 interface Call { method: string; url: string; body: unknown }
@@ -59,6 +59,21 @@ describe('StructurePanel', () => {
     expect(node('Actitud')).toHaveTextContent('A · B · C');
     // la tarea pertenece a la lista de su categoría
     expect(within(node('Formativa')).getByRole('list', { name: 'Contenido de «Formativa»' })).toHaveTextContent('Ensayo');
+  });
+
+  it('nombra el tipo de cada actividad: tarea, cuestionario o paquete SCORM', async () => {
+    const view = tree();
+    view.root.categories[0]!.categories[1]!.items = [
+      sitem({ activityItemId: 'z1', source: 'ACTIVITY', kind: 'QUIZ', name: 'Prueba 1', virtual: true, live: true }),
+      sitem({ activityItemId: 's1', source: 'ACTIVITY', kind: 'SCORM', name: 'Paquete 1', virtual: true, live: true }),
+    ];
+    mockApi({ view });
+    show();
+    await ready();
+    expect(node('Ensayo')).toHaveTextContent('Tarea');
+    expect(node('Prueba 1')).toHaveTextContent('Cuestionario');
+    expect(node('Prueba 1')).not.toHaveTextContent('Tarea');
+    expect(node('Paquete 1')).toHaveTextContent('Paquete SCORM');
   });
 
   it('una categoría «Suma de puntos» no ofrece añadir categorías; una de «Porcentajes» sí', async () => {

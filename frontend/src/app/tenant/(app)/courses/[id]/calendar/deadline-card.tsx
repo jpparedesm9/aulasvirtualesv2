@@ -12,6 +12,11 @@ const TEXTS = {
   SCORM: ['deadlineChipQuiz', 'deadlineScorm', 'goToScorm'],
 } as const;
 
+/** El chip de una fecha límite según su tipo: «Entrega» (tarea, actividad del foro) o «Cierre» (cuestionario, paquete SCORM). */
+export function deadlineChipKey(kind: Deadline['kind']): (typeof TEXTS)[keyof typeof TEXTS][0] {
+  return (TEXTS[kind] ?? TEXTS.ACTIVITY)[0];
+}
+
 /**
  * Fecha límite de una tarea del aula, de una actividad del foro o el cierre de un cuestionario o de un paquete SCORM (solo lectura): hora, chip («Entrega» o
  * «Cierre») y enlace a la tarea, la actividad, el cuestionario o el paquete.

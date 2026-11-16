@@ -11,6 +11,7 @@ import cloud.aulasvirtuales.lms.gradebook.internal.StructureStore.Itm;
 import cloud.aulasvirtuales.lms.gradebook.internal.Template.Node;
 import cloud.aulasvirtuales.lms.grading.ActivityGradeSource.ActivityColumn;
 import cloud.aulasvirtuales.lms.grading.ActivityGrades;
+import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -63,9 +64,13 @@ public class StructureService {
                                int position, LocalDate startsOn, LocalDate endsOn, UUID templateBlockId, boolean locked, String status,
                                long version, List<CategoryView> categories, List<ItemView> items) { }
 
-    /** {@code virtual}: la tarea aún no tiene fila (su lugar sale de su fecha de entrega); {@code live}: solo tareas, visible para estudiantes. */
+    /**
+     * {@code virtual}: la tarea aún no tiene fila (su lugar sale de su fecha de entrega); {@code live}: solo tareas, visible para
+     * estudiantes; {@code kind}: el tipo de la actividad (tarea, cuestionario o paquete SCORM; nulo en los ítems del libro).
+     */
     public record ItemView(UUID id, String source, UUID activityItemId, String name, BigDecimal maxPoints, List<String> labels,
-                           BigDecimal weight, boolean unweighted, boolean published, boolean virtual, Boolean live, Integer position) { }
+                           BigDecimal weight, boolean unweighted, boolean published, boolean virtual, Boolean live, Integer position,
+                           ItemKind kind) { }
 
     // ---- entradas
 
@@ -630,7 +635,7 @@ public class StructureService {
         }
         for (ActivityColumn col : m.virtualIn(c)) {
             items.add(new ItemView(null, "ACTIVITY", col.itemId(), col.title(), col.maxPoints(), null, c.isPercent() ? ZERO : null, c.isPercent(), true, true,
-                    col.live(), null));
+                    col.live(), null, col.kind()));
         }
         BigDecimal sum = null;
         if (c.isPercent()) {
@@ -650,9 +655,11 @@ public class StructureService {
         BigDecimal weight = parent.isPercent() && counts ? (i.weight() == null ? ZERO : i.weight()) : null;
         boolean unweighted = weight != null && weight.signum() == 0;
         if (col != null) {
-            return new ItemView(i.id(), "ACTIVITY", i.activityItemId(), col.title(), col.maxPoints(), null, weight, unweighted, true, false, col.live(), i.position());
+            return new ItemView(i.id(), "ACTIVITY", i.activityItemId(), col.title(), col.maxPoints(), null, weight, unweighted, true, false, col.live(), i.position(),
+                    col.kind());
         }
-        return new ItemView(i.id(), i.source(), null, i.name(), i.maxPoints(), i.labels(), weight, unweighted, i.published(), false, null, i.position());
+        return new ItemView(i.id(), i.source(), null, i.name(), i.maxPoints(), i.labels(), weight, unweighted, i.published(), false, null, i.position(),
+                null);
     }
 
     /** El libro cargado: categorías, ítems y tareas del curso, con las consultas de forma que usan las reglas (y la lectura de notas). */
