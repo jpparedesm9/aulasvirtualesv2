@@ -69,9 +69,11 @@ public class IntentService {
      * ningún tope), cotiza con él (409/404 de su validación se propagan tal cual) y guarda el pedido {@code PENDING} con la referencia
      * canónica. 503
      * {@code PAGOPLUX_NOT_CONFIGURED} si PagoPlux no está activo y completo; 422 si la identificación no es una cédula o un RUC de
-     * persona natural válidos, si tras sanearlos el nombre, la dirección o el teléfono quedan vacíos o el correo se queda sin un lado de
-     * la arroba ({@code payer.name}, {@code payer.address}, {@code payer.phone}, {@code payer.email}: el Paybox los exige; el error no echa
-     * ningún valor; la propiedad {@code field} del problema nombra el campo, también {@code payer.identification}) o nadie atiende el propósito; 409 {@code PAYMENT_IN_PROGRESS} con la propiedad {@code intentId} si ya hay un pedido
+     * persona natural válidos, si tras sanearlos el nombre, la dirección o el teléfono quedan vacíos, o si el correo se queda sin un lado
+     * de la arroba o el saneado lo altera (quitó, colapsó o cortó algo) ({@code payer.name}, {@code payer.address}, {@code payer.phone},
+     * {@code payer.email}: el Paybox los exige; el correo no se corrige en silencio, porque {@code o&brien@x.com} llegaría como
+     * {@code obrien@x.com}, quizá otro buzón; el error no echa ningún valor; la propiedad {@code field} del problema nombra el campo, también
+     * {@code payer.identification}) o nadie atiende el propósito; 409 {@code PAYMENT_IN_PROGRESS} con la propiedad {@code intentId} si ya hay un pedido
      * {@code CLAIMED} o {@code SETTLING} de la misma institución, propósito y referencia canónica creado en las últimas 24 h (va antes de
      * los topes: no gasta cupo ni deja fila; {@code PENDING} no bloquea); 429 {@code RATE_LIMITED} si la institución ya creó su tope de
      * pedidos en la última hora (el tope va antes de cotizar: un pedido frenado no llama al consumidor ni deja fila).
@@ -89,7 +91,12 @@ public class IntentService {
         if (payer.name().isEmpty()) throw invalidPayer("payer.name", "payer.name");
         if (payer.address().isEmpty()) throw invalidPayer("payer.address", "payer.address");
         if (payer.phone().isEmpty()) throw invalidPayer("payer.phone", "payer.phone");
-        if (!SANITIZED_EMAIL.matcher(payer.email()).matches()) throw invalidPayer("payer.email", "payer.email");
+        // el nombre, la dirección y el teléfono se sanean en silencio (solo un resultado vacío se rechaza); el correo no: quitarle un carácter
+        // puede dejar la dirección de otra persona. Si el saneado cambió algo respecto a lo recibido (sin contar los espacios de los extremos),
+        // se rechaza entero. Un correo nulo o en blanco ya falla por la forma
+        if (!SANITIZED_EMAIL.matcher(payer.email()).matches() || !payer.email().equals(cmd.payer().email().strip())) {
+            throw invalidPayer("payer.email", "payer.email");
+        }
 
         PaymentPurposeHandler handler = handlerFor(cmd.purpose());
         // la forma canónica antes de nada: la clave del tope, lo que se cotiza y lo que se guarda son la misma cadena, así dos grafías del

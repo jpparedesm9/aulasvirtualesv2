@@ -139,6 +139,27 @@ class PagoPluxConfigProviderTest extends BillingTestSupport {
     }
 
     @Test
+    void anEstablishmentNameThatSanitizesToNothingMakesTheConfigNotReady() {
+        // al Paybox el nombre viaja saneado (PayboxRename): uno que se queda sin nada dejaría la configuración «lista» con un parámetro vacío
+        for (String name : new String[] {"&&&", "{}", "<>", "&= {}<>", " & ", "​‮"}) {
+            PagoPluxConfig c = new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", name, "cliente", "secreto-1234", 400, 30, "BASE0");
+            assertThat(c.ready()).as("nombre «%s»", name).isFalse();
+            assertThat(c.missing()).as("nombre «%s»", name).containsExactly(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME);
+        }
+        // con algo que sobreviva al saneado sí queda lista (aunque lo saneado difiera de lo guardado)
+        for (String name : new String[] {"Aulas", "&Aulas&", "Ríos & Asociados", "2", "Ñandú"}) {
+            assertThat(new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", name, "cliente", "secreto-1234", 400, 30, "BASE0").ready())
+                    .as("nombre «%s»", name).isTrue();
+        }
+
+        // la vista previa de un PUT que activa PagoPlux lo ve igual: el nombre saneado vacío no cuenta como presente
+        PagoPluxTestSettings.configure(settings, rootId);
+        assertThat(provider.afterApplying(Map.of(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "&&&")).missing())
+                .containsExactly(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME);
+        assertThat(provider.afterApplying(Map.of(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "&Aulas&")).ready()).isTrue();
+    }
+
+    @Test
     void afterApplyingPreviewsAnUpdateWithoutWritingIt() {
         PagoPluxTestSettings.configure(settings, rootId);
         // blanco en un ajuste borra; el secreto en blanco se conserva; nulo no cambia; el resto se guarda recortado

@@ -290,6 +290,21 @@ class SettingRegistryTest {
     }
 
     @Test
+    void settingRegistryRejectsAnEstablishmentNameWithoutLettersOrDigits() {
+        // al Paybox el nombre viaja saneado (sin & = { } < >): uno sin ninguna letra ni dígito no dejaría nada que mostrar
+        for (String name : new String[] {"&&&", "{}", "<>", "&= {}<>", "---", "...", "  ", "😀", "​"}) {
+            assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, name)).as("nombre «%s»", name).contains("letra");
+        }
+        // basta con una letra o un dígito en cualquier alfabeto, aunque haya signos alrededor
+        for (String name : new String[] {"Academia Ñandú 2", "Aulas Virtuales", "Ríos & Asociados", "&&&A", "2", "Ñ", "{7}", "日本語", "a".repeat(80)}) {
+            assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, name)).as("nombre «%s»", name).isNull();
+        }
+        // lo que ya rechazaba sigue igual (el mensaje del tope y el de los controles)
+        assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "a".repeat(81))).contains("80");
+        assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "con\nsalto")).contains("control");
+    }
+
+    @Test
     void unknownKeysAreRejected() {
         assertThatThrownBy(() -> SettingRegistry.require("nope.nothing")).isInstanceOf(DomainException.class);
     }

@@ -95,6 +95,24 @@ class UtilitiesTest {
     }
 
     @Test
+    void zeroWidthAndDirectionalCharactersAreDropped() {
+        // los caracteres de formato (Cf) no se ven: se quitan SIN dejar hueco, así que dos palabras unidas por uno no se separan
+        assertThat(ParamSanitizer.clean("Ana​Pérez", 100)).isEqualTo("AnaPérez");     // espacio de ancho cero
+        assertThat(ParamSanitizer.clean("‮abc", 100)).isEqualTo("abc");                // marca direccional (inversión de texto)
+        assertThat(ParamSanitizer.clean("﻿x", 100)).isEqualTo("x");                    // BOM
+        assertThat(ParamSanitizer.clean("a‌b‍c‎d⁠e­f", 100)).isEqualTo("abcdef");
+        // un hueco de verdad entre palabras se conserva, uno solo, aunque lo flanqueen o lo partan caracteres de formato
+        assertThat(ParamSanitizer.clean("Ana ​ Pérez", 100)).isEqualTo("Ana Pérez");
+        assertThat(ParamSanitizer.clean("​ Ana​ ​Pérez ​", 100)).isEqualTo("Ana Pérez");
+        // un valor que solo tenía caracteres de formato queda vacío
+        assertThat(ParamSanitizer.clean("​‮﻿", 100)).isEmpty();
+        // no cuentan para el tope: este se aplica a lo que queda
+        assertThat(ParamSanitizer.clean("​".repeat(50) + "abcdefgh", 5)).isEqualTo("abcde");
+        // efecto conocido: también se va el ZWJ que une los emoji de una secuencia (cada uno queda suelto)
+        assertThat(ParamSanitizer.clean("👨‍👩", 10)).isEqualTo("👨👩");
+    }
+
+    @Test
     void hashIsStableAndPepperDependent() {
         IdentificationHasher a = new IdentificationHasher(props("pimienta-a"));
         IdentificationHasher b = new IdentificationHasher(props("pimienta-b"));

@@ -137,7 +137,7 @@ final class SettingRegistry {
             def(SettingKeys.PAGOPLUX_ENABLED, false, v -> v.equals("true") || v.equals("false") ? null : "valor no válido (true o false)"),
             def(SettingKeys.PAGOPLUX_MODE, false, v -> v.equals("sandbox") || v.equals("prod") ? null : "modo no válido (sandbox o prod)"),
             def(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
-            def(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, false, v -> displayName(v, MAX_ESTABLISHMENT_NAME)),
+            def(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, false, SettingRegistry::establishmentName),
             def(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, false, v -> PAGOPLUX_CLIENT_ID.matcher(v).matches() ? null : "usuario del webhook no válido (hasta 128 caracteres imprimibles, sin espacios ni «:»)"),
             def(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET, true, v -> PAGOPLUX_CLIENT_SECRET.matcher(v).matches() ? null : "clave del webhook no válida (de 8 a 256 caracteres imprimibles, sin espacios)"),
             def(SettingKeys.ACCESSIBILITY_CONTACT_EMAIL, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
@@ -196,6 +196,17 @@ final class SettingRegistry {
         if (v.length() > max) return "debe tener como máximo " + max + " caracteres";
         if (v.chars().anyMatch(Character::isISOControl)) return "no debe contener caracteres de control";
         return null;
+    }
+
+    /**
+     * Nombre del establecimiento de PagoPlux: las reglas de {@link #displayName(String, int)} y, además, al menos una letra o un dígito. Al
+     * Paybox viaja saneado (sin {@code & = { } < >}): uno hecho solo de esos signos ({@code &&&}) no dejaría nada que mostrar. El saneado y
+     * su tope son del módulo de PagoPlux, que este no puede usar; aquí se pide lo mínimo para que no se quede vacío.
+     */
+    private static String establishmentName(String v) {
+        String error = displayName(v, MAX_ESTABLISHMENT_NAME);
+        if (error != null) return error;
+        return v.codePoints().anyMatch(Character::isLetterOrDigit) ? null : "debe tener al menos una letra o un dígito";
     }
 
     /** Entero dentro de [min, max]. */

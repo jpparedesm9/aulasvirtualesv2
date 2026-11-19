@@ -12,9 +12,10 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
                              String webhookClientSecret, Integer feeBp, Integer feeFixedCents, String taxMode) {
 
     /**
-     * Todo lo necesario para cobrar está presente (spec §6: correo, nombre, credenciales y ambas tarifas). No mira {@code enabled}: el
-     * interruptor lo suma {@code PagoPluxStatus}. Tampoco exige {@code taxMode}: sin él rige {@code BASE0} (spec §4.7), que resuelve
-     * {@link PagoPluxConfigProvider}.
+     * Todo lo necesario para cobrar está presente (spec §6: correo, nombre, credenciales y ambas tarifas). El nombre del establecimiento
+     * cuenta como presente solo si le queda algo tras el saneado con que viaja al Paybox (un {@code &&&} no cuenta). No mira
+     * {@code enabled}: el interruptor lo suma {@code PagoPluxStatus}. Tampoco exige {@code taxMode}: sin él rige {@code BASE0} (spec §4.7),
+     * que resuelve {@link PagoPluxConfigProvider}.
      */
     public boolean ready() { return missing().isEmpty(); }
 
@@ -26,7 +27,7 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
         List<String> m = new ArrayList<>();
         if (!filled(mode)) m.add(SettingKeys.PAGOPLUX_MODE);
         if (!filled(establishmentEmail)) m.add(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL);
-        if (!filled(establishmentName)) m.add(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME);
+        if (!establishmentNameUsable()) m.add(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME);
         if (!filled(webhookClientId)) m.add(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID);
         if (!filled(webhookClientSecret)) m.add(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET);
         if (feeBp == null) m.add(SettingKeys.BILLING_PAGOPLUX_FEE_BP);
@@ -37,6 +38,14 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
     public boolean prod() { return "prod".equals(mode); }
 
     private static boolean filled(String s) { return s != null && !s.isBlank(); }
+
+    /**
+     * El nombre del establecimiento viaja al Paybox saneado y cortado a su tope ({@code PayboxRename}): uno como {@code &&&} o {@code {}}
+     * no está en blanco pero se queda en nada, y con él el cobro saldría con el parámetro vacío. Se mira lo mismo que se enviaría.
+     */
+    private boolean establishmentNameUsable() {
+        return !ParamSanitizer.clean(establishmentName, PayboxDataBuilder.ESTABLISHMENT_NAME_MAX).isEmpty();
+    }
 
     /** Sin el secreto: el registro puede acabar en un log. */
     @Override

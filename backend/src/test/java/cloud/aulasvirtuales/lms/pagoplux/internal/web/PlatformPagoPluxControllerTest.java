@@ -238,6 +238,24 @@ class PlatformPagoPluxControllerTest extends BillingTestSupport {
     }
 
     @Test
+    void anEstablishmentNameWithoutLettersOrDigitsIs422AndAValidOneIsStored() {
+        // 422 como el resto de validadores (la excepción de dominio lleva la clave del ajuste; la respuesta no repite el valor); no se guarda nada
+        for (String name : new String[] {"&&&", "{}", "---"}) {
+            MvcTestResult r = platformPut(URI, "{\"establishmentName\":\"" + name + "\"}");
+            assertThat(r.getResponse().getStatus()).as("nombre «%s»", name).isEqualTo(422);
+            assertThat(TenantApi.body(r)).contains("\"code\":\"VALIDATION\"");
+            assertThatThrownBy(() -> settings.validate(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, name)).isInstanceOfSatisfying(DomainException.class, e -> {
+                assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION);
+                assertThat((String) e.args()[0]).startsWith(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME + ": ").doesNotContain(name);
+            });
+        }
+        assertThat(settings.fresh().values()).doesNotContainKey(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME);
+
+        assertThat(platformPut(URI, "{\"establishmentName\":\"Academia Ñandú 2\"}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(settings.fresh().values()).containsEntry(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "Academia Ñandú 2");
+    }
+
+    @Test
     void anInvalidValueStoresNothingFromTheSamePut() {
         assertThat(platformPut(URI, "{\"establishmentName\":\"Aulas\",\"mode\":\"live\"}").getResponse().getStatus()).isEqualTo(422);
         assertThat(settings.fresh().values()).doesNotContainKeys(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, SettingKeys.PAGOPLUX_MODE);

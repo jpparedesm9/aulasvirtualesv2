@@ -72,6 +72,16 @@ class PayboxDataBuilderTest {
     }
 
     @Test
+    void invisibleFormatCharactersNeverReachThePaybox() {
+        // un carácter de ancho cero o direccional pasaría por un nombre «limpio»: se quita en todos los datos libres, también en el establecimiento
+        Map<String, Object> d = data(new Payer("1710034065", "Ana​Pérez", "099‎1234567", "‮Calle 1", "﻿ana@x.test"));
+
+        assertThat(d).containsEntry("PayboxSendname", "AnaPérez").containsEntry("PayBoxClientPhone", "0991234567")
+                .containsEntry("PayboxDirection", "Calle 1").containsEntry("PayboxSendmail", "ana@x.test");
+        assertThat(dataForEstablishment("Aulas​ de‮ prueba")).containsEntry("PayboxRename", "Aulas de prueba");
+    }
+
+    @Test
     void cleanPayerDataTravelsUnchanged() {
         Map<String, Object> d = data(new Payer("1710034065", "Juan Pérez", "0991234567", "Calle 1 y Av. 10 de Agosto, Quito", "juan.perez@x.test"));
 
@@ -104,7 +114,7 @@ class PayboxDataBuilderTest {
 
     @Test
     void establishmentNameIsSanitizedBeforeItReachesThePaybox() {
-        // los nombres comerciales suelen llevar & y el validador de ajustes solo mira la longitud y los controles
+        // los nombres comerciales suelen llevar & y el validador de ajustes lo admite (solo pide, además de la longitud, una letra o un dígito)
         assertThat(dataForEstablishment("Ríos & Asociados")).containsEntry("PayboxRename", "Ríos Asociados");
         assertThat(dataForEstablishment("A=B {x}")).containsEntry("PayboxRename", "AB x");
         assertThat(dataForEstablishment("<b>Aulas</b>\n  Ecuador")).containsEntry("PayboxRename", "bAulas/b Ecuador");

@@ -24,7 +24,7 @@ final class PayboxDataBuilder {
     static final int PHONE_MAX = 20;
     static final int ADDRESS_MAX = 200;
     static final int EMAIL_MAX = 254;
-    /** El tope del ajuste del nombre del establecimiento (el validador de {@code SettingRegistry}, que solo mira la longitud y los controles). */
+    /** El tope del ajuste del nombre del establecimiento (el validador de {@code SettingRegistry}, que además le exige una letra o un dígito). */
     static final int ESTABLISHMENT_NAME_MAX = 80;
 
     private PayboxDataBuilder() { }

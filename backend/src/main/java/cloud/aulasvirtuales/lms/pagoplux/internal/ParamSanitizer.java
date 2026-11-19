@@ -3,9 +3,13 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
 /**
  * Saneador común de los datos libres que viajan al Paybox como parámetro (descripción y datos del pagador: nombre, dirección, teléfono y
  * correo). Quita lo que rompería la lista de parámetros ({@code &}, {@code =}) o se interpretaría como plantilla o etiqueta
- * ({@code {}}, {@code <>}), toma los caracteres de control y los espacios como un único espacio, descarta las mitades sueltas de un par
- * suplente y corta a {@code maxLength} sin dejar a medias un par suplente (emoji). Es solo una barrera de datos: no valida nada, y un valor
- * que queda vacío se devuelve vacío.
+ * ({@code {}}, {@code <>}), quita sin dejar hueco los caracteres de formato de Unicode (ancho cero, marcas direccionales, BOM: no se ven, pero
+ * hacen distinto un valor igual a la vista o lo invierten al mostrarlo), toma los caracteres de control y los espacios como un único espacio,
+ * descarta las mitades sueltas de un par suplente y corta a {@code maxLength} sin dejar a medias un par suplente (emoji). Es solo una barrera
+ * de datos: no valida nada, y un valor que queda vacío se devuelve vacío.
+ *
+ * <p>Los caracteres de formato incluyen el unidor de ancho cero (ZWJ) que une los emoji de una secuencia (una familia, una profesión): al
+ * quitarlo cada emoji queda suelto. Es un precio aceptado: un nombre o una dirección no lo necesitan.
  */
 final class ParamSanitizer {
 
@@ -43,9 +47,15 @@ final class ParamSanitizer {
         return out.substring(0, end).stripTrailing();
     }
 
-    /** Lo que se quita sin dejar hueco: separadores de parámetros, de plantilla y de etiqueta, y una mitad suelta de un par suplente. */
+    /**
+     * Lo que se quita sin dejar hueco: separadores de parámetros, de plantilla y de etiqueta, una mitad suelta de un par suplente y los
+     * caracteres de formato de Unicode ({@link Character#FORMAT}: ancho cero, direccionales, BOM, guion blando). Sin hueco a propósito: un
+     * espacio de ancho cero entre dos palabras no las separaba a la vista, así que tampoco ha de separarlas aquí.
+     */
     private static boolean dropped(int cp) {
-        return cp == '&' || cp == '=' || cp == '{' || cp == '}' || cp == '<' || cp == '>' || Character.getType(cp) == Character.SURROGATE;
+        if (cp == '&' || cp == '=' || cp == '{' || cp == '}' || cp == '<' || cp == '>') return true;
+        int type = Character.getType(cp);
+        return type == Character.SURROGATE || type == Character.FORMAT;
     }
 
     /** Lo que separa palabras: espacios (también los de otros alfabetos), saltos de línea y caracteres de control. */

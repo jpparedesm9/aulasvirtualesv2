@@ -234,12 +234,40 @@ class IntentServiceTest extends BillingTestSupport {
 
     @Test
     void payerFieldsWithRemovedCharactersButContentPassAndTravelSanitized() {
+        // nombre, dirección y teléfono se sanean en silencio; el correo no (R9): va aparte, en el test del 422 `payer.email`
         IntentCreated created = service.create(cmd("PLAN", "BASIC:MONTHLY",
-                new Payer(ID, "Ríos & Asociados", "099-123=4567", "Av. 6 de Diciembre & Colón", "ana&b@pagador.test")));
+                new Payer(ID, "Ríos & Asociados", "099-123=4567", "Av. 6 de Diciembre & Colón", "ana.b@pagador.test")));
 
         assertThat(created.data()).containsEntry("PayboxSendname", "Ríos Asociados").containsEntry("PayBoxClientPhone", "099-1234567")
-                .containsEntry("PayboxDirection", "Av. 6 de Diciembre Colón").containsEntry("PayboxSendmail", "anab@pagador.test");
+                .containsEntry("PayboxDirection", "Av. 6 de Diciembre Colón").containsEntry("PayboxSendmail", "ana.b@pagador.test");
         assertThat(intentCount()).isEqualTo(1);
+    }
+
+    @Test
+    void anEmailThatSanitizingWouldAlterIsRejectedWith422PayerEmail() {
+        // el saneado no corrige el correo en silencio: `o&brien@x.com` llegaría como `obrien@x.com`, que puede ser otro buzón. Si el saneado
+        // quitó, colapsó o cortó algo, el correo se rechaza entero, antes de cotizar y de escribir (sin cotización no hay fila ni cupo gastado)
+        String tooLong = "e".repeat(250) + "@x.com";   // 256: el saneado lo corta a 254 y lo que queda aún parece un correo
+        for (String email : new String[] {"o&brien@x.com", "a=b@x.com", "a@x.com​", "<a>@x.com", "{a}@x.com", "a\u0000b@x.com", tooLong}) {
+            assertThatThrownBy(() -> service.create(cmd("PLAN", "BASIC:MONTHLY", new Payer(ID, NAME, PHONE, ADDRESS, email))))
+                    .as(email.length() > 60 ? "un correo de " + email.length() + " caracteres" : "correo " + email)
+                    .isInstanceOfSatisfying(DomainException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION);
+                        // solo el nombre del campo: el correo no viaja en el error
+                        assertThat(e.args()).containsExactly("payer.email");
+                        assertThat(e.properties()).containsOnlyKeys("field").containsEntry("field", "payer.email");
+                    });
+        }
+        assertThat(handler.quotes()).isEmpty();
+        assertThat(intentCount()).isZero();
+
+        // lo que el saneado deja igual pasa y viaja tal cual; los espacios de los extremos no cuentan como una alteración
+        String exactly254 = "e".repeat(248) + "@x.com";
+        for (String email : new String[] {EMAIL, "ana.perez+cobros@sub.dominio.test", "  " + EMAIL + "\n", exactly254}) {
+            IntentCreated created = service.create(cmd("PLAN", "BASIC:MONTHLY", new Payer(ID, NAME, PHONE, ADDRESS, email)));
+            assertThat(created.data()).containsEntry("PayboxSendmail", email.strip());
+        }
+        assertThat(intentCount()).isEqualTo(4);
     }
 
     @Test
