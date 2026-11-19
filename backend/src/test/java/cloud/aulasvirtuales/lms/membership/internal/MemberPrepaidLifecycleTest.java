@@ -15,16 +15,23 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
 import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
@@ -36,6 +43,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 class MemberPrepaidLifecycleTest extends MembershipTestSupport {
 
     private static final int PRICE = 1500;
+
+    @Autowired MembershipNotifier notifier;
 
     @BeforeEach
     void openPaidOffer() {
@@ -144,23 +153,24 @@ class MemberPrepaidLifecycleTest extends MembershipTestSupport {
 
         setEnd(s.id(), "now() + interval '8 days'");
         lifecycle.sweep();   // aún faltan más de 7 días
-        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isZero();
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isZero();
 
         setEnd(s.id(), "now() + interval '6 days'");
         lifecycle.sweep();
-        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isEqualTo(1);
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isEqualTo(1);
         assertThat(sub(s.id()).expiringNotifiedAt()).isNotNull();
         lifecycle.sweep();   // una sola vez
-        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isEqualTo(1);
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isEqualTo(1);
 
         pay(s.id());   // renueva: reinicia el aviso y alarga el periodo un mes
         assertThat(sub(s.id()).expiringNotifiedAt()).isNull();
         lifecycle.sweep();
-        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isEqualTo(1);   // el periodo nuevo está lejos
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isEqualTo(1);   // el periodo nuevo está lejos
 
         setEnd(s.id(), "now() + interval '6 days'");
         lifecycle.sweep();   // a punto de vencer otra vez: se vuelve a avisar
-        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isEqualTo(2);
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isEqualTo(2);
+        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isZero();   // nunca el texto de «cancelada» a quien no canceló
         assertThat(paypalRequests()).isZero();
     }
 
@@ -197,12 +207,14 @@ class MemberPrepaidLifecycleTest extends MembershipTestSupport {
         assertThat(notices(MembershipNotificationTypes.CANCELLED)).isEqualTo(1);
         assertThat(notices(MembershipNotificationTypes.MEMBER_CANCELLED)).isEqualTo(1);
 
-        // a punto de terminar: conserva el acceso y ya no recibe avisos de renovación
+        // a punto de terminar: conserva el acceso y ya no recibe recordatorios de renovación (solo el aviso de «cancelada», una vez)
         setEnd(s.id(), "now() + interval '2 days'");
+        lifecycle.sweep();
         lifecycle.sweep();
         assertThat(sub(s.id()).status()).isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(lifecycle.isActiveMember(t.tenantId(), userId)).isTrue();
-        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isZero();
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isZero();
+        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isEqualTo(1);
 
         // al fin del periodo vence, una sola vez y sin repetir el aviso de la baja
         setEnd(s.id(), "now() - interval '1 minute'");
@@ -374,7 +386,8 @@ class MemberPrepaidLifecycleTest extends MembershipTestSupport {
         setEnd(s.id(), "now() + interval '6 days'");
         lifecycle.sweep();
         assertThat(sub(s.id()).status()).isEqualTo(SubscriptionStatus.ACTIVE);
-        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isEqualTo(1);
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isEqualTo(1);   // vuelve a ser un miembro que renueva: recordatorio de renovación
+        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isZero();
         lifecycle.cancelByMember(t.tenantId(), userId, new CancelReason("OTHER", null));
         MemberSub again = sub(s.id());
         assertThat(again.cancelAtPeriodEnd()).isTrue();
@@ -440,8 +453,131 @@ class MemberPrepaidLifecycleTest extends MembershipTestSupport {
         Instant now = Instant.now();
         MemberSub cancelledPrepaid = row(MemberSource.PAGOPLUX, SubscriptionStatus.ACTIVE, now.plus(10, ChronoUnit.DAYS), true);
         MemberSub cancelledPayPal = row(MemberSource.PAYPAL, SubscriptionStatus.ACTIVE, now.plus(10, ChronoUnit.DAYS), true);
-        assertThat(MemberSubscriptionService.keepable(java.util.List.of(cancelledPrepaid), now)).isEmpty();
-        assertThat(MemberSubscriptionService.keepable(java.util.List.of(cancelledPayPal), now)).contains(cancelledPayPal);   // PayPal, como siempre
+        assertThat(MemberSubscriptionService.keepable(List.of(cancelledPrepaid), now)).isEmpty();
+        assertThat(MemberSubscriptionService.keepable(List.of(cancelledPayPal), now)).contains(cancelledPayPal);   // PayPal, como siempre
+    }
+
+    /**
+     * El resultado de siempre salvo para la prepago cancelada: una prepago SIN baja pedida sigue contando como «se renueva» (con una
+     * PayPal cancelada a su lado no hay nada que mantener: el índice member_sub_one_renewing bloquearía la sucesora y daría 409).
+     */
+    @Test
+    void keepableStillSkipsOnlyCancelledPrepaid() {
+        Instant now = Instant.now();
+        Instant ahead = now.plus(10, ChronoUnit.DAYS);
+        MemberSub payPalCancelled = row(MemberSource.PAYPAL, SubscriptionStatus.ACTIVE, ahead, true);
+        MemberSub prepaidRenewing = row(MemberSource.PAGOPLUX, SubscriptionStatus.ACTIVE, ahead, false);
+        MemberSub prepaidCancelled = row(MemberSource.PAGOPLUX, SubscriptionStatus.ACTIVE, ahead, true);
+        assertThat(MemberSubscriptionService.keepable(List.of(payPalCancelled, prepaidRenewing), now)).isEmpty();   // la sin marcar «renueva»
+        assertThat(MemberSubscriptionService.keepable(List.of(prepaidRenewing, payPalCancelled), now)).isEmpty();
+        assertThat(MemberSubscriptionService.keepable(List.of(prepaidRenewing), now)).isEmpty();
+        assertThat(MemberSubscriptionService.keepable(List.of(prepaidCancelled), now)).isEmpty();   // la cancelada no es candidata
+        assertThat(MemberSubscriptionService.keepable(List.of(prepaidCancelled, payPalCancelled), now)).contains(payPalCancelled);
+        assertThat(MemberSubscriptionService.keepable(List.of(payPalCancelled), now)).contains(payPalCancelled);
+    }
+
+    // ------------------------------------------------------------------ texto del aviso «termina el…»
+
+    private static Properties bundle(String file) throws IOException {
+        Properties p = new Properties();
+        try (var in = new InputStreamReader(new ClassPathResource(file).getInputStream(), StandardCharsets.UTF_8)) {
+            p.load(in);
+        }
+        return p;
+    }
+
+    private List<String> inbox(String token, String type, String field) {
+        return TenantApi.json(api.get(token, "/api/tenant/notifications"), "$.items[?(@.type == '" + type + "')]." + field);
+    }
+
+    /**
+     * Quien no canceló recibe una invitación a renovar, nunca el texto de «canceló la renovación» (que es el de {@code membership.expiring}):
+     * el aviso del buzón y el correo dicen «renueva desde Mi membresía», enlazan a la página de la membresía y no afirman ninguna baja.
+     */
+    @Test
+    void nonCancelledPrepaidRowGetsTheRenewalReminderCopy() throws Exception {
+        UUID userId = newUser("ppl11");
+        String token = api.login("ppl11", "ClaveUser123");
+        MemberSub s = paidMember(userId);
+        mails.clear();
+        setEnd(s.id(), "now() + interval '6 days'");
+
+        lifecycle.sweep();
+
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isEqualTo(1);
+        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isZero();
+        assertThat(inbox(token, "membership.expiring", "title")).isEmpty();
+        assertThat(inbox(token, "membership.prepaid-expiring", "title")).singleElement().asString().contains("termina el");
+        assertThat(inbox(token, "membership.prepaid-expiring", "body")).singleElement().asString()
+                .contains("renuévela").contains("Mi membresía").doesNotContain("Canceló").doesNotContain("cancel");
+        assertThat(inbox(token, "membership.prepaid-expiring", "link")).containsExactly("/profile/membership");
+        assertThat(mails.sent()).filteredOn(m -> m.subject().contains("termina el")).singleElement()
+                .satisfies(m -> assertThat(m.body()).contains("renuévela").contains("Mi membresía").doesNotContain("no se renovará").doesNotContain("Canceló"));
+        // los dos idiomas traen el texto nuevo y ninguno afirma una cancelación
+        Properties es = bundle("messages.properties");
+        Properties en = bundle("messages_en.properties");
+        for (String key : new String[] {"title", "body", "email.subject", "email.body", "pref.label", "pref.description"}) {
+            String full = "notification.membership.prepaid-expiring." + key;
+            assertThat(es.getProperty(full, "")).as(full).isNotBlank().doesNotContainIgnoringCase("cancel");
+            assertThat(en.getProperty(full, "")).as(full).isNotBlank().doesNotContainIgnoringCase("cancel");
+        }
+        assertThat(es.getProperty("notification.membership.prepaid-expiring.email.body")).contains("«Mi membresía»");
+        assertThat(en.getProperty("notification.membership.prepaid-expiring.email.body")).contains("\"My membership\"");
+    }
+
+    /** Quien canceló y conserva el acceso sigue recibiendo el aviso de siempre («conserva el acceso hasta…»), no el recordatorio de renovar. */
+    @Test
+    void cancelledPrepaidRowKeepsTheCancelledCopy() {
+        UUID userId = newUser("ppl12");
+        String token = api.login("ppl12", "ClaveUser123");
+        MemberSub s = paidMember(userId);
+        lifecycle.cancelByMember(t.tenantId(), userId, null);
+        mails.clear();
+        setEnd(s.id(), "now() + interval '6 days'");
+
+        lifecycle.sweep();
+        lifecycle.sweep();   // una sola vez
+
+        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isEqualTo(1);
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isZero();
+        assertThat(inbox(token, "membership.expiring", "body")).singleElement().asString().contains("Canceló la renovación").contains("conserva el acceso");
+        assertThat(inbox(token, "membership.prepaid-expiring", "title")).isEmpty();
+        assertThat(mails.sent()).filteredOn(m -> m.subject().contains("termina el")).singleElement()
+                .satisfies(m -> assertThat(m.body()).contains("no se renovará").contains("conserva el acceso"));
+    }
+
+    /** PayPal no cambia: sus canceladas reciben {@code membership.expiring} con el texto de siempre y nunca el recordatorio prepago. */
+    @Test
+    void payPalExpiringNoticeIsUnchanged() {
+        MemberSub s = activeMember("ppl13");
+        String token = api.login("ppl13", "ClaveSocio123");
+        lifecycle.cancelByMember(t.tenantId(), s.userId(), null);
+        setEnd(s.id(), "now() + interval '2 days'");
+
+        lifecycle.sweep();
+
+        assertThat(notices(MembershipNotificationTypes.EXPIRING)).isEqualTo(1);
+        assertThat(notices(MembershipNotificationTypes.PREPAID_EXPIRING)).isZero();
+        assertThat(inbox(token, "membership.expiring", "body")).singleElement().asString().contains("Canceló la renovación").contains("conserva el acceso");
+        // una de PayPal sin baja que llegara al notificador tampoco recibe el recordatorio prepago
+        MemberSub unmarked = row(MemberSource.PAYPAL, SubscriptionStatus.ACTIVE, Instant.now().plus(2, ChronoUnit.DAYS), false);
+        assertThat(notifierType(unmarked)).isEqualTo(MembershipNotificationTypes.EXPIRING);
+        assertThat(notifierType(row(MemberSource.PAGOPLUX, SubscriptionStatus.ACTIVE, Instant.now().plus(2, ChronoUnit.DAYS), false)))
+                .isEqualTo(MembershipNotificationTypes.PREPAID_EXPIRING);
+        assertThat(notifierType(row(MemberSource.PAGOPLUX, SubscriptionStatus.ACTIVE, Instant.now().plus(2, ChronoUnit.DAYS), true)))
+                .isEqualTo(MembershipNotificationTypes.EXPIRING);
+    }
+
+    /** Tipo de aviso que {@code MembershipNotifier.expiring} publica para una fila con esa forma: a un usuario real de la institución, mirando su buzón. */
+    private String notifierType(MemberSub shape) {
+        UUID userId = newUser("ppln" + UUID.randomUUID().toString().substring(0, 8));
+        MemberSub s = new MemberSub(shape.id(), t.tenantId(), userId, PRICE, shape.status(), shape.source(), null, null, shape.currentPeriodStart(), shape.currentPeriodEnd(),
+                shape.cancelAtPeriodEnd(), null, shape.createdAt(), shape.updatedAt());
+        notifier.expiring(s);
+        return superuserCount("SELECT count(*) FROM notification WHERE user_id = '" + userId + "' AND type = 'membership.prepaid-expiring'") == 1
+                ? MembershipNotificationTypes.PREPAID_EXPIRING
+                : superuserCount("SELECT count(*) FROM notification WHERE user_id = '" + userId + "' AND type = 'membership.expiring'") == 1
+                        ? MembershipNotificationTypes.EXPIRING : "none";
     }
 
     private MemberSub row(MemberSource source, SubscriptionStatus status, Instant end, boolean cancel) {

@@ -46,7 +46,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * PENDING sin aprobar se cierra en local sin pedir la baja (PayPal solo cancela ACTIVE/SUSPENDED). Una baja se registra primero
  * (marcada y con su origen y motivo) y después se pide a PayPal; si PayPal no la confirma queda pendiente y el tic rápido de billing
  * la reintenta ({@link #retryPendingCancels}). Las prepago de PagoPlux ({@link MemberSource#PAGOPLUX}) no pasan por PayPal en ningún
- * paso: el repaso las vence al fin de lo pagado, avisa 7 días antes y su baja marca la fila sin cortar el acceso ya pagado.
+ * paso: el repaso las vence al fin de lo pagado, avisa 7 días antes (con invitación a renovar si no la canceló) y su baja marca la fila sin cortar el acceso ya pagado.
  */
 @Service
 public class MemberSubscriptionService implements Memberships {
@@ -61,7 +61,11 @@ public class MemberSubscriptionService implements Memberships {
      */
     static final Duration PAGOPLUX_PENDING_MAX_AGE = Duration.ofHours(48);
     static final Duration EXPIRING_LEAD = Duration.ofDays(3);
-    /** Antelación del aviso «termina el…» de una prepago de PagoPlux (una sola vez; PayPal conserva {@link #EXPIRING_LEAD}, solo para las marcadas). */
+    /**
+     * Antelación del aviso «termina el…» de una prepago de PagoPlux (una sola vez; PayPal conserva {@link #EXPIRING_LEAD}, solo para las
+     * marcadas). Sin baja pedida es el recordatorio de renovación ({@link MembershipNotificationTypes#PREPAID_EXPIRING}); con ella, el
+     * mismo aviso que PayPal da a las canceladas ({@link MembershipNotificationTypes#EXPIRING}).
+     */
     static final Duration PREPAID_EXPIRING_LEAD = Duration.ofDays(7);
     static final int MAX_PER_TICK = 200;
     /** Bajas pendientes de confirmar en PayPal que se reintentan por pasada del tic rápido. */
@@ -814,12 +818,13 @@ public class MemberSubscriptionService implements Memberships {
      * menos {@link #KEEP_MIN_LEFT} de periodo por delante. Vacío si alguna abierta ACTIVE o PAST_DUE se renueva (sin baja pedida: ya hay
      * una sucesora aprobada o nunca canceló) o hay una sucesora aprobada sin empezar, aunque su baja esté pendiente en PayPal (nunca una
      * sucesora de la sucesora). Una sucesora PENDING no lo impide: «mantener» la retira antes de crear otra. Una prepago de PagoPlux
-     * cancelada nunca es candidata: «mantener» crea una sucesora de PayPal, y la prepago se renueva pagándola de nuevo.
+     * cancelada nunca es candidata ({@code continue}: «mantener» crea una sucesora de PayPal, y la prepago se renueva pagándola de nuevo);
+     * una sin baja pedida sí cuenta como «se renueva», como cualquier abierta sin marcar, y vacía el resultado como siempre.
      */
     static Optional<MemberSub> keepable(List<MemberSub> open, Instant now) {
         MemberSub found = null;
         for (MemberSub s : open) {
-            if (s.source() == MemberSource.PAGOPLUX) continue;
+            if (s.source() == MemberSource.PAGOPLUX && cancelRequested(s)) continue;
             if (notStarted(s, now)) return Optional.empty();   // ya hay una sucesora aprobada (o su baja sigue pendiente en PayPal)
             if (s.status() != SubscriptionStatus.ACTIVE && s.status() != SubscriptionStatus.PAST_DUE) continue;
             if (!cancelRequested(s)) return Optional.empty();
@@ -977,9 +982,8 @@ public class MemberSubscriptionService implements Memberships {
             return;
         }
         if (s.source() == MemberSource.PAGOPLUX) {   // prepago: nada que leer ni cobrar en otro sitio; solo el aviso «termina el…»
-            if (!cancelRequested(s) && s.expiringNotifiedAt() == null && s.currentPeriodEnd() != null
-                    && !s.currentPeriodEnd().isAfter(now.plus(PREPAID_EXPIRING_LEAD))) {
-                markExpiring(s);
+            if (s.expiringNotifiedAt() == null && s.currentPeriodEnd() != null && !s.currentPeriodEnd().isAfter(now.plus(PREPAID_EXPIRING_LEAD))) {
+                markExpiring(s);   // el texto lo decide el notificador: recordatorio de renovación, o el de «cancelada» si ya la canceló
             }
             return;
         }
@@ -1095,7 +1099,6 @@ public class MemberSubscriptionService implements Memberships {
         return emit(write(s.tenantId(), () -> {
             MemberSub fresh = locked(s);
             if (!fresh.status().open() || fresh.expiringNotifiedAt() != null) return new Outcome(fresh, null);
-            if (fresh.source() == MemberSource.PAGOPLUX && cancelRequested(fresh)) return new Outcome(fresh, null);   // canceló entre la lectura y el bloqueo: sin recordatorios
             if (approvedSuccessor(fresh).isPresent()) return new Outcome(fresh, null);   // no termina: la sucesora toma el relevo
             MemberSub u = fresh.withExpiringNotified(Instant.now());
             subs.update(u);
