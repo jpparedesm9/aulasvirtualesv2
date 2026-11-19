@@ -1,0 +1,79 @@
+package cloud.aulasvirtuales.lms.pagoplux.internal;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Avisos recibidos del procesador ({@code pagoplux_event}, tabla global sin {@code tenant_id}; spec §4.3). El aviso no trae id de evento:
+ * {@code UNIQUE (transaction_id, state)} es la idempotencia. Nunca guarda el cuerpo crudo ni la identificación en claro. Cada escritura es
+ * una transacción corta propia (como {@code PayPalEventStore}): la fila existe aunque el procesamiento falle después y el webhook
+ * responda 500.
+ */
+@Component
+public class PagoPluxEventStore {
+
+    public record Event(UUID id, String transactionId, String state, int amountCents, String clientIdHash, String cardIssuer, String cardType, String tipoPago,
+                        String voucher, Instant paidAt, Instant receivedAt, UUID intentId, Instant processedAt, String note) { }
+
+    private static final String COLS = "id, transaction_id, state, amount_cents, client_id_hash, card_issuer, card_type, tipo_pago, voucher, paid_at, received_at,"
+            + " intent_id, processed_at, note";
+
+    private final JdbcClient jdbc;
+
+    PagoPluxEventStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+
+    private static Event map(ResultSet rs, int n) throws SQLException {
+        return new Event(rs.getObject("id", UUID.class), rs.getString("transaction_id"), rs.getString("state"), rs.getInt("amount_cents"), rs.getString("client_id_hash"),
+                rs.getString("card_issuer"), rs.getString("card_type"), rs.getString("tipo_pago"), rs.getString("voucher"), PaymentIntentStore.ts(rs, "paid_at"),
+                PaymentIntentStore.ts(rs, "received_at"), rs.getObject("intent_id", UUID.class), PaymentIntentStore.ts(rs, "processed_at"), rs.getString("note"));
+    }
+
+    /** {@code true} si el aviso es nuevo; la repetición de un mismo (id_transaccion, estado) no inserta ni modifica nada. Sin {@code receivedAt} rige {@code now()}. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean insertIfAbsent(Event e) {
+        return jdbc.sql("""
+                INSERT INTO pagoplux_event (id, transaction_id, state, amount_cents, client_id_hash, card_issuer, card_type, tipo_pago, voucher, paid_at, received_at,
+                                            intent_id, processed_at, note)
+                VALUES (:id, :tx, :state, :amount, CAST(:client AS text), CAST(:issuer AS text), CAST(:cardType AS text), CAST(:tipoPago AS text), CAST(:voucher AS text),
+                        :paid, COALESCE(CAST(:received AS timestamptz), now()), :intent, :processed, CAST(:note AS text))
+                ON CONFLICT (transaction_id, state) DO NOTHING""")
+                .param("id", e.id()).param("tx", e.transactionId()).param("state", e.state()).param("amount", e.amountCents()).param("client", e.clientIdHash())
+                .param("issuer", e.cardIssuer()).param("cardType", e.cardType()).param("tipoPago", e.tipoPago()).param("voucher", e.voucher())
+                .param("paid", PaymentIntentStore.odt(e.paidAt())).param("received", PaymentIntentStore.odt(e.receivedAt())).param("intent", e.intentId())
+                .param("processed", PaymentIntentStore.odt(e.processedAt())).param("note", e.note()).update() == 1;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Event> byTransaction(String transactionId, String state) {
+        return jdbc.sql("SELECT " + COLS + " FROM pagoplux_event WHERE transaction_id = :tx AND state = :state").param("tx", transactionId).param("state", state)
+                .query(PagoPluxEventStore::map).optional();
+    }
+
+    /** Casa el aviso con el pedido (queda constancia aunque el pedido no llegue a liquidarse). */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void link(UUID eventId, UUID intentId) {
+        jdbc.sql("UPDATE pagoplux_event SET intent_id = :intent WHERE id = :id").param("id", eventId).param("intent", intentId).update();
+    }
+
+    /** Cierra el aviso: {@code processed_at = now()} y la nota (puede ser nula) con el desenlace. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markProcessed(UUID eventId, String note) {
+        jdbc.sql("UPDATE pagoplux_event SET processed_at = now(), note = CAST(:note AS text) WHERE id = :id").param("id", eventId).param("note", note).update();
+    }
+
+    /** Bandeja de avisos sin casar: sin pedido y sin cerrar, el último recibido primero. */
+    @Transactional(readOnly = true)
+    public List<Event> unmatched(int limit) {
+        return jdbc.sql("SELECT " + COLS + " FROM pagoplux_event WHERE intent_id IS NULL AND processed_at IS NULL ORDER BY received_at DESC LIMIT :limit")
+                .param("limit", limit).query(PagoPluxEventStore::map).list();
+    }
+}

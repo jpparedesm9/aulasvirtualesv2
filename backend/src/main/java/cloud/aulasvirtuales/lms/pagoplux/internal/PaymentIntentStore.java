@@ -1,0 +1,169 @@
+package cloud.aulasvirtuales.lms.pagoplux.internal;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Pedidos de pago ({@code payment_intent}, tabla global sin RLS; spec §4.2 y §4.5). Las transiciones de estado que la liquidación decide
+ * fuera de toda transacción ({@link #startSettling}, {@link #markPaid}, {@link #markReview}) son una transacción corta propia
+ * ({@code REQUIRES_NEW}, como {@code PayPalEventStore}): quedan firmes aunque la transacción del llamador se deshaga después, p. ej. con
+ * el 409 que sigue a un reclamo repetido. El resto escribe con {@code REQUIRED}.
+ */
+@Component
+public class PaymentIntentStore {
+
+    public record Intent(UUID id, UUID tenantId, UUID payerUserId, String purpose, String purposeRef, int amountCents, int base0Cents, int base12Cents,
+                         String description, String payerIdHash, String status, String transactionId, UUID paymentRef, Instant expiresAt, Instant claimedAt,
+                         Instant paidAt, Instant createdAt, Instant updatedAt, String note) { }
+
+    /** Resultado de reclamar un {@code id_transaccion} para un pedido. */
+    public enum ClaimResult {
+        /** El pedido pasó a {@code CLAIMED} con esa transacción. */
+        CLAIMED,
+        /** El pedido ya tenía esa misma transacción (reclamo repetido, o el aviso ya la había asignado): no se toca nada. */
+        SAME_CLAIM,
+        /** La transacción pertenece a otro pedido (spec §4.5: el servicio deja este pedido en {@code REVIEW} y responde 409). */
+        TRANSACTION_TAKEN,
+        /** El pedido no existe, o su estado o su transacción no admiten el reclamo. */
+        NOT_CLAIMABLE
+    }
+
+    private static final String COLS = "id, tenant_id, payer_user_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description, payer_id_hash,"
+            + " status, transaction_id, payment_ref, expires_at, claimed_at, paid_at, created_at, updated_at, note";
+    /** Cuánto antes del pago pudo crearse el pedido que se casa sin reclamo (spec §4.5). */
+    private static final Duration MATCH_WINDOW = Duration.ofHours(24);
+
+    private final JdbcClient jdbc;
+
+    PaymentIntentStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+
+    static Instant ts(ResultSet rs, String col) throws SQLException {
+        OffsetDateTime t = rs.getObject(col, OffsetDateTime.class);
+        return t == null ? null : t.toInstant();
+    }
+
+    static OffsetDateTime odt(Instant i) { return i == null ? null : OffsetDateTime.ofInstant(i, ZoneOffset.UTC); }
+
+    static Intent map(ResultSet rs, int n) throws SQLException {
+        return new Intent(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), rs.getObject("payer_user_id", UUID.class), rs.getString("purpose"),
+                rs.getString("purpose_ref"), rs.getInt("amount_cents"), rs.getInt("base0_cents"), rs.getInt("base12_cents"), rs.getString("description"),
+                rs.getString("payer_id_hash"), rs.getString("status"), rs.getString("transaction_id"), rs.getObject("payment_ref", UUID.class), ts(rs, "expires_at"),
+                ts(rs, "claimed_at"), ts(rs, "paid_at"), ts(rs, "created_at"), ts(rs, "updated_at"), rs.getString("note"));
+    }
+
+    /** Alta del pedido con el estado y las fechas que trae el registro; sin {@code createdAt}/{@code updatedAt} rigen los valores por defecto de la tabla. */
+    @Transactional
+    public void insert(Intent i) {
+        jdbc.sql("""
+                INSERT INTO payment_intent (id, tenant_id, payer_user_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description,
+                                            payer_id_hash, status, transaction_id, payment_ref, expires_at, claimed_at, paid_at, created_at, updated_at, note)
+                VALUES (:id, :tenant, :payer, :purpose, :ref, :amount, :base0, :base12, :description, :hash, :status, CAST(:tx AS text), :payment, :expires, :claimed,
+                        :paid, COALESCE(CAST(:created AS timestamptz), now()), COALESCE(CAST(:updated AS timestamptz), now()), CAST(:note AS text))""")
+                .param("id", i.id()).param("tenant", i.tenantId()).param("payer", i.payerUserId()).param("purpose", i.purpose()).param("ref", i.purposeRef())
+                .param("amount", i.amountCents()).param("base0", i.base0Cents()).param("base12", i.base12Cents()).param("description", i.description())
+                .param("hash", i.payerIdHash()).param("status", i.status()).param("tx", i.transactionId()).param("payment", i.paymentRef())
+                .param("expires", odt(i.expiresAt())).param("claimed", odt(i.claimedAt())).param("paid", odt(i.paidAt())).param("created", odt(i.createdAt()))
+                .param("updated", odt(i.updatedAt())).param("note", i.note()).update();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Intent> byId(UUID id) {
+        return jdbc.sql("SELECT " + COLS + " FROM payment_intent WHERE id = :id").param("id", id).query(PaymentIntentStore::map).optional();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Intent> byTransactionId(String transactionId) {
+        return jdbc.sql("SELECT " + COLS + " FROM payment_intent WHERE transaction_id = :tx").param("tx", transactionId).query(PaymentIntentStore::map).optional();
+    }
+
+    /**
+     * Reclama el {@code id_transaccion} para el pedido (spec §4.5): lo asigna si el pedido sigue {@code PENDING} o {@code EXPIRED} y aún no
+     * tiene transacción. Un {@code id_transaccion} pertenece a un solo pedido: si ya es de otro, {@code TRANSACTION_TAKEN}; si es de este
+     * mismo pedido (en cualquier estado, incluso ya pagado), {@code SAME_CLAIM}. Los reclamos de una misma transacción se serializan con un
+     * cerrojo de aviso de la base, de modo que el perdedor de una carrera recibe {@code TRANSACTION_TAKEN} y no un fallo del índice único.
+     */
+    @Transactional
+    public ClaimResult claim(UUID id, String transactionId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))").param("key", "pagoplux:claim:" + transactionId).query((rs, n) -> n).list();
+        Optional<UUID> owner = jdbc.sql("SELECT id FROM payment_intent WHERE transaction_id = :tx").param("tx", transactionId).query(UUID.class).optional();
+        if (owner.isPresent()) return owner.get().equals(id) ? ClaimResult.SAME_CLAIM : ClaimResult.TRANSACTION_TAKEN;
+        int rows = jdbc.sql("""
+                UPDATE payment_intent SET status = 'CLAIMED', transaction_id = :tx, claimed_at = now(), updated_at = now()
+                 WHERE id = :id AND status IN ('PENDING','EXPIRED','CLAIMED') AND transaction_id IS NULL""")
+                .param("id", id).param("tx", transactionId).update();
+        return rows == 1 ? ClaimResult.CLAIMED : ClaimResult.NOT_CLAIMABLE;
+    }
+
+    /**
+     * Quien obtiene {@code true} es el único que liquida el pedido (spec §4.5): pasa a {@code SETTLING} desde un estado abierto, incluidos
+     * {@code EXPIRED} y {@code REVIEW} (el dinero recibido siempre se asienta). Ya {@code SETTLING} o {@code PAID} devuelve {@code false}.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean startSettling(UUID id) {
+        return jdbc.sql("UPDATE payment_intent SET status = 'SETTLING', updated_at = now() WHERE id = :id AND status IN ('PENDING','CLAIMED','EXPIRED','REVIEW')")
+                .param("id", id).update() == 1;
+    }
+
+    /** {@code SETTLING → PAID} con el pago resultante; {@code false} si el pedido no estaba en liquidación. La nota se conserva como historial. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean markPaid(UUID id, UUID paymentRef, Instant paidAt) {
+        return jdbc.sql("UPDATE payment_intent SET status = 'PAID', payment_ref = :payment, paid_at = :paid, updated_at = now() WHERE id = :id AND status = 'SETTLING'")
+                .param("id", id).param("payment", paymentRef).param("paid", odt(paidAt)).update() == 1;
+    }
+
+    /**
+     * Pasa a revisión con el motivo; conserva el {@code id_transaccion} (un aviso válido posterior aún puede liquidarlo). Nunca deshace un
+     * pedido {@code SETTLING} o {@code PAID}: ahí no hace nada.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markReview(UUID id, String note) {
+        jdbc.sql("UPDATE payment_intent SET status = 'REVIEW', note = CAST(:note AS text), updated_at = now() WHERE id = :id AND status IN ('PENDING','CLAIMED','EXPIRED','REVIEW')")
+                .param("id", id).param("note", note).update();
+    }
+
+    /** Caduca los {@code PENDING} cuyo plazo ya venció (un pedido reclamado o en liquidación espera su aviso). Devuelve cuántos. */
+    @Transactional
+    public int expireOlderThan(Instant now) {
+        return jdbc.sql("UPDATE payment_intent SET status = 'EXPIRED', updated_at = now() WHERE status = 'PENDING' AND expires_at <= :now").param("now", odt(now)).update();
+    }
+
+    /** Los {@code SETTLING} sin movimiento desde antes de {@code olderThan}: la liquidación quedó a medias y hay que reintentarla. */
+    @Transactional(readOnly = true)
+    public List<Intent> stuckSettling(Instant olderThan) {
+        return jdbc.sql("SELECT " + COLS + " FROM payment_intent WHERE status = 'SETTLING' AND updated_at < :older ORDER BY updated_at").param("older", odt(olderThan))
+                .query(PaymentIntentStore::map).list();
+    }
+
+    /**
+     * Los pedidos abiertos con que casar un aviso sin reclamo (spec §4.5): {@code PENDING}/{@code CLAIMED} del mismo monto e identificación
+     * creados antes del pago y no más de 24 h antes. Solo el servicio decide si hay uno solo.
+     */
+    @Transactional(readOnly = true)
+    public List<Intent> candidates(int amountCents, String payerIdHash, Instant paidAt) {
+        return jdbc.sql("""
+                SELECT %s FROM payment_intent
+                 WHERE status IN ('PENDING','CLAIMED') AND amount_cents = :amount AND payer_id_hash = :hash
+                   AND created_at <= :paid AND created_at >= :from ORDER BY created_at""".formatted(COLS))
+                .param("amount", amountCents).param("hash", payerIdHash).param("paid", odt(paidAt)).param("from", odt(paidAt.minus(MATCH_WINDOW)))
+                .query(PaymentIntentStore::map).list();
+    }
+
+    /** Bandeja de revisión: lo último que cambió primero. */
+    @Transactional(readOnly = true)
+    public List<Intent> inReview(int limit) {
+        return jdbc.sql("SELECT " + COLS + " FROM payment_intent WHERE status = 'REVIEW' ORDER BY updated_at DESC LIMIT :limit").param("limit", limit)
+                .query(PaymentIntentStore::map).list();
+    }
+}
