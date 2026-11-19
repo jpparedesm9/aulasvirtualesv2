@@ -6093,7 +6093,11 @@
     "review": "We received the payment notice, but it needs a manual review before it is credited. Do not pay again: we will let you know.",
     "expiredTitle": "The order expired",
     "expired": "The payment order expired without receiving the payment. Go back and start it again.",
+    "verifyingTitle": "We are verifying your payment",
+    "verifying": "The PagoPlux window reported the payment, but we have not received its confirmation yet and the order expired. Do not pay again: if you were charged, it will be credited as soon as the PagoPlux notice arrives. If it is not reflected within a few hours, ask support for help.",
     "resuming": "Checking the status of your order…",
+    "restart": "Start again",
+    "restartHelp": "If you did not pay in the PagoPlux window, you can start again.",
     "notices": {
       "inProgress": "A payment for this item is already in progress: we show you its status instead of charging you again.",
       "pendingResumed": "Your previous order was not completed. If you already paid in the PagoPlux window, wait a few minutes and reload this page before paying again."

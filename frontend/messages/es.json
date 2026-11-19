@@ -6093,7 +6093,11 @@
     "review": "Recibimos el aviso del pago, pero necesita una revisión manual antes de acreditarse. No vuelvas a pagar: te avisaremos.",
     "expiredTitle": "El pedido caducó",
     "expired": "El pedido de pago caducó sin recibir el pago. Vuelve e inícialo de nuevo.",
+    "verifyingTitle": "Estamos verificando tu pago",
+    "verifying": "La ventana de PagoPlux indicó que el pago se hizo, pero aún no recibimos su confirmación y el pedido caducó. No vuelvas a pagar: si se hizo el cobro, se acreditará en cuanto llegue el aviso de PagoPlux. Si en unas horas no se refleja, pide ayuda a soporte.",
     "resuming": "Comprobando el estado de tu pedido…",
+    "restart": "Empezar de nuevo",
+    "restartHelp": "Si no llegaste a pagar en la ventana de PagoPlux, puedes empezar de nuevo.",
     "notices": {
       "inProgress": "Ya hay un pago en curso para este concepto: te mostramos su estado en lugar de cobrarte otra vez.",
       "pendingResumed": "Tu pedido anterior no se completó. Si ya pagaste en la ventana de PagoPlux, espera unos minutos y recarga esta página antes de volver a pagar."

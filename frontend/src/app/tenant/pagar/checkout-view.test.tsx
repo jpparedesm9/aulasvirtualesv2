@@ -15,15 +15,15 @@ const CREATED = {
 };
 const problem = (status: number, code: string, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify({ status, code, detail: code }), { status, headers: { 'content-type': 'application/problem+json', ...headers } });
-const view = (id: string, status: string) => Response.json({ id, status, purpose: 'PLAN' });
+const view = (id: string, status: string, purpose = 'PLAN') => Response.json({ id, status, purpose });
 
 interface Call { url: string; method: string; body: unknown }
 /**
  * Responde por «MÉTODO ruta»; `statuses` es la secuencia de GET del estado de `i1` (el último se repite) y `others` la de otros pedidos
- * por id (un pedido que no está ahí es 404, como uno de otra institución). Registra las llamadas.
+ * por id (un pedido que no está ahí es 404, como uno de otra institución), con el propósito `othersPurpose`. Registra las llamadas.
  */
-function mockApi({ create = () => Response.json(CREATED), claim = () => view('i1', 'CLAIMED'), statuses = ['CLAIMED'], others = {} }:
-  { create?: () => Response; claim?: () => Response; statuses?: string[]; others?: Record<string, string[]> } = {}) {
+function mockApi({ create = () => Response.json(CREATED), claim = () => view('i1', 'CLAIMED'), statuses = ['CLAIMED'], others = {}, othersPurpose = 'PLAN' }:
+  { create?: () => Response; claim?: () => Response; statuses?: string[]; others?: Record<string, string[]>; othersPurpose?: string } = {}) {
   const calls: Call[] = [];
   let polled = 0;
   const polledOthers: Record<string, number> = {};
@@ -39,7 +39,7 @@ function mockApi({ create = () => Response.json(CREATED), claim = () => view('i1
       const seq = others[other]!;
       const n = polledOthers[other] ?? 0;
       polledOthers[other] = n + 1;
-      return view(other, seq[Math.min(n, seq.length - 1)]!);
+      return view(other, seq[Math.min(n, seq.length - 1)]!, othersPurpose);
     }
     return problem(404, 'NOT_FOUND');
   });
@@ -81,6 +81,8 @@ describe('CheckoutView', () => {
     vi.mocked(loadPaybox).mockReset().mockResolvedValue(undefined);
     window.Data = fakeData();
     window.history.replaceState(null, '', PAGAR_URL);
+    window.sessionStorage.clear();
+    window.localStorage.clear();
   });
   afterEach(() => { delete window.Data; window.history.replaceState(null, '', '/'); });
 
@@ -140,9 +142,10 @@ describe('CheckoutView', () => {
     const calls = mockApi({
       create: () => new Response(JSON.stringify({ status: 409, code: 'PAYMENT_IN_PROGRESS', detail: 'x', intentId: INTENT_A }),
         { status: 409, headers: { 'content-type': 'application/problem+json' } }),
-      others: { [INTENT_A]: ['SETTLING', 'PAID'] },
+      others: { [INTENT_A]: ['SETTLING', 'SETTLING', 'SETTLING', 'PAID'] },
     });
-    renderView();
+    // el aviso se quita al llegar a PAID: un intervalo más largo deja verlo mientras se consulta
+    renderView({ pollMs: 40 });
     await fillRest();
     await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
     expect(await screen.findByText('Ya hay un pago en curso para este concepto: te mostramos su estado en lugar de cobrarte otra vez.')).toBeInTheDocument();
@@ -426,12 +429,228 @@ describe('CheckoutView', () => {
 
   it('never stores billing data in web storage', async () => {
     mockApi({ statuses: ['PAID'] });
-    const setLocal = vi.spyOn(Storage.prototype, 'setItem');
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
     renderView();
     const data = await startPaybox();
+    // nada antes del onAuthorize: los datos del pagador solo viven en memoria
+    expect(setItem).not.toHaveBeenCalled();
     await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
     await screen.findByText('Pago confirmado');
-    expect(setLocal).not.toHaveBeenCalled();
+    // lo único que se guarda (y solo en sessionStorage) es el id_transaccion, bajo una clave del id del pedido
+    expect(setItem.mock.calls).toEqual([['pagoplux:claim:i1', 'tx-1']]);
+    expect(setItem.mock.contexts.every((s) => s === window.sessionStorage)).toBe(true);
+    expect(window.localStorage).toHaveLength(0);
+    const stored = JSON.stringify(setItem.mock.calls);
+    for (const v of ['1710034065', 'Ana', 'Pérez', '0991234567', 'Amazonas', 'ana@x.test']) expect(stored).not.toContain(v);
+  });
+
+  it('expiredAfterASuccessfulAuthorizeShowsVerifyingNotRestart', async () => {
+    // el comprador pagó en el Paybox, los dos reclamos cayeron (503) y el pedido caducó: no se le invita a pagar otra vez
+    const calls = mockApi({ claim: () => problem(503, 'UNAVAILABLE'), statuses: ['EXPIRED'] });
+    renderView();
+    const data = await startPaybox();
+    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-5' });
+    expect(await screen.findByText('Estamos verificando tu pago')).toBeInTheDocument();
+    expect(screen.getByText(/No vuelvas a pagar/)).toHaveTextContent(/soporte/);
+    expect(calls.filter((c) => c.url === '/bff/public/pagoplux/claim')).toHaveLength(2);
+    expect(screen.queryByText('El pedido caducó')).toBeNull();
+    expect(screen.queryByText(/inícialo de nuevo/)).toBeNull();
+    expect(screen.queryByText('Pago confirmado')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+    // el reclamo nunca se aceptó: el id_transaccion sigue en la pestaña y recargar vuelve a reclamarlo (el servidor admite reclamar un caducado)
+    expect(window.sessionStorage.getItem('pagoplux:claim:i1')).toBe('tx-5');
+  });
+
+  it('focusMovesToTheResultWhenTheFormUnmounts', async () => {
+    mockApi({ statuses: ['CLAIMED', 'CLAIMED', 'CLAIMED', 'CLAIMED', 'CLAIMED', 'PAID'] });
+    renderView({ pollMs: 40, pollTimeoutMs: 2_000 });
+    const data = await startPaybox();
+    // el formulario (con el botón que tenía el foco) se desmonta: el foco pasa a «Pagar», no se pierde en <body>
+    expect(screen.getByRole('button', { name: 'Pagar' })).toHaveFocus();
+    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
+    await vi.waitFor(() => expect(document.activeElement).toHaveTextContent(/Procesando el pago/));
+    await screen.findByText('Pago confirmado');
+    await vi.waitFor(() => expect(document.activeElement).toHaveTextContent('Pago confirmado'));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('warnsBeforeUnloadWhileProcessing', async () => {
+    const unloadBlocked = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    mockApi({ statuses: ['CLAIMED'] });
+    const first = renderView({ pollTimeoutMs: 400 });
+    expect(unloadBlocked()).toBe(false);   // formulario
+    const data = await startPaybox();
+    expect(unloadBlocked()).toBe(false);   // Paybox listo, sin pago reclamado
+    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
+    await screen.findByText(/Procesando el pago/);
+    expect(unloadBlocked()).toBe(true);    // reclamado y sin resultado final
+    await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/);
+    expect(unloadBlocked()).toBe(false);   // se dejó de esperar
+    first.unmount();
+
+    vi.restoreAllMocks();
+    window.Data = fakeData();
+    mockApi({ statuses: ['CLAIMED', 'PAID'] });
+    const second = renderView();
+    await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-2' });
+    await screen.findByText('Pago confirmado');
+    expect(unloadBlocked()).toBe(false);   // resultado final
+    second.unmount();
+    expect(unloadBlocked()).toBe(false);   // y el oyente no sobrevive al desmontaje
+  });
+
+  it('a resumed intent of another purpose is treated like an unknown one', async () => {
+    // un enlace /pagar?purpose=PLAN&…&intent=<pedido PAGADO de un PACK> no puede mostrar «Pago confirmado» de algo que no se compró
+    window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_A}`);
+    const calls = mockApi({ others: { [INTENT_A]: ['PAID'] }, othersPurpose: 'PACK' });
+    renderView({ resumeIntent: INTENT_A });
+    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(search().has('intent')).toBe(false);
+    expect(search().get('purpose')).toBe('PLAN');
+    expect(screen.queryByText('Pago confirmado')).toBeNull();
+    expect(screen.queryByText(/Tu pedido anterior no se completó/)).toBeNull();
+    expect(calls).toEqual([{ url: `/bff/public/pagoplux/intents/${INTENT_A}`, method: 'GET', body: undefined }]);
+  });
+
+  it('a resumed intent of another purpose is never re-claimed with a stored transaction', async () => {
+    window.sessionStorage.setItem(`pagoplux:claim:${INTENT_A}`, 'tx-55');
+    const calls = mockApi({ others: { [INTENT_A]: ['PENDING'] }, othersPurpose: 'PACK' });
+    renderView({ resumeIntent: INTENT_A });
+    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(calls.some((c) => c.url.includes('claim'))).toBe(false);
+  });
+
+  it('the in-progress notice is cleared when the checkout reaches a final phase', async () => {
+    for (const [status, final] of [['PAID', 'Pago confirmado'], ['REVIEW', 'Pago en revisión'], ['EXPIRED', 'El pedido caducó']] as const) {
+      vi.restoreAllMocks();
+      window.Data = fakeData();
+      mockApi({
+        create: () => new Response(JSON.stringify({ status: 409, code: 'PAYMENT_IN_PROGRESS', detail: 'x', intentId: INTENT_A }),
+          { status: 409, headers: { 'content-type': 'application/problem+json' } }),
+        others: { [INTENT_A]: ['SETTLING', 'SETTLING', 'SETTLING', status] },
+      });
+      const r = renderView({ pollMs: 40 });
+      await fillRest();
+      await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+      expect(await screen.findByText(/Ya hay un pago en curso para este concepto/)).toBeInTheDocument();
+      expect(await screen.findByText(final)).toBeInTheDocument();
+      expect(screen.queryByText(/Ya hay un pago en curso para este concepto/)).toBeNull();
+      r.unmount();
+    }
+  });
+
+  it('a stale resumed order offers starting again after the timeout', async () => {
+    window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_A}`);
+    const calls = mockApi({ others: { [INTENT_A]: ['CLAIMED'] } });
+    renderView({ resumeIntent: INTENT_A, pollTimeoutMs: 80 });
+    expect(await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/)).toBeInTheDocument();
+    expect(search().get('intent')).toBe(INTENT_A);
+    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Empezar de nuevo' }));
+    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(search().has('intent')).toBe(false);
+    expect(search().get('purpose')).toBe('PLAN');
+    expect(screen.queryByRole('alert')).toBeNull();
+    // el foco no se pierde con el botón que desaparece: va al primer campo del formulario
+    expect(screen.getByLabelText(/Cédula o RUC/)).toHaveFocus();
+    expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    // y se puede pagar normalmente
+    await startPaybox();
+  });
+
+  it('a timeout after paying in this page never offers starting again', async () => {
+    mockApi({ statuses: ['CLAIMED'] });
+    renderView({ pollTimeoutMs: 60 });
+    await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-1' });
+    expect(await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull();
+  });
+
+  it('the transaction id is stored before the claim is sent and cleared once the claim is accepted', async () => {
+    let storedAtClaim: string | null = 'unset';
+    mockApi({ claim: () => { storedAtClaim = window.sessionStorage.getItem('pagoplux:claim:i1'); return view('i1', 'CLAIMED'); }, statuses: ['CLAIMED'] });
+    renderView({ pollTimeoutMs: 10_000 });
+    await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-3' });
+    await vi.waitFor(() => expect(storedAtClaim).toBe('tx-3'));
+    await vi.waitFor(() => expect(window.sessionStorage.getItem('pagoplux:claim:i1')).toBeNull());
+  });
+
+  it('the stored transaction id is cleared when the order reaches a final state', async () => {
+    for (const status of ['PAID', 'REVIEW']) {
+      vi.restoreAllMocks();
+      window.Data = fakeData();
+      window.sessionStorage.clear();
+      // el reclamo nunca se acepta: solo el estado final del servidor quita la clave
+      mockApi({ claim: () => problem(409, 'CONFLICT'), statuses: ['PENDING', status] });
+      const r = renderView();
+      await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-4' });
+      await screen.findByText(status === 'PAID' ? 'Pago confirmado' : 'Pago en revisión');
+      expect(window.sessionStorage.getItem('pagoplux:claim:i1')).toBeNull();
+      r.unmount();
+    }
+  });
+
+  it('storedTransactionIsReclaimedOnResume', async () => {
+    // recarga entre el pago en el Paybox y el reclamo: el pedido sigue PENDING, pero la pestaña guarda el id_transaccion
+    window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_A}`);
+    window.sessionStorage.setItem(`pagoplux:claim:${INTENT_A}`, 'tx-55');
+    const calls = mockApi({ claim: () => view(INTENT_A, 'CLAIMED'), others: { [INTENT_A]: ['PENDING', 'CLAIMED', 'PAID'] } });
+    renderView({ resumeIntent: INTENT_A });
+    // el éxito solo llega con el PAID del servidor, nunca por el reclamo
+    expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([
+      { url: '/bff/public/pagoplux/claim', method: 'POST', body: { intentId: INTENT_A, transactionId: 'tx-55' } },
+    ]);
+    expect(loadPaybox).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Tu pedido anterior no se completó/)).toBeNull();
+    expect(window.sessionStorage.getItem(`pagoplux:claim:${INTENT_A}`)).toBeNull();
+  });
+
+  it('a stored transaction of an expired order is re-claimed too (the server still accepts it)', async () => {
+    window.sessionStorage.setItem(`pagoplux:claim:${INTENT_A}`, 'tx-56');
+    const calls = mockApi({ claim: () => view(INTENT_A, 'CLAIMED'), others: { [INTENT_A]: ['EXPIRED', 'PAID'] } });
+    renderView({ resumeIntent: INTENT_A });
+    expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
+    expect(calls.filter((c) => c.url === '/bff/public/pagoplux/claim')).toHaveLength(1);
+  });
+
+  it('a re-claim refused with 409 on resume keeps polling without showing success', async () => {
+    window.sessionStorage.setItem(`pagoplux:claim:${INTENT_A}`, 'tx-57');
+    const calls = mockApi({ claim: () => problem(409, 'CONFLICT'), others: { [INTENT_A]: ['PENDING'] } });
+    renderView({ resumeIntent: INTENT_A, pollTimeoutMs: 80 });
+    expect(await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.url === '/bff/public/pagoplux/claim')).toHaveLength(1);
+    expect(screen.queryByText('Pago confirmado')).toBeNull();
+    // con un id_transaccion en juego no se ofrece empezar de nuevo
+    expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull();
+  });
+
+  it('without a stored transaction a PENDING resume shows the form (a key of another order does not count)', async () => {
+    window.sessionStorage.setItem(`pagoplux:claim:${INTENT_B}`, 'tx-58');
+    const calls = mockApi({ others: { [INTENT_A]: ['PENDING'] } });
+    renderView({ resumeIntent: INTENT_A });
+    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(screen.getByText(/Tu pedido anterior no se completó/)).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes('claim'))).toBe(false);
+  });
+
+  it('a blocked sessionStorage does not break paying nor resuming', async () => {
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
+    mockApi({ statuses: ['CLAIMED', 'PAID'] });
+    const first = renderView();
+    await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-6' });
+    expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
+    first.unmount();
+
+    window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_A}`);
+    mockApi({ others: { [INTENT_A]: ['PENDING'] } });
+    renderView({ resumeIntent: INTENT_A });
+    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(screen.getByText(/Tu pedido anterior no se completó/)).toBeInTheDocument();
   });
 
   it('sanitizes the return link again on the client', () => {

@@ -6,9 +6,15 @@ import { isIntentId, withIntent } from './checkout-url';
 import { loadPaybox, PayboxLoadError, removePaybox } from './paybox-loader';
 import type { IntentStatus, Payer, PayboxData, PayboxResponse, PaymentPurpose } from './types';
 
-export type CheckoutPhase = 'form' | 'loading' | 'resuming' | 'ready' | 'processing' | 'paid' | 'review' | 'expired' | 'error';
+/**
+ * `verifying`: el pedido caducó tras un `onAuthorize` con `succeeded` cuyo `id_transaccion` el servidor nunca llegó a aceptar (reclamos
+ * caídos). No es un pago confirmado ni un pedido «para empezar de nuevo»: el aviso de PagoPlux aún puede liquidarlo (el servidor asienta
+ * un pedido caducado que recibe dinero), así que la página pide no volver a pagar.
+ */
+export type CheckoutPhase = 'form' | 'loading' | 'resuming' | 'ready' | 'processing' | 'paid' | 'review' | 'expired' | 'verifying' | 'error';
 export type CheckoutErrorKind = 'notConfigured' | 'conflict' | 'invalid' | 'identification' | 'rateLimited' | 'forbidden' | 'scripts' | 'callback' | 'timeout' | 'generic';
-export interface CheckoutError { kind: CheckoutErrorKind; retryAfterSeconds?: number }
+/** `restartable`: tiempo agotado en un pedido reanudado sin `id_transaccion` propio; la vista ofrece «Empezar de nuevo» (`restart`). */
+export interface CheckoutError { kind: CheckoutErrorKind; retryAfterSeconds?: number; restartable?: boolean }
 /**
  * Aviso informativo de un pedido reanudado: `inProgress` si el servidor respondió que ya había un pago en curso de esta referencia (409),
  * `pendingResumed` si el pedido de la URL aún no se pagó (o caducó) y la página vuelve a ofrecer el formulario.
@@ -62,6 +68,31 @@ function rememberIntent(id: string | null) {
   if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, '', next);
 }
 
+/**
+ * `id_transaccion` de un `onAuthorize` aún no aceptado por el servidor, en `sessionStorage` (solo esta pestaña) bajo una clave del id del
+ * pedido: si la página se recarga entre el pago en el Paybox y el reclamo, la reanudación lo vuelve a reclamar. Solo el id de la
+ * transacción, nunca datos del pagador; no prueba nada (el servidor lo casa con el aviso de PagoPlux). Un navegador que bloquea el
+ * almacenamiento simplemente no lo guarda.
+ */
+const claimKey = (intentId: string) => `pagoplux:claim:${intentId}`;
+
+function storeTransaction(intentId: string, transactionId: string) {
+  try { window.sessionStorage.setItem(claimKey(intentId), transactionId); } catch { /* almacenamiento bloqueado o lleno */ }
+}
+
+function storedTransaction(intentId: string): string | null {
+  try {
+    const v = window.sessionStorage.getItem(claimKey(intentId));
+    return transactionIdOf({ status: 'succeeded', id_transaccion: v });
+  } catch {
+    return null;
+  }
+}
+
+function forgetTransaction(intentId: string) {
+  try { window.sessionStorage.removeItem(claimKey(intentId)); } catch { /* almacenamiento bloqueado */ }
+}
+
 export interface CheckoutOptions {
   purpose: PaymentPurpose;
   ref: string;
@@ -81,7 +112,8 @@ export interface CheckoutOptions {
  * con `succeeded` reclama el `id_transaccion` y consulta el estado del pedido hasta que el SERVIDOR dice PAID, REVIEW o EXPIRED. El
  * callback del navegador nunca se toma como prueba de pago: hasta entonces la fase es `processing`. Los datos del pagador solo viven en la
  * memoria de este componente; la URL lleva solo el id del pedido (`intent`), con el que una recarga, o el 409 `PAYMENT_IN_PROGRESS` del
- * servidor, reanuda la consulta del estado de ese pedido (sin reclamar nada ni cargar el Paybox).
+ * servidor, reanuda la consulta del estado de ese pedido (sin cargar el Paybox; solo reclama de nuevo un `id_transaccion` que la
+ * pestaña guardó antes de un reclamo que no llegó a aceptarse). Mientras se espera el resultado (`processing`), salir pide confirmación.
  */
 export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeIntent = null, pollMs = 2_000, pollTimeoutMs = 60_000 }: CheckoutOptions) {
   const [phase, setPhase] = useState<CheckoutPhase>(() => (isIntentId(resumeIntent) ? 'resuming' : 'form'));
@@ -115,15 +147,22 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
    * hecho). Un reclamo que falla por la red, un 429 o un 5xx se repite en los siguientes tics de la misma consulta (es idempotente)
    * mientras el pedido siga `PENDING` o su estado no se conozca: sin él, la liquidación dependería del casado automático. Un 409 es una
    * decisión del servidor y no se repite; tampoco tras un reclamo aceptado. Sin `transactionId` (pedido reanudado) solo consulta,
-   * empezando por `initial`.
+   * empezando por `initial`, y al agotar el tiempo la página ofrece empezar de nuevo.
+   *
+   * Un reclamo aceptado o un estado final quitan el `id_transaccion` guardado en la pestaña, salvo `verifying`: si el pedido caducó sin
+   * que el servidor aceptara nunca el `id_transaccion` de un `succeeded`, se conserva para que una recarga lo vuelva a reclamar (el
+   * servidor admite reclamar un pedido caducado) y la página no invita a pagar otra vez.
    */
   const settle = useCallback(async (id: string, transactionId: string | null, initial: IntentStatus | null = null) => {
     const deadline = Date.now() + pollTimeoutMs;
     let mustClaim = transactionId !== null;
+    let accepted = false;
     const claim = async (): Promise<IntentStatus | null> => {
       try {
         const claimed = (await pagoPluxApi.claim({ intentId: id, transactionId: transactionId! })).status;
         mustClaim = false;
+        accepted = true;
+        forgetTransaction(id);
         return claimed;
       } catch (e) {
         // un reclamo rechazado no decide nada: el aviso de PagoPlux puede liquidar o mandar a revisión igualmente
@@ -135,8 +174,14 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     for (;;) {
       if (!alive.current || currentIntent.current !== id) return;
       const final = status ? FINAL[status] : undefined;
-      if (final) { setPhase(final); return; }
-      if (Date.now() >= deadline) { fail({ kind: 'timeout' }); return; }
+      if (final) {
+        const unconfirmed = final === 'expired' && transactionId !== null && !accepted;
+        if (!unconfirmed) forgetTransaction(id);
+        setNotice(null);
+        setPhase(unconfirmed ? 'verifying' : final);
+        return;
+      }
+      if (Date.now() >= deadline) { fail(transactionId === null ? { kind: 'timeout', restartable: true } : { kind: 'timeout' }); return; }
       await new Promise<void>((resolve) => { timer.current = setTimeout(resolve, pollMs); });
       if (!alive.current || currentIntent.current !== id) return;
       if (mustClaim && (status === null || status === 'PENDING')) {
@@ -154,10 +199,12 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
 
   /**
    * Reanuda un pedido existente (el de la URL al recargar, o el que reporta un 409 al crear): solo consulta su estado, que decide el
-   * servidor. 404 (desconocido o de otra institución) ⇒ se quita de la URL y vuelve el formulario. `PENDING` o `EXPIRED` ⇒ nadie lo pagó
-   * aún: vuelve el formulario con un aviso (el Paybox de ese pedido no se puede reabrir; un pedido nuevo de la misma referencia lo admite
-   * el servidor, y si entretanto el antiguo se reclamó, el 409 lo devuelve aquí). Cualquier otro estado ⇒ se sigue como tras el reclamo,
-   * sin reclamar nada: el navegador nunca es prueba de pago.
+   * servidor. 404 (desconocido o de otra institución) o un pedido de OTRO propósito que el de la página ⇒ se quita de la URL y vuelve el
+   * formulario (un enlace con el `intent` de un pedido pagado ajeno no muestra «Pago confirmado» de algo que no se compró). `PENDING` o
+   * `EXPIRED` con un `id_transaccion` guardado en la pestaña (recarga entre el pago y el reclamo) ⇒ se vuelve a reclamar (idempotente) y
+   * se consulta. Sin él ⇒ nadie lo pagó aún: vuelve el formulario con un aviso (el Paybox de ese pedido no se puede reabrir; un pedido
+   * nuevo de la misma referencia lo admite el servidor, y si entretanto el antiguo se reclamó, el 409 lo devuelve aquí). Cualquier otro
+   * estado ⇒ se sigue como tras el reclamo, sin reclamar nada: el navegador nunca es prueba de pago.
    */
   const resume = useCallback(async (id: string, reason: CheckoutNotice | null) => {
     currentIntent.current = id;
@@ -167,33 +214,58 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     setNotice(reason);
     setPhase('resuming');
     rememberIntent(id);
-    let status: IntentStatus | null = null;
-    try {
-      status = (await pagoPluxApi.status(id)).status;
-    } catch (e) {
-      if (!alive.current || currentIntent.current !== id) return;
-      if (isApiError(e) && e.status === 404) {
-        currentIntent.current = null;
-        claimed.current = false;
-        setIntentId(null);
-        setNotice(null);
-        rememberIntent(null);
-        setPhase('form');
-        return;
-      }
-    }
-    if (!alive.current || currentIntent.current !== id) return;
-    if (status === 'PENDING' || status === 'EXPIRED') {
+    const backToForm = (notice: CheckoutNotice | null) => {
       currentIntent.current = null;
       claimed.current = false;
       setIntentId(null);
-      setNotice('pendingResumed');
+      setNotice(notice);
       setPhase('form');
+    };
+    let status: IntentStatus | null = null;
+    try {
+      const view = await pagoPluxApi.status(id);
+      if (!alive.current || currentIntent.current !== id) return;
+      if (view.purpose !== purpose) { rememberIntent(null); backToForm(null); return; }
+      status = view.status;
+    } catch (e) {
+      if (!alive.current || currentIntent.current !== id) return;
+      if (isApiError(e) && e.status === 404) { rememberIntent(null); backToForm(null); return; }
+    }
+    if (status === 'PENDING' || status === 'EXPIRED') {
+      const transactionId = storedTransaction(id);
+      if (transactionId) {
+        setPhase('processing');
+        void settle(id, transactionId);
+        return;
+      }
+      backToForm('pendingResumed');
       return;
     }
     setPhase('processing');
     void settle(id, null, status);
-  }, [settle]);
+  }, [purpose, settle]);
+
+  /** «Empezar de nuevo» tras agotar el tiempo con un pedido reanudado: quita el pedido de la URL y vuelve el formulario. */
+  const restart = useCallback(() => {
+    currentIntent.current = null;
+    claimed.current = false;
+    setIntentId(null);
+    setError(null);
+    setNotice(null);
+    rememberIntent(null);
+    setPhase('form');
+  }, []);
+
+  // salir o recargar mientras se espera el resultado de un pago: el navegador pide confirmación (el texto lo pone él)
+  useEffect(() => {
+    if (phase !== 'processing') return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;   // navegadores anteriores a la versión que admite preventDefault aquí
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [phase]);
 
   useEffect(() => {
     if (resumed.current || !isIntentId(resumeIntent)) return;
@@ -208,6 +280,8 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     const transactionId = transactionIdOf(response);
     if (!transactionId) { fail({ kind: 'callback' }); return; }
     claimed.current = true;
+    // antes del reclamo: si la página se recarga ahora, la reanudación aún puede reclamarlo
+    storeTransaction(id, transactionId);
     setError(null);
     setPhase('processing');
     void settle(id, transactionId);
@@ -249,5 +323,5 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     document.getElementById('pay')?.click();
   }, [phase]);
 
-  return { phase, error, notice, intentId, submit, open };
+  return { phase, error, notice, intentId, submit, open, restart };
 }

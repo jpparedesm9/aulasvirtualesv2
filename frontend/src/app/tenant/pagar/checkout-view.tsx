@@ -1,6 +1,6 @@
 'use client';
 import { useTranslations } from 'next-intl';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Field, Input } from '@/components/ui';
 import { buttonVariants } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -51,18 +51,43 @@ function validate(v: Payer): Partial<Record<PayerField, ErrorKey>> {
 
 /**
  * Página de pago con PagoPlux (spec §7): datos de facturación → pedido → Paybox. Los datos del pagador solo viven en el estado de este
- * componente (nunca en localStorage/sessionStorage); la URL solo gana el id del pedido (`intent`), para reanudarlo al recargar. Éxito,
- * revisión o caducidad los decide el servidor, nunca el callback del Paybox.
+ * componente (nunca en localStorage/sessionStorage); la URL solo gana el id del pedido (`intent`), para reanudarlo al recargar, y la
+ * pestaña solo el `id_transaccion` aún sin reclamar (ver el hook). Éxito, revisión o caducidad los decide el servidor, nunca el callback
+ * del Paybox.
  */
 export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, prefill, resumeIntent, pollMs, pollTimeoutMs }: CheckoutViewProps) {
   const t = useTranslations('pagar');
   const tc = useTranslations('common');
   const back = safeReturn(returnTo);
-  const { phase, error, notice, submit, open } = usePagoPluxCheckout({ purpose, ref: purposeRef, nonce, signedIn, resumeIntent, pollMs, pollTimeoutMs });
+  const { phase, error, notice, submit, open, restart } = usePagoPluxCheckout({ purpose, ref: purposeRef, nonce, signedIn, resumeIntent, pollMs, pollTimeoutMs });
   const [values, setValues] = useState<Payer>({
     identification: prefill?.identification ?? '', name: prefill?.name ?? '', phone: prefill?.phone ?? '', address: prefill?.address ?? '', email: prefill?.email ?? '',
   });
   const [errors, setErrors] = useState<Partial<Record<PayerField, ErrorKey>>>({});
+  const resultRef = useRef<HTMLDivElement>(null);
+  const payRef = useRef<HTMLButtonElement>(null);
+  const focusForm = useRef(false);
+  const showForm = phase === 'form' || phase === 'loading' || (phase === 'error' && error?.kind !== 'timeout');
+
+  // Al cambiar de fase se desmonta lo que tenía el foco (el formulario, «Pagar», «Empezar de nuevo»): el foco pasa al resultado, a
+  // «Pagar» o al primer campo, en lugar de perderse en <body>. Si sigue en un elemento vivo (p. ej. el modal del Paybox) no se toca.
+  useEffect(() => {
+    if (showForm) {
+      if (focusForm.current) {
+        focusForm.current = false;
+        document.getElementById(`pagar-${FIELDS[0]}`)?.focus();
+      }
+      return;
+    }
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    (phase === 'ready' ? payRef.current : resultRef.current)?.focus();
+  }, [phase, showForm]);
+
+  const startAgain = () => {
+    focusForm.current = true;
+    restart();
+  };
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -81,12 +106,19 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
     const key = errors[f] ?? (f === 'identification' && error?.kind === 'identification' ? 'identification' : undefined);
     return key ? t(`errors.${key}`) : undefined;
   };
-  const showForm = phase === 'form' || phase === 'loading' || (phase === 'error' && error?.kind !== 'timeout');
+  const errorAlert = phase === 'error' && error ? (
+    <Alert tone="danger" action={error.restartable ? (
+      <div className="grid gap-4">
+        <p>{t('restartHelp')}</p>
+        <Button type="button" variant="secondary" size="md" onClick={startAgain}>{t('restart')}</Button>
+      </div>
+    ) : undefined}>{errorMessage(t, error)}</Alert>
+  ) : null;
 
   return (
     <div className="grid gap-8">
       <Alert tone="info">{t('spanishOnly')}</Alert>
-      {phase === 'error' && error ? <Alert tone="danger">{errorMessage(t, error)}</Alert> : null}
+      {showForm ? errorAlert : null}
       {notice ? <Alert tone={notice === 'pendingResumed' ? 'warning' : 'info'}>{t(`notices.${notice}`)}</Alert> : null}
 
       {showForm ? (
@@ -107,27 +139,34 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
       ) : null}
 
       {phase === 'loading' ? <p className="sr-only" role="status">{t('loading')}</p> : null}
-      {phase === 'resuming' ? (
-        <div role="status" className="flex items-start gap-4 text-sm text-fg-default">
-          <Spinner className="mt-0.5" />
-          <p>{t('resuming')}</p>
+      {showForm ? null : (
+        // destino del foco cuando el formulario desaparece: lo que la página dice ahora del pago
+        <div ref={resultRef} tabIndex={-1} className="grid gap-8 outline-none">
+          {errorAlert}
+          {phase === 'resuming' ? (
+            <div role="status" className="flex items-start gap-4 text-sm text-fg-default">
+              <Spinner className="mt-0.5" />
+              <p>{t('resuming')}</p>
+            </div>
+          ) : null}
+          {phase === 'ready' ? (
+            <div className="grid gap-5">
+              <p className="text-sm text-fg-default">{t('ready')}</p>
+              <Button ref={payRef} type="button" size="lg" onClick={open} className="w-full">{t('pay')}</Button>
+            </div>
+          ) : null}
+          {phase === 'processing' ? (
+            <div role="status" className="flex items-start gap-4 text-sm text-fg-default">
+              <Spinner className="mt-0.5" />
+              <p>{t('processing')}</p>
+            </div>
+          ) : null}
+          {phase === 'paid' ? <Alert tone="success" title={t('paidTitle')}>{t('paid')}</Alert> : null}
+          {phase === 'review' ? <Alert tone="warning" title={t('reviewTitle')}>{t('review')}</Alert> : null}
+          {phase === 'expired' ? <Alert tone="warning" title={t('expiredTitle')}>{t('expired')}</Alert> : null}
+          {phase === 'verifying' ? <Alert tone="warning" title={t('verifyingTitle')}>{t('verifying')}</Alert> : null}
         </div>
-      ) : null}
-      {phase === 'ready' ? (
-        <div className="grid gap-5">
-          <p className="text-sm text-fg-default">{t('ready')}</p>
-          <Button type="button" size="lg" onClick={open} className="w-full">{t('pay')}</Button>
-        </div>
-      ) : null}
-      {phase === 'processing' ? (
-        <div role="status" className="flex items-start gap-4 text-sm text-fg-default">
-          <Spinner className="mt-0.5" />
-          <p>{t('processing')}</p>
-        </div>
-      ) : null}
-      {phase === 'paid' ? <Alert tone="success" title={t('paidTitle')}>{t('paid')}</Alert> : null}
-      {phase === 'review' ? <Alert tone="warning" title={t('reviewTitle')}>{t('review')}</Alert> : null}
-      {phase === 'expired' ? <Alert tone="warning" title={t('expiredTitle')}>{t('expired')}</Alert> : null}
+      )}
 
       {/* Anclas del Paybox (guía de PagoPlux): el modal se pinta en #modalPaybox y el script vigila #pay. Fuera del formulario: #pay no envía nada. */}
       <div id="modalPaybox" />
