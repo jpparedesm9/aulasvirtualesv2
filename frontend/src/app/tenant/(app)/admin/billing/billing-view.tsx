@@ -174,7 +174,8 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
       if (prepaidEnd) return t('pagoPluxPrepaidBlocked', { date: date(prepaidEnd) });
       if (e.code === 'BILLING_STATE' || e.status === 409) return t('scheduledBlocked');
       if (e.code === 'RATE_LIMITED' || e.status === 429) return t('checkoutTooMany');
-      if (e.code === 'PAYPAL_NOT_CONFIGURED' || e.status === 503) return t('paypalNotConfigured');
+      // 503 SERVICE_BUSY es el servidor saturado (ADR-0129), no la configuración de cobros: cae al mensaje genérico.
+      if (e.code === 'PAYPAL_NOT_CONFIGURED' || (e.status === 503 && e.code !== 'SERVICE_BUSY')) return t('paypalNotConfigured');
       if (e.code === 'PAYPAL_ERROR' || e.status === 502) return t('paypalError');
     }
     return te('generic');

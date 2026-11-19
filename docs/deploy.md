@@ -212,7 +212,7 @@ Ver `infra/.env.example` (plantilla del `.env` de producción, que en el servido
 `S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD` (solo primer arranque; después se cambia con `POST /api/auth/password/change`), `PROXY_TRUSTED_HOPS` (compose: 1; Cloud Run tras LB de Google: 2), `PROXY_TOKEN` (obligatoria en el compose; mismo valor que `BFF_PROXY_TOKEN` del frontend).
 Portal superadmin (§6): `SETTINGS_MASTER_KEY` (clave maestra AES-GCM de los ajustes cifrados; guardar una copia fuera del servidor), `ADMIN_PROXY_TOKEN` (token del proceso `platform-app`; = `BFF_PROXY_TOKEN` del Worker del portal) y `PLATFORM_ADMIN_API_ENABLED_APP` (`false` cierra `/api/platform/**` en la app pública).
 Frontend (§3): `BFF_PROXY_TOKEN` (= `PROXY_TOKEN`), `API_BASE_URL`, `APP_BASE_DOMAIN`, `STORAGE_ORIGINS` (= origen S3 que emite el backend).
-Opcionales: `APP_SCHEDULING_ENABLED` (true; el perfil `platform` lo apaga), `BACKUP_TEMP_DIR` (espacio efímero de los respaldos, §7), `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS` (2; réplicas de `app`, la aplica `deploy.sh` con `--scale`), `APP_VERSION` (la fija `deploy.sh`; obligatoria para Compose). Nunca en producción: `APP_RLS_GUARD=false`.
+Opcionales: `APP_SCHEDULING_ENABLED` (true; el perfil `platform` lo apaga), `BACKUP_TEMP_DIR` (espacio efímero de los respaldos, §7), `DB_POOL_SIZE` (8), `DB_POOL_CONNECTION_TIMEOUT_MS` (10000; §55), `APP_MEM_LIMIT` (6g), `ADMIN_MEM_LIMIT` (4g), `POSTGRES_MEM_LIMIT` (4g; §55), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS` (2; réplicas de `app`, la aplica `deploy.sh` con `--scale`), `APP_VERSION` (la fija `deploy.sh`; obligatoria para Compose). Nunca en producción: `APP_RLS_GUARD=false`.
 Los respaldos **no** leen este `.env` sino `/etc/default/aulasvirtuales-backup` (`AGE_RECIPIENT`, `AGE_RECIPIENT_CHECK`, `BACKUP_REMOTE`, `SECRETS_FILES`, `HC_*`; `infra/bin/README.md`).
 
 ## 5. Logs y observabilidad
@@ -3700,7 +3700,7 @@ ADR [[0124-el-hash-se-prepara-antes-de-abrir-la-transaccion]]. **Solo cambia el 
 
 Spec `docs/superpowers/specs/2026-11-18-pagoplux-diseno.md` (autoridad) y plan `docs/superpowers/plans/2026-11-18-pagoplux.md` (Plan 1, tareas 1–16; la 17 es el sandbox). ADR [[0125-pagoplux-procesador-principal-junto-a-paypal]] (**propuesta**: las preguntas P0 a PagoPlux siguen sin respuesta). Rama `claude/pagoplux-integration-3f6602`. **PayPal no cambia.**
 
-**Ola 1 de correcciones** (revisión independiente de `main`, 2026-11-19; rama `claude/pagoplux-ola1-correcciones`, sin fusionar ni desplegar; plan `docs/superpowers/plans/2026-11-19-pagoplux-ola1.md`; ADR [[0126-pagoplux-cuarentena-y-pago-en-curso]]): datos libres del Paybox saneados, **cuarentena** de los avisos autenticados que no se pueden leer (**V61**, §54.4), cuarta lista de la bandeja (§54.5) y 409 `PAYMENT_IN_PROGRESS` al recargar `/pagar` con un pago en curso (§54.5). Siguen pendientes hasta el sandbox: importe distinto, colisión de `id_transaccion` entre entornos, reembolso manual y fin del acceso, y el script del Paybox en el origen de la institución.
+**Ola 1 de correcciones** (revisión independiente de `main`, 2026-11-19; rama `claude/pagoplux-ola1-correcciones`, sin fusionar ni desplegar; plan `docs/superpowers/plans/2026-11-19-pagoplux-ola1.md`; ADR [[0130-pagoplux-cuarentena-y-pago-en-curso]]): datos libres del Paybox saneados, **cuarentena** de los avisos autenticados que no se pueden leer (**V61**, §54.4), cuarta lista de la bandeja (§54.5) y 409 `PAYMENT_IN_PROGRESS` al recargar `/pagar` con un pago en curso (§54.5). Siguen pendientes hasta el sandbox: importe distinto, colisión de `id_transaccion` entre entornos, reembolso manual y fin del acceso, y el script del Paybox en el origen de la institución.
 
 **Qué hace:** un segundo procesador, PagoPlux (Ecuador, USD, tarjeta), para **un establecimiento de toda la plataforma**. Cubre paquetes de créditos, planes de la institución y membresías de miembros, los tres como **pago único por periodo prepago**: no se renuevan solos (la renovación automática es el Plan 2, cuando PagoPlux entregue su API); se paga otra vez con «Renovar» o «Elegir» y los avisos de vencimiento llevan al enlace. El flujo: el servidor crea un **pedido** (`payment_intent`, con el importe fijado por él) → `/pagar` carga el Paybox de PagoPlux → el navegador **reclama** el `id_transaccion` que le entrega el Paybox → **liquida únicamente el aviso (webhook) autenticado de PagoPlux**, con el mismo importe y la misma identificación del pagador. El navegador nunca concede nada. Un aviso que no se puede casar con un pedido queda en la bandeja del portal.
 
@@ -3795,7 +3795,7 @@ SELECT transaction_id, count(*) AS entregas, min(received_at), max(received_at),
 
 Un pedido `SETTLING` con más de 2 minutos sin movimiento lo reintenta el job en su siguiente pasada (cada 5 minutos); uno en `REVIEW` es un conflicto de negocio que no se reintenta (importe o identificación distintos, transacción de otro pedido, plan o membresía que ya no admite el pago) y lo resuelve una persona en la bandeja. **Reembolsos:** solo **manuales** y solo de **membresías** desde el portal (**Reembolso manual**, `POST /api/platform/payments/{id}/manual-refund`: asienta el reembolso en el libro mayor de la institución); los de planes y paquetes PagoPlux son un procedimiento manual del superadministrador fuera de la aplicación.
 
-**Pago en curso: 409 `PAYMENT_IN_PROGRESS` (ola 1).** Crear un pedido (`POST /api/tenant/pagoplux/intents` o `/api/public/pagoplux/intents`) responde **409 `PAYMENT_IN_PROGRESS`** con la propiedad `intentId` cuando ya existe un pedido **`CLAIMED` o `SETTLING`** de la misma `(institución, propósito, referencia canónica)` **creado en las últimas 24 h** (la ventana de casado). La comprobación va **después** de canonicalizar la referencia y **antes** de los topes: no gasta cupo. Un pedido `PENDING` **no** bloquea (un Paybox cerrado sin pagar debe poder reintentarse), ni los `PAID`, `REVIEW` o `EXPIRED`. **Qué ve el usuario:** `/pagar` lleva `?intent=<uuid>` en la URL (se pone con `history.replaceState` al crear el pedido) y, al recargar o al recibir el 409, **no muestra el formulario ni el Paybox**: reanuda la consulta del estado del pedido (nunca carga el Paybox; solo **vuelve a reclamar** el `id_transaccion` que la pestaña guardó en `sessionStorage`, si lo hay, más abajo) hasta `PAID`, `REVIEW` o `EXPIRED`, con el aviso «Ya hay un pago en curso para este concepto: te mostramos su estado en lugar de cobrarte otra vez». Si el pedido reanudado sigue `PENDING` o `EXPIRED` sin un `id_transaccion` guardado, se muestra el formulario con la advertencia «Tu pedido anterior no se completó…»; si es un pedido ajeno a la página (otro propósito) se trata como inexistente; si tras 60 s no se resuelve, ofrece «Empezar de nuevo» (solo si la pestaña no pagó: sin `id_transaccion` en juego ni guardado). Si el pedido caduca **después de que el navegador informó un pago** y el servidor nunca aceptó el reclamo, la página dice «Estamos verificando tu pago» y pide **no volver a pagar** (se acredita cuando llegue el aviso; si no aparece en unas horas, soporte lo concilia con el panel). **Límite que hay que conocer:** un pedido `CLAIMED` atascado **bloquea la misma referencia durante 24 h** y la bandeja **no puede liberar un `CLAIMED`** (solo libera `REVIEW`); soporte debe **esperar** a que pase la ventana (después deja de bloquear y sigue en «Pedidos atascados») o **conciliar contra el panel** de PagoPlux y resolver a mano. **El 409 revela el `intentId` del pedido existente** a quien ya puede crear pedidos de esa referencia (los administradores de cobros de la institución, o quien conozca el id de la membresía): aceptado (ADR [[0126-pagoplux-cuarentena-y-pago-en-curso]]). Tras pagar y **antes** de que el reclamo llegue al servidor, el navegador guarda el `id_transaccion` en `sessionStorage` (`pagoplux:claim:<intentId>`, solo esa cadena, nunca datos del pagador) y lo **reclama de nuevo** al recargar; no hay limpieza de las claves de pedidos abandonados (están acotadas a la pestaña).
+**Pago en curso: 409 `PAYMENT_IN_PROGRESS` (ola 1).** Crear un pedido (`POST /api/tenant/pagoplux/intents` o `/api/public/pagoplux/intents`) responde **409 `PAYMENT_IN_PROGRESS`** con la propiedad `intentId` cuando ya existe un pedido **`CLAIMED` o `SETTLING`** de la misma `(institución, propósito, referencia canónica)` **creado en las últimas 24 h** (la ventana de casado). La comprobación va **después** de canonicalizar la referencia y **antes** de los topes: no gasta cupo. Un pedido `PENDING` **no** bloquea (un Paybox cerrado sin pagar debe poder reintentarse), ni los `PAID`, `REVIEW` o `EXPIRED`. **Qué ve el usuario:** `/pagar` lleva `?intent=<uuid>` en la URL (se pone con `history.replaceState` al crear el pedido) y, al recargar o al recibir el 409, **no muestra el formulario ni el Paybox**: reanuda la consulta del estado del pedido (nunca carga el Paybox; solo **vuelve a reclamar** el `id_transaccion` que la pestaña guardó en `sessionStorage`, si lo hay, más abajo) hasta `PAID`, `REVIEW` o `EXPIRED`, con el aviso «Ya hay un pago en curso para este concepto: te mostramos su estado en lugar de cobrarte otra vez». Si el pedido reanudado sigue `PENDING` o `EXPIRED` sin un `id_transaccion` guardado, se muestra el formulario con la advertencia «Tu pedido anterior no se completó…»; si es un pedido ajeno a la página (otro propósito) se trata como inexistente; si tras 60 s no se resuelve, ofrece «Empezar de nuevo» (solo si la pestaña no pagó: sin `id_transaccion` en juego ni guardado). Si el pedido caduca **después de que el navegador informó un pago** y el servidor nunca aceptó el reclamo, la página dice «Estamos verificando tu pago» y pide **no volver a pagar** (se acredita cuando llegue el aviso; si no aparece en unas horas, soporte lo concilia con el panel). **Límite que hay que conocer:** un pedido `CLAIMED` atascado **bloquea la misma referencia durante 24 h** y la bandeja **no puede liberar un `CLAIMED`** (solo libera `REVIEW`); soporte debe **esperar** a que pase la ventana (después deja de bloquear y sigue en «Pedidos atascados») o **conciliar contra el panel** de PagoPlux y resolver a mano. **El 409 revela el `intentId` del pedido existente** a quien ya puede crear pedidos de esa referencia (los administradores de cobros de la institución, o quien conozca el id de la membresía): aceptado (ADR [[0130-pagoplux-cuarentena-y-pago-en-curso]]). Tras pagar y **antes** de que el reclamo llegue al servidor, el navegador guarda el `id_transaccion` en `sessionStorage` (`pagoplux:claim:<intentId>`, solo esa cadena, nunca datos del pagador) y lo **reclama de nuevo** al recargar; no hay limpieza de las claves de pedidos abandonados (están acotadas a la pestaña).
 
 **Comprobaciones de la ola 1 en el sandbox** (con la matriz de la tarea 17, en staging o con la institución de pruebas de §54.2):
 
@@ -3849,3 +3849,48 @@ cd frontend && E2E_PLATFORM_EMAIL=root@aulasvirtuales.cloud E2E_PLATFORM_PASSWOR
 ```
 
 Sin `E2E_PLATFORM_*` la spec se omite; **sin `APP_PAGOPLUX_HASH_PEPPER` en el backend también se omite**, con un mensaje que nombra la variable (la receta de `frontend/README.md` ya la incluye); sin `SETTINGS_MASTER_KEY` falla al activar con un mensaje que lo dice, y cualquier otro dato que falte para activar (422 `PAGOPLUX_INCOMPLETE`) también es un fallo. La suite fija los puertos 3000 (frontend) y 8080 (backend, o `E2E_API_BASE_URL`): con el 3000 ocupado por otro servicio la suite no arranca. `pnpm e2e -g …` también ejecuta el proyecto `video-service` (es el `teardown` de `chromium`).
+
+## 55. Contrapresión del pool, «Mis cursos» y topes de memoria (sin migración)
+
+ADR [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]]. Backend e infraestructura (`compose.prod.yml`), más un ajuste menor del frontend (tres pantallas dejan de confundir el 503 `SERVICE_BUSY` con un fallo de PayPal o de la búsqueda en vídeos): `make deploy-workers` antes o después del backend, el orden da igual. **Sin migración propia.** Sale en `v2.13.0`, junto con PagoPlux (§54, V60).
+
+**Memoria real** en el CT 103 (medida el 2026-11-19 con `v2.12.1` y poco tráfico: cada `app` 1,1–1,2 GiB, `platform-app` 1,0 GiB, `postgres` 127 MiB; el CT comparte RAM con los contenedores `tiendita-*`, de 1 GiB cada uno). Para volver a medir:
+
+```bash
+docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}'
+```
+
+Si una réplica de `app` ya usa más de 4 GB, o `platform-app` más de 2,5 GB, o `postgres` más de 3 GB, subir su tope en el `.env` de `infra/` antes de `deploy.sh`.
+
+**Variables nuevas, opcionales** (`.env` de `infra/`, ya declaradas en `compose.prod.yml`):
+- `APP_MEM_LIMIT` (6g, **por réplica**): la JVM toma el 75 % como heap máximo, 4,5 GB. Al subir `APP_REPLICAS`, revisar la suma: con dos réplicas los topes suman 20 GB de los 24 del CT.
+- `ADMIN_MEM_LIMIT` (4g): `platform-app`, heap máximo 1,6 GB (40 %).
+- `POSTGRES_MEM_LIMIT` (4g).
+- `DB_POOL_CONNECTION_TIMEOUT_MS` (10000): cuánto espera una petición por una conexión libre del pool. Antes 30 s.
+
+**Qué cambia:**
+- Con el pool agotado, o la base sin responder, la API responde **503 `SERVICE_BUSY`** con `Retry-After: 2` a los 10 s, en vez de un 500 a los 30 s. En el log, una línea `Database unavailable: <causa>` sin traza.
+- `GET /api/tenant/me/courses` hace un número fijo de consultas, sea cual sea el número de cursos.
+- `app`, `platform-app` y `postgres` tienen tope de memoria; al parar, Docker espera 45 s a las JVM y 60 s a Postgres (antes 10 s).
+
+**Comprobación tras desplegar:**
+
+```bash
+docker inspect --format '{{.Name}} mem={{.HostConfig.Memory}} grace={{.Config.StopTimeout}}' $(docker ps -q)
+```
+
+`mem` debe ser 6442450944 en las `app` y 4294967296 en `platform-app` y `postgres`; `grace`, 45 y 60. Si `mem` sale 0 y `docker compose up` avisó «Your kernel does not support memory limit capabilities», el CT no delega el controlador de memoria: el límite no se aplica (nada se rompe; revisar la configuración de cgroups del CT).
+
+```bash
+docker exec <contenedor de app> java -XX:+PrintFlagsFinal -version | grep MaxHeapSize
+```
+
+`MaxHeapSize` ≈ 4831838208 (4,5 GB).
+
+**Qué vigilar:**
+- Reinicios de `app` con `OOMKilled` (`docker inspect --format '{{.State.OOMKilled}}' <contenedor>`): el tope se queda corto, subir `APP_MEM_LIMIT`.
+- Líneas `Database unavailable` en el log: el pool de 8 se agota. Mirar qué lo retiene antes de subir `DB_POOL_SIZE`.
+
+**Humo:** el de §52. Con sesión, «Inicio» y «Cursos» de una institución cargan como antes.
+
+**Vuelta atrás:** `rollback.sh` a la etiqueta anterior (sin migración). Para quitar solo un tope sin volver atrás: `APP_MEM_LIMIT=0` en el `.env` y recrear `app`.

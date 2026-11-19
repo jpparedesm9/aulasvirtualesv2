@@ -8,11 +8,25 @@ import { env } from '@/lib/env';
 import { getPublicDirectory, getPublicPlans } from '@/lib/landing/server';
 import { platformAccessHref } from '@/lib/platform-access';
 
+/**
+ * Metadatos de la landing en el idioma de la persona (título y descripción salen de `messages/*.json`). La canónica y la URL de Open Graph
+ * apuntan al dominio principal real; en desarrollo (`localhost`) se omiten para no publicar una dirección que no existe. No hay `sitemap.xml`
+ * ni `robots.txt`: la app sirve el apex y los campus de cada institución desde las mismas rutas, y esos archivos tendrían que decidir por host.
+ */
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('landing');
+  const locale = await getLocale();
   const title = t('metaTitle');
   const description = t('metaDescription');
-  return { title, description, openGraph: { title, description, type: 'website', siteName: 'Aulas Virtuales' }, twitter: { card: 'summary', title, description } };
+  const { APP_BASE_DOMAIN } = env();
+  const url = APP_BASE_DOMAIN === 'localhost' ? undefined : `https://${APP_BASE_DOMAIN}`;
+  return {
+    title,
+    description,
+    ...(url ? { alternates: { canonical: url } } : {}),
+    openGraph: { title, description, type: 'website', siteName: 'AulasVirtuales', locale: locale === 'en' ? 'en_US' : 'es_LA', ...(url ? { url } : {}) },
+    twitter: { card: 'summary', title, description },
+  };
 }
 
 export default async function PlatformLandingPage() {

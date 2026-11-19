@@ -58,7 +58,10 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // Recorte (bloque 5 del repaso, 2026-11-16): el editor de contenido (≈30 KB) iba con `next/dynamic` y contaba, pero solo se monta al pulsar
 // «Editar contenido» (o con `?edit=1`, enlace del personal): pasa a `React.lazy` según la REGLA. La ficha queda en 294 KB (265 inicial + 29 lazy)
 // y vuelve al límite general de 300: se quita su excepción. La carga por defecto es la rejilla de unidades; el muro y el calendario siguen contando.
-const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/design': 306 };
+// Zonas de mensajes (ADR-0128, 2026-11-19): `ZoneMessagesClient` (310 bytes con gzip) entra en el JS inicial de todas las rutas. A cambio el
+// documento HTML deja de llevar el catálogo de traducciones entero (≈95 KB con gzip), que este script no mide. /tenant/design estaba en el
+// borde del redondeo y pasa de 306 a 307 KB: límite 307. /tenant/admin/site sigue en 311.
+const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 311, '/tenant/design': 307 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));

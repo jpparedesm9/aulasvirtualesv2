@@ -612,9 +612,11 @@ public class EnrollmentService implements Enrollments {
         UUID me = userId();
         Map<UUID, List<Enrollment>> byCourse = enrollments.findByUserIdAndEffectiveTrue(me).stream()
                 .collect(Collectors.groupingBy(Enrollment::getCourseId));
+        // Los ocultos se calculan de una vez: `isHiddenFor` por curso releía todas las categorías en cada vuelta.
+        Set<UUID> hidden = courses.hiddenForAmong(byCourse.keySet(), me);
         List<MyCourse> out = new ArrayList<>();
         for (CourseView c : courses.findAll(byCourse.keySet())) {
-            if (courses.isHiddenFor(c.id(), me)) continue;
+            if (hidden.contains(c.id())) continue;
             List<Enrollment> list = byCourse.get(c.id());
             Instant ends = list.stream().map(Enrollment::getEndsAt).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
             if (list.stream().anyMatch(e -> e.getEndsAt() == null)) ends = null;       // alguna matrícula sin fin: acceso indefinido

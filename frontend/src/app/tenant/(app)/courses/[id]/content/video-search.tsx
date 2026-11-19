@@ -29,7 +29,8 @@ export function VideoSearch({ courseId, preview = false }: { courseId: string; p
   const [state, setState] = useState<State>({ status: 'idle' });
 
   const errorMessage = (e: unknown) => {
-    if (isApiError(e) && e.status === 503) return t('searchNotReady');
+    // 503 SERVICE_BUSY es el servidor saturado (ADR-0129), no un vídeo sin transcribir: cae al error genérico.
+    if (isApiError(e) && e.status === 503 && e.code !== 'SERVICE_BUSY') return t('searchNotReady');
     if (isApiError(e) && e.status === 429) return t('searchRateLimited');
     if (isApiError(e) && (e.status === 422 || e.status === 400)) return t('searchInvalid');
     return t('searchError');

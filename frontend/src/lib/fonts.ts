@@ -2,9 +2,10 @@ import { Fraunces, Geist, Geist_Mono, IBM_Plex_Sans, Inter, Merriweather, Nunito
 
 export const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap' });
 export const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono', display: 'swap' });
-export const fraunces = Fraunces({ subsets: ['latin'], variable: '--font-fraunces', display: 'swap', axes: ['opsz'] });
+/** Fraunces solo la usan los numerales (`ds-numeral`) y los temas que la eligen: la landing no la necesita, así que no se precarga (menos bytes en el camino crítico). */
+export const fraunces = Fraunces({ subsets: ['latin'], variable: '--font-fraunces', display: 'swap', axes: ['opsz'], preload: false });
 /**
- * Solo Geist, Geist Mono y Fraunces (tema de referencia/marca) se precargan en cada página. Las demás familias de la lista cerrada
+ * Solo Geist y Geist Mono (la voz de la plataforma) se precargan en cada página. Las demás familias de la lista cerrada
  * llevan `preload: false`: el navegador baja sus archivos solo si los estilos calculados las referencian (tema que las use).
  */
 export const inter = Inter({ subsets: ['latin'], preload: false, variable: '--font-inter', display: 'swap' });

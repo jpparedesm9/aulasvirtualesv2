@@ -37,6 +37,11 @@ services:
     image: aulasvirtuales/backend:${APP_VERSION:?APP_VERSION es obligatoria}
     build: ../backend
     restart: unless-stopped
+    # Tope de memoria POR RÉPLICA (docs/deploy.md §55, ADR-0129). La JVM toma el 75 % como heap máximo (JAVA_TOOL_OPTIONS de la imagen):
+    # con 6g, 4,5 GB. Sin tope cada réplica calculaba su heap sobre toda la RAM del servidor. Al subir APP_REPLICAS, revisar la suma.
+    mem_limit: ${APP_MEM_LIMIT:-6g}
+    # Cierre ordenado: Spring espera hasta 30 s a las peticiones en curso y 10 s a la cola de correo; Docker mataba el proceso a los 10 s.
+    stop_grace_period: 45s
     logging:
       driver: json-file
       options:
@@ -54,6 +59,8 @@ services:
       DB_MIGRATION_USER: ${DB_MIGRATION_USER:-aulas}
       DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?DB_MIGRATION_PASSWORD es obligatoria}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-8}
+      # Espera máxima por una conexión del pool, en ms; agotada, la petición recibe 503 SERVICE_BUSY (docs/deploy.md §55).
+      DB_POOL_CONNECTION_TIMEOUT_MS: ${DB_POOL_CONNECTION_TIMEOUT_MS:-10000}
       # Cálculos de Argon2 a la vez por réplica (docs/deploy.md §53). 0 = automático: núcleos visibles, entre 2 y 8.
       APP_SECURITY_PASSWORD_HASH_CONCURRENCY: ${APP_SECURITY_PASSWORD_HASH_CONCURRENCY:-0}
       APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
@@ -116,6 +123,9 @@ services:
   platform-app:
     image: aulasvirtuales/backend:${APP_VERSION:?APP_VERSION es obligatoria}
     restart: unless-stopped
+    # Tope de memoria (docs/deploy.md §55): con MaxRAMPercentage=40, 4g dan 1,6 GB de heap máximo. Mismo cierre ordenado que `app`.
+    mem_limit: ${ADMIN_MEM_LIMIT:-4g}
+    stop_grace_period: 45s
     logging:
       driver: json-file
       options:
@@ -132,6 +142,7 @@ services:
       DB_USER: ${DB_USER:-aulas_app}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatoria}
       DB_POOL_SIZE: ${DB_POOL_SIZE_ADMIN:-4}
+      DB_POOL_CONNECTION_TIMEOUT_MS: ${DB_POOL_CONNECTION_TIMEOUT_MS:-10000}
       APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
       AUTH_ISSUER: ${AUTH_ISSUER:-https://${APP_BASE_DOMAIN}}
       AUTH_JWT_PRIVATE_KEY_PEM: ${AUTH_JWT_PRIVATE_KEY_PEM:?AUTH_JWT_PRIVATE_KEY_PEM es obligatoria}
@@ -172,6 +183,10 @@ services:
   postgres:
     image: postgres:17
     restart: unless-stopped
+    # Tope de memoria (docs/deploy.md §55) y margen para el apagado: Postgres cierra con un checkpoint; si Docker lo mata a los 10 s
+    # arranca después con recuperación de fallos.
+    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
+    stop_grace_period: 60s
     logging:
       driver: json-file
       options:

@@ -11,13 +11,17 @@ tags: [memoria, indice]
 
 ## Mapa
 - [[estado-actual]] — dónde estamos hoy
-- Cobros con PagoPlux (procesador principal junto a PayPal; investigación 2026-11-18, Plan 1 construido y fusionado en `main` sin desplegar, **ola 1 de correcciones 2026-11-19 en la rama `claude/pagoplux-ola1-correcciones`**): [[pagoplux-estudio-de-integracion]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] (propuesta) · [[0126-pagoplux-cuarentena-y-pago-en-curso]] (aceptada: cuarentena con 200, pago en curso con 409, lista de avisos y un solo saneador; V61) · [[0009-integracion-pagoplux]] (tarea con borrador de respuesta a PagoPlux) · despliegue `docs/deploy.md` §54
+- Cobros con PagoPlux (procesador principal junto a PayPal; investigación 2026-11-18, Plan 1 construido y fusionado en `main` sin desplegar, **ola 1 de correcciones 2026-11-19 en la rama `claude/pagoplux-ola1-correcciones`**): [[pagoplux-estudio-de-integracion]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] (propuesta) · [[0130-pagoplux-cuarentena-y-pago-en-curso]] (aceptada: cuarentena con 200, pago en curso con 409, lista de avisos y un solo saneador; V61) · [[0009-integracion-pagoplux]] (tarea con borrador de respuesta a PagoPlux) · despliegue `docs/deploy.md` §54
+- Marca de plataforma: verde bosque + logo de nube en la landing (2026-11-19, rama sin fusionar): [[0126-marca-de-plataforma-verde-bosque-y-logo-de-nube]]
+- Landing rediseñada sin adornos, con IA, seguridad y precios comparables (2026-11-19, rama sin fusionar): [[0127-rediseno-estrategico-de-la-landing-sin-adornos]]
 - [[objetivos]] — a dónde vamos
 - [[decisions/README|Decisiones (ADR)]]
 - [[backlog]] — tareas pendientes
 - [[aprendizajes]] — conocimiento acumulado
 - [[didactica-analitica]] — reunión con Jessica (2026-10-19): marco de 6 componentes, alcance propuesto para Freddy y hoja de ruta; documento `docs/didactica-analitica-alcance-y-hoja-de-ruta.docx`
 - [[rendimiento-frontend-diagnostico]] — por qué las páginas de institución son lentas y la estrategia por fases (2026-10-17)
+- Traducciones por zona (el catálogo ya no viaja entero en cada HTML): [[0128-mensajes-de-traduccion-por-zona]] · mapa en `frontend/src/i18n/zones.ts`, vigilado por `zones.test.ts` · **en `main` (`0493882e`) y desplegado en producción el 2026-11-19**
+- Backend, ganancias baratas de la auditoría (espera del pool de 10 s con 503 `SERVICE_BUSY`, «Mis cursos» sin consultas por curso, topes de memoria y cierre ordenado en `compose.prod.yml`): [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]] · `docs/deploy.md` §55 · **desplegado en producción como `v2.13.0` (2026-11-19)**, la versión que también sacó PagoPlux (V60, apagado) y todo lo que había en `main`
 - [[rendimiento-backend-auditoria]] — auditoría de carga y concurrencia del backend: archivos por S3, pool de conexiones, camino caliente y tareas de fondo (2026-11-16, propuesta, sin medidas)
 - Precios v2 [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] (implementado) · exención [[0103-exencion-de-cobros-por-institucion]] · cupones por correo [[0102-cupones-de-invitacion-por-correo]] · spec `docs/superpowers/specs/2026-11-06-modelo-de-precios-v2-diseno.md` · plan `docs/superpowers/plans/2026-11-06-modelo-de-precios-v2.md` · despliegue `docs/deploy.md` §35–§36
 - Cobros: dinero correcto [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] (en `main`, desplegado como `v2.0.0`) · spec `docs/superpowers/specs/2026-11-09-cobros-dinero-correcto-diseno.md` · despliegue `docs/deploy.md` §37

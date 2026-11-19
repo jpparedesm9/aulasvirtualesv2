@@ -26,6 +26,8 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ProblemAdvice.class);
     private static final String TYPE_BASE = "https://aulasvirtuales.cloud/problems/";
+    /** Reintento sugerido en un 503 SERVICE_BUSY: lo que tarda en soltarse una conexión en una petición normal, con margen. */
+    private static final int RETRY_AFTER_BUSY_SECONDS = 2;
     private final Messages messages;
 
     public ProblemAdvice(Messages messages) {
@@ -73,6 +75,24 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
             log.warn("Data integrity violation: constraint={} sqlState={}", constraint, sql.getSQLState());
         }
         return problem(ErrorCode.CONFLICT);
+    }
+
+    /**
+     * El pool no entregó una conexión dentro de {@code spring.datasource.hikari.connection-timeout}, o la base no responde: 503
+     * {@code SERVICE_BUSY} con reintento sugerido, no 500 (ADR-0129). Una sola línea con la causa y sin traza: bajo saturación llegan
+     * cientos iguales. El mensaje de Hikari y el del driver al conectar no llevan datos de personas.
+     */
+    @ExceptionHandler({org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.jdbc.CannotGetJdbcConnectionException.class,
+            org.springframework.dao.DataAccessResourceFailureException.class})
+    public ResponseEntity<ProblemDetail> handleDatabaseUnavailable(Exception ex) {
+        Throwable root = ex;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        log.warn("Database unavailable: {}: {}", root.getClass().getSimpleName(), root.getMessage());
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(RETRY_AFTER_BUSY_SECONDS));
+        return ResponseEntity.status(ErrorCode.SERVICE_BUSY.status()).headers(headers).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problem(ErrorCode.SERVICE_BUSY));
     }
 
     @ExceptionHandler(Exception.class)

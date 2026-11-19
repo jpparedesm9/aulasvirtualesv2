@@ -278,7 +278,7 @@ function GrantDialog({ tenantId, plans, onClose }: { tenantId: string; plans: Bi
       } catch (e) {
         if (!isApiError(e)) throw e;
         // Los fallos de PayPal (502/503) y de validación llegan con textos técnicos del backend: se explican en términos del flujo.
-        const message = e.status === 404 ? t('errTenantGone') : e.status === 502 || e.status === 503 ? t('errPaypal') : e.status === 422 ? t('errGrant') : e.message || te('generic');
+        const message = e.status === 404 ? t('errTenantGone') : e.status === 502 || (e.status === 503 && e.code !== 'SERVICE_BUSY') ? t('errPaypal') : e.status === 422 ? t('errGrant') : e.message || te('generic');
         throw new ApiError(e.status, e.code, message, e.fieldErrors, e.problem);
       }
     },

@@ -8,6 +8,14 @@ tags: [tarea, backlog, pagoplux, cobros, frente-e, calificador, cuestionarios, s
 
 Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `estado`, `fecha`, `tags`. Ver la vista en [[dashboard.base|Dashboard]].
 
+## Tras `v2.13.0` (2026-11-19) — ver [[estado-actual]] y [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]]
+- [ ] **El 503 `SERVICE_BUSY` no cubre los filtros.** Con el pool agotado o la base reiniciándose, una petición que resuelve la institución con la caché fría falla en `TenantContextFilter` (antes de Spring MVC) y sale como 500 con traza `ERROR` de Tomcat. Visto una vez durante el despliegue. Arreglo: capturar ahí las mismas tres excepciones y escribir el problema con `ProblemAdvice.write`.
+- [ ] **Fijar `APP_PAGOPLUX_HASH_PEPPER`** en `/opt/aulasvirtuales-env/.env` (dueño; `docs/deploy.md` §54.1) antes de activar PagoPlux. No se generó en el despliegue.
+- [ ] **`make e2e-mobile` no se ejecutó antes de etiquetar `v2.13.0`** (puerto 3000 ocupado por un contenedor ajeno). Correrla con el puerto libre; cubre el reflow a 320 px y axe sobre la landing rediseñada.
+- [ ] `TenantSuspensionCancelsBillingTest.sixHundredMembershipsAreAllCancelledAtPayPalInTwoTicks` es intermitente en la suite completa (599 en vez de 600 tras `suspend()`; pasa sola 3 de 3). Sospecha: un tick del reintento de bajas corre entre la suspensión y la aserción.
+- [ ] Revisar con sesión en producción: «Inicio», «Cursos», un curso y administración (las zonas de traducción y `v2.13.0` se verificaron con sesión solo en local).
+- [ ] Un cambio en la definición de `postgres` en `compose.prod.yml` hace que `deploy.sh` recree la base en el paso de escalado (unos segundos sin base, además del canario). Avisarlo en el runbook de la versión que lo lleve.
+
 ## Integración de PagoPlux (2026-11-18)
 - [ ] [[0009-integracion-pagoplux]] — investigación hecha ([[pagoplux-estudio-de-integracion]]); sin código. Falta: enviar modalidad («Ambas») y formulario sandbox, pedir la API REST, revisión legal y tributaria, decidir IVA y establecimiento, y aceptar [[0125-pagoplux-procesador-principal-junto-a-paypal]].
 
@@ -1382,7 +1390,7 @@ Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-
 
 Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] · [[pagoplux-estudio-de-integracion]] · `docs/deploy.md` §54. Revisión de **solo lectura** de `main` en `8f583846` (merge del PR #4); no se ejecutaron pruebas ni build. Sin críticos verificados: no hay ruta de doble acreditación ni de acceso sin aviso `PAGADO` autenticado. **Veredicto:** sandbox sí (en staging con base propia, tras I1; C6 ya está en `main`); producción no hasta cerrar I1–I5, la tarea 17, el RUC societario y el huérfano de PayPal de la sección anterior. Lo que ya estaba en la sección anterior o en el ledger no se repite aquí.
 
-**Ola 1 de correcciones (2026-11-19, rama `claude/pagoplux-ola1-correcciones`, sin fusionar ni desplegar):** cerrados **I1, I3, I5, I6** y los menores baratos (abajo, con fecha); decisiones en [[0126-pagoplux-cuarentena-y-pago-en-curso]], despliegue en `docs/deploy.md` §54 (V61) y seguimientos en «PagoPlux, ola 1: seguimientos». **Siguen pendientes I2, I4, I7, I8 y «Preguntas para PagoPlux o el sandbox»: esperan las llaves del sandbox, que ya vienen en camino (decisión del usuario, 2026-11-19).**
+**Ola 1 de correcciones (2026-11-19, rama `claude/pagoplux-ola1-correcciones`, sin fusionar ni desplegar):** cerrados **I1, I3, I5, I6** y los menores baratos (abajo, con fecha); decisiones en [[0130-pagoplux-cuarentena-y-pago-en-curso]], despliegue en `docs/deploy.md` §54 (V61) y seguimientos en «PagoPlux, ola 1: seguimientos». **Siguen pendientes I2, I4, I7, I8 y «Preguntas para PagoPlux o el sandbox»: esperan las llaves del sandbox, que ya vienen en camino (decisión del usuario, 2026-11-19).**
 
 **Importantes (antes de activar en producción):**
 
@@ -1410,7 +1418,7 @@ Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-
 
 ## PagoPlux, ola 1: seguimientos (2026-11-19)
 
-Contexto: [[0126-pagoplux-cuarentena-y-pago-en-curso]] · [[0009-integracion-pagoplux]] · `docs/deploy.md` §54 · rama `claude/pagoplux-ola1-correcciones`. Menores que la revisión de cada tarea dejó diferidos; ninguno bloquea el sandbox. La revisión final de la ola (2026-11-19) añadió los dos de prioridad alta de abajo y arregló en la propia rama el 500 a un `PAGADO` ilegible (Ruling 6), el id numérico en la cuarentena, `restartable` (M3) y el mensaje por campo de un 422 `payer.*` (M4).
+Contexto: [[0130-pagoplux-cuarentena-y-pago-en-curso]] · [[0009-integracion-pagoplux]] · `docs/deploy.md` §54 · rama `claude/pagoplux-ola1-correcciones`. Menores que la revisión de cada tarea dejó diferidos; ninguno bloquea el sandbox. La revisión final de la ola (2026-11-19) añadió los dos de prioridad alta de abajo y arregló en la propia rama el 500 a un `PAGADO` ilegible (Ruling 6), el id numérico en la cuarentena, `restartable` (M3) y el mensaje por campo de un 422 `payer.*` (M4).
 
 **Prioridad ALTA: antes de habilitar PagoPlux en producción** (revisión final de la ola, I-1 c e I-2)
 - [ ] **Acción de bandeja «Registrar aviso» sobre una fila de cuarentena `PAGADO`** (I-1 c): el operador introduce el `id_transaccion` y el importe leídos del panel de PagoPlux y una nota; crea un `pagoplux_event` manual que cae en «Avisos sin casar», desde donde se usa «Vincular a pedido». Requiere **V62** con `resolved_at` en `pagoplux_rejected_notice` (la fila queda resuelta y deja de contar). Restaura la traza `billing_payment` y el asiento del libro mayor que una concesión manual no deja. Con el 500 del Ruling 6 un `PAGADO` ilegible se reintenta, pero si el reintento no llega (o PagoPlux no reintenta 5xx) esta es la única vía con traza contable.

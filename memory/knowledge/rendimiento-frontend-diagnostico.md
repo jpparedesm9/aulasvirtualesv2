@@ -2,8 +2,8 @@
 tipo: conocimiento
 estado: propuesta
 fecha: 2026-10-17
-actualizado: 2026-10-17
-tags: [conocimiento, rendimiento, frontend, cloudflare, workers, bff, latencia]
+actualizado: 2026-11-19
+tags: [conocimiento, rendimiento, frontend, cloudflare, workers, bff, latencia, i18n]
 ---
 
 # Rendimiento del frontend: diagnóstico y estrategia (2026-10-17)
@@ -120,5 +120,41 @@ for i in 1 2 3 4 5 6 7 8; do curl -sS -o /dev/null --compressed -w "%{time_start
 - Cabecera `cf-placement` en cualquier respuesta del Worker.
 - En el navegador: `performance.getEntriesByType('navigation')[0].responseStart` y el número de 304 en `/_next/static`.
 - Pendiente: medir con **sesión** (ficha del curso, `/courses`, panel) en `testing`; hoy no hay usuario de prueba y las cifras autenticadas son estimación a partir del código.
+
+## 5. Revisión del 2026-11-19 (solo lectura, medidas en producción desde Ecuador)
+
+> [!abstract] Resumen
+> Las fases 1 a 3 siguen vigentes ([[0081-rendimiento-fase-1-headers-smart-placement]], [[0082-rendimiento-fase-2-cache-incremental-por-colo]], [[0083-rendimiento-fase-3-cascada-ssr-y-placement-hint]]). Quedan dos costes grandes: **el catálogo de traducciones entero viaja en cada documento HTML** (hallazgo nuevo) y **cada llamada al backend cuesta 230–460 ms** por la distancia Ecuador ↔ Alemania (fase 4, sin empezar). No se cambió código.
+
+| Medida | Valor |
+|---|---|
+| TTFB `aulasvirtuales.cloud/` (caché caliente) | 0,19–0,25 s (una muestra fría: 3,86 s) |
+| TTFB `testing…/` (caché caliente) | 0,20–0,29 s (fría: 1,07 s) |
+| TTFB `testing…/login` | 0,35–0,42 s |
+| `/bff/auth/session` (solo Worker, sin backend) | 0,06–0,09 s |
+| `/bff/public/auth-methods` (Worker → backend) | 0,23–0,46 s |
+| `api.…/actuator/health/readiness` directo | TCP 0,18–0,26 s; total 0,6–0,8 s |
+| `cf-placement` | `local-GYE` (el *placement hint* no actúa; el Worker ya corre en Guayaquil) |
+| Chunks `/_next/static` | `immutable`, `cf-cache-status: HIT` |
+
+### 5.1 El catálogo de traducciones va entero en cada HTML
+
+> [!success] Resuelto y desplegado en producción el 2026-11-19 (`main` `0493882e`)
+> Zonas de mensajes: [[0128-mensajes-de-traduccion-por-zona]]. HTML con gzip: landing del apex 115 → 34 KB, `/login` de institución 97 → 9 KB, portada de institución 101 → 15 KB.
+
+`app/layout.tsx` pasa `messages={await getMessages()}` a `<Providers>` e `i18n/request.ts` carga `messages/<locale>.json` completo. Medido en `testing…/login`: HTML de **343 KB sin comprimir y 97 KB con gzip**, de los que **329 KB son el payload RSC con el catálogo**. `es.json` pesa 320 KB (95 KB con gzip), 56 espacios de nombres: `admin` 15 %, `quiz` 9,6 %, `gradebook` 6,6 %, `platformBilling` 5,8 %, `landing` 5,1 %. Un visitante del landing o de `/login` descarga y analiza las cadenas de la consola de plataforma, del libro de notas y de los cuestionarios. En octubre el HTML medía 55–65 KB: crece con cada función. Además el Worker serializa el catálogo en cada SSR.
+
+Arreglo: enviar al cliente solo los espacios de nombres de cada zona (`pick` de los mensajes en un `NextIntlClientProvider` por grupo de rutas: landing, público de institución, aplicación, administración, consola). 336 componentes de cliente usan `useTranslations`, así que hace falta un mapa zona → espacios de nombres y una prueba que falle si un componente usa uno que su zona no envía. Estimado: landing y `/login` de ~100 KB a 10–20 KB con gzip.
+
+### 5.2 Cada salto al backend cuesta 230–460 ms
+
+Con el Worker en GYE y el backend en Alemania, una respuesta que no toca el backend tarda 60–90 ms y una que sí lo toca 230–460 ms. Es el piso de cada `useApiQuery`, de cada mutación y de cada SSR con sesión (`/me` no se cachea). Mover el Worker (hint) ya no arregla nada: con una sola ronda por petición el salto largo se paga igual. Solo la fase 4 lo baja: backend en el este de EE. UU. (RTT estimado desde Ecuador 60–80 ms, sin medir).
+
+### 5.3 Menores
+
+- `getAuthMethods` usa `cache: 'no-store'`: `/login` paga un salto al backend en cada carga (0,35–0,42 s frente a 0,20–0,29 s de la portada). Con `revalidate: 60` quedaría como la portada.
+- Ruta fría (caché del colo caducada a los 60 s): 1,07 s en `testing…/` y una muestra de 3,86 s en el apex. La fase 2b (`tagCache` + `cachePurge`) permitiría alargar `revalidate` de tenant, tema y portada.
+- `experimental.staleTimes.dynamic` no está definido: volver a una página ya visitada repite el SSR. Valorar 30 s (riesgo: `initialData` viejo).
+- El cliente ya está cuidado: `staleTime` 30 s por defecto, `initialData` en 75 sitios, 129 cargas diferidas, sondeo de avisos cada 60 s en pausa con la pestaña oculta.
 
 Relacionado: [[0018-frontend-bff-cloudflare]] · [[0010-frontend-accesibilidad-presupuesto]] · [[infra-produccion]] · [[estado-actual]]

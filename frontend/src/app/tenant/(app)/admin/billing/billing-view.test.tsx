@@ -185,6 +185,7 @@ describe('BillingView', () => {
     [409, 'BILLING_STATE', 'Ya tienes un cambio programado. Cancélalo para elegir otro plan.'],
     [429, 'RATE_LIMITED', 'Demasiados intentos. Inténtalo más tarde.'],
     [503, 'PAYPAL_NOT_CONFIGURED', 'Los cobros aún no están configurados en la plataforma.'],
+    [503, 'SERVICE_BUSY', 'Algo ha fallado. Inténtalo de nuevo.'],   // servidor saturado (ADR-0129): no es un fallo de la configuración de cobros
     [502, 'PAYPAL_ERROR', 'PayPal no respondió. Inténtalo de nuevo en unos minutos.'],
     [422, 'VALIDATION', 'Algo ha fallado. Inténtalo de nuevo.'],
   ])('maps checkout error %i %s to a message', async (status, code, message) => {

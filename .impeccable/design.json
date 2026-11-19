@@ -1,0 +1,350 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-19T12:00:00Z",
+  "title": "Design System: AulasVirtuales",
+  "extensions": {
+    "colorMeta": {
+      "forest-600": {
+        "role": "primary",
+        "displayName": "Verde bosque de plataforma",
+        "canonical": "#295d38",
+        "tonalRamp": [
+          "#0e2417",
+          "#14301f",
+          "#183b23",
+          "#1f4a2c",
+          "#295d38",
+          "#3a7d4f",
+          "#5fa070",
+          "#93c4a0"
+        ]
+      },
+      "forest-700": {
+        "role": "primary",
+        "displayName": "Bosque profundo",
+        "canonical": "#1f4a2c",
+        "tonalRamp": [
+          "#0e2417",
+          "#14301f",
+          "#183b23",
+          "#1f4a2c",
+          "#295d38",
+          "#3a7d4f",
+          "#5fa070",
+          "#93c4a0"
+        ]
+      },
+      "forest-900": {
+        "role": "primary",
+        "displayName": "Bosque noche",
+        "canonical": "#14301f",
+        "tonalRamp": [
+          "#0e2417",
+          "#14301f",
+          "#183b23",
+          "#1f4a2c",
+          "#295d38",
+          "#3a7d4f",
+          "#5fa070",
+          "#93c4a0"
+        ]
+      },
+      "forest-200": {
+        "role": "secondary",
+        "displayName": "Bosque claro",
+        "canonical": "#c3dfcb",
+        "tonalRamp": [
+          "#295d38",
+          "#3a7d4f",
+          "#5fa070",
+          "#93c4a0",
+          "#c3dfcb",
+          "#e1efe5",
+          "#f1f7f2",
+          "#ffffff"
+        ]
+      },
+      "cloud-white": {
+        "role": "neutral",
+        "displayName": "Nube",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#2f2f2c",
+          "#6b6b64",
+          "#b4b4ac",
+          "#d3d3cd",
+          "#ebebe8",
+          "#f1f1ef",
+          "#f7f7f5",
+          "#ffffff"
+        ]
+      },
+      "app-ground": {
+        "role": "neutral",
+        "displayName": "Blanco cálido",
+        "canonical": "#faf9f5",
+        "tonalRamp": [
+          "#17221b",
+          "#5c685f",
+          "#aab9ae",
+          "#cbd7ce",
+          "#dfe8e1",
+          "#eff4ec",
+          "#faf9f5",
+          "#ffffff"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Tinta",
+        "canonical": "#17221b",
+        "tonalRamp": [
+          "#17221b",
+          "#27322b",
+          "#5c685f",
+          "#7c887f",
+          "#b0bab3",
+          "#cbd7ce",
+          "#dfe8e1",
+          "#f0f5f1"
+        ]
+      },
+      "sunken-ground": {
+        "role": "neutral",
+        "displayName": "Salvia",
+        "canonical": "#eff4ec",
+        "tonalRamp": [
+          "#17221b",
+          "#5c685f",
+          "#aab9ae",
+          "#cbd7ce",
+          "#dfe8e1",
+          "#e6f1e9",
+          "#eff4ec",
+          "#faf9f5"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display / H1",
+        "purpose": "Titular del hero, 700, blanco sobre verde."
+      },
+      "headline": {
+        "displayName": "Headline / H2",
+        "purpose": "Titular de cada sección de la portada."
+      },
+      "title": {
+        "displayName": "Title / H3",
+        "purpose": "Titular de bloque, plan y diferenciador."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Párrafos de apoyo a 40 a 64 ch."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Botones, enlaces de navegación y etiquetas de campo."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Direcciones y dominios (Geist Mono)."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-xl",
+        "value": "0 28px 64px rgba(15,15,12,0.12), 0 8px 20px rgba(15,15,12,0.05)",
+        "purpose": "Tarjetas que flotan sobre verde: alta del hero, ventana del campus de muestra y piezas de la sección de IA."
+      },
+      {
+        "name": "shadow-md",
+        "value": "0 6px 16px rgba(15,15,12,0.06), 0 2px 4px rgba(15,15,12,0.04)",
+        "purpose": "Fragmentos de interfaz."
+      },
+      {
+        "name": "shadow-sm",
+        "value": "0 2px 6px rgba(15,15,12,0.05), 0 1px 2px rgba(15,15,12,0.04)",
+        "purpose": "Tarjetas de plan de pago."
+      },
+      {
+        "name": "shadow-xs",
+        "value": "0 1px 2px rgba(15,15,12,0.04)",
+        "purpose": "Tarjetas de curso de la demostración."
+      },
+      {
+        "name": "shadow-focus",
+        "value": "0 0 0 4px rgba(41,93,56,0.22)",
+        "purpose": "Halo del focus-ring; el tema lo reasigna."
+      },
+      {
+        "name": "focus-ring-inverse",
+        "value": "outline: 2px solid #ffffff; outline-offset: 2px",
+        "purpose": "Foco sobre las bandas de verde bosque."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-strong",
+        "value": "cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "Entradas y respuestas; botones a 150 ms, entrada del hero a 400 a 500 ms."
+      },
+      {
+        "name": "ease-in-out-strong",
+        "value": "cubic-bezier(0.77, 0, 0.175, 1)",
+        "purpose": "Transiciones simétricas."
+      },
+      {
+        "name": "faq-height",
+        "value": "height 220ms var(--ease-out-strong)",
+        "purpose": "Despliegue de las preguntas frecuentes (details-content)."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "40rem"
+      },
+      {
+        "name": "lg",
+        "value": "64rem"
+      },
+      {
+        "name": "sidebar",
+        "value": "64rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button (accent del tema)",
+      "kind": "button",
+      "refersTo": "button-brand-primary",
+      "description": "Botón principal de la app y del alta; verde bosque por defecto, color de la institución dentro de un campus.",
+      "html": "<button class=\"ds-btn-primary\">Crear mi campus</button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; height:48px; padding:0 32px; border:0; border-radius:14px; background:var(--accent,#295d38); color:var(--fg-on-brand,#fff); font:500 1rem/1 var(--font-sans,Geist,system-ui,sans-serif); letter-spacing:-0.02em; cursor:pointer; transition:background-color 150ms cubic-bezier(.23,1,.32,1), transform 150ms cubic-bezier(.23,1,.32,1); } .ds-btn-primary:hover { background:var(--accent-hover,#1f4a2c); } .ds-btn-primary:active { transform:scale(.98); } .ds-btn-primary:focus-visible { outline:2px solid var(--border-focus,#3a7d4f); outline-offset:2px; box-shadow:var(--shadow-focus,0 0 0 4px rgba(41,93,56,.22)); }"
+    },
+    {
+      "name": "On-green Button",
+      "kind": "button",
+      "refersTo": "button-on-green",
+      "description": "CTA blanco sobre las bandas de verde bosque (cabecera).",
+      "html": "<div class=\"ds-on-green-stage\"><a class=\"ds-btn-on-green\" href=\"#crear\">Crear mi campus</a></div>",
+      "css": ".ds-on-green-stage { background:#295d38; padding:24px; } .ds-btn-on-green { display:inline-flex; align-items:center; justify-content:center; height:40px; padding:0 24px; border-radius:10px; background:#fff; color:#1f4a2c; font:500 .875rem/1 var(--font-sans,Geist,system-ui,sans-serif); letter-spacing:-0.02em; text-decoration:none; transition:background-color 150ms cubic-bezier(.23,1,.32,1), transform 150ms cubic-bezier(.23,1,.32,1); } .ds-btn-on-green:hover { background:#f1f7f2; } .ds-btn-on-green:active { background:#e1efe5; transform:scale(.98); } .ds-btn-on-green:focus-visible { outline:2px solid #fff; outline-offset:2px; }"
+    },
+    {
+      "name": "Strong Button",
+      "kind": "button",
+      "refersTo": "button-strong",
+      "description": "Acción de peso sobre papel claro (precios, respaldo).",
+      "html": "<button class=\"ds-btn-strong\">Escribirnos</button>",
+      "css": ".ds-btn-strong { display:inline-flex; align-items:center; height:48px; padding:0 32px; border:0; border-radius:14px; background:var(--fill-strong,#14301f); color:var(--fg-on-strong,#fff); font:500 .875rem/1 var(--font-sans,Geist,system-ui,sans-serif); cursor:pointer; transition:background-color 150ms cubic-bezier(.23,1,.32,1); } .ds-btn-strong:hover { background:var(--fill-strong-hover,#0e2417); } .ds-btn-strong:focus-visible { outline:2px solid var(--border-focus,#3a7d4f); outline-offset:2px; box-shadow:var(--shadow-focus,0 0 0 4px rgba(41,93,56,.22)); }"
+    },
+    {
+      "name": "Name Field",
+      "kind": "input",
+      "refersTo": "form-card",
+      "description": "Campo del alta del hero: 48 px, borde por defecto, foco con halo.",
+      "html": "<input class=\"ds-input\" placeholder=\"Nombre de tu institución\" />",
+      "css": ".ds-input { box-sizing:border-box; width:100%; height:48px; padding:0 16px; border:1px solid var(--border-default,#cbd7ce); border-radius:14px; background:var(--bg-surface,#fff); color:var(--fg-primary,#17221b); font:400 1rem/1.4 var(--font-sans,Geist,system-ui,sans-serif); } .ds-input::placeholder { color:var(--fg-subtle,#7c887f); } .ds-input:focus-visible { outline:2px solid var(--border-focus,#3a7d4f); outline-offset:2px; border-color:var(--border-focus,#3a7d4f); box-shadow:var(--shadow-focus,0 0 0 4px rgba(41,93,56,.22)); }"
+    },
+    {
+      "name": "Landing Navigation",
+      "kind": "nav",
+      "refersTo": "band-forest",
+      "description": "Barra fija de 64 px sobre verde bosque con logotipo blanco, enlaces y CTA blanco.",
+      "html": "<header class=\"ds-nav\"><span class=\"ds-logo\"><svg viewBox=\"0 0 64 42\" fill=\"currentColor\" width=\"40\" height=\"26\" aria-hidden=\"true\"><circle cx=\"13.5\" cy=\"29.5\" r=\"10.5\"/><circle cx=\"27\" cy=\"16\" r=\"14.5\"/><circle cx=\"48\" cy=\"27\" r=\"13\"/><rect x=\"13.5\" y=\"19\" width=\"34.5\" height=\"21\"/></svg><span>AulasVirtuales</span></span><a class=\"ds-nav-link\" href=\"#\">Cómo funciona</a><a class=\"ds-nav-link\" href=\"#\">Funciones</a><a class=\"ds-nav-cta\" href=\"#\">Crear mi campus</a></header>",
+      "css": ".ds-nav { display:flex; align-items:center; gap:12px; height:64px; padding:0 24px; background:#295d38; border-bottom:1px solid rgba(255,255,255,.1); color:#fff; } .ds-logo { display:inline-flex; align-items:center; gap:8px; margin-right:16px; font:700 1.25rem/1 var(--font-display,Geist,system-ui,sans-serif); letter-spacing:-0.035em; } .ds-nav-link { padding:8px 12px; border-radius:10px; color:#e1efe5; font:400 .875rem/1 var(--font-sans,Geist,system-ui,sans-serif); text-decoration:none; transition:background-color 150ms, color 150ms; } .ds-nav-link:hover { background:rgba(255,255,255,.1); color:#fff; } .ds-nav-link:focus-visible, .ds-nav-cta:focus-visible { outline:2px solid #fff; outline-offset:2px; } .ds-nav-cta { margin-left:auto; display:inline-flex; align-items:center; height:40px; padding:0 24px; border-radius:10px; background:#fff; color:#1f4a2c; font:500 .875rem/1 var(--font-sans,Geist,system-ui,sans-serif); text-decoration:none; } .ds-nav-cta:hover { background:#f1f7f2; }"
+    },
+    {
+      "name": "Form Card on Green",
+      "kind": "card",
+      "refersTo": "form-card",
+      "description": "CARD_ON_GREEN: tarjeta blanca de 24 px con shadow-xl que sostiene el formulario sobre el verde.",
+      "html": "<div class=\"ds-green-stage\"><div class=\"ds-card\"><strong>Nombre de tu institución</strong><span>aula-ejemplo.aulasvirtuales.cloud</span></div></div>",
+      "css": ".ds-green-stage { background:#295d38; padding:32px; } .ds-card { display:grid; gap:12px; padding:20px; border-radius:24px; background:var(--bg-surface,#fff); color:var(--fg-default,#27322b); box-shadow:0 28px 64px rgba(15,15,12,.12), 0 8px 20px rgba(15,15,12,.05), 0 0 0 1px rgba(0,0,0,.05); font:400 .875rem/1.4 var(--font-sans,Geist,system-ui,sans-serif); } .ds-card strong { color:var(--fg-primary,#17221b); font-weight:500; } .ds-card span { font-family:var(--font-mono,'Geist Mono',ui-monospace,monospace); color:var(--fg-muted,#5c685f); }"
+    },
+    {
+      "name": "Cloud Mark and Logotype",
+      "kind": "custom",
+      "refersTo": "band-forest",
+      "description": "Única aparición de la nube: tres círculos y base plana; blanca sobre verde, verde sobre claro. El nombre es texto real.",
+      "html": "<div class=\"ds-logo-on-light\"><svg viewBox=\"0 0 64 42\" fill=\"currentColor\" width=\"44\" height=\"29\" aria-hidden=\"true\"><circle cx=\"13.5\" cy=\"29.5\" r=\"10.5\"/><circle cx=\"27\" cy=\"16\" r=\"14.5\"/><circle cx=\"48\" cy=\"27\" r=\"13\"/><rect x=\"13.5\" y=\"19\" width=\"34.5\" height=\"21\"/></svg><span>AulasVirtuales</span></div>",
+      "css": ".ds-logo-on-light { display:inline-flex; align-items:center; gap:8px; color:#295d38; font:700 1.25rem/1 var(--font-display,Geist,system-ui,sans-serif); letter-spacing:-0.035em; } .ds-logo-on-light span { color:#14301f; }"
+    },
+    {
+      "name": "Plan Card with Aligned Quotas",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Tarjeta de plan: precio, facturación y cupos agrupados en filas alineadas; botón al pie.",
+      "html": "<div class=\"ds-plan\"><h3>Plan</h3><p class=\"ds-price\">$29 <small>/mes</small></p><p class=\"ds-group\">IA</p><dl><div><dt>Consultas</dt><dd>500</dd></div></dl><p class=\"ds-group\">Reuniones y vídeo</p><dl><div><dt>Reuniones</dt><dd>600 min</dd></div><div><dt>Vídeo</dt><dd>20 GB</dd></div></dl><a class=\"ds-plan-btn\" href=\"#\">Elegir plan</a></div>",
+      "css": ".ds-plan { display:flex; flex-direction:column; gap:16px; padding:24px; border-radius:20px; background:var(--bg-surface,#fff); box-shadow:0 2px 6px rgba(15,15,12,.05), 0 1px 2px rgba(15,15,12,.04), inset 0 0 0 1px var(--border-default,#cbd7ce); font:400 .875rem/1.4 var(--font-sans,Geist,system-ui,sans-serif); color:var(--fg-default,#27322b); } .ds-plan h3 { margin:0; font:600 1.25rem/1.2 var(--font-display,Geist,system-ui,sans-serif); letter-spacing:-0.02em; color:var(--fg-primary,#17221b); } .ds-price { margin:0; font:600 2.25rem/1 var(--font-display,Geist,system-ui,sans-serif); letter-spacing:-0.035em; font-variant-numeric:tabular-nums; color:var(--fg-primary,#17221b); } .ds-price small { font:400 .875rem/1 var(--font-sans,Geist,system-ui,sans-serif); color:var(--fg-muted,#5c685f); letter-spacing:0; } .ds-group { margin:0; font-size:.75rem; font-weight:600; color:var(--fg-primary,#17221b); } .ds-plan dl { margin:0; } .ds-plan dl div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:16px; padding:8px 0; border-bottom:1px solid var(--border-subtle,#dfe8e1); } .ds-plan dl div:last-child { border-bottom:0; } .ds-plan dt { color:var(--fg-muted,#5c685f); } .ds-plan dd { margin:0; text-align:right; font-weight:500; font-variant-numeric:tabular-nums; color:var(--fg-primary,#17221b); } .ds-plan-btn { display:inline-flex; align-items:center; justify-content:center; height:48px; margin-top:auto; border-radius:14px; background:var(--bg-surface,#fff); color:var(--fg-primary,#17221b); box-shadow:inset 0 0 0 1px var(--border-default,#cbd7ce); font-weight:500; text-decoration:none; transition:background-color 150ms cubic-bezier(.23,1,.32,1), transform 150ms cubic-bezier(.23,1,.32,1); } .ds-plan-btn:hover { background:var(--fill-subtle,#f0f5f1); } .ds-plan-btn:active { transform:scale(.98); } .ds-plan-btn:focus-visible { outline:2px solid var(--border-focus,#3a7d4f); outline-offset:2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "El campus bajo una nube",
+    "overview": "**Creative North Star: \"El campus bajo una nube\"**\n\nEl sistema tiene dos capas que no se mezclan. La capa de plataforma es la marca de AulasVirtuales: verde bosque, un logotipo con una nube blanca y papel cálido con un leve tinte verde. Se ve en la portada pública del apex (cabecera, hero, sección de IA, cierre y pie) y en el logotipo. Debajo hay un sistema de tokens semánticos (`bg-*`, `fg-*`, `accent`, `status-*`) que cada institución reescribe con su propio color mediante la hoja `/theme.css`. Por eso el verde es la marca de la plataforma y no el color de los campus: dentro de un campus manda el acento de esa institución.\n\nLa nube es solo el logotipo (`CloudMark` y `AulasLogo`, más `logo-mark.svg` y `logo-lockup.svg`). No hay nubes de fondo, horizontes ni deriva: la portada no lleva adornos. La prueba es el producto: fragmentos de la interfaz real en pequeño (campus de muestra, búsqueda por significado, clase en vivo, desglose de una venta, árbol de categorías, una escena distinta por tipo de institución). La página alterna bandas de verde bosque (cabecera, hero, IA, cierre, pie) con secciones de papel claro, y se ordena con tokens compartidos en `landing/tokens.ts`.\n\nEl carácter es sereno, concreto y legible: Geist en un solo registro, interletraje apretado en los titulares, cifras reales en filas alineadas.",
+    "keyCharacteristics": [
+      "Verde bosque `#295d38` como campo de color de plataforma; blanco como único color sobre él.",
+      "La nube existe solo como logotipo; ninguna forma decorativa la repite.",
+      "Producto como prueba: fragmentos de interfaz en lugar de ilustración, fotografía o iconos genéricos.",
+      "Papel cálido (`bg-app`), blanco (`bg-surface`) y salvia (`bg-sunken`) alternan las secciones; la separación es tonal y de reglas de 1 px.",
+      "Tokens semánticos reasignables por tenant; la marca de plataforma usa la escala `forest-*` directa solo en la portada y el logotipo.",
+      "Estructura y escala en un solo archivo (`tokens.ts`): contenedor, ritmo, titulares, superficies."
+    ],
+    "rules": [
+      {
+        "name": "The Platform-Not-Tenant Rule",
+        "body": "El verde bosque es la marca de la plataforma. Dentro de un campus el color es el de la institución, vía --accent; nunca fijar forest-* en componentes de la app, solo en la portada y el logotipo.",
+        "section": "colors"
+      },
+      {
+        "name": "The White-On-Green Rule",
+        "body": "Sobre las bandas de verde bosque el único color es el blanco y sus tintes (white/10, white/15, forest-100, forest-200). Los botones sobre ellas son blancos con texto forest-700 (hover forest-50); las tarjetas son blancas (CARD_ON_GREEN); la selección de texto se invierte a blanco (SELECTION_ON_GREEN). Nunca un segundo acento.",
+        "section": "colors"
+      },
+      {
+        "name": "The Papered Form Rule",
+        "body": "Un campo de formulario no se pinta sobre verde: va dentro de una tarjeta blanca (CARD_ON_GREEN) para conservar el contraste.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tight Voice Rule",
+        "body": "Todo titular en Geist con tracking-tighter o tracking-tight; ninguno en una cara de sistema distinta ni en serif (Fraunces queda para numerales).",
+        "section": "typography"
+      },
+      {
+        "name": "The Contained Mockup Rule",
+        "body": "Toda celda de rejilla que contenga una maqueta usa grid-cols-[minmax(0,1fr)] (y min-w-0 en el hijo), para que la maqueta no ensanche la columna a 320 px.",
+        "section": "layout"
+      },
+      {
+        "name": "The Aligned Quota Rule",
+        "body": "Los cupos se muestran en filas agrupadas (IA, reuniones y vídeo, ventas y dominio), en el mismo orden en todos los planes, con etiqueta a la izquierda y valor tabular a la derecha; el bloque de precio reserva la altura del estado más largo para que filas y botones queden alineados entre planes.",
+        "section": "layout"
+      },
+      {
+        "name": "The Inverse Focus Rule",
+        "body": "Sobre las bandas verdes el foco es un contorno blanco de 2 px con 2 px de separación (focus-ring-inverse); el anillo verde normal no se distingue ahí. Fuera de ellas, focus-ring.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** usar forest-600 (#295d38) como campo de color de plataforma y blanco como único color sobre él.",
+      "**Do** mostrar el producto como prueba: fragmentos de la interfaz real con datos de muestra, rotulados como tales, en lugar de adornos.",
+      "**Do** poner los campos de formulario en una tarjeta blanca de 24 px con shadow-xl cuando estén sobre verde, y botones blancos con texto forest-700 sobre las bandas.",
+      "**Do** usar focus-ring-inverse sobre cualquier control de las bandas verdes y focus-ring en el resto.",
+      "**Do** componer con las constantes de tokens.ts (WRAP, SECTION, H1-H3, LEAD, BODY, CARD, PANEL) en lugar de repetir clases.",
+      "**Do** usar grid-cols-[minmax(0,1fr)] en las celdas con maquetas y mostrar los cupos en filas agrupadas y alineadas.",
+      "**Do** consumir bg-*, fg-*, accent y status-* en la app para que el tema de cada institución los reescriba; el texto de estado va en status-*-fg.",
+      "**Do** mantener titulares en Geist con interletraje apretado (-0.02em a -0.035em)."
+    ],
+    "donts": [
+      "**Don't** usar forest-* directo dentro de las pantallas de un campus: ahí el color es el de la institución.",
+      "**Don't** usar la nube fuera del logotipo (ni de fondo, ni de horizonte, ni animada), ni dibujarla con trazo, degradado o sombra.",
+      "**Don't** usar el anillo de foco verde sobre las bandas verdes.",
+      "**Don't** repetir el formulario del hero en otra sección: el cierre lleva a él con un botón.",
+      "**Don't** presentar una maqueta como captura real ni sin nota de datos de muestra."
+    ]
+  }
+}
