@@ -1,7 +1,7 @@
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { formatUsd } from '@/lib/billing/money';
-import type { InboxCandidate, InboxEvent, InboxIntent, PagoPluxInbox, StuckIntent } from '@/lib/platform-pagoplux/types';
+import type { InboxCandidate, InboxEvent, InboxIntent, OtherStateNotice, PagoPluxInbox, StuckIntent } from '@/lib/platform-pagoplux/types';
 import { InboxView } from './inbox-view';
 
 const usd = (cents: number) => formatUsd(cents, 'es').replace(/\s/g, ' ');
@@ -33,14 +33,34 @@ const INBOX: PagoPluxInbox = {
     intent({ id: 'in-4', tenantId: T2, tenantSlug: 'liceo-d', purpose: 'MEMBERSHIP', purposeRef: 'M-9', transactionId: 'TX-1001', note: 'TRANSACTION_TAKEN' }),
   ],
   stuck: [],
+  otherStates: [],
 };
-const EMPTY: PagoPluxInbox = { events: [], intents: [], stuck: [] };
-const AFTER: PagoPluxInbox = { events: [INBOX.events[1]!], intents: INBOX.intents, stuck: [] };
+const EMPTY: PagoPluxInbox = { events: [], intents: [], stuck: [], otherStates: [] };
+const AFTER: PagoPluxInbox = { events: [INBOX.events[1]!], intents: INBOX.intents, stuck: [], otherStates: [] };
 /** Candidato que el backend calcula para un aviso (`UnmatchedEvent.candidates`): la misma forma, sin transacción ni nota. */
 const candidate = (over: Partial<InboxCandidate>): InboxCandidate => ({
   id: 'in-5', tenantId: T1, tenantSlug: 'academia-c', purpose: 'MEMBERSHIP', purposeRef: 'M-11', amountCents: 2_500, status: 'PENDING',
   createdAt: '2026-11-10T14:50:00Z', ...over,
 });
+/** Fila de «Avisos con otro estado»: por defecto un aviso guardado (`EVENT`) sin pedido; la cuarentena la sobrescribe con `kind` y `reason`. */
+const other = (over: Partial<OtherStateNotice>): OtherStateNotice => ({
+  kind: 'EVENT', id: 'os-1', receivedAt: '2026-11-12T10:00:00Z', transactionId: 'TX-5001', state: 'ANULADO', amountCents: 2_500, reason: null, failingFields: null,
+  intentStatus: null, intentPaid: false, ...over,
+});
+/**
+ * - os-1: aviso ANULADO cuyo pedido ya está PAID (se resalta); os-2: RECHAZADO con el pedido SETTLING (se resalta);
+ * - os-3: ANULADO con el pedido en REVIEW (sin resaltar); os-4: DEVUELTO sin pedido;
+ * - os-5: cuarentena de un PAGADO con el importe mal formado; os-6: cuarentena de un cuerpo que no es JSON (no se pudo leer nada).
+ */
+const OTHER_STATES: OtherStateNotice[] = [
+  other({ intentStatus: 'PAID', intentPaid: true }),
+  other({ id: 'os-2', transactionId: 'TX-5002', state: 'RECHAZADO', amountCents: 900, intentStatus: 'SETTLING', intentPaid: true, receivedAt: '2026-11-12T09:00:00Z' }),
+  other({ id: 'os-3', transactionId: 'TX-5003', intentStatus: 'REVIEW', receivedAt: '2026-11-11T09:00:00Z' }),
+  other({ id: 'os-4', transactionId: 'TX-5004', state: 'DEVUELTO', amountCents: 1_200, receivedAt: '2026-11-10T09:00:00Z' }),
+  other({ kind: 'QUARANTINE', id: 'os-5', transactionId: 'TX-5005', state: 'PAGADO', amountCents: 700, reason: 'INVALID_FIELDS', failingFields: ['amount', 'fecha'],
+    receivedAt: '2026-11-09T09:00:00Z' }),
+  other({ kind: 'QUARANTINE', id: 'os-6', transactionId: null, state: null, amountCents: null, reason: 'NOT_JSON', failingFields: [], receivedAt: '2026-11-08T09:00:00Z' }),
+];
 const stuck = (over: Partial<StuckIntent>): StuckIntent => ({
   id: 'st-1', tenantId: T1, tenantSlug: 'instituto-a', purpose: 'PLAN', purposeRef: 'BASIC:MONTHLY', amountCents: 2_500, status: 'CLAIMED',
   transactionId: 'TX-4004', note: null, createdAt: '2026-11-10T14:00:00Z', since: '2026-11-10T14:05:00Z', ...over,
@@ -149,7 +169,7 @@ describe('InboxView', () => {
   });
 
   it('says an order holding another transaction must be released first when it is the only one with the same amount', async () => {
-    render(<InboxView initial={{ events: [event({})], intents: [INBOX.intents[0]!], stuck: [] }} />);
+    render(<InboxView initial={{ events: [event({})], intents: [INBOX.intents[0]!], stuck: [], otherStates: [] }} />);
     await userEvent.click(screen.getByRole('button', { name: /Vincular/ }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/que se pueda vincular/)).toBeInTheDocument();
@@ -159,7 +179,7 @@ describe('InboxView', () => {
   });
 
   it('explains there is nothing to link to when no order in review has the same amount', async () => {
-    const lonely: PagoPluxInbox = { events: [event({ amountCents: 7_000 })], intents: INBOX.intents, stuck: [] };
+    const lonely: PagoPluxInbox = { events: [event({ amountCents: 7_000 })], intents: INBOX.intents, stuck: [], otherStates: [] };
     render(<InboxView initial={lonely} />);
     await userEvent.click(screen.getByRole('button', { name: /Vincular/ }));
     const dialog = await screen.findByRole('dialog');
@@ -232,7 +252,7 @@ describe('InboxView', () => {
   });
 
   it('releasing an order asks first, calls the endpoint and reads the inbox again', async () => {
-    mockBackend(() => new Response(null, { status: 200 }), { events: INBOX.events, intents: INBOX.intents.slice(1), stuck: [] });
+    mockBackend(() => new Response(null, { status: 200 }), { events: INBOX.events, intents: INBOX.intents.slice(1), stuck: [], otherStates: [] });
     render(<InboxView initial={INBOX} />);
     await userEvent.click(within(screen.getByRole('row', { name: /PRO_50/ })).getByRole('button', { name: /Liberar/ }));
     const dialog = await screen.findByRole('alertdialog');
@@ -262,7 +282,7 @@ describe('InboxView', () => {
   });
 
   it('says which list is empty when only one is', () => {
-    render(<InboxView initial={{ events: [], intents: INBOX.intents, stuck: [] }} />);
+    render(<InboxView initial={{ events: [], intents: INBOX.intents, stuck: [], otherStates: [] }} />);
     expect(screen.getByText('No hay avisos sin casar.')).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Pedidos en revisión' })).toBeInTheDocument();
     expect(screen.queryByText('La bandeja está vacía')).toBeNull();
@@ -331,10 +351,102 @@ describe('InboxView', () => {
     const { unmount } = render(<InboxView initial={INBOX} />);
     expect(screen.getByText('No hay pedidos atascados.')).toBeInTheDocument();
     unmount();
-    render(<InboxView initial={{ events: [], intents: [], stuck: [stuck({})] }} />);
+    render(<InboxView initial={{ events: [], intents: [], stuck: [stuck({})], otherStates: [] }} />);
     expect(screen.queryByText('La bandeja está vacía')).toBeNull();
     expect(screen.getByRole('table', { name: 'Pedidos atascados' })).toBeInTheDocument();
     expect(screen.getByText('No hay avisos sin casar.')).toBeInTheDocument();
+  });
+
+  it('rendersTheOtherStatesTableWithHighlightForPaidIntents', async () => {
+    const { container } = render(<InboxView initial={{ ...INBOX, otherStates: OTHER_STATES }} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Avisos con otro estado' })).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Avisos con otro estado' });
+    const warning = 'Pedido ya cobrado: revísalo en el panel de PagoPlux.';
+
+    // aviso guardado con el pedido ya pagado: resaltado con insignia y con texto, no solo con color
+    const paid = within(table).getByRole('row', { name: /TX-5001/ });
+    expect(within(paid).getByText(usd(2_500))).toBeInTheDocument();
+    expect(within(paid).getByText('ANULADO')).toBeInTheDocument();
+    expect(within(paid).getByText('Aviso')).toBeInTheDocument();
+    expect(within(paid).getByText(/12 nov 2026/)).toBeInTheDocument();
+    expect(within(paid).getByText('Pagado').closest('[data-tone]')).toHaveAttribute('data-tone', 'danger');
+    expect(within(paid).getByText(warning)).toBeInTheDocument();
+    // el pedido liquidándose también
+    const settling = within(table).getByRole('row', { name: /TX-5002/ });
+    expect(within(settling).getByText('RECHAZADO')).toBeInTheDocument();
+    expect(within(settling).getByText(usd(900))).toBeInTheDocument();
+    expect(within(settling).getByText('Liquidándose').closest('[data-tone]')).toHaveAttribute('data-tone', 'danger');
+    expect(within(settling).getByText(warning)).toBeInTheDocument();
+    // un pedido en revisión o ningún pedido: sin resaltar
+    const review = within(table).getByRole('row', { name: /TX-5003/ });
+    expect(within(review).getByText('En revisión').closest('[data-tone]')).toHaveAttribute('data-tone', 'neutral');
+    expect(within(review).queryByText(warning)).toBeNull();
+    const noOrder = within(table).getByRole('row', { name: /TX-5004/ });
+    expect(within(noOrder).getByText('DEVUELTO')).toBeInTheDocument();
+    expect(within(noOrder).getByText('Sin pedido')).toBeInTheDocument();
+    expect(within(noOrder).queryByText(warning)).toBeNull();
+    expect(within(table).getAllByText(warning)).toHaveLength(2);
+
+    // cuarentena: el motivo en palabras y los nombres de los campos que fallan
+    const quarantined = within(table).getByRole('row', { name: /TX-5005/ });
+    expect(within(quarantined).getByText('Cuarentena')).toBeInTheDocument();
+    expect(within(quarantined).getByText('PAGADO')).toBeInTheDocument();
+    expect(within(quarantined).getByText(usd(700))).toBeInTheDocument();
+    expect(within(quarantined).getByText('Campos ausentes o con un formato inválido')).toBeInTheDocument();
+    expect(within(quarantined).getByText('Campos: amount, fecha')).toBeInTheDocument();
+    expect(within(quarantined).queryByText(warning)).toBeNull();
+    // ilegible: no se pudo leer ni la transacción, ni el estado, ni el importe
+    const unreadable = within(table).getAllByRole('row').find((r) => within(r).queryByText('El cuerpo no es JSON'))!;
+    expect(within(unreadable).getByText('Cuarentena')).toBeInTheDocument();
+    expect(within(unreadable).queryByText(/Campos:/)).toBeNull();
+    expect(within(unreadable).getAllByText('—').length).toBeGreaterThanOrEqual(3);
+    expect(within(unreadable).getByText(/8 nov 2026/)).toBeInTheDocument();
+
+    // solo lectura, en el orden en que llega del backend, y sin romper las otras listas
+    expect(within(table).queryAllByRole('button')).toHaveLength(0);
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(OTHER_STATES.length);
+    expect(rows[0]).toHaveTextContent('TX-5001');
+    expect(rows[5]).toHaveTextContent('El cuerpo no es JSON');
+    expect(screen.getByRole('table', { name: 'Avisos sin casar' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Pedidos en revisión' })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('explains every reason of the quarantine in words', () => {
+    const reasons: OtherStateNotice['reason'][] = ['EMPTY_BODY', 'BODY_TOO_LARGE', 'NOT_JSON', 'NOT_AN_OBJECT', 'INVALID_FIELDS'];
+    render(<InboxView initial={{ ...INBOX, otherStates: reasons.map((reason, n) => other({ kind: 'QUARANTINE', id: `q-${n}`, transactionId: null, state: null, amountCents: null, reason, failingFields: [] })) }} />);
+    const table = screen.getByRole('table', { name: 'Avisos con otro estado' });
+    for (const text of ['El cuerpo llegó vacío', 'El cuerpo es mayor que 16 KiB', 'El cuerpo no es JSON', 'El cuerpo no es un objeto JSON', 'Campos ausentes o con un formato inválido']) {
+      expect(within(table).getByText(text)).toBeInTheDocument();
+    }
+  });
+
+  it('emptyStateForOtherStates', async () => {
+    // la lista vacía lo dice sin quitar las demás ni mostrar «bandeja vacía»
+    const { container, unmount } = render(<InboxView initial={INBOX} />);
+    expect(screen.getByText('No hay avisos con otro estado.')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Avisos con otro estado' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'Avisos con otro estado' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Avisos sin casar' })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+    unmount();
+    // solo con avisos con otro estado la bandeja no está vacía; con las cuatro listas vacías sí
+    const { unmount: unmountOther } = render(<InboxView initial={{ ...EMPTY, otherStates: [other({})] }} />);
+    expect(screen.queryByText('La bandeja está vacía')).toBeNull();
+    expect(screen.getByRole('table', { name: 'Avisos con otro estado' })).toBeInTheDocument();
+    expect(screen.getByText('No hay avisos sin casar.')).toBeInTheDocument();
+    unmountOther();
+    render(<InboxView initial={EMPTY} />);
+    expect(screen.getByText('La bandeja está vacía')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Avisos con otro estado' })).toBeNull();
+  });
+
+  it('copes with a backend that does not send the list yet', () => {
+    // el despliegue del frontend puede adelantarse al del backend: sin la lista, las demás siguen a la vista
+    render(<InboxView initial={{ ...INBOX, otherStates: undefined as unknown as OtherStateNotice[] }} />);
+    expect(screen.getByText('No hay avisos con otro estado.')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Avisos sin casar' })).toBeInTheDocument();
   });
 
   it('shows a retryable error, not the empty state, when the inbox cannot be loaded', async () => {

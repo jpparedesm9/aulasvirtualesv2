@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.DiscardB
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.InboxView;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.LinkBody;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.LinkResult;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.OtherStateNotice;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.ReviewIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.StuckIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.UnmatchedEvent;
@@ -20,12 +21,15 @@ import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import jakarta.validation.Valid;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -39,7 +43,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos sin casar (con sus pedidos candidatos), pedidos en {@code REVIEW} y,
- * de solo lectura, pedidos atascados en {@code CLAIMED} o {@code SETTLING}, con las acciones «Vincular a pedido»
+ * de solo lectura, pedidos atascados en {@code CLAIMED} o {@code SETTLING} y avisos con un estado distinto de {@code PAGADO} (más la
+ * cuarentena de avisos ilegibles), con las acciones «Vincular a pedido»
  * (revalida el monto y liquida), «Descartar con nota» y «Liberar transacción» (un pedido que tomó la transacción de otro pagador la
  * suelta y el aviso vuelve a la bandeja para vincularlo al pedido correcto). Solo PLATFORM_ADMIN, con el mismo cableado condicional que
  * los ajustes; cada acción queda en {@code platform_audit} con ids y desenlace, nunca la nota ni importes ni datos del pagador.
@@ -53,6 +58,8 @@ public class PlatformPagoPluxInboxController {
     /** Filas de cada lista de la bandeja: es una cola de trabajo, no un historial. */
     static final int LIMIT = 100;
     static final int NOTE_MAX = 500;
+    /** Antigüedad máxima, en días, de lo que lista «Avisos con otro estado»: una cola de trabajo, no un historial. */
+    static final int OTHER_STATES_DAYS = 14;
 
     private final SettlementService settlement;
     private final PagoPluxEventStore events;
@@ -81,7 +88,20 @@ public class PlatformPagoPluxInboxController {
         Instant now = Instant.now();
         List<StuckIntent> stuck = intents.stuck(now.minus(props.stuckClaimedAfter()), now.minus(props.stuckSettlingAfter()), LIMIT).stream()
                 .map(i -> StuckIntent.of(i, slug(slugs, i.tenantId()))).toList();
-        return new InboxView(unmatched, review, stuck);
+        return new InboxView(unmatched, review, stuck, otherStates(now));
+    }
+
+    /**
+     * «Avisos con otro estado» (ola 1, R2; solo lectura): los avisos guardados con estado distinto de {@code PAGADO} y las filas de
+     * cuarentena de los últimos {@value #OTHER_STATES_DAYS} días, juntos, el más reciente primero y a lo sumo {@value #LIMIT}. Cada fuente
+     * se pide con su propio tope, así que el corte conjunto nunca pierde una fila más reciente de la que se queda.
+     */
+    private List<OtherStateNotice> otherStates(Instant now) {
+        Instant since = now.minus(Duration.ofDays(OTHER_STATES_DAYS));
+        return Stream.concat(events.otherStates(since, LIMIT).stream().map(OtherStateNotice::of),
+                        events.quarantined(LIMIT).stream().filter(q -> !q.receivedAt().isBefore(since)).map(OtherStateNotice::of))
+                .sorted(Comparator.comparing(OtherStateNotice::receivedAt).reversed().thenComparing(OtherStateNotice::id))
+                .limit(LIMIT).toList();
     }
 
     @PostMapping("/events/{eventId}/link")

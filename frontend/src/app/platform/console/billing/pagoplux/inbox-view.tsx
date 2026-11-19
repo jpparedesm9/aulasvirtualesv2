@@ -20,9 +20,11 @@ const SEPARATOR = ' · ';
 
 /**
  * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos de pago sin pedido, pedidos en revisión y, solo para leer, pedidos
- * atascados (reclamados sin aviso o liquidándose sin terminar). Una persona decide cada caso: vincular el aviso a su pedido (el backend
- * revalida el importe y liquida), descartarlo con una nota o liberar la transacción de un pedido que tomó la de otro pagador. Solo muestra los campos que devuelve el API (nunca datos del pagador). Un fallo de carga muestra el
- * error con reintento, nunca el texto de «bandeja vacía».
+ * atascados (reclamados sin aviso o liquidándose sin terminar) y avisos con un estado distinto de PAGADO, más los que llegaron con
+ * credenciales válidas pero ilegibles (cuarentena), con resalte si su pedido ya está cobrado. Una persona decide cada caso: vincular el
+ * aviso a su pedido (el backend revalida el importe y liquida), descartarlo con una nota o liberar la transacción de un pedido que tomó la
+ * de otro pagador. Solo muestra los campos que devuelve el API (nunca datos del pagador). Un fallo de carga muestra el error con reintento,
+ * nunca el texto de «bandeja vacía».
  */
 export function InboxView({ initial }: { initial: PagoPluxInbox }) {
   const t = useTranslations('platformPagoPluxInbox');
@@ -97,7 +99,9 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
       </div>
     );
   }
-  if (data.events.length === 0 && data.intents.length === 0 && data.stuck.length === 0) {
+  // un backend anterior al cambio aún no manda la lista: el resto de la bandeja se ve igual
+  const otherStates = data.otherStates ?? [];
+  if (data.events.length === 0 && data.intents.length === 0 && data.stuck.length === 0 && otherStates.length === 0) {
     return <EmptyState illustration="success" title={t('empty')} description={t('emptyBody')} />;
   }
 
@@ -203,6 +207,48 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
                   <TableCell><Badge tone="warning">{t(`statuses.${i.status}`)}</Badge></TableCell>
                   <TableCell>{when(i.since)}</TableCell>
                   <TableCell className="font-mono text-xs">{i.note ?? '—'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
+
+      <section aria-labelledby="pp-inbox-other" className="grid gap-5">
+        <div className="grid gap-2">
+          <h2 id="pp-inbox-other" className="text-lg font-semibold tracking-tight text-fg-primary">{t('otherTitle')}</h2>
+          <p className="text-sm text-fg-muted">{t('otherDescription')}</p>
+        </div>
+        {otherStates.length === 0 ? <p className="text-sm text-fg-muted">{t('otherEmpty')}</p> : (
+          <Table aria-labelledby="pp-inbox-other">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('colTransaction')}</TableHead><TableHead>{t('colAmount')}</TableHead><TableHead>{t('colState')}</TableHead>
+                <TableHead>{t('colKind')}</TableHead><TableHead>{t('colNote')}</TableHead><TableHead>{t('colOrder')}</TableHead><TableHead>{t('colDate')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {otherStates.map((n) => (
+                <TableRow key={`${n.kind}-${n.id}`}>
+                  <TableCell rowHeader className="font-mono text-xs">{n.transactionId ?? '—'}</TableCell>
+                  <TableCell className="tabular-nums">{n.amountCents === null ? '—' : usd(n.amountCents)}</TableCell>
+                  <TableCell>{n.state ? <Badge tone="neutral">{n.state}</Badge> : '—'}</TableCell>
+                  <TableCell><Badge tone={n.kind === 'QUARANTINE' ? 'warning' : 'neutral'}>{t(`kinds.${n.kind}`)}</Badge></TableCell>
+                  <TableCell>
+                    {n.reason ? <span className="block">{t(`reasons.${n.reason}`)}</span> : '—'}
+                    {n.failingFields && n.failingFields.length > 0 ? (
+                      <span className="block font-mono text-xs text-fg-muted">{t('failingFields', { fields: n.failingFields.join(', ') })}</span>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>
+                    {n.intentStatus ? (
+                      <>
+                        <Badge tone={n.intentPaid ? 'danger' : 'neutral'} dot={n.intentPaid}>{t(`statuses.${n.intentStatus}`)}</Badge>
+                        {n.intentPaid ? <span className="mt-2 block text-xs font-medium text-status-danger-fg">{t('paidOrderWarning')}</span> : null}
+                      </>
+                    ) : <span className="text-fg-muted">{n.kind === 'EVENT' ? t('noOrder') : '—'}</span>}
+                  </TableCell>
+                  <TableCell>{when(n.receivedAt)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

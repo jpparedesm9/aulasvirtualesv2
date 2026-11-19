@@ -38,8 +38,23 @@ export interface StuckIntent {
   transactionId: string | null; note: string | null; createdAt: string; since: string;
 }
 
+/** Motivo (código fijo) por el que un aviso autenticado pero ilegible fue a cuarentena (backend `PagoPluxEventStore.Reason`). */
+export type QuarantineReason = 'EMPTY_BODY' | 'BODY_TOO_LARGE' | 'NOT_JSON' | 'NOT_AN_OBJECT' | 'INVALID_FIELDS';
+
+/**
+ * Fila de «Avisos con otro estado» (solo lectura): un aviso guardado con estado distinto de `PAGADO` (`EVENT`) o un aviso autenticado e
+ * ilegible en cuarentena (`QUARANTINE`), de los últimos 14 días. Una fila de cuarentena puede llegar sin `transactionId`, `state` ni
+ * `amountCents` (no se pudieron leer) y lleva `reason` y `failingFields` (nombres de campo); un aviso guardado lleva `intentStatus`, el estado
+ * del pedido con que se casó (nulo si no se casó). `intentPaid`: ese pedido ya está `PAID` o `SETTLING`, hay dinero recibido y el procesador
+ * avisó otro estado después. Nunca datos del pagador.
+ */
+export interface OtherStateNotice {
+  kind: 'EVENT' | 'QUARANTINE'; id: string; receivedAt: string; transactionId: string | null; state: string | null; amountCents: number | null;
+  reason: QuarantineReason | null; failingFields: string[] | null; intentStatus: string | null; intentPaid: boolean;
+}
+
 /** Cada lista llega acotada a 100 filas: es una cola de trabajo, no un historial. */
-export interface PagoPluxInbox { events: InboxEvent[]; intents: InboxIntent[]; stuck: StuckIntent[] }
+export interface PagoPluxInbox { events: InboxEvent[]; intents: InboxIntent[]; stuck: StuckIntent[]; otherStates: OtherStateNotice[] }
 
 /** Estado en que quedó el pedido tras vincular el aviso (`PAID` si se liquidó). */
 export interface LinkResult { intentId: string; eventId: string; status: string }

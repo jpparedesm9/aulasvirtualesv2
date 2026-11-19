@@ -111,6 +111,31 @@ public class PagoPluxEventStore {
                 .param("limit", limit).query(PagoPluxEventStore::map).list();
     }
 
+    /**
+     * Un aviso guardado con estado distinto de {@value SettlementService#PAID_STATE} para la lista «Avisos con otro estado» de la bandeja.
+     * Solo lo que la lista muestra: ni el hash de la identificación, ni el comprobante, ni la tarjeta, ni la nota. {@code intentStatus}: el
+     * estado del pedido con que se casó, o nulo si no se casó (o el pedido ya no existe).
+     */
+    public record OtherState(UUID id, Instant receivedAt, String transactionId, String state, int amountCents, String intentStatus) { }
+
+    /**
+     * Avisos con estado distinto de {@value SettlementService#PAID_STATE} (el único que liquida; el de éxito se guarda canonizado a él)
+     * recibidos desde {@code since}, el más reciente primero. Son los que se cierran fuera de la bandeja (constancia sin liquidar) y que
+     * antes solo dejaban un WARN. Solo lectura: nada de lo que lista se puede tratar desde aquí.
+     */
+    @Transactional(readOnly = true)
+    public List<OtherState> otherStates(Instant since, int limit) {
+        return jdbc.sql("""
+                SELECT e.id, e.received_at, e.transaction_id, e.state, e.amount_cents, i.status AS intent_status
+                  FROM pagoplux_event e LEFT JOIN payment_intent i ON i.id = e.intent_id
+                 WHERE e.state <> :paid AND e.received_at >= :since
+                 ORDER BY e.received_at DESC, e.id LIMIT :limit""")
+                .param("paid", SettlementService.PAID_STATE).param("since", PaymentIntentStore.odt(since)).param("limit", limit)
+                .query((rs, n) -> new OtherState(rs.getObject("id", UUID.class), PaymentIntentStore.ts(rs, "received_at"), rs.getString("transaction_id"),
+                        rs.getString("state"), rs.getInt("amount_cents"), rs.getString("intent_status")))
+                .list();
+    }
+
     /** Motivo (código fijo) de un aviso autenticado pero inaceptable que va a cuarentena (ola 1, R1). */
     public enum Reason { EMPTY_BODY, BODY_TOO_LARGE, NOT_JSON, NOT_AN_OBJECT, INVALID_FIELDS }
 

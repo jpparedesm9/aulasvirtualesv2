@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.OtherState;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Quarantined;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -28,6 +30,7 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
 
     @Autowired PagoPluxEventStore events;
     @Autowired PlatformTransactionManager txManager;
+    @Autowired PaymentIntentStore intents;
 
     /** Con la precisión de la base (microsegundos) para poder comparar lo leído con lo escrito. */
     private final Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
@@ -255,5 +258,51 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
         });
 
         assertThat(row(id[0]).reason()).isEqualTo(Reason.EMPTY_BODY);
+    }
+
+    @Test
+    void otherStatesSkipsPaidAndOldNoticesAndReadsTheLinkedIntentStatusNewestFirst() {
+        Instant since = now.minus(Duration.ofDays(14));
+        Intent paid = intent("PAID");
+        Intent pending = intent("PENDING");
+        Event newest = notice("ANULADO", now.minus(Duration.ofSeconds(30)));
+        Event middle = notice("RECHAZADO", now.minus(Duration.ofMinutes(2)));
+        Event oldest = notice("ANULADO", since.plus(Duration.ofMinutes(5)));
+        Event dangling = notice("ANULADO", now.minus(Duration.ofMinutes(3)));
+        Event paidNotice = notice("PAGADO", now.minus(Duration.ofSeconds(10)));
+        Event tooOld = notice("ANULADO", since.minus(Duration.ofMinutes(5)));
+        for (Event e : new Event[] {newest, middle, oldest, dangling, paidNotice, tooOld}) events.insertIfAbsent(e);
+        events.link(newest.id(), paid.id());
+        events.link(middle.id(), pending.id());
+        events.link(dangling.id(), UUID.randomUUID());   // sin FK: el pedido puede ya no existir
+
+        List<OtherState> found = events.otherStates(since, 1000);
+
+        List<UUID> ids = found.stream().map(OtherState::id).toList();
+        assertThat(ids).contains(newest.id(), middle.id(), dangling.id(), oldest.id()).doesNotContain(paidNotice.id(), tooOld.id());
+        assertThat(ids.indexOf(newest.id())).isLessThan(ids.indexOf(middle.id()));
+        assertThat(ids.indexOf(middle.id())).isLessThan(ids.indexOf(dangling.id()));
+        assertThat(ids.indexOf(dangling.id())).isLessThan(ids.indexOf(oldest.id()));
+        OtherState first = found.get(ids.indexOf(newest.id()));
+        assertThat(first.transactionId()).isEqualTo(newest.transactionId());
+        assertThat(first.state()).isEqualTo("ANULADO");
+        assertThat(first.amountCents()).isEqualTo(2500);
+        assertThat(first.receivedAt()).isEqualTo(newest.receivedAt());
+        assertThat(first.intentStatus()).isEqualTo("PAID");
+        assertThat(found.get(ids.indexOf(middle.id())).intentStatus()).isEqualTo("PENDING");
+        assertThat(found.get(ids.indexOf(dangling.id())).intentStatus()).isNull();
+        assertThat(events.otherStates(since, 1)).hasSize(1);
+    }
+
+    private Event notice(String state, Instant receivedAt) {
+        return new Event(UUID.randomUUID(), tx(), state, 2500, "hash-id", null, null, null, null, null, receivedAt, null, null, null);
+    }
+
+    private Intent intent(String status) {
+        Instant created = now.minus(Duration.ofMinutes(5));
+        Intent i = new Intent(UUID.randomUUID(), t.tenantId(), t.adminUserId(), "PLAN", "BASIC:MONTHLY", 700, 700, 0, "Plan Básico", "hash-id", status, null, null,
+                created.plus(Duration.ofHours(2)), null, null, created, created, null);
+        intents.insert(i);
+        return i;
     }
 }

@@ -1,6 +1,9 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal.web;
 
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.OtherState;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Quarantined;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -15,10 +18,34 @@ public final class PagoPluxInboxDtos {
     private PagoPluxInboxDtos() { }
 
     /**
-     * Avisos sin casar, pedidos en revisión y pedidos atascados ({@code CLAIMED} o {@code SETTLING} desde hace demasiado; solo lectura),
-     * cada lista acotada.
+     * Avisos sin casar, pedidos en revisión, pedidos atascados ({@code CLAIMED} o {@code SETTLING} desde hace demasiado; solo lectura) y
+     * avisos con un estado distinto de {@code PAGADO} más la cuarentena (solo lectura), cada lista acotada.
      */
-    public record InboxView(List<UnmatchedEvent> events, List<ReviewIntent> intents, List<StuckIntent> stuck) { }
+    public record InboxView(List<UnmatchedEvent> events, List<ReviewIntent> intents, List<StuckIntent> stuck, List<OtherStateNotice> otherStates) { }
+
+    /** De dónde sale una fila de {@link OtherStateNotice}: un aviso guardado o una fila de cuarentena. */
+    public enum NoticeKind { EVENT, QUARANTINE }
+
+    /**
+     * Fila de «Avisos con otro estado» (solo lectura): un aviso guardado con {@code state} distinto de {@code PAGADO}
+     * ({@link NoticeKind#EVENT}) o un aviso autenticado e ilegible en cuarentena ({@link NoticeKind#QUARANTINE}). Los de cuarentena pueden
+     * llegar sin {@code transactionId}, {@code state} ni {@code amountCents} (no se pudieron leer) y llevan {@code reason} (código fijo) y
+     * {@code failingFields} (nombres de campo); los guardados, solo {@code intentStatus}, el estado del pedido con que se casaron, si lo hay.
+     * {@code intentPaid}: ese pedido ya está {@code PAID} o {@code SETTLING}, es decir, hay dinero recibido y el procesador avisó otro
+     * estado después (se resalta). Nunca el hash ni la identificación del pagador, ni el comprobante, ni texto libre.
+     */
+    public record OtherStateNotice(NoticeKind kind, UUID id, Instant receivedAt, String transactionId, String state, Integer amountCents, Reason reason,
+                                   List<String> failingFields, String intentStatus, boolean intentPaid) {
+        static OtherStateNotice of(OtherState e) {
+            boolean paid = "PAID".equals(e.intentStatus()) || "SETTLING".equals(e.intentStatus());
+            return new OtherStateNotice(NoticeKind.EVENT, e.id(), e.receivedAt(), e.transactionId(), e.state(), e.amountCents(), null, null, e.intentStatus(), paid);
+        }
+
+        static OtherStateNotice of(Quarantined q) {
+            return new OtherStateNotice(NoticeKind.QUARANTINE, q.id(), q.receivedAt(), q.transactionId(), q.state(), q.amountCents(), q.reason(), q.failingFields(),
+                    null, false);
+        }
+    }
 
     /**
      * Aviso pagado (u otro estado) sin pedido y sin cerrar. {@code note}: el desenlace anotado, si lo hay. {@code candidates}: los pedidos

@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.pagoplux.internal.EcuadorId;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IdentificationHasher;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.SettlementService;
@@ -23,6 +24,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -63,11 +66,15 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         handler.arm("PLAN", 700);
     }
 
+    /** Filas de cuarentena de la prueba (tabla global): se borran por id al terminar. */
+    private final List<UUID> quarantined = new ArrayList<>();
+
     @AfterEach
     void tearDownPagoPlux() {
         handler.reset();
         PagoPluxTestSettings.clear(settings, rootId);
         superuser("DELETE FROM pagoplux_event WHERE transaction_id LIKE '" + TX_PREFIX + "%'");
+        for (UUID id : quarantined) superuser("DELETE FROM pagoplux_rejected_notice WHERE id = '" + id + "'");
     }
 
     // ------------------------------------------------------------------ utilidades
@@ -128,6 +135,31 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
                 .sql("SELECT detail FROM platform_audit WHERE action = :a AND detail LIKE :f ORDER BY at")
                 .param("a", action).param("f", "%" + fragment + "%").query(String.class).list();
     }
+
+    /** Un aviso guardado directamente (sin el webhook) con el estado y la hora de recepción dados; {@code intentId}, si no es nulo, lo casa con ese pedido. */
+    private Event storedNotice(String state, Instant receivedAt, UUID intentId) {
+        Event e = new Event(UUID.randomUUID(), tx(), state, 700, payerHash(), "VISA", "CREDITO", "TARJETA", "VOUCHER-SECRET", receivedAt, receivedAt, null, null, null);
+        assertThat(events.insertIfAbsent(e)).isTrue();
+        if (intentId != null) events.link(e.id(), intentId);
+        return e;
+    }
+
+    /** Una fila de cuarentena con la hora de recepción dada (la columna la pone la base: se corrige por SQL). */
+    private UUID quarantineRow(Instant receivedAt) {
+        UUID id = events.quarantine(Reason.INVALID_FIELDS, List.of("amount"), tx(), "PAGADO", 700, 300);
+        quarantined.add(id);
+        superuser("UPDATE pagoplux_rejected_notice SET received_at = '" + receivedAt + "' WHERE id = '" + id + "'");
+        return id;
+    }
+
+    /** La fila de «Avisos con otro estado» con ese id (exactamente una). */
+    private static Map<String, Object> otherState(MvcTestResult r, UUID id) {
+        List<Map<String, Object>> rows = TenantApi.json(r, "$.otherStates[?(@.id=='" + id + "')]");
+        assertThat(rows).hasSize(1);
+        return rows.get(0);
+    }
+
+    private static List<String> otherStateIds(MvcTestResult r) { return TenantApi.json(r, "$.otherStates[*].id"); }
 
     // ------------------------------------------------------------------ pruebas
 
@@ -297,7 +329,11 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         Event still = events.byTransaction(tx, "ANULADO").orElseThrow();
         assertThat(still.processedAt()).isEqualTo(other.processedAt());
         assertThat(still.intentId()).isEqualTo(b.id());
-        assertThat(TenantApi.body(platformGet(URI))).doesNotContain(other.id().toString());
+        // no vuelve a «Avisos sin casar» (ni a ninguna otra lista de trabajo)...
+        MvcTestResult after = platformGet(URI);
+        assertThat(TenantApi.<List<String>>json(after, "$.events[*].id")).doesNotContain(other.id().toString());
+        // ...pero sí consta en «Avisos con otro estado», que lista todo aviso que no es PAGADO, cerrado o no, con el estado de su pedido
+        assertThat(otherState(after, other.id())).containsEntry("kind", "EVENT").containsEntry("state", "ANULADO").containsEntry("intentStatus", "REVIEW");
     }
 
     @Test
@@ -425,6 +461,121 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         assertThat(reload(settling).status()).isEqualTo("SETTLING");
         assertThat(reload(settling).transactionId()).isEqualTo(settlingTx);
         assertThat(audits("pagoplux.inbox.release", paid.id())).isEmpty();
+    }
+
+    // ---- «Avisos con otro estado» (ola 1, R2): avisos con state distinto de PAGADO de los últimos 14 días y la cuarentena, solo lectura
+
+    @Test
+    void otherStatesListsNonPaidNoticesAndQuarantineNewestFirstCapped100() {
+        Instant base = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        List<UUID> mine = new ArrayList<>();   // los de la prueba, del más reciente al más antiguo: avisos y cuarentena intercalados
+        for (int n = 0; n < 60; n++) {
+            mine.add(storedNotice(n % 2 == 0 ? "ANULADO" : "RECHAZADO", base.minusSeconds(2L * n + 1), null).id());
+            mine.add(quarantineRow(base.minusSeconds(2L * n + 2)));
+        }
+
+        MvcTestResult r = platformGet(URI);
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        List<String> ids = otherStateIds(r);
+        assertThat(ids).hasSize(100);   // 120 filas: el tope de la lista
+        List<Instant> times = TenantApi.<List<String>>json(r, "$.otherStates[*].receivedAt").stream().map(Instant::parse).toList();
+        assertThat(times).isSortedAccordingTo(Comparator.reverseOrder());
+        // lo que se ve de la prueba son sus más recientes y en su orden: ningún aviso ajeno los desordena ni se salta uno
+        List<String> mineIds = mine.stream().map(UUID::toString).toList();
+        List<String> seen = ids.stream().filter(mineIds::contains).toList();
+        assertThat(seen).isNotEmpty().isEqualTo(mineIds.subList(0, seen.size()));
+        assertThat(TenantApi.<List<String>>json(r, "$.otherStates[?(@.kind=='EVENT')].id")).isNotEmpty();
+        assertThat(TenantApi.<List<String>>json(r, "$.otherStates[?(@.kind=='QUARANTINE')].id")).isNotEmpty();
+
+        // un aviso guardado: sin motivo ni campos y sin pedido
+        Map<String, Object> notice = otherState(r, mine.get(0));
+        assertThat(notice).containsEntry("kind", "EVENT").containsEntry("state", "ANULADO").containsEntry("amountCents", 700).containsEntry("intentPaid", false);
+        assertThat(notice.get("transactionId")).asString().startsWith(TX_PREFIX);
+        assertThat(notice.get("receivedAt")).isNotNull();
+        assertThat(notice.get("reason")).isNull();
+        assertThat(notice.get("failingFields")).isNull();
+        assertThat(notice.get("intentStatus")).isNull();
+        // una fila de cuarentena: el motivo (código fijo) y los nombres de los campos que fallan
+        Map<String, Object> rejected = otherState(r, mine.get(1));
+        assertThat(rejected).containsEntry("kind", "QUARANTINE").containsEntry("reason", "INVALID_FIELDS").containsEntry("failingFields", List.of("amount"))
+                .containsEntry("state", "PAGADO").containsEntry("amountCents", 700).containsEntry("intentPaid", false);
+        assertThat(rejected.get("transactionId")).asString().startsWith(TX_PREFIX);
+        assertThat(rejected.get("intentStatus")).isNull();
+    }
+
+    @Test
+    void itFlagsNoticesWhoseIntentIsPaidOrSettling() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Intent paid = intent("PAID");
+        Intent settling = intent("SETTLING");
+        Intent pending = intent("PENDING");
+        Intent review = intent("REVIEW");
+        Event onPaid = storedNotice("ANULADO", now.minusSeconds(1), paid.id());
+        Event onSettling = storedNotice("RECHAZADO", now.minusSeconds(2), settling.id());
+        Event onPending = storedNotice("ANULADO", now.minusSeconds(3), pending.id());
+        Event onReview = storedNotice("ANULADO", now.minusSeconds(4), review.id());
+        Event unlinked = storedNotice("ANULADO", now.minusSeconds(5), null);
+        Event dangling = storedNotice("ANULADO", now.minusSeconds(6), UUID.randomUUID());   // el pedido ya no existe
+        UUID quarantine = quarantineRow(now.minusSeconds(7));
+
+        MvcTestResult r = platformGet(URI);
+
+        assertThat(otherState(r, onPaid.id())).containsEntry("intentStatus", "PAID").containsEntry("intentPaid", true);
+        assertThat(otherState(r, onSettling.id())).containsEntry("intentStatus", "SETTLING").containsEntry("intentPaid", true);
+        assertThat(otherState(r, onPending.id())).containsEntry("intentStatus", "PENDING").containsEntry("intentPaid", false);
+        assertThat(otherState(r, onReview.id())).containsEntry("intentStatus", "REVIEW").containsEntry("intentPaid", false);
+        assertThat(otherState(r, unlinked.id()).get("intentStatus")).isNull();
+        assertThat(otherState(r, unlinked.id())).containsEntry("intentPaid", false);
+        assertThat(otherState(r, dangling.id()).get("intentStatus")).isNull();
+        assertThat(otherState(r, dangling.id())).containsEntry("intentPaid", false);
+        assertThat(otherState(r, quarantine)).containsEntry("intentPaid", false);
+        // solo lectura: ninguna lista cambia el pedido ni el aviso
+        assertThat(reload(paid).status()).isEqualTo("PAID");
+        assertThat(reload(settling).status()).isEqualTo("SETTLING");
+    }
+
+    @Test
+    void itExcludesPaidNoticesAndAnythingOlderThan14Days() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Event paid = storedNotice("PAGADO", now.minusSeconds(1), null);
+        Event recent = storedNotice("ANULADO", now.minusSeconds(2), null);
+        Event thirteenDays = storedNotice("RECHAZADO", now.minus(Duration.ofDays(13)), null);
+        Event fifteenDays = storedNotice("ANULADO", now.minus(Duration.ofDays(15)), null);
+        UUID quarantineRecent = quarantineRow(now.minusSeconds(3));
+        UUID quarantineThirteenDays = quarantineRow(now.minus(Duration.ofDays(13)));
+        UUID quarantineFifteenDays = quarantineRow(now.minus(Duration.ofDays(15)));
+
+        List<String> ids = otherStateIds(platformGet(URI));
+
+        assertThat(ids).contains(recent.id().toString(), thirteenDays.id().toString(), quarantineRecent.toString(), quarantineThirteenDays.toString());
+        assertThat(ids).doesNotContain(paid.id().toString(), fifteenDays.id().toString(), quarantineFifteenDays.toString());
+    }
+
+    @Test
+    void theBodyHasNoPayerHashOrIdentification() {
+        // un aviso de otro estado de una transacción reclamada: el webhook lo casa con su pedido como constancia y lo cierra sin liquidar
+        Intent owner = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), owner.id(), tx);
+        String fecha = LocalDateTime.now(GUAYAQUIL).format(FECHA);
+        byte[] cancelled = FakePagoPlux.body(tx, "ANULADO", 7.00, payerId, fecha).getBytes(StandardCharsets.UTF_8);
+        assertThat(webhook.handle(Map.of("authorization", FakePagoPlux.basic(FakePagoPlux.CLIENT_ID, FakePagoPlux.CLIENT_SECRET)), cancelled)).isEqualTo(200);
+        Event stored = events.byTransaction(tx, "ANULADO").orElseThrow();
+        assertThat(stored.intentId()).isEqualTo(owner.id());
+        assertThat(stored.clientIdHash()).isNotNull();   // el aviso sí guarda el hash de la identificación: la lista no lo ofrece
+        Event withVoucher = storedNotice("RECHAZADO", Instant.now().minusSeconds(1), owner.id());
+        UUID quarantine = quarantineRow(Instant.now().minusSeconds(2));
+
+        MvcTestResult r = platformGet(URI);
+
+        List<String> allowed = List.of("kind", "id", "receivedAt", "transactionId", "state", "amountCents", "reason", "failingFields", "intentStatus", "intentPaid");
+        for (UUID id : List.of(stored.id(), withVoucher.id(), quarantine)) assertThat(otherState(r, id).keySet()).containsExactlyInAnyOrderElementsOf(allowed);
+        String list = TenantApi.<Object>json(r, "$.otherStates").toString();
+        assertThat(list).contains(tx)
+                .doesNotContain(payerId).doesNotContain(payerHash()).doesNotContain(FakePagoPlux.CLIENT_NAME).doesNotContain("VOUCHER-SECRET")
+                .doesNotContain("clientIdHash").doesNotContain("payerIdHash").doesNotContain("payerUserId").doesNotContain("voucher").doesNotContain("cardIssuer")
+                .doesNotContain(t.adminUserId().toString());
     }
 
     @Test
