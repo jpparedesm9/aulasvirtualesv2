@@ -16,12 +16,21 @@ const intent = (over: Partial<InboxIntent>): InboxIntent => ({
   id: 'in-1', tenantId: T1, tenantSlug: 'instituto-a', purpose: 'PLAN', purposeRef: 'PRO_50', amountCents: 2_500, status: 'REVIEW', transactionId: 'TX-2002',
   note: 'AMOUNT_MISMATCH', createdAt: '2026-11-09T09:00:00Z', ...over,
 });
+/**
+ * Pedidos en REVIEW de la bandeja (el aviso TX-1001 es de 25,00):
+ *  - in-1: mismo importe pero ya tiene OTRA transacción (TX-2002): el backend siempre responde 409, no es vinculable hasta liberarlo;
+ *  - in-2: la forma «liberado» (sin transacción): vinculable;
+ *  - in-3: otro importe: no es vinculable;
+ *  - in-4: ya tiene la transacción de este mismo aviso: vinculable.
+ */
 const INBOX: PagoPluxInbox = {
   events: [event({}), event({ id: 'ev-2', transactionId: 'TX-1002', state: 'RECHAZADO', amountCents: 900, cardIssuer: null, paidAt: null, receivedAt: '2026-11-11T08:00:00Z' })],
   intents: [
     intent({}),
     intent({ id: 'in-2', tenantId: T2, tenantSlug: 'colegio-b', purpose: 'PACK', purposeRef: 'PACK_100', transactionId: null, note: 'RELEASED' }),
     intent({ id: 'in-3', tenantSlug: null, purpose: 'MEMBERSHIP', purposeRef: 'M-7', amountCents: 900, transactionId: 'TX-3003', note: null }),
+    // misma transacción que el aviso TX-1001: el backend lo acepta (SAME_CLAIM)
+    intent({ id: 'in-4', tenantId: T2, tenantSlug: 'liceo-d', purpose: 'MEMBERSHIP', purposeRef: 'M-9', transactionId: 'TX-1001', note: 'TRANSACTION_TAKEN' }),
   ],
 };
 const EMPTY: PagoPluxInbox = { events: [], intents: [] };
@@ -86,19 +95,17 @@ describe('InboxView', () => {
   });
 
   it('linkActionCallsEndpointAndRefreshes', async () => {
-    mockBackend(() => Response.json({ intentId: 'in-1', eventId: 'ev-1', status: 'PAID' }));
+    mockBackend(() => Response.json({ intentId: 'in-2', eventId: 'ev-1', status: 'PAID' }));
     render(<InboxView initial={INBOX} />);
     await userEvent.click(within(screen.getByRole('row', { name: /TX-1001/ })).getByRole('button', { name: /Vincular/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Vincular el aviso a un pedido' });
     expect(within(dialog).getByRole('button', { name: 'Vincular' })).toBeDisabled();   // hasta elegir un pedido
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Pedido' }));
-    // solo los pedidos en revisión por el mismo importe del aviso (el de 9,00 no se ofrece)
     expect(await screen.findAllByRole('option')).toHaveLength(2);
-    expect(screen.queryByRole('option', { name: /M-7/ })).toBeNull();
-    await userEvent.click(screen.getByRole('option', { name: /instituto-a/ }));
+    await userEvent.click(screen.getByRole('option', { name: /colegio-b/ }));
     expect(writes()).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vincular' }));
-    await waitFor(() => expect(writes()).toEqual([{ url: '/bff/platform/pagoplux/inbox/events/ev-1/link', method: 'POST', body: { intentId: 'in-1' } }]));
+    await waitFor(() => expect(writes()).toEqual([{ url: '/bff/platform/pagoplux/inbox/events/ev-1/link', method: 'POST', body: { intentId: 'in-2' } }]));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText('Aviso vinculado: el pedido quedó pagado.')).toBeInTheDocument();
     // la bandeja se volvió a pedir y el aviso ya no está
@@ -108,14 +115,37 @@ describe('InboxView', () => {
   });
 
   it('says when the linked order did not end up paid', async () => {
-    mockBackend(() => Response.json({ intentId: 'in-1', eventId: 'ev-1', status: 'SETTLING' }));
+    mockBackend(() => Response.json({ intentId: 'in-2', eventId: 'ev-1', status: 'SETTLING' }));
     render(<InboxView initial={INBOX} />);
     await userEvent.click(within(screen.getByRole('row', { name: /TX-1001/ })).getByRole('button', { name: /Vincular/ }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Pedido' }));
-    await userEvent.click(await screen.findByRole('option', { name: /instituto-a/ }));
+    await userEvent.click(await screen.findByRole('option', { name: /colegio-b/ }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vincular' }));
     expect(await screen.findByText(/el pedido sigue en estado SETTLING/)).toBeInTheDocument();
+  });
+
+  it('only offers the orders the backend can take: same amount and free, or already holding this very transaction', async () => {
+    render(<InboxView initial={INBOX} />);
+    await userEvent.click(within(screen.getByRole('row', { name: /TX-1001/ })).getByRole('button', { name: /Vincular/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Pedido' }));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining('colegio-b'), expect.stringContaining('liceo-d')]);
+    // in-1 tiene el mismo importe pero otra transacción (TX-2002): siempre 409 hasta que se libere; in-3 es de otro importe
+    expect(screen.queryByRole('option', { name: /instituto-a/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /M-7/ })).toBeNull();
+    expect(within(dialog).getByText(/libérala antes con «Liberar»/)).toBeInTheDocument();
+  });
+
+  it('says an order holding another transaction must be released first when it is the only one with the same amount', async () => {
+    render(<InboxView initial={{ events: [event({})], intents: [INBOX.intents[0]!] }} />);
+    await userEvent.click(screen.getByRole('button', { name: /Vincular/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/que se pueda vincular/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/libérala antes con «Liberar»/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('combobox')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Vincular' })).toBeDisabled();
   });
 
   it('explains there is nothing to link to when no order in review has the same amount', async () => {
@@ -134,7 +164,7 @@ describe('InboxView', () => {
     await userEvent.click(within(screen.getByRole('row', { name: /TX-1001/ })).getByRole('button', { name: /Vincular/ }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Pedido' }));
-    await userEvent.click(await screen.findByRole('option', { name: /instituto-a/ }));
+    await userEvent.click(await screen.findByRole('option', { name: /colegio-b/ }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vincular' }));
     // mensaje en el propio diálogo, que sigue abierto; no hay aviso de éxito y la bandeja se vuelve a pedir
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/No se pudo vincular/);
@@ -143,7 +173,7 @@ describe('InboxView', () => {
     await waitFor(() => expect(reads().length).toBeGreaterThan(0));
     // elegir otro pedido limpia el mensaje
     await userEvent.click(within(dialog).getByRole('combobox', { name: 'Pedido' }));
-    await userEvent.click(await screen.findByRole('option', { name: /colegio-b/ }));
+    await userEvent.click(await screen.findByRole('option', { name: /liceo-d/ }));
     expect(within(dialog).queryByRole('alert')).toBeNull();
   });
 

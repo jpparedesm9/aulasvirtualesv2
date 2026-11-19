@@ -213,8 +213,10 @@ interface LinkDialogProps {
 }
 
 /**
- * «Vincular a pedido»: solo se ofrecen los pedidos en revisión por el mismo importe del aviso (el backend revalida y responde 409 si
- * no coincide). El estado se reinicia en cada apertura porque el contenido se monta al abrir.
+ * «Vincular a pedido»: solo se ofrecen los pedidos que el backend puede aceptar (`PaymentIntentStore.assignTransaction`): en revisión por el
+ * mismo importe del aviso y SIN otra transacción (la propia transacción del aviso también vale). Un pedido que ya tiene otra transacción
+ * siempre da 409; se vuelve vinculable con «Liberar». El backend revalida igualmente. El estado se reinicia en cada apertura porque el
+ * contenido se monta al abrir.
  */
 function LinkDialogContent({ event, intents, amount, pending, when, onSubmit, onCancel }: LinkDialogProps) {
   const t = useTranslations('platformPagoPluxInbox');
@@ -222,7 +224,7 @@ function LinkDialogContent({ event, intents, amount, pending, when, onSubmit, on
   const te = useTranslations('errors');
   const [intentId, setIntentId] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const candidates = intents.filter((i) => i.amountCents === event.amountCents);
+  const candidates = intents.filter((i) => i.amountCents === event.amountCents && (i.transactionId === null || i.transactionId === event.transactionId));
   const label = (i: InboxIntent) => [i.tenantSlug ?? t('tenantGone'), t(`purposes.${i.purpose}`), i.purposeRef, when(i.createdAt)].filter(Boolean).join(SEPARATOR);
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
