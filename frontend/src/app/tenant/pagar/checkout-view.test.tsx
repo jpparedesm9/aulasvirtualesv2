@@ -166,6 +166,43 @@ describe('CheckoutView', () => {
     expect(await screen.findByText('Pago en revisión')).toBeInTheDocument();
   });
 
+  it('retries a failed claim inside the poll while the order is still PENDING, then stops claiming', async () => {
+    // el primer reclamo cae (red o 429): sin repetirlo, la liquidación dependería del casado automático
+    const claims = [() => problem(429, 'RATE_LIMITED'), () => view('i1', 'CLAIMED')];
+    let claimed = 0;
+    const calls = mockApi({ claim: () => claims[Math.min(claimed++, claims.length - 1)]!(), statuses: ['PENDING', 'CLAIMED', 'PAID'] });
+    renderView();
+    const data = await startPaybox();
+    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-7' });
+    expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
+    const sent = calls.filter((c) => c.url === '/bff/public/pagoplux/claim');
+    expect(sent).toHaveLength(2);
+    expect(sent.every((c) => (c.body as { transactionId: string }).transactionId === 'tx-7')).toBe(true);
+  });
+
+  it('a network failure of the claim is retried too, but a 409 (the server decided) is not', async () => {
+    let claimed = 0;
+    const calls = mockApi({
+      claim: () => { claimed++; if (claimed === 1) throw new TypeError('Failed to fetch'); return problem(409, 'CONFLICT'); },
+      statuses: ['PENDING', 'PENDING', 'PENDING', 'REVIEW'],
+    });
+    renderView();
+    const data = await startPaybox();
+    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-8' });
+    expect(await screen.findByText('Pago en revisión')).toBeInTheDocument();
+    expect(calls.filter((c) => c.url === '/bff/public/pagoplux/claim')).toHaveLength(2);
+  });
+
+  it('does not claim again once the server no longer reports the order as PENDING', async () => {
+    const calls = mockApi({ claim: () => problem(503, 'UNAVAILABLE'), statuses: ['SETTLING', 'PAID'] });
+    renderView();
+    const data = await startPaybox();
+    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-9' });
+    expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
+    // el primero falló sin estado conocido: se repite una vez en el siguiente tic; tras ver SETTLING ya no
+    expect(calls.filter((c) => c.url === '/bff/public/pagoplux/claim')).toHaveLength(2);
+  });
+
   it('showsReviewAndExpired', async () => {
     mockApi({ statuses: ['CLAIMED', 'REVIEW'] });
     const first = renderView();

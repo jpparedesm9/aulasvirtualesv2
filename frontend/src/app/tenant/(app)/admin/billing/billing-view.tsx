@@ -169,6 +169,9 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
 
   const checkoutMessage = (e: unknown): string => {
     if (isApiError(e)) {
+      // plan PagoPlux prepago con periodo por delante: PayPal lo retiraría y se perdería lo pagado (el backend lo rechaza)
+      const prepaidEnd = e.status === 409 && e.problem?.reason === 'PAGOPLUX_PREPAID' ? e.problem.periodEnd ?? periodEnd : null;
+      if (prepaidEnd) return t('pagoPluxPrepaidBlocked', { date: date(prepaidEnd) });
       if (e.code === 'BILLING_STATE' || e.status === 409) return t('scheduledBlocked');
       if (e.code === 'RATE_LIMITED' || e.status === 429) return t('checkoutTooMany');
       if (e.code === 'PAYPAL_NOT_CONFIGURED' || e.status === 503) return t('paypalNotConfigured');

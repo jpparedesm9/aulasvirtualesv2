@@ -57,9 +57,11 @@ export interface Problem {
   availableBytes?: number;
   limitBytes?: number;
   maxBytes?: number;
-  /** Reembolso manual de PagoPlux (409/422 de `POST /api/platform/payments/{id}/manual-refund`): motivo (`REFERENCE_TAKEN`, `EXCEEDS_REFUNDABLE`, `NOT_PAGOPLUX_MEMBERSHIP`, `TENANT_MISMATCH`) y lo que queda por reembolsar. */
+  /** Reembolso manual de PagoPlux (409/422 de `POST /api/platform/payments/{id}/manual-refund`): motivo (`REFERENCE_TAKEN` —la referencia ya es de otro pago o de otro importe—, `EXCEEDS_REFUNDABLE`, `NOT_PAGOPLUX_MEMBERSHIP`, `TENANT_MISMATCH`; y `PAGOPLUX_PREPAID` del checkout de PayPal) y lo que queda por reembolsar. */
   reason?: string;
   refundableCents?: number;
+  /** Checkout de PayPal rechazado por un plan PagoPlux prepago vigente (409 BILLING_STATE, `reason` `PAGOPLUX_PREPAID`): fin del periodo pagado. */
+  periodEnd?: string;
   /** Retiros (WITHDRAWAL_INSUFFICIENT, WITHDRAWAL_BELOW_MIN). */
   availableCents?: number;
   minCents?: number;

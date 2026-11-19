@@ -345,7 +345,7 @@ describe('PaymentsView', () => {
         const f = await open();
         await fill(f, { amount: '5', reference: 'DEV-1', note: 'Nota' });
         await userEvent.click(f.submit);
-        expect(await within(f.dialog).findByText('Esa referencia ya está asentada en otro pago.')).toBeInTheDocument();
+        expect(await within(f.dialog).findByText('Esa referencia ya está asentada, en otro pago o con otro importe.')).toBeInTheDocument();
         expect(f.reference).toBeInvalid();
         expect(screen.getByRole('dialog')).toBeInTheDocument();
         expect(screen.queryByText('Reembolso manual registrado')).toBeNull();

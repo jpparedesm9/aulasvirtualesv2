@@ -1,7 +1,7 @@
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { formatUsd } from '@/lib/billing/money';
-import type { InboxEvent, InboxIntent, PagoPluxInbox } from '@/lib/platform-pagoplux/types';
+import type { InboxCandidate, InboxEvent, InboxIntent, PagoPluxInbox, StuckIntent } from '@/lib/platform-pagoplux/types';
 import { InboxView } from './inbox-view';
 
 const usd = (cents: number) => formatUsd(cents, 'es').replace(/\s/g, ' ');
@@ -10,7 +10,7 @@ const T2 = '00000000-0000-4000-8000-0000000000b2';
 
 const event = (over: Partial<InboxEvent>): InboxEvent => ({
   id: 'ev-1', transactionId: 'TX-1001', state: 'PAGADO', amountCents: 2_500, cardIssuer: 'VISA', cardType: 'CREDITO', tipoPago: 'TC', voucher: 'V-1',
-  paidAt: '2026-11-10T15:00:00Z', receivedAt: '2026-11-10T15:00:05Z', note: null, ...over,
+  paidAt: '2026-11-10T15:00:00Z', receivedAt: '2026-11-10T15:00:05Z', note: null, candidates: [], ...over,
 });
 const intent = (over: Partial<InboxIntent>): InboxIntent => ({
   id: 'in-1', tenantId: T1, tenantSlug: 'instituto-a', purpose: 'PLAN', purposeRef: 'PRO_50', amountCents: 2_500, status: 'REVIEW', transactionId: 'TX-2002',
@@ -32,9 +32,19 @@ const INBOX: PagoPluxInbox = {
     // misma transacción que el aviso TX-1001: el backend lo acepta (SAME_CLAIM)
     intent({ id: 'in-4', tenantId: T2, tenantSlug: 'liceo-d', purpose: 'MEMBERSHIP', purposeRef: 'M-9', transactionId: 'TX-1001', note: 'TRANSACTION_TAKEN' }),
   ],
+  stuck: [],
 };
-const EMPTY: PagoPluxInbox = { events: [], intents: [] };
-const AFTER: PagoPluxInbox = { events: [INBOX.events[1]!], intents: INBOX.intents };
+const EMPTY: PagoPluxInbox = { events: [], intents: [], stuck: [] };
+const AFTER: PagoPluxInbox = { events: [INBOX.events[1]!], intents: INBOX.intents, stuck: [] };
+/** Candidato que el backend calcula para un aviso (`UnmatchedEvent.candidates`): la misma forma, sin transacción ni nota. */
+const candidate = (over: Partial<InboxCandidate>): InboxCandidate => ({
+  id: 'in-5', tenantId: T1, tenantSlug: 'academia-c', purpose: 'MEMBERSHIP', purposeRef: 'M-11', amountCents: 2_500, status: 'PENDING',
+  createdAt: '2026-11-10T14:50:00Z', ...over,
+});
+const stuck = (over: Partial<StuckIntent>): StuckIntent => ({
+  id: 'st-1', tenantId: T1, tenantSlug: 'instituto-a', purpose: 'PLAN', purposeRef: 'BASIC:MONTHLY', amountCents: 2_500, status: 'CLAIMED',
+  transactionId: 'TX-4004', note: null, createdAt: '2026-11-10T14:00:00Z', since: '2026-11-10T14:05:00Z', ...over,
+});
 
 interface Call { url: string; method: string; body: unknown }
 let calls: Call[];
@@ -139,7 +149,7 @@ describe('InboxView', () => {
   });
 
   it('says an order holding another transaction must be released first when it is the only one with the same amount', async () => {
-    render(<InboxView initial={{ events: [event({})], intents: [INBOX.intents[0]!] }} />);
+    render(<InboxView initial={{ events: [event({})], intents: [INBOX.intents[0]!], stuck: [] }} />);
     await userEvent.click(screen.getByRole('button', { name: /Vincular/ }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/que se pueda vincular/)).toBeInTheDocument();
@@ -149,11 +159,11 @@ describe('InboxView', () => {
   });
 
   it('explains there is nothing to link to when no order in review has the same amount', async () => {
-    const lonely: PagoPluxInbox = { events: [event({ amountCents: 7_000 })], intents: INBOX.intents };
+    const lonely: PagoPluxInbox = { events: [event({ amountCents: 7_000 })], intents: INBOX.intents, stuck: [] };
     render(<InboxView initial={lonely} />);
     await userEvent.click(screen.getByRole('button', { name: /Vincular/ }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/No hay ningún pedido en revisión por/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/No hay ningún pedido abierto por/)).toBeInTheDocument();
     expect(within(dialog).queryByRole('combobox')).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Vincular' })).toBeDisabled();
   });
@@ -222,7 +232,7 @@ describe('InboxView', () => {
   });
 
   it('releasing an order asks first, calls the endpoint and reads the inbox again', async () => {
-    mockBackend(() => new Response(null, { status: 200 }), { events: INBOX.events, intents: INBOX.intents.slice(1) });
+    mockBackend(() => new Response(null, { status: 200 }), { events: INBOX.events, intents: INBOX.intents.slice(1), stuck: [] });
     render(<InboxView initial={INBOX} />);
     await userEvent.click(within(screen.getByRole('row', { name: /PRO_50/ })).getByRole('button', { name: /Liberar/ }));
     const dialog = await screen.findByRole('alertdialog');
@@ -252,10 +262,79 @@ describe('InboxView', () => {
   });
 
   it('says which list is empty when only one is', () => {
-    render(<InboxView initial={{ events: [], intents: INBOX.intents }} />);
+    render(<InboxView initial={{ events: [], intents: INBOX.intents, stuck: [] }} />);
     expect(screen.getByText('No hay avisos sin casar.')).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Pedidos en revisión' })).toBeInTheDocument();
     expect(screen.queryByText('La bandeja está vacía')).toBeNull();
+  });
+
+  it('offers the backend candidates of the notice (open orders of any state) together with the reviewable ones, without repeating any', async () => {
+    // el caso principal: el aviso quedó sin casar porque hay varios pedidos PENDING iguales (o ninguno con la identificación del aviso)
+    const withCandidates: PagoPluxInbox = {
+      ...INBOX,
+      events: [event({ candidates: [candidate({}), candidate({ id: 'in-6', tenantSlug: 'academia-c', purposeRef: 'M-12', status: 'EXPIRED' }),
+        // in-2 también está en «Pedidos en revisión»: se ofrece una sola vez
+        candidate({ id: 'in-2', tenantId: T2, tenantSlug: 'colegio-b', purpose: 'PACK', purposeRef: 'PACK_100', status: 'REVIEW' })] }), INBOX.events[1]!],
+    };
+    mockBackend(() => Response.json({ intentId: 'in-5', eventId: 'ev-1', status: 'PAID' }));
+    render(<InboxView initial={withCandidates} />);
+    await userEvent.click(within(screen.getByRole('row', { name: /TX-1001/ })).getByRole('button', { name: /Vincular/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Pedido' }));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringContaining('M-11'), expect.stringContaining('M-12'), expect.stringContaining('PACK_100'), expect.stringContaining('liceo-d'),
+    ]);
+    expect(options[0]).toHaveTextContent(/academia-c.*Membresía.*M-11.*Pendiente/);
+    expect(options[1]).toHaveTextContent(/Caducado/);
+    await userEvent.click(screen.getByRole('option', { name: /M-11/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vincular' }));
+    await waitFor(() => expect(writes()).toEqual([{ url: '/bff/platform/pagoplux/inbox/events/ev-1/link', method: 'POST', body: { intentId: 'in-5' } }]));
+    expect(await screen.findByText('Aviso vinculado: el pedido quedó pagado.')).toBeInTheDocument();
+  });
+
+  it('a 409 when linking a backend candidate says so inside the dialog and reads the inbox again', async () => {
+    mockBackend(() => conflict());
+    render(<InboxView initial={{ ...INBOX, events: [event({ candidates: [candidate({})] })] }} />);
+    await userEvent.click(screen.getByRole('button', { name: /Vincular/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Pedido' }));
+    await userEvent.click(await screen.findByRole('option', { name: /M-11/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vincular' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/No se pudo vincular/);
+    await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+  });
+
+  it('lists stuck orders read only, oldest first as the backend sends them', async () => {
+    const withStuck: PagoPluxInbox = {
+      ...INBOX,
+      stuck: [stuck({}), stuck({ id: 'st-2', tenantSlug: null, purpose: 'MEMBERSHIP', purposeRef: 'M-20', amountCents: 900, status: 'SETTLING',
+        note: 'java.lang.IllegalStateException', since: '2026-11-09T10:00:00Z' })],
+    };
+    const { container } = render(<InboxView initial={withStuck} />);
+    const table = screen.getByRole('table', { name: 'Pedidos atascados' });
+    const claimed = within(table).getByRole('row', { name: /BASIC:MONTHLY/ });
+    expect(within(claimed).getByText('Reclamado')).toBeInTheDocument();
+    expect(within(claimed).getByText('instituto-a')).toBeInTheDocument();
+    expect(within(claimed).getByText(usd(2_500))).toBeInTheDocument();
+    expect(within(claimed).getByText(/10 nov 2026/)).toBeInTheDocument();
+    const settling = within(table).getByRole('row', { name: /M-20/ });
+    expect(within(settling).getByText('Liquidándose')).toBeInTheDocument();
+    expect(within(settling).getByText('Ya no existe')).toBeInTheDocument();
+    expect(within(settling).getByText('java.lang.IllegalStateException')).toBeInTheDocument();
+    // solo lectura: ninguna acción
+    expect(within(table).queryAllByRole('button')).toHaveLength(0);
+    await expectNoA11yViolations(container);
+  });
+
+  it('says there are no stuck orders when only that list is empty, and is not empty when only stuck orders remain', () => {
+    const { unmount } = render(<InboxView initial={INBOX} />);
+    expect(screen.getByText('No hay pedidos atascados.')).toBeInTheDocument();
+    unmount();
+    render(<InboxView initial={{ events: [], intents: [], stuck: [stuck({})] }} />);
+    expect(screen.queryByText('La bandeja está vacía')).toBeNull();
+    expect(screen.getByRole('table', { name: 'Pedidos atascados' })).toBeInTheDocument();
+    expect(screen.getByText('No hay avisos sin casar.')).toBeInTheDocument();
   });
 
   it('shows a retryable error, not the empty state, when the inbox cannot be loaded', async () => {

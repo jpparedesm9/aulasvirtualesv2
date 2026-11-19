@@ -82,15 +82,27 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, pollMs = 2_
     setPhase('error');
   }, []);
 
-  /** Reclamo y consulta: termina solo con un estado final del servidor o al agotar el tiempo (sin dar el pago por hecho). */
+  /**
+   * Reclamo y consulta: termina solo con un estado final del servidor o al agotar el tiempo (sin dar el pago por hecho). Un reclamo que
+   * falla por la red, un 429 o un 5xx se repite en los siguientes tics de la misma consulta (es idempotente) mientras el pedido siga
+   * `PENDING` o su estado no se conozca: sin él, la liquidación dependería del casado automático. Un 409 es una decisión del servidor y no se
+   * repite; tampoco tras un reclamo aceptado.
+   */
   const settle = useCallback(async (id: string, transactionId: string) => {
     const deadline = Date.now() + pollTimeoutMs;
-    let status: IntentStatus | null = null;
-    try {
-      status = (await pagoPluxApi.claim({ intentId: id, transactionId })).status;
-    } catch {
-      // un reclamo rechazado (409, 429, red) no decide nada: el aviso de PagoPlux puede liquidar o mandar a revisión igualmente
-    }
+    let mustClaim = true;
+    const claim = async (): Promise<IntentStatus | null> => {
+      try {
+        const claimed = (await pagoPluxApi.claim({ intentId: id, transactionId })).status;
+        mustClaim = false;
+        return claimed;
+      } catch (e) {
+        // un reclamo rechazado no decide nada: el aviso de PagoPlux puede liquidar o mandar a revisión igualmente
+        if (isApiError(e) && e.status === 409) mustClaim = false;
+        return null;
+      }
+    };
+    let status: IntentStatus | null = await claim();
     for (;;) {
       if (!alive.current || currentIntent.current !== id) return;
       const final = status ? FINAL[status] : undefined;
@@ -98,6 +110,11 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, pollMs = 2_
       if (Date.now() >= deadline) { fail({ kind: 'timeout' }); return; }
       await new Promise<void>((resolve) => { timer.current = setTimeout(resolve, pollMs); });
       if (!alive.current || currentIntent.current !== id) return;
+      if (mustClaim && (status === null || status === 'PENDING')) {
+        const claimed = await claim();
+        if (claimed) { status = claimed; continue; }
+        if (!alive.current || currentIntent.current !== id) return;
+      }
       try {
         status = (await pagoPluxApi.status(id)).status;
       } catch {

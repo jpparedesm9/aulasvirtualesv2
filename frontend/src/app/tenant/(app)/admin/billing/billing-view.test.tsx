@@ -497,6 +497,23 @@ describe('BillingView · medio de pago (PagoPlux y PayPal)', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://paypal.test/approve/pack'));
   });
 
+  it('a PayPal checkout refused over a prepaid PagoPlux period says until when it is paid instead of the generic 409', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const refused = { status: 409, code: 'BILLING_STATE', detail: 'BILLING_STATE', reason: 'PAGOPLUX_PREPAID', periodEnd: '2026-12-01T12:00:00Z' };
+    mockApi({
+      [`GET ${previewUrl('PRO')}`]: () => Response.json({ upgrade: true, creditCents: 0, firstChargeAt: '2026-11-20T12:00:00Z' }),
+      'POST tenant/billing/checkout': () => new Response(JSON.stringify(refused), { status: 409, headers: { 'content-type': 'application/problem+json' } }),
+    });
+    const prepaid = both({ ...paid({ current: sub({ source: 'PAGOPLUX', currentPeriodEnd: '2026-12-01T12:00:00Z' }) }), pagoPluxEnabled: true });
+    render(<BillingView initial={prepaid} locale="es" paypalReturn={null} />);
+    await userEvent.click((await openPlan('Pro')).getByRole('button', { name: 'Pagar con PayPal' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Tu plan actual está pagado con PagoPlux hasta el 1 dic 2026. Cámbialo a PayPal cuando venza o pide ayuda a soporte.');
+    expect(alert).not.toHaveTextContent('cambio programado');
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it('with PagoPlux disabled the dialogs are the PayPal-only ones of always', async () => {
     mockApi({});
     render(<BillingView initial={{ ...freeOverview, packs: [pack] }} locale="es" paypalReturn={null} />);

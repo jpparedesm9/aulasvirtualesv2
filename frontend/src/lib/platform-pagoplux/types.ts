@@ -13,6 +13,14 @@ export const PAGOPLUX_PAID_STATE = 'PAGADO';
 export interface InboxEvent {
   id: string; transactionId: string; state: string; amountCents: number; cardIssuer: string | null; cardType: string | null; tipoPago: string | null;
   voucher: string | null; paidAt: string | null; receivedAt: string; note: string | null;
+  /** Pedidos con que se puede vincular (backend `PaymentIntentStore.inboxCandidates`): mismo importe, abiertos, sin otra transacción, hasta 20. */
+  candidates: InboxCandidate[];
+}
+
+/** Pedido candidato de un aviso sin casar (`PENDING`, `CLAIMED`, `EXPIRED` o `REVIEW`), sin datos del pagador. */
+export interface InboxCandidate {
+  id: string; tenantId: string; tenantSlug: string | null; purpose: PaymentPurpose; purposeRef: string | null; amountCents: number; status: string;
+  createdAt: string;
 }
 
 /** Pedido en `REVIEW`. `tenantSlug` es nulo si la institución ya no existe; `transactionId` es nulo si no tiene transacción que liberar. */
@@ -21,8 +29,17 @@ export interface InboxIntent {
   transactionId: string | null; note: string | null; createdAt: string;
 }
 
+/**
+ * Pedido atascado (solo lectura): `CLAIMED` sin aviso o `SETTLING` sin terminar desde `since` (su reclamo o su creación). `note` es el último
+ * error anotado (la clase de la excepción), si lo hay.
+ */
+export interface StuckIntent {
+  id: string; tenantId: string; tenantSlug: string | null; purpose: PaymentPurpose; purposeRef: string | null; amountCents: number; status: string;
+  transactionId: string | null; note: string | null; createdAt: string; since: string;
+}
+
 /** Cada lista llega acotada a 100 filas: es una cola de trabajo, no un historial. */
-export interface PagoPluxInbox { events: InboxEvent[]; intents: InboxIntent[] }
+export interface PagoPluxInbox { events: InboxEvent[]; intents: InboxIntent[]; stuck: StuckIntent[] }
 
 /** Estado en que quedó el pedido tras vincular el aviso (`PAID` si se liquidó). */
 export interface LinkResult { intentId: string; eventId: string; status: string }

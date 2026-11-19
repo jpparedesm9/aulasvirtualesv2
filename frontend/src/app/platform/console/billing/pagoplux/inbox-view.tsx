@@ -10,16 +10,18 @@ import { isApiError } from '@/lib/api/problem';
 import { formatUsd } from '@/lib/billing/money';
 import { useDiscardInboxEvent, useLinkInboxEvent, usePagoPluxInbox, useReleaseInboxIntent } from '@/lib/platform-pagoplux/hooks';
 import { pagoPluxInboxKey } from '@/lib/platform-pagoplux/keys';
-import { NOTE_MAX, PAGOPLUX_PAID_STATE, type InboxEvent, type InboxIntent, type PagoPluxInbox } from '@/lib/platform-pagoplux/types';
+import {
+  NOTE_MAX, PAGOPLUX_PAID_STATE, type InboxCandidate, type InboxEvent, type InboxIntent, type PagoPluxInbox,
+} from '@/lib/platform-pagoplux/types';
 import { checkFreeText } from '@/lib/platform-withdrawals/validate';
 
 type Translate = ReturnType<typeof useTranslations>;
 const SEPARATOR = ' · ';
 
 /**
- * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos de pago sin pedido y pedidos en revisión. Una persona decide cada caso:
- * vincular el aviso a su pedido (el backend revalida el importe y liquida), descartarlo con una nota o liberar la transacción de un
- * pedido que tomó la de otro pagador. Solo muestra los campos que devuelve el API (nunca datos del pagador). Un fallo de carga muestra el
+ * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos de pago sin pedido, pedidos en revisión y, solo para leer, pedidos
+ * atascados (reclamados sin aviso o liquidándose sin terminar). Una persona decide cada caso: vincular el aviso a su pedido (el backend
+ * revalida el importe y liquida), descartarlo con una nota o liberar la transacción de un pedido que tomó la de otro pagador. Solo muestra los campos que devuelve el API (nunca datos del pagador). Un fallo de carga muestra el
  * error con reintento, nunca el texto de «bandeja vacía».
  */
 export function InboxView({ initial }: { initial: PagoPluxInbox }) {
@@ -95,7 +97,7 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
       </div>
     );
   }
-  if (data.events.length === 0 && data.intents.length === 0) {
+  if (data.events.length === 0 && data.intents.length === 0 && data.stuck.length === 0) {
     return <EmptyState illustration="success" title={t('empty')} description={t('emptyBody')} />;
   }
 
@@ -177,6 +179,37 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
         )}
       </section>
 
+      <section aria-labelledby="pp-inbox-stuck" className="grid gap-5">
+        <div className="grid gap-2">
+          <h2 id="pp-inbox-stuck" className="text-lg font-semibold tracking-tight text-fg-primary">{t('stuckTitle')}</h2>
+          <p className="text-sm text-fg-muted">{t('stuckDescription')}</p>
+        </div>
+        {data.stuck.length === 0 ? <p className="text-sm text-fg-muted">{t('stuckEmpty')}</p> : (
+          <Table aria-labelledby="pp-inbox-stuck">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('colReference')}</TableHead><TableHead>{t('colPurpose')}</TableHead><TableHead>{t('colAmount')}</TableHead>
+                <TableHead>{t('colTenant')}</TableHead><TableHead>{t('colState')}</TableHead><TableHead>{t('colSince')}</TableHead>
+                <TableHead>{t('colNote')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.stuck.map((i) => (
+                <TableRow key={i.id}>
+                  <TableCell rowHeader className="font-mono text-xs">{i.purposeRef ?? '—'}</TableCell>
+                  <TableCell>{t(`purposes.${i.purpose}`)}</TableCell>
+                  <TableCell className="tabular-nums">{usd(i.amountCents)}</TableCell>
+                  <TableCell>{i.tenantSlug ? <span className="font-mono text-xs">{i.tenantSlug}</span> : <span className="text-fg-muted">{t('tenantGone')}</span>}</TableCell>
+                  <TableCell><Badge tone="warning">{t(`statuses.${i.status}`)}</Badge></TableCell>
+                  <TableCell>{when(i.since)}</TableCell>
+                  <TableCell className="font-mono text-xs">{i.note ?? '—'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
+
       <Dialog open={linking !== null} onOpenChange={(o) => { if (!o && !link.isPending) setLinking(null); }}>
         {linking ? (
           <LinkDialogContent event={linking} intents={data.intents} amount={usd(linking.amountCents)} pending={link.isPending} when={when}
@@ -213,10 +246,11 @@ interface LinkDialogProps {
 }
 
 /**
- * «Vincular a pedido»: solo se ofrecen los pedidos que el backend puede aceptar (`PaymentIntentStore.assignTransaction`): en revisión por el
- * mismo importe del aviso y SIN otra transacción (la propia transacción del aviso también vale). Un pedido que ya tiene otra transacción
- * siempre da 409; se vuelve vinculable con «Liberar». El backend revalida igualmente. El estado se reinicia en cada apertura porque el
- * contenido se monta al abrir.
+ * «Vincular a pedido»: solo se ofrecen los pedidos que el backend puede aceptar (`PaymentIntentStore.assignTransaction`): los candidatos que
+ * el backend calcula para el aviso (mismo importe, abiertos —pendientes, reclamados, caducados o en revisión—, sin otra transacción y
+ * creados antes del pago) más los pedidos en revisión por el mismo importe y SIN otra transacción (la propia del aviso también vale), sin
+ * repetir ninguno. Un pedido que ya tiene otra transacción siempre da 409; se vuelve vinculable con «Liberar». El backend revalida
+ * igualmente. El estado se reinicia en cada apertura porque el contenido se monta al abrir.
  */
 function LinkDialogContent({ event, intents, amount, pending, when, onSubmit, onCancel }: LinkDialogProps) {
   const t = useTranslations('platformPagoPluxInbox');
@@ -224,8 +258,10 @@ function LinkDialogContent({ event, intents, amount, pending, when, onSubmit, on
   const te = useTranslations('errors');
   const [intentId, setIntentId] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const candidates = intents.filter((i) => i.amountCents === event.amountCents && (i.transactionId === null || i.transactionId === event.transactionId));
-  const label = (i: InboxIntent) => [i.tenantSlug ?? t('tenantGone'), t(`purposes.${i.purpose}`), i.purposeRef, when(i.createdAt)].filter(Boolean).join(SEPARATOR);
+  const reviewable = intents.filter((i) => i.amountCents === event.amountCents && (i.transactionId === null || i.transactionId === event.transactionId));
+  const candidates: (InboxCandidate | InboxIntent)[] = [...(event.candidates ?? []), ...reviewable].filter((i, n, all) => all.findIndex((x) => x.id === i.id) === n);
+  const label = (i: InboxCandidate | InboxIntent) =>
+    [i.tenantSlug ?? t('tenantGone'), t(`purposes.${i.purpose}`), i.purposeRef, t(`statuses.${i.status}`), when(i.createdAt)].filter(Boolean).join(SEPARATOR);
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
     if (!intentId || pending) return;
