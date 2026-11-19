@@ -4,9 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Quarantined;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -28,8 +32,22 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
     /** Con la precisión de la base (microsegundos) para poder comparar lo leído con lo escrito. */
     private final Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
 
+    /** Filas de cuarentena de la prueba (la tabla es global): se borran por id al terminar. */
+    private final List<UUID> quarantined = new ArrayList<>();
+
     @AfterEach
-    void cleanUpEvents() { superuser("DELETE FROM pagoplux_event WHERE transaction_id LIKE '" + TX_PREFIX + "%'"); }
+    void cleanUpEvents() {
+        superuser("DELETE FROM pagoplux_event WHERE transaction_id LIKE '" + TX_PREFIX + "%'");
+        for (UUID id : quarantined) superuser("DELETE FROM pagoplux_rejected_notice WHERE id = '" + id + "'");
+    }
+
+    private UUID quarantine(Reason reason, List<String> fields, String tx, String state, Integer amountCents, int bodySize) {
+        UUID id = events.quarantine(reason, fields, tx, state, amountCents, bodySize);
+        quarantined.add(id);
+        return id;
+    }
+
+    private Quarantined row(UUID id) { return events.quarantined(1000).stream().filter(q -> q.id().equals(id)).findFirst().orElseThrow(); }
 
     private static String tx() { return TX_PREFIX + UUID.randomUUID(); }
 
@@ -184,5 +202,58 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
         assertThat(stored.intentId()).isEqualTo(intent);
         assertThat(stored.processedAt()).isNotNull();
         assertThat(stored.note()).isEqualTo("visto");
+    }
+
+    @Test
+    void quarantineStoresOnlyTheGivenFieldsAndIsReadNewestFirst() {
+        UUID notJson = quarantine(Reason.NOT_JSON, List.of(), null, null, null, 11);
+        UUID badFields = quarantine(Reason.INVALID_FIELDS, List.of("state", "amount"), "event-store-q-1", "ANULADO", null, 300);
+        UUID withAmount = quarantine(Reason.INVALID_FIELDS, List.of("id_transaccion"), null, "PAGADO", 700, 280);
+
+        Quarantined a = row(notJson);
+        assertThat(a.reason()).isEqualTo(Reason.NOT_JSON);
+        assertThat(a.failingFields()).isEmpty();
+        assertThat(a.transactionId()).isNull();
+        assertThat(a.state()).isNull();
+        assertThat(a.amountCents()).isNull();
+        assertThat(a.bodySize()).isEqualTo(11);
+        assertThat(a.receivedAt()).isNotNull();
+        Quarantined b = row(badFields);
+        assertThat(b.reason()).isEqualTo(Reason.INVALID_FIELDS);
+        assertThat(b.failingFields()).containsExactly("state", "amount");
+        assertThat(b.transactionId()).isEqualTo("event-store-q-1");
+        assertThat(b.state()).isEqualTo("ANULADO");
+        assertThat(b.amountCents()).isNull();
+        assertThat(row(withAmount).amountCents()).isEqualTo(700);
+
+        List<UUID> order = events.quarantined(1000).stream().map(Quarantined::id).toList();
+        assertThat(order.indexOf(withAmount)).isLessThan(order.indexOf(badFields));
+        assertThat(order.indexOf(badFields)).isLessThan(order.indexOf(notJson));
+        assertThat(events.quarantined(1)).hasSize(1);
+        // la cuarentena no es un aviso: nada entra en pagoplux_event
+        assertThat(events.byTransaction("event-store-q-1", "ANULADO")).isEmpty();
+    }
+
+    @Test
+    void quarantineSanitizesAndCapsWhateverItIsGiven() {
+        // barrera propia del almacén, aunque el webhook ya lo sanee: solo [A-Za-z0-9_ -], id ≤ 128 y estado ≤ 32
+        UUID id = quarantine(Reason.INVALID_FIELDS, List.of("id_transaccion", "state"), "a<b>\n&c=" + "z".repeat(10_000), "PAGADO{{7*7}}\r\n" + "y".repeat(10_000), 700, 999);
+
+        Quarantined q = row(id);
+        assertThat(q.transactionId()).hasSize(TransactionIds.MAX).matches("[A-Za-z0-9_ -]+").startsWith("abczz");
+        assertThat(q.state()).hasSize(32).matches("[A-Za-z0-9_ -]+").startsWith("PAGADO77yy");
+        // lo que queda vacío tras sanear no se guarda
+        assertThat(row(quarantine(Reason.INVALID_FIELDS, List.of("state"), "<>{}", "\n\t", null, 5)).transactionId()).isNull();
+    }
+
+    @Test
+    void quarantineIsDurableWhenTheCallerRollsBack() {
+        UUID[] id = new UUID[1];
+        new TransactionTemplate(txManager).executeWithoutResult(status -> {
+            id[0] = quarantine(Reason.EMPTY_BODY, List.of(), null, null, null, 0);
+            status.setRollbackOnly();
+        });
+
+        assertThat(row(id[0]).reason()).isEqualTo(Reason.EMPTY_BODY);
     }
 }

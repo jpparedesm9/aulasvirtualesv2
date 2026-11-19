@@ -195,9 +195,23 @@ public class SettlementService {
 
     /** El estado para el log: solo {@code [A-Za-z0-9_ -]} y a lo sumo {@value #MAX_STATE_IN_LOG} caracteres. */
     static String forLog(String state) {
-        if (state == null) return "";
-        String clean = state.replaceAll("[^A-Za-z0-9_ -]", "");
-        return clean.length() <= MAX_STATE_IN_LOG ? clean : clean.substring(0, MAX_STATE_IN_LOG);
+        String clean = sanitized(state, MAX_STATE_IN_LOG);
+        return clean == null ? "" : clean;
+    }
+
+    /**
+     * Un valor del procesador apto para el log o la cuarentena: solo {@code [A-Za-z0-9_ -]}, sin espacios alrededor y a lo sumo {@code max}
+     * caracteres (recorre solo lo necesario: un valor de 10 000 caracteres no se copia entero); {@code null} si es nulo o no queda nada.
+     */
+    static String sanitized(String raw, int max) {
+        if (raw == null) return null;
+        StringBuilder out = new StringBuilder(Math.min(raw.length(), max));
+        for (int i = 0; i < raw.length() && out.length() < max; i++) {
+            char c = raw.charAt(i);
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == ' ' || c == '-') out.append(c);
+        }
+        String clean = out.toString().strip();
+        return clean.isEmpty() ? null : clean;
     }
 
     /** Tras un reclamo: si el aviso {@code PAGADO} de esa transacción ya está guardado y sin cerrar, lo procesa (el reclamo llegó segundo). */

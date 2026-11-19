@@ -110,4 +110,51 @@ public class PagoPluxEventStore {
         return jdbc.sql("SELECT " + COLS + " FROM pagoplux_event WHERE " + IN_INBOX + " ORDER BY received_at DESC LIMIT :limit")
                 .param("limit", limit).query(PagoPluxEventStore::map).list();
     }
+
+    /** Motivo (código fijo) de un aviso autenticado pero inaceptable que va a cuarentena (ola 1, R1). */
+    public enum Reason { EMPTY_BODY, BODY_TOO_LARGE, NOT_JSON, NOT_AN_OBJECT, INVALID_FIELDS }
+
+    /**
+     * Una fila de cuarentena ({@code pagoplux_rejected_notice}). Sin el cuerpo ni valores libres: {@code transactionId} y {@code state},
+     * si se pudieron leer, saneados; {@code failingFields}, los nombres de los campos que fallan (vacío si el cuerpo no llegó a leerse).
+     */
+    public record Quarantined(UUID id, Instant receivedAt, Reason reason, List<String> failingFields, String transactionId, String state, Integer amountCents,
+                              int bodySize) { }
+
+    /** Topes de lo que se guarda de un aviso en cuarentena (los mismos que comprueba la tabla). */
+    static final int QUARANTINE_MAX_STATE = 32;
+
+    /**
+     * Guarda en cuarentena un aviso autenticado pero inaceptable, en su propia transacción corta. Sanea lo que recibe (aunque el llamador
+     * ya lo haya hecho): {@code transactionId} y {@code state} quedan con solo {@code [A-Za-z0-9_ -]} y a lo sumo {@value TransactionIds#MAX}
+     * y {@value #QUARANTINE_MAX_STATE} caracteres, o nulos si no queda nada; un importe no positivo no se guarda. No toca avisos ni pedidos.
+     *
+     * @return el id de la fila
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public UUID quarantine(Reason reason, List<String> failingFields, String transactionId, String state, Integer amountCents, int bodySize) {
+        UUID id = UUID.randomUUID();
+        String fields = failingFields == null || failingFields.isEmpty() ? null : String.join(",", failingFields);
+        jdbc.sql("""
+                INSERT INTO pagoplux_rejected_notice (id, reason, failing_fields, transaction_id, state, amount_cents, body_size)
+                VALUES (:id, :reason, CAST(:fields AS text), CAST(:tx AS text), CAST(:state AS text), CAST(:amount AS int), :size)""")
+                .param("id", id).param("reason", reason.name()).param("fields", fields)
+                .param("tx", SettlementService.sanitized(transactionId, TransactionIds.MAX)).param("state", SettlementService.sanitized(state, QUARANTINE_MAX_STATE))
+                .param("amount", amountCents == null || amountCents <= 0 ? null : amountCents).param("size", Math.max(0, bodySize)).update();
+        return id;
+    }
+
+    /** Las filas de cuarentena, la más reciente primero. */
+    @Transactional(readOnly = true)
+    public List<Quarantined> quarantined(int limit) {
+        return jdbc.sql("SELECT id, received_at, reason, failing_fields, transaction_id, state, amount_cents, body_size FROM pagoplux_rejected_notice"
+                        + " ORDER BY received_at DESC, id LIMIT :limit")
+                .param("limit", limit)
+                .query((rs, n) -> {
+                    String fields = rs.getString("failing_fields");
+                    return new Quarantined(rs.getObject("id", UUID.class), PaymentIntentStore.ts(rs, "received_at"), Reason.valueOf(rs.getString("reason")),
+                            fields == null ? List.of() : List.of(fields.split(",")), rs.getString("transaction_id"), rs.getString("state"),
+                            rs.getObject("amount_cents", Integer.class), rs.getInt("body_size"));
+                }).list();
+    }
 }

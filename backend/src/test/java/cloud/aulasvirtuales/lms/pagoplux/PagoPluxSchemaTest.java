@@ -260,4 +260,35 @@ class PagoPluxSchemaTest extends AbstractIntegrationTest {
         assertThat(count("SELECT count(*) FROM pg_class WHERE relname IN ('payment_intent', 'pagoplux_event') AND relrowsecurity")).isZero();
         assertThat(count("SELECT count(*) FROM information_schema.columns WHERE table_name = 'pagoplux_event' AND column_name = 'tenant_id'")).isZero();
     }
+
+    @Test
+    void theQuarantineTableIsGlobalAndItsChecksRejectFreeValues() {
+        // V61: el rol de la aplicación escribe sin contexto de institución; sin RLS ni tenant_id, como pagoplux_event
+        JdbcTemplate app = new JdbcTemplate(dataSource);
+        UUID ok = UUID.randomUUID();
+        app.update("INSERT INTO pagoplux_rejected_notice (id, reason, failing_fields, transaction_id, state, amount_cents, body_size)"
+                + " VALUES (?, 'INVALID_FIELDS', 'state,amount', 'tx-1', 'ANULADO', NULL, 120)", ok);
+        try {
+            assertThat(app.queryForObject("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = ? AND received_at IS NOT NULL", Integer.class, ok)).isEqualTo(1);
+            assertThat(count("SELECT count(*) FROM pg_class WHERE relname = 'pagoplux_rejected_notice' AND relrowsecurity")).isZero();
+            assertThat(count("SELECT count(*) FROM information_schema.columns WHERE table_name = 'pagoplux_rejected_notice' AND column_name = 'tenant_id'")).isZero();
+            String insert = "INSERT INTO pagoplux_rejected_notice (id, reason, failing_fields, transaction_id, state, amount_cents, body_size) VALUES (?, ?, ?, ?, ?, ?, ?)";
+            // motivo fuera de la lista, campos que no son nombres, valores con símbolos o desmesurados, importes y tamaños negativos
+            Object[][] bad = {
+                    {"OTRO", null, null, null, null, 1},
+                    {"INVALID_FIELDS", "state;DROP", null, null, null, 1},
+                    {"INVALID_FIELDS", "state", "tx<1>", null, null, 1},
+                    {"INVALID_FIELDS", "state", "t".repeat(129), null, null, 1},
+                    {"INVALID_FIELDS", "state", null, "PAGADO\n", null, 1},
+                    {"INVALID_FIELDS", "state", null, "E".repeat(33), null, 1},
+                    {"INVALID_FIELDS", "amount", null, null, -1, 1},
+                    {"NOT_JSON", null, null, null, null, -1}};
+            for (Object[] b : bad) {
+                assertThatThrownBy(() -> owner.update(insert, UUID.randomUUID(), b[0], b[1], b[2], b[3], b[4], b[5]))
+                        .as("fila %s", java.util.Arrays.toString(b)).isInstanceOf(DataIntegrityViolationException.class);
+            }
+        } finally {
+            owner.update("DELETE FROM pagoplux_rejected_notice WHERE id = ?", ok);
+        }
+    }
 }

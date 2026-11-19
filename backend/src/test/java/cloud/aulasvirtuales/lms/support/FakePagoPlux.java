@@ -36,8 +36,14 @@ public final class FakePagoPlux {
 
     /** Envía el aviso con la cabecera de credencial indicada ({@code Authorization} o {@code Authentication}); sin nombre, sin credencial. */
     public static MvcTestResult send(MockMvcTester mvc, String authHeaderName, String authValue, String json) {
+        return send(mvc, authHeaderName, authValue, json, null);
+    }
+
+    /** Como {@link #send(MockMvcTester, String, String, String)}, desde la IP {@code clientIp} ({@code X-Forwarded-For}; nula, la del socket). */
+    public static MvcTestResult send(MockMvcTester mvc, String authHeaderName, String authValue, String json, String clientIp) {
         MockMvcTester.MockMvcRequestBuilder request = mvc.post().uri(URI).contentType(MediaType.APPLICATION_JSON).content(json);
         if (authHeaderName != null) request = request.header(authHeaderName, authValue);
+        if (clientIp != null) request = request.header("X-Forwarded-For", clientIp);
         return request.exchange();
     }
 }

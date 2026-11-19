@@ -2,6 +2,8 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -15,6 +17,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
@@ -196,19 +199,119 @@ class WebhookServiceTest {
     }
 
     @Test
-    void anAbsentEmptyOrOversizedBodyIsRejected() {
-        assertThat(service.handle(Map.of("authorization", basic(ID, SECRET)), null)).isEqualTo(401);
-        assertThat(handle(basic(ID, SECRET), "")).isEqualTo(401);
-        assertThat(service.handle(Map.of("authorization", basic(ID, SECRET)), new byte[WebhookService.MAX_BODY + 1])).isEqualTo(401);
-        verifyNoInteractions(events);
+    void anAbsentEmptyOrOversizedBodyIsQuarantined() {
+        // contrato nuevo (ola 1, R1): autenticado pero ilegible ⇒ cuarentena y 200 (antes 401, que no se guardaba y gastaba el cupo por IP)
+        assertThat(service.handle(Map.of("authorization", basic(ID, SECRET)), null)).isEqualTo(200);
+        assertThat(handle(basic(ID, SECRET), "")).isEqualTo(200);
+        assertThat(service.handle(Map.of("authorization", basic(ID, SECRET)), new byte[WebhookService.MAX_BODY + 1])).isEqualTo(200);
+        // null (el controlador dejó de leer al pasar el tope) y un cuerpo mayor: «más de MAX_BODY bytes»
+        verify(events, org.mockito.Mockito.times(2)).quarantine(Reason.BODY_TOO_LARGE, List.of(), null, null, null, WebhookService.MAX_BODY + 1);
+        verify(events).quarantine(Reason.EMPTY_BODY, List.of(), null, null, null, 0);
+        verify(events, never()).insertIfAbsent(any());
+        verifyNoInteractions(settlement, hasher);
     }
 
     @Test
-    void theBodyIsRejectedWhenTheMinimumFieldsAreNotText() {
-        assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "123"))).isEqualTo(401);
-        assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "\"\""))).isEqualTo(401);
-        assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "null"))).isEqualTo(401);
-        verifyNoInteractions(events);
+    void theBodyIsQuarantinedWhenTheMinimumFieldsAreNotText() {
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "123"))).isEqualTo(200);
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "\"\""))).isEqualTo(200);
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "null"))).isEqualTo(200);
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("id_transaccion")), eq(null), eq("PAGADO"), eq(700), anyInt());
+        verify(events, org.mockito.Mockito.times(2)).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("state")), eq("6a574ae6-1"), eq(null), eq(700), anyInt());
+        verify(events, never()).insertIfAbsent(any());
+        verifyNoInteractions(settlement);
+    }
+
+    @Test
+    void anAuthenticatedUnreadableNoticeIsQuarantinedAnd200() {
+        String notJson = "{no es json";
+        String bigNumberState = BODY.replace("\"PAGADO\"", "42");
+        String noTx = BODY.replace("\"id_transaccion\"", "\"otro\"");
+        assertThat(handle(basic(ID, SECRET), notJson)).isEqualTo(200);
+        assertThat(handle(basic(ID, SECRET), "[1, 2]")).isEqualTo(200);
+        assertThat(handle(basic(ID, SECRET), "null")).isEqualTo(200);
+        assertThat(handle(basic(ID, SECRET), noTx)).isEqualTo(200);
+        assertThat(handle(basic(ID, SECRET), bigNumberState)).isEqualTo(200);
+        assertThat(handle(basic(ID, SECRET), BODY.replace("7.00", "-7.00"))).isEqualTo(200);
+
+        verify(events).quarantine(Reason.NOT_JSON, List.of(), null, null, null, notJson.getBytes(StandardCharsets.UTF_8).length);
+        verify(events).quarantine(Reason.NOT_AN_OBJECT, List.of(), null, null, null, 6);
+        verify(events).quarantine(Reason.NOT_AN_OBJECT, List.of(), null, null, null, 4);
+        verify(events).quarantine(Reason.INVALID_FIELDS, List.of("id_transaccion"), null, "PAGADO", 700, noTx.getBytes(StandardCharsets.UTF_8).length);
+        // un estado numérico no es legible como texto: no se guarda su valor, solo que el campo falla
+        verify(events).quarantine(Reason.INVALID_FIELDS, List.of("state"), "6a574ae6-1", null, 700, bigNumberState.getBytes(StandardCharsets.UTF_8).length);
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("amount")), eq("6a574ae6-1"), eq("PAGADO"), eq(null), anyInt());
+        // ninguna ruta de cuarentena guarda el aviso, liquida, ni calcula el HMAC de la identificación
+        verify(events, never()).insertIfAbsent(any());
+        verifyNoInteractions(settlement, hasher);
+    }
+
+    @Test
+    void aNoticeThatFailsAuthIsNeverQuarantined() {
+        assertThat(handle(basic(ID, "otra"), "{no es json")).isEqualTo(401);
+        assertThat(handle(basic(ID, "otra"), "")).isEqualTo(401);
+        assertThat(handle(null, BODY.replace("\"PAGADO\"", "42"))).isEqualTo(401);
+        assertThat(service.handle(Map.of(), null)).isEqualTo(401);
+        verifyNoInteractions(events, settlement, hasher);
+    }
+
+    @Test
+    void longStateAndTransactionIdAreCappedAndSanitizedInTheQuarantineAndTheLog() {
+        // cada uno en su aviso: los dos juntos pasarían del tope del cuerpo (16 KiB)
+        String longTx = "tx-<script>\\n".repeat(850);           // 10 200 caracteres con símbolos y un salto de línea escapado
+        String longState = "PAGADO{}\\n" + "x".repeat(9990);
+        int[] status = new int[2];
+
+        List<String> logged = warnings(() -> {
+            status[0] = handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"" + longTx + "\""));
+            status[1] = handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "\"" + longState + "\""));
+        });
+
+        assertThat(status).containsOnly(200);   // nunca 500 (que PagoPlux repetiría en bucle)
+        ArgumentCaptor<String> tx = ArgumentCaptor.forClass(String.class);
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("id_transaccion")), tx.capture(), eq("PAGADO"), eq(700), anyInt());
+        assertThat(tx.getValue()).hasSize(TransactionIds.MAX).matches("[A-Za-z0-9_ -]+").startsWith("tx-scripttx-script");
+        ArgumentCaptor<String> state = ArgumentCaptor.forClass(String.class);
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("state")), eq("6a574ae6-1"), state.capture(), eq(700), anyInt());
+        assertThat(state.getValue()).hasSize(32).matches("[A-Za-z0-9_ -]+").startsWith("PAGADOxx");
+        assertThat(logged).hasSize(2).allSatisfy(m -> assertThat(m).hasSizeLessThan(400).doesNotContain("<script>").doesNotContain("xxxxxxxxxx").doesNotContain("\n"));
+        // un valor desmesurado nunca llega al índice único de pagoplux_event
+        verify(events, never()).insertIfAbsent(any());
+        verifyNoInteractions(settlement);
+    }
+
+    @Test
+    void aStateAtTheLimitIsStoredAndOneCharacterMoreIsQuarantined() {
+        String max = "E".repeat(WebhookService.MAX_STATE);
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "\" " + max + " \""))).isEqualTo(200);
+        ArgumentCaptor<Event> stored = ArgumentCaptor.forClass(Event.class);
+        verify(events).insertIfAbsent(stored.capture());
+        assertThat(stored.getValue().state()).isEqualTo(max);
+
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "\"" + max + "E\""))).isEqualTo(200);
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("state")), eq("6a574ae6-1"), eq("E".repeat(32)), eq(700), anyInt());
+        verify(events).insertIfAbsent(any());   // solo el primero
+    }
+
+    @Test
+    void aQuarantineThatCannotBeStoredAnswers500SoPagoPluxRetries() {
+        when(events.quarantine(any(), any(), any(), any(), any(), anyInt())).thenThrow(new DataAccessResourceFailureException("conexión caída"));
+
+        assertThat(handle(basic(ID, SECRET), "{no es json")).isEqualTo(500);
+        verifyNoInteractions(settlement);
+    }
+
+    @Test
+    void theFailureLogSanitizesTheStateAndTheTransactionId() {
+        doThrow(new IllegalStateException("falla")).when(settlement).onEvent(any());
+        String body = BODY.replace("\"6a574ae6-1\"", "\"tx<1>\\nFALSO\"").replace("\"PAGADO\"", "\"ANULADO\\r\\nINYECTADO {}\"");
+        int[] status = new int[1];
+
+        List<String> logged = warnings(() -> status[0] = handle(basic(ID, SECRET), body));
+
+        assertThat(status[0]).isEqualTo(500);
+        assertThat(logged).singleElement().satisfies(m -> assertThat(m).doesNotContain("\n").doesNotContain("\r").doesNotContain("<").doesNotContain("{")
+                .contains("tx1FALSO").contains("ANULADOINYECTADO"));
     }
 
     /** Los WARN del servicio mientras corre la acción. */
@@ -230,14 +333,15 @@ class WebhookServiceTest {
         int[] status = new int[1];
         List<String> logged = warnings(() -> status[0] = handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "123").replace("7.00", "\"siete\"")));
 
-        assertThat(status[0]).isEqualTo(401);
+        assertThat(status[0]).isEqualTo(200);   // contrato nuevo (R1): antes 401
         assertThat(logged).singleElement().satisfies(m -> assertThat(m).contains("id_transaccion").contains("amount").doesNotContain("state")
                 // ningún valor del cuerpo: ni la identificación, ni el nombre, ni el comprobante
                 .doesNotContain("171-003 4065").doesNotContain("1710034065").doesNotContain("CRISTIAN").doesNotContain("088021").doesNotContain("123"));
         assertThat(warnings(() -> handle(basic(ID, SECRET), "no es json"))).singleElement().satisfies(m -> assertThat(m).contains("JSON"));
         assertThat(warnings(() -> handle(basic(ID, SECRET), "[1]"))).hasSize(1);
         assertThat(warnings(() -> handle(basic(ID, SECRET), ""))).hasSize(1);
-        verifyNoInteractions(events);
+        verify(events, never()).insertIfAbsent(any());
+        verifyNoInteractions(settlement);
     }
 
     @Test
@@ -255,7 +359,7 @@ class WebhookServiceTest {
 
         String max = "t".repeat(TransactionIds.MAX);
         assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"" + max + "\""))).isEqualTo(200);
-        List<String> logged = warnings(() -> assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"" + max + "x\""))).isEqualTo(401));
+        List<String> logged = warnings(() -> assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"" + max + "x\""))).isEqualTo(200));   // R1: antes 401
         assertThat(logged).singleElement().satisfies(m -> assertThat(m).contains("id_transaccion").doesNotContain(max));
         verify(events, org.mockito.Mockito.times(2)).insertIfAbsent(any());   // el desmesurado nunca llega a la base
     }

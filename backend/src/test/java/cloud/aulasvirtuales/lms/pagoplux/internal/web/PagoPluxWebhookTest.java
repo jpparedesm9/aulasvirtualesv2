@@ -10,7 +10,9 @@ import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.FakePagoPlux;
 import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -35,13 +37,32 @@ class PagoPluxWebhookTest extends BillingTestSupport {
     @Autowired IdentificationHasher hasher;
     @Autowired JdbcTemplate jdbc;
 
+    /** Hora de la base al empezar la prueba: la cuarentena es global y sus filas de la prueba son las recibidas desde entonces. */
+    private Timestamp start;
+
     @BeforeEach
-    void setUpPagoPlux() { PagoPluxTestSettings.configure(settings, rootId); }
+    void setUpPagoPlux() {
+        PagoPluxTestSettings.configure(settings, rootId);
+        start = jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class);
+    }
 
     @AfterEach
     void tearDownPagoPlux() {
         PagoPluxTestSettings.clear(settings, rootId);
         superuser("DELETE FROM pagoplux_event WHERE transaction_id LIKE '" + TX_PREFIX + "%'");
+        superuser("DELETE FROM pagoplux_rejected_notice WHERE received_at >= '" + start.toInstant() + "'");
+    }
+
+    /** Las filas de cuarentena de la prueba, la más antigua primero. */
+    private List<Map<String, Object>> quarantine() {
+        return jdbc.queryForList("SELECT reason, failing_fields, transaction_id, state, amount_cents, body_size FROM pagoplux_rejected_notice"
+                + " WHERE received_at >= ? ORDER BY received_at, id", start);
+    }
+
+    /** Una IP propia por prueba: el cupo de rechazos del webhook es por IP y dura un minuto en un contexto compartido. */
+    private static String ip() {
+        java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
+        return "10." + r.nextInt(1, 255) + "." + r.nextInt(1, 255) + "." + r.nextInt(1, 255);
     }
 
     private static String tx() { return TX_PREFIX + UUID.randomUUID(); }
@@ -105,36 +126,140 @@ class PagoPluxWebhookTest extends BillingTestSupport {
     }
 
     @Test
-    void rejectsOversizedBody() {
+    void quarantinesOversizedBody() {
+        // R1 (ola 1): autenticado e ilegible ⇒ 200 y cuarentena (antes 401 sin guardar nada)
         String tx = tx();
         String big = paid(tx).replace("\"state\"", "\"relleno\": \"" + "x".repeat(70 * 1024) + "\", \"state\"");
 
-        assertThat(status(send("Authorization", basic(), big))).isEqualTo(401);
+        assertThat(status(send("Authorization", basic(), big))).isEqualTo(200);
         assertThat(rows(tx)).isZero();
+        assertThat(quarantine()).singleElement().satisfies(q -> {
+            assertThat(q.get("reason")).isEqualTo("BODY_TOO_LARGE");
+            assertThat(q.get("body_size")).isEqualTo(16 * 1024 + 1);
+            assertThat(q.get("transaction_id")).isNull();
+        });
     }
 
     @Test
-    void rejectsMalformedJson() {
+    void quarantinesMalformedJson() {
         String tx = tx();
 
-        assertThat(status(send("Authorization", basic(), "{no es json"))).isEqualTo(401);
-        assertThat(status(send("Authorization", basic(), ""))).isEqualTo(401);
-        assertThat(status(send("Authorization", basic(), "[1, 2]"))).isEqualTo(401);
+        assertThat(status(send("Authorization", basic(), "{no es json"))).isEqualTo(200);
+        assertThat(status(send("Authorization", basic(), ""))).isEqualTo(200);
+        assertThat(status(send("Authorization", basic(), "[1, 2]"))).isEqualTo(200);
         // los campos mínimos: id_transaccion, state y amount
-        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"id_transaccion\"", "\"otro\"")))).isEqualTo(401);
-        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"state\"", "\"otro\"")))).isEqualTo(401);
-        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"amount\"", "\"otro\"")))).isEqualTo(401);
+        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"id_transaccion\"", "\"otro\"")))).isEqualTo(200);
+        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"state\"", "\"otro\"")))).isEqualTo(200);
+        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"amount\"", "\"otro\"")))).isEqualTo(200);
         assertThat(rows(tx)).isZero();
+        assertThat(quarantine()).extracting(q -> q.get("reason") + "/" + q.get("failing_fields"))
+                .containsExactly("NOT_JSON/null", "EMPTY_BODY/null", "NOT_AN_OBJECT/null", "INVALID_FIELDS/id_transaccion", "INVALID_FIELDS/state", "INVALID_FIELDS/amount");
     }
 
     @Test
-    void rejectsAmountsThatAreNotPositiveCents() {
+    void quarantinesAmountsThatAreNotPositiveCents() {
         String tx = tx();
+        String[] amounts = {"0.00", "-7.00", "7.005", "\"abc\"", "null", "99999999999.00", "1e999999999"};
 
-        for (String amount : new String[] {"0.00", "-7.00", "7.005", "\"abc\"", "null", "99999999999.00", "1e999999999"}) {
-            assertThat(status(send("Authorization", basic(), paid(tx).replace("7.00", amount)))).as("importe %s", amount).isEqualTo(401);
+        for (String amount : amounts) {
+            assertThat(status(send("Authorization", basic(), paid(tx).replace("7.00", amount)))).as("importe %s", amount).isEqualTo(200);
         }
         assertThat(rows(tx)).isZero();
+        assertThat(quarantine()).hasSize(amounts.length).allSatisfy(q -> {
+            assertThat(q.get("failing_fields")).isEqualTo("amount");
+            assertThat(q.get("transaction_id")).isEqualTo(tx);
+            assertThat(q.get("amount_cents")).isNull();
+        });
+    }
+
+    @Test
+    void anAuthenticatedUnreadableNoticeIsQuarantinedAnd200() {
+        // un pedido reclamado con ese id_transaccion: la cuarentena no lo toca, ni crea un pago, ni guarda el aviso
+        String tx = tx();
+        UUID intent = UUID.randomUUID();
+        superuser("""
+                INSERT INTO payment_intent (id, tenant_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description, payer_id_hash, status,
+                                            transaction_id, claimed_at, expires_at)
+                VALUES ('%s', '%s', 'PACK', 'PACK-X', 700, 700, 0, 'Paquete', '%s', 'CLAIMED', '%s', now(), now() + interval '2 hours')"""
+                .formatted(intent, t.tenantId(), hasher.hash(EcuadorId.normalize(PAYER_ID)), tx));
+        String big = paid(tx).replace("\"state\"", "\"relleno\": \"" + "x".repeat(20 * 1024) + "\", \"state\"");
+        String[] bodies = {
+                "{no es json",                                                 // no JSON
+                "\"PAGADO\"",                                                  // no objeto
+                paid(tx).replace("\"id_transaccion\"", "\"otro\""),           // falta id_transaccion
+                paid(tx).replace("\"PAGADO\"", "1"),                            // state numérico
+                paid(tx).replace("\"PAGADO\"", "[\"PAGADO\"]"),                 // state como array
+                big};                                                         // mayor que el tope
+
+        for (String body : bodies) assertThat(status(send("Authorization", basic(), body))).isEqualTo(200);
+
+        List<Map<String, Object>> q = quarantine();
+        assertThat(q).extracting(r -> r.get("reason") + "/" + r.get("failing_fields")).containsExactly("NOT_JSON/null", "NOT_AN_OBJECT/null",
+                "INVALID_FIELDS/id_transaccion", "INVALID_FIELDS/state", "INVALID_FIELDS/state", "BODY_TOO_LARGE/null");
+        assertThat(q.get(2)).containsEntry("state", "PAGADO").containsEntry("amount_cents", 700).containsEntry("transaction_id", null);
+        assertThat(q.get(3)).containsEntry("transaction_id", tx).containsEntry("state", null).containsEntry("amount_cents", 700);
+        // ningún valor libre: ni el nombre, ni la identificación, ni la tarjeta, ni el comprobante, en ninguna columna
+        String all = jdbc.queryForObject("SELECT coalesce(string_agg(to_jsonb(q)::text, ' '), '') FROM pagoplux_rejected_notice q WHERE received_at >= ?", String.class, start);
+        assertThat(all).doesNotContain("CRISTIAN").doesNotContain(PAYER_ID).doesNotContain("XXXX").doesNotContain("088021").doesNotContain("VISA").doesNotContain("relleno");
+        assertThat(rows(tx)).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM payment_intent WHERE id = ?", String.class, intent)).isEqualTo("CLAIMED");
+        assertThat(jdbc.queryForObject("SELECT payment_ref IS NULL AND paid_at IS NULL FROM payment_intent WHERE id = ?", Boolean.class, intent)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM billing_payment WHERE provider = 'PAGOPLUX' AND external_ref = ?", Integer.class, tx)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM tenant_credit WHERE tenant_id = ?", Integer.class, t.tenantId())).isZero();
+    }
+
+    @Test
+    void unauthenticatedStill401AndCounts() {
+        String ip = ip();
+        String tx = tx();
+
+        for (int i = 0; i < 60; i++) assertThat(status(FakePagoPlux.send(mvc, null, null, paid(tx), ip))).isEqualTo(401);
+        // agotado el cupo de rechazos de la IP, tampoco pasa un aviso válido
+        assertThat(status(FakePagoPlux.send(mvc, "Authorization", basic(), paid(tx), ip))).isEqualTo(429);
+        assertThat(rows(tx)).isZero();
+        assertThat(quarantine()).isEmpty();
+    }
+
+    @Test
+    void aNoticeThatFailsAuthIsNeverQuarantined() {
+        String wrong = FakePagoPlux.basic(FakePagoPlux.CLIENT_ID, "otro-secreto");
+
+        assertThat(status(send("Authorization", wrong, "{no es json"))).isEqualTo(401);
+        assertThat(status(send("Authorization", wrong, ""))).isEqualTo(401);
+        assertThat(status(send(null, null, paid(tx()).replace("\"PAGADO\"", "1")))).isEqualTo(401);
+        assertThat(status(send("Authorization", wrong, "x".repeat(20 * 1024)))).isEqualTo(401);
+        assertThat(quarantine()).isEmpty();
+    }
+
+    @Test
+    void longStateAndTransactionIdAreCappedAndSanitizedInTheQuarantineAndTheLog() {
+        String longTx = TX_PREFIX + "<b>&".repeat(2500);
+        String longState = "ANULADO{}" + "s".repeat(10_000);
+
+        assertThat(status(send("Authorization", basic(), FakePagoPlux.body(longTx, "PAGADO", 7.00, PAYER_ID, FECHA)))).isEqualTo(200);
+        assertThat(status(send("Authorization", basic(), FakePagoPlux.body(tx(), longState, 7.00, PAYER_ID, FECHA)))).isEqualTo(200);
+        // el reenvío del mismo aviso tampoco da 500 (ni choca con un índice único): otra fila de cuarentena
+        assertThat(status(send("Authorization", basic(), FakePagoPlux.body(longTx, "PAGADO", 7.00, PAYER_ID, FECHA)))).isEqualTo(200);
+
+        List<Map<String, Object>> q = quarantine();
+        assertThat(q).hasSize(3);
+        assertThat((String) q.get(0).get("transaction_id")).hasSize(128).matches("[A-Za-z0-9_ -]+").startsWith(TX_PREFIX + "bb");
+        assertThat(q.get(0)).containsEntry("failing_fields", "id_transaccion").containsEntry("state", "PAGADO");
+        assertThat((String) q.get(1).get("state")).isEqualTo(("ANULADO" + "s".repeat(10_000)).substring(0, 32));
+        assertThat(q.get(1)).containsEntry("failing_fields", "state");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM pagoplux_event WHERE length(transaction_id) > 128 OR length(state) > 64", Integer.class)).isZero();
+    }
+
+    @Test
+    void repeatedUnreadableNoticesDoNotConsumeTheIpBudget() {
+        String ip = ip();
+        String tx = tx();
+
+        for (int i = 0; i < 70; i++) assertThat(status(FakePagoPlux.send(mvc, "Authorization", basic(), "{no es json", ip))).isEqualTo(200);
+        // ni uno de los 70 gastó cupo: el aviso PAGADO posterior de la misma IP entra
+        assertThat(status(FakePagoPlux.send(mvc, "Authorization", basic(), paid(tx), ip))).isEqualTo(200);
+        assertThat(rows(tx)).isEqualTo(1);
+        assertThat(quarantine()).hasSize(70);
     }
 
     @Test

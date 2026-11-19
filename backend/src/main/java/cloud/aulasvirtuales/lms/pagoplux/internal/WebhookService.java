@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal;
 
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -28,10 +29,13 @@ import tools.jackson.databind.ObjectReader;
 /**
  * Webhook de PagoPlux (spec §4.3 y §5): autentica con Basic Auth, valida el cuerpo, guarda el aviso (idempotente por
  * {@code (id_transaccion, state)}) y se lo pasa a {@link SettlementService} (también un aviso repetido cuya primera entrega no llegó a
- * cerrarse). Devuelve el código HTTP a responder: 401 sin credencial
- * válida o con un cuerpo inaceptable (este último, con los nombres de los campos que fallan en el log), 200 aviso aceptado o repetido, 500 si falla algo recuperable (PagoPlux reintenta), también si no se
- * pueden leer los ajustes (credenciales sin configurar es 401; base caída es 500). Responde con independencia de {@code pagoplux.enabled}
- * (un pago en curso al apagar el interruptor debe quedar registrado) siempre que las credenciales del webhook estén configuradas. No es transaccional: cada escritura del almacén es una transacción corta. Nunca registra el cuerpo, las
+ * cerrarse). Devuelve el código HTTP a responder: 401 sin credencial válida (cuenta contra el cupo de rechazos por IP), 200 aviso aceptado
+ * o repetido, y también 200 para un aviso autenticado con un cuerpo inaceptable, que va a cuarentena (R1 de la ola 1:
+ * {@code pagoplux_rejected_notice}, sin el cuerpo, con los nombres de los campos que fallan en el log), 500 si falla algo recuperable
+ * (PagoPlux reintenta), también si no se pueden leer los ajustes (credenciales sin configurar es 401; base caída es 500). Un
+ * {@code id_transaccion} o un {@code state} desmesurados no llegan al índice único: el aviso va a cuarentena. Responde con independencia de
+ * {@code pagoplux.enabled} (un pago en curso al apagar el interruptor debe quedar registrado) siempre que las credenciales del webhook estén
+ * configuradas. No es transaccional: cada escritura del almacén es una transacción corta. Nunca registra el cuerpo, las
  * cabeceras ni la identificación o el nombre del pagador, y no guarda ni uno ni otro en claro (de la identificación solo su HMAC).
  */
 @Service
@@ -40,6 +44,12 @@ public class WebhookService {
     private static final Logger log = LoggerFactory.getLogger(WebhookService.class);
     /** Tope del cuerpo en bytes (spec §5); el controlador lee a lo sumo uno más para saber si se pasó. */
     public static final int MAX_BODY = 16 * 1024;
+    /**
+     * Tope del {@code state} (sin espacios alrededor) que se guarda en {@code pagoplux_event}: uno más largo no llega a su índice único
+     * {@code (transaction_id, state)} (un valor desmesurado daría 500 en bucle) y el aviso va a cuarentena. Los estados reales son palabras
+     * cortas ({@code PAGADO}, {@code ANULADO}…).
+     */
+    public static final int MAX_STATE = 64;
     /** Cabeceras donde se acepta la credencial: el manual de PagoPlux es ambiguo (el ejemplo dice {@code Authentication}, la captura {@code Authorization}). */
     public static final String[] CREDENTIAL_HEADERS = {"authorization", "authentication"};
     private static final String BASIC = "basic ";
@@ -78,25 +88,31 @@ public class WebhookService {
             return 500;
         }
         if (!authenticated(c, headers)) return 401;
-        // ya autenticado: un cuerpo inaceptable es un aviso de PagoPlux que se pierde, así que se registra qué falló (solo nombres de
-        // campo, nunca valores: el cuerpo lleva la identificación y el nombre del pagador)
-        if (rawBody == null || rawBody.length == 0 || rawBody.length > MAX_BODY) return rejected("cuerpo vacío o mayor que " + MAX_BODY + " bytes");
+        // ya autenticado: un cuerpo inaceptable es un aviso de PagoPlux que un reintento no arreglaría. Va a cuarentena (R1) con 200, que no
+        // gasta el cupo de rechazos de la IP; solo se guardan el motivo, nombres de campo y valores saneados, nunca el cuerpo
+        if (rawBody == null) return rejected(Reason.BODY_TOO_LARGE, List.of(), null, null, null, MAX_BODY + 1);
+        if (rawBody.length == 0) return rejected(Reason.EMPTY_BODY, List.of(), null, null, null, 0);
+        if (rawBody.length > MAX_BODY) return rejected(Reason.BODY_TOO_LARGE, List.of(), null, null, null, rawBody.length);
         JsonNode n;
         try {
             n = reader.readTree(rawBody);
         } catch (JacksonException e) {
-            return rejected("el cuerpo no es JSON");
+            return rejected(Reason.NOT_JSON, List.of(), null, null, null, rawBody.length);
         }
-        if (n == null || !n.isObject()) return rejected("el cuerpo no es un objeto JSON");
-        String transactionId = TransactionIds.normalize(text(n, "id_transaccion"));
-        String state = paidOrRaw(text(n, "state"));
+        if (n == null || !n.isObject()) return rejected(Reason.NOT_AN_OBJECT, List.of(), null, null, null, rawBody.length);
+        String rawTransactionId = text(n, "id_transaccion");
+        String rawState = text(n, "state");
+        String transactionId = TransactionIds.normalize(rawTransactionId);
+        String state = paidOrRaw(rawState);
         Integer amountCents = cents(n.path("amount"));
         if (transactionId == null || state == null || amountCents == null) {
             List<String> bad = new ArrayList<>();
             if (transactionId == null) bad.add("id_transaccion");
             if (state == null) bad.add("state");
             if (amountCents == null) bad.add("amount");
-            return rejected("falta o no es válido " + String.join(", ", bad));
+            // lo legible (también un id o un estado desmesurado) se guarda saneado y cortado; un estado de éxito, en su forma canónica
+            String readableState = rawState != null && SettlementService.isPaid(rawState) ? SettlementService.PAID_STATE : rawState;
+            return rejected(Reason.INVALID_FIELDS, bad, rawTransactionId, readableState, amountCents, rawBody.length);
         }
         try {
             Event e = new Event(UUID.randomUUID(), transactionId, state, amountCents, clientIdHash(text(n, "clientID")), text(n, "cardIssuer"), text(n, "cardType"),
@@ -112,7 +128,8 @@ public class WebhookService {
             return 200;
         } catch (RuntimeException e) {
             // sin pimienta, sin base de datos o liquidación fallida: un 5xx hace que PagoPlux reintente (solo la clase: el mensaje podría llevar datos)
-            log.warn("Webhook PagoPlux {} ({}) falló: {}", transactionId, state, e.getClass().getSimpleName());
+            log.warn("Webhook PagoPlux {} ({}) falló: {}", SettlementService.sanitized(transactionId, TransactionIds.MAX), SettlementService.forLog(state),
+                    e.getClass().getSimpleName());
             return 500;
         }
     }
@@ -150,10 +167,24 @@ public class WebhookService {
         return new byte[][] {decoded.substring(0, colon).getBytes(StandardCharsets.UTF_8), decoded.substring(colon + 1).getBytes(StandardCharsets.UTF_8)};
     }
 
-    /** 401 de un aviso autenticado pero inaceptable, con el motivo (sin ningún valor del cuerpo) en el log. */
-    private static int rejected(String reason) {
-        log.warn("Webhook PagoPlux autenticado con un cuerpo inaceptable ({}): se responde 401 y el aviso no se guarda", reason);
-        return 401;
+    /**
+     * Cuarentena de un aviso autenticado pero inaceptable (R1): una fila con el motivo, los nombres de los campos que fallan y lo legible
+     * saneado (el almacén vuelve a sanear), y 200: PagoPlux no lo reintenta (no lo arreglaría) y no gasta el cupo de rechazos de la IP. Nunca
+     * guarda el aviso, liquida ni toca pedidos. El log lleva solo el motivo y los nombres de campo. Si la fila no se puede guardar (base
+     * caída), 500 para que PagoPlux reintente.
+     */
+    private int rejected(Reason reason, List<String> failingFields, String transactionId, String state, Integer amountCents, int bodySize) {
+        UUID id;
+        try {
+            id = events.quarantine(reason, failingFields, SettlementService.sanitized(transactionId, TransactionIds.MAX),
+                    SettlementService.sanitized(state, PagoPluxEventStore.QUARANTINE_MAX_STATE), amountCents, bodySize);
+        } catch (RuntimeException e) {
+            log.warn("Webhook PagoPlux autenticado con un cuerpo inaceptable ({} {}) que no se pudo guardar en cuarentena ({}): se responde 500",
+                    reason, failingFields, e.getClass().getSimpleName());
+            return 500;
+        }
+        log.warn("Webhook PagoPlux autenticado con un cuerpo inaceptable ({} {}): en cuarentena {}, se responde 200", reason, failingFields, id);
+        return 200;
     }
 
     /**
@@ -162,7 +193,9 @@ public class WebhookService {
      */
     private static String paidOrRaw(String state) {
         if (state == null) return null;
-        return SettlementService.isPaid(state) ? SettlementService.PAID_STATE : state.strip();
+        if (SettlementService.isPaid(state)) return SettlementService.PAID_STATE;
+        String v = state.strip();
+        return v.length() > MAX_STATE ? null : v;   // desmesurado: no llega al índice único, el aviso va a cuarentena
     }
 
     /** El valor si es un texto no vacío; {@code null} si falta, no es texto o está en blanco. */

@@ -134,7 +134,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/webhooks/realtimekit", 300),
                 // Webhook de PayPal: cada llamada cuesta una verificación contra PayPal; el tráfico legítimo es de unas pocas por minuto
                 Map.entry("/api/webhooks/paypal", 60),
-                // Webhook de PagoPlux: lo legítimo (200) no gasta cupo; los rechazos (credencial o cuerpo inválidos) se frenan a 60 por IP y minuto
+                // Webhook de PagoPlux: lo legítimo (200, también la cuarentena de un aviso autenticado e ilegible) no gasta cupo; los rechazos
+                // de credencial (401) se frenan a 60 por IP y minuto
                 Map.entry("/api/webhooks/pagoplux", 60));
     }
 
@@ -198,8 +199,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
      *   <li>Webhook de PayPal (firma inválida, cuerpo ilegible): PayPal cobra las renovaciones a la vez (por fecha, a las 10:00 UTC) y
      *   entrega ráfagas desde pocas IP; un tope sobre todo devolvía 429 a avisos legítimos (PayPal reintenta, pero se retrasan). Cada aviso
      *   falso cuesta una verificación contra PayPal: ese abuso sigue acotado.</li>
-     *   <li>Webhook de PagoPlux (credencial o cuerpo inválidos): avisa cada pago al instante y varios a la vez desde pocas IP; los avisos
-     *   aceptados (200) y los fallos del servidor (500, que PagoPlux reintenta) no gastan cupo, solo los rechazos 4xx.</li>
+     *   <li>Webhook de PagoPlux (credencial inválida): avisa cada pago al instante y varios a la vez desde pocas IP; los avisos aceptados
+     *   (200, también los autenticados con cuerpo ilegible, que van a cuarentena) y los fallos del servidor (500, que PagoPlux reintenta)
+     *   no gastan cupo, solo los rechazos 4xx.</li>
      * </ul>
      * Con peticiones simultáneas el tope puede pasarse en las que ya estaban en curso: es un freno, no un contador exacto.
      */
