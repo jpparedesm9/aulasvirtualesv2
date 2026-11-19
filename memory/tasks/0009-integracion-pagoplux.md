@@ -14,6 +14,7 @@ Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integra
 - [ ] **Devolver el formulario sandbox** (`Formulario PagoPlux_V1_23_TEST.xlsx`): razón social, RUC, tipo de industria, teléfono, correo de notificaciones, dirección matriz y usuario administrador (cédula, correo del panel, teléfono con WhatsApp). Marcar además *Cobros recurrentes* y *Permiso Api de Pago*; decidir *Cobros internacionales*.
 - [ ] **Pedir la documentación de la API REST** y **enviar las preguntas P0/P1** (borrador abajo).
 - [ ] Pedir **tarifas** (por medio y tarjeta), **plazo y cuenta de liquidación**.
+- [ ] Preguntar si se puede cobrar con **DeUna** vía PagoPlux (no figura en ninguno de los 5 PDF ni los 4 Excel entregados; pregunta 8 del borrador). Si no, valorar su propia API como proceso aparte.
 - [ ] Redactar **términos y condiciones del establecimiento** y la **URL de anulación de suscripción**.
 - [ ] Revisión **legal y tributaria**: un único establecimiento que cobra por varias instituciones, IVA y factura electrónica.
 
@@ -69,7 +70,7 @@ Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integra
 > 5. **Modelo de establecimiento:** nuestra plataforma cobra en nombre de varias instituciones y luego les liquida. ¿Es aceptable con un único establecimiento? ¿Existen subcomercios o varios MID bajo un mismo RUC?
 > 6. **Navegador:** ¿hay que registrar los dominios desde los que se carga el botón (usamos subdominios por institución y dominios propios)? ¿Qué orígenes usa el Paybox (script, iframe, XHR, imágenes, estilos y flujos 3DS/OTP) para ajustar nuestra política de seguridad de contenido? ¿Podemos servir jQuery 3.4.1 desde nuestro propio dominio?
 > 7. **Comercial:** comisión por medio y tipo de tarjeta, plazo y cuenta de liquidación, tratamiento del IVA y si PagoPlux emite factura electrónica; límites mínimo y máximo por transacción.
-> 8. **Medios y alcance:** efectivo (Facilito), BIMO y transferencia —activación y notificación del pago—, cobros internacionales, y si el sandbox simula recurrentes y reversos.
+> 8. **Medios y alcance:** efectivo (Facilito), BIMO y transferencia —activación y notificación del pago—, cobros internacionales, y si el sandbox simula recurrentes y reversos. Además, **DeUna** (la aplicación de pagos de Banco Pichincha): la documentación no la menciona; ¿se puede cobrar con DeUna a través de PagoPlux, bajo qué opción del Paybox («Billetera» o «Transferencia»), con qué activación, y cómo se notifica ese pago al webhook (mismos campos y `state` que la tarjeta)? Y la opción «Billetera» del Paybox, ¿qué medios incluye? Los manuales describen BIMO como «Criptomoneda»: ¿es correcto?
 > 9. **Certificación:** qué flujos debemos demostrar con pagos recurrentes y si un cambio mayor posterior exige volver a certificar.
 >
 > Quedamos atentos.
