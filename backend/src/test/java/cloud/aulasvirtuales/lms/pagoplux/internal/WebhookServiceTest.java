@@ -10,10 +10,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -203,5 +209,62 @@ class WebhookServiceTest {
         assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "\"\""))).isEqualTo(401);
         assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "null"))).isEqualTo(401);
         verifyNoInteractions(events);
+    }
+
+    /** Los WARN del servicio mientras corre la acción. */
+    private static List<String> warnings(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(WebhookService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream().filter(e -> e.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    @Test
+    void anAuthenticatedButUnacceptableBodyIsLoggedWithTheFieldNamesOnly() {
+        int[] status = new int[1];
+        List<String> logged = warnings(() -> status[0] = handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "123").replace("7.00", "\"siete\"")));
+
+        assertThat(status[0]).isEqualTo(401);
+        assertThat(logged).singleElement().satisfies(m -> assertThat(m).contains("id_transaccion").contains("amount").doesNotContain("state")
+                // ningún valor del cuerpo: ni la identificación, ni el nombre, ni el comprobante
+                .doesNotContain("171-003 4065").doesNotContain("1710034065").doesNotContain("CRISTIAN").doesNotContain("088021").doesNotContain("123"));
+        assertThat(warnings(() -> handle(basic(ID, SECRET), "no es json"))).singleElement().satisfies(m -> assertThat(m).contains("JSON"));
+        assertThat(warnings(() -> handle(basic(ID, SECRET), "[1]"))).hasSize(1);
+        assertThat(warnings(() -> handle(basic(ID, SECRET), ""))).hasSize(1);
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void anUnauthenticatedRequestIsNotLoggedAsAnUnacceptableNotice() {
+        // sin credencial no se sabe si es de PagoPlux: no se registra nada (un tercero no llena el log)
+        assertThat(warnings(() -> assertThat(handle(basic(ID, "otra"), "no es json")).isEqualTo(401))).isEmpty();
+    }
+
+    @Test
+    void theTransactionIdIsTrimmedLikeTheClaimAndAnOverlongOneIsRejected() {
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"  6a574ae6-1 \""))).isEqualTo(200);
+        ArgumentCaptor<Event> stored = ArgumentCaptor.forClass(Event.class);
+        verify(events).insertIfAbsent(stored.capture());
+        assertThat(stored.getValue().transactionId()).isEqualTo("6a574ae6-1");
+
+        String max = "t".repeat(TransactionIds.MAX);
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"" + max + "\""))).isEqualTo(200);
+        List<String> logged = warnings(() -> assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"" + max + "x\""))).isEqualTo(401));
+        assertThat(logged).singleElement().satisfies(m -> assertThat(m).contains("id_transaccion").doesNotContain(max));
+        verify(events, org.mockito.Mockito.times(2)).insertIfAbsent(any());   // el desmesurado nunca llega a la base
+    }
+
+    @Test
+    void theSuccessStateIsStoredCanonicallyWhateverItsCaseOrSpaces() {
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "\" pagado \""))).isEqualTo(200);
+        ArgumentCaptor<Event> stored = ArgumentCaptor.forClass(Event.class);
+        verify(events).insertIfAbsent(stored.capture());
+        assertThat(stored.getValue().state()).isEqualTo("PAGADO");
     }
 }

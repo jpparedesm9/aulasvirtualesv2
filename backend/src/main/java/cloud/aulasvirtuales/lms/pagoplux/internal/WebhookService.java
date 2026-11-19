@@ -10,7 +10,9 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,7 +29,7 @@ import tools.jackson.databind.ObjectReader;
  * Webhook de PagoPlux (spec §4.3 y §5): autentica con Basic Auth, valida el cuerpo, guarda el aviso (idempotente por
  * {@code (id_transaccion, state)}) y se lo pasa a {@link SettlementService} (también un aviso repetido cuya primera entrega no llegó a
  * cerrarse). Devuelve el código HTTP a responder: 401 sin credencial
- * válida o con un cuerpo inaceptable, 200 aviso aceptado o repetido, 500 si falla algo recuperable (PagoPlux reintenta), también si no se
+ * válida o con un cuerpo inaceptable (este último, con los nombres de los campos que fallan en el log), 200 aviso aceptado o repetido, 500 si falla algo recuperable (PagoPlux reintenta), también si no se
  * pueden leer los ajustes (credenciales sin configurar es 401; base caída es 500). Responde con independencia de {@code pagoplux.enabled}
  * (un pago en curso al apagar el interruptor debe quedar registrado) siempre que las credenciales del webhook estén configuradas. No es transaccional: cada escritura del almacén es una transacción corta. Nunca registra el cuerpo, las
  * cabeceras ni la identificación o el nombre del pagador, y no guarda ni uno ni otro en claro (de la identificación solo su HMAC).
@@ -76,18 +78,26 @@ public class WebhookService {
             return 500;
         }
         if (!authenticated(c, headers)) return 401;
-        if (rawBody == null || rawBody.length == 0 || rawBody.length > MAX_BODY) return 401;
+        // ya autenticado: un cuerpo inaceptable es un aviso de PagoPlux que se pierde, así que se registra qué falló (solo nombres de
+        // campo, nunca valores: el cuerpo lleva la identificación y el nombre del pagador)
+        if (rawBody == null || rawBody.length == 0 || rawBody.length > MAX_BODY) return rejected("cuerpo vacío o mayor que " + MAX_BODY + " bytes");
         JsonNode n;
         try {
             n = reader.readTree(rawBody);
         } catch (JacksonException e) {
-            return 401;
+            return rejected("el cuerpo no es JSON");
         }
-        if (n == null || !n.isObject()) return 401;
-        String transactionId = text(n, "id_transaccion");
-        String state = text(n, "state");
+        if (n == null || !n.isObject()) return rejected("el cuerpo no es un objeto JSON");
+        String transactionId = TransactionIds.normalize(text(n, "id_transaccion"));
+        String state = paidOrRaw(text(n, "state"));
         Integer amountCents = cents(n.path("amount"));
-        if (transactionId == null || state == null || amountCents == null) return 401;
+        if (transactionId == null || state == null || amountCents == null) {
+            List<String> bad = new ArrayList<>();
+            if (transactionId == null) bad.add("id_transaccion");
+            if (state == null) bad.add("state");
+            if (amountCents == null) bad.add("amount");
+            return rejected("falta o no es válido " + String.join(", ", bad));
+        }
         try {
             Event e = new Event(UUID.randomUUID(), transactionId, state, amountCents, clientIdHash(text(n, "clientID")), text(n, "cardIssuer"), text(n, "cardType"),
                     text(n, "tipoPago"), text(n, "token"), paidAt(text(n, "fecha")), null, null, null, null);
@@ -138,6 +148,21 @@ public class WebhookService {
         int colon = decoded.indexOf(':');
         if (colon < 0) return null;
         return new byte[][] {decoded.substring(0, colon).getBytes(StandardCharsets.UTF_8), decoded.substring(colon + 1).getBytes(StandardCharsets.UTF_8)};
+    }
+
+    /** 401 de un aviso autenticado pero inaceptable, con el motivo (sin ningún valor del cuerpo) en el log. */
+    private static int rejected(String reason) {
+        log.warn("Webhook PagoPlux autenticado con un cuerpo inaceptable ({}): se responde 401 y el aviso no se guarda", reason);
+        return 401;
+    }
+
+    /**
+     * El estado sin espacios alrededor; el de éxito se guarda siempre como {@value SettlementService#PAID_STATE} aunque llegue en otras
+     * mayúsculas o con espacios (así un mismo aviso no se guarda dos veces y la liquidación lo encuentra). Otro estado, tal cual llegó.
+     */
+    private static String paidOrRaw(String state) {
+        if (state == null) return null;
+        return SettlementService.isPaid(state) ? SettlementService.PAID_STATE : state.strip();
     }
 
     /** El valor si es un texto no vacío; {@code null} si falta, no es texto o está en blanco. */

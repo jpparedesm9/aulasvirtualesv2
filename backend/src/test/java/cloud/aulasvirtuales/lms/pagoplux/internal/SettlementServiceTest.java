@@ -3,6 +3,10 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
@@ -36,6 +40,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -112,7 +117,7 @@ class SettlementServiceTest extends BillingTestSupport {
     private static ErrorCode code(Throwable e) { return ((DomainException) e).code(); }
 
     private SettlementService withIdentificationMatch(boolean required) {
-        PagoPluxProperties props = new PagoPluxProperties("test-pepper", required, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200);
+        PagoPluxProperties props = new PagoPluxProperties("test-pepper", required, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200, 5, Duration.ofMinutes(15), Duration.ofMinutes(30));
         return new SettlementService(intents, events, handlers, props);
     }
 
@@ -249,6 +254,57 @@ class SettlementServiceTest extends BillingTestSupport {
         // y un reclamo posterior tampoco lo liquida con ese aviso
         assertThat(settlement.claim(t.tenantId(), i.id(), tx).status()).isEqualTo("CLAIMED");
         assertThat(handler.fulfilled()).isEmpty();
+    }
+
+    /** Los WARN de la liquidación mientras corre la acción. */
+    private static List<String> warnings(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(SettlementService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream().filter(e -> e.getLevel() == Level.WARN).map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    @Test
+    void theSuccessStateSettlesWhateverItsCaseOrSurroundingSpaces() {
+        Intent i = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), i.id(), tx);
+
+        assertThat(notice(tx, " pagado ", 7.00, payerId, fechaNow())).isEqualTo(200);
+
+        assertThat(reload(i).status()).isEqualTo("PAID");
+        assertThat(fulfilledFor(tx)).hasSize(1);
+        // y un aviso ya guardado con otras mayúsculas (no pasó por el webhook) también liquida
+        Intent j = intent("PENDING");
+        String other = tx();
+        settlement.claim(t.tenantId(), j.id(), other);
+        Event stored = new Event(UUID.randomUUID(), other, "Pagado", 700, payerHash(), null, null, null, null, Instant.now(), Instant.now(), null, null, null);
+        events.insertIfAbsent(stored);
+        settlement.onEvent(stored.id());
+        assertThat(reload(j).status()).isEqualTo("PAID");
+    }
+
+    @Test
+    void anUnknownStateIsLoggedSanitisedAndStillDoesNotSettle() {
+        Intent i = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), i.id(), tx);
+        String state = "EN PROCESO; <b>revisar</b> y esperar a que el banco confirme";
+
+        List<String> logged = warnings(() -> assertThat(notice(tx, state, 7.00, payerId, fechaNow())).isEqualTo(200));
+
+        assertThat(reload(i).status()).isEqualTo("CLAIMED");
+        assertThat(handler.fulfilled()).isEmpty();
+        assertThat(events.byTransaction(tx, state).orElseThrow().processedAt()).isNotNull();
+        String expected = "EN PROCESO brevisarb y esperar a";   // solo [A-Za-z0-9_ -] y a lo sumo 32 caracteres
+        assertThat(expected).hasSize(32);
+        assertThat(logged).anySatisfy(m -> assertThat(m).contains("«" + expected + "»").doesNotContain(";").doesNotContain("<").doesNotContain("banco"));
     }
 
     @Test
@@ -726,7 +782,7 @@ class SettlementServiceTest extends BillingTestSupport {
     void claimWithoutTransactionIsAValidationError() {
         Intent i = intent("PENDING");
 
-        for (String blank : new String[] {null, "", "  "}) {
+        for (String blank : new String[] {null, "", "  ", "t".repeat(TransactionIds.MAX + 1)}) {
             assertThatThrownBy(() -> settlement.claim(t.tenantId(), i.id(), blank)).isInstanceOf(DomainException.class)
                     .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.VALIDATION));
         }

@@ -76,7 +76,7 @@ public class IntentService {
 
         PaymentPurposeHandler handler = handlerFor(cmd.purpose());
         // antes de cotizar: un pedido frenado ni llama al consumidor ni deja fila
-        throttle(cmd.tenantId(), cmd.purpose());
+        throttle(cmd.tenantId(), cmd.purpose(), cmd.ref());
         Quote quote = handler.quote(new QuoteRequest(cmd.tenantId(), cmd.userId(), cmd.purpose(), cmd.ref()));
         if (quote.amountCents() <= 0) {
             throw new IllegalStateException("El propósito " + cmd.purpose() + " cotizó un importe no positivo: " + quote.amountCents());
@@ -100,20 +100,28 @@ public class IntentService {
     }
 
     /**
-     * Tope por institución y hora contando filas de la base (vale entre réplicas), como el de checkouts de PayPal: 10 pedidos de
+     * Tope por {@code (propósito, referencia)} de la institución (5 por hora) y, después, por institución y hora, contando filas de la base
+     * (vale entre réplicas), como el de checkouts de PayPal: 10 pedidos de
      * {@code PLAN}/{@code PACK} (juntos) y 200 de {@code MEMBERSHIP} (las altas públicas llegan en ráfagas legítimas), 429 al pasarse. Es un
      * freno y no un contador exacto: con peticiones simultáneas pueden colarse unas pocas.
      */
-    private void throttle(UUID tenantId, String purpose) {
+    private void throttle(UUID tenantId, String purpose, String ref) {
+        // primero el de la referencia: con una sola referencia válida (p. ej. el id de un alta PENDING) un anónimo no agota el cupo de
+        // membresías de toda la institución (las altas y renovaciones de los demás seguirían pasando)
+        int perRef = props.intentsPerHourPerRef();
+        List<Instant> sameRef = intents.createdLastHourForRef(tenantId, purpose, ref, perRef);
+        if (sameRef.size() >= perRef) throw rateLimited(sameRef, tenantId, purpose, "por referencia");
         boolean membership = "MEMBERSHIP".equals(purpose);
         int limit = membership ? props.intentsPerHourMembership() : props.intentsPerHourCheckout();
         List<Instant> recent = intents.createdLastHour(tenantId, membership ? List.of("MEMBERSHIP") : List.of("PLAN", "PACK"), limit);
-        if (recent.size() >= limit) {
-            // el cupo vuelve cuando el pedido más antiguo de la ventana cumple su hora
-            long retry = Math.max(1, Duration.between(Instant.now(), recent.get(0).plus(Duration.ofHours(1))).toSeconds());
-            log.warn("Tope de pedidos PagoPlux por hora alcanzado: institución {}, propósito {}", tenantId, purpose);
-            throw new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", retry);
-        }
+        if (recent.size() >= limit) throw rateLimited(recent, tenantId, purpose, "por institución");
+    }
+
+    /** 429 con el {@code Retry-After}: el cupo vuelve cuando el pedido más antiguo de la ventana cumple su hora. */
+    private static DomainException rateLimited(List<Instant> window, UUID tenantId, String purpose, String which) {
+        long retry = Math.max(1, Duration.between(Instant.now(), window.get(0).plus(Duration.ofHours(1))).toSeconds());
+        log.warn("Tope de pedidos PagoPlux por hora alcanzado ({}): institución {}, propósito {}", which, tenantId, purpose);
+        return new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", retry);
     }
 
     /** El primero por orden de Spring cuyo {@code supports} sea verdadero. */

@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.pagoplux.internal.web;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.CreateIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentView;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
+import cloud.aulasvirtuales.lms.pagoplux.internal.TransactionIds;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.settings.SettingView;
 import jakarta.validation.Valid;
@@ -68,7 +69,7 @@ public final class PagoPluxDtos {
      * Cuerpo de {@code POST /api/public/pagoplux/claim}: el {@code id_transaccion} que el Paybox entregó al navegador en {@code onAuthorize}.
      * Solo lo asigna al pedido; liquidar exige el aviso autenticado del procesador.
      */
-    public record ClaimBody(@NotNull UUID intentId, @NotBlank @Size(max = 128) String transactionId) { }
+    public record ClaimBody(@NotNull UUID intentId, @NotBlank @Size(max = TransactionIds.MAX) String transactionId) { }
 
     /**
      * Estado público del pedido para la página de pago. Sin {@code note}: es el motivo interno de una revisión (identificación distinta,

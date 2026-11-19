@@ -90,24 +90,24 @@ public class PagoPluxEventStore {
     /** Prefijo de la nota de un aviso descartado desde la bandeja. */
     public static final String DISCARDED_PREFIX = "DESCARTADO: ";
 
+    /** Un aviso de la bandeja: sin pedido y sin cerrar. La misma condición para listarla ({@link #unmatched}) y para descartar ({@link #discard}). */
+    private static final String IN_INBOX = "intent_id IS NULL AND processed_at IS NULL";
+
     /**
-     * Descarta desde la bandeja: cierra el aviso con la nota del superadministrador ({@value #DISCARDED_PREFIX} + nota). Nunca un aviso
-     * casado con un pedido que se está liquidando o ya está pagado (su desenlace ya es el pago). {@code false} si no existe o no se
-     * permite; el llamador distingue con {@link #byId}.
+     * Descarta desde la bandeja: cierra el aviso con la nota del superadministrador ({@value #DISCARDED_PREFIX} + nota). Solo un aviso de
+     * la bandeja (sin pedido y sin cerrar): uno casado o ya cerrado tiene su desenlace (pago, revisión, estado que no liquida o un
+     * descarte anterior) y no se toca. {@code false} si no existe o no está en la bandeja; el llamador distingue con {@link #byId}.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean discard(UUID eventId, String note) {
-        return jdbc.sql("""
-                UPDATE pagoplux_event e SET processed_at = now(), note = :note
-                 WHERE e.id = :id
-                   AND NOT EXISTS (SELECT 1 FROM payment_intent i WHERE i.id = e.intent_id AND i.status IN ('SETTLING','PAID'))""")
+        return jdbc.sql("UPDATE pagoplux_event SET processed_at = now(), note = :note WHERE id = :id AND " + IN_INBOX)
                 .param("id", eventId).param("note", DISCARDED_PREFIX + note).update() == 1;
     }
 
     /** Bandeja de avisos sin casar: sin pedido y sin cerrar, el último recibido primero. */
     @Transactional(readOnly = true)
     public List<Event> unmatched(int limit) {
-        return jdbc.sql("SELECT " + COLS + " FROM pagoplux_event WHERE intent_id IS NULL AND processed_at IS NULL ORDER BY received_at DESC LIMIT :limit")
+        return jdbc.sql("SELECT " + COLS + " FROM pagoplux_event WHERE " + IN_INBOX + " ORDER BY received_at DESC LIMIT :limit")
                 .param("limit", limit).query(PagoPluxEventStore::map).list();
     }
 }

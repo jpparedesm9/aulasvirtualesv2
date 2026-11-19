@@ -166,9 +166,9 @@ class PagoPluxConfigProviderTest extends BillingTestSupport {
     @Test
     void statusDisabledWithoutPepper() {
         PagoPluxTestSettings.configure(settings, rootId);
-        PagoPluxProperties withPepper = new PagoPluxProperties("pimienta-de-prueba", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200);
-        PagoPluxProperties noPepper = new PagoPluxProperties("", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200);
-        PagoPluxProperties blankPepper = new PagoPluxProperties("   ", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200);
+        PagoPluxProperties withPepper = new PagoPluxProperties("pimienta-de-prueba", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200, 5, Duration.ofMinutes(15), Duration.ofMinutes(30));
+        PagoPluxProperties noPepper = new PagoPluxProperties("", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200, 5, Duration.ofMinutes(15), Duration.ofMinutes(30));
+        PagoPluxProperties blankPepper = new PagoPluxProperties("   ", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200, 5, Duration.ofMinutes(15), Duration.ofMinutes(30));
 
         assertThat(new PagoPluxStatusImpl(provider, withPepper).enabled()).isTrue();
         assertThat(new PagoPluxStatusImpl(provider, noPepper).enabled()).isFalse();

@@ -2,18 +2,26 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import jakarta.validation.Validation;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.bind.handler.IgnoreTopLevelConverterNotFoundBindHandler;
+import org.springframework.boot.context.properties.bind.validation.ValidationBindHandler;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 
 /** La pimienta del HMAC de la identificación es un secreto: la representación del registro puede acabar en un log y no debe llevarla. */
 class PagoPluxPropertiesTest {
 
     @Test
     void toStringNeverPrintsThePepper() {
-        PagoPluxProperties props = new PagoPluxProperties("pimienta-super-secreta", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200);
+        PagoPluxProperties props = new PagoPluxProperties("pimienta-super-secreta", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200, 5, Duration.ofMinutes(15), Duration.ofMinutes(30));
 
         String text = props.toString();
 
@@ -44,7 +52,27 @@ class PagoPluxPropertiesTest {
 
     @Test
     void toStringOfAnUnsetPepperIsNotMaskedAsIfItWereSet() {
-        assertThat(new PagoPluxProperties("", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200).toString()).contains("hashPepper=null");
-        assertThat(new PagoPluxProperties(null, true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200).toString()).contains("hashPepper=null");
+        assertThat(new PagoPluxProperties("", true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200, 5, Duration.ofMinutes(15), Duration.ofMinutes(30)).toString()).contains("hashPepper=null");
+        assertThat(new PagoPluxProperties(null, true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200, 5, Duration.ofMinutes(15), Duration.ofMinutes(30)).toString()).contains("hashPepper=null");
+    }
+
+    @Test
+    void perReferenceCapAndStuckThresholdsHaveDefaults() {
+        PagoPluxProperties defaults = new Binder(new MapConfigurationPropertySource(Map.of("app.pagoplux.hash-pepper", "x")))
+                .bind("app.pagoplux", PagoPluxProperties.class).get();
+
+        assertThat(defaults.intentsPerHourPerRef()).isEqualTo(5);
+        assertThat(defaults.stuckClaimedAfter()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(defaults.stuckSettlingAfter()).isEqualTo(Duration.ofMinutes(30));
+    }
+
+    @Test
+    void capsBelowOneAreRejected() {
+        for (String cap : new String[] {"intents-per-hour-checkout", "intents-per-hour-membership", "intents-per-hour-per-ref"}) {
+            Binder binder = new Binder(new MapConfigurationPropertySource(Map.of("app.pagoplux." + cap, "0")));
+            ValidationBindHandler validating = new ValidationBindHandler(new IgnoreTopLevelConverterNotFoundBindHandler(),
+                    new SpringValidatorAdapter(Validation.buildDefaultValidatorFactory().getValidator()));
+            assertThatThrownBy(() -> binder.bind("app.pagoplux", Bindable.of(PagoPluxProperties.class), validating)).as(cap).isInstanceOf(BindException.class);
+        }
     }
 }

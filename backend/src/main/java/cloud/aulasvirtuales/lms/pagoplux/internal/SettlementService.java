@@ -41,8 +41,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class SettlementService {
     private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
 
-    /** Único estado del aviso que liquida (spec §4.5). */
+    /** Único estado del aviso que liquida (spec §4.5); se compara sin espacios alrededor y sin distinguir mayúsculas ({@link #isPaid}). */
     static final String PAID_STATE = "PAGADO";
+    /** Del estado de un aviso que no liquida, el log lleva a lo sumo esto y solo {@code [A-Za-z0-9_ -]} (lo envía el procesador). */
+    private static final int MAX_STATE_IN_LOG = 32;
+    /** Candidatos que la bandeja ofrece para vincular cada aviso sin casar. */
+    static final int INBOX_CANDIDATES = 20;
     /** Hasta cuándo se reintenta un aviso sin cerrar (la misma ventana que el casado sin reclamo). */
     private static final Duration RETRY_WINDOW = Duration.ofHours(24);
     /** Avisos sin cerrar que reintenta cada pasada. */
@@ -73,8 +77,8 @@ public class SettlementService {
      * para el reintento y se responde su estado: el navegador solo consulta.
      */
     public IntentView claim(UUID tenantId, UUID intentId, String transactionId) {
-        if (transactionId == null || transactionId.isBlank()) throw new DomainException(ErrorCode.VALIDATION, "transactionId");
-        String tx = transactionId.strip();
+        String tx = TransactionIds.normalize(transactionId);
+        if (tx == null) throw new DomainException(ErrorCode.VALIDATION, "transactionId");
         intents.byId(intentId).filter(i -> i.tenantId().equals(tenantId)).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         switch (intents.claim(intentId, tx)) {
             case TRANSACTION_TAKEN -> {
@@ -144,7 +148,7 @@ public class SettlementService {
     public Settlement linkFromInbox(UUID eventId, UUID intentId, UUID actor) {
         Event e = events.byId(eventId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         Intent i = intents.byId(intentId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (!PAID_STATE.equals(e.state()) || e.amountCents() != i.amountCents()) throw new DomainException(ErrorCode.CONFLICT);
+        if (!isPaid(e.state()) || e.amountCents() != i.amountCents()) throw new DomainException(ErrorCode.CONFLICT);
         if (e.intentId() != null && !e.intentId().equals(intentId)) throw new DomainException(ErrorCode.CONFLICT);
         switch (intents.assignTransaction(intentId, e.transactionId())) {
             case TRANSACTION_TAKEN, NOT_CLAIMABLE -> throw new DomainException(ErrorCode.CONFLICT);
@@ -157,8 +161,8 @@ public class SettlementService {
     }
 
     /**
-     * Descartar con nota desde la bandeja (spec §8): cierra el aviso sin liquidar nada. 404 si no existe; 409 si está casado con un pedido
-     * que se está liquidando o ya está pagado. La nota la valida el controlador; aquí no se registra (puede llevar texto libre).
+     * Descartar con nota desde la bandeja (spec §8): cierra el aviso sin liquidar nada. 404 si no existe; 409 si no está en la bandeja (ya
+     * casado con un pedido o ya cerrado), sin tocarlo. La nota la valida el controlador; aquí no se registra (puede llevar texto libre).
      */
     public void discardFromInbox(UUID eventId, String note, UUID actor) {
         events.byId(eventId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -177,6 +181,25 @@ public class SettlementService {
         log.info("Pedido PagoPlux {}: transacción liberada desde la bandeja por {}; su aviso vuelve sin casar", intentId, actor);
     }
 
+    /**
+     * Pedidos que la bandeja ofrece para vincular un aviso sin casar (spec §8): los del casado automático ({@link
+     * PaymentIntentStore#inboxCandidates}: mismo monto, abiertos, sin otra transacción, creados antes del pago y dentro de su ventana) sin
+     * exigir la identificación, que decide el superadministrador; a lo sumo {@value #INBOX_CANDIDATES}, el más reciente primero.
+     */
+    public List<Intent> inboxCandidates(Event e) {
+        return intents.inboxCandidates(e.amountCents(), paidAt(e), e.transactionId(), INBOX_CANDIDATES);
+    }
+
+    /** ¿Es el estado de éxito? Sin espacios alrededor y sin distinguir mayúsculas. */
+    static boolean isPaid(String state) { return state != null && PAID_STATE.equalsIgnoreCase(state.strip()); }
+
+    /** El estado para el log: solo {@code [A-Za-z0-9_ -]} y a lo sumo {@value #MAX_STATE_IN_LOG} caracteres. */
+    static String forLog(String state) {
+        if (state == null) return "";
+        String clean = state.replaceAll("[^A-Za-z0-9_ -]", "");
+        return clean.length() <= MAX_STATE_IN_LOG ? clean : clean.substring(0, MAX_STATE_IN_LOG);
+    }
+
     /** Tras un reclamo: si el aviso {@code PAGADO} de esa transacción ya está guardado y sin cerrar, lo procesa (el reclamo llegó segundo). */
     private void settleWithStoredNotice(String tx) {
         try {
@@ -189,7 +212,9 @@ public class SettlementService {
 
     private void process(Event e) {
         if (e.processedAt() != null) return;
-        if (!PAID_STATE.equals(e.state())) {
+        if (!isPaid(e.state())) {
+            // el vocabulario real de estados se confirma con el sandbox (Task 17): un estado de éxito con otro texto no debe quedar solo en la nota
+            log.warn("Aviso PagoPlux {} con estado «{}»: no liquida", e.id(), forLog(e.state()));
             intents.byTransactionId(e.transactionId()).ifPresent(i -> events.link(e.id(), i.id()));   // constancia, sin liquidar
             events.markProcessed(e.id(), "Estado " + abbreviate(e.state()) + ": no liquida");
             return;

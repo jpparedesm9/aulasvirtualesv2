@@ -45,6 +45,14 @@ public class PaymentIntentStore {
             + " status, transaction_id, payment_ref, expires_at, claimed_at, paid_at, created_at, updated_at, note";
     /** Cuánto antes del pago pudo crearse el pedido que se casa sin reclamo (spec §4.5). */
     private static final Duration MATCH_WINDOW = Duration.ofHours(24);
+    /**
+     * Pedidos con que se puede casar un aviso (spec §4.5): abiertos (los estados que acepta {@link #assignTransaction}), sin transacción o
+     * con la del propio aviso, del mismo monto, creados antes del pago y no más de {@link #MATCH_WINDOW} antes. Una sola definición para el
+     * casado automático ({@link #candidates}, que además exige la identificación) y para la bandeja ({@link #inboxCandidates}).
+     */
+    private static final String LINKABLE = """
+            status IN ('PENDING','CLAIMED','EXPIRED','REVIEW') AND (transaction_id IS NULL OR transaction_id = :tx)
+               AND amount_cents = :amount AND created_at <= :paid AND created_at >= :from""";
 
     private final JdbcClient jdbc;
 
@@ -220,18 +228,50 @@ public class PaymentIntentStore {
      */
     @Transactional(readOnly = true)
     public List<Intent> candidates(int amountCents, String payerIdHash, Instant paidAt, String transactionId) {
-        return jdbc.sql("""
-                SELECT %s FROM payment_intent
-                 WHERE status IN ('PENDING','CLAIMED','EXPIRED','REVIEW') AND (transaction_id IS NULL OR transaction_id = :tx)
-                   AND amount_cents = :amount AND payer_id_hash = :hash AND created_at <= :paid AND created_at >= :from ORDER BY created_at""".formatted(COLS))
+        return jdbc.sql("SELECT " + COLS + " FROM payment_intent WHERE " + LINKABLE + " AND payer_id_hash = :hash ORDER BY created_at")
                 .param("amount", amountCents).param("hash", payerIdHash).param("paid", odt(paidAt)).param("from", odt(paidAt.minus(MATCH_WINDOW)))
                 .param("tx", transactionId).query(PaymentIntentStore::map).list();
+    }
+
+    /**
+     * Los pedidos que la bandeja del portal ofrece para vincular un aviso sin casar: los mismos que {@link #candidates} pero de cualquier
+     * pagador (el superadministrador decide la identificación), el más reciente primero y a lo sumo {@code limit}.
+     */
+    @Transactional(readOnly = true)
+    public List<Intent> inboxCandidates(int amountCents, Instant paidAt, String transactionId, int limit) {
+        return jdbc.sql("SELECT " + COLS + " FROM payment_intent WHERE " + LINKABLE + " ORDER BY created_at DESC LIMIT :limit")
+                .param("amount", amountCents).param("paid", odt(paidAt)).param("from", odt(paidAt.minus(MATCH_WINDOW))).param("tx", transactionId)
+                .param("limit", limit).query(PaymentIntentStore::map).list();
+    }
+
+    /**
+     * Pedidos atascados para la bandeja (solo lectura): {@code CLAIMED} reclamados antes de {@code claimedBefore} (el aviso no llega y un
+     * pedido reclamado no caduca) y {@code SETTLING} reclamados (o creados, si no tienen reclamo) antes de {@code settlingBefore} (la
+     * liquidación falla una y otra vez; el reintento renueva {@code updated_at}, así que no sirve de referencia). El más antiguo primero.
+     */
+    @Transactional(readOnly = true)
+    public List<Intent> stuck(Instant claimedBefore, Instant settlingBefore, int limit) {
+        return jdbc.sql("""
+                SELECT %s FROM payment_intent
+                 WHERE (status = 'CLAIMED' AND COALESCE(claimed_at, created_at) < :claimed)
+                    OR (status = 'SETTLING' AND COALESCE(claimed_at, created_at) < :settling)
+                 ORDER BY COALESCE(claimed_at, created_at) LIMIT :limit""".formatted(COLS))
+                .param("claimed", odt(claimedBefore)).param("settling", odt(settlingBefore)).param("limit", limit).query(PaymentIntentStore::map).list();
     }
 
     /**
      * Instantes de creación (más antiguo primero, hasta {@code limit}) de los pedidos de la institución con alguno de esos propósitos en la
      * última hora: el tope por institución y hora cuenta filas, así vale entre réplicas (como el de checkouts de PayPal).
      */
+    /** Como {@link #createdLastHour} pero de un solo {@code (propósito, referencia)} de la institución: el tope por referencia. */
+    @Transactional(readOnly = true)
+    public List<Instant> createdLastHourForRef(UUID tenantId, String purpose, String purposeRef, int limit) {
+        return jdbc.sql("""
+                SELECT created_at FROM payment_intent WHERE tenant_id = :t AND purpose = :purpose AND purpose_ref = :ref AND created_at > now() - interval '1 hour'
+                 ORDER BY created_at ASC LIMIT :l""").param("t", tenantId).param("purpose", purpose).param("ref", purposeRef).param("l", limit)
+                .query((rs, n) -> ts(rs, "created_at")).list();
+    }
+
     @Transactional(readOnly = true)
     public List<Instant> createdLastHour(UUID tenantId, Collection<String> purposes, int limit) {
         return jdbc.sql("""
@@ -246,8 +286,8 @@ public class PaymentIntentStore {
     /**
      * Libera desde la bandeja la transacción de un pedido en {@code REVIEW} (reclamo ajeno: tomó el {@code id_transaccion} de otro
      * pagador y el aviso se cerró en revisión con él). En UNA transacción propia: el pedido pierde la transacción y sigue {@code REVIEW}
-     * con la nota {@value #RELEASED_NOTE}, y los avisos de esa transacción casados con él se reabren ({@code processed_at} e
-     * {@code intent_id} nulos) para volver a la bandeja sin casar. Atómico a propósito: liberar el pedido sin reabrir el aviso lo dejaría
+     * con la nota {@value #RELEASED_NOTE}, y los avisos {@code PAGADO} de esa transacción casados con él se reabren ({@code processed_at} e
+     * {@code intent_id} nulos) para volver a la bandeja sin casar; los de otro estado quedan cerrados (no son dinero que vincular). Atómico a propósito: liberar el pedido sin reabrir el aviso lo dejaría
      * cerrado y casado con un pedido que ya no tiene su transacción, sin forma de vincularlo. Nunca toca un pedido {@code SETTLING} ni
      * {@code PAID}. Devuelve la transacción liberada; vacío si el pedido no existe, no está en {@code REVIEW} o no tiene transacción.
      */
@@ -259,8 +299,8 @@ public class PaymentIntentStore {
                  WHERE p.id = old.id AND p.status = 'REVIEW' AND p.transaction_id IS NOT NULL
                 RETURNING old.transaction_id""")
                 .param("id", id).param("note", RELEASED_NOTE).query(String.class).optional();
-        tx.ifPresent(t -> jdbc.sql("UPDATE pagoplux_event SET processed_at = NULL, intent_id = NULL WHERE transaction_id = :tx AND intent_id = :id")
-                .param("tx", t).param("id", id).update());
+        tx.ifPresent(t -> jdbc.sql("UPDATE pagoplux_event SET processed_at = NULL, intent_id = NULL WHERE transaction_id = :tx AND intent_id = :id AND state = :paid")
+                .param("tx", t).param("id", id).param("paid", SettlementService.PAID_STATE).update());
         return tx;
     }
 

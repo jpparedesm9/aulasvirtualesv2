@@ -300,6 +300,85 @@ class PaymentIntentStoreTest extends BillingTestSupport {
                 atPaidAt.id(), atWindowStart.id());
     }
 
+    /** Un importe propio de la prueba: {@link PaymentIntentStore#inboxCandidates} no filtra por pagador y la tabla es global. */
+    private static int uniqueAmount() { return 100_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(1_000_000); }
+
+    @Test
+    void inboxCandidatesUseTheMatchingRuleWithoutTheIdentificationNewestFirst() {
+        int amount = uniqueAmount();
+        Instant paidAt = now;
+        Duration day = Duration.ofHours(24);
+        Instant expires = now.plus(Duration.ofHours(2));
+        String noticeTx = tx();
+        // de cualquier pagador: el superadministrador decide la identificación
+        Intent pending = insert("PENDING", amount, hash(), paidAt.minus(Duration.ofHours(1)), expires, null);
+        Intent claimedWithoutTx = insert("CLAIMED", amount, hash(), paidAt.minus(Duration.ofHours(2)), expires, null);
+        Intent expired = insert("EXPIRED", amount, hash(), paidAt.minus(Duration.ofHours(3)), expires, null);
+        Intent review = insert("REVIEW", amount, hash(), paidAt.minus(Duration.ofHours(4)), expires, null);
+        Intent sameTx = insert("CLAIMED", amount, hash(), paidAt.minus(Duration.ofHours(5)), expires, noticeTx);
+        Intent atWindowStart = insert("PENDING", amount, hash(), paidAt.minus(day), expires, null);
+        // fuera: otro monto, creado después del pago o antes de la ventana, con otra transacción, en liquidación o pagado
+        insert("PENDING", amount + 1, hash(), paidAt.minus(Duration.ofHours(1)), expires, null);
+        insert("PENDING", amount, hash(), paidAt.plusSeconds(1), expires, null);
+        insert("PENDING", amount, hash(), paidAt.minus(day).minusSeconds(1), expires, null);
+        for (String status : List.of("CLAIMED", "EXPIRED", "REVIEW")) insert(status, amount, hash(), paidAt.minus(Duration.ofHours(1)), expires, tx());
+        for (String status : List.of("SETTLING", "PAID")) insert(status, amount, hash(), paidAt.minus(Duration.ofHours(1)), expires, null);
+
+        List<Intent> found = intents.inboxCandidates(amount, paidAt, noticeTx, 20);
+
+        assertThat(found).extracting(Intent::id).containsExactly(pending.id(), claimedWithoutTx.id(), expired.id(), review.id(), sameTx.id(), atWindowStart.id());
+        assertThat(intents.inboxCandidates(amount, paidAt, noticeTx, 2)).extracting(Intent::id).containsExactly(pending.id(), claimedWithoutTx.id());
+    }
+
+    private Intent claimedAt(String status, Instant claimedAt, Instant created) {
+        Intent i = new Intent(UUID.randomUUID(), t.tenantId(), null, "PLAN", "BASIC:MONTHLY", 2500, 2500, 0, "Plan Básico", hash(), status, tx(), null,
+                created.plus(Duration.ofHours(2)), claimedAt, null, created, Instant.now(), null);
+        intents.insert(i);
+        return i;
+    }
+
+    @Test
+    void stuckListsClaimedAndSettlingPastTheirThresholdsOldestFirst() {
+        Instant claimedBefore = now.minus(Duration.ofMinutes(15));
+        Instant settlingBefore = now.minus(Duration.ofMinutes(30));
+        Instant created = now.minus(Duration.ofHours(3));
+        Intent oldSettling = claimedAt("SETTLING", now.minus(Duration.ofMinutes(45)), created);
+        Intent oldClaimed = claimedAt("CLAIMED", now.minus(Duration.ofMinutes(20)), created);
+        // un SETTLING sin reclamo (casado desde EXPIRED o REVIEW) cuenta desde su creación
+        Intent settlingWithoutClaim = claimedAt("SETTLING", null, now.minus(Duration.ofMinutes(40)));
+        // dentro de su plazo: el reintento renueva updated_at, así que la antigüedad se mide desde el reclamo
+        Intent freshClaimed = claimedAt("CLAIMED", now.minus(Duration.ofMinutes(5)), created);
+        Intent freshSettling = claimedAt("SETTLING", now.minus(Duration.ofMinutes(20)), created);
+        // otros estados nunca
+        Intent review = claimedAt("REVIEW", now.minus(Duration.ofHours(2)), created);
+        Intent paid = claimedAt("PAID", now.minus(Duration.ofHours(2)), created);
+        Intent pending = insert("PENDING", 2500, hash(), created, now.minus(Duration.ofHours(1)), null);
+
+        List<UUID> found = intents.stuck(claimedBefore, settlingBefore, 1000).stream().map(Intent::id).toList();
+
+        assertThat(found).contains(oldSettling.id(), oldClaimed.id(), settlingWithoutClaim.id())
+                .doesNotContain(freshClaimed.id(), freshSettling.id(), review.id(), paid.id(), pending.id());
+        assertThat(found.indexOf(oldSettling.id())).isLessThan(found.indexOf(settlingWithoutClaim.id()));
+        assertThat(found.indexOf(settlingWithoutClaim.id())).isLessThan(found.indexOf(oldClaimed.id()));
+        assertThat(intents.stuck(claimedBefore, settlingBefore, 1)).hasSize(1);
+    }
+
+    @Test
+    void createdLastHourForRefCountsOnlyThatPurposeAndReferenceOfTheInstitution() {
+        Instant expires = now.plus(Duration.ofHours(2));
+        insert("PENDING", 2500, hash(), now.minus(Duration.ofMinutes(5)), expires, null);   // PLAN BASIC:MONTHLY
+        insert("PENDING", 2500, hash(), now.minus(Duration.ofMinutes(3)), expires, null);
+        insert("PENDING", 2500, hash(), now.minus(Duration.ofMinutes(61)), expires, null);   // fuera de la hora
+        intents.insert(new Intent(UUID.randomUUID(), t.tenantId(), null, "PLAN", "PRO:MONTHLY", 2500, 2500, 0, "Plan Pro", hash(), "PENDING", null, null, expires,
+                null, null, now, now, null));
+
+        assertThat(intents.createdLastHourForRef(t.tenantId(), "PLAN", "BASIC:MONTHLY", 10)).hasSize(2).isSorted();
+        assertThat(intents.createdLastHourForRef(t.tenantId(), "PLAN", "PRO:MONTHLY", 10)).hasSize(1);
+        assertThat(intents.createdLastHourForRef(t.tenantId(), "PACK", "BASIC:MONTHLY", 10)).isEmpty();
+        assertThat(intents.createdLastHourForRef(UUID.randomUUID(), "PLAN", "BASIC:MONTHLY", 10)).isEmpty();
+        assertThat(intents.createdLastHourForRef(t.tenantId(), "PLAN", "BASIC:MONTHLY", 1)).hasSize(1);
+    }
+
     @Test
     void candidatesAreUnchangedByExpiryAndReview() {
         // el conjunto es monótono: caducar o pasar a revisión no saca a nadie; solo tomar otra transacción

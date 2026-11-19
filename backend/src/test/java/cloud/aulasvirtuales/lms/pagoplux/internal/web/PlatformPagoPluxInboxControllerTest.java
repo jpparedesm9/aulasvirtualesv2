@@ -252,6 +252,111 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         assertThat(audits("pagoplux.inbox.discard", e.id())).isEmpty();
     }
 
+    @Test
+    void discardLeavesAClosedReviewNoticeUntouched() {
+        // el aviso de un reclamo ajeno quedó cerrado y casado con el pedido en revisión: descartarlo pisaría ese desenlace
+        Intent b = intent("PENDING", 700, hasher.hash("0999999999"), null);
+        String tx = tx();
+        settlement.claim(t.tenantId(), b.id(), tx);
+        assertThat(paidNotice(tx)).isEqualTo(200);
+        assertThat(reload(b).status()).isEqualTo("REVIEW");
+        Event e = event(tx);
+        String outcome = e.note();
+        assertThat(outcome).startsWith("REVIEW");
+
+        assertThat(discard(e.id(), "No corresponde").getResponse().getStatus()).isEqualTo(409);
+
+        Event after = event(tx);
+        assertThat(after.note()).isEqualTo(outcome);
+        assertThat(after.processedAt()).isEqualTo(e.processedAt());
+        assertThat(after.intentId()).isEqualTo(b.id());
+        assertThat(audits("pagoplux.inbox.discard", e.id())).isEmpty();
+        // y liberarlo sigue devolviéndolo a la bandeja
+        assertThat(release(b.id()).getResponse().getStatus()).isEqualTo(200);
+        assertThat(event(tx).processedAt()).isNull();
+    }
+
+    @Test
+    void releaseReopensOnlyThePaidNotice() {
+        Intent b = intent("PENDING", 700, hasher.hash("0999999999"), null);
+        String tx = tx();
+        settlement.claim(t.tenantId(), b.id(), tx);
+        assertThat(paidNotice(tx)).isEqualTo(200);
+        // un aviso de otro estado de la misma transacción: se casa con su dueño como constancia y se cierra sin liquidar
+        String fecha = LocalDateTime.now(GUAYAQUIL).format(FECHA);
+        byte[] cancelled = FakePagoPlux.body(tx, "ANULADO", 7.00, payerId, fecha).getBytes(StandardCharsets.UTF_8);
+        assertThat(webhook.handle(Map.of("authorization", FakePagoPlux.basic(FakePagoPlux.CLIENT_ID, FakePagoPlux.CLIENT_SECRET)), cancelled)).isEqualTo(200);
+        Event other = events.byTransaction(tx, "ANULADO").orElseThrow();
+        assertThat(other.intentId()).isEqualTo(b.id());
+        assertThat(other.processedAt()).isNotNull();
+
+        assertThat(release(b.id()).getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(event(tx).processedAt()).isNull();
+        assertThat(event(tx).intentId()).isNull();
+        Event still = events.byTransaction(tx, "ANULADO").orElseThrow();
+        assertThat(still.processedAt()).isEqualTo(other.processedAt());
+        assertThat(still.intentId()).isEqualTo(b.id());
+        assertThat(TenantApi.body(platformGet(URI))).doesNotContain(other.id().toString());
+    }
+
+    @Test
+    void inboxOffersTheLinkableCandidatesOfEachUnmatchedNotice() {
+        String tx = tx();
+        Intent a = ambiguousNotice(tx);   // dos PENDING de 7,00 del mismo pagador
+        Intent otherPayer = intent("EXPIRED", 700, hasher.hash("0999999999"), null);
+        Intent review = intent("REVIEW", 700, payerHash(), null);
+        Intent otherAmount = intent("PENDING", 900, payerHash(), null);
+        Intent otherTx = intent("CLAIMED", 700, payerHash(), tx());
+        Event e = event(tx);
+
+        MvcTestResult r = platformGet(URI);
+
+        String cands = "$.events[?(@.id=='" + e.id() + "')].candidates[*]";
+        List<String> ids = TenantApi.json(r, cands + ".id");
+        assertThat(ids).contains(a.id().toString(), otherPayer.id().toString(), review.id().toString())
+                .doesNotContain(otherAmount.id().toString(), otherTx.id().toString());
+        assertThat(ids.size()).isLessThanOrEqualTo(20);
+        String one = "$.events[?(@.id=='" + e.id() + "')].candidates[?(@.id=='" + a.id() + "')]";
+        assertThat(TenantApi.<List<String>>json(r, one + ".tenantSlug")).containsExactly(t.slug());
+        assertThat(TenantApi.<List<String>>json(r, one + ".tenantId")).containsExactly(t.tenantId().toString());
+        assertThat(TenantApi.<List<String>>json(r, one + ".purpose")).containsExactly("PLAN");
+        assertThat(TenantApi.<List<String>>json(r, one + ".purposeRef")).containsExactly("BASIC:MONTHLY");
+        assertThat(TenantApi.<List<Integer>>json(r, one + ".amountCents")).containsExactly(700);
+        assertThat(TenantApi.<List<String>>json(r, one + ".status")).containsExactly("PENDING");
+        assertThat(TenantApi.<List<String>>json(r, one + ".createdAt")).hasSize(1);
+        // ningún dato del pagador en los candidatos
+        assertThat(TenantApi.body(r)).doesNotContain(payerHash()).doesNotContain("payerIdHash").doesNotContain("payerUserId");
+
+        // el candidato de otro pagador se vincula desde la bandeja: la identificación la decide el superadministrador
+        assertThat(link(e.id(), otherPayer.id()).getResponse().getStatus()).isEqualTo(200);
+        assertThat(reload(otherPayer).status()).isEqualTo("PAID");
+    }
+
+    @Test
+    void inboxListsStuckClaimedAndSettlingIntentsReadOnly() {
+        Instant created = Instant.now().minus(Duration.ofHours(2)).truncatedTo(ChronoUnit.MICROS);
+        Intent claimed = new Intent(UUID.randomUUID(), t.tenantId(), t.adminUserId(), "PLAN", "BASIC:MONTHLY", 700, 700, 0, "Plan Básico", payerHash(), "CLAIMED",
+                tx(), null, created.plus(Duration.ofHours(2)), Instant.now().minus(Duration.ofMinutes(20)), null, created, created, null);
+        Intent settling = new Intent(UUID.randomUUID(), t.tenantId(), t.adminUserId(), "PLAN", "BASIC:MONTHLY", 700, 700, 0, "Plan Básico", payerHash(), "SETTLING",
+                tx(), null, created.plus(Duration.ofHours(2)), Instant.now().minus(Duration.ofMinutes(40)), null, created, Instant.now(), "java.lang.IllegalStateException");
+        Intent fresh = new Intent(UUID.randomUUID(), t.tenantId(), t.adminUserId(), "PLAN", "BASIC:MONTHLY", 700, 700, 0, "Plan Básico", payerHash(), "CLAIMED",
+                tx(), null, created.plus(Duration.ofHours(2)), Instant.now().minus(Duration.ofMinutes(1)), null, created, created, null);
+        for (Intent i : List.of(claimed, settling, fresh)) intents.insert(i);
+
+        MvcTestResult r = platformGet(URI);
+
+        List<String> stuck = TenantApi.json(r, "$.stuck[*].id");
+        assertThat(stuck).contains(claimed.id().toString(), settling.id().toString()).doesNotContain(fresh.id().toString());
+        String s = "$.stuck[?(@.id=='" + settling.id() + "')]";
+        assertThat(TenantApi.<List<String>>json(r, s + ".status")).containsExactly("SETTLING");
+        assertThat(TenantApi.<List<String>>json(r, s + ".tenantSlug")).containsExactly(t.slug());
+        assertThat(TenantApi.<List<String>>json(r, s + ".note")).containsExactly("java.lang.IllegalStateException");
+        assertThat(TenantApi.<List<String>>json(r, s + ".since")).hasSize(1);
+        assertThat(TenantApi.<List<Object>>json(r, "$.stuck").size()).isLessThanOrEqualTo(100);
+        assertThat(TenantApi.body(r)).doesNotContain(payerHash());
+    }
+
     /**
      * Reclamo ajeno (Task 7): otro pedido B reclamó la transacción T del pagador real A. El aviso de T casa con B, la identificación no
      * coincide y B queda en revisión con el aviso cerrado: hoy no se puede vincular a A. Liberar B devuelve el aviso a la bandeja y A se

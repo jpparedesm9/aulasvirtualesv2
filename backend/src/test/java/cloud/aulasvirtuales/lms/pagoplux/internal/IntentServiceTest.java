@@ -70,14 +70,17 @@ class IntentServiceTest extends BillingTestSupport {
 
     private long intentCount(UUID tenantId) { return superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + tenantId + "'"); }
 
-    /** {@code count} pedidos del propósito creados hace {@code age} (p. ej. {@code '5 minutes'}): lo que ya hay en la base sin pasar por el servicio. */
+    /**
+     * {@code count} pedidos del propósito creados hace {@code age} (p. ej. {@code '5 minutes'}): lo que ya hay en la base sin pasar por el
+     * servicio. Cada uno con su propia referencia: llenan el cupo de la institución sin tocar el de una referencia.
+     */
     private void seed(UUID tenantId, String purpose, int count, String age) {
         superuser("""
                 INSERT INTO payment_intent (id, tenant_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description, payer_id_hash, status,
                                             expires_at, created_at, updated_at)
-                SELECT gen_random_uuid(), '%s', '%s', 'REF', 1000, 1000, 0, 'Semilla', 'hash-semilla', 'PENDING', now() + interval '2 hours',
+                SELECT gen_random_uuid(), '%s', '%s', 'SEED-' || g, 1000, 1000, 0, 'Semilla', 'hash-semilla', 'PENDING', now() + interval '2 hours',
                        now() - interval '%s', now() - interval '%s'
-                  FROM generate_series(1, %d)""".formatted(tenantId, purpose, age, age, count));
+                  FROM generate_series(1, %d) AS g""".formatted(tenantId, purpose, age, age, count));
     }
 
     private CreateIntent cmdFor(UUID tenantId, UUID userId, String purpose) { return new CreateIntent(tenantId, userId, purpose, "REF", payer(ID)); }
@@ -337,6 +340,28 @@ class IntentServiceTest extends BillingTestSupport {
 
         assertThat(intents.byId(created.intentId())).isPresent();
         assertFails(() -> service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP")), ErrorCode.RATE_LIMITED);
+    }
+
+    @Test
+    void oneReferenceCannotSpendTheWholeMembershipCapOfTheInstitution() {
+        // un anónimo con un solo id de alta PENDING válido: el 6.º pedido de esa referencia en la hora es 429; otra referencia sigue pasando
+        for (int i = 0; i < 5; i++) service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP"));
+
+        DomainException e = rateLimited(() -> service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP")));
+
+        assertThat(e).isNotNull();
+        assertThat(e.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+        assertThat(e.code().status().value()).isEqualTo(429);
+        assertThat(((Number) e.properties().get("retryAfterSeconds")).longValue()).isBetween(1L, 3600L);
+        assertThat(handler.quotes()).hasSize(5);   // el refusado ni siquiera cotiza
+        IntentCreated other = service.create(new CreateIntent(t.tenantId(), null, "MEMBERSHIP", "OTRA-ALTA", payer(ID)));
+        assertThat(intents.byId(other.intentId()).orElseThrow().purposeRef()).isEqualTo("OTRA-ALTA");
+        assertThat(superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "' AND purpose = 'MEMBERSHIP'")).isEqualTo(6);
+    }
+
+    @Test
+    void capsComeWithThePerReferenceDefault() {
+        assertThat(props.intentsPerHourPerRef()).isEqualTo(5);
     }
 
     @Test

@@ -109,6 +109,34 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
     }
 
     @Test
+    void discardOnlyClosesEventsThatAreInTheInbox() {
+        Event inbox = event(tx(), "PAGADO");
+        Event linked = event(tx(), "PAGADO");
+        Event processed = event(tx(), "RECHAZADO");
+        for (Event e : new Event[] {inbox, linked, processed}) events.insertIfAbsent(e);
+        UUID intent = UUID.randomUUID();
+        events.link(linked.id(), intent);   // casado con un pedido (p. ej. en REVIEW) y aún sin cerrar
+        events.markProcessed(processed.id(), "Estado RECHAZADO: no liquida");
+
+        assertThat(events.discard(linked.id(), "No corresponde")).isFalse();
+        assertThat(events.discard(processed.id(), "No corresponde")).isFalse();
+
+        // ni el casado ni el ya cerrado se tocan: su desenlace y su nota se conservan
+        Event stillLinked = events.byId(linked.id()).orElseThrow();
+        assertThat(stillLinked.processedAt()).isNull();
+        assertThat(stillLinked.note()).isNull();
+        assertThat(stillLinked.intentId()).isEqualTo(intent);
+        assertThat(events.byId(processed.id()).orElseThrow().note()).isEqualTo("Estado RECHAZADO: no liquida");
+
+        assertThat(events.discard(inbox.id(), "No corresponde")).isTrue();
+        assertThat(events.byId(inbox.id()).orElseThrow().note()).isEqualTo(PagoPluxEventStore.DISCARDED_PREFIX + "No corresponde");
+        // descartar otra vez no pisa la nota del primer descarte
+        assertThat(events.discard(inbox.id(), "Otra nota")).isFalse();
+        assertThat(events.byId(inbox.id()).orElseThrow().note()).isEqualTo(PagoPluxEventStore.DISCARDED_PREFIX + "No corresponde");
+        assertThat(events.discard(UUID.randomUUID(), "x")).isFalse();
+    }
+
+    @Test
     void byIdReadsTheEvent() {
         Event e = event(tx(), "PAGADO");
         events.insertIfAbsent(e);
