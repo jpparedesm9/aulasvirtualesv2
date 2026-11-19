@@ -39,6 +39,8 @@ El **Plan 1** (pagos únicos con periodo prepago: paquetes, planes y membresías
 
 **Decisiones de la revisión final (2026-11-19):** un checkout de PayPal sobre un plan PagoPlux prepago con periodo por delante se rechaza (409 `PAGOPLUX_PREPAID`, simétrico a la regla del prepago; el crédito de mejora desde PagoPlux queda para el Plan 2); los pedidos `CLAIMED`/`SETTLING` atascados se **muestran** en la bandeja pero no pasan solos a `REVIEW` (cerrar un `fulfill` a medias es riesgoso); los estados desconocidos del aviso se registran y no cambian de tratamiento hasta conocer el vocabulario real; no hay lista de instituciones permitidas para el sandbox: certificar en staging o con una institución dedicada (`docs/deploy.md` §54.2).
 
+**Ola 1 de correcciones (2026-11-19):** el webhook guarda en cuarentena y responde 200 a un aviso autenticado pero ilegible (antes 401), la bandeja gana la lista «Avisos con otro estado», `/pagar` reanuda un pago en curso (409 `PAYMENT_IN_PROGRESS`) y todo dato libre del Paybox pasa por un solo saneador; el detalle, las alternativas y el coste si fallan están en [[0126-pagoplux-cuarentena-y-pago-en-curso]]. No cambia la decisión de fondo ni su estado «propuesta».
+
 ## Alternativas descartadas o no evaluadas
 - **Abstraer el proveedor primero** (un puerto `PaymentProcessor` y reescribir PayPal): descartada por ahora; toca ≈40 clases de dinero con lógica ya probada y cuatro ADR de ciclo de vida ([[0063-ciclo-de-vida-paypal-un-solo-plan-vivo-y-bajas-confirmadas]], [[0107-baja-con-intencion-primero-y-sucesora]], [[0121-relleno-de-ventas-perdidas-de-paypal-en-el-repaso]], [[0122-repaso-de-reembolsos-perdidos-de-membresias]]). Se reconsidera cuando exista un segundo uso real del código común.
 - **API de pago directa con cifrado de tarjetas:** descartada por alcance PCI.
@@ -53,4 +55,4 @@ El **Plan 1** (pagos únicos con periodo prepago: paquetes, planes y membresías
 - Certificación con PagoPlux (checklist de 16 requisitos, enlace de pruebas con usuario temporal) antes de producción.
 - Se escribirá spec y plan cuando haya respuestas; esta decisión pasa a **aceptada** al resolver los puntos P0.
 
-Relacionado: [[pagoplux-estudio-de-integracion]] · [[0009-integracion-pagoplux]] · [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] · [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] · [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · [[estado-actual]]
+Relacionado: [[pagoplux-estudio-de-integracion]] · [[0009-integracion-pagoplux]] · [[0126-pagoplux-cuarentena-y-pago-en-curso]] · [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] · [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] · [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · [[estado-actual]]

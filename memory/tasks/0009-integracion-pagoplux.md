@@ -7,7 +7,7 @@ tags: [tarea, cobros, pagoplux, pasarela-local, investigacion, certificacion, ec
 
 # Integrar PagoPlux como procesador principal (junto a PayPal)
 
-Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integrar ni probar en el sandbox.** Faltan la fase 0 (trámites con PagoPlux), la **tarea 17 (sandbox y certificación)**, la revisión final de la rama, el merge y el despliegue (guía `docs/deploy.md` §54), y el **Plan 2 (recurrentes)**, que depende de las respuestas P0. Modalidad **«Ambas»** confirmada por el usuario (2026-11-18). Spec `docs/superpowers/specs/2026-11-18-pagoplux-diseno.md` · plan 1 `docs/superpowers/plans/2026-11-18-pagoplux.md` (17 tareas; se construye sin credenciales con dobles de prueba y la tarea 17 es la de sandbox) · rama `claude/pagoplux-integration-3f6602`. Estudio: [[pagoplux-estudio-de-integracion]] · decisión (propuesta): [[0125-pagoplux-procesador-principal-junto-a-paypal]] · contexto: [[estado-actual]] · pasarela actual: [[0061-paypal-subscriptions-y-webhook]].
+Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integrar ni probar en el sandbox.** Faltan la fase 0 (trámites con PagoPlux), la **tarea 17 (sandbox y certificación)**, la revisión final de la rama, el merge y el despliegue (guía `docs/deploy.md` §54), y el **Plan 2 (recurrentes)**, que depende de las respuestas P0. Modalidad **«Ambas»** confirmada por el usuario (2026-11-18). Spec `docs/superpowers/specs/2026-11-18-pagoplux-diseno.md` · plan 1 `docs/superpowers/plans/2026-11-18-pagoplux.md` (17 tareas; se construye sin credenciales con dobles de prueba y la tarea 17 es la de sandbox) · rama `claude/pagoplux-integration-3f6602`. **Ola 1 de correcciones de la revisión independiente (2026-11-19, rama `claude/pagoplux-ola1-correcciones`, sin fusionar ni desplegar):** datos del pagador saneados (I1), pago en curso al recargar `/pagar` (I3), cuarentena de avisos ilegibles con 200 (I5, V61) y cuarta lista de la bandeja (I6); decisiones en [[0126-pagoplux-cuarentena-y-pago-en-curso]]. Quedan para el sandbox I2, I4, I7, I8 y las preguntas (las llaves del sandbox vienen en camino). Estudio: [[pagoplux-estudio-de-integracion]] · decisión (propuesta): [[0125-pagoplux-procesador-principal-junto-a-paypal]] · contexto: [[estado-actual]] · pasarela actual: [[0061-paypal-subscriptions-y-webhook]].
 
 ## Fase 0 — Trámites con PagoPlux (sin código)
 - [ ] **Responder la modalidad: «Ambas»** (pagos únicos y recurrentes).
@@ -38,6 +38,7 @@ Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integra
 - [x] Libro mayor, comisión y matrícula por membresía reutilizados con `provider` (paquetes, planes y membresías por periodo prepago).
 - [x] Bandeja de revisión (`/console/billing/pagoplux`: vincular, descartar, liberar) y **reembolso manual solo de membresías** con asiento; columna «Proveedor» en los pagos del portal.
 - [x] `FakePagoPlux` (backend) y pruebas (idempotencia, carreras, montos, autenticación) + e2e `frontend/e2e/pagoplux-checkout.spec.ts` con un Paybox simulado (`page.route`).
+- [x] **Ola 1 (2026-11-19, rama `claude/pagoplux-ola1-correcciones`):** saneador común de parámetros del Paybox y `actor()` de plataforma; cuarentena `pagoplux_rejected_notice` (V61) con 200; cuarta lista «Avisos con otro estado»; 409 `PAYMENT_IN_PROGRESS` y reanudación de `/pagar` con `?intent=`; pantalla «verificando», foco, `beforeunload` y reclamo guardado en `sessionStorage`. Seguimientos en [[backlog]] («PagoPlux, ola 1: seguimientos»).
 
 ## Fase 4 — Certificación (**tarea 17 del plan; necesita usuarios y credenciales del sandbox**)
 - [ ] Matriz manual en sandbox con las 25 tarjetas (éxito, sin cupo, expirada, bloqueada, par/impar) y flujos OTP (Diners) y 3DS (Visa).
@@ -50,6 +51,13 @@ Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integra
   - [ ] **Nuestro 401 frente a 500 ante los reintentos de PagoPlux:** si un 4xx no se reintenta, revisar qué respuestas deben ser 500.
   - [ ] **RUC de sociedades** (tercer dígito 9 o 6, módulo 11; la spec §7 dice «cédula/RUC»): si el Paybox lo acepta, implementar el RUC societario y de entidades públicas en `EcuadorId` (I7: hoy una institución persona jurídica recibe 422).
   - [ ] **Pagadores con pasaporte o extranjeros:** qué identificación manda el Paybox y cómo casarla.
+- [ ] **Lo que la ola 1 dejó para el sandbox (2026-11-19; comprobaciones en `docs/deploy.md` §54.5):**
+  - [ ] **Qué hace PagoPlux ante un 200 a un aviso ilegible frente a un no 200** (política de reintentos): desde la ola 1 un aviso autenticado pero ilegible se guarda en cuarentena y se responde 200, así que PagoPlux no lo reintenta. Si reintenta ante 5xx o 4xx, preferir un no 200 para los problemas transitorios (cuerpo truncado por la red, cambio de formato corregido después) y reservar el 200 para lo que un reintento no arregla; ajustar `WebhookService.rejected` y la tabla de §54.4.
+  - [ ] **Probar la cuarentena en el sandbox:** cuerpo vacío, no JSON, `{}`, `state` numérico y `id_transaccion` desmesurado con la credencial correcta ⇒ 200 y una fila en la bandeja, sin liquidar nada; sin credencial ⇒ 401; ráfaga de avisos ilegibles sin 429 a un `PAGADO` válido.
+  - [ ] **Verificar en un navegador real** que `history.replaceState` con `?intent=` no rompe el enrutador de Next 16 (solo se probó en jsdom) y que el aviso `beforeunload` aparece solo en «Procesando»; recargar `/pagar` en cada fase (formulario, Paybox abierto, tras pagar, procesando) y comprobar que nunca invita a pagar de nuevo con un `CLAIMED`/`SETTLING`.
+  - [ ] **Confirmar si `id_transaccion` es único y opaco** entre pagadores y entre el sandbox y producción (I4; la clave de idempotencia y el casado lo suponen) y su longitud real (el webhook acepta hasta 128).
+  - [ ] **Los vocabularios de `state` reales** (reversos, anulaciones, el «Aprobada» del panel): la lista «Avisos con otro estado» los muestra; decidir si alguno debe liquidar o revertir.
+  - [ ] **Datos del pagador con `#`, `%` o `+`** en direcciones y teléfonos, y con `&`, `=`, `{{7*7}}` o `<script>` (que ahora se quitan): el Paybox debe abrir y el pago casar.
 
 ## Fase 5 — Producción (pasos en `docs/deploy.md` §54.2)
 - [ ] Credenciales y `PayboxRemail` de producción; pruebas finales con Operaciones de PagoPlux.
@@ -76,4 +84,4 @@ Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integra
 > Quedamos atentos.
 
 ## Relacionado
-[[pagoplux-estudio-de-integracion]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] · [[backlog]] · [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]]
+[[pagoplux-estudio-de-integracion]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] · [[0126-pagoplux-cuarentena-y-pago-en-curso]] · [[backlog]] · [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]]

@@ -1,6 +1,6 @@
 # PagoPlux como procesador principal junto a PayPal — diseño
 
-Fecha: 2026-11-18 · Estado: **borrador para revisión** · Decisión asociada: ADR-0125 (propuesta) · Estudio de la documentación: `memory/knowledge/pagoplux-estudio-de-integracion.md` · Plan: `docs/superpowers/plans/2026-11-18-pagoplux.md`.
+Fecha: 2026-11-18 · Estado: **borrador para revisión** · Decisión asociada: ADR-0125 (propuesta) · Estudio de la documentación: `memory/knowledge/pagoplux-estudio-de-integracion.md` · Plan: `docs/superpowers/plans/2026-11-18-pagoplux.md`. **Enmienda 2026-11-19 (ola 1 de correcciones de la revisión independiente, ADR-0126):** saneador común de los datos libres del Paybox, cuarentena de avisos ilegibles (V61), cuarta lista de la bandeja y 409 `PAYMENT_IN_PROGRESS`; ver §4.2, §4.3, §4.4, §4.9, §5, §7, §8 y §10.
 
 ## 1. Objetivo
 
@@ -50,7 +50,7 @@ Tabla **global sin RLS ni GRANT** (dinero; fuera del respaldo de la institución
 | `purpose_ref` | text | `PLAN`: `<código>:<MONTHLY\|ANNUAL>`; `PACK`: código; `MEMBERSHIP`: id de la `member_subscription` PagoPlux |
 | `amount_cents` | int > 0 | total cobrado, USD, fijado por el servidor |
 | `base0_cents`, `base12_cents` | int | desglose del Paybox (suman `amount_cents`) |
-| `description` | text | saneada: sin `&` ni `=`, ≤ 120 |
+| `description` | text | saneada por el saneador común (§5): sin `& = { } < >` ni caracteres de control, ≤ 120 |
 | `payer_id_hash` | text | HMAC-SHA256 (con pimienta del servidor) de la identificación normalizada |
 | `status` | text | `PENDING`, `CLAIMED`, `SETTLING`, `PAID`, `REVIEW`, `EXPIRED` |
 | `transaction_id` | text null | `id_transaccion`; UNIQUE parcial donde no es nulo |
@@ -67,24 +67,35 @@ Tabla **global sin RLS ni GRANT** (dinero; fuera del respaldo de la institución
 
 Tabla global sin `tenant_id`. `id` uuid, `transaction_id` text, `state` text, `amount_cents` int, `client_id_hash` text, `card_issuer`, `card_type`, `tipo_pago`, `voucher` (`token`), `paid_at` timestamptz (de `fecha`, zona `America/Guayaquil`), `received_at`, `intent_id` uuid null, `processed_at` null, `note` null. **UNIQUE `(transaction_id, state)`** = idempotencia (el aviso no trae id de evento). No se guarda el cuerpo crudo ni nombre/identificación en claro.
 
+**Cuarentena `pagoplux_rejected_notice`** (V61, ola 1). Tabla global sin `tenant_id` ni RLS, para los avisos **autenticados pero inaceptables** (§5). Columnas: `id`, `received_at`, `reason` (`EMPTY_BODY`, `BODY_TOO_LARGE`, `NOT_JSON`, `NOT_AN_OBJECT`, `INVALID_FIELDS`), `failing_fields` (solo los **nombres** de los campos que fallan), `transaction_id` y `state` (saneados a `[A-Za-z0-9_ -]`, ≤ 128 y ≤ 32, solo si se pudieron leer), `amount_cents` (si era un número válido) y `body_size`. **Nunca guarda el cuerpo ni valores libres**, y no tiene índice único (un reenvío es otra fila). No es un aviso: **no liquida, no casa pedidos ni crea pagos**, y no tiene cierre ni purga en la ola 1.
+
 ### 4.4 Flujo
 
 ```
 1 UI → navegación completa a /pagar?purpose=…&ref=…&return=…   (CSP de pago solo en /pagar)
 2 /pagar: formulario de datos de facturación (prellenado) → POST /api/tenant/pagoplux/intents
           (o /api/public/pagoplux/intents para el alta pública de membresía)
-   Servidor: autoriza, cotiza vía PaymentPurposeHandler.quote, crea payment_intent PENDING,
+   Servidor: autoriza, canonicaliza la referencia, responde 409 PAYMENT_IN_PROGRESS {intentId} si ya hay un pedido
+             CLAIMED o SETTLING de la misma (institución, propósito, referencia) creado en las últimas 24 h (antes de los topes),
+             cotiza vía PaymentPurposeHandler.quote, crea payment_intent PENDING,
              devuelve {intentId, data: PayboxData, scripts, environment}
+   /pagar pone ?intent=<intentId> en la URL (history.replaceState)
 3 Navegador: carga jQuery + Paybox con el nonce → Data.init(data + onAuthorize) → el pagador paga en el modal
-4 onAuthorize('succeeded') → POST /api/public/pagoplux/claim {intentId, transactionId}
+4 onAuthorize('succeeded') → guarda el id_transaccion en sessionStorage (pagoplux:claim:<intentId>)
+   → POST /api/public/pagoplux/claim {intentId, transactionId}
    (ruta exacta, sin variable de ruta, para poder limitarla en RateLimitFilter)
 5 PagoPlux → POST /api/webhooks/pagoplux (Basic Auth): registra pagoplux_event (idempotente);
-   si algún pedido tiene ese transaction_id → liquida; si no, intenta casar; si no, queda sin casar
+   si algún pedido tiene ese transaction_id → liquida; si no, intenta casar; si no, queda sin casar;
+   si el aviso es autenticado pero ilegible → fila de cuarentena y 200 (no liquida nada)
 6 Liquidar (§4.5) → handler.fulfill(...) → pedido PAID
 7 /pagar consulta GET /api/public/pagoplux/intents/{id} hasta PAID/REVIEW/EXPIRED y ofrece «Volver»
+8 Recargar /pagar con ?intent=, o recibir el 409 del paso 2, solo reanuda la consulta del paso 7: no vuelve a reclamar
+  (salvo con un id_transaccion guardado en sessionStorage, que se reclama otra vez) ni carga el Paybox
 ```
 
 El reclamo (4) y el aviso (5) pueden llegar en cualquier orden: **liquida el segundo que llega**.
+
+**Pago en curso (ola 1).** Crear un pedido responde **409 `PAYMENT_IN_PROGRESS`** (con `intentId` en las propiedades del problema) si existe un pedido `CLAIMED` o `SETTLING` de la misma `(institución, propósito, referencia canónica)` creado en las últimas **24 h** (la ventana de casado de §4.5). `PENDING` **no** bloquea: un Paybox cerrado sin pagar debe poder reintentarse. La comprobación va después de canonicalizar y antes de los topes, así que no gasta cupo. Un `CLAIMED` de más de 24 h no bloquea y sigue en la lista de atascados de la bandeja; uno atascado **bloquea su referencia 24 h** y la bandeja no puede liberarlo (solo libera `REVIEW`). El 409 revela el `intentId` del pedido existente a quien ya está autorizado para crear pedidos de esa referencia (aceptado).
 
 ### 4.5 Correlación y liquidación
 
@@ -135,11 +146,18 @@ public interface PagoPluxStatus { boolean enabled(); }
 - Cabecera de compatibilidad: la fila `PAGOPLUX` solo existe cuando `pagoplux.enabled = true` (apagado por defecto); mientras esté apagado, el retroceso a la versión anterior es seguro (el `valueOf` de las enums la rechazaría después).
 - Sin cambios en `tenant_pack_order` ni en las columnas de PayPal.
 
+### 4.9 Migración `V61__pagoplux_rejected_notice.sql` (`-- compat: additive`, ola 1)
+
+- Una sola tabla nueva, `pagoplux_rejected_notice` (§4.3), con un índice por `received_at DESC`. Aditiva: el backend anterior no la conoce, no la lee ni la escribe. **El retroceso de imagen sigue regido por la comprobación de `docs/deploy.md` §54.7** (la cuarentena no es dinero y no entra en ella); la tabla y sus filas **persisten** tras un retroceso y con la imagen anterior un aviso ilegible vuelve a perderse con un 401.
+
 ## 5. Seguridad
 
-- **Webhook** `POST /api/webhooks/pagoplux`: `permitAll` más el emparejador del resolvedor de token de `SecurityConfig` (un `Authorization` Basic no debe romper la petición); los filtros de institución y mantenimiento ya excluyen `/api/webhooks/`. **Basic Auth** con `webhook_client_id`/`webhook_client_secret`, **comparación en tiempo constante**, aceptando la credencial en `Authorization` y en `Authentication` (el manual es ambiguo); cuerpo ≤ 16 KiB; no se registra el cuerpo. Respuestas: 401 sin credencial válida o con cuerpo ilegible, 200 aviso aceptado o repetido, 500 si falla algo recuperable.
+- **Webhook** `POST /api/webhooks/pagoplux`: `permitAll` más el emparejador del resolvedor de token de `SecurityConfig` (un `Authorization` Basic no debe romper la petición); los filtros de institución y mantenimiento ya excluyen `/api/webhooks/`. **Basic Auth** con `webhook_client_id`/`webhook_client_secret`, **comparación en tiempo constante**, aceptando la credencial en `Authorization` y en `Authentication` (el manual es ambiguo); cuerpo ≤ 16 KiB; no se registra el cuerpo. Respuestas: **401 solo sin credencial válida** (ausente o errónea; cuenta contra el cupo por IP), **200** aviso aceptado o repetido **y aviso autenticado pero inaceptable, que va a cuarentena (§4.3)**, 500 si falla algo recuperable (base de datos, ajustes, pimienta, o **no se puede guardar la cuarentena**).
+- **Aviso autenticado pero inaceptable** (cuerpo vacío o mayor que el tope, no JSON, no un objeto, campo obligatorio ausente o de tipo erróneo, `id_transaccion` de más de 128 caracteres o `state` de más de 64): se guarda una fila de cuarentena y se responde **200**, no 401. Razón: un reintento de PagoPlux no arreglaría un cuerpo ilegible, y el 401 perdía el aviso sin rastro y gastaba el cupo por IP (60 avisos raros por minuto dejaban en 429 a los `PAGADO` legítimos). La cuarentena guarda solo el motivo (código fijo), los nombres de los campos que fallan, `id_transaccion` y `state` saneados si se pudieron leer (este cortado a 32), el importe en centavos y el tamaño del cuerpo; **nunca el cuerpo ni valores libres, y ninguna ruta de cuarentena liquida, acredita ni cierra un pedido**. El log lleva solo el motivo, los nombres de campo y el id de la fila. **Contrapartida:** con el 200, PagoPlux da el aviso por entregado y no reintenta; lo perdido solo se recupera si una persona lo ve en la bandeja (§8) y lo concilia con el panel, por eso la cuarentena y su lista se entregan juntas. Un `state` de 33 a 64 caracteres se acepta y se guarda como aviso (solo `PAGADO` liquida).
 - **Tope por IP contando solo fallos 4xx**, igual que el de PayPal (`RateLimitFilter`: constante, mapa de límites en 60 y rama `withFailureBudget`). Topes de creación de pedidos: 10/h por institución y por IP (nuevas entradas del mapa) y de reclamos.
 - **Pedidos**: el importe lo fija el servidor. Crear exige sesión (y `billing:manage` para `PLAN`/`PACK`); el alta pública de membresía exige un `ref` de suscripción `PENDING` de esa institución, creada en las últimas 24 h. Reclamar y consultar usan el `intentId` aleatorio (UUID v4) y comprueban que el pedido es de la institución del host.
+- **Parámetros libres del Paybox:** todo dato libre que viaja al Paybox como parámetro (nombre, dirección, teléfono y correo del pagador, descripción y nombre del establecimiento) pasa por **un solo saneador** (`ParamSanitizer`) que quita `& = { } < >`, trata los caracteres de control y los separadores como un espacio colapsado, descarta mitades de par suplente y corta al tope del campo sin partir un par; el correo con esos caracteres se sanea igual (prima no romper la integración). Un campo obligatorio que **queda vacío tras sanear** (o un correo sin algo a cada lado de la `@`) es **422** `payer.<campo>` antes de crear nada ni gastar cupo. Los topes (100, 200, 20, 254 y 80) tienen una prueba de paridad con `PayerBody` y con el validador de ajustes. `PlatformPagoPluxController.actor()` exige un principal de plataforma (`Kind.PLATFORM`) en `update` y `test`.
+- **Pago en curso:** el 409 `PAYMENT_IN_PROGRESS` de §4.4 revela el `intentId` del pedido existente solo a quien ya puede crear pedidos de esa referencia (administradores de cobros de la institución; en membresías, quien conoce el id de la suscripción, que ya es la capacidad de esa alta). Con el `intentId` solo se puede leer el estado o intentar un reclamo, que exige un `id_transaccion` real.
 - **Datos personales**: ver §4.2; el HMAC de la identificación usa `app.pagoplux.hash-pepper` (obligatoria para activar PagoPlux; variable de entorno nueva en `compose.prod.yml`). La página de pago lleva `Cache-Control: no-store`.
 - **Secretos**: `pagoplux.webhook_client_secret` cifrada con el mecanismo de ajustes (como `paypal.client_secret`), nunca devuelta en claro.
 - **Webhook sin firma**: se compensa con monto, hash de identificación, `transaction_id` único, ventana de casado y bandeja. Si PagoPlux ofrece consulta de transacción (Plan 2), se usa para confirmar.
@@ -152,6 +170,7 @@ En `SettingKeys`/`SettingRegistry` (módulo `settings`): `pagoplux.enabled`, `pa
 
 - **Ruta de pago dedicada `/pagar`** (`app/tenant/pagar`), a la que se entra con **navegación completa** (`window.location.assign`), como hoy se va a PayPal: la CSP se fija por documento y la navegación suave de Next conserva la del primer documento, así que la CSP de pago queda confinada a `/pagar` y no toca el presupuesto de bundle de cobros ni de `/unirse`.
 - Contenido de `/pagar`: formulario de **datos de facturación** (identificación con validación de cédula/RUC ecuatoriana, nombre, teléfono, dirección; prellenado desde el perfil), componente `PagoPluxCheckout` (carga jQuery 3.4.1 con `integrity` y el script del Paybox con el nonce de la página, `Data.init`/`Data.reload`, limpieza al desmontar), hook `usePagoPluxCheckout` (crea el pedido, reclama el `transaction_id`, consulta el estado) y estados «procesando / pagado / en revisión / expirado» con enlace «Volver» a una ruta interna permitida (`return`).
+- **Reanudar y no duplicar (ola 1):** tras crear el pedido, `/pagar` lleva `?intent=<uuid>` (`history.replaceState`, solo el id) y, al cargar con un `intent` válido o al recibir el 409 `PAYMENT_IN_PROGRESS`, el hook **solo consulta el estado** del pedido (no carga el Paybox y solo reclama con un `id_transaccion` guardado); un `intent` desconocido o de otro propósito se trata como inexistente (formulario y parámetro limpiado). Un pedido reanudado `PENDING` o `EXPIRED` sin transacción guardada muestra el formulario con una advertencia; tras el tiempo máximo sin resolver se ofrece «Empezar de nuevo». **Si el pedido caduca tras un `onAuthorize` con éxito y el servidor nunca aceptó el reclamo**, la pantalla es «Estamos verificando tu pago» (no «inícialo de nuevo»: se acredita cuando llegue el aviso). El `id_transaccion` del Paybox se guarda en `sessionStorage` (`pagoplux:claim:<intentId>`, solo esa cadena) **antes** del POST del reclamo y se reclama de nuevo al reanudar; se borra al aceptarse el reclamo o al llegar a un estado final (salvo «verificando»). El foco pasa a la región de resultado cuando el formulario se desmonta y `beforeunload` avisa mientras la fase es «procesando». El navegador sigue sin ser prueba de pago: el éxito solo sale de un `PAID` del servidor.
 - **Selector de medio de pago** (PagoPlux por defecto cuando está activo; PayPal si está configurado) en: confirmación de plan y de paquete (`billing-view`), «Renovar» en `my-membership` y alta en `/unirse` (`join-form`, `signed-in-join`). Los resúmenes de backend (`BillingOverview`, oferta, vista pública de membresía) ganan `pagoPluxEnabled`.
 - **CSP**: en `proxy.ts`, `inPayment = kind === 'tenant' && pathname.startsWith('/pagar')` añade los orígenes de `PAGOPLUX_ORIGINS` (por defecto los hosts del Paybox de sandbox y producción) a `script-src`, `style-src`, `font-src`, `img-src`, `connect-src`, `frame-src` y `form-action`, **solo en esa ruta**. Los orígenes reales se afinan en sandbox; si el Paybox necesita `'unsafe-eval'` (usa AngularJS) se decide con evidencia, también solo en `/pagar`.
 - Textos i18n es/en con la advertencia de que el modal de PagoPlux está solo en español.
@@ -160,7 +179,7 @@ En `SettingKeys`/`SettingRegistry` (módulo `settings`): `pagoplux.enabled`, `pa
 ## 8. Portal de plataforma
 
 - Pantalla de ajustes `/console/settings/pagoplux` (como la de PayPal; secreto nunca devuelto).
-- **Bandeja «PagoPlux»**: avisos sin casar y pedidos en `REVIEW`; acciones **Vincular a pedido** (valida monto y liquida) y **Descartar con nota**; auditadas.
+- **Bandeja «PagoPlux»**: avisos sin casar y pedidos en `REVIEW`; acciones **Vincular a pedido** (valida monto y liquida) y **Descartar con nota**; auditadas. Más dos listas de solo lectura: **Pedidos atascados** (`CLAIMED` > 15 min sin aviso, `SETTLING` > 30 min) y, desde la ola 1, **«Avisos con otro estado»**: los avisos guardados con `state` distinto de `PAGADO` de los últimos 14 días **más todas las filas de cuarentena** (sin ventana de fecha: es el único rastro de un aviso real no aplicado y no se puede cerrar), máximo 100, el más nuevo primero. Resalta **«Pedido ya cobrado»** cuando el pedido ligado de un aviso está `PAID` o `SETTLING`, y **«Posible pago sin aplicar»** en una fila de cuarentena con `state = PAGADO`. No muestra identificación, hash, comprobante ni tarjeta, y no ofrece acciones.
 - Columna «Proveedor» en las vistas de pagos y cobros (`PlatformPaymentsQueries` usa `COALESCE(paypal_sale_id, external_ref)` como referencia); acción **Reembolso manual** de membresías (§4.7).
 
 ## 9. Pruebas
@@ -179,6 +198,8 @@ En `SettingKeys`/`SettingRegistry` (módulo `settings`): `pagoplux.enabled`, `pa
 5. Orígenes del Paybox para la CSP y si exige `'unsafe-eval'`.
 6. Si el webhook puede llevar una referencia nuestra (simplificaría la correlación).
 7. Tarifa y plazo de liquidación del contrato.
+8. **Política de reintentos de PagoPlux** (ola 1): qué hace ante un 200 a un aviso ilegible y ante un no 200. Si reintenta ante 4xx o 5xx, convendría responder un no 200 a los problemas transitorios y reservar el 200 de cuarentena a lo que un reintento no arregla.
+9. Si `id_transaccion` es opaco, impredecible y único entre entornos.
 
 ## 11. Fuera de alcance
 
@@ -193,3 +214,4 @@ Recurrentes automáticos, planes por API y consulta de estado (Plan 2) · reembo
 - Reembolsos manuales (carga operativa, doble pago humano).
 - Barrido de `PENDING` de membresía: verificar que cerrar una `PENDING` PagoPlux no llama a PayPal.
 - Custodia de fondos de terceros (legal/tributario, fuera del código).
+- Cuarentena (ola 1): sin cierre ni purga, y el 200 impide el reintento de PagoPlux: un aviso legítimo ilegible solo se recupera si alguien mira la bandeja.
