@@ -66,6 +66,6 @@ JWT (RSA, clave cargada una vez, sin base por petición); limitador en memoria c
 
 1. Medir: `pg_stat_statements`, métricas de Hikari, prueba de carga de ingreso y cuestionario.
 2. ✅ Ganancias baratas del camino caliente: puntos 1, 2, 3 y el índice del punto 8 ([[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]]).
-3. Infraestructura: ✅ `mem_limit`, `stop_grace_period` y `connection-timeout` con 503 `SERVICE_BUSY`, y ✅ el punto 9 («Mis cursos»), en [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]] (2026-11-19, en la rama, sin desplegar). Pendiente: ajuste de Postgres y tamaño del pool según la medida.
+3. Infraestructura: ✅ `mem_limit`, `stop_grace_period` y `connection-timeout` con 503 `SERVICE_BUSY`, y ✅ el punto 9 («Mis cursos»), en [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]] (2026-11-19, desplegado en `v2.13.0`). Pendiente: ajuste de Postgres y tamaño del pool según la medida.
 4. Tareas de fondo: consulta global de pendientes y pool aparte.
 5. Archivos: A1 y A2; después A3.

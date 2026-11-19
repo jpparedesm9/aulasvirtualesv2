@@ -8,14 +8,26 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
-## Backend: contrapresión del pool, «Mis cursos» y topes de memoria (2026-11-19) — EN LA RAMA, SIN COMMIT NI DESPLIEGUE
+## `v2.13.0` DESPLEGADA EN PRODUCCIÓN (2026-11-19): todo `main`, con PagoPlux apagado, y las mejoras baratas del backend
+
+**Pedido por el usuario** («merge a main, push a repositorio y despliegue») y, preguntado por el alcance del backend, **eligió «Todo main como v2.13.0»** sabiendo que arrastraba PagoPlux (V60) y 30 commits que la revisión del mismo día no dio por listos para producción.
+
+- **Backend:** etiqueta `v2.13.0` sobre `main` `87d5ad21`; `deploy.sh v2.13.0 --yes` en `tmux` en el CT 103 (18:07–18:10 UTC, respaldo `pre-deploy-v2.13.0`); **Flyway V59 → V60**; `app` ×2 y `platform-app` sanas. Vuelta atrás: `rollback.sh` a `v2.12.1`, **solo mientras no exista ninguna fila `PAGOPLUX`** (`docs/deploy.md` §54.7).
+- **Workers:** `make deploy-workers YES=1` después del backend; `aulasvirtuales-frontend` `1241e1fd` y `aulasvirtuales-admin` `be3a6247` (anteriores: `17218100` y `dfbf85bf`).
+- **Comprobado en el servidor:** `mem` 6 GiB en las `app` y 4 GiB en `platform-app` y `postgres`; `StopTimeout` 45 y 60; `MaxHeapSize` 4,5 GiB; `max(version)` = 60; `payment_intent` y `pagoplux_event` existen; `billing_payment` solo con `PAYPAL`. Uso tras arrancar: `app` 0,76–0,90 GiB, `platform-app` 0,73 GiB, `postgres` 63 MiB.
+- **Humo:** apex 200, `testing./` y `/login` 200, `admin.` 302, `/login` del apex 404, readiness 200, `POST /api/webhooks/pagoplux` vacío 401, `/pagar` sin sesión 307.
+- **Durante el despliegue:** la API no respondió ~1–2 min (canario) y **Postgres se recreó** (unos segundos) porque su definición en el compose cambió con el tope de memoria. Una petición a `app` en ese hueco agotó los 10 s del pool y salió como 500: falló en `TenantContextFilter`, antes de Spring MVC (ver pendientes).
+- **PagoPlux sigue apagado:** no se fijó `APP_PAGOPLUX_HASH_PEPPER` (es un secreto del dueño: `openssl rand -hex 32` en `/opt/aulasvirtuales-env/.env` y copia fuera del servidor); sin ella no se puede activar. Antes de activarlo: I1–I5 de la revisión, la tarea 17 (sandbox) y lo demás de [[0009-integracion-pagoplux]].
+- **Controles previos a la etiqueta:** backend 5076 pruebas con un fallo intermitente (`TenantSuspensionCancelsBillingTest.sixHundredMemberships…`, 599 en vez de 600 en la suite completa; pasa 3 de 3 sola); frontend 5526 pruebas, eslint, `tsc`, build y presupuesto. **`make e2e-mobile` no se ejecutó** (el puerto 3000 de la máquina lo ocupa un contenedor de otro proyecto y la suite lo fija). Sin sesión de prueba en producción: las pantallas con sesión no se revisaron allí.
+- **Pendientes nuevos** en [[backlog]] («Tras `v2.13.0`»).
+
+## Backend: contrapresión del pool, «Mis cursos» y topes de memoria (2026-11-19) — DESPLEGADO EN `v2.13.0`
 
 **Pedido por el usuario** («Si sigue con las mejoras que recomiendas»). Decisión: [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]]; guía `docs/deploy.md` §55. Sin migración. Rama `claude/system-performance-improvements-51899f`, sobre `main` `bdcf5349`.
 
 - **Hecho:** Hikari espera 10 s por una conexión (`DB_POOL_CONNECTION_TIMEOUT_MS`, antes 30 s) y `ProblemAdvice` responde 503 `SERVICE_BUSY` con `Retry-After: 2` cuando no la consigue o la base no responde. `EnrollmentService.myCourses` usa `hiddenForAmong` (5 sentencias con uno o con cinco cursos; antes 5 y 9). `compose.prod.yml`: `mem_limit` en `app` (6g por réplica), `platform-app` (4g) y `postgres` (4g), y `stop_grace_period` de 45 s y 60 s. Frontend: tres pantallas que trataban cualquier 503 como fallo de PayPal o de la búsqueda en vídeos excluyen `SERVICE_BUSY` (requiere redesplegar los Workers; el orden con el backend da igual).
-- **Verificado:** las pruebas nuevas en rojo antes y en verde después (`GradebookQueryCountTest`, `ProblemAdviceServiceBusyTest`); `docker compose config` del compose de producción. Resultado de la suite completa del backend: ver el mensaje de cierre de la sesión.
-- **Sin verificar:** los topes de memoria no salen de una medida del servidor. Antes de desplegar, `docker stats --no-stream` en el CT 103 (§55). Tampoco se comprobó que el CT delegue el controlador de memoria a Docker.
-- **Despliegue, a decidir por el dueño:** viajan con la siguiente etiqueta del backend. `main` lleva 50 commits desde `v2.12.1`, entre ellos el backend de PagoPlux (V60), que la revisión del 2026-11-19 no dio por listo para producción; no se comprobó qué versión del backend corre hoy. Si PagoPlux no debe salir aún, haría falta una rama de versión desde la etiqueta desplegada.
+- **Verificado:** las pruebas nuevas en rojo antes y en verde después (`GradebookQueryCountTest`, `ProblemAdviceServiceBusyTest`); `docker compose config` del compose de producción; suite completa y comprobación en el servidor en la sección de `v2.13.0`, arriba.
+- **Medido antes de desplegar** (CT 103, `v2.12.1`): `app` 1,1–1,2 GiB, `platform-app` 1,0 GiB, `postgres` 127 MiB; el CT delega el controlador de memoria a Docker.
 - **Pendiente de la auditoría:** medir (`pg_stat_statements`, Hikari, prueba de carga), ajuste de Postgres, tareas de fondo por institución, archivos A1–A3.
 
 ## Traducciones por zona (2026-11-19) — EN `main` Y DESPLEGADO EN PRODUCCIÓN
