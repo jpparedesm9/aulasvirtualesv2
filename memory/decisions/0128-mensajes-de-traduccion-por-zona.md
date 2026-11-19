@@ -32,18 +32,22 @@ Los componentes de servidor no dependen de esto: traducen en el servidor con el 
 
 ## Consecuencias
 
-Medido en local con `next build` + `next start` (el catálogo ya no cambia con la red):
+Medido en producción tras desplegar (2026-11-19, Workers `17218100` y `dfbf85bf`), HTML con gzip:
 
-| Documento | Antes (producción, gzip) | Después (local, gzip) |
+| Documento | Antes | Después |
 |---|---|---|
-| Landing del apex | 115 KB | 23 KB |
-| `/login` de plataforma | — | 13 KB |
-| `/login` de institución | 97 KB | ver [[estado-actual]] |
+| Landing del apex | 115 KB | 34 KB |
+| Portada de una institución (`testing./`) | 101 KB | 15 KB |
+| `/login` de una institución | 97 KB | 9 KB |
+| `/verificar` · `/unirse` | — | 11 KB · 9 KB |
+
+El TTFB en caliente del apex baja de 0,19–0,25 s a 0,11 s (el Worker ya no serializa el catálogo en cada petición).
 
 - Entrar por primera vez en una zona con una navegación sin recarga trae sus mensajes en el payload del layout (antes ya estaban en memoria): unos pocos KB más en ese salto, a cambio de decenas menos en la carga inicial.
 - La consola hereda la zona `platform` (landing, 16 KB sin comprimir) y las páginas de institución heredan `tenant`. Es el coste de no mover directorios.
 - **Al usar un espacio de nombres nuevo en un componente de cliente, `zones.test.ts` falla** y muestra la lista esperada: se copia en `zones.ts`. Sin ese paso el navegador mostraría la clave en lugar del texto. Aplica a las ramas en vuelo cuando se integren.
 - Una zona nueva: entrada en `zones.ts` con `namespaces: []`, `layout.tsx` con `<ZoneMessages>` y copiar la lista que pide la prueba.
+- Verificado con sesión solo en local (mismo build, backend y datos del seed): las doce zonas sin claves crudas ni `MISSING_MESSAGE`. En producción, páginas públicas.
 - Pendiente: afinar con rutas con punto o más zonas si la zona `course` (la mayor) pesa; fase 4 de [[rendimiento-frontend-diagnostico]] (región del backend) sigue sin empezar.
 
 Relacionado: [[0018-frontend-bff-cloudflare]] · [[0083-rendimiento-fase-3-cascada-ssr-y-placement-hint]] · [[aprendizajes]]

@@ -139,8 +139,8 @@ for i in 1 2 3 4 5 6 7 8; do curl -sS -o /dev/null --compressed -w "%{time_start
 
 ### 5.1 El catálogo de traducciones va entero en cada HTML
 
-> [!success] Resuelto en la rama `claude/system-performance-improvements-51899f` (2026-11-19, sin fusionar ni desplegar)
-> Zonas de mensajes: [[0128-mensajes-de-traduccion-por-zona]]. Landing del apex de 115 KB a 23 KB con gzip (medido en local).
+> [!success] Resuelto y desplegado en producción el 2026-11-19 (`main` `0493882e`)
+> Zonas de mensajes: [[0128-mensajes-de-traduccion-por-zona]]. HTML con gzip: landing del apex 115 → 34 KB, `/login` de institución 97 → 9 KB, portada de institución 101 → 15 KB.
 
 `app/layout.tsx` pasa `messages={await getMessages()}` a `<Providers>` e `i18n/request.ts` carga `messages/<locale>.json` completo. Medido en `testing…/login`: HTML de **343 KB sin comprimir y 97 KB con gzip**, de los que **329 KB son el payload RSC con el catálogo**. `es.json` pesa 320 KB (95 KB con gzip), 56 espacios de nombres: `admin` 15 %, `quiz` 9,6 %, `gradebook` 6,6 %, `platformBilling` 5,8 %, `landing` 5,1 %. Un visitante del landing o de `/login` descarga y analiza las cadenas de la consola de plataforma, del libro de notas y de los cuestionarios. En octubre el HTML medía 55–65 KB: crece con cada función. Además el Worker serializa el catálogo en cada SSR.
 

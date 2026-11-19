@@ -8,15 +8,18 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
-## Rendimiento: revisión de qué falta para una experiencia rápida (2026-11-19) — SOLO LECTURA
+## Traducciones por zona (2026-11-19) — EN `main` Y DESPLEGADO EN PRODUCCIÓN
 
-**Pedido por el usuario** («¿existe manera de que el sistema sea más rápido?»). Sin cambios de código; medidas en producción desde Ecuador. Detalle en [[rendimiento-frontend-diagnostico]] §5 y pendientes del backend en [[rendimiento-backend-auditoria]].
+**Pedido por el usuario** («¿existe manera de que el sistema sea más rápido?» → «Sí, traducciones» → «haz merge de tus cambios push a repositorio y desplegar a producción»). Decisión: [[0128-mensajes-de-traduccion-por-zona]]. Diagnóstico y medidas previas en [[rendimiento-frontend-diagnostico]] §5.
 
-- **Nuevo:** el catálogo de traducciones entero (320 KB, 95 KB con gzip) viaja en cada documento HTML; `/login` pesa 97 KB con gzip y casi todo es catálogo. Arreglo propuesto: mensajes por zona.
-- **Medido:** cada salto al backend cuesta 230–460 ms (Worker en `local-GYE`, backend en Alemania) frente a 60–90 ms sin backend. El *placement hint* no actúa y ya no ayudaría. Queda la fase 4 (región del backend).
-- **Menores:** `auth-methods` sin caché en `/login`; ruta fría de 1–4 s al caducar la caché del colo (fase 2b); `staleTimes.dynamic` sin definir.
-- **Backend, sin cambios desde la auditoría:** `myCourses` sigue llamando a `isHiddenFor` por curso; sin `connection-timeout` de Hikari; `compose.prod.yml` sin `mem_limit`, `stop_grace_period` ni ajuste de Postgres; tareas por institución cada 5, 10 y 30 s.
-- **Pendiente:** el usuario decide por dónde empezar.
+- **Hecho:** el catálogo de traducciones ya no viaja entero en cada HTML. Doce zonas de mensajes (`frontend/src/i18n/zones.ts`), seis layouts nuevos que solo envuelven, `ZoneMessages` + `ZoneMessagesClient`; `app/error.tsx` con literales. Sin migración y sin cambios en el backend.
+- **Guardia:** `frontend/src/i18n/zones.test.ts` falla si una zona no declara exactamente los espacios de nombres que usa su código de cliente. **Al integrar cualquier rama en vuelo hay que correrla** y copiar en `zones.ts` la lista que muestre.
+- **Verificado:** 477 archivos / 5523 pruebas, `tsc`, eslint, build y presupuesto (límite de `/tenant/design` 306 → 307 KB). En local, con `next build` + backend y datos del seed, recorridas con sesión las doce zonas (panel, cursos, ficha y sus pestañas, aula, calificaciones, calendario, perfil, 13 páginas de administración): sin claves crudas ni `MISSING_MESSAGE`. En producción, humo (apex 200, `testing./` y `/login` 200, `admin.` 302, `/login` del apex 404, readiness 200) y `/login` de `testing` y landing del apex en el navegador sin errores.
+- **Medido en producción (gzip del HTML):** landing del apex 115 → 34 KB; `testing./` 101 → 15 KB; `testing./login` 97 → 9 KB; `/verificar` 11 KB; `/unirse` 9 KB. TTFB en caliente del apex 0,11 s (antes 0,19–0,25 s).
+- **Despliegue:** `main` `0493882e` (commit único sobre `f163db98`, empujado a `origin/main`); `make deploy-workers YES=1`; Workers `aulasvirtuales-frontend` `17218100` y `aulasvirtuales-admin` `dfbf85bf`. Versiones anteriores para volver atrás: `35a23869` y `c9039aed` (`npx wrangler rollback <id> --name <worker>`).
+- **Sin verificar:** páginas con sesión en producción (no hay usuario de prueba allí); se verificaron en local con el mismo build.
+- **No tocado, decisión del dueño:** `getAuthMethods` sigue con `no-store` (decisión deliberada con prueba); cachearlo 60 s ahorraría ~0,15 s en `/login`.
+- **Pendiente de rendimiento:** distancia al backend, 230–460 ms por llamada (fase 4); fase 2b de la caché; `staleTimes.dynamic`; y el backend sin cambios desde [[rendimiento-backend-auditoria]] (`myCourses` con `isHiddenFor` por curso, sin `connection-timeout` de Hikari, `compose.prod.yml` sin `mem_limit` ni `stop_grace_period`, tareas por institución cada 5–30 s).
 
 ## Rediseño estratégico de la landing (2026-11-19) — rama `claude/landing-page-green-cloud-logo-a59622`, SIN FUSIONAR
 
