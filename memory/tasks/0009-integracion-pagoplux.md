@@ -42,6 +42,13 @@ Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integra
 - [ ] Matriz manual en sandbox con las 25 tarjetas (éxito, sin cupo, expirada, bloqueada, par/impar) y flujos OTP (Diners) y 3DS (Visa).
 - [ ] Conciliar con el panel (clientes y montos).
 - [ ] Completar el **checklist web** (16 requisitos), enlace HTTPS de pruebas y usuario temporal.
+- [ ] **Lo que la revisión final dejó para el sandbox (2026-11-19):**
+  - [ ] **`id_transaccion`: entropía, longitud y formato.** Si es adivinable, un reclamo del navegador puede adelantarse al aviso de otro pagador (I8): entonces descartar el reclamo cuyo importe o identificación no coincidan con el aviso autenticado y seguir por el casado automático.
+  - [ ] **Tipos JSON de `clientID` e `id_transaccion`:** hoy se exigen texto; un `clientID` numérico mandaría todos los pagos a `REVIEW` (sin identificación) y un `id_transaccion` numérico daría 401 (ahora con `WARN` que nombra el campo).
+  - [ ] **El texto exacto del estado de éxito** (hoy `PAGADO`, sin distinguir mayúsculas ni espacios) y el resto del vocabulario (`WARN` «Aviso PagoPlux … con estado «…»»).
+  - [ ] **Nuestro 401 frente a 500 ante los reintentos de PagoPlux:** si un 4xx no se reintenta, revisar qué respuestas deben ser 500.
+  - [ ] **RUC de sociedades** (tercer dígito 9 o 6, módulo 11; la spec §7 dice «cédula/RUC»): si el Paybox lo acepta, implementar el RUC societario y de entidades públicas en `EcuadorId` (I7: hoy una institución persona jurídica recibe 422).
+  - [ ] **Pagadores con pasaporte o extranjeros:** qué identificación manda el Paybox y cómo casarla.
 
 ## Fase 5 — Producción (pasos en `docs/deploy.md` §54.2)
 - [ ] Credenciales y `PayboxRemail` de producción; pruebas finales con Operaciones de PagoPlux.
