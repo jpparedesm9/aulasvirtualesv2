@@ -511,7 +511,8 @@ describe('InboxView', () => {
       };
     }
     const registered = 'Aviso registrado: ya está en «Avisos sin casar».';
-    const alreadyRegistered = 'Esa transacción ya tenía un aviso de pago registrado: no se creó otro y la fila de cuarentena quedó resuelta.';
+    const alreadyRegistered = 'Esa transacción ya tenía un aviso de pago registrado: no se creó otro y la fila de cuarentena quedó resuelta. '
+      + 'Ese aviso puede estar ya cerrado o liquidado: comprueba en «Avisos sin casar» o en la base que es el mismo cobro.';
     const amountInvalid = 'Escribe un importe mayor que 0, con punto o coma y hasta dos decimales, sin separador de miles.';
 
     it('showsRegisterOnlyOnPaidQuarantineRows', async () => {
@@ -537,6 +538,8 @@ describe('InboxView', () => {
         mockBackend(() => Response.json({ eventId: 'ev-9', created: true }));
         const { unmount } = render(<InboxView initial={WITH_OTHER} />);
         const { dialog, transaction, amount, note, submit } = await openRegister();
+        // avisa de que el id y el importe no se corrigen después desde el portal
+        expect(dialog).toHaveAccessibleDescription(/no se pueden corregir después desde el portal: compruébalos dos veces contra el panel de PagoPlux/);
         // se abre con lo que se pudo leer de la fila: el id y el importe (7,00)
         expect(transaction).toHaveValue('TX-5005');
         expect(amount).toHaveValue('7.00');
@@ -605,7 +608,7 @@ describe('InboxView', () => {
       expect(within(dialog).queryByText(amountInvalid)).toBeNull();
 
       // id con un carácter invisible (espacio de ancho cero) o demasiado largo: no se compara con el del panel
-      fireEvent.change(transaction, { target: { value: 'TX​5005' } });
+      fireEvent.change(transaction, { target: { value: 'TX\u200b5005' } });
       await userEvent.click(submit);
       expect(await within(dialog).findByText(/Hasta 128 caracteres, sin caracteres de control ni invisibles/)).toBeInTheDocument();
       fireEvent.change(transaction, { target: { value: 'A'.repeat(129) } });
