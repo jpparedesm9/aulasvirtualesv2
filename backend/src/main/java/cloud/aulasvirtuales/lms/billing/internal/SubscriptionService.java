@@ -174,6 +174,7 @@ public class SubscriptionService {
         List<Sub> open = subs.openOf(tenantId);
         // Un cambio programado vivo (ya aprobado en PayPal) se cancela primero con /cancel: dos suscripciones de PayPal con inicio igual cobrarían a la vez.
         if (open.stream().anyMatch(o -> o.status() == SubscriptionStatus.ACTIVE && o.effectiveFrom().isAfter(now))) throw new DomainException(ErrorCode.BILLING_STATE);
+        checkPayPalAllowed(open, now);
         Optional<Sub> reusable = open.stream().filter(s -> s.status() == SubscriptionStatus.PENDING && s.planId().equals(plan.id())
                 && s.period() == period && s.createdAt().isAfter(now.minus(PENDING_REUSE))).findFirst();
         if (reusable.isPresent()) {
@@ -712,6 +713,24 @@ public class SubscriptionService {
             if (!s.status().open()) continue;
             if (s.source() == SubscriptionSource.PAYPAL && s.status() != SubscriptionStatus.PENDING) throw new DomainException(ErrorCode.BILLING_STATE);
             if (s.source() == SubscriptionSource.PAGOPLUX && !s.planId().equals(plan.id())) throw new DomainException(ErrorCode.BILLING_STATE);
+        }
+    }
+
+    /** Motivo del 409 de {@link #checkPayPalAllowed}: la interfaz lo distingue del resto de {@code BILLING_STATE}. */
+    static final String PAGOPLUX_PREPAID = "PAGOPLUX_PREPAID";
+
+    /**
+     * La regla simétrica para un checkout de PayPal: con una {@code PAGOPLUX} vigente y con periodo por delante ⇒ 409 BILLING_STATE (motivo
+     * {@value #PAGOPLUX_PREPAID} y el fin del periodo), porque su primera activación retiraría la fila prepago y la institución perdería lo
+     * ya pagado (el crédito de mejora solo existe para PayPal; el de PagoPlux queda para el Plan 2). Con el periodo vencido no bloquea. Sin
+     * efectos.
+     */
+    static void checkPayPalAllowed(List<Sub> open, Instant now) {
+        for (Sub s : open) {
+            if (s.source() == SubscriptionSource.PAGOPLUX && s.status() == SubscriptionStatus.ACTIVE && s.currentPeriodEnd() != null
+                    && s.currentPeriodEnd().isAfter(now)) {
+                throw new DomainException(ErrorCode.BILLING_STATE).withProperty("reason", PAGOPLUX_PREPAID).withProperty("periodEnd", s.currentPeriodEnd().toString());
+            }
         }
     }
 

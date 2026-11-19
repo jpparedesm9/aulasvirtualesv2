@@ -260,6 +260,53 @@ class PagoPluxPlanPurposeTest extends BillingTestSupport {
         assertThat(granted.id()).isNotEqualTo(coupon.id());   // otra fila aunque el plan sea el mismo: el cupón no se extiende
     }
 
+    // ------------------------------------------------------------------ checkout de PayPal sobre un prepago (Ruling I5)
+
+    /** El checkout crea planes de PayPal perezosos en el catálogo global: se deja como lo sembró V42. */
+    private void restoringCatalog(Runnable body) {
+        try {
+            body.run();
+        } finally {
+            superuser("UPDATE billing_plan SET paypal_plan_monthly_id = NULL, paypal_plan_annual_id = NULL");
+        }
+    }
+
+    @Test
+    void payPalCheckoutOverAPrepaidPeriodAheadIsRefused() {
+        fulfill("BASIC:MONTHLY", tx());
+        Sub prepaid = current();
+
+        restoringCatalog(() -> {
+            for (String plan : new String[] {"PRO", "BASIC"}) {
+                assertThatThrownBy(() -> service.checkout(t.tenantId(), t.adminUserId(), plan, SubscriptionPeriod.MONTHLY)).satisfies(e -> {
+                    assertState(e);
+                    assertThat(((DomainException) e).properties()).containsEntry("reason", "PAGOPLUX_PREPAID")
+                            .containsEntry("periodEnd", prepaid.currentPeriodEnd().toString());
+                });
+            }
+        });
+
+        // nada creado ni retirado: la fila prepago sigue siendo la única abierta, con su periodo
+        assertThat(open()).extracting(Sub::id).containsExactly(prepaid.id());
+        assertThat(current().currentPeriodEnd()).isEqualTo(prepaid.currentPeriodEnd());
+    }
+
+    @Test
+    void payPalCheckoutAfterThePrepaidPeriodEndedIsAllowed() {
+        fulfill("BASIC:MONTHLY", tx());
+        Sub prepaid = current();
+        superuser("UPDATE tenant_subscription SET current_period_end = now() - interval '1 day' WHERE id = '" + prepaid.id() + "'");
+
+        restoringCatalog(() -> assertThat(service.checkout(t.tenantId(), t.adminUserId(), "PRO", SubscriptionPeriod.MONTHLY).approveUrl()).isNotBlank());
+    }
+
+    @Test
+    void payPalToPayPalUpgradeIsUnchanged() {
+        livePayPal("BASIC");
+
+        restoringCatalog(() -> assertThat(service.checkout(t.tenantId(), t.adminUserId(), "PRO", SubscriptionPeriod.MONTHLY).approveUrl()).isNotBlank());
+    }
+
     @Test
     void pendingPayPalCheckoutIsClosedNotBlocking() {
         Instant now = Instant.now();
