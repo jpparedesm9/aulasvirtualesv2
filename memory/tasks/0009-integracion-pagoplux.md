@@ -7,7 +7,7 @@ tags: [tarea, cobros, pagoplux, pasarela-local, investigacion, certificacion, ec
 
 # Integrar PagoPlux como procesador principal (junto a PayPal)
 
-Estado: **investigación y plan hechos, sin código.** Modalidad **«Ambas»** confirmada por el usuario (2026-11-18). Spec `docs/superpowers/specs/2026-11-18-pagoplux-diseno.md` · plan 1 `docs/superpowers/plans/2026-11-18-pagoplux.md` (17 tareas; se construye sin credenciales con dobles de prueba y la tarea 17 es la de sandbox) · rama `claude/pagoplux-integration-3f6602`. Estudio: [[pagoplux-estudio-de-integracion]] · decisión (propuesta): [[0125-pagoplux-procesador-principal-junto-a-paypal]] · contexto: [[estado-actual]] · pasarela actual: [[0061-paypal-subscriptions-y-webhook]].
+Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integrar ni probar en el sandbox.** Faltan la fase 0 (trámites con PagoPlux), la **tarea 17 (sandbox y certificación)**, la revisión final de la rama, el merge y el despliegue (guía `docs/deploy.md` §54), y el **Plan 2 (recurrentes)**, que depende de las respuestas P0. Modalidad **«Ambas»** confirmada por el usuario (2026-11-18). Spec `docs/superpowers/specs/2026-11-18-pagoplux-diseno.md` · plan 1 `docs/superpowers/plans/2026-11-18-pagoplux.md` (17 tareas; se construye sin credenciales con dobles de prueba y la tarea 17 es la de sandbox) · rama `claude/pagoplux-integration-3f6602`. Estudio: [[pagoplux-estudio-de-integracion]] · decisión (propuesta): [[0125-pagoplux-procesador-principal-junto-a-paypal]] · contexto: [[estado-actual]] · pasarela actual: [[0061-paypal-subscriptions-y-webhook]].
 
 ## Fase 0 — Trámites con PagoPlux (sin código)
 - [ ] **Responder la modalidad: «Ambas»** (pagos únicos y recurrentes).
@@ -24,26 +24,26 @@ Estado: **investigación y plan hechos, sin código.** Modalidad **«Ambas»** c
 - [ ] Pasar [[0125-pagoplux-procesador-principal-junto-a-paypal]] a **aceptada** al resolver los P0.
 
 ## Fase 2 — Spec y plan (cuando haya respuestas)
-- [ ] Spec de diseño (`docs/superpowers/specs/…-pagoplux-diseno.md`) y plan de tareas.
-- [ ] Decidir recurrentes: API de planes o prepago por periodos (fase 1 = pagos únicos).
+- [x] Spec de diseño (`docs/superpowers/specs/2026-11-18-pagoplux-diseno.md`) y plan 1 de tareas (`docs/superpowers/plans/2026-11-18-pagoplux.md`).
+- [ ] Decidir recurrentes: el Plan 1 usa **prepago por periodos** (se renueva pagando otra vez); la API de planes y los cobros automáticos son el **Plan 2**, que se escribe cuando lleguen las respuestas P0.
 
-## Fase 3 — Implementación (esquema, no definitivo)
-- [ ] Ajustes `pagoplux.*` cifrados + pantalla en el portal.
-- [ ] Pedido local (`payment_intent`), constructor del objeto `data` en el servidor, saneo de parámetros.
-- [ ] Receptor del webhook (`/api/webhooks/pagoplux`): Basic Auth en tiempo constante, idempotencia por `id_transaccion`, validación de monto e identificación, aparcado si llega antes del reclamo.
-- [ ] Endpoint de «reclamo» desde el navegador y pantallas de retorno.
-- [ ] Componente `PagoPluxButton` + datos de facturación + selector de medio (PagoPlux / PayPal).
-- [ ] CSP por ruta de pago (orígenes descubiertos en el sandbox).
-- [ ] Libro mayor, comisión y matrícula por membresía reutilizados con `provider`.
-- [ ] Bandeja de pedidos sin confirmar y reembolsos manuales con asiento.
-- [ ] `FakePagoPlux` y pruebas (idempotencia, carreras, montos, autenticación).
+## Fase 3 — Implementación (Plan 1 hecho en la rama `claude/pagoplux-integration-3f6602`, 2026-11-19)
+- [x] Ajustes `pagoplux.*` cifrados + pantalla en el portal (`/console/settings/pagoplux`; tarifas y modo de impuesto en el grupo de cobros; la pimienta `APP_PAGOPLUX_HASH_PEPPER` es una variable de entorno).
+- [x] Pedido local (`payment_intent`, V60), constructor del objeto `data` en el servidor, saneo de parámetros; el importe lo fija el servidor.
+- [x] Receptor del webhook (`/api/webhooks/pagoplux`): Basic Auth en tiempo constante, idempotencia por `(id_transaccion, state)`, validación de monto e identificación (HMAC), aparcado en la bandeja si llega sin pedido.
+- [x] Endpoint de «reclamo» desde el navegador (`/api/public/pagoplux/claim`) y pantalla de retorno del alta pública de membresía.
+- [x] Página de pago `/pagar` (en lugar de un `PagoPluxButton` suelto) con datos de facturación + selector de medio (PagoPlux / PayPal) en planes, paquetes y membresías.
+- [ ] CSP por ruta de pago (orígenes descubiertos en el sandbox): **hecha la CSP confinada a `/pagar` con los orígenes por defecto y `PAGOPLUX_ORIGINS`**; faltan los orígenes reales y saber si el Paybox pide `'unsafe-eval'` (tarea 17).
+- [x] Libro mayor, comisión y matrícula por membresía reutilizados con `provider` (paquetes, planes y membresías por periodo prepago).
+- [x] Bandeja de revisión (`/console/billing/pagoplux`: vincular, descartar, liberar) y **reembolso manual solo de membresías** con asiento; columna «Proveedor» en los pagos del portal.
+- [x] `FakePagoPlux` (backend) y pruebas (idempotencia, carreras, montos, autenticación) + e2e `frontend/e2e/pagoplux-checkout.spec.ts` con un Paybox simulado (`page.route`).
 
-## Fase 4 — Certificación
+## Fase 4 — Certificación (**tarea 17 del plan; necesita usuarios y credenciales del sandbox**)
 - [ ] Matriz manual en sandbox con las 25 tarjetas (éxito, sin cupo, expirada, bloqueada, par/impar) y flujos OTP (Diners) y 3DS (Visa).
 - [ ] Conciliar con el panel (clientes y montos).
 - [ ] Completar el **checklist web** (16 requisitos), enlace HTTPS de pruebas y usuario temporal.
 
-## Fase 5 — Producción
+## Fase 5 — Producción (pasos en `docs/deploy.md` §54.2)
 - [ ] Credenciales y `PayboxRemail` de producción; pruebas finales con Operaciones de PagoPlux.
 - [ ] Webhook de producción registrado en el panel; despliegue con `deploy.sh` y humo.
 
