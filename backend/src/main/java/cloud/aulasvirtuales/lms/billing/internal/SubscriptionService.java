@@ -116,8 +116,8 @@ public class SubscriptionService {
 
     // ------------------------------------------------------------------ checkout y retorno (spec §6.1, §6.2)
 
-    /** Plan contratable por PayPal en el periodo pedido; si no, 422. */
-    private Plan purchasable(String planCode, SubscriptionPeriod period) {
+    /** Plan contratable (PayPal o prepago con PagoPlux) en el periodo pedido: activo, de pago y con el anual permitido si se pide; si no, 422. */
+    Plan purchasable(String planCode, SubscriptionPeriod period) {
         Plan plan = catalog.activeByCode(planCode).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "planCode"));
         if (plan.kind() == PlanKind.FREE || plan.monthlyPriceCents() == 0) throw new DomainException(ErrorCode.VALIDATION, "planCode: use cancelar para pasar al plan gratuito");
         if (period == SubscriptionPeriod.ANNUAL && !plan.annualAllowed()) throw new DomainException(ErrorCode.VALIDATION, "period: este plan solo es mensual");
@@ -698,6 +698,85 @@ public class SubscriptionService {
         });
         emit(new Outcome(granted, () -> notifier.activated(granted)));
         return granted;
+    }
+
+    // ------------------------------------------------------------------ prepago con PagoPlux (spec 2026-11-18 §4.6 PLAN)
+
+    /**
+     * Reglas del prepago frente a lo abierto de la institución: una de PayPal vigente o ya aprobada (ACTIVE, PAST_DUE o programada) ⇒ 409
+     * BILLING_STATE, la institución la cancela antes; una PAGOPLUX de otro plan ⇒ 409 (Plan 1: el superadministrador concede a mano). Un
+     * checkout de PayPal aún PENDING no cobra y no bloquea: se cierra al asentar el pago. Sin efectos.
+     */
+    static void checkPrepaidAllowed(List<Sub> open, Plan plan) {
+        for (Sub s : open) {
+            if (!s.status().open()) continue;
+            if (s.source() == SubscriptionSource.PAYPAL && s.status() != SubscriptionStatus.PENDING) throw new DomainException(ErrorCode.BILLING_STATE);
+            if (s.source() == SubscriptionSource.PAGOPLUX && !s.planId().equals(plan.id())) throw new DomainException(ErrorCode.BILLING_STATE);
+        }
+    }
+
+    /** {@link #checkPrepaidAllowed} con lo abierto ahora (lectura sin bloqueo, para la cotización). */
+    void checkPrepaidAllowed(UUID tenantId, Plan plan) { checkPrepaidAllowed(subs.openOf(tenantId), plan); }
+
+    private record Prepaid(UUID paymentId, Sub created) { }
+
+    /**
+     * Asienta un pago único de plan de PagoPlux y su efecto en una sola transacción bajo el bloqueo de la institución, sin llamadas a
+     * PayPal. Primero el pago ({@code PLATFORM_PLAN}, {@code provider = 'PAGOPLUX'}, {@code external_ref = transactionId},
+     * {@code paypal_sale_id} nulo): el índice único parcial decide. Si ya existía (reintento, también solapado con una llamada aún en
+     * curso), devuelve su id sin repetir nada. Si se insertó ahora: con una PAGOPLUX vigente del mismo plan la extiende en la misma fila
+     * ({@code [max(fin, ahora), +periodo)}, reiniciando el aviso de vencimiento); si no, retira lo abierto (cupón, manual o checkout de
+     * PayPal sin aprobar: CANCELLED y marcadas, como {@link #grantManual}) y crea una {@code PAGOPLUX} ACTIVE desde ahora. Con una de
+     * PayPal vigente o una PAGOPLUX de otro plan ({@link #checkPrepaidAllowed}) lanza 409 y no queda nada escrito. «Plan activado» solo
+     * al crear, tras el commit. Devuelve el id del {@code billing_payment}.
+     */
+    public UUID activatePrepaid(UUID tenantId, UUID actor, String planCode, SubscriptionPeriod period, String transactionId, int amountCents, Instant paidAt) {
+        if (transactionId == null || transactionId.isBlank()) throw new DomainException(ErrorCode.VALIDATION, "transactionId");
+        if (amountCents <= 0) throw new DomainException(ErrorCode.VALIDATION, "amountCents");
+        if (period == null) throw new DomainException(ErrorCode.VALIDATION, "period");
+        // El dinero ya se cobró: un plan desactivado después de cotizar se asienta igual; solo se rechaza lo que nunca pudo cotizarse.
+        Plan plan = plans.byCode(planCode).filter(p -> p.kind() != PlanKind.FREE).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "planCode"));
+        Instant paid = paidAt != null ? paidAt : Instant.now();
+        Prepaid done = tx.execute(st -> {
+            subs.lockTenant(tenantId);
+            UUID paymentId = UUID.randomUUID();
+            PaymentStore.Payment payment = new PaymentStore.Payment(paymentId, tenantId, null, "PLATFORM_PLAN", amountCents, null, "COMPLETED", paid, null);
+            if (!payments.insertExternalIfAbsent(payment, PaymentStore.PROVIDER_PAGOPLUX, transactionId)) {
+                return new Prepaid(payments.idByExternal(PaymentStore.PROVIDER_PAGOPLUX, transactionId).orElseThrow(), null);
+            }
+            List<Sub> open = new ArrayList<>();
+            for (Sub o : subs.openOf(tenantId).stream().sorted(Comparator.comparing(Sub::id)).toList()) {
+                Sub fresh = locked(o);
+                if (fresh.status().open()) open.add(fresh);
+            }
+            checkPrepaidAllowed(open, plan);   // lanza: se deshace también el pago
+            Instant now = Instant.now();
+            Optional<Sub> same = open.stream().filter(s -> s.source() == SubscriptionSource.PAGOPLUX && s.planId().equals(plan.id())).findFirst();
+            Sub target;
+            Sub created = null;
+            if (same.isPresent()) {
+                Sub cur = same.get();
+                boolean running = cur.currentPeriodEnd() != null && cur.currentPeriodEnd().isAfter(now);
+                Instant from = running ? cur.currentPeriodEnd() : now;
+                target = cur.with(SubscriptionStatus.ACTIVE, running ? cur.currentPeriodStart() : now, plus(from, period), false).withExpiringNotified(null);
+                subs.update(target);
+                if (cancelRequested(cur)) subs.clearCancel(cur.id());   // pagar otra vez deja sin efecto la baja pedida de la prepago
+            } else {
+                String note = ("PagoPlux " + transactionId);
+                created = new Sub(UUID.randomUUID(), tenantId, plan.id(), period, SubscriptionSource.PAGOPLUX, SubscriptionStatus.ACTIVE, null, now, now,
+                        plus(now, period), false, null, null, null, note.length() > 500 ? note.substring(0, 500) : note, actor, now, now);
+                target = created;
+            }
+            for (Sub o : open) {
+                if (!o.id().equals(target.id())) subs.update(o.with(SubscriptionStatus.CANCELLED, o.currentPeriodStart(), o.currentPeriodEnd(), true));
+            }
+            if (created != null) subs.insert(created);
+            payments.linkSubscription(paymentId, target.id());
+            changed(tenantId);
+            return new Prepaid(paymentId, created);
+        });
+        if (done.created() != null) emit(new Outcome(done.created(), () -> notifier.activated(done.created())));
+        return done.paymentId();
     }
 
     public void revokeManual(UUID tenantId) {

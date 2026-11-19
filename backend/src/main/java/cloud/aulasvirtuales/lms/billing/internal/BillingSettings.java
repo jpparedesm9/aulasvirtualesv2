@@ -30,6 +30,13 @@ public class BillingSettings {
     public int processorFeeBp() { return intOr(SettingKeys.BILLING_PROCESSOR_FEE_BP, 540); }
     /** Parte fija de la tarifa estimada del procesador por cobro, en centavos. */
     public int processorFeeFixedCents() { return intOr(SettingKeys.BILLING_PROCESSOR_FEE_FIXED_CENTS, 30); }
+    /**
+     * Parte variable de la tarifa estimada de PagoPlux, en puntos básicos (spec 2026-11-18 §4.7). Sin valor por defecto: activar PagoPlux
+     * exige configurarla; sin ella (PagoPlux apagado) cuenta como 0.
+     */
+    public int pagoPluxFeeBp() { return intOr(SettingKeys.BILLING_PAGOPLUX_FEE_BP, 0); }
+    /** Parte fija de la tarifa estimada de PagoPlux por cobro, en centavos; 0 si no está configurada (ver {@link #pagoPluxFeeBp}). */
+    public int pagoPluxFeeFixedCents() { return intOr(SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS, 0); }
     public long withdrawalMinCents() {
         String s = v().get(SettingKeys.BILLING_WITHDRAWAL_MIN_CENTS);
         return s == null ? 2_000L : Long.parseLong(s);

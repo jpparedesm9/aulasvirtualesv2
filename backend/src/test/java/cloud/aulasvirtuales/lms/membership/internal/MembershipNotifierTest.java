@@ -68,6 +68,7 @@ class MembershipNotifierTest extends MembershipTestSupport {
             @Override public int holdDays() { return 7; }
             @Override public int commissionPct(UUID tenantId) { return 10; }
             @Override public int estimateProcessorFeeCents(int grossCents) { return 0; }
+            @Override public int estimateFeeCents(String provider, int grossCents) { return 0; }
         };
         MembershipNotifier fragile = new MembershipNotifier(notifications, permissions, tenantLookup, accounts, broken);
         String member = api.createUser(admin, "socio2");

@@ -26,6 +26,7 @@ import cloud.aulasvirtuales.lms.billing.CancelReason;
 import cloud.aulasvirtuales.lms.billing.Cancellation;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.ReturnRequest;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.SubscriptionView;
+import cloud.aulasvirtuales.lms.pagoplux.PagoPluxStatus;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import jakarta.validation.Valid;
@@ -58,10 +59,13 @@ public class TenantBillingController {
     private final AddonPackStore packs;
     private final CreditStore credits;
     private final PackService packService;
+    private final PagoPluxStatus pagoPlux;
 
     public TenantBillingController(SubscriptionService service, PlanCatalogService catalog, BillingPlanStore plans, SubscriptionStore subs, BillingSettings settings,
-                                   CouponService couponService, AddonPackStore packs, CreditStore credits, PackService packService) {
+                                   CouponService couponService, AddonPackStore packs, CreditStore credits, PackService packService,
+                                   PagoPluxStatus pagoPlux) {
         this.packService = packService;
+        this.pagoPlux = pagoPlux;
         this.couponService = couponService;
         this.packs = packs;
         this.credits = credits;
@@ -84,7 +88,7 @@ public class TenantBillingController {
         return new BillingOverview(o.entitlement(), view(o.current(), byId), view(o.scheduled(), byId), view(o.pending(), byId), catalog.publicPlans(), settings.annualDiscountPct(),
                 settings.salesContactUrl().orElse(null), pays, o.paypalConfigured(), settings.annualFreeMonths(),
                 packs.active().stream().map(PlatformBillingController::packView).toList(),
-                credits.of(tenantId).stream().map(PlatformBillingController::creditView).toList(), o.keepAvailable());
+                credits.of(tenantId).stream().map(PlatformBillingController::creditView).toList(), o.keepAvailable(), pagoPlux.enabled());
     }
 
     private String planCodeOf(UUID subscriptionId, Map<UUID, BillingPlanStore.Plan> byId, Map<UUID, String> cache) {

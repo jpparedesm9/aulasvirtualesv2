@@ -93,7 +93,8 @@ public final class BillingDtos {
     public record PaymentView(UUID id, int amountCents, String status, Instant paidAt, String planCode) { }
     public record BillingOverview(Entitlement entitlement, SubscriptionView current, SubscriptionView scheduled, SubscriptionView pending, List<PlanCatalogService.PriceView> plans,
                                   int annualDiscountPct, String salesContactUrl, List<PaymentView> payments, boolean paypalConfigured,
-                                  int annualFreeMonths, List<PackView> packs, List<CreditView> credits, boolean keepAvailable) { }
+                                  int annualFreeMonths, List<PackView> packs, List<CreditView> credits, boolean keepAvailable,
+                                  boolean pagoPluxEnabled) { }
     /** Motivo opcional de la baja del plan (spec §4.6); el cuerpo entero es opcional. */
     public record PlanCancelRequest(String reasonCode, String reasonText) { }
     /** Paquete comprable (ADR-0101 §3): unidades del tipo principal y, si lo hay, la bonificación. */

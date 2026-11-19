@@ -29,7 +29,10 @@ public class PaymentStore {
     /** Cobro tardío aún sin reembolsar (spec §4.1.3). */
     public record LateCharge(UUID paymentId, String paypalSaleId) { }
 
-    private static final String COLS = "id, tenant_id, subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at, refunded_at, late_charge";
+    /** Valor de {@code billing_payment.provider} de los pagos de PagoPlux (spec 2026-11-18 §4.8). */
+    public static final String PROVIDER_PAGOPLUX = "PAGOPLUX";
+
+    private static final String COLS ="id, tenant_id, subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at, refunded_at, late_charge";
     private final JdbcClient jdbc;
 
     PaymentStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
@@ -47,6 +50,37 @@ public class PaymentStore {
                 VALUES (:id, :tenant, :sub, :kind, :amount, :sale, :status, :paid, :late) ON CONFLICT (paypal_sale_id) DO NOTHING""")
                 .param("id", p.id()).param("tenant", p.tenantId()).param("sub", p.subscriptionId()).param("kind", p.kind()).param("amount", p.amountCents())
                 .param("sale", p.paypalSaleId()).param("status", p.status()).param("paid", SubscriptionStore.odt(p.paidAt())).param("late", p.lateCharge()).update() == 1;
+    }
+
+    /**
+     * Pago de un proveedor sin {@code paypal_sale_id} (PagoPlux): {@code provider} y {@code externalRef} (su id de transacción); el
+     * {@code paypalSaleId} de {@code p} se ignora y queda nulo, así los repasos de PayPal (filtran {@code paypal_sale_id IS NOT NULL}) lo
+     * saltan. {@code true} si se insertó ahora: el índice único parcial {@code (provider, external_ref)} decide, también entre dos
+     * llamadas solapadas (la segunda espera a que la primera termine y no inserta). Se une a la transacción del llamador.
+     */
+    @Transactional
+    public boolean insertExternalIfAbsent(Payment p, String provider, String externalRef) {
+        if (externalRef == null || externalRef.isBlank()) throw new IllegalArgumentException("externalRef");
+        return jdbc.sql("""
+                INSERT INTO billing_payment (id, tenant_id, subscription_id, kind, amount_cents, status, paid_at, late_charge, provider, external_ref)
+                VALUES (:id, :tenant, :sub, :kind, :amount, :status, :paid, :late, :provider, :ref)
+                ON CONFLICT (provider, external_ref) WHERE external_ref IS NOT NULL DO NOTHING""")
+                .param("id", p.id()).param("tenant", p.tenantId()).param("sub", p.subscriptionId()).param("kind", p.kind()).param("amount", p.amountCents())
+                .param("status", p.status()).param("paid", SubscriptionStore.odt(p.paidAt())).param("late", p.lateCharge())
+                .param("provider", provider).param("ref", externalRef).update() == 1;
+    }
+
+    /** Id del pago de ese proveedor con esa referencia externa, si existe. */
+    @Transactional(readOnly = true)
+    public Optional<UUID> idByExternal(String provider, String externalRef) {
+        return jdbc.sql("SELECT id FROM billing_payment WHERE provider = :p AND external_ref = :r").param("p", provider).param("r", externalRef)
+                .query(UUID.class).optional();
+    }
+
+    /** Asocia el pago a la suscripción de plan que pagó (tras crearla o extenderla en la misma transacción). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void linkSubscription(UUID paymentId, UUID subscriptionId) {
+        jdbc.sql("UPDATE billing_payment SET subscription_id = :s WHERE id = :id").param("s", subscriptionId).param("id", paymentId).update();
     }
 
     @Transactional(readOnly = true)

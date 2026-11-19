@@ -15,4 +15,9 @@ public interface BillingTerms {
      * (al centavo, mitad hacia arriba) más {@code billing.processor_fee_fixed_cents}.
      */
     int estimateProcessorFeeCents(int grossCents);
+    /**
+     * Tarifa estimada según el proveedor del cobro (spec 2026-11-18 §4.7): {@code PAGOPLUX} usa {@code billing.pagoplux_fee_bp} y
+     * {@code billing.pagoplux_fee_fixed_cents} (0 si no están configurados); cualquier otro, {@link #estimateProcessorFeeCents}.
+     */
+    int estimateFeeCents(String provider, int grossCents);
 }
