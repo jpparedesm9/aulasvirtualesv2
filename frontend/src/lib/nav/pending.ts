@@ -25,6 +25,22 @@ export function beginNavigation(): () => void {
   };
 }
 
+/** Tope de una navegación completa pendiente: pasado este tiempo se da por cancelada (Esc, descarga, destino que no carga). */
+const LEAVE_TIMEOUT_MS = 10_000;
+
+/**
+ * Navegación completa en curso (otro host, formulario, proveedor de acceso): cuenta como pendiente hasta que la página se descarga.
+ * Se suelta sola si el navegador devuelve esta misma página desde su caché de atrás/adelante (`pageshow` con `persisted`), para que
+ * no vuelva tapada, y a los 10 s por si la persona canceló la navegación.
+ */
+export function leavePage(): void {
+  const release = beginNavigation();
+  const done = () => { clearTimeout(timer); window.removeEventListener('pageshow', onShow); release(); };
+  const onShow = (e: PageTransitionEvent) => { if (e.persisted) done(); };
+  const timer = setTimeout(done, LEAVE_TIMEOUT_MS);
+  window.addEventListener('pageshow', onShow);
+}
+
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 /** ¿Hay alguna navegación entre enlaces en curso? (Next solo expone el estado por enlace: `useLinkStatus`.) */

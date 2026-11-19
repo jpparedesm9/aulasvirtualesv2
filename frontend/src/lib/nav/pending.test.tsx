@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { beginNavigation, NAV_DELAYS, useDelayedFlag, usePendingNavigation } from './pending';
+import { beginNavigation, leavePage, NAV_DELAYS, useDelayedFlag, usePendingNavigation } from './pending';
 
 describe('navigation pending store', () => {
   it('is pending while at least one navigation is in flight (reference counted)', () => {
@@ -13,6 +13,32 @@ describe('navigation pending store', () => {
     expect(result.current).toBe(true);
     act(() => { end2(); end2(); });                       // soltar dos veces no resta de más
     expect(result.current).toBe(false);
+  });
+});
+
+describe('leavePage', () => {
+  it('counts a full-page navigation as pending and lets go when the page comes back from the back-forward cache', () => {
+    const { result } = renderHook(() => usePendingNavigation());
+    act(() => leavePage());
+    expect(result.current).toBe(true);
+    act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false })); });
+    expect(result.current).toBe(true);                    // una carga normal no la suelta: la página nueva empieza de cero
+    act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+    expect(result.current).toBe(false);                   // «atrás» devuelve la página sin la nube puesta
+  });
+
+  it('lets go by itself after 10 s: a navigation the person cancelled must not leave the page covered', () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => usePendingNavigation());
+      act(() => leavePage());
+      act(() => { vi.advanceTimersByTime(9_999); });
+      expect(result.current).toBe(true);
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(result.current).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

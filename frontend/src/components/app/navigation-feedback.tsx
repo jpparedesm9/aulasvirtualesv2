@@ -10,14 +10,22 @@ import { PageSkeleton } from './page-skeleton';
  * rápido se renderiza directa; si tarda, barra superior a los 400 ms y esqueleto sobre la página anterior (sin desmontarla) a 1 s.
  * `skeleton={false}` (pantallas de acceso, sin página que atenuar): solo la barra.
  */
-export function NavigationFeedback({ children, skeleton: withSkeleton = true }: { children: ReactNode; skeleton?: boolean }) {
+export function NavigationFeedback({ children, skeleton: withSkeleton = true, indicator }: {
+  children: ReactNode; skeleton?: boolean;
+  /**
+   * Sustituye a la barra, al mismo umbral de 400 ms; recibe el texto «Cargando…». El landing y las pantallas de acceso pasan la nube
+   * (`AuthNavigation`, ADR-0130). Es una función y no un import para que la nube no entre en el JS de las páginas del sistema.
+   */
+  indicator?: (label: string) => ReactNode;
+}) {
   const t = useTranslations('common');
   const pending = usePendingNavigation();
   const bar = useDelayedFlag(pending, NAV_DELAYS.bar);
   const skeleton = useDelayedFlag(pending && withSkeleton, NAV_DELAYS.skeleton);
   return (
     <>
-      {bar ? (
+      {bar && indicator ? indicator(t('loading')) : null}
+      {bar && !indicator ? (
         <>
           <div data-testid="nav-progress" aria-hidden="true" className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-accent-soft">
             <div className="h-full w-1/3 animate-pulse bg-accent motion-reduce:animate-none" />

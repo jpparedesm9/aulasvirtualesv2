@@ -146,6 +146,15 @@ body { background: var(--bg-app); color: var(--fg-default); font-family: var(--f
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
+/* Nube de carga del landing y del acceso (ADR-0130): vaivén suave. Con «reducir movimiento» no se anima (motion-reduce:animate-none). */
+@theme {
+  --animate-cloud-float: cloud-float 1.8s ease-in-out infinite;
+  @keyframes cloud-float {
+    0%, 100% { transform: translateY(0); opacity: 0.7; }
+    50% { transform: translateY(-6px); opacity: 1; }
+  }
+}
+
 @utility ds-overline { font-size: 11px; line-height: 1.2; letter-spacing: var(--tracking-caps); font-weight: 600; text-transform: uppercase; color: var(--fg-muted); }
 @utility ds-numeral { font-family: var(--font-serif); font-feature-settings: 'ss01', 'tnum'; font-weight: 500; letter-spacing: var(--tracking-tight); }
 @utility focus-ring { outline: 2px solid var(--border-focus); outline-offset: 2px; box-shadow: var(--shadow-focus); border-color: var(--border-focus); }

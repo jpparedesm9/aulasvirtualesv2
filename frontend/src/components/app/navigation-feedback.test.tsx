@@ -1,6 +1,9 @@
 import { beginNavigation } from '@/lib/nav/pending';
 import { act, renderWithProviders as render, screen } from '@/test/render';
+import { CloudLoader } from './cloud-loader';
 import { NavigationFeedback } from './navigation-feedback';
+
+const cloud = (label: string) => <CloudLoader label={label} />;
 
 describe('NavigationFeedback', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -44,6 +47,30 @@ describe('NavigationFeedback', () => {
     expect(screen.queryByTestId('nav-progress')).toBeNull();
     expect(screen.queryByTestId('nav-skeleton')).toBeNull();
     expect(screen.getByTestId('nav-content')).not.toHaveAttribute('aria-busy');
+  });
+
+  it('with the cloud indicator (landing and access screens) shows the centred cloud from 400 ms instead of the bar', () => {
+    render(<NavigationFeedback skeleton={false} indicator={cloud}><h1>Entrar</h1></NavigationFeedback>);
+    const end = start();
+    wait(399);
+    expect(screen.queryByTestId('nav-cloud')).toBeNull();               // una navegación rápida nunca la enseña
+    wait(1);
+    expect(screen.getByTestId('nav-cloud')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando…');
+    expect(screen.queryByTestId('nav-progress')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Entrar' })).toBeInTheDocument();   // la página sigue montada debajo
+    wait(5000);
+    expect(screen.queryByTestId('nav-skeleton')).toBeNull();
+    act(() => end());
+    expect(screen.queryByTestId('nav-cloud')).toBeNull();
+  });
+
+  it('keeps the animation off for people who ask for reduced motion', () => {
+    render(<NavigationFeedback skeleton={false} indicator={cloud}><h1>Entrar</h1></NavigationFeedback>);
+    const end = start();
+    wait(400);
+    expect(screen.getByTestId('nav-cloud').querySelector('svg')).toHaveClass('animate-cloud-float', 'motion-reduce:animate-none');
+    act(() => end());
   });
 
   it('can skip the skeleton (auth screens) and still show the bar', () => {

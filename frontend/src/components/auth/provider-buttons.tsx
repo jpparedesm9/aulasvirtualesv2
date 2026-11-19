@@ -1,5 +1,6 @@
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
+import { LeavingLink } from '@/components/app/leaving-link';
 import { Alert, buttonVariants } from '@/components/ui';
 import { safeNext } from '@/lib/auth/safe-next';
 import { cn } from '@/lib/utils/cn';
@@ -25,9 +26,9 @@ export function ProviderButtons({ methods, next }: { methods: readonly string[];
       {providers.map((p) => {
         const Logo = PROVIDERS[p];
         return (
-          <a key={p} href={`/bff/sso/start/${p}?next=${query}`} className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'w-full')}>
+          <LeavingLink key={p} href={`/bff/sso/start/${p}?next=${query}`} className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'w-full')}>
             <Logo />{t(p === 'google' ? 'signInGoogle' : 'signInMicrosoft')}
-          </a>
+          </LeavingLink>
         );
       })}
       <div aria-hidden className="flex items-center gap-5 text-sm text-fg-muted">

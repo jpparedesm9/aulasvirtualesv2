@@ -8,6 +8,14 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Carga rápida y nube (2026-11-19) — ver [[0130-copia-al-instante-y-nube-de-carga-en-el-acceso]]
+- **Mientras no llega el primer byte, nada de la página puede dibujarse.** Un indicador de carga dentro de la aplicación solo cubre lo que pasa después de pulsar algo. La espera de «unos segundos» del landing era el arranque en frío del Worker (2–4 s), no la caché.
+- **Next sirve una entrada `fetch` caducada y la refresca por detrás, pero solo si sigue en la caché.** `withRegionalCache` de OpenNext la guarda con `max-age` = `revalidate`: se borra justo al caducar y nunca hay copia que servir.
+- **Para distinguir «sirve la copia» de «espera al backend» en local hay que retrasar el backend:** con el backend a 30 ms las dos cosas tardan lo mismo. Un proxy de 20 líneas con 0,7 s de retraso lo deja a la vista (una ronda frente a tres).
+- **`wrangler dev --local-upstream demo.localhost`** hace que el Worker local vea el host de una institución; `--var CLAVE:valor` sustituye a los secretos.
+- **Un import estático de una pieza opcional la mete en todos los bundles que usan al padre.** La nube dentro de `NavigationFeedback` subió 1 KB todas las páginas del sistema; pasada como función desde `AuthNavigation` solo la cargan landing y acceso.
+- **Antes de dar una cifra de mejora, medir qué causa la espera.** Se propuso «quitar la espera con caché» sin haber separado caducidad de caché, consultas sin caché y arranque en frío; hubo que corregir la expectativa después.
+
 ## Backend barato de la auditoría (2026-11-19) — ver [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]]
 - **Un código de estado nuevo en el backend puede cambiar de significado en el frontend.** Tres pantallas hacían `e.status === 503` a secas y habrían mostrado «los cobros no están configurados» con el servidor saturado. Antes de devolver un estado nuevo, buscar `status === <n>` en `frontend/src`.
 - **Para contar consultas hace falta el caso que las provoca:** con cursos sin categoría «Mis cursos» ya hacía un número fijo de sentencias; el N+1 solo aparecía con cursos dentro de una categoría (5 → 9 sentencias).

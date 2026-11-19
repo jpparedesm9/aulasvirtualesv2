@@ -5,7 +5,8 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
-- (nada)
+- frontend: la caché del centro de datos conserva cada entrada 24 h y Next la sirve caducada mientras la refresca (ADR-0130): la portada de una institución ya no espera al backend tras 60 s sin visitas. El estado de mantenimiento conserva su caducidad exacta. Solo Workers, sin migración.
+- frontend: nube de carga centrada en el landing y en las pantallas de acceso y registro cuando una navegación tarda más de 400 ms (sustituye allí a la barra); dentro del sistema sigue la barra.
 
 ## v2.13.0 (2026-11-19)
 

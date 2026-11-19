@@ -8,6 +8,16 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
+## Copia al instante y nube de carga en landing y acceso (2026-11-19) — EN LA RAMA, SIN COMMIT NI DESPLIEGUE
+
+**Pedido por el usuario** (nube de la plataforma al cargar el landing y el acceso; eligió «Quitar espera + nube», solo en landing y acceso, y aprobó el diseño con «Sí, constrúyelo»). Decisión: [[0130-copia-al-instante-y-nube-de-carga-en-el-acceso]]; spec y plan en `docs/superpowers/` (2026-11-19, «carga-rapida-y-nube-en-acceso»). Rama `claude/system-performance-improvements-51899f` sobre `main` `c0368d10`. Solo frontend.
+
+- **Hecho:** la caché incremental conserva cada entrada 24 h (el mantenimiento, solo su `revalidate`) y Next la sirve caducada mientras la refresca; `CloudLoader` a los 400 ms en `AuthLayout` y en el landing; `leavePage` para el buscador de institución y los botones de Google y Microsoft.
+- **Verificado:** 478 archivos / 5540 pruebas, eslint, `tsc`, build y presupuesto (sin subir límites); la nube vista en el navegador sobre el build de producción; la copia al instante medida en local con `wrangler dev` y un backend retrasado 0,7 s (portada con copia caducada: una ronda en vez de tres).
+- **Sin verificar:** las cifras en producción (esperado: portada tras 60 s sin visitas de 0,94 a ~0,4 s) y la nube disparada por una navegación lenta real (se comprobó con pruebas unitarias y pintándola a mano).
+- **Límites, dichos al dueño:** la primera carga en frío del Worker (2–4 s) sigue sin nube; el acceso sigue en ~0,3 s porque `auth-methods` y `accessibility` no se cachean.
+- **Pendiente:** commit, fusión y `make deploy-workers` cuando el dueño lo pida; después, repetir la tabla de medidas.
+
 ## `v2.13.0` DESPLEGADA EN PRODUCCIÓN (2026-11-19): todo `main`, con PagoPlux apagado, y las mejoras baratas del backend
 
 **Pedido por el usuario** («merge a main, push a repositorio y despliegue») y, preguntado por el alcance del backend, **eligió «Todo main como v2.13.0»** sabiendo que arrastraba PagoPlux (V60) y 30 commits que la revisión del mismo día no dio por listos para producción.
