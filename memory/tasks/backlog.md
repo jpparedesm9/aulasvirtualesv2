@@ -1448,3 +1448,26 @@ Contexto: [[0131-pagoplux-cuarentena-y-pago-en-curso]] · [[0132-pagoplux-reconc
 
 **Pruebas**
 - [ ] **Aislamiento de la limpieza de la cuarentena en `PagoPluxWebhookTest`:** borra por `received_at` sobre una tabla global (posible flaky si otra clase escribe a la vez) y falta una prueba de JSON anidado muy profundo (≈ 8000 `[`).
+
+## PagoPlux, ola 2: seguimientos (2026-11-19)
+
+Contexto: [[0132-pagoplux-reconciliacion-desde-la-bandeja]] · [[0131-pagoplux-cuarentena-y-pago-en-curso]] · [[0009-integracion-pagoplux]] · `docs/deploy.md` §54.9 · rama `claude/pagoplux-ola2-bandeja` (sin fusionar ni desplegar; sale como `v2.15.0`). Lo que la revisión final de la ola 2 y la de cada tarea dejaron abierto: dos acciones de prioridad alta que se mitigaron con documentación y con el texto de la interfaz (Ruling P6 del ADR) y los menores que no entraron en la tanda final de arreglos. Lo cerrado en esa tanda (importe de «Registrar aviso» como `BigDecimal`, Javadoc, textos del diálogo, receta SQL, retroceso a N-1) no se repite aquí.
+
+**Prioridad ALTA: antes de habilitar PagoPlux en producción**
+- [ ] **Acción «Corregir/anular aviso registrado»** (I-1): hoy un `id_transaccion` o un importe equivocados en un aviso `REGISTRADO:` solo se corrigen por SQL (`docs/deploy.md` §54.9) y «Descartar» sobre un aviso registrado **envenena la transacción**: el reintento real `PAGADO` se deduplica contra el descartado (200, sin acceso, sin camino de interfaz). Opciones: descartar un aviso `REGISTRADO:` lo **borra y reabre la fila de cuarentena**, y/o corregir importe e id con auditoría (solo ids, nunca valores).
+- [ ] **Acción «Descartar fila de cuarentena»** (I-3): fija `resolved_at` sin crear aviso, auditada por id y con nota obligatoria. Las pruebas del sandbox pegan a la base de producción (`docs/deploy.md` §54.2) y dejarán filas `PAGADO` fijadas arriba sin cobro real; hoy solo se cierran por SQL (§54.9, Procedimiento C), sin rastro en la auditoría del portal.
+
+**Menores abiertos**
+- [ ] **M-T1-4:** el marcador `REGISTRADO:` (por prefijo de la nota) se pierde si un aviso registrado se vincula, acaba en `REVIEW` por un conflicto y «Liberar» lo reabre: queda como aviso normal sin identificación. Una columna propia (y otra migración) si la regla importa más.
+- [ ] **M-T2-2 / P5:** `markReview` admite `REVIEW`→`REVIEW` y puede sobrescribir la nota `REVISIÓN MANUAL: …` por la del sistema (aceptado en el ADR, sin riesgo de dinero); decidir si se añade una guarda por `MANUAL_REVIEW_PREFIX`.
+- [ ] **M-T2-3:** helper `claimedIntent(Duration)` en las pruebas de la bandeja (hoy `new Intent(...)` de 19 argumentos repetido en `PlatformPagoPluxInboxControllerTest`).
+- [ ] **M-T3-2:** `PagoPluxEventStore.PINNED_STATE` es un alias del `SettlementService.PAID_STATE` de paquete; hacer público `PAID_STATE` y quitar el alias.
+- [ ] **M-T3-3:** la prueba de fijado (`pinnedPaidQuarantineSurvivesTheCapAndComesFirst`) asume que ninguna otra clase deja una fila `PAGADO` sin resolver en la tabla compartida (hoy es cierto).
+- [ ] **M-T4-4:** no hay prueba directa de `DescriptionSanitizer` con caracteres de formato.
+- [ ] **M-T4-5:** el texto del error de correo en `/pagar` cuando el correo trae un carácter invisible (ZWSP o LRM de Teams): da 422 `payer.email` sin nada visible que corregir.
+- [ ] **M-T5-2:** cobertura del diálogo «Registrar aviso»: solo Escape está probado con un envío pendiente; faltan `+12`, importes de 10 o más dígitos y `12,5`, y el aviso de importe no distingue «demasiado grande».
+- [ ] **M-T5-3:** `registerDialogValidatesBeforeCalling` es un test secuencial largo: partirlo en casos.
+- [ ] **M-T5-4:** la propiedad `conflict` de `NoteDialogContent` es inalcanzable para el diálogo de revisión.
+- [ ] **M-T5-5 / M-T5-6:** `centsToUsd` se importa de `platform-billing/format` (acoplamiento menor) e `inbox-view.tsx` ronda las 600 líneas con cinco diálogos: extraerlos a un archivo hermano si vuelve a crecer.
+- [ ] **m-4:** tras registrar o enviar a revisión, la fila desaparece y el foco cae al `body`.
+- [ ] **m-5:** el lote de reintentos `unprocessed(…, 100)` lo pueden ocupar los avisos registrados abiertos (el reintento los salta); solo importa con 100 o más abiertos en 24 h.
