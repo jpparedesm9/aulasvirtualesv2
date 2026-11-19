@@ -15,8 +15,8 @@ test.skip(!email || !password, 'E2E_PLATFORM_EMAIL / E2E_PLATFORM_PASSWORD no de
  * institución compra un paquete de créditos en `/pagar`. El navegador «paga» (el script simulado llama a `onAuthorize`) pero eso no acredita
  * nada: solo el aviso con Basic Auth que PagoPlux envía al backend lo hace, aquí enviado por la propia prueba.
  *
- * Necesita, en el backend de e2e: `SETTINGS_MASTER_KEY` (cifra el secreto del webhook) y `APP_PAGOPLUX_HASH_PEPPER` (sin ella no se puede
- * activar PagoPlux). SOBRESCRIBE los ajustes `pagoplux.*` de la plataforma (solo contra una base desechable o de desarrollo) y al terminar
+ * Necesita, en el backend de e2e: `SETTINGS_MASTER_KEY` (cifra el secreto del webhook; sin ella falla al activar) y `APP_PAGOPLUX_HASH_PEPPER`
+ * (sin ella no se puede activar PagoPlux: como sus hermanas con el entorno que falta, la spec se OMITE con un mensaje que la nombra). SOBRESCRIBE los ajustes `pagoplux.*` de la plataforma (solo contra una base desechable o de desarrollo) y al terminar
  * deja PagoPlux apagado y sin credenciales; las dos tarifas de PagoPlux (grupo de cobros) no se pueden borrar por la API y se conservan.
  */
 
@@ -28,6 +28,8 @@ const PACK = { code: 'AI_1000', units: 1000 };
 const PAYER = { identification: '1710034065', name: 'Cristian Prueba', phone: '0999999999', address: 'Av. Amazonas N24-03, Quito', email: 'pagador@e2e.test' };
 
 const PAGOPLUX_SETTINGS = '/api/platform/settings/pagoplux';
+/** Cómo nombra `GET /api/platform/settings/pagoplux` (campo `missing`) la pimienta, que no es un ajuste sino una variable de entorno del backend. */
+const PEPPER_PROPERTY = 'app.pagoplux.hash-pepper';
 
 interface BillingCredits {
   credits: { kind: string; units: number; source: string; reference: string | null }[];
@@ -68,18 +70,27 @@ function sendWebhook(request: APIRequestContext, body: string, credential = WEBH
 }
 
 test.describe('PagoPlux: compra de un paquete en /pagar', () => {
+  /** Solo se apaga al terminar lo que esta spec encendió: si se omitió o falló al configurar, no se toca nada. */
+  let configured = false;
+
   test.beforeAll(async () => {
+    const current = await platform<{ missing: string[] }>('GET', PAGOPLUX_SETTINGS);
+    test.skip(current.missing.includes(PEPPER_PROPERTY),
+      'El backend de e2e no tiene APP_PAGOPLUX_HASH_PEPPER (app.pagoplux.hash-pepper): arráncalo con APP_PAGOPLUX_HASH_PEPPER=$(openssl rand -hex 32) para correr esta spec');
     try {
       await platform('PUT', PAGOPLUX_SETTINGS, {
         enabled: 'true', mode: 'sandbox', establishmentEmail: 'cobros@e2e.test', establishmentName: 'Aulas E2E',
         webhookClientId: WEBHOOK.id, webhookClientSecret: WEBHOOK.secret, feeBp: 400, feeFixedCents: 30, taxMode: 'BASE0',
       });
+      configured = true;
     } catch (e) {
-      throw new Error(`No se pudo activar PagoPlux en la plataforma: el backend de e2e necesita SETTINGS_MASTER_KEY y APP_PAGOPLUX_HASH_PEPPER (ver docs/deploy.md, «PagoPlux»). ${String(e)}`);
+      // la pimienta ya se comprobó arriba: cualquier otro rechazo (p. ej. 422 PAGOPLUX_INCOMPLETE por otro dato, o un 500 sin SETTINGS_MASTER_KEY) es un fallo real
+      throw new Error(`No se pudo activar PagoPlux en la plataforma: ¿al backend de e2e le falta SETTINGS_MASTER_KEY? (ver docs/deploy.md, «PagoPlux»). ${String(e)}`);
     }
   });
 
   test.afterAll(async () => {
+    if (!configured) return;
     // apagado y sin credenciales ni datos del establecimiento (un texto vacío borra el ajuste; el secreto y las tarifas se conservan)
     await platform('PUT', PAGOPLUX_SETTINGS, { enabled: 'false', mode: '', establishmentEmail: '', establishmentName: '', webhookClientId: '' })
       .catch((e: unknown) => console.warn(`No se pudo apagar PagoPlux al terminar la e2e: apágalo a mano en /console/settings/pagoplux. ${String(e)}`));
