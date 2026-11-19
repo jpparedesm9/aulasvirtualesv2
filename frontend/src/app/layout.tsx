@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { getLocale, getMessages, getTimeZone } from 'next-intl/server';
 import '@/styles/tailwind.css';
+import { zoneMessages } from '@/i18n/zones';
 import { fontClassNames } from '@/lib/fonts';
 import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant, getTheme } from '@/lib/tenant/server';
@@ -37,7 +38,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const { theme, title } = await resolveTheme();
   const attrs = theme ? themeAttributes(theme.tokens) : DEFAULT_ATTRS;
   const locale = await getLocale();
+  // Al navegador solo viaja la zona raíz; el resto del catálogo lo añade cada zona en su layout (ADR-0128, `src/i18n/zones.ts`).
   const messages = await getMessages();
+  const rootMessages = zoneMessages(messages, 'root');
   const timeZone = await getTimeZone();
   const { nonce } = await tenantRequest();
   const dataSaver = await getDataSaver();
@@ -51,7 +54,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         {/* Hoja externa del mismo origen (sin nonce): sobrevive a `router.refresh()`, que trae un nonce distinto al de la CSP del documento. */}
         {theme ? <link rel="stylesheet" href={`/theme.css?v=${theme.version}`} /> : null}
       </head>
-      <body className="min-h-dvh bg-bg-app text-fg-default"><Providers locale={locale} messages={messages} timeZone={timeZone} dataSaver={dataSaver}>{children}</Providers></body>
+      <body className="min-h-dvh bg-bg-app text-fg-default"><Providers locale={locale} messages={rootMessages} timeZone={timeZone} dataSaver={dataSaver}>{children}</Providers></body>
     </html>
   );
 }

@@ -8,6 +8,17 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Rendimiento: lo que enseñó volver a medir (2026-11-19) — ver [[rendimiento-frontend-diagnostico]]
+- **`NextIntlClientProvider` con todos los mensajes mete el catálogo entero en cada HTML.** El presupuesto de bundle solo mira el JS; el catálogo viaja en el payload RSC del documento y creció de ~60 KB a ~97 KB con gzip sin que nada avisara. Medir también el peso del HTML.
+- **Con una sola ronda al backend por petición, mover el Worker no cambia nada:** el salto largo se paga una vez esté donde esté. Lo que queda es la distancia al backend.
+- **zsh y `grep --include=*.ts`:** sin comillas falla con «no matches found» y el resultado parece cero coincidencias. Escribir `--include='*.ts'`.
+- **Un `NextIntlClientProvider` anidado sustituye los mensajes del padre, no los une** (use-intl 4.14: `messages === undefined ? prev : messages`). Para que una zona solo envíe lo que añade hay que unirlos a mano con `useMessages()` ([[0128-mensajes-de-traduccion-por-zona]]).
+- **Un layout no sabe qué página pinta en una navegación sin recarga** (no se vuelve a ejecutar): lo que un layout envía al navegador no puede depender de la ruta. Por eso las zonas son por directorio y no por página.
+- **Leer el código fuente en una prueba sin `node:fs`** (restringido en `src` por compatibilidad con Cloudflare): `import.meta.glob('/src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true })`.
+- **Un comentario con el patrón que busca una prueba la hace fallar:** la prueba de zonas busca `<ZoneMessages zone="…">` en todo `src`; escribirlo literal en un comentario de `zones.ts` contó como un uso fuera de su layout.
+- **`origin/main` puede haber tomado el siguiente número de ADR:** antes de numerar, `git log --all --diff-filter=A --name-only -- 'memory/decisions/01*'` (0126 ya era de la marca del landing).
+- **Verificar en local sin pisar el entorno del dueño:** `docker compose -p <nombre-propio>` (el `name:` fijo de `compose.dev.yml` comparte contenedores y volumen) y puertos por `POSTGRES_PORT`/`BACKEND_PORT`.
+
 ## PagoPlux: lo que enseñó revisarlo ya fusionado (2026-11-19) — ver [[backlog]] y [[0125-pagoplux-procesador-principal-junto-a-paypal]]
 - **Toda regla que manda a revisión necesita su salida en la bandeja.** El desajuste de identificación se resuelve con «Liberar» + «Vincular», pero el de importe no: vincular revalida el importe y devuelve 409. Al añadir una causa de `REVIEW`, comprobar con qué acción la cierra una persona.
 - **Un requisito del estudio del proveedor se aplica a todos los campos que nombra.** El estudio pedía sanear `&` y `=` en descripción, nombres y direcciones; solo se saneó la descripción. Al implementar una restricción, releer la lista completa de campos.

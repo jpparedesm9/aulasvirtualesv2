@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-11-18
+actualizado: 2026-11-19
 tags: [memoria, indice]
 ---
 
@@ -20,6 +20,7 @@ tags: [memoria, indice]
 - [[aprendizajes]] — conocimiento acumulado
 - [[didactica-analitica]] — reunión con Jessica (2026-10-19): marco de 6 componentes, alcance propuesto para Freddy y hoja de ruta; documento `docs/didactica-analitica-alcance-y-hoja-de-ruta.docx`
 - [[rendimiento-frontend-diagnostico]] — por qué las páginas de institución son lentas y la estrategia por fases (2026-10-17)
+- Traducciones por zona (el catálogo ya no viaja entero en cada HTML): [[0128-mensajes-de-traduccion-por-zona]] · mapa en `frontend/src/i18n/zones.ts`, vigilado por `zones.test.ts` · **en la rama `claude/system-performance-improvements-51899f` (2026-11-19), sin fusionar ni desplegar**
 - [[rendimiento-backend-auditoria]] — auditoría de carga y concurrencia del backend: archivos por S3, pool de conexiones, camino caliente y tareas de fondo (2026-11-16, propuesta, sin medidas)
 - Precios v2 [[0101-modelo-de-precios-v2-un-eje-todo-incluido-con-cupos]] (implementado) · exención [[0103-exencion-de-cobros-por-institucion]] · cupones por correo [[0102-cupones-de-invitacion-por-correo]] · spec `docs/superpowers/specs/2026-11-06-modelo-de-precios-v2-diseno.md` · plan `docs/superpowers/plans/2026-11-06-modelo-de-precios-v2.md` · despliegue `docs/deploy.md` §35–§36
 - Cobros: dinero correcto [[0104-venta-neta-comision-al-vender-y-credito-de-subida]] (en `main`, desplegado como `v2.0.0`) · spec `docs/superpowers/specs/2026-11-09-cobros-dinero-correcto-diseno.md` · despliegue `docs/deploy.md` §37

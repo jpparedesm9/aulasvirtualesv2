@@ -8,6 +8,16 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
+## Rendimiento: revisión de qué falta para una experiencia rápida (2026-11-19) — SOLO LECTURA
+
+**Pedido por el usuario** («¿existe manera de que el sistema sea más rápido?»). Sin cambios de código; medidas en producción desde Ecuador. Detalle en [[rendimiento-frontend-diagnostico]] §5 y pendientes del backend en [[rendimiento-backend-auditoria]].
+
+- **Nuevo:** el catálogo de traducciones entero (320 KB, 95 KB con gzip) viaja en cada documento HTML; `/login` pesa 97 KB con gzip y casi todo es catálogo. Arreglo propuesto: mensajes por zona.
+- **Medido:** cada salto al backend cuesta 230–460 ms (Worker en `local-GYE`, backend en Alemania) frente a 60–90 ms sin backend. El *placement hint* no actúa y ya no ayudaría. Queda la fase 4 (región del backend).
+- **Menores:** `auth-methods` sin caché en `/login`; ruta fría de 1–4 s al caducar la caché del colo (fase 2b); `staleTimes.dynamic` sin definir.
+- **Backend, sin cambios desde la auditoría:** `myCourses` sigue llamando a `isHiddenFor` por curso; sin `connection-timeout` de Hikari; `compose.prod.yml` sin `mem_limit`, `stop_grace_period` ni ajuste de Postgres; tareas por institución cada 5, 10 y 30 s.
+- **Pendiente:** el usuario decide por dónde empezar.
+
 ## Rediseño estratégico de la landing (2026-11-19) — rama `claude/landing-page-green-cloud-logo-a59622`, SIN FUSIONAR
 
 **Pedido del usuario:** quitar las nubes decorativas (quedaban infantiles) y rediseñar la landing como software educativo premium. Decisión: [[0127-rediseno-estrategico-de-la-landing-sin-adornos]] (sigue a [[0126-marca-de-plataforma-verde-bosque-y-logo-de-nube]], que ya está en `main` y desplegada).
