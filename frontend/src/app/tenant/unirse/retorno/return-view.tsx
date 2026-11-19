@@ -4,20 +4,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Spinner } from '@/components/ui';
 import { Link } from '@/components/ui/link';
 import { membershipApi } from '@/lib/membership/api';
-import type { ReturnProvider } from './provider';
+import type { MemberSource } from '@/lib/membership/types';
 
 type State = 'checking' | 'ready' | 'pending' | 'failed' | 'error';
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * Vuelta del pago: concilia (POST /return) y sondea hasta 30 s mientras no se confirma (spec B §5). Con PayPal confirma PayPal; con PagoPlux
- * la activa el aviso del pagador de forma asíncrona y el mismo sondeo la ve pasar de PENDING a ACTIVE. `provider` solo cambia la redacción
- * (`PAGOPLUX` usa avisos que no nombran PayPal); sin él, la de PayPal de siempre.
+ * la activa el aviso del pagador de forma asíncrona y el mismo sondeo la ve pasar de PENDING a ACTIVE. La respuesta de `/return` trae la
+ * `source` de la fila y la redacción la sigue: los avisos nombran PayPal solo con `source === 'PAYPAL'`; antes de la primera respuesta (y con
+ * cualquier otra fuente o sin ella) la redacción es neutra.
  */
-export function ReturnView({ subscriptionId, provider = 'PAYPAL', pollMs = 2000, pollMaxMs = 30_000 }:
-  { subscriptionId: string | null; provider?: ReturnProvider; pollMs?: number; pollMaxMs?: number }) {
+export function ReturnView({ subscriptionId, pollMs = 2000, pollMaxMs = 30_000 }: { subscriptionId: string | null; pollMs?: number; pollMaxMs?: number }) {
   const t = useTranslations('membership.return');
-  const neutral = provider === 'PAGOPLUX';
+  const [source, setSource] = useState<MemberSource | null>(null);
+  const neutral = source !== 'PAYPAL';
   const tc = useTranslations('common');
   const [state, setState] = useState<State>(subscriptionId ? 'checking' : 'error');
   const mounted = useRef(true);
@@ -29,11 +30,13 @@ export function ReturnView({ subscriptionId, provider = 'PAYPAL', pollMs = 2000,
     setState('checking');
     try {
       let r = await membershipApi.afterReturn(subscriptionId);
+      if (mounted.current) setSource(r.source ?? null);
       for (let waited = 0; r.status === 'PENDING' && waited < pollMaxMs && mounted.current; waited += pollMs) {
         await sleep(pollMs);
         r = await membershipApi.afterReturn(subscriptionId);
       }
       if (!mounted.current) return;
+      setSource(r.source ?? null);
       setState(r.accountReady ? 'ready' : r.status === 'PENDING' ? 'pending' : 'failed');
     } catch {
       if (mounted.current) setState('error');

@@ -5,14 +5,15 @@ export type MemberSource = 'PAYPAL' | 'FREE' | 'MANUAL' | 'PAGOPLUX';
 /** Medio de pago de un alta (`JoinRequest.provider` del backend). Sin él decide el servidor: PayPal si está configurado, si no PagoPlux si está activo. */
 export type JoinProvider = 'PAYPAL' | 'PAGOPLUX';
 export interface PublicCourse { id: string; fullName: string; summary: string | null }
-/** `pagoPluxEnabled`: PagoPlux activo en la plataforma (el backend no dice si PayPal está configurado en la vista pública). */
-export interface PublicMembership { enabled: boolean; priceCents: number; title: string | null; benefits: string | null; courses: PublicCourse[]; pagoPluxEnabled: boolean }
+/** `pagoPluxEnabled`: PagoPlux activo en la plataforma; `paypalConfigured`: PayPal configurado. Con ambos, la página de alta ofrece solo los medios que hay. */
+export interface PublicMembership { enabled: boolean; priceCents: number; title: string | null; benefits: string | null; courses: PublicCourse[]; pagoPluxEnabled: boolean; paypalConfigured: boolean }
 export interface JoinBody { displayName: string; email: string; password: string; locale: string; provider?: JoinProvider }
 /** `approvalUrl`: aprobación de PayPal (https); `payUrl`: ruta relativa a `/pagar` de PagoPlux. Nulos los dos en un alta gratuita; una alta retomada puede traer solo `payUrl` aunque se eligiera PayPal. */
 export interface JoinResponse { subscriptionId: string; approvalUrl: string | null; confirmationSent: boolean; payUrl: string | null }
 /** «Renovar» (prepago con PagoPlux): la fila que se paga y la ruta relativa a `/pagar`. */
 export interface RenewResponse { subscriptionId: string; payUrl: string }
-export interface ReturnResponse { status: MemberStatus; accountReady: boolean }
+/** `source`: fuente de la fila que se consultó (decide la redacción de la página de retorno: PayPal o neutra). */
+export interface ReturnResponse { status: MemberStatus; accountReady: boolean; source: MemberSource }
 /** Quién pidió la baja (`CancelOrigin` del backend). */
 export type CancelOrigin = 'SELF' | 'ADMIN' | 'USER_SUSPENDED' | 'TENANT_SUSPENDED' | 'PAYPAL' | 'PLATFORM';
 /** Motivos de la lista que ofrece «Cancelar suscripción» (opcionales). */

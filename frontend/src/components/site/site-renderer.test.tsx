@@ -102,7 +102,7 @@ describe('SiteRenderer', () => {
   });
   describe('membership block', () => {
     const content = () => parse({ schemaVersion: 1, blocks: [{ id: 'mb', type: 'membership', props: {} }] });
-    const offer = { enabled: true, priceCents: 1500, title: 'Comunidad Pro', benefits: 'Cursos', courses: [], pagoPluxEnabled: false };
+    const offer = { enabled: true, priceCents: 1500, title: 'Comunidad Pro', benefits: 'Cursos', courses: [], pagoPluxEnabled: false, paypalConfigured: true };
     it('is painted with the open offer and links to /unirse', () => {
       const { container } = render(<SiteRenderer content={content()} {...props} membership={offer} />);
       expect(container.querySelector('[data-block="membership"]')).not.toBeNull();

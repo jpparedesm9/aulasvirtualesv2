@@ -332,6 +332,28 @@ describe('AlertDialog: confirmación asíncrona', () => {
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
   });
 
+  it('mientras corre la segunda opción el spinner es el suyo y la principal solo queda deshabilitada (y al revés)', async () => {
+    let finish!: () => void;
+    const onSecondary = vi.fn(() => new Promise<void>((r) => { finish = r; }));
+    const onConfirm = vi.fn(() => new Promise<void>((r) => { finish = r; }));
+    render(<AlertDialog defaultOpen><AlertDialogContent title="¿Cómo pagas?" confirmLabel="Principal" cancelLabel="No" secondaryLabel="Otra" onSecondary={onSecondary} onConfirm={onConfirm} /></AlertDialog>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Otra' }));
+    const other = screen.getByRole('button', { name: 'Otra' });
+    const main = screen.getByRole('button', { name: 'Principal' });
+    expect(other).toHaveAttribute('data-loading', 'true');
+    expect(main).not.toHaveAttribute('data-loading');
+    expect(main).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'No' })).toBeDisabled();
+    await act(async () => { finish(); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Otra' })).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Otra' })).not.toHaveAttribute('data-loading');
+    await userEvent.click(screen.getByRole('button', { name: 'Principal' }));
+    expect(screen.getByRole('button', { name: 'Principal' })).toHaveAttribute('data-loading', 'true');
+    expect(screen.getByRole('button', { name: 'Otra' })).not.toHaveAttribute('data-loading');
+    expect(screen.getByRole('button', { name: 'Otra' })).toBeDisabled();
+    await act(async () => { finish(); });
+  });
+
   it('sin segunda opción solo hay Cancelar y la principal', () => {
     render(<AlertDialog defaultOpen><AlertDialogContent title="¿Seguro?" confirmLabel="Sí" cancelLabel="No" onConfirm={vi.fn()} /></AlertDialog>);
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['No', 'Sí']);

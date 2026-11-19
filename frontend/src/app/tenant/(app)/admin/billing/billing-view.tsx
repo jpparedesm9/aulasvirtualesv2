@@ -30,6 +30,11 @@ type ReturnState = 'idle' | 'activating' | 'pending' | 'nothing' | 'cancelled';
 const STATUS_TONE: Record<SubscriptionStatus, 'success' | 'warning' | 'neutral'> = { ACTIVE: 'success', PAST_DUE: 'warning', PENDING: 'warning', CANCELLED: 'neutral', EXPIRED: 'neutral' };
 const MAX_REASON_TEXT = 500;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/**
+ * Tras `location.assign` el navegador aún tarda en abandonar la página: la acción de PagoPlux (síncrona) sigue «en curso» ese rato para que
+ * el diálogo no se rehabilite y un segundo clic no repita la navegación. Si la navegación no llega a ocurrir, el diálogo vuelve a quedar libre.
+ */
+const NAVIGATION_HOLD_MS = 5000;
 
 /** Unidades de un paquete o crédito en texto: «1 000 consultas de IA», «1 000 minutos de reunión»… */
 function unitsLabel(t: ReturnType<typeof useTranslations<'admin.billing'>>, kind: CreditKind, n: number): string {
@@ -60,8 +65,12 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
   // Medios de pago: con PagoPlux activo se paga en `/pagar` (navegación completa) y, si PayPal también está configurado, se ofrece además PayPal
   // (su camino de siempre). Sin PagoPlux los diálogos son los de PayPal de antes.
   const pagoPlux = data.pagoPluxEnabled;
-  const bothMethods = pagoPlux && data.paypalConfigured;
   const canCharge = data.paypalConfigured || pagoPlux;
+  // Con un plan de PayPal vigente el backend rechaza el plan de PagoPlux (409) y su texto de cambio/crédito es el de PayPal: el diálogo del plan
+  // deja solo PayPal (los paquetes no tienen esa regla). Si PayPal no está configurado no queda otra acción y PagoPlux se mantiene.
+  const planPagoPlux = pagoPlux && !(current?.source === 'PAYPAL' && data.paypalConfigured);
+  const planBoth = planPagoPlux && data.paypalConfigured;
+  const packBoth = pagoPlux && data.paypalConfigured;
   // El checkout abierto (aprobación iniciada y no terminada) llega aparte en `pending`: no es un plan vigente ni un cambio programado.
   const pendingSub = data.pending;
   const active = current;
@@ -155,8 +164,8 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
   };
 
   // PagoPlux no llama a la API desde aquí: `/pagar` crea el pedido, cobra y vuelve a esta pantalla.
-  const payPlanWithPagoPlux = () => { if (choosing) goToCheckout(checkoutUrl('PLAN', `${choosing.code}:${period}`, '/admin/billing')); };
-  const payPackWithPagoPlux = () => { if (buying) goToCheckout(checkoutUrl('PACK', buying.code, '/admin/billing')); };
+  const payPlanWithPagoPlux = async () => { if (!choosing) return; goToCheckout(checkoutUrl('PLAN', `${choosing.code}:${period}`, '/admin/billing')); await sleep(NAVIGATION_HOLD_MS); };
+  const payPackWithPagoPlux = async () => { if (!buying) return; goToCheckout(checkoutUrl('PACK', buying.code, '/admin/billing')); await sleep(NAVIGATION_HOLD_MS); };
 
   const checkoutMessage = (e: unknown): string => {
     if (isApiError(e)) {
@@ -240,10 +249,10 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
   };
 
   // Con PagoPlux activo el diálogo del plan explica el prepago y, si PayPal también se ofrece, añade lo de PayPal (el texto de siempre).
-  const planBody = (plan: PriceView) => (pagoPlux ? (
+  const planBody = (plan: PriceView) => (planPagoPlux ? (
     <div className="grid gap-4">
       <p>{t('pagoPluxBody', { period })}</p>
-      {bothMethods ? <p>{confirmBody(plan)}</p> : null}
+      {planBoth ? <p>{confirmBody(plan)}</p> : null}
     </div>
   ) : confirmBody(plan));
 
@@ -422,8 +431,8 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
       <AlertDialog open={choosing !== null} onOpenChange={(o) => { if (!o) setChoosing(null); }}>
         {choosing ? (
           <AlertDialogContent title={t('chooseConfirmTitle', { plan: choosing.name })} description={planBody(choosing)}
-            confirmLabel={pagoPlux ? t('payWithPagoPlux') : t('goToPaypal')} cancelLabel={tc('cancel')} onConfirm={pagoPlux ? payPlanWithPagoPlux : confirmChoose}
-            secondaryLabel={bothMethods ? t('payWithPaypal') : undefined} onSecondary={bothMethods ? confirmChoose : undefined} className={bothMethods ? 'max-w-lg' : undefined} />
+            confirmLabel={planPagoPlux ? t('payWithPagoPlux') : t('goToPaypal')} cancelLabel={tc('cancel')} onConfirm={planPagoPlux ? payPlanWithPagoPlux : confirmChoose}
+            secondaryLabel={planBoth ? t('payWithPaypal') : undefined} onSecondary={planBoth ? confirmChoose : undefined} className={planBoth ? 'max-w-lg' : undefined} />
         ) : null}
       </AlertDialog>
 
@@ -431,7 +440,7 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
         {buying ? (
           <AlertDialogContent title={t('packBuyTitle', { plan: buying.name, name: buying.name })} description={t(pagoPlux ? 'packBuyBodyChoice' : 'packBuyBody', { price: formatUsd(buying.priceCents, locale) })}
             confirmLabel={pagoPlux ? t('payWithPagoPlux') : t('goToPaypal')} cancelLabel={tc('cancel')} onConfirm={pagoPlux ? payPackWithPagoPlux : confirmBuy}
-            secondaryLabel={bothMethods ? t('payWithPaypal') : undefined} onSecondary={bothMethods ? confirmBuy : undefined} className={bothMethods ? 'max-w-lg' : undefined} />
+            secondaryLabel={packBoth ? t('payWithPaypal') : undefined} onSecondary={packBoth ? confirmBuy : undefined} className={packBoth ? 'max-w-lg' : undefined} />
         ) : null}
       </AlertDialog>
 

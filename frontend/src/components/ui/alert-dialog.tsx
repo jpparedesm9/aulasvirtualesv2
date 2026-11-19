@@ -34,9 +34,13 @@ export interface AlertDialogContentProps extends Omit<ComponentProps<typeof A.Co
  */
 export function AlertDialogContent({ title, description, body, confirmLabel, cancelLabel, onConfirm, secondaryLabel, onSecondary, onError, tone = 'default', loading, className, onEscapeKeyDown, onCloseAutoFocus, ...props }: AlertDialogContentProps) {
   const focusReturn = useFocusReturn(onCloseAutoFocus);
-  const [busy, setBusy] = useState(false);
-  const pending = loading || busy;
-  const run = async (action: () => void | Promise<void>) => { setBusy(true); try { await action(); } catch (err) { onError?.(err); } finally { setBusy(false); } };
+  // Qué acción corre ahora: el spinner es del botón pulsado y todo lo demás queda deshabilitado mientras tanto.
+  const [running, setRunning] = useState<'primary' | 'secondary' | null>(null);
+  const pending = loading || running !== null;
+  const run = async (which: 'primary' | 'secondary', action: () => void | Promise<void>) => {
+    setRunning(which);
+    try { await action(); } catch (err) { onError?.(err); } finally { setRunning(null); }
+  };
   return (
     <A.Portal>
       <A.Overlay className={overlayClassName} />
@@ -48,12 +52,12 @@ export function AlertDialogContent({ title, description, body, confirmLabel, can
         <div className="mt-9 flex flex-col-reverse gap-4 sm:flex-row sm:flex-wrap sm:justify-end">
           <A.Cancel asChild><Button variant="secondary" disabled={pending}>{cancelLabel}</Button></A.Cancel>
           {secondaryLabel && onSecondary ? (
-            <A.Action asChild onClick={(e) => { e.preventDefault(); void run(onSecondary); }}>
-              <Button variant="secondary" disabled={pending}>{secondaryLabel}</Button>
+            <A.Action asChild onClick={(e) => { e.preventDefault(); void run('secondary', onSecondary); }}>
+              <Button variant="secondary" loading={running === 'secondary'} disabled={pending}>{secondaryLabel}</Button>
             </A.Action>
           ) : null}
-          <A.Action asChild onClick={(e) => { e.preventDefault(); void run(onConfirm); }}>
-            <Button variant={tone === 'danger' ? 'danger' : 'primary'} loading={pending}>{confirmLabel}</Button>
+          <A.Action asChild onClick={(e) => { e.preventDefault(); void run('primary', onConfirm); }}>
+            <Button variant={tone === 'danger' ? 'danger' : 'primary'} loading={loading || running === 'primary'} disabled={pending}>{confirmLabel}</Button>
           </A.Action>
         </div>
       </A.Content>

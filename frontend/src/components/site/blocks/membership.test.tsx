@@ -6,7 +6,7 @@ import { MembershipBlock } from './membership';
 
 const ctx = { locale: 'es', defaultLocale: 'es', assets: {} };
 const block = (title?: Record<string, string>): MembershipBlockType => ({ id: 'm', type: 'membership', props: title ? { title } : {} });
-const offer = (over: Partial<PublicMembership> = {}): PublicMembership => ({ enabled: true, priceCents: 1500, title: 'Comunidad Pro', benefits: 'Todos los cursos\nForo', courses: [], pagoPluxEnabled: false, ...over });
+const offer = (over: Partial<PublicMembership> = {}): PublicMembership => ({ enabled: true, priceCents: 1500, title: 'Comunidad Pro', benefits: 'Todos los cursos\nForo', courses: [], pagoPluxEnabled: false, paypalConfigured: true, ...over });
 
 describe('MembershipBlock', () => {
   it('shows the price, the benefits and the join button', async () => {

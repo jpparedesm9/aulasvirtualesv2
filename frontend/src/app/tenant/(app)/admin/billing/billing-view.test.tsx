@@ -545,6 +545,79 @@ describe('BillingView · medio de pago (PagoPlux y PayPal)', () => {
     expect(within(screen.getByRole('heading', { name: 'Básico' }).closest('[data-plan]') as HTMLElement).getByRole('button', { name: 'Elegir' })).toBeEnabled();
   });
 
+  it('pagoPluxHiddenWhileAPayPalPlanIsLive: with a live PayPal plan the plan dialog keeps only the PayPal action and its text', async () => {
+    const preview = { upgrade: true, creditCents: 500, firstChargeAt: '2026-11-20T12:00:00Z' };
+    mockApi({ [`GET ${previewUrl('PRO')}`]: () => Response.json(preview) });
+    render(<BillingView initial={both({ ...paid(), pagoPluxEnabled: true })} locale="es" paypalReturn={null} />);
+    const dialog = await openPlan('Pro');
+    expect(dialog.getByRole('button', { name: 'Continuar a PayPal' })).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: /PagoPlux/ })).toBeNull();
+    expect(dialog.queryByText(/por adelantado/)).toBeNull();
+    expect(await dialog.findByText(/Lo que queda de tu plan actual/)).toBeInTheDocument();
+  });
+
+  it('pagoPluxHiddenWhileAPayPalPlanIsLive: also when that PayPal plan is already cancelled for the end of the period', async () => {
+    mockApi({ [`GET ${previewUrl('PRO')}`]: () => Response.json({ upgrade: false, creditCents: 0, firstChargeAt: '2026-11-20T12:00:00Z' }) });
+    render(<BillingView initial={both({ ...paid({ current: sub({ cancelAtPeriodEnd: true }) }), pagoPluxEnabled: true })} locale="es" paypalReturn={null} />);
+    const dialog = await openPlan('Pro');
+    expect(dialog.queryByRole('button', { name: /PagoPlux/ })).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Continuar a PayPal' })).toBeInTheDocument();
+  });
+
+  it('a live PayPal plan does not hide PagoPlux for packs (the backend does not block them)', async () => {
+    mockApi({});
+    render(<BillingView initial={both({ ...paid(), packs: [pack], pagoPluxEnabled: true })} locale="es" paypalReturn={null} />);
+    const dialog = await openPack();
+    expect(dialog.getByRole('button', { name: 'Pagar con PagoPlux' })).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Pagar con PayPal' })).toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<BillingOverview> | null]>([
+    ['no plan (free)', null],
+    ['a coupon plan', { current: sub({ source: 'COUPON' }) }],
+    ['an assigned plan', { current: sub({ source: 'MANUAL' }) }],
+    ['a PagoPlux plan', { current: sub({ source: 'PAGOPLUX' }) }],
+  ])('pagoPluxShownWhenNoLivePayPalPlan: with %s both actions are offered', async (_name, over) => {
+    mockApi({ [`GET ${previewUrl('PRO')}`]: () => Response.json({ upgrade: false, creditCents: 0, firstChargeAt: '2026-11-20T12:00:00Z' }) });
+    const initial = over ? both({ ...paid(over), pagoPluxEnabled: true }) : both();
+    render(<BillingView initial={initial} locale="es" paypalReturn={null} />);
+    const dialog = await openPlan('Pro');
+    expect(dialog.getByRole('button', { name: 'Pagar con PagoPlux' })).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Pagar con PayPal' })).toBeInTheDocument();
+  });
+
+  it('with a live PayPal plan and no PayPal configured PagoPlux stays (there would be no action left)', async () => {
+    mockApi({});
+    render(<BillingView initial={both({ ...paid(), paypalConfigured: false, pagoPluxEnabled: true })} locale="es" paypalReturn={null} />);
+    const dialog = await openPlan('Pro');
+    expect(dialog.getByRole('button', { name: 'Pagar con PagoPlux' })).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: /PayPal/ })).toBeNull();
+  });
+
+  it('a double click on a PagoPlux action navigates once and the dialog stays busy while the browser leaves', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    mockApi({});
+    render(<BillingView initial={both({ packs: [pack] })} locale="es" paypalReturn={null} />);
+    const plan = await openPlan();
+    const go = plan.getByRole('button', { name: 'Pagar con PagoPlux' });
+    await userEvent.dblClick(go);
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(go).toBeDisabled();
+    expect(plan.getByRole('button', { name: 'Pagar con PayPal' })).toBeDisabled();
+    expect(plan.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+  });
+
+  it('a double click on the PagoPlux action of a pack navigates once', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    mockApi({});
+    render(<BillingView initial={both({ packs: [pack] })} locale="es" paypalReturn={null} />);
+    const dialog = await openPack();
+    await userEvent.dblClick(dialog.getByRole('button', { name: 'Pagar con PagoPlux' }));
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
   it('a PagoPlux credit in the history shows its source', () => {
     mockApi({});
     const credit = { id: 'c1', kind: 'AI' as const, units: 1000, source: 'PAGOPLUX' as const, reference: 'PAGOPLUX t-1', note: null, createdAt: '2026-10-01T00:00:00Z' };

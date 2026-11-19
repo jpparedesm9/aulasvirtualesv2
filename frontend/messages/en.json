@@ -2104,6 +2104,7 @@
       "payWithPagoPlux": "Pay with PagoPlux",
       "payWithPaypal": "Pay with PayPal",
       "choiceNote": "With PagoPlux you pay one month and pay again to renew; with PayPal the monthly payment renews by itself. You can cancel anytime.",
+      "pagoPluxNote": "You pay one month with PagoPlux and come back here. To renew, you pay again when it ends. You can cancel anytime.",
       "inProgress": "You already have a sign-up in progress or an account at this institution. If you started with PayPal, finish the PayPal payment or wait a few minutes to choose another payment method.",
       "paypalUnavailable": "PayPal is not available at this institution. Pay with PagoPlux.",
       "checkEmailTitle": "Check your email",
