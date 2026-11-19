@@ -15,8 +15,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * Oferta de membresía (spec B §4.1). Abrir la venta exige el plan Comunidad vigente ({@code Entitlement.sellingEnabled}); un precio
- * > 0 exige PayPal configurado. El plan de PayPal se crea perezosamente con la primera alta y solo para el precio vigente; cambiar
- * el precio lo anula y solo afecta a miembros nuevos (cada suscripción guarda su plan y su precio).
+ * > 0 exige un medio de cobro: PayPal configurado o PagoPlux activo (Ruling 13; sin ninguno, 503 {@code PAYPAL_NOT_CONFIGURED}). El plan
+ * de PayPal se crea perezosamente con la primera alta de PayPal (nunca para PagoPlux) y solo para el precio vigente; cambiar el precio lo
+ * anula y solo afecta a miembros nuevos (cada suscripción guarda su plan y su precio).
  */
 @Service
 public class MembershipOfferService {
@@ -65,7 +66,7 @@ public class MembershipOfferService {
     public OfferView update(UUID tenantId, boolean enabled, int priceCents, String title, String benefits) {
         if (priceCents < 0 || priceCents > MAX_PRICE_CENTS) throw new DomainException(ErrorCode.VALIDATION, "priceCents");
         if (enabled && !entitlements.current(tenantId).sellingEnabled()) throw new DomainException(ErrorCode.MEMBERSHIP_NOT_IN_PLAN);
-        if (enabled && priceCents > 0 && !paypal.configured()) throw new DomainException(ErrorCode.PAYPAL_NOT_CONFIGURED);
+        if (enabled && priceCents > 0 && !paypal.configured() && !pagoPlux.enabled()) throw new DomainException(ErrorCode.PAYPAL_NOT_CONFIGURED);
         offers.upsert(tenantId, enabled, priceCents, blankToNull(title), blankToNull(benefits));
         return view(tenantId);
     }

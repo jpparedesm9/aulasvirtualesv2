@@ -170,11 +170,11 @@ public class TenantMembershipController {
         return new MyMembership(join.publicView(tenantId, false), join.mine(tenantId, userId).map(MemberView::of).orElse(null));
     }
 
-    /** Alta con sesión; cuerpo opcional con el medio de pago ({@code PAYPAL} por omisión o {@code PAGOPLUX}). */
+    /** Alta con sesión; cuerpo opcional con el medio de pago ({@code PAYPAL} o {@code PAGOPLUX}; sin él, {@link MembershipJoinService#pagoPluxFor}). */
     @PostMapping("/join")
     public JoinResponse joinSignedIn(@Valid @RequestBody(required = false) SignedInJoinRequest body) {
         UUID tenantId = TenantContext.require();
-        return JoinResponse.of(body != null && body.pagoPlux() ? join.joinSignedInPrepaid(tenantId, userId()) : join.joinSignedIn(tenantId, userId()));
+        return JoinResponse.of(join.pagoPluxFor(body == null ? null : body.provider()) ? join.joinSignedInPrepaid(tenantId, userId()) : join.joinSignedIn(tenantId, userId()));
     }
 
     /**

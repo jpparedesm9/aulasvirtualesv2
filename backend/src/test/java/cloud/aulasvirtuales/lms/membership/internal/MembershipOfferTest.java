@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,6 +74,47 @@ class MembershipOfferTest extends MembershipTestSupport {
         settings.clear(rootId, SettingKeys.PAYPAL_CLIENT_SECRET);
         assertThat(put(offer(true, 1500)).getResponse().getStatus()).isEqualTo(503);
         assertThat(put(offer(true, 0)).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    /** Ruling 13: con solo PagoPlux activo se puede abrir una oferta de pago (sin crear nada en PayPal). */
+    @Test
+    void aPaidOfferCanBeOpenedWithOnlyPagoPluxEnabled() {
+        community();
+        settings.clear(rootId, SettingKeys.PAYPAL_CLIENT_SECRET);
+        PagoPluxTestSettings.configure(settings, rootId);
+        try {
+            assertThat(put(offer(true, 1500)).getResponse().getStatus()).isEqualTo(200);
+            MvcTestResult read = api.get(admin, "/api/tenant/membership/offer");
+            assertThat(TenantApi.<Boolean>json(read, "$.enabled")).isTrue();
+            assertThat(TenantApi.<Boolean>json(read, "$.sellingEnabled")).isTrue();
+            assertThat(TenantApi.<Boolean>json(read, "$.paypalConfigured")).isFalse();
+            assertThat(TenantApi.<Boolean>json(read, "$.pagoPluxEnabled")).isTrue();
+            assertThat(offerService.open(t.tenantId())).isTrue();
+            assertThat(FakePayPal.get().planCount()).isZero();
+        } finally {
+            PagoPluxTestSettings.clear(settings, rootId);
+        }
+    }
+
+    @Test
+    void aPaidOfferStillNeedsAProviderWhenNeitherIsConfigured() {
+        community();
+        settings.clear(rootId, SettingKeys.PAYPAL_CLIENT_SECRET);
+        MvcTestResult r = put(offer(true, 1500));
+        assertThat(r.getResponse().getStatus()).isEqualTo(503);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo("PAYPAL_NOT_CONFIGURED");
+        assertThat(put(offer(true, 0)).getResponse().getStatus()).isEqualTo(200);
+        assertThat(put(offer(false, 1500)).getResponse().getStatus()).isEqualTo(200);   // guardar cerrada sigue valiendo
+    }
+
+    @Test
+    void payPalOnlyOfferBehaviorIsUnchanged() {
+        community();   // PayPal configurado, PagoPlux no
+        assertThat(put(offer(true, 1500)).getResponse().getStatus()).isEqualTo(200);
+        MvcTestResult read = api.get(admin, "/api/tenant/membership/offer");
+        assertThat(TenantApi.<Boolean>json(read, "$.paypalConfigured")).isTrue();
+        assertThat(TenantApi.<Boolean>json(read, "$.pagoPluxEnabled")).isFalse();
+        assertThat(FakePayPal.get().planCount()).isZero();   // el plan sigue siendo perezoso
     }
 
     @Test

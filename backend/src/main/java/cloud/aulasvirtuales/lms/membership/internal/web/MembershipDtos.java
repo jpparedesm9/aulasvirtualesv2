@@ -25,19 +25,18 @@ public final class MembershipDtos {
     public record OfferUpdate(@NotNull Boolean enabled, @NotNull @Min(0) @Max(100_000) Integer priceCents, @Size(max = 80) String title,
                               @Size(max = 600) String benefits) { }
 
-    /** Medio de pago de un alta: {@code PAYPAL} (por omisión) o {@code PAGOPLUX}; cualquier otro valor, 422. */
+    /**
+     * Medio de pago de un alta: {@code PAYPAL} o {@code PAGOPLUX}; cualquier otro valor, 422. Sin él decide el servidor
+     * ({@code MembershipJoinService.pagoPluxFor}): PayPal si está configurado, si no PagoPlux si está activo.
+     */
     static final String PROVIDERS = "PAYPAL|PAGOPLUX";
 
     /** {@code provider} opcional (ver {@link #PROVIDERS}); con una oferta gratuita se ignora. */
     public record JoinRequest(@NotBlank @Size(max = 120) String displayName, @NotBlank @Email @Size(max = 254) String email,
                               @NotBlank @Size(max = 128) String password, @Pattern(regexp = "es|en") String locale,
-                              @Pattern(regexp = PROVIDERS) String provider) {
-        public boolean pagoPlux() { return "PAGOPLUX".equals(provider); }
-    }
+                              @Pattern(regexp = PROVIDERS) String provider) { }
     /** Cuerpo opcional del alta con sesión: solo el medio de pago. */
-    public record SignedInJoinRequest(@Pattern(regexp = PROVIDERS) String provider) {
-        public boolean pagoPlux() { return "PAGOPLUX".equals(provider); }
-    }
+    public record SignedInJoinRequest(@Pattern(regexp = PROVIDERS) String provider) { }
     /**
      * {@code approvalUrl}: enlace de aprobación de PayPal; {@code payUrl}: ruta relativa a {@code /pagar} de PagoPlux (la valida el
      * frontend). Nulos los dos en un alta gratuita.

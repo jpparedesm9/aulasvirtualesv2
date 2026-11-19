@@ -61,6 +61,12 @@ public class MembershipJoinService {
     static final Duration PAGOPLUX_RESUME_MAX_AGE = Duration.ofHours(23);
     /** Retorno del alta pública tras {@code /pagar} (la página de retorno consulta el estado con {@code sub}). */
     static final String PUBLIC_RETURN_PATH = "/unirse/retorno?sub=";
+    /**
+     * Edad mínima de una PENDING de PayPal para cambiarla por PagoPlux (Ruling 14): más joven, la pestaña de aprobación de PayPal puede
+     * seguir abierta y aprobarla después de cerrarla aquí (cobro del primer ciclo sobre una fila cerrada y una cuenta borrada); se
+     * responde el conflicto de «alta en curso» de cada vía.
+     */
+    static final Duration PAYPAL_SWITCH_MIN_AGE = Duration.ofMinutes(15);
     static final int MAX_PUBLIC_COURSES = 50;
 
     public record PublicCourse(UUID id, String fullName, String summary) { }
@@ -98,6 +104,15 @@ public class MembershipJoinService {
         this.offers = offers; this.offerStore = offerStore; this.subs = subs; this.lifecycle = lifecycle; this.accounts = accounts;
         this.confirmations = confirmations; this.paypal = paypal; this.courses = courses; this.tenants = tenants;
         this.tx = new TransactionTemplate(txManager);
+    }
+
+    /**
+     * ¿Se cobra con PagoPlux? Un medio explícito ({@code PAYPAL}/{@code PAGOPLUX}) siempre se respeta. Sin él: PayPal si está configurado;
+     * si no, PagoPlux si está activo (plataforma solo con PagoPlux, Ruling 13); si no, PayPal (y su error de siempre si hace falta).
+     */
+    public boolean pagoPluxFor(String provider) {
+        if (provider != null) return "PAGOPLUX".equals(provider);
+        return !paypal.configured() && pagoPlux.enabled();
     }
 
     /**
@@ -185,7 +200,8 @@ public class MembershipJoinService {
      * <p>Una PENDING de PagoPlux nunca se cierra aquí (Ruling 3): un cobro iniciado en el Paybox puede estar en camino y solo el repaso
      * la retira, a las 48 h. Se retoma (mismo {@code payUrl}) mientras tenga menos de {@link #PAGOPLUX_RESUME_MAX_AGE}, pida el alta el
      * medio que pida; más vieja, 409 MEMBERSHIP_EXISTS. Al revés, quien empezó con PayPal y vuelve eligiendo PagoPlux ({@code prepaid})
-     * retira la PENDING de PayPal por la misma vía del repaso (si PayPal ya la aprobó, se concilia y la cuenta queda: 409) y empieza de nuevo.
+     * retira la PENDING de PayPal por la misma vía del repaso (si PayPal ya la aprobó, se concilia y la cuenta queda: 409) y empieza de nuevo,
+     * pero solo si esa PENDING tiene al menos {@link #PAYPAL_SWITCH_MIN_AGE}; más joven, 409 MEMBERSHIP_EXISTS (Ruling 14).
      */
     private Optional<JoinResult> resume(UUID tenantId, UserAccount u, String password, boolean prepaid) {
         Optional<MemberSub> open = subs.openOf(tenantId, u.id()).filter(s -> s.status() == SubscriptionStatus.PENDING);
@@ -197,7 +213,9 @@ public class MembershipJoinService {
             if (s.createdAt().isBefore(Instant.now().minus(PAGOPLUX_RESUME_MAX_AGE))) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);
             return Optional.of(JoinResult.pagoPlux(s.id(), PUBLIC_RETURN_PATH + s.id()));
         }
-        if (s.createdAt().isBefore(Instant.now().minus(RESUME_MAX_AGE)) || (prepaid && s.source() == MemberSource.PAYPAL)) {
+        boolean switching = prepaid && s.source() == MemberSource.PAYPAL;
+        if (switching && s.createdAt().isAfter(Instant.now().minus(PAYPAL_SWITCH_MIN_AGE))) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);
+        if (s.createdAt().isBefore(Instant.now().minus(RESUME_MAX_AGE)) || switching) {
             lifecycle.abandonPending(s);
             return Optional.empty();
         }
@@ -238,7 +256,8 @@ public class MembershipJoinService {
 
     /**
      * Alta con sesión pagada con PagoPlux: la PENDING {@code PAGOPLUX} del usuario (la suya si ya la tiene; si tenía una PENDING de PayPal
-     * sin aprobar, se retira como un checkout abandonado) con {@code payUrl} de vuelta a {@value MemberSubscriptionService#KEEP_RETURN_PATH}.
+     * sin aprobar y de al menos {@link #PAYPAL_SWITCH_MIN_AGE}, se retira como un checkout abandonado; más joven, 409 BILLING_STATE) con
+     * {@code payUrl} de vuelta a {@value MemberSubscriptionService#KEEP_RETURN_PATH}.
      * Otra abierta, 409 BILLING_STATE (como el alta de PayPal). Oferta gratuita: el alta gratuita de siempre. 503 sin PagoPlux.
      */
     public JoinResult joinSignedInPrepaid(UUID tenantId, UUID userId) {
@@ -249,6 +268,8 @@ public class MembershipJoinService {
         if (open.isPresent() && open.get().status() == SubscriptionStatus.PENDING && open.get().succeedsId() == null) {
             MemberSub s = open.get();
             if (s.source() == MemberSource.PAGOPLUX) return JoinResult.pagoPlux(s.id(), MemberSubscriptionService.KEEP_RETURN_PATH);
+            boolean young = s.createdAt().isAfter(Instant.now().minus(PAYPAL_SWITCH_MIN_AGE));
+            if (s.source() == MemberSource.PAYPAL && young) throw new DomainException(ErrorCode.BILLING_STATE);   // Ruling 14: alta de PayPal en curso
             if (s.source() == MemberSource.PAYPAL && !lifecycle.abandonPending(s).status().open()) open = subs.openOf(tenantId, userId);
         }
         if (open.isPresent()) throw new DomainException(ErrorCode.BILLING_STATE);

@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
@@ -198,11 +199,38 @@ class MembershipPagoPluxJoinTest extends MembershipTestSupport {
         assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.ACTIVE);
     }
 
-    /** Quien empezó con PayPal y vuelve eligiendo PagoPlux: la PENDING de PayPal se retira por la vía del repaso y empieza un alta nueva. */
+    private void ageRow(String id, String interval) {
+        superuser("UPDATE member_subscription SET created_at = now() - interval '" + interval + "' WHERE id = '" + id + "'");
+    }
+
+    /** Ruling 14: una PENDING de PayPal de menos de 15 min no se cambia por PagoPlux (la pestaña de aprobación puede seguir abierta). */
     @Test
-    void aPendingPayPalJoinCanSwitchToPagoPlux() {
+    void switchFromAYoungPayPalPendingRowIsRefused() {
+        assertThat(MembershipJoinService.PAYPAL_SWITCH_MIN_AGE).isEqualTo(java.time.Duration.ofMinutes(15));
+        paidOffer();
+        String paypalId = TenantApi.json(join("ppj8a@x.test", "ClaveSocia123", null), "$.subscriptionId");
+        ageRow(paypalId, "14 minutes");
+        MvcTestResult r = join("ppj8a@x.test", "ClaveSocia123", "PAGOPLUX");
+        assertThat(r.getResponse().getStatus()).isEqualTo(409);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo("MEMBERSHIP_EXISTS");
+        assertThat(sub(paypalId).status()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(account("ppj8a@x.test")).isPresent();
+        assertThat(subsOfTenant()).isEqualTo(1);
+        // con sesión: el conflicto de esa vía
+        String token = signedIn("ppj8auser");
+        String signedPayPal = TenantApi.json(api.post(token, "/api/tenant/membership/join", "{\"provider\":\"PAYPAL\"}"), "$.subscriptionId");
+        MvcTestResult signed = api.post(token, "/api/tenant/membership/join", "{\"provider\":\"PAGOPLUX\"}");
+        assertThat(signed.getResponse().getStatus()).isEqualTo(409);
+        assertThat(TenantApi.<String>json(signed, "$.code")).isEqualTo("BILLING_STATE");
+        assertThat(sub(signedPayPal).status()).isEqualTo(SubscriptionStatus.PENDING);
+    }
+
+    /** Pasados 15 min, quien empezó con PayPal y vuelve eligiendo PagoPlux retira la PENDING de PayPal (vía del repaso) y empieza de nuevo. */
+    @Test
+    void switchFromAnOlderPayPalPendingRowStillWorks() {
         paidOffer();
         String paypalId = TenantApi.json(join("ppj8@x.test", "ClaveSocia123", null), "$.subscriptionId");
+        ageRow(paypalId, "16 minutes");
         MvcTestResult r = join("ppj8@x.test", "ClaveSocia123", "PAGOPLUX");
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         String id = TenantApi.json(r, "$.subscriptionId");
@@ -212,6 +240,70 @@ class MembershipPagoPluxJoinTest extends MembershipTestSupport {
         assertThat(sub(id).userId()).isEqualTo(account("ppj8@x.test").orElseThrow().id());
         // la de PayPal seguía sin aprobar: se cerró sin baja allí
         assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + sub(paypalId).paypalSubscriptionId() + "/cancel")).isZero();
+        // con sesión, igual: la PENDING de PayPal se retira y queda la de PagoPlux
+        String token = signedIn("ppj8user");
+        String signedPayPal = TenantApi.json(api.post(token, "/api/tenant/membership/join", "{\"provider\":\"PAYPAL\"}"), "$.subscriptionId");
+        ageRow(signedPayPal, "16 minutes");
+        MvcTestResult signed = api.post(token, "/api/tenant/membership/join", "{\"provider\":\"PAGOPLUX\"}");
+        assertThat(signed.getResponse().getStatus()).isEqualTo(200);
+        assertThat(sub(signedPayPal).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(sub(TenantApi.json(signed, "$.subscriptionId")).source()).isEqualTo(MemberSource.PAGOPLUX);
+        assertThat(account("ppj8user")).isPresent();   // la cuenta ya existía: nunca se borra
+    }
+
+    // ------------------------------------------------------------------ medio por omisión (Ruling 13)
+
+    private void payPalNotConfigured() { settings.clear(rootId, SettingKeys.PAYPAL_CLIENT_SECRET); }
+
+    @Test
+    void absentProviderDefaultsToPagoPluxOnAPagoPluxOnlyPlatform() {
+        paidOffer();
+        payPalNotConfigured();
+        MvcTestResult r = join("ppj16@x.test", "ClaveSocia123", null);
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        String id = TenantApi.json(r, "$.subscriptionId");
+        assertThat(TenantApi.<String>json(r, "$.payUrl")).isEqualTo(payUrl(id, "/unirse/retorno?sub=" + id));
+        assertThat(sub(id).source()).isEqualTo(MemberSource.PAGOPLUX);
+        String token = signedIn("ppj16user");
+        for (String body : new String[] {"{}", ""}) {
+            MvcTestResult signed = body.isEmpty() ? mvc.post().uri("/api/tenant/membership/join").header("Host", t.host())
+                    .header("Authorization", "Bearer " + token).exchange() : api.post(token, "/api/tenant/membership/join", body);
+            assertThat(signed.getResponse().getStatus()).isEqualTo(200);
+            String signedId = TenantApi.json(signed, "$.subscriptionId");
+            assertThat(TenantApi.<String>json(signed, "$.payUrl")).isEqualTo(payUrl(signedId, "/profile/membership"));
+            assertThat(sub(signedId).source()).isEqualTo(MemberSource.PAGOPLUX);
+        }
+        assertThat(paypalRequests()).isZero();
+    }
+
+    @Test
+    void absentProviderStillDefaultsToPayPalWhenPayPalIsConfigured() {
+        paidOffer();   // PayPal y PagoPlux configurados
+        MvcTestResult r = join("ppj17@x.test", "ClaveSocia123", null);
+        assertThat(TenantApi.<String>json(r, "$.approvalUrl")).startsWith(FakePayPal.get().baseUrl() + "/approve/");
+        assertThat(sub(TenantApi.json(r, "$.subscriptionId")).source()).isEqualTo(MemberSource.PAYPAL);
+        String token = signedIn("ppj17user");
+        MvcTestResult signed = api.post(token, "/api/tenant/membership/join", "{}");
+        assertThat(TenantApi.<String>json(signed, "$.approvalUrl")).startsWith(FakePayPal.get().baseUrl() + "/approve/");
+        assertThat(TenantApi.<Object>json(signed, "$.payUrl")).isNull();
+    }
+
+    @Test
+    void explicitProviderIsHonored() {
+        paidOffer();
+        // con los dos configurados, PAGOPLUX explícito es PagoPlux
+        MvcTestResult pp = join("ppj18@x.test", "ClaveSocia123", "PAGOPLUX");
+        assertThat(sub(TenantApi.json(pp, "$.subscriptionId")).source()).isEqualTo(MemberSource.PAGOPLUX);
+        // sin PayPal, PAYPAL explícito no cae en PagoPlux: el error de PayPal de siempre y sin cuenta
+        payPalNotConfigured();
+        MvcTestResult paypal = join("ppj19@x.test", "ClaveSocia123", "PAYPAL");
+        assertThat(paypal.getResponse().getStatus()).isEqualTo(503);
+        assertThat(TenantApi.<String>json(paypal, "$.code")).isEqualTo("PAYPAL_NOT_CONFIGURED");
+        assertThat(account("ppj19@x.test")).isEmpty();
+        String token = signedIn("ppj19user");
+        MvcTestResult signed = api.post(token, "/api/tenant/membership/join", "{\"provider\":\"PAYPAL\"}");
+        assertThat(signed.getResponse().getStatus()).isEqualTo(503);
+        assertThat(TenantApi.<String>json(signed, "$.code")).isEqualTo("PAYPAL_NOT_CONFIGURED");
     }
 
     // ------------------------------------------------------------------ alta con sesión
