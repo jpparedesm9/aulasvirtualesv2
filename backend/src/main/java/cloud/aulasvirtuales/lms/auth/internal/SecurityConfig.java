@@ -64,6 +64,8 @@ public class SecurityConfig {
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/realtimekit").permitAll();
                     // Webhook de PayPal: público; se autentica verificando la firma con PayPal (PayPalWebhookService).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/paypal").permitAll();
+                    // Webhook de PagoPlux: público; se autentica con Basic Auth contra los ajustes del portal (WebhookService).
+                    a.requestMatchers(HttpMethod.POST, "/api/webhooks/pagoplux").permitAll();
                     // Contenido SCORM en desarrollo: sin sesión; se autentica por el token HMAC de la ruta (DevContentController).
                     // GET y HEAD, como el Worker (los navegadores no mandan HEAD, pero curl y las comprobaciones sí).
                     if (devScorm) {
@@ -106,6 +108,7 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/webhooks/video-service"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/realtimekit"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/paypal"),
+                paths.matcher(HttpMethod.POST, "/api/webhooks/pagoplux"),
                 devScorm,
                 paths.matcher("/.well-known/**"));
         return request -> ignored.matches(request) ? null : delegate.resolve(request);

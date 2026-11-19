@@ -183,6 +183,22 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void pagoPluxWebhookBurstsAreNotLimited() throws Exception {
+        // PagoPlux avisa cada pago al instante y varios a la vez: los avisos aceptados (200) no gastan cupo
+        for (int i = 0; i < 200; i++) assertThat(request("POST", "/api/webhooks/pagoplux", "203.0.113.50")).isEqualTo(200);
+    }
+
+    @Test
+    void pagoPluxWebhookRejectionsAreLimitedPerIp() throws Exception {
+        String path = "/api/webhooks/pagoplux";
+        for (int i = 0; i < 60; i++) assertThat(requestAnswering(401, "POST", path, "203.0.113.50")).isEqualTo(401);
+        assertThat(requestAnswering(401, "POST", path, "203.0.113.50")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.50")).isEqualTo(429);           // agotado, tampoco pasa uno válido
+        assertThat(requestAnswering(401, "POST", path, "203.0.113.51")).isEqualTo(401);   // por IP
+        assertThat(request("GET", path, "203.0.113.50")).isEqualTo(200);            // solo POST
+    }
+
+    @Test
     void platformBunnyTestIsLimitedToTenPerMinute() throws Exception {
         String path = "/api/platform/settings/bunny/test";
         for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
