@@ -197,6 +197,26 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void pagoPluxIntentCreationIsLimitedToTwentyPerMinutePerIpWithOneCounterPerRoute() throws Exception {
+        for (String path : new String[] {"/api/tenant/pagoplux/intents", "/api/public/pagoplux/intents"}) {
+            for (int i = 0; i < 20; i++) assertThat(request("POST", path, "203.0.113.90")).isEqualTo(200);
+            assertThat(request("POST", path, "203.0.113.90")).isEqualTo(429);
+            assertThat(request("POST", path, "203.0.113.91")).isEqualTo(200);   // por IP
+        }
+        // la consulta del estado (GET con id del pedido) no gasta el cupo de la creación
+        assertThat(request("GET", "/api/public/pagoplux/intents/" + java.util.UUID.randomUUID(), "203.0.113.90")).isEqualTo(200);
+    }
+
+    @Test
+    void pagoPluxClaimIsLimitedToThirtyPerMinutePerIpOnTheExactPost() throws Exception {
+        String path = "/api/public/pagoplux/claim";
+        for (int i = 0; i < 30; i++) assertThat(request("POST", path, "203.0.113.92")).isEqualTo(200);
+        assertThat(request("POST", path, "203.0.113.92")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.93")).isEqualTo(200);      // por IP
+        assertThat(request("POST", path + "/" + java.util.UUID.randomUUID(), "203.0.113.92")).isEqualTo(200);   // solo la ruta exacta
+    }
+
+    @Test
     void billingCheckoutIsLimitedToTenPerMinutePerIp() throws Exception {
         String path = "/api/tenant/billing/checkout";
         for (int i = 0; i < 10; i++) assertThat(request("POST", path, "203.0.113.50")).isEqualTo(200);

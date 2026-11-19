@@ -1,13 +1,22 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal.web;
 
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.CreateIntent;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentView;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.settings.SettingView;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
-/** Cuerpos de la API del portal para los ajustes de PagoPlux (el módulo no reutiliza los de {@code billing}: no depende de él). */
+/** Cuerpos de la API de PagoPlux: ajustes del portal y pedidos de pago (el módulo no reutiliza los de {@code billing}: no depende de él). */
 public final class PagoPluxDtos {
     private PagoPluxDtos() { }
 
@@ -38,6 +47,29 @@ public final class PagoPluxDtos {
             if (taxMode != null) m.put(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, taxMode.trim());
             return m;
         }
+    }
+
+    /**
+     * Datos de facturación del pagador (spec §4.2): sirven para el Paybox y no se guardan. La validez de la identificación (cédula o RUC de
+     * persona natural) la comprueba {@code IntentService}.
+     */
+    public record PayerBody(@NotBlank @Size(max = 20) String identification, @NotBlank @Size(max = 100) String name, @NotBlank @Size(max = 20) String phone,
+                            @NotBlank @Size(max = 200) String address, @NotBlank @Email @Size(max = 254) String email) {
+        Payer toPayer() { return new Payer(identification.trim(), name.trim(), phone.trim(), address.trim(), email.trim()); }
+    }
+
+    /** Cuerpo de {@code POST …/pagoplux/intents}: el importe no viaja, lo fija el servidor al cotizar el propósito. */
+    public record IntentBody(@NotBlank @Pattern(regexp = "PLAN|PACK|MEMBERSHIP") String purpose, @NotBlank @Size(max = 200) String ref,
+                             @NotNull @Valid PayerBody payer) {
+        CreateIntent toCommand(UUID tenantId, UUID userId) { return new CreateIntent(tenantId, userId, purpose, ref.trim(), payer.toPayer()); }
+    }
+
+    /**
+     * Estado público del pedido para la página de pago. Sin {@code note}: es el motivo interno de una revisión (identificación distinta,
+     * importe distinto…) y esta lectura no lleva sesión.
+     */
+    public record IntentStatusView(UUID id, String status, String purpose) {
+        static IntentStatusView of(IntentView v) { return new IntentStatusView(v.id(), v.status(), v.purpose()); }
     }
 
     /** Resultado de revisar la configuración guardada (no llama a PagoPlux): {@code ok} cuando no falta nada; {@code missing} como en la vista. */

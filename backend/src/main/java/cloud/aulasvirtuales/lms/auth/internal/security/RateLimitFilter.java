@@ -115,6 +115,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/public/membership/confirm", props.membershipPublicPerMinute()),
                 // Alta con sesión: crea una suscripción de PayPal, como el checkout
                 Map.entry("/api/tenant/membership/join", props.checkoutPerMinute()),
+                // Pedidos de PagoPlux (con sesión y público): cada llamada cotiza con el consumidor del propósito y guarda un pedido
+                Map.entry("/api/tenant/pagoplux/intents", 20),
+                Map.entry("/api/public/pagoplux/intents", 20),
+                // Reclamo del id_transaccion (ruta exacta, sin variable de ruta, para poder limitarla aquí)
+                Map.entry("/api/public/pagoplux/claim", 30),
                 // Solicitud de retiro: además del límite por institución y día (WithdrawalService), un tope por IP.
                 // Solo cuenta el POST de la ruta exacta: el historial (GET) y /{id}/cancel no se limitan aquí.
                 Map.entry("/api/tenant/withdrawals", props.withdrawalRequestPerMinute()),

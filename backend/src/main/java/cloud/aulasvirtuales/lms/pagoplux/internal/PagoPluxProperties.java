@@ -17,4 +17,11 @@ public record PagoPluxProperties(@DefaultValue("") String hashPepper,
                                  @DefaultValue("PT2M") Duration settlingRetryAfter) {
 
     public boolean hasPepper() { return hashPepper != null && !hashPepper.isBlank(); }
+
+    /** Sin la pimienta: el registro puede acabar en un log (como {@link PagoPluxConfig#toString()} con el secreto del webhook). */
+    @Override
+    public String toString() {
+        return "PagoPluxProperties[hashPepper=" + (hasPepper() ? "***" : null) + ", requireIdentificationMatch=" + requireIdentificationMatch
+                + ", intentTtl=" + intentTtl + ", settlingRetryAfter=" + settlingRetryAfter + "]";
+    }
 }

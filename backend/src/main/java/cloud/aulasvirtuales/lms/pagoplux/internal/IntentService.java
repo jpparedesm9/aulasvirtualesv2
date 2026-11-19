@@ -1,0 +1,101 @@
+package cloud.aulasvirtuales.lms.pagoplux.internal;
+
+import cloud.aulasvirtuales.lms.pagoplux.PagoPluxStatus;
+import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler;
+import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.Quote;
+import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.QuoteRequest;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Service;
+
+/**
+ * Creación de pedidos de pago y consulta de su estado (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.2 y §4.4). El importe y
+ * la descripción los fija el servidor con la cotización del consumidor del propósito ({@link PaymentPurposeHandler#quote}); del pagador solo se
+ * guarda el HMAC de la identificación (nombre, teléfono, dirección y correo viajan en la respuesta y el navegador los pasa al Paybox). Sin
+ * transacción propia: la cotización de cada consumidor y la escritura del pedido abren la suya.
+ */
+@Service
+public class IntentService {
+    private static final Logger log = LoggerFactory.getLogger(IntentService.class);
+
+    /** Descripción de respaldo: la columna no admite vacío y el Paybox necesita una. */
+    static final String FALLBACK_DESCRIPTION = "Aulas Virtuales";
+
+    /** {@code userId} es nulo en el alta pública de membresía (no hay sesión). */
+    public record CreateIntent(UUID tenantId, UUID userId, String purpose, String ref, Payer payer) { }
+
+    /** Datos de facturación del pagador. Nunca se persisten, salvo el HMAC de la identificación. */
+    public record Payer(String identification, String name, String phone, String address, String email) { }
+
+    /** {@code data} es lo que el navegador pasa a {@code Data.init} del Paybox; {@code environment} es {@code sandbox} o {@code prod}. */
+    public record IntentCreated(UUID intentId, Map<String, Object> data, Scripts scripts, String environment) { }
+
+    public record Scripts(String jquery, String paybox) { }
+
+    public record IntentView(UUID id, String status, String purpose, String note) { }
+
+    private final PagoPluxStatus status;
+    private final PagoPluxConfigProvider config;
+    private final PagoPluxProperties props;
+    private final IdentificationHasher hasher;
+    private final PaymentIntentStore intents;
+    private final ObjectProvider<PaymentPurposeHandler> handlers;
+
+    public IntentService(PagoPluxStatus status, PagoPluxConfigProvider config, PagoPluxProperties props, IdentificationHasher hasher,
+                         PaymentIntentStore intents, ObjectProvider<PaymentPurposeHandler> handlers) {
+        this.status = status;
+        this.config = config;
+        this.props = props;
+        this.hasher = hasher;
+        this.intents = intents;
+        this.handlers = handlers;
+    }
+
+    /**
+     * Cotiza con el consumidor del propósito (409/404 de su validación se propagan tal cual) y guarda el pedido {@code PENDING}. 503
+     * {@code PAGOPLUX_NOT_CONFIGURED} si PagoPlux no está activo y completo; 422 si la identificación no es una cédula o un RUC de
+     * persona natural válidos o nadie atiende el propósito.
+     */
+    public IntentCreated create(CreateIntent cmd) {
+        if (!status.enabled()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
+        PagoPluxConfig cfg = config.current();
+        // la configuración pudo cambiar entre las dos lecturas: sin ella completa no hay correo ni nombre del establecimiento para el Paybox
+        if (!cfg.ready()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
+        String identification = EcuadorId.normalize(cmd.payer().identification());
+        if (!EcuadorId.isValid(identification)) throw new DomainException(ErrorCode.VALIDATION, "identification");
+
+        PaymentPurposeHandler handler = handlerFor(cmd.purpose());
+        Quote quote = handler.quote(new QuoteRequest(cmd.tenantId(), cmd.userId(), cmd.purpose(), cmd.ref()));
+        if (quote.amountCents() <= 0) {
+            throw new IllegalStateException("El propósito " + cmd.purpose() + " cotizó un importe no positivo: " + quote.amountCents());
+        }
+        String description = DescriptionSanitizer.clean(quote.description());
+        if (description.isEmpty()) description = FALLBACK_DESCRIPTION;
+        AmountSplitter.Split split = AmountSplitter.split(quote.amountCents(), cfg.taxMode());
+
+        UUID id = UUID.randomUUID();
+        intents.insert(new Intent(id, cmd.tenantId(), cmd.userId(), cmd.purpose(), cmd.ref(), quote.amountCents(), split.base0Cents(), split.base12Cents(),
+                description, hasher.hash(identification), "PENDING", null, null, Instant.now().plus(props.intentTtl()), null, null, null, null, null));
+        log.info("Pedido PagoPlux {} creado: institución {}, propósito {}, {} centavos", id, cmd.tenantId(), cmd.purpose(), quote.amountCents());
+        return new IntentCreated(id, PayboxDataBuilder.data(cfg, cmd.payer(), identification, split, description), PayboxDataBuilder.scripts(cfg),
+                PayboxDataBuilder.environment(cfg));
+    }
+
+    /** El estado del pedido, solo dentro de su institución: el de otra se ve igual que uno inexistente (404). */
+    public IntentView status(UUID tenantId, UUID intentId) {
+        return intents.byId(intentId).filter(i -> i.tenantId().equals(tenantId)).map(i -> new IntentView(i.id(), i.status(), i.purpose(), i.note()))
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    /** El primero por orden de Spring cuyo {@code supports} sea verdadero. */
+    private PaymentPurposeHandler handlerFor(String purpose) {
+        return handlers.orderedStream().filter(h -> h.supports(purpose)).findFirst().orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "purpose"));
+    }
+}
