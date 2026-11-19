@@ -61,7 +61,9 @@ public class IntentService {
     }
 
     /**
-     * Cotiza con el consumidor del propósito (409/404 de su validación se propagan tal cual) y guarda el pedido {@code PENDING}. 503
+     * Canonicaliza la referencia con el consumidor del propósito ({@link PaymentPurposeHandler#canonicalRef}; mal formada, su 422 sin tocar
+     * ningún tope), cotiza con él (409/404 de su validación se propagan tal cual) y guarda el pedido {@code PENDING} con la referencia
+     * canónica. 503
      * {@code PAGOPLUX_NOT_CONFIGURED} si PagoPlux no está activo y completo; 422 si la identificación no es una cédula o un RUC de
      * persona natural válidos o nadie atiende el propósito; 429 {@code RATE_LIMITED} si la institución ya creó su tope de pedidos en la última
      * hora (el tope va antes de cotizar: un pedido frenado no llama al consumidor ni deja fila).
@@ -75,9 +77,12 @@ public class IntentService {
         if (!EcuadorId.isValid(identification)) throw new DomainException(ErrorCode.VALIDATION, "identification");
 
         PaymentPurposeHandler handler = handlerFor(cmd.purpose());
+        // la forma canónica antes de nada: la clave del tope, lo que se cotiza y lo que se guarda son la misma cadena, así dos grafías del
+        // mismo objeto (un UUID en mayúsculas o con grupos cortos) cuentan en el mismo cupo; la mal formada falla aquí, sin gastar cupo
+        String ref = handler.canonicalRef(cmd.ref());
         // antes de cotizar: un pedido frenado ni llama al consumidor ni deja fila
-        throttle(cmd.tenantId(), cmd.purpose(), cmd.ref());
-        Quote quote = handler.quote(new QuoteRequest(cmd.tenantId(), cmd.userId(), cmd.purpose(), cmd.ref()));
+        throttle(cmd.tenantId(), cmd.purpose(), ref);
+        Quote quote = handler.quote(new QuoteRequest(cmd.tenantId(), cmd.userId(), cmd.purpose(), ref));
         if (quote.amountCents() <= 0) {
             throw new IllegalStateException("El propósito " + cmd.purpose() + " cotizó un importe no positivo: " + quote.amountCents());
         }
@@ -86,7 +91,7 @@ public class IntentService {
         AmountSplitter.Split split = AmountSplitter.split(quote.amountCents(), cfg.taxMode());
 
         UUID id = UUID.randomUUID();
-        intents.insert(new Intent(id, cmd.tenantId(), cmd.userId(), cmd.purpose(), cmd.ref(), quote.amountCents(), split.base0Cents(), split.base12Cents(),
+        intents.insert(new Intent(id, cmd.tenantId(), cmd.userId(), cmd.purpose(), ref, quote.amountCents(), split.base0Cents(), split.base12Cents(),
                 description, hasher.hash(identification), "PENDING", null, null, Instant.now().plus(props.intentTtl()), null, null, null, null, null));
         log.info("Pedido PagoPlux {} creado: institución {}, propósito {}, {} centavos", id, cmd.tenantId(), cmd.purpose(), quote.amountCents());
         return new IntentCreated(id, PayboxDataBuilder.data(cfg, cmd.payer(), identification, split, description), PayboxDataBuilder.scripts(cfg),

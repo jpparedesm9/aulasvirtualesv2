@@ -8,9 +8,13 @@ import cloud.aulasvirtuales.lms.billing.internal.AddonPackStore.Pack;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.Quote;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.QuoteRequest;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.CreateIntent;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -41,6 +45,7 @@ class PagoPluxPackPurposeTest extends BillingTestSupport {
     @Autowired CreditStore credits;
     @Autowired PaymentStore payments;
     @Autowired PackOrderStore orders;
+    @Autowired IntentService intentService;
 
     // ------------------------------------------------------------------ utilidades
 
@@ -164,6 +169,36 @@ class PagoPluxPackPurposeTest extends BillingTestSupport {
         assertThatThrownBy(() -> quote("NOPE")).satisfies(e -> assertCode(e, ErrorCode.PACK_NOT_FOUND));
         assertThatThrownBy(() -> quote("")).satisfies(e -> assertCode(e, ErrorCode.PACK_NOT_FOUND));
         assertThatThrownBy(() -> quote(null)).satisfies(e -> assertCode(e, ErrorCode.VALIDATION));
+    }
+
+    // ------------------------------------------------------------------ tope por referencia (C6)
+
+    private CreateIntent packIntent(String ref) {
+        return new CreateIntent(t.tenantId(), t.adminUserId(), "PACK", ref, new Payer("1710034065", "Admin", "0991234567", "Calle 1", "admin@x.test"));
+    }
+
+    private long packIntents(String ref) {
+        return count("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "' AND purpose = 'PACK' AND purpose_ref = '" + ref + "'");
+    }
+
+    @Test
+    void spellingsOfOnePackCodeShareThePerReferenceCapAndAreStoredCanonical() {
+        PagoPluxTestSettings.configure(settings, rootId);
+        try {
+            for (String s : new String[] {"AI_1000", "ai_1000", " Ai_1000 ", "aI_1000", "\tai_1000"}) intentService.create(packIntent(s));
+
+            assertThatThrownBy(() -> intentService.create(packIntent("Ai_1000"))).satisfies(e -> assertCode(e, ErrorCode.RATE_LIMITED));
+            assertThat(packIntents("AI_1000")).isEqualTo(5);
+            assertThat(count("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "'")).isEqualTo(5);
+
+            // un código inexistente sigue siendo 404 sin fila; otro paquete sigue pasando (el tope de la institución es 10)
+            assertThatThrownBy(() -> intentService.create(packIntent("no_existe"))).satisfies(e -> assertCode(e, ErrorCode.PACK_NOT_FOUND));
+            intentService.create(packIntent("meet_1000"));
+            assertThat(packIntents("MEET_1000")).isEqualTo(1);
+            assertThat(count("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "'")).isEqualTo(6);
+        } finally {
+            PagoPluxTestSettings.clear(settings, rootId);
+        }
     }
 
     // ------------------------------------------------------------------ liquidación

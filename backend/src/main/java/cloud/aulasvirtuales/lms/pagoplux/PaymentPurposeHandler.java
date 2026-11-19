@@ -12,6 +12,15 @@ public interface PaymentPurposeHandler {
     /** Si este consumidor atiende el propósito ({@code PLAN}, {@code PACK} o {@code MEMBERSHIP}). */
     boolean supports(String purpose);
 
+    /**
+     * La forma canónica de la referencia: la que se guarda en {@code payment_intent.purpose_ref}, la que cuenta en el tope por
+     * {@code (propósito, referencia)} y la que recibe {@link #quote}. Pura y sin base de datos: dos grafías del mismo objeto (p. ej. un UUID
+     * en mayúsculas o con grupos cortos) deben dar la misma cadena, o un anónimo esquivaría el tope con variantes. Una referencia que no se
+     * puede canonicalizar lanza el mismo {@code DomainException} que daría {@link #quote} con ella (sin el valor en el mensaje). Por
+     * omisión, sin espacios alrededor.
+     */
+    default String canonicalRef(String ref) { return ref == null ? null : ref.strip(); }
+
     /** Valida (409/404 con DomainException) y fija el importe. Sin efectos. */
     Quote quote(QuoteRequest request);
 

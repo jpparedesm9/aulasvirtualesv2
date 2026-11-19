@@ -13,6 +13,9 @@ import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.Quote;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.QuoteRequest;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.CreateIntent;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
@@ -49,6 +52,7 @@ class PagoPluxPlanPurposeTest extends BillingTestSupport {
     @Autowired BillingReconciler reconciler;
     @Autowired BillingTerms terms;
     @Autowired SubscriptionService service;
+    @Autowired IntentService intentService;
 
     @BeforeEach
     void enablePagoPlux() { PagoPluxTestSettings.configure(settings, rootId); }
@@ -152,6 +156,32 @@ class PagoPluxPlanPurposeTest extends BillingTestSupport {
         String tx = tx();
         assertThatThrownBy(() -> fulfill("PRO:MONTHLY", tx)).satisfies(PagoPluxPlanPurposeTest::assertState);
         assertThat(paymentsOf(tx)).isZero();
+    }
+
+    // ------------------------------------------------------------------ tope por referencia (C6)
+
+    private CreateIntent planIntent(String ref) {
+        return new CreateIntent(t.tenantId(), t.adminUserId(), "PLAN", ref, new Payer("1710034065", "Admin", "0991234567", "Calle 1", "admin@x.test"));
+    }
+
+    private long planIntents(String ref) {
+        return count("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "' AND purpose = 'PLAN' AND purpose_ref = '" + ref + "'");
+    }
+
+    @Test
+    void spellingsOfOnePlanReferenceShareThePerReferenceCapAndAreStoredCanonical() {
+        for (String s : new String[] {"BASIC:MONTHLY", " BASIC:MONTHLY", "BASIC:MONTHLY ", "\tBASIC:MONTHLY\t", "  BASIC:MONTHLY  "}) intentService.create(planIntent(s));
+
+        assertThatThrownBy(() -> intentService.create(planIntent(" BASIC:MONTHLY "))).satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.RATE_LIMITED));
+        assertThat(planIntents("BASIC:MONTHLY")).isEqualTo(5);
+
+        // mal formada: el mismo 422 de antes, sin fila ni cupo gastado; otra referencia (anual) sigue pasando
+        for (String bad : new String[] {"BASIC:monthly", "BASIC", "BASIC:MONTHLY:X"}) {
+            assertThatThrownBy(() -> intentService.create(planIntent(bad))).satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.VALIDATION));
+        }
+        intentService.create(planIntent("BASIC:ANNUAL"));
+        assertThat(planIntents("BASIC:ANNUAL")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "'")).isEqualTo(6);
     }
 
     // ------------------------------------------------------------------ liquidación

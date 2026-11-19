@@ -29,6 +29,13 @@ class PagoPluxPackPurpose implements PaymentPurposeHandler {
     @Override
     public boolean supports(String purpose) { return PURPOSE.equals(purpose); }
 
+    /** El código normalizado como en el checkout de PayPal ({@link PackService#normalizeCode}); si existe lo decide la cotización. */
+    @Override
+    public String canonicalRef(String ref) {
+        if (ref == null) throw new DomainException(ErrorCode.VALIDATION, "ref");
+        return PackService.normalizeCode(ref);
+    }
+
     @Override
     public Quote quote(QuoteRequest request) {
         if (request.ref() == null) throw new DomainException(ErrorCode.VALIDATION, "ref");

@@ -15,6 +15,9 @@ import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.Memb
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.Quote;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.QuoteRequest;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.CreateIntent;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -54,6 +57,7 @@ class MembershipPagoPluxPurposeTest extends MembershipTestSupport {
     @Autowired MembershipPagoPluxPurpose purpose;
     @Autowired BillingTerms terms;
     @Autowired PaymentStore paymentStore;
+    @Autowired IntentService intentService;
 
     @BeforeEach
     void enablePagoPlux() {
@@ -181,6 +185,74 @@ class MembershipPagoPluxPurposeTest extends MembershipTestSupport {
         assertThatThrownBy(() -> fulfill(foreign, tx)).satisfies(e -> assertCode(e, ErrorCode.NOT_FOUND));
         assertThat(paymentsOf(tx)).isZero();
         assertThat(sub(foreign).status()).isEqualTo(SubscriptionStatus.PENDING);
+    }
+
+    // ------------------------------------------------------------------ tope por referencia (C6)
+
+    /** Alta pública PagoPlux con un id elegido (con ceros a la izquierda en cada grupo, para poder escribirlo con grupos cortos). */
+    private UUID pendingSignUpWithId(String username, UUID id) {
+        Instant now = Instant.now();
+        memberSubs.insert(new MemberSub(id, t.tenantId(), pendingAccount(username), PRICE, SubscriptionStatus.PENDING, MemberSource.PAGOPLUX, null, null,
+                null, null, false, null, now, now));
+        return id;
+    }
+
+    private static String hex(int n) { return UUID.randomUUID().toString().replace("-", "").substring(0, n); }
+
+    /** Un UUID v4 aleatorio cuyo primer, segundo y último grupo empiezan por ceros. */
+    private static UUID zeroPadded() { return UUID.fromString("00" + hex(6) + "-00" + hex(2) + "-4" + hex(3) + "-8" + hex(3) + "-0000" + hex(8)); }
+
+    /** La grafía con grupos cortos (sin ceros a la izquierda) que {@code UUID.fromString} también acepta. */
+    private static String shortGroups(UUID id) {
+        StringBuilder b = new StringBuilder();
+        for (String g : id.toString().split("-")) {
+            String s = g.replaceFirst("^0+", "");
+            b.append(b.isEmpty() ? "" : "-").append(s.isEmpty() ? "0" : s);
+        }
+        return b.toString();
+    }
+
+    private CreateIntent publicIntent(String ref) { return new CreateIntent(t.tenantId(), null, "MEMBERSHIP", ref, new Payer("1710034065", "Socio", "0991234567", "Calle 1", "socio@x.test")); }
+
+    private long intentsOf(String ref) {
+        return count("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "' AND purpose = 'MEMBERSHIP' AND purpose_ref = '" + ref + "'");
+    }
+
+    @Test
+    void spellingsOfOneSubscriptionIdShareThePerReferenceCapAndAreStoredCanonical() {
+        UUID id = pendingSignUpWithId("ppxc1", zeroPadded());
+        String canonical = id.toString();
+        String[] spellings = {canonical.toUpperCase(), canonical, shortGroups(id), "  " + canonical + "  ", shortGroups(id).toUpperCase()};
+        assertThat(spellings[2]).isNotEqualTo(canonical).hasSizeLessThan(36);
+
+        for (String s : spellings) intentService.create(publicIntent(s));
+
+        // la 6.ª en la hora, con cualquier grafía, es 429 y no deja fila
+        assertThatThrownBy(() -> intentService.create(publicIntent(" " + shortGroups(id) + " "))).satisfies(e -> {
+            assertCode(e, ErrorCode.RATE_LIMITED);
+            assertThat(((DomainException) e).code().status().value()).isEqualTo(429);
+        });
+        // todas guardadas con la forma canónica (minúsculas, grupos completos), que es la que la liquidación vuelve a leer
+        assertThat(intentsOf(canonical)).isEqualTo(5);
+        assertThat(count("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "'")).isEqualTo(5);
+
+        // otra alta real de la misma institución sigue pasando: el tope es por referencia
+        UUID other = pendingSignUp("ppxc2");
+        intentService.create(publicIntent(other.toString().toUpperCase()));
+        assertThat(intentsOf(other.toString())).isEqualTo(1);
+    }
+
+    @Test
+    void anUnparseableSubscriptionIdIsStillA422WithoutAnIntentOrSpendingTheCap() {
+        UUID id = pendingSignUp("ppxc3");
+        for (int i = 0; i < 4; i++) intentService.create(publicIntent(id.toString()));
+
+        for (String bad : new String[] {"no-es-uuid", id + "-x", "   "}) {
+            assertThatThrownBy(() -> intentService.create(publicIntent(bad))).satisfies(e -> assertCode(e, ErrorCode.VALIDATION));
+        }
+        assertThat(count("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "'")).isEqualTo(4);
+        intentService.create(publicIntent(id.toString()));   // el 5.º aún cabe
+        assertThat(intentsOf(id.toString())).isEqualTo(5);
     }
 
     // ------------------------------------------------------------------ liquidación

@@ -359,6 +359,68 @@ class IntentServiceTest extends BillingTestSupport {
         assertThat(superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "' AND purpose = 'MEMBERSHIP'")).isEqualTo(6);
     }
 
+    /** Como el consumidor real de MEMBERSHIP: la referencia es un UUID y mal formada es 422 sin el valor. */
+    private static String canonicalUuid(String ref) {
+        try {
+            return UUID.fromString(ref.strip()).toString();
+        } catch (IllegalArgumentException e) {
+            throw new DomainException(ErrorCode.VALIDATION, "ref");
+        }
+    }
+
+    private static final String SUB = "0a1b2c3d-0000-4000-8000-00000000000a";
+
+    @Test
+    void spellingsOfOneReferenceShareThePerReferenceCap() {
+        handler.canonicalizeWith(IntentServiceTest::canonicalUuid);
+        // cinco grafías del mismo id: mayúsculas, minúsculas, grupos cortos, con espacios y mezcla; todas cuentan en el mismo cupo
+        String[] spellings = {"0A1B2C3D-0000-4000-8000-00000000000A", SUB, "a1b2c3d-0-4000-8000-a", "  " + SUB + "  ", "0a1B2c3D-0-4000-8000-0A"};
+        for (String s : spellings) service.create(new CreateIntent(t.tenantId(), null, "MEMBERSHIP", s, payer(ID)));
+
+        // la 6.ª, con cualquier grafía (también una nueva), es 429 y ni cotiza ni deja fila
+        DomainException e = rateLimited(() -> service.create(new CreateIntent(t.tenantId(), null, "MEMBERSHIP", "A1B2C3D-0-4000-8000-A", payer(ID))));
+        assertThat(e).isNotNull();
+        assertThat(e.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+        assertThat(e.code().status().value()).isEqualTo(429);
+        assertThat(((Number) e.properties().get("retryAfterSeconds")).longValue()).isBetween(1L, 3600L);
+        assertThat(handler.quotes()).hasSize(5);
+
+        // se guarda y se cotiza la forma canónica (minúsculas, grupos completos), nunca la del cliente
+        assertThat(handler.quotes()).extracting(QuoteRequest::ref).containsOnly(SUB);
+        assertThat(jdbc.queryForList("SELECT DISTINCT purpose_ref FROM payment_intent WHERE tenant_id = ?", String.class, t.tenantId())).containsExactly(SUB);
+
+        // el tope es por referencia, no de la institución: otra alta sigue pasando
+        String other = "0b1b2c3d-0000-4000-8000-00000000000b";
+        IntentCreated created = service.create(new CreateIntent(t.tenantId(), null, "MEMBERSHIP", other.toUpperCase(), payer(ID)));
+        assertThat(intents.byId(created.intentId()).orElseThrow().purposeRef()).isEqualTo(other);
+        assertThat(intentCount()).isEqualTo(6);
+    }
+
+    @Test
+    void aReferenceThatCannotBeCanonicalizedFailsAsBeforeWithoutTouchingTheCaps() {
+        handler.canonicalizeWith(IntentServiceTest::canonicalUuid);
+        for (int i = 0; i < 4; i++) service.create(new CreateIntent(t.tenantId(), null, "MEMBERSHIP", SUB, payer(ID)));
+
+        // basura: el mismo 422 que daba la cotización, sin cotizar, sin fila y sin gastar el cupo de nadie
+        for (int i = 0; i < 10; i++) {
+            assertFails(() -> service.create(new CreateIntent(t.tenantId(), null, "MEMBERSHIP", "no-es-un-uuid", payer(ID))), ErrorCode.VALIDATION);
+        }
+        assertThat(handler.quotes()).hasSize(4);
+        assertThat(intentCount()).isEqualTo(4);
+        // el 5.º de la referencia válida aún cabe
+        service.create(new CreateIntent(t.tenantId(), null, "MEMBERSHIP", SUB, payer(ID)));
+        assertThat(intentCount()).isEqualTo(5);
+    }
+
+    @Test
+    void theDefaultCanonicalFormStripsSurroundingSpaces() {
+        // sin canonicalización propia (la SPI por omisión): la referencia con espacios cuenta y se guarda sin ellos
+        IntentCreated created = service.create(cmd("PACK", "  AI_100 \t", payer(ID)));
+
+        assertThat(intents.byId(created.intentId()).orElseThrow().purposeRef()).isEqualTo("AI_100");
+        assertThat(handler.quotes()).extracting(QuoteRequest::ref).containsExactly("AI_100");
+    }
+
     @Test
     void capsComeWithThePerReferenceDefault() {
         assertThat(props.intentsPerHourPerRef()).isEqualTo(5);

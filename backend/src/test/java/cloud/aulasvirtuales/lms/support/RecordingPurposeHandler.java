@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,6 +40,7 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
     private final AtomicReference<RuntimeException> fulfillFailure = new AtomicReference<>();
     private volatile RuntimeException quoteFailure;
     private volatile Duration fulfillDelay = Duration.ZERO;
+    private volatile UnaryOperator<String> canonicalizer;
 
     public RecordingPurposeHandler(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
@@ -51,6 +53,7 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
         fulfillFailure.set(null);
         quoteFailure = null;
         fulfillDelay = Duration.ZERO;
+        canonicalizer = null;
     }
 
     /** Atiende el propósito con ese importe y la descripción {@link #DESCRIPTION}. */
@@ -60,6 +63,9 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
 
     /** El próximo {@code quote} (y los siguientes, hasta {@link #reset()}) lanza esta excepción, como un 409 del consumidor real. */
     public void failQuoteWith(RuntimeException failure) { this.quoteFailure = failure; }
+
+    /** {@code canonicalRef} usa esta función (hasta {@link #reset()}) en vez de la de la SPI por omisión (quitar espacios alrededor). */
+    public void canonicalizeWith(UnaryOperator<String> canonicalizer) { this.canonicalizer = canonicalizer; }
 
     /** Las cotizaciones recibidas, en orden. */
     public List<QuoteRequest> quotes() { return List.copyOf(quotes); }
@@ -81,6 +87,12 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
 
     @Override
     public boolean supports(String purpose) { return armed.containsKey(purpose); }
+
+    @Override
+    public String canonicalRef(String ref) {
+        UnaryOperator<String> c = canonicalizer;
+        return c == null ? PaymentPurposeHandler.super.canonicalRef(ref) : c.apply(ref);
+    }
 
     @Override
     public Quote quote(QuoteRequest request) {

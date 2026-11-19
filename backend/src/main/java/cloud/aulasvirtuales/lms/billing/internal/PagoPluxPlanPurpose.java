@@ -32,6 +32,13 @@ class PagoPluxPlanPurpose implements PaymentPurposeHandler {
     @Override
     public boolean supports(String purpose) { return PURPOSE.equals(purpose); }
 
+    /** {@code <código>:<periodo>} sin espacios alrededor; mal formada, el mismo 422 que la cotización. El código no se normaliza: la cotización lo busca tal cual. */
+    @Override
+    public String canonicalRef(String ref) {
+        Ref r = parse(ref == null ? null : ref.strip());
+        return r.planCode() + ":" + r.period().name();
+    }
+
     @Override
     public Quote quote(QuoteRequest request) {
         Ref ref = parse(request.ref());

@@ -37,6 +37,10 @@ class MembershipPagoPluxPurpose implements PaymentPurposeHandler {
     @Override
     public boolean supports(String purpose) { return PURPOSE.equals(purpose); }
 
+    /** El id en su forma canónica ({@link UUID#toString()}: minúsculas y grupos completos), sea cual sea la grafía que acepte {@link UUID#fromString}. */
+    @Override
+    public String canonicalRef(String ref) { return parse(ref).toString(); }
+
     @Override
     public Quote quote(QuoteRequest request) {
         UUID id = parse(request.ref());
