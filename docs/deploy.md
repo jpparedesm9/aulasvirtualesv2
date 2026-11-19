@@ -212,7 +212,7 @@ Ver `infra/.env.example` (plantilla del `.env` de producción, que en el servido
 `S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD` (solo primer arranque; después se cambia con `POST /api/auth/password/change`), `PROXY_TRUSTED_HOPS` (compose: 1; Cloud Run tras LB de Google: 2), `PROXY_TOKEN` (obligatoria en el compose; mismo valor que `BFF_PROXY_TOKEN` del frontend).
 Portal superadmin (§6): `SETTINGS_MASTER_KEY` (clave maestra AES-GCM de los ajustes cifrados; guardar una copia fuera del servidor), `ADMIN_PROXY_TOKEN` (token del proceso `platform-app`; = `BFF_PROXY_TOKEN` del Worker del portal) y `PLATFORM_ADMIN_API_ENABLED_APP` (`false` cierra `/api/platform/**` en la app pública).
 Frontend (§3): `BFF_PROXY_TOKEN` (= `PROXY_TOKEN`), `API_BASE_URL`, `APP_BASE_DOMAIN`, `STORAGE_ORIGINS` (= origen S3 que emite el backend).
-Opcionales: `APP_SCHEDULING_ENABLED` (true; el perfil `platform` lo apaga), `BACKUP_TEMP_DIR` (espacio efímero de los respaldos, §7), `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS` (2; réplicas de `app`, la aplica `deploy.sh` con `--scale`), `APP_VERSION` (la fija `deploy.sh`; obligatoria para Compose). Nunca en producción: `APP_RLS_GUARD=false`.
+Opcionales: `APP_SCHEDULING_ENABLED` (true; el perfil `platform` lo apaga), `BACKUP_TEMP_DIR` (espacio efímero de los respaldos, §7), `DB_POOL_SIZE` (8), `DB_POOL_CONNECTION_TIMEOUT_MS` (10000; §55), `APP_MEM_LIMIT` (6g), `ADMIN_MEM_LIMIT` (4g), `POSTGRES_MEM_LIMIT` (4g; §55), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS` (2; réplicas de `app`, la aplica `deploy.sh` con `--scale`), `APP_VERSION` (la fija `deploy.sh`; obligatoria para Compose). Nunca en producción: `APP_RLS_GUARD=false`.
 Los respaldos **no** leen este `.env` sino `/etc/default/aulasvirtuales-backup` (`AGE_RECIPIENT`, `AGE_RECIPIENT_CHECK`, `BACKUP_REMOTE`, `SECRETS_FILES`, `HC_*`; `infra/bin/README.md`).
 
 ## 5. Logs y observabilidad
@@ -3818,3 +3818,48 @@ cd frontend && E2E_PLATFORM_EMAIL=root@aulasvirtuales.cloud E2E_PLATFORM_PASSWOR
 ```
 
 Sin `E2E_PLATFORM_*` la spec se omite; **sin `APP_PAGOPLUX_HASH_PEPPER` en el backend también se omite**, con un mensaje que nombra la variable (la receta de `frontend/README.md` ya la incluye); sin `SETTINGS_MASTER_KEY` falla al activar con un mensaje que lo dice, y cualquier otro dato que falte para activar (422 `PAGOPLUX_INCOMPLETE`) también es un fallo. La suite fija los puertos 3000 (frontend) y 8080 (backend, o `E2E_API_BASE_URL`): con el 3000 ocupado por otro servicio la suite no arranca. `pnpm e2e -g …` también ejecuta el proyecto `video-service` (es el `teardown` de `chromium`).
+
+## 55. Contrapresión del pool, «Mis cursos» y topes de memoria (sin migración)
+
+ADR [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]]. Backend e infraestructura (`compose.prod.yml`), más un ajuste menor del frontend (tres pantallas dejan de confundir el 503 `SERVICE_BUSY` con un fallo de PayPal o de la búsqueda en vídeos): `make deploy-workers` antes o después del backend, el orden da igual. **Sin migración propia.** Sale en `v2.13.0`, junto con PagoPlux (§54, V60).
+
+**Memoria real** en el CT 103 (medida el 2026-11-19 con `v2.12.1` y poco tráfico: cada `app` 1,1–1,2 GiB, `platform-app` 1,0 GiB, `postgres` 127 MiB; el CT comparte RAM con los contenedores `tiendita-*`, de 1 GiB cada uno). Para volver a medir:
+
+```bash
+docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}'
+```
+
+Si una réplica de `app` ya usa más de 4 GB, o `platform-app` más de 2,5 GB, o `postgres` más de 3 GB, subir su tope en el `.env` de `infra/` antes de `deploy.sh`.
+
+**Variables nuevas, opcionales** (`.env` de `infra/`, ya declaradas en `compose.prod.yml`):
+- `APP_MEM_LIMIT` (6g, **por réplica**): la JVM toma el 75 % como heap máximo, 4,5 GB. Al subir `APP_REPLICAS`, revisar la suma: con dos réplicas los topes suman 20 GB de los 24 del CT.
+- `ADMIN_MEM_LIMIT` (4g): `platform-app`, heap máximo 1,6 GB (40 %).
+- `POSTGRES_MEM_LIMIT` (4g).
+- `DB_POOL_CONNECTION_TIMEOUT_MS` (10000): cuánto espera una petición por una conexión libre del pool. Antes 30 s.
+
+**Qué cambia:**
+- Con el pool agotado, o la base sin responder, la API responde **503 `SERVICE_BUSY`** con `Retry-After: 2` a los 10 s, en vez de un 500 a los 30 s. En el log, una línea `Database unavailable: <causa>` sin traza.
+- `GET /api/tenant/me/courses` hace un número fijo de consultas, sea cual sea el número de cursos.
+- `app`, `platform-app` y `postgres` tienen tope de memoria; al parar, Docker espera 45 s a las JVM y 60 s a Postgres (antes 10 s).
+
+**Comprobación tras desplegar:**
+
+```bash
+docker inspect --format '{{.Name}} mem={{.HostConfig.Memory}} grace={{.Config.StopTimeout}}' $(docker ps -q)
+```
+
+`mem` debe ser 6442450944 en las `app` y 4294967296 en `platform-app` y `postgres`; `grace`, 45 y 60. Si `mem` sale 0 y `docker compose up` avisó «Your kernel does not support memory limit capabilities», el CT no delega el controlador de memoria: el límite no se aplica (nada se rompe; revisar la configuración de cgroups del CT).
+
+```bash
+docker exec <contenedor de app> java -XX:+PrintFlagsFinal -version | grep MaxHeapSize
+```
+
+`MaxHeapSize` ≈ 4831838208 (4,5 GB).
+
+**Qué vigilar:**
+- Reinicios de `app` con `OOMKilled` (`docker inspect --format '{{.State.OOMKilled}}' <contenedor>`): el tope se queda corto, subir `APP_MEM_LIMIT`.
+- Líneas `Database unavailable` en el log: el pool de 8 se agota. Mirar qué lo retiene antes de subir `DB_POOL_SIZE`.
+
+**Humo:** el de §52. Con sesión, «Inicio» y «Cursos» de una institución cargan como antes.
+
+**Vuelta atrás:** `rollback.sh` a la etiqueta anterior (sin migración). Para quitar solo un tope sin volver atrás: `APP_MEM_LIMIT=0` en el `.env` y recrear `app`.

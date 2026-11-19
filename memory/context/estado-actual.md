@@ -8,6 +8,16 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
+## Backend: contrapresión del pool, «Mis cursos» y topes de memoria (2026-11-19) — EN LA RAMA, SIN COMMIT NI DESPLIEGUE
+
+**Pedido por el usuario** («Si sigue con las mejoras que recomiendas»). Decisión: [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]]; guía `docs/deploy.md` §55. Sin migración. Rama `claude/system-performance-improvements-51899f`, sobre `main` `bdcf5349`.
+
+- **Hecho:** Hikari espera 10 s por una conexión (`DB_POOL_CONNECTION_TIMEOUT_MS`, antes 30 s) y `ProblemAdvice` responde 503 `SERVICE_BUSY` con `Retry-After: 2` cuando no la consigue o la base no responde. `EnrollmentService.myCourses` usa `hiddenForAmong` (5 sentencias con uno o con cinco cursos; antes 5 y 9). `compose.prod.yml`: `mem_limit` en `app` (6g por réplica), `platform-app` (4g) y `postgres` (4g), y `stop_grace_period` de 45 s y 60 s. Frontend: tres pantallas que trataban cualquier 503 como fallo de PayPal o de la búsqueda en vídeos excluyen `SERVICE_BUSY` (requiere redesplegar los Workers; el orden con el backend da igual).
+- **Verificado:** las pruebas nuevas en rojo antes y en verde después (`GradebookQueryCountTest`, `ProblemAdviceServiceBusyTest`); `docker compose config` del compose de producción. Resultado de la suite completa del backend: ver el mensaje de cierre de la sesión.
+- **Sin verificar:** los topes de memoria no salen de una medida del servidor. Antes de desplegar, `docker stats --no-stream` en el CT 103 (§55). Tampoco se comprobó que el CT delegue el controlador de memoria a Docker.
+- **Despliegue, a decidir por el dueño:** viajan con la siguiente etiqueta del backend. `main` lleva 50 commits desde `v2.12.1`, entre ellos el backend de PagoPlux (V60), que la revisión del 2026-11-19 no dio por listo para producción; no se comprobó qué versión del backend corre hoy. Si PagoPlux no debe salir aún, haría falta una rama de versión desde la etiqueta desplegada.
+- **Pendiente de la auditoría:** medir (`pg_stat_statements`, Hikari, prueba de carga), ajuste de Postgres, tareas de fondo por institución, archivos A1–A3.
+
 ## Traducciones por zona (2026-11-19) — EN `main` Y DESPLEGADO EN PRODUCCIÓN
 
 **Pedido por el usuario** («¿existe manera de que el sistema sea más rápido?» → «Sí, traducciones» → «haz merge de tus cambios push a repositorio y desplegar a producción»). Decisión: [[0128-mensajes-de-traduccion-por-zona]]. Diagnóstico y medidas previas en [[rendimiento-frontend-diagnostico]] §5.

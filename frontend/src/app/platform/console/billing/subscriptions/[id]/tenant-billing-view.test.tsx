@@ -133,6 +133,18 @@ describe('TenantBillingView', () => {
     expect(writes()).toHaveLength(0);
   });
 
+  it('does not blame PayPal when the server is busy (503 SERVICE_BUSY)', async () => {
+    mockApi(() => problem(503, 'SERVICE_BUSY', 'El servicio está atendiendo muchas solicitudes.'));
+    render(<TenantBillingView tenantId={ID} initial={base} plans={PLANS} />);
+    const dialog = await openGrant();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Plan' }));
+    await userEvent.click(await screen.findByRole('option', { name: /Básico/ }));
+    fireEvent.change(within(dialog).getByLabelText(/Vigente hasta/), { target: { value: '2099-01-15T10:30' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Asignar plan' }));
+    expect(await within(dialog).findByText(/El servicio está atendiendo muchas solicitudes/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/No se pudo cancelar la suscripción de PayPal/)).not.toBeInTheDocument();
+  });
+
   it.each([
     [422, 'VALIDATION', 'No se pudo asignar el plan'],
     [502, 'PAYPAL_ERROR', 'No se pudo cancelar la suscripción de PayPal'],

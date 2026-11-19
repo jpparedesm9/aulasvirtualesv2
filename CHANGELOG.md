@@ -7,6 +7,19 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v2.13.0 (2026-11-19)
+
+- pagoplux (módulo nuevo; ADR-0125; `docs/deploy.md` §54; **V60 aditiva**): segundo procesador de pagos, **apagado por defecto**. Pedido con el importe fijado por el servidor (`payment_intent`), página `/pagar` con el Paybox y su CSP propia, webhook con Basic Auth, idempotencia y topes, liquidación solo por el aviso autenticado, bandeja de revisión y ajustes en la consola. Antes de activarlo hace falta `APP_PAGOPLUX_HASH_PEPPER`; `rollback.sh` solo se admite mientras no exista ninguna fila `PAGOPLUX` (§54.7).
+- billing: planes y paquetes prepago con PagoPlux y tarifa por proveedor; el checkout de PayPal no retira un plan PagoPlux prepago vigente.
+- membership: alta, renovación, vencimiento y cancelación de membresías prepago con PagoPlux; reembolso manual desde el portal; `paypalConfigured` en la vista pública.
+- withdrawal: proveedor y referencia en los pagos del portal.
+- landing: marca de plataforma en verde bosque con el logo de nube y rediseño de la página (ADR-0126, ADR-0127; desplegado en los Workers el 2026-11-19).
+- frontend: las traducciones viajan al navegador por zonas y no el catálogo entero en cada HTML (ADR-0128; **desplegado en los Workers el 2026-11-19**, sin etiqueta del backend). `src/i18n/zones.ts` declara qué espacios de nombres envía cada zona y `zones.test.ts` lo vigila; al usar uno nuevo en un componente de cliente hay que copiar en el mapa la lista que muestra la prueba.
+- backend: contrapresión del pool (ADR-0129; `docs/deploy.md` §55; **sin migración**). Hikari espera 10 s por una conexión (`DB_POOL_CONNECTION_TIMEOUT_MS`; antes 30 s) y, agotado el pool o caída la base, la API responde 503 `SERVICE_BUSY` con `Retry-After` en vez de 500.
+- frontend: el 503 `SERVICE_BUSY` no se confunde con un fallo de PayPal ni con la búsqueda en vídeos sin preparar (pago del plan, concesión de plan en la consola y búsqueda en vídeos trataban cualquier 503 como propio).
+- backend: matrícula, «Mis cursos» (`GET /api/tenant/me/courses`) filtra los cursos ocultos con `Courses.hiddenForAmong`: número fijo de consultas (antes, una lectura de todas las categorías por curso).
+- infra: `compose.prod.yml` con tope de memoria en `app` (6g por réplica, `APP_MEM_LIMIT`), `platform-app` (4g, `ADMIN_MEM_LIMIT`) y `postgres` (4g, `POSTGRES_MEM_LIMIT`), y `stop_grace_period` de 45 s en las JVM y 60 s en Postgres (Docker las mataba a los 10 s).
+
 ## v2.12.1 (2026-11-16)
 
 - backend: el hash de contraseñas (Argon2) ya no se calcula con una conexión del pool tomada (ADR-0124; `docs/deploy.md` §53; **sin migración**). `UserAccounts.preparePassword` valida la política y calcula el hash sin transacción; el alta de cuentas desde administración, el cambio de contraseña del perfil, el enlace de restablecimiento y el alta pública de membresía lo preparan antes de abrir la transacción que lo guarda. `changePassword(UUID, String)` deja de existir.

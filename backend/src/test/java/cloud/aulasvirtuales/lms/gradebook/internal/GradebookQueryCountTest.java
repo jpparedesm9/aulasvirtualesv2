@@ -112,6 +112,30 @@ class GradebookQueryCountTest extends AbstractIntegrationTest {
         assertThat(more).isEqualTo(few);
     }
 
+    /**
+     * «Mis cursos» (auditoría de rendimiento del backend, punto 9): quitar los cursos ocultos no cuesta consultas por curso, tampoco
+     * cuando los cursos cuelgan de una categoría (antes se leían todas las categorías y el permiso una vez por curso).
+     */
+    @Test
+    void myCoursesUsesAFixedNumberOfStatementsWhateverTheCourses() {
+        String category = TenantApi.json(api.post(admin, "/api/tenant/categories", "{\"name\":\"Área\"}"), "$.id");
+        enrolledIn(category, "M0");
+        api.get(student, "/api/tenant/me/courses");                      // calienta cachés (permisos, roles, institución)
+        int one = statements(() -> api.get(student, "/api/tenant/me/courses"), 1);
+        for (int i = 1; i < 5; i++) enrolledIn(category, "M" + i);
+        api.get(student, "/api/tenant/me/courses");
+        int five = statements(() -> api.get(student, "/api/tenant/me/courses"), 5);
+        assertThat(one).isBetween(1, 40);
+        assertThat(five).isEqualTo(one);
+    }
+
+    /** Curso dentro de la categoría con la alumna matriculada. */
+    void enrolledIn(String categoryId, String shortName) {
+        String courseId = TenantApi.json(api.post(admin, "/api/tenant/courses",
+                "{\"categoryId\":\"%s\",\"shortName\":\"%s\",\"fullName\":\"Curso %s\"}".formatted(categoryId, shortName, shortName)), "$.id");
+        enrol(courseId, studentId, "student");
+    }
+
     /** Cuenta las sentencias de la petición; con {@code courses} ≥ 0 comprueba además cuántos cursos devolvió. */
     int statements(Supplier<MvcTestResult> call, int courses) {
         COUNTER.set(new int[1]);

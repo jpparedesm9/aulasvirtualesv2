@@ -147,6 +147,8 @@ public enum ErrorCode {
     IMPORT_BUSY(HttpStatus.CONFLICT, "error.import.busy"),
     IMPORT_EXCEEDS_PLAN(HttpStatus.CONFLICT, "error.import.exceeds-plan"),
     IMPORT_FILE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.import.file-invalid"),
+    /** La base no dio una conexión a tiempo (pool agotado) o no responde: reintentar en unos segundos (ADR-0129). */
+    SERVICE_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "error.service.busy"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

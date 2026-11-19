@@ -74,6 +74,14 @@ describe('VideoSearch', () => {
     expect(await screen.findByText('No disponible todavía')).toBeInTheDocument();
   });
 
+  it('aBusyServer503IsNotReportedAsSearchNotReady', async () => {
+    respond = () => problem(503, 'SERVICE_BUSY');
+    render(<VideoSearch courseId="c1" />);
+    await userEvent.type(box(), 'velocidad{Enter}');
+    expect(await screen.findByText('No se pudo buscar en los vídeos. Inténtalo de nuevo.')).toBeInTheDocument();
+    expect(screen.queryByText('No disponible todavía')).not.toBeInTheDocument();
+  });
+
   it('429And422ShowFriendlyMessages', async () => {
     respond = () => problem(429, 'RATE_LIMITED');
     const r = render(<VideoSearch courseId="c1" />);

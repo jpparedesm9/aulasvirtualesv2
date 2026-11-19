@@ -8,6 +8,12 @@ tags: [conocimiento, aprendizajes]
 
 Registro de lecciones y conocimiento acumulado.
 
+## Backend barato de la auditoría (2026-11-19) — ver [[0129-contrapresion-del-pool-mis-cursos-y-topes-de-memoria]]
+- **Un código de estado nuevo en el backend puede cambiar de significado en el frontend.** Tres pantallas hacían `e.status === 503` a secas y habrían mostrado «los cobros no están configurados» con el servidor saturado. Antes de devolver un estado nuevo, buscar `status === <n>` en `frontend/src`.
+- **Para contar consultas hace falta el caso que las provoca:** con cursos sin categoría «Mis cursos» ya hacía un número fijo de sentencias; el N+1 solo aparecía con cursos dentro de una categoría (5 → 9 sentencias).
+- **El backend compila y pasa sus pruebas con JDK 23** si no hay 21 a mano (`JAVA_HOME=…/openjdk-23.0.1`); en esta máquina hay un 21 en `~/.sdkman/candidates/java/21.0.7-tem`.
+- **El build de la imagen del backend puede colgarse en `resolve image config for docker.io/docker/dockerfile:1`** (BuildKit de Docker Desktop sin salida a Docker Hub aunque `curl` sí llegue). Para verificar en local: Postgres con `docker compose -p <propio> up postgres`, `./mvnw -DskipTests package` y `java -jar` con el perfil `dev`.
+
 ## Rendimiento: lo que enseñó volver a medir (2026-11-19) — ver [[rendimiento-frontend-diagnostico]]
 - **`NextIntlClientProvider` con todos los mensajes mete el catálogo entero en cada HTML.** El presupuesto de bundle solo mira el JS; el catálogo viaja en el payload RSC del documento y creció de ~60 KB a ~97 KB con gzip sin que nada avisara. Medir también el peso del HTML.
 - **Con una sola ronda al backend por petición, mover el Worker no cambia nada:** el salto largo se paga una vez esté donde esté. Lo que queda es la distancia al backend.
