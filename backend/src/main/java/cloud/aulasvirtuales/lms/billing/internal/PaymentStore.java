@@ -220,6 +220,14 @@ public class PaymentStore {
                 .query((rs, n) -> new MembershipPayments.PaymentCharges(rs.getInt("amount_cents"), rs.getInt("commission_cents"))).optional();
     }
 
+    /** Institución, tipo, proveedor y si es un cobro tardío. */
+    @Transactional(readOnly = true)
+    public Optional<MembershipPayments.PaymentSource> source(UUID paymentId) {
+        return jdbc.sql("SELECT tenant_id, kind, provider, late_charge FROM billing_payment WHERE id = :id").param("id", paymentId)
+                .query((rs, n) -> new MembershipPayments.PaymentSource(rs.getObject("tenant_id", UUID.class), rs.getString("kind"), rs.getString("provider"),
+                        rs.getBoolean("late_charge"))).optional();
+    }
+
     /** Pagos de membresía de la institución, sin los cobros tardíos: nunca entraron en su saldo y se reembolsan enteros. */
     @Transactional(readOnly = true)
     public List<MembershipPayments.MembershipPayment> membershipPage(UUID tenantId, int page, int size) {

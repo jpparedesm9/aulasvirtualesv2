@@ -72,6 +72,9 @@ class MembershipPaymentsImpl implements MembershipPayments {
     }
 
     @Override
+    public Optional<PaymentSource> source(UUID paymentId) { return payments.source(paymentId); }
+
+    @Override
     public Optional<PaymentCharges> charges(UUID paymentId) { return payments.charges(paymentId); }
 
     @Override

@@ -80,6 +80,12 @@ public interface MembershipPayments {
      */
     boolean markRefundedIfSettled(UUID paymentId);
 
+    /** De quién y de qué es un pago: institución, tipo ({@code kind}), proveedor ({@code PAYPAL}|{@code PAGOPLUX}) y si es un cobro tardío. */
+    record PaymentSource(UUID tenantId, String kind, String provider, boolean lateCharge) { }
+
+    /** Institución, tipo y proveedor del pago (de cualquier tipo); vacío si no existe. */
+    Optional<PaymentSource> source(UUID paymentId);
+
     /** Bruto y comisión del pago; vacío si no existe. */
     Optional<PaymentCharges> charges(UUID paymentId);
 
