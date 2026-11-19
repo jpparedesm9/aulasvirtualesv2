@@ -44,9 +44,10 @@ class PagoPluxConfigProviderTest extends BillingTestSupport {
                 new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", null, "secreto-1234", 400, 30, "BASE0"),
                 new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", " ", 400, 30, "BASE0"),
                 new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", null, 30, "BASE0"),
-                new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, null, "BASE0"),
-                new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, 30, null));
+                new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, null, "BASE0"));
         for (PagoPluxConfig c : incomplete) assertThat(c.ready()).as(c.toString()).isFalse();
+        // la base del impuesto no es requisito (spec §4.7 y §6): sin ella rige BASE0 (lo resuelve el proveedor)
+        assertThat(new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, 30, null).ready()).isTrue();
         // «listo» no mira el interruptor: eso lo suma el estado
         assertThat(new PagoPluxConfig(false, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, 30, "BASE0").ready()).isTrue();
         // el secreto nunca sale en el texto del registro
@@ -80,12 +81,22 @@ class PagoPluxConfigProviderTest extends BillingTestSupport {
         // quitar cualquiera de los campos requeridos lo deja sin listo
         for (String key : List.of(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL, SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME,
                 SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET, SettingKeys.BILLING_PAGOPLUX_FEE_BP,
-                SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS, SettingKeys.BILLING_PAGOPLUX_TAX_MODE)) {
+                SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS)) {
             PagoPluxTestSettings.configure(settings, rootId);
             settings.clear(rootId, key);
             assertThat(provider.current().ready()).as("sin " + key).isFalse();
             assertThat(provider.fresh().ready()).as("sin " + key + " (fresh)").isFalse();
         }
+
+        // sin base de impuesto sigue listo y rige BASE0 (spec §4.7); con una explícita se respeta
+        PagoPluxTestSettings.configure(settings, rootId);
+        settings.update(rootId, Map.of(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "BASE12"));
+        assertThat(provider.current().taxMode()).isEqualTo("BASE12");
+        settings.clear(rootId, SettingKeys.BILLING_PAGOPLUX_TAX_MODE);
+        assertThat(provider.current().taxMode()).isEqualTo("BASE0");
+        assertThat(provider.current().ready()).isTrue();
+        assertThat(provider.fresh().taxMode()).isEqualTo("BASE0");
+        assertThat(provider.fresh().ready()).isTrue();
     }
 
     @Test
@@ -106,8 +117,13 @@ class PagoPluxConfigProviderTest extends BillingTestSupport {
         // encendido pero con la configuración incompleta
         settings.update(rootId, Map.of(SettingKeys.PAGOPLUX_ENABLED, "true"));
         assertThat(new PagoPluxStatusImpl(provider, withPepper).enabled()).isTrue();
-        settings.clear(rootId, SettingKeys.BILLING_PAGOPLUX_TAX_MODE);
+        settings.clear(rootId, SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME);
         assertThat(new PagoPluxStatusImpl(provider, withPepper).enabled()).isFalse();
+
+        // sin base de impuesto sigue activo: rige BASE0 (spec §4.7; §6 no la pide para activar)
+        PagoPluxTestSettings.configure(settings, rootId);
+        settings.clear(rootId, SettingKeys.BILLING_PAGOPLUX_TAX_MODE);
+        assertThat(new PagoPluxStatusImpl(provider, withPepper).enabled()).isTrue();
     }
 
     @Test

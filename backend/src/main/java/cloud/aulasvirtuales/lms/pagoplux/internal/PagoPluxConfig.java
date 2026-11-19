@@ -7,10 +7,14 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
 public record PagoPluxConfig(boolean enabled, String mode, String establishmentEmail, String establishmentName, String webhookClientId,
                              String webhookClientSecret, Integer feeBp, Integer feeFixedCents, String taxMode) {
 
-    /** Todo lo necesario para cobrar está presente. No mira {@code enabled}: el interruptor lo suma {@code PagoPluxStatus}. */
+    /**
+     * Todo lo necesario para cobrar está presente (spec §6: correo, nombre, credenciales y ambas tarifas). No mira {@code enabled}: el
+     * interruptor lo suma {@code PagoPluxStatus}. Tampoco exige {@code taxMode}: sin él rige {@code BASE0} (spec §4.7), que resuelve
+     * {@link PagoPluxConfigProvider}.
+     */
     public boolean ready() {
         return filled(mode) && filled(establishmentEmail) && filled(establishmentName) && filled(webhookClientId)
-                && filled(webhookClientSecret) && feeBp != null && feeFixedCents != null && filled(taxMode);
+                && filled(webhookClientSecret) && feeBp != null && feeFixedCents != null;
     }
 
     public boolean prod() { return "prod".equals(mode); }

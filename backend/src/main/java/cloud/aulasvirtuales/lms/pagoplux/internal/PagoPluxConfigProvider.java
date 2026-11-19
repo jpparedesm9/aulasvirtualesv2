@@ -34,7 +34,7 @@ public class PagoPluxConfigProvider {
                 v.get(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL), v.get(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME),
                 v.get(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID), v.get(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET),
                 intOrNull(v.get(SettingKeys.BILLING_PAGOPLUX_FEE_BP)), intOrNull(v.get(SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS)),
-                v.get(SettingKeys.BILLING_PAGOPLUX_TAX_MODE));
+                v.getOrDefault(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "BASE0"));
     }
 
     /** Las tarifas se validan al guardar; un valor ilegible cuenta como ausente (sin listo) en vez de romper la lectura. */

@@ -102,7 +102,7 @@ public final class SettingKeys {
     /** Tarifa estimada del procesador cuando el evento de PayPal no la trae: puntos básicos del bruto (540 = 5,40 %) más un fijo en centavos. */
     public static final String BILLING_PROCESSOR_FEE_BP = "billing.processor_fee_bp";
     public static final String BILLING_PROCESSOR_FEE_FIXED_CENTS = "billing.processor_fee_fixed_cents";
-    /** Tarifa estimada de PagoPlux (el evento del webhook no la trae): puntos básicos del bruto más un fijo en centavos, y la base del IVA ({@code BASE0|BASE12}). */
+    /** Tarifa estimada de PagoPlux (el evento del webhook no la trae): puntos básicos del bruto más un fijo en centavos, y la base del IVA ({@code BASE0|BASE12}; ausente = BASE0). */
     public static final String BILLING_PAGOPLUX_FEE_BP = "billing.pagoplux_fee_bp";
     public static final String BILLING_PAGOPLUX_FEE_FIXED_CENTS = "billing.pagoplux_fee_fixed_cents";
     public static final String BILLING_PAGOPLUX_TAX_MODE = "billing.pagoplux_tax_mode";
