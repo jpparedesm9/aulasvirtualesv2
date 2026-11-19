@@ -18,7 +18,7 @@ const CODE_REF = /^[A-Za-z0-9_.:-]{1,200}$/;
 /** Regreso por defecto si la URL no trae `return` (las URL que arma la aplicación siempre lo traen). */
 const DEFAULT_RETURN: Record<PaymentPurpose, string> = { PLAN: '/admin/billing', PACK: '/admin/billing', MEMBERSHIP: '/profile/membership' };
 
-type Params = { purpose?: string | string[]; ref?: string | string[]; return?: string | string[] };
+type Params = { purpose?: string | string[]; ref?: string | string[]; return?: string | string[]; intent?: string | string[] };
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const isPurpose = (v: string | undefined): v is PaymentPurpose => (PAYMENT_PURPOSES as readonly (string | undefined)[]).includes(v);
 
@@ -32,6 +32,9 @@ export default async function PagarPage({ searchParams }: { searchParams: Promis
   const ref = first(sp.ref) ?? '';
   if (!isPurpose(purpose) || !CODE_REF.test(ref) || (purpose === 'MEMBERSHIP' && !UUID.test(ref))) notFound();
   const returnTo = safeReturn(first(sp.return) ?? DEFAULT_RETURN[purpose]);
+  // el pedido que la propia página puso en la URL tras crearlo: solo un UUID (el servidor decide si existe y es de esta institución)
+  const intent = first(sp.intent);
+  const resumeIntent = intent && UUID.test(intent) ? intent : undefined;
 
   let me: MeResponse | null;
   if (purpose === 'MEMBERSHIP') {
@@ -57,7 +60,7 @@ export default async function PagarPage({ searchParams }: { searchParams: Promis
           <h1 className="text-xl font-semibold tracking-tight text-fg-primary">{t('title')}</h1>
           <p className="mt-2 text-sm text-fg-muted">{t(`purpose.${purpose}`)}</p>
           <div className="mt-8">
-            <LazyCheckoutView purpose={purpose} purposeRef={ref} returnTo={returnTo} nonce={nonce} signedIn={signedIn} prefill={prefill} />
+            <LazyCheckoutView purpose={purpose} purposeRef={ref} returnTo={returnTo} nonce={nonce} signedIn={signedIn} prefill={prefill} resumeIntent={resumeIntent} />
           </div>
         </section>
       </div>

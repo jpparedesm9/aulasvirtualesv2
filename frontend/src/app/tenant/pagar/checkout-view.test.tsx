@@ -18,10 +18,15 @@ const problem = (status: number, code: string, headers: Record<string, string> =
 const view = (id: string, status: string) => Response.json({ id, status, purpose: 'PLAN' });
 
 interface Call { url: string; method: string; body: unknown }
-/** Responde por «MÉTODO ruta»; `statuses` es la secuencia de GET del estado (el último se repite). Registra las llamadas. */
-function mockApi({ create = () => Response.json(CREATED), claim = () => view('i1', 'CLAIMED'), statuses = ['CLAIMED'] }: { create?: () => Response; claim?: () => Response; statuses?: string[] } = {}) {
+/**
+ * Responde por «MÉTODO ruta»; `statuses` es la secuencia de GET del estado de `i1` (el último se repite) y `others` la de otros pedidos
+ * por id (un pedido que no está ahí es 404, como uno de otra institución). Registra las llamadas.
+ */
+function mockApi({ create = () => Response.json(CREATED), claim = () => view('i1', 'CLAIMED'), statuses = ['CLAIMED'], others = {} }:
+  { create?: () => Response; claim?: () => Response; statuses?: string[]; others?: Record<string, string[]> } = {}) {
   const calls: Call[] = [];
   let polled = 0;
+  const polledOthers: Record<string, number> = {};
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const method = init?.method ?? 'GET';
     const url = String(input);
@@ -29,10 +34,22 @@ function mockApi({ create = () => Response.json(CREATED), claim = () => view('i1
     if (method === 'POST' && url.endsWith('/pagoplux/intents')) return create();
     if (method === 'POST' && url === '/bff/public/pagoplux/claim') return claim();
     if (method === 'GET' && url === '/bff/public/pagoplux/intents/i1') return view('i1', statuses[Math.min(polled++, statuses.length - 1)]!);
+    const other = method === 'GET' && url.startsWith('/bff/public/pagoplux/intents/') ? decodeURIComponent(url.slice('/bff/public/pagoplux/intents/'.length)) : null;
+    if (other && others[other]) {
+      const seq = others[other]!;
+      const n = polledOthers[other] ?? 0;
+      polledOthers[other] = n + 1;
+      return view(other, seq[Math.min(n, seq.length - 1)]!);
+    }
     return problem(404, 'NOT_FOUND');
   });
   return calls;
 }
+
+const INTENT_A = '3f0c9a52-7d1e-4b6a-9c2f-0e8d7b6a5c4d';
+const INTENT_B = '8a7b6c5d-4e3f-4a1b-8c9d-0e1f2a3b4c5d';
+const PAGAR_URL = '/pagar?purpose=PLAN&ref=BASIC%3AMONTHLY&return=%2Fadmin%2Fbilling';
+const search = () => new URLSearchParams(window.location.search);
 
 const fakeData = () => ({ init: vi.fn(), reload: vi.fn() });
 const PREFILL = { identification: '1710034065', name: 'Ana Pérez', email: 'ana@x.test' };
@@ -63,8 +80,115 @@ describe('CheckoutView', () => {
     vi.restoreAllMocks();
     vi.mocked(loadPaybox).mockReset().mockResolvedValue(undefined);
     window.Data = fakeData();
+    window.history.replaceState(null, '', PAGAR_URL);
   });
-  afterEach(() => { delete window.Data; });
+  afterEach(() => { delete window.Data; window.history.replaceState(null, '', '/'); });
+
+  it('noPayerDataIsPutInTheUrl', async () => {
+    mockApi({ create: () => Response.json({ ...CREATED, intentId: INTENT_A }) });
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
+    renderView();
+    await startPaybox();
+    // solo el id del pedido se añade, con replaceState (sin recargar ni dejar una entrada nueva en el historial); el resto de la URL se conserva
+    expect(replace).toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/pagar');
+    expect([...search().keys()].sort()).toEqual(['intent', 'purpose', 'ref', 'return']);
+    expect(search().get('intent')).toBe(INTENT_A);
+    expect(search().get('purpose')).toBe('PLAN');
+    expect(search().get('ref')).toBe('BASIC:MONTHLY');
+    expect(search().get('return')).toBe('/admin/billing');
+    const href = decodeURIComponent(window.location.href);
+    for (const v of ['1710034065', 'Ana', 'Pérez', '0991234567', 'Amazonas', 'ana@x.test']) expect(href).not.toContain(v);
+  });
+
+  it('an intent id that is not a UUID never reaches the URL', async () => {
+    mockApi();
+    renderView();
+    await startPaybox();
+    expect(search().has('intent')).toBe(false);
+  });
+
+  it('reloadingWithIntentInTheUrlResumesPolling', async () => {
+    window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_A}`);
+    const calls = mockApi({ others: { [INTENT_A]: ['CLAIMED', 'SETTLING', 'PAID'] } });
+    renderView({ resumeIntent: INTENT_A });
+    // sin formulario mientras el servidor responde: el pedido ya está en curso
+    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+    expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
+    // solo consultó el estado: ni un pedido nuevo, ni un reclamo, ni el Paybox
+    expect(calls.every((c) => c.method === 'GET' && c.url === `/bff/public/pagoplux/intents/${INTENT_A}`)).toBe(true);
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    expect(loadPaybox).not.toHaveBeenCalled();
+    expect(window.Data!.init).not.toHaveBeenCalled();
+    expect(search().get('intent')).toBe(INTENT_A);
+  });
+
+  it('a resumed order is never shown as paid until the server says so', async () => {
+    mockApi({ others: { [INTENT_A]: ['CLAIMED'] } });
+    renderView({ resumeIntent: INTENT_A, pollTimeoutMs: 80 });
+    expect(await screen.findByText(/Procesando el pago/)).toBeInTheDocument();
+    expect(await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/)).toBeInTheDocument();
+    expect(screen.queryByText('Pago confirmado')).toBeNull();
+    // tras el tiempo de espera el pedido sigue en la URL: recargar lo vuelve a consultar en lugar de ofrecer otro cobro
+    expect(search().get('intent')).toBe(INTENT_A);
+    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+  });
+
+  it('a409ResumesTheReportedIntent', async () => {
+    const calls = mockApi({
+      create: () => new Response(JSON.stringify({ status: 409, code: 'PAYMENT_IN_PROGRESS', detail: 'x', intentId: INTENT_A }),
+        { status: 409, headers: { 'content-type': 'application/problem+json' } }),
+      others: { [INTENT_A]: ['SETTLING', 'PAID'] },
+    });
+    renderView();
+    await fillRest();
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    expect(await screen.findByText('Ya hay un pago en curso para este concepto: te mostramos su estado en lugar de cobrarte otra vez.')).toBeInTheDocument();
+    expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
+    expect(search().get('intent')).toBe(INTENT_A);
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    expect(calls.some((c) => c.url.includes('claim'))).toBe(false);
+    expect(loadPaybox).not.toHaveBeenCalled();
+  });
+
+  it('a 409 PAYMENT_IN_PROGRESS without a usable id is a plain conflict', async () => {
+    mockApi({ create: () => new Response(JSON.stringify({ status: 409, code: 'PAYMENT_IN_PROGRESS', detail: 'x', intentId: '../../admin' }),
+      { status: 409, headers: { 'content-type': 'application/problem+json' } }) });
+    renderView();
+    await fillRest();
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se puede iniciar este pago: hay una suscripción o un pago en curso que lo impide.');
+    expect(search().has('intent')).toBe(false);
+  });
+
+  it('unknownIntentInTheUrlFallsBackToTheForm', async () => {
+    // desconocido, inválido o de otra institución: el servidor responde 404 y la página vuelve al formulario sin el parámetro
+    window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_B}`);
+    const calls = mockApi();
+    renderView({ resumeIntent: INTENT_B });
+    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(search().has('intent')).toBe(false);
+    expect(search().get('purpose')).toBe('PLAN');
+    expect(calls).toEqual([{ url: `/bff/public/pagoplux/intents/${INTENT_B}`, method: 'GET', body: undefined }]);
+    // y se puede pagar normalmente
+    await startPaybox();
+  });
+
+  it('a resumed order that is still PENDING (or expired) shows the form again with a warning', async () => {
+    for (const status of ['PENDING', 'EXPIRED']) {
+      vi.restoreAllMocks();
+      window.Data = fakeData();
+      window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_A}`);
+      const calls = mockApi({ others: { [INTENT_A]: [status] } });
+      const r = renderView({ resumeIntent: INTENT_A });
+      expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+      expect(screen.getByText(/Tu pedido anterior no se completó/)).toBeInTheDocument();
+      expect(calls).toHaveLength(1);
+      r.unmount();
+    }
+  });
 
   it('renders the billing form prefilled, the hidden Paybox anchors and the Spanish-only notice', async () => {
     mockApi();

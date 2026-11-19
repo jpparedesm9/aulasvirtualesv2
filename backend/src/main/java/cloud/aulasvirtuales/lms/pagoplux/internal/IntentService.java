@@ -71,8 +71,10 @@ public class IntentService {
      * {@code PAGOPLUX_NOT_CONFIGURED} si PagoPlux no está activo y completo; 422 si la identificación no es una cédula o un RUC de
      * persona natural válidos, si tras sanearlos el nombre, la dirección o el teléfono quedan vacíos o el correo se queda sin un lado de
      * la arroba ({@code payer.name}, {@code payer.address}, {@code payer.phone}, {@code payer.email}: el Paybox los exige; el error no echa
-     * ningún valor) o nadie atiende el propósito; 429 {@code RATE_LIMITED} si la institución ya creó su tope de pedidos en la última
-     * hora (el tope va antes de cotizar: un pedido frenado no llama al consumidor ni deja fila).
+     * ningún valor) o nadie atiende el propósito; 409 {@code PAYMENT_IN_PROGRESS} con la propiedad {@code intentId} si ya hay un pedido
+     * {@code CLAIMED} o {@code SETTLING} de la misma institución, propósito y referencia canónica creado en las últimas 24 h (va antes de
+     * los topes: no gasta cupo ni deja fila; {@code PENDING} no bloquea); 429 {@code RATE_LIMITED} si la institución ya creó su tope de
+     * pedidos en la última hora (el tope va antes de cotizar: un pedido frenado no llama al consumidor ni deja fila).
      */
     public IntentCreated create(CreateIntent cmd) {
         if (!status.enabled()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
@@ -93,6 +95,13 @@ public class IntentService {
         // la forma canónica antes de nada: la clave del tope, lo que se cotiza y lo que se guarda son la misma cadena, así dos grafías del
         // mismo objeto (un UUID en mayúsculas o con grupos cortos) cuentan en el mismo cupo; la mal formada falla aquí, sin gastar cupo
         String ref = handler.canonicalRef(cmd.ref());
+        // un pedido de esta misma referencia ya reclamado o liquidándose: se reanuda ese (la página consulta su estado) en lugar de abrir un
+        // segundo cobro. Antes de los topes: reintentar desde una pestaña recargada no gasta cupo ni deja fila
+        UUID inProgress = intents.inProgress(cmd.tenantId(), cmd.purpose(), ref).orElse(null);
+        if (inProgress != null) {
+            log.info("Pedido PagoPlux {} en curso para la misma referencia: institución {}, propósito {}", inProgress, cmd.tenantId(), cmd.purpose());
+            throw new DomainException(ErrorCode.PAYMENT_IN_PROGRESS).withProperty("intentId", inProgress.toString());
+        }
         // antes de cotizar: un pedido frenado ni llama al consumidor ni deja fila
         throttle(cmd.tenantId(), cmd.purpose(), ref);
         Quote quote = handler.quote(new QuoteRequest(cmd.tenantId(), cmd.userId(), cmd.purpose(), ref));

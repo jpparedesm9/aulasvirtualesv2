@@ -31,6 +31,24 @@ export function checkoutUrl(purpose: PaymentPurpose, ref: string, returnTo: stri
   return `/pagar?purpose=${purpose}&ref=${encodeURIComponent(ref)}&return=${encodeURIComponent(safeReturn(returnTo))}`;
 }
 
+const INTENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Un id de pedido de pago con forma de UUID: lo único que `/pagar` admite en su parámetro `intent`. */
+export function isIntentId(v: unknown): v is string {
+  return typeof v === 'string' && INTENT_ID.test(v);
+}
+
+/**
+ * `href` con el parámetro `intent` fijado al id del pedido (o quitado con `null`), conservando la ruta y el resto de parámetros. Solo el
+ * UUID del pedido: un valor sin esa forma no entra en la URL (los datos del pagador nunca viajan en ella). Devuelve ruta + consulta.
+ */
+export function withIntent(href: string, intentId: string | null): string {
+  const url = new URL(href);
+  if (intentId !== null && isIntentId(intentId)) url.searchParams.set('intent', intentId);
+  else url.searchParams.delete('intent');
+  return `${url.pathname}${url.search}`;
+}
+
 /**
  * Navegación COMPLETA a la página de pago (nunca `router.push`): la CSP se fija por documento y solo la de `/pagar` admite el Paybox.
  * Solo acepta URL relativas que empiezan por `/pagar?` (la del backend o la de {@link checkoutUrl}).

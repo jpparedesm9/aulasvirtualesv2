@@ -272,6 +272,22 @@ public class PaymentIntentStore {
                 .query((rs, n) -> ts(rs, "created_at")).list();
     }
 
+    /**
+     * El pedido en curso más reciente de un {@code (propósito, referencia)} de la institución: {@code CLAIMED} o {@code SETTLING}, creado
+     * dentro de la ventana de casado ({@link #MATCH_WINDOW}, 24 h). {@code PENDING} no cuenta (un Paybox cerrado sin pagar se reintenta) y
+     * un reclamado más antiguo tampoco (aparece en {@link #stuck}). Solo lectura: no toca ningún tope.
+     */
+    @Transactional(readOnly = true)
+    public Optional<UUID> inProgress(UUID tenantId, String purpose, String purposeRef) {
+        return jdbc.sql("""
+                SELECT id FROM payment_intent
+                 WHERE tenant_id = :t AND purpose = :purpose AND purpose_ref = :ref AND status IN ('CLAIMED','SETTLING')
+                   AND created_at > now() - make_interval(hours => :hours)
+                 ORDER BY created_at DESC LIMIT 1""")
+                .param("t", tenantId).param("purpose", purpose).param("ref", purposeRef).param("hours", (int) MATCH_WINDOW.toHours())
+                .query(UUID.class).optional();
+    }
+
     @Transactional(readOnly = true)
     public List<Instant> createdLastHour(UUID tenantId, Collection<String> purposes, int limit) {
         return jdbc.sql("""

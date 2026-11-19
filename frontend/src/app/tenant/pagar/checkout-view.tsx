@@ -19,6 +19,8 @@ export interface CheckoutViewProps {
   nonce: string;
   signedIn: boolean;
   prefill?: Partial<Payer>;
+  /** Pedido del parámetro `intent` de la URL (UUID validado en la página): se reanuda su consulta en lugar de mostrar el formulario. */
+  resumeIntent?: string;
   pollMs?: number;
   pollTimeoutMs?: number;
 }
@@ -49,13 +51,14 @@ function validate(v: Payer): Partial<Record<PayerField, ErrorKey>> {
 
 /**
  * Página de pago con PagoPlux (spec §7): datos de facturación → pedido → Paybox. Los datos del pagador solo viven en el estado de este
- * componente (nunca en localStorage/sessionStorage). Éxito, revisión o caducidad los decide el servidor, nunca el callback del Paybox.
+ * componente (nunca en localStorage/sessionStorage); la URL solo gana el id del pedido (`intent`), para reanudarlo al recargar. Éxito,
+ * revisión o caducidad los decide el servidor, nunca el callback del Paybox.
  */
-export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, prefill, pollMs, pollTimeoutMs }: CheckoutViewProps) {
+export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, prefill, resumeIntent, pollMs, pollTimeoutMs }: CheckoutViewProps) {
   const t = useTranslations('pagar');
   const tc = useTranslations('common');
   const back = safeReturn(returnTo);
-  const { phase, error, submit, open } = usePagoPluxCheckout({ purpose, ref: purposeRef, nonce, signedIn, pollMs, pollTimeoutMs });
+  const { phase, error, notice, submit, open } = usePagoPluxCheckout({ purpose, ref: purposeRef, nonce, signedIn, resumeIntent, pollMs, pollTimeoutMs });
   const [values, setValues] = useState<Payer>({
     identification: prefill?.identification ?? '', name: prefill?.name ?? '', phone: prefill?.phone ?? '', address: prefill?.address ?? '', email: prefill?.email ?? '',
   });
@@ -84,6 +87,7 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
     <div className="grid gap-8">
       <Alert tone="info">{t('spanishOnly')}</Alert>
       {phase === 'error' && error ? <Alert tone="danger">{errorMessage(t, error)}</Alert> : null}
+      {notice ? <Alert tone={notice === 'pendingResumed' ? 'warning' : 'info'}>{t(`notices.${notice}`)}</Alert> : null}
 
       {showForm ? (
         <form onSubmit={onSubmit} noValidate aria-labelledby="pagar-billing" className="grid gap-7">
@@ -103,6 +107,12 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
       ) : null}
 
       {phase === 'loading' ? <p className="sr-only" role="status">{t('loading')}</p> : null}
+      {phase === 'resuming' ? (
+        <div role="status" className="flex items-start gap-4 text-sm text-fg-default">
+          <Spinner className="mt-0.5" />
+          <p>{t('resuming')}</p>
+        </div>
+      ) : null}
       {phase === 'ready' ? (
         <div className="grid gap-5">
           <p className="text-sm text-fg-default">{t('ready')}</p>

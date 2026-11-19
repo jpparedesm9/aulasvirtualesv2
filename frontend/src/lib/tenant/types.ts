@@ -76,4 +76,6 @@ export interface Problem {
   closesAt?: string;
   /** CONFLICT de la vista previa de un cuestionario: el intento real propio que sigue en curso (la pantalla ofrece abrirlo). */
   attemptId?: string;
+  /** 409 `PAYMENT_IN_PROGRESS` al crear un pedido de PagoPlux: el pedido ya reclamado o liquidándose de la misma referencia (`/pagar` lo reanuda). */
+  intentId?: string;
 }

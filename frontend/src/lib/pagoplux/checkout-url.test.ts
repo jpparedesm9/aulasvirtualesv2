@@ -1,6 +1,26 @@
-import { ALLOWED_RETURN, checkoutUrl, goToCheckout, safeReturn } from './checkout-url';
+import { ALLOWED_RETURN, checkoutUrl, goToCheckout, isIntentId, safeReturn, withIntent } from './checkout-url';
 
 const SUB = '0b6f4d1e-2c3a-4b5d-8e9f-a1b2c3d4e5f6';
+
+describe('withIntent', () => {
+  const base = 'https://inst.example/pagar?purpose=PLAN&ref=BASIC%3AMONTHLY&return=%2Fadmin%2Fbilling';
+
+  it('sets, replaces and removes only the intent parameter', () => {
+    const set = withIntent(base, SUB);
+    expect(set).toBe(`/pagar?purpose=PLAN&ref=BASIC%3AMONTHLY&return=%2Fadmin%2Fbilling&intent=${SUB}`);
+    expect(withIntent(`https://inst.example${set}`, 'a0b6f4d1-2c3a-4b5d-8e9f-a1b2c3d4e5f6')).toContain('intent=a0b6f4d1-2c3a-4b5d-8e9f-a1b2c3d4e5f6');
+    expect(withIntent(`https://inst.example${set}`, null)).toBe('/pagar?purpose=PLAN&ref=BASIC%3AMONTHLY&return=%2Fadmin%2Fbilling');
+  });
+
+  it('never puts anything but a UUID in the URL', () => {
+    for (const bad of ['i1', 'ana@x.test', '1710034065', `${SUB}&x=1`, '', ' ']) {
+      expect(new URL(withIntent(base, bad), 'https://inst.example').searchParams.has('intent')).toBe(false);
+    }
+    expect(isIntentId(SUB)).toBe(true);
+    expect(isIntentId(SUB.toUpperCase())).toBe(true);
+    expect(isIntentId(42)).toBe(false);
+  });
+});
 
 describe('checkoutUrl', () => {
   it('buildsEncodedUrl', () => {

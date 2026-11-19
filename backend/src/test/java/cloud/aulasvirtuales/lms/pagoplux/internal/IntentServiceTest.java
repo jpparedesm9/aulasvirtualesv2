@@ -490,6 +490,112 @@ class IntentServiceTest extends BillingTestSupport {
         assertThat(intentCount(other.tenantId())).isEqualTo(1);
     }
 
+    /**
+     * Un pedido ya existente de la institución, con su estado y su edad (p. ej. {@code '10 minutes'}); reclamado (con transacción y
+     * {@code claimed_at}) si su estado es {@code CLAIMED} o {@code SETTLING}. Devuelve su id.
+     */
+    private UUID existing(UUID tenantId, String purpose, String ref, String status, String age) {
+        UUID id = UUID.randomUUID();
+        boolean claimed = status.equals("CLAIMED") || status.equals("SETTLING");
+        superuser("""
+                INSERT INTO payment_intent (id, tenant_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description, payer_id_hash, status,
+                                            transaction_id, expires_at, claimed_at, created_at, updated_at)
+                VALUES ('%s', '%s', '%s', '%s', 2500, 2500, 0, 'Existente', 'hash-existente', '%s', %s, now() + interval '2 hours', %s,
+                        now() - interval '%s', now() - interval '%s')"""
+                .formatted(id, tenantId, purpose, ref, status, claimed ? "'tx-" + id + "'" : "NULL", claimed ? "now() - interval '" + age + "'" : "NULL", age, age));
+        return id;
+    }
+
+    private static void assertInProgress(Runnable action, UUID existingId) {
+        assertThatThrownBy(action::run).isInstanceOfSatisfying(DomainException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.PAYMENT_IN_PROGRESS);
+            assertThat(e.code().status().value()).isEqualTo(409);
+            // el pedido existente, para que la página lo reanude en lugar de cobrar otra vez; nada más
+            assertThat(e.properties()).containsOnlyKeys("intentId").containsEntry("intentId", existingId.toString());
+        });
+    }
+
+    @Test
+    void aClaimedOrSettlingIntentOfTheSameCanonicalRefBlocksANewOneWith409AndItsId() {
+        // un PLAN reclamado bloquea su misma referencia (con la forma canónica por omisión: sin espacios alrededor)
+        UUID plan = existing(t.tenantId(), "PLAN", "BASIC:MONTHLY", "CLAIMED", "1 minute");
+        assertInProgress(() -> service.create(cmd("PLAN", "  BASIC:MONTHLY ", payer(ID))), plan);
+
+        handler.canonicalizeWith(IntentServiceTest::canonicalUuid);
+        UUID claimed = existing(t.tenantId(), "MEMBERSHIP", SUB, "CLAIMED", "10 minutes");
+        String other = "0b1b2c3d-0000-4000-8000-00000000000b";
+        UUID settling = existing(t.tenantId(), "MEMBERSHIP", other, "SETTLING", "3 hours");
+
+        // otra grafía de la misma referencia: la comprobación mira la forma canónica
+        assertInProgress(() -> service.create(new CreateIntent(t.tenantId(), null, "MEMBERSHIP", "0A1B2C3D-0-4000-8000-A", payer(ID))), claimed);
+        assertInProgress(() -> service.create(new CreateIntent(t.tenantId(), t.adminUserId(), "MEMBERSHIP", other.toUpperCase(), payer(ID))), settling);
+
+        assertThat(handler.quotes()).isEmpty();
+        assertThat(intentCount()).isEqualTo(3);
+    }
+
+    @Test
+    void aPendingIntentDoesNotBlock() {
+        // un Paybox cerrado sin pagar debe poder reintentarse; tampoco bloquean el caducado, el de revisión ni el ya pagado
+        for (String status : new String[] {"PENDING", "EXPIRED", "REVIEW", "PAID"}) existing(t.tenantId(), "PLAN", "BASIC:MONTHLY", status, "2 hours");
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(intents.byId(created.intentId()).orElseThrow().status()).isEqualTo("PENDING");
+        assertThat(intentCount()).isEqualTo(5);
+    }
+
+    @Test
+    void anIntentOlderThan24hDoesNotBlock() {
+        UUID old = existing(t.tenantId(), "PLAN", "BASIC:MONTHLY", "CLAIMED", "25 hours");
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(intents.byId(created.intentId())).isPresent();
+        // el antiguo no desaparece: sigue en la lista de atascados de la bandeja
+        assertThat(intents.stuck(Instant.now().minus(Duration.ofHours(1)), Instant.now().minus(Duration.ofMinutes(10)), 1000))
+                .extracting(Intent::id).contains(old);
+        // y dentro de la ventana sí bloquea (23 h)
+        UUID recent = existing(t.tenantId(), "PLAN", "BASIC:MONTHLY", "SETTLING", "23 hours");
+        assertInProgress(() -> service.create(cmd()), recent);
+    }
+
+    @Test
+    void anotherRefOrAnotherTenantDoesNotBlock() {
+        var other = provision("otra");
+        existing(t.tenantId(), "PLAN", "PRO:MONTHLY", "CLAIMED", "5 minutes");          // otra referencia
+        existing(t.tenantId(), "PACK", "BASIC:MONTHLY", "SETTLING", "5 minutes");       // otro propósito con la misma cadena
+        existing(other.tenantId(), "PLAN", "BASIC:MONTHLY", "CLAIMED", "5 minutes");    // otra institución
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(intents.byId(created.intentId()).orElseThrow().tenantId()).isEqualTo(t.tenantId());
+        assertThat(handler.quotes()).hasSize(1);
+    }
+
+    @Test
+    void theCheckRunsBeforeTheCapsAndSpendsNothing() {
+        UUID blocker = existing(t.tenantId(), "PLAN", "BASIC:MONTHLY", "CLAIMED", "2 hours");
+
+        // más intentos que el cupo de la referencia (5) y que el de la institución (10): todos 409, ninguno cotiza ni deja fila
+        for (int i = 0; i < 12; i++) assertInProgress(() -> service.create(cmd()), blocker);
+        assertThat(handler.quotes()).isEmpty();
+        assertThat(intentCount()).isEqualTo(1);
+
+        // va después de validar y de canonicalizar: una identificación inválida sigue siendo 422
+        assertFails(() -> service.create(cmd("PLAN", "BASIC:MONTHLY", payer("1710034066"))), ErrorCode.VALIDATION);
+
+        // con el tope de la institución agotado, el pedido en curso se sigue reportando (409, no 429)
+        seed(t.tenantId(), "PLAN", 10, "5 minutes");
+        assertInProgress(() -> service.create(cmd()), blocker);
+
+        // el cupo de la referencia sigue intacto: liquidado el bloqueante (y sin el tope de la institución), los 5 de la hora caben
+        superuser("UPDATE payment_intent SET status = 'PAID' WHERE id = '" + blocker + "'");
+        superuser("DELETE FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "' AND purpose_ref LIKE 'SEED-%'");
+        for (int i = 0; i < 5; i++) service.create(cmd());
+        assertFails(() -> service.create(cmd()), ErrorCode.RATE_LIMITED);
+    }
+
     @Test
     void rowsOlderThanAnHourDoNotCount() {
         seed(t.tenantId(), "PLAN", 10, "61 minutes");

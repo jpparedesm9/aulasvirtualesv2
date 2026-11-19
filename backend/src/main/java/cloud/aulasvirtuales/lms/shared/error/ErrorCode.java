@@ -68,6 +68,11 @@ public enum ErrorCode {
     PAGOPLUX_INCOMPLETE(HttpStatus.UNPROCESSABLE_CONTENT, "error.pagoplux.incomplete"),
     /** Crear un pedido de pago con PagoPlux apagado, sin la configuración completa o sin la pimienta del hash. */
     PAGOPLUX_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "error.pagoplux.not-configured"),
+    /**
+     * Crear un pedido de pago cuando ya hay uno reclamado o liquidándose de la misma institución, propósito y referencia (últimas 24 h): el
+     * id de ese pedido va en la propiedad {@code intentId} para que la página de pago lo reanude en lugar de cobrar otra vez.
+     */
+    PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "error.pagoplux.payment-in-progress"),
     /** Reembolso del último pago de un miembro no permitido; el motivo va en la propiedad {@code reason} (spec cancelación §4.4). */
     MEMBERSHIP_REFUND_NOT_ALLOWED(HttpStatus.CONFLICT, "error.membership.refund-not-allowed"),
     MAIL_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "error.mail.failed"),

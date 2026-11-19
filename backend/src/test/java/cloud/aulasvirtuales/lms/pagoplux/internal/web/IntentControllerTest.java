@@ -160,6 +160,24 @@ class IntentControllerTest extends BillingTestSupport {
     }
 
     @Test
+    void aPaymentInProgressIs409WithTheExistingIntentIdAsAProperty() {
+        String sub = UUID.randomUUID().toString();
+        UUID existing = UUID.randomUUID();
+        superuser("""
+                INSERT INTO payment_intent (id, tenant_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description, payer_id_hash, status,
+                                            transaction_id, expires_at, claimed_at)
+                VALUES ('%s', '%s', 'MEMBERSHIP', '%s', 1000, 1000, 0, 'Semilla', 'hash-semilla', 'CLAIMED', 'tx-%s', now() + interval '2 hours', now())"""
+                .formatted(existing, t.tenantId(), sub, existing));
+
+        for (MvcTestResult r : new MvcTestResult[] {publicPost(t.host(), body("MEMBERSHIP", sub)), api.post(admin, TENANT_URI, body("MEMBERSHIP", sub))}) {
+            assertThat(status(r)).isEqualTo(409);
+            assertThat((String) TenantApi.json(r, "$.code")).isEqualTo("PAYMENT_IN_PROGRESS");
+            assertThat((String) TenantApi.json(r, "$.intentId")).isEqualTo(existing.toString());
+        }
+        assertThat(handler.quotes()).isEmpty();
+    }
+
+    @Test
     void publicOnlyAllowsMembership() {
         // sin sesión: los propósitos de la institución no se pueden pedir en público
         assertThat(status(publicPost(t.host(), body("PLAN", "BASIC:MONTHLY")))).isEqualTo(403);
