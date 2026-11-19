@@ -84,6 +84,12 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
     (phase === 'ready' ? payRef.current : resultRef.current)?.focus();
   }, [phase, showForm]);
 
+  // un 422 que nombra un dato del pagador: el foco va a ese campo, que la vista marca como inválido
+  const rejectedField = error?.kind === 'identification' ? 'identification' : error?.kind === 'invalid' ? error.field : undefined;
+  useEffect(() => {
+    if (phase === 'error' && rejectedField) document.getElementById(`pagar-${rejectedField}`)?.focus();
+  }, [phase, rejectedField]);
+
   const startAgain = () => {
     focusForm.current = true;
     restart();
@@ -104,7 +110,8 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
 
   const fieldError = (f: PayerField) => {
     const key = errors[f] ?? (f === 'identification' && error?.kind === 'identification' ? 'identification' : undefined);
-    return key ? t(`errors.${key}`) : undefined;
+    if (key) return t(`errors.${key}`);
+    return error?.kind === 'invalid' && error.field === f ? t(`errors.payerField.${error.field}`) : undefined;
   };
   const errorAlert = phase === 'error' && error ? (
     <Alert tone="danger" action={error.restartable ? (
@@ -180,5 +187,6 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
 
 function errorMessage(t: ReturnType<typeof useTranslations<'pagar'>>, error: CheckoutError): string {
   if (error.kind === 'rateLimited' && error.retryAfterSeconds) return t('errors.rateLimitedWait', { seconds: error.retryAfterSeconds });
+  if (error.kind === 'invalid' && error.field) return t(`errors.payerField.${error.field}`);
   return t(`errors.${error.kind}`);
 }

@@ -46,6 +46,21 @@ function mockApi({ create = () => Response.json(CREATED), claim = () => view('i1
   return calls;
 }
 
+/**
+ * Retiene las consultas del estado de `id` hasta llamar a la función devuelta: así una prueba comprueba lo que se ve MIENTRAS se espera
+ * al servidor sin depender de cuántos milisegundos tarda la consulta (se llama tras `mockApi`, al que envuelve).
+ */
+function holdStatusOf(id: string): () => void {
+  const base = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    if ((init?.method ?? 'GET') === 'GET' && String(input) === `/bff/public/pagoplux/intents/${id}`) await gate;
+    return base(input, init);
+  });
+  return release;
+}
+
 const INTENT_A = '3f0c9a52-7d1e-4b6a-9c2f-0e8d7b6a5c4d';
 const INTENT_B = '8a7b6c5d-4e3f-4a1b-8c9d-0e1f2a3b4c5d';
 const PAGAR_URL = '/pagar?purpose=PLAN&ref=BASIC%3AMONTHLY&return=%2Fadmin%2Fbilling';
@@ -142,13 +157,15 @@ describe('CheckoutView', () => {
     const calls = mockApi({
       create: () => new Response(JSON.stringify({ status: 409, code: 'PAYMENT_IN_PROGRESS', detail: 'x', intentId: INTENT_A }),
         { status: 409, headers: { 'content-type': 'application/problem+json' } }),
-      others: { [INTENT_A]: ['SETTLING', 'SETTLING', 'SETTLING', 'PAID'] },
+      others: { [INTENT_A]: ['SETTLING', 'PAID'] },
     });
-    // el aviso se quita al llegar a PAID: un intervalo más largo deja verlo mientras se consulta
-    renderView({ pollMs: 40 });
+    // el aviso se quita al llegar a PAID: la consulta del estado queda retenida hasta haberlo visto (determinista, sin depender del reloj)
+    const release = holdStatusOf(INTENT_A);
+    renderView();
     await fillRest();
     await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
     expect(await screen.findByText('Ya hay un pago en curso para este concepto: te mostramos su estado en lugar de cobrarte otra vez.')).toBeInTheDocument();
+    release();
     expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
     expect(search().get('intent')).toBe(INTENT_A);
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
@@ -531,12 +548,14 @@ describe('CheckoutView', () => {
       mockApi({
         create: () => new Response(JSON.stringify({ status: 409, code: 'PAYMENT_IN_PROGRESS', detail: 'x', intentId: INTENT_A }),
           { status: 409, headers: { 'content-type': 'application/problem+json' } }),
-        others: { [INTENT_A]: ['SETTLING', 'SETTLING', 'SETTLING', status] },
+        others: { [INTENT_A]: ['SETTLING', status] },
       });
-      const r = renderView({ pollMs: 40 });
+      const release = holdStatusOf(INTENT_A);
+      const r = renderView();
       await fillRest();
       await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
       expect(await screen.findByText(/Ya hay un pago en curso para este concepto/)).toBeInTheDocument();
+      release();
       expect(await screen.findByText(final)).toBeInTheDocument();
       expect(screen.queryByText(/Ya hay un pago en curso para este concepto/)).toBeNull();
       r.unmount();
@@ -560,6 +579,61 @@ describe('CheckoutView', () => {
     expect(calls.every((c) => c.method === 'GET')).toBe(true);
     // y se puede pagar normalmente
     await startPaybox();
+  });
+
+  it('a 409 to an order this tab already paid never offers starting again after the timeout', async () => {
+    // M3: la pestaña guardó el id_transaccion del pedido que reporta el 409 (CLAIMED): agotado el tiempo, no se invita a pagar otra vez
+    window.sessionStorage.setItem(`pagoplux:claim:${INTENT_A}`, 'tx-59');
+    mockApi({
+      create: () => new Response(JSON.stringify({ status: 409, code: 'PAYMENT_IN_PROGRESS', detail: 'x', intentId: INTENT_A }),
+        { status: 409, headers: { 'content-type': 'application/problem+json' } }),
+      others: { [INTENT_A]: ['CLAIMED'] },
+    });
+    renderView({ pollTimeoutMs: 60 });
+    await fillRest();
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    expect(await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+  });
+
+  it('a 422 naming a payer field shows its own message and marks and focuses the field', async () => {
+    // M4: el servidor nombra el campo (propiedad field de un VALIDATION, o errors[] de la validación del cuerpo), nunca el valor
+    const invalid = (body: object) => () => new Response(JSON.stringify({ status: 422, code: 'VALIDATION', detail: 'x', ...body }),
+      { status: 422, headers: { 'content-type': 'application/problem+json' } });
+    for (const [body, label, message] of [
+      [{ field: 'payer.name' }, /Nombre/, 'Revisa tu nombre: no es válido para PagoPlux.'],
+      [{ field: 'payer.email' }, /Correo electrónico/, 'Revisa tu correo: no es válido para PagoPlux.'],
+      [{ errors: [{ field: 'payer.address', message: 'size must be between 1 and 200' }] }, /Dirección/, 'Revisa tu dirección: no es válida para PagoPlux.'],
+      [{ field: 'payer.phone' }, /Teléfono/, 'Revisa tu teléfono: no es válido para PagoPlux.'],
+    ] as const) {
+      vi.restoreAllMocks();
+      mockApi({ create: invalid(body) });
+      const r = renderView();
+      await fillRest();
+      await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+      // el aviso de arriba y el error del propio campo (también role=alert), con el mismo texto
+      const alerts = await screen.findAllByRole('alert');
+      expect(alerts).toHaveLength(2);
+      for (const alert of alerts) expect(alert).toHaveTextContent(message);
+      expect(screen.getByLabelText(label)).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByLabelText(label)).toHaveFocus();
+      expect(loadPaybox).not.toHaveBeenCalled();
+      r.unmount();
+    }
+  });
+
+  it('a 422 naming the identification marks the identification field', async () => {
+    mockApi({ create: () => new Response(JSON.stringify({ status: 422, code: 'VALIDATION', detail: 'x', field: 'payer.identification' }),
+      { status: 422, headers: { 'content-type': 'application/problem+json' } }) });
+    renderView();
+    await fillRest();
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(2);
+    for (const alert of alerts) expect(alert).toHaveTextContent('La cédula o el RUC no es válido.');
+    expect(screen.getByLabelText(/Cédula o RUC/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/Cédula o RUC/)).toHaveFocus();
   });
 
   it('a timeout after paying in this page never offers starting again', async () => {

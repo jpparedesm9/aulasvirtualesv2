@@ -6117,7 +6117,13 @@
       "scripts": "The PagoPlux payment window could not load. Check your connection and try again.",
       "callback": "PagoPlux did not confirm the payment. You can try again.",
       "timeout": "We have not received the PagoPlux confirmation yet. If you were charged, it will be credited in a few minutes: do not pay again and check back later.",
-      "generic": "We could not start the payment. Try again."
+      "generic": "We could not start the payment. Try again.",
+      "payerField": {
+        "name": "Check your name: PagoPlux cannot accept it.",
+        "address": "Check your address: PagoPlux cannot accept it.",
+        "phone": "Check your phone: PagoPlux cannot accept it.",
+        "email": "Check your email: PagoPlux cannot accept it."
+      }
     }
   }
 }

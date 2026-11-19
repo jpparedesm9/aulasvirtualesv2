@@ -13,8 +13,13 @@ import type { IntentStatus, Payer, PayboxData, PayboxResponse, PaymentPurpose } 
  */
 export type CheckoutPhase = 'form' | 'loading' | 'resuming' | 'ready' | 'processing' | 'paid' | 'review' | 'expired' | 'verifying' | 'error';
 export type CheckoutErrorKind = 'notConfigured' | 'conflict' | 'invalid' | 'identification' | 'rateLimited' | 'forbidden' | 'scripts' | 'callback' | 'timeout' | 'generic';
-/** `restartable`: tiempo agotado en un pedido reanudado sin `id_transaccion` propio; la vista ofrece «Empezar de nuevo» (`restart`). */
-export interface CheckoutError { kind: CheckoutErrorKind; retryAfterSeconds?: number; restartable?: boolean }
+/** Dato del pagador que el servidor rechazó por su nombre (422 `payer.<campo>`); la identificación tiene su propio `kind`. */
+export type InvalidPayerField = 'name' | 'address' | 'phone' | 'email';
+/**
+ * `restartable`: tiempo agotado en un pedido reanudado sin `id_transaccion` propio (ni en la llamada ni guardado en la pestaña); la vista
+ * ofrece «Empezar de nuevo» (`restart`). `field`: con `invalid`, el dato del pagador que el servidor nombró, para marcarlo.
+ */
+export interface CheckoutError { kind: CheckoutErrorKind; retryAfterSeconds?: number; restartable?: boolean; field?: InvalidPayerField }
 /**
  * Aviso informativo de un pedido reanudado: `inProgress` si el servidor respondió que ya había un pago en curso de esta referencia (409),
  * `pendingResumed` si el pedido de la URL aún no se pagó (o caducó) y la página vuelve a ofrecer el formulario.
@@ -41,14 +46,19 @@ function inProgressIntent(e: unknown): string | null {
   return isIntentId(id) ? id : null;
 }
 
+const INVALID_FIELDS: readonly InvalidPayerField[] = ['name', 'address', 'phone', 'email'];
+
 function toCheckoutError(e: unknown): CheckoutError {
   if (e instanceof PayboxLoadError) return { kind: 'scripts' };
   if (!isApiError(e)) return { kind: 'generic' };
   if (e.status === 503 && e.code === 'PAGOPLUX_NOT_CONFIGURED') return { kind: 'notConfigured' };
   if (e.status === 409) return { kind: 'conflict' };
   if (e.status === 422 || e.status === 400) {
-    const identification = Object.keys(e.fieldErrors).some((f) => f.endsWith('identification')) || e.message === 'identification';
-    return { kind: identification ? 'identification' : 'invalid' };
+    // el campo llega en errors[] (validación del cuerpo) o en la propiedad field (dato que queda vacío tras sanear); nunca su valor
+    const named = typeof e.problem?.field === 'string' ? [...Object.keys(e.fieldErrors), e.problem.field] : Object.keys(e.fieldErrors);
+    if (named.some((f) => f.endsWith('identification')) || e.message === 'identification') return { kind: 'identification' };
+    const field = INVALID_FIELDS.find((f) => named.includes(`payer.${f}`));
+    return field ? { kind: 'invalid', field } : { kind: 'invalid' };
   }
   if (e.status === 429) {
     const wait = e.problem?.retryAfterSeconds;
@@ -181,7 +191,9 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
         setPhase(unconfirmed ? 'verifying' : final);
         return;
       }
-      if (Date.now() >= deadline) { fail(transactionId === null ? { kind: 'timeout', restartable: true } : { kind: 'timeout' }); return; }
+      // «Empezar de nuevo» solo si nadie pagó desde esta pestaña: tampoco con un id_transaccion guardado (p. ej. un 409 que reanuda el
+      // pedido que esta pestaña ya pagó y que sigue CLAIMED)
+      if (Date.now() >= deadline) { fail(transactionId === null && !storedTransaction(id) ? { kind: 'timeout', restartable: true } : { kind: 'timeout' }); return; }
       await new Promise<void>((resolve) => { timer.current = setTimeout(resolve, pollMs); });
       if (!alive.current || currentIntent.current !== id) return;
       if (mustClaim && (status === null || status === 'PENDING')) {

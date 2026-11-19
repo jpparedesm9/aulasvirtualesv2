@@ -6117,7 +6117,13 @@
       "scripts": "No se pudo cargar la ventana de pago de PagoPlux. Revisa tu conexión e inténtalo de nuevo.",
       "callback": "PagoPlux no confirmó el pago. Puedes intentarlo de nuevo.",
       "timeout": "Aún no recibimos la confirmación de PagoPlux. Si se hizo el cobro, se acreditará en unos minutos: no vuelvas a pagar y revisa más tarde.",
-      "generic": "No pudimos iniciar el pago. Inténtalo de nuevo."
+      "generic": "No pudimos iniciar el pago. Inténtalo de nuevo.",
+      "payerField": {
+        "name": "Revisa tu nombre: no es válido para PagoPlux.",
+        "address": "Revisa tu dirección: no es válida para PagoPlux.",
+        "phone": "Revisa tu teléfono: no es válido para PagoPlux.",
+        "email": "Revisa tu correo: no es válido para PagoPlux."
+      }
     }
   }
 }
