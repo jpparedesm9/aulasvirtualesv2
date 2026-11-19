@@ -224,7 +224,7 @@ class WebhookServiceTest {
     }
 
     @Test
-    void anAuthenticatedUnreadableNoticeIsQuarantinedAnd200() {
+    void anAuthenticatedUnreadableNoticeIsQuarantinedAndAnswered200Or500IfItIsAPaidNotice() {
         String notJson = "{no es json";
         String bigNumberState = BODY.replace("\"PAGADO\"", "42");
         String noTx = BODY.replace("\"id_transaccion\"", "\"otro\"");

@@ -151,7 +151,6 @@ public class IntentService {
         return new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", retry);
     }
 
-    /** El primero por orden de Spring cuyo {@code supports} sea verdadero. */
     /**
      * 422 {@code VALIDATION} de un dato del pagador: {@code arg} es el argumento de siempre, y la propiedad {@code field} del problema
      * ({@code payer.<campo>}, como la de los ajustes) deja a la página marcar el campo. Nunca lleva el valor.
@@ -160,6 +159,7 @@ public class IntentService {
         return new DomainException(ErrorCode.VALIDATION, arg).withProperty("field", field);
     }
 
+    /** El primero por orden de Spring cuyo {@code supports} sea verdadero. */
     private PaymentPurposeHandler handlerFor(String purpose) {
         return handlers.orderedStream().filter(h -> h.supports(purpose)).findFirst().orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "purpose"));
     }
