@@ -39,7 +39,7 @@ Spec `docs/superpowers/specs/2026-11-19-carga-rapida-y-nube-en-acceso-diseno.md`
 ## Consecuencias
 
 - **Comprobado en local con el runtime de Workers** (`wrangler dev` sobre el build de OpenNext, backend real y un proxy que retrasa 0,7 s cada petición): portada con la copia caducada, **0,76 s (una ronda: el mantenimiento)** y los otros cuatro datos refrescados por detrás; sin la copia serían tres rondas (~2,1 s). La visita siguiente, 0,03 s y ninguna petición al backend.
-- Esperado en producción: portada tras más de 60 s sin visitas de 0,94 s a ~0,4 s. **Sin medir allí todavía.**
+- **Medido en producción tras desplegar** (2026-11-19, Workers `17afa330` y `9ead5fbe`): portada de una institución tras 75 s sin visitas **0,30–0,32 s (antes 0,94 s)**; landing 0,12 s; acceso 0,27–0,37 s, sin cambio.
 - **Coste aceptado:** tras un rato sin visitas, el primer visitante ve tema, nombre, portada o planes como estaban en la visita anterior (hasta 24 h); el siguiente ya ve lo nuevo. Una institución recién suspendida puede mostrar su portada una vez más; el backend ya rechaza sus ingresos.
 - **El acceso no mejora:** `auth-methods` y `accessibility` van con `no-store` y cuestan una ronda en cada carga. Cachearlos es decisión del dueño (un cambio de método de ingreso tardaría hasta el `revalidate` en verse).
 - **El arranque en frío (2–4 s) sigue igual y sin nube**: ni la caché ni un indicador dentro de la página lo alcanzan.

@@ -8,7 +8,15 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
-## Copia al instante y nube de carga en landing y acceso (2026-11-19) — EN LA RAMA, SIN COMMIT NI DESPLIEGUE
+## Copia al instante y nube de carga: DESPLEGADO EN PRODUCCIÓN (2026-11-19)
+
+**Pedido por el usuario** («Sí, desplegar»). `main` `ee6cb357`, empujado; `make deploy-workers YES=1`; Workers `aulasvirtuales-frontend` `17afa330` y `aulasvirtuales-admin` `9ead5fbe` (anteriores, para volver atrás: `1241e1fd` y `be3a6247`). Solo Workers; el backend sigue en `v2.13.0`.
+
+- **Medido en producción (TTFB, desde Ecuador):** portada de `testing` tras 75 s sin visitas **0,30–0,32 s (antes 0,94 s)**; seguidas 0,11–0,15 s. Landing tras 75 s 0,12 s. Acceso 0,27–0,37 s, sin cambio (consulta siempre `auth-methods` y `accessibility`). Primera visita tras el despliegue: landing 1,9 s, portada 1,1 s (arranque en frío, sin cambio).
+- **Humo:** apex, `/register`, `testing./`, `/login` y `theme.css` 200; `admin.` 302; `/login` del apex 404; readiness 200; el CSS publicado lleva `cloud-float`.
+- **Sin verificar en producción:** la nube en una navegación lenta real y las pantallas con sesión.
+
+## Copia al instante y nube de carga en landing y acceso (2026-11-19) — diseño y construcción
 
 **Pedido por el usuario** (nube de la plataforma al cargar el landing y el acceso; eligió «Quitar espera + nube», solo en landing y acceso, y aprobó el diseño con «Sí, constrúyelo»). Decisión: [[0130-copia-al-instante-y-nube-de-carga-en-el-acceso]]; spec y plan en `docs/superpowers/` (2026-11-19, «carga-rapida-y-nube-en-acceso»). Rama `claude/system-performance-improvements-51899f` sobre `main` `c0368d10`. Solo frontend.
 
@@ -16,7 +24,7 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 - **Verificado:** 478 archivos / 5540 pruebas, eslint, `tsc`, build y presupuesto (sin subir límites); la nube vista en el navegador sobre el build de producción; la copia al instante medida en local con `wrangler dev` y un backend retrasado 0,7 s (portada con copia caducada: una ronda en vez de tres).
 - **Sin verificar:** las cifras en producción (esperado: portada tras 60 s sin visitas de 0,94 a ~0,4 s) y la nube disparada por una navegación lenta real (se comprobó con pruebas unitarias y pintándola a mano).
 - **Límites, dichos al dueño:** la primera carga en frío del Worker (2–4 s) sigue sin nube; el acceso sigue en ~0,3 s porque `auth-methods` y `accessibility` no se cachean.
-- **Pendiente:** commit, fusión y `make deploy-workers` cuando el dueño lo pida; después, repetir la tabla de medidas.
+- **Desplegado:** ver la sección de arriba, con las medidas de producción.
 
 ## `v2.13.0` DESPLEGADA EN PRODUCCIÓN (2026-11-19): todo `main`, con PagoPlux apagado, y las mejoras baratas del backend
 
