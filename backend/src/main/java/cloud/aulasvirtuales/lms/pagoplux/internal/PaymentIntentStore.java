@@ -200,17 +200,21 @@ public class PaymentIntentStore {
     }
 
     /**
-     * Los pedidos abiertos con que casar un aviso sin reclamo (spec §4.5): {@code PENDING}/{@code CLAIMED} del mismo monto e identificación
-     * creados antes del pago y no más de 24 h antes. Solo el servicio decide si hay uno solo.
+     * Los pedidos con que casar un aviso sin reclamo (spec §4.5): mismo monto e identificación, creados antes del pago y no más de 24 h
+     * antes, en toda la base (sin filtrar por institución: dos instituciones con el mismo pagador e importe son una ambigüedad real), sin
+     * transacción o con la de este mismo aviso, en {@code PENDING}, {@code CLAIMED}, {@code EXPIRED} o {@code REVIEW}. El conjunto es
+     * monótono: caducar o pasar a revisión no saca a un pedido de él; solo sale el que tomó OTRA transacción (o se liquida, con ella). Así un
+     * aviso ambiguo nunca se vuelve casable porque otro candidato caducó (el reintento y las repeticiones lo reevalúan durante 24 h). Solo el
+     * servicio decide si hay uno solo.
      */
     @Transactional(readOnly = true)
-    public List<Intent> candidates(int amountCents, String payerIdHash, Instant paidAt) {
+    public List<Intent> candidates(int amountCents, String payerIdHash, Instant paidAt, String transactionId) {
         return jdbc.sql("""
                 SELECT %s FROM payment_intent
-                 WHERE status IN ('PENDING','CLAIMED') AND amount_cents = :amount AND payer_id_hash = :hash
-                   AND created_at <= :paid AND created_at >= :from ORDER BY created_at""".formatted(COLS))
+                 WHERE status IN ('PENDING','CLAIMED','EXPIRED','REVIEW') AND (transaction_id IS NULL OR transaction_id = :tx)
+                   AND amount_cents = :amount AND payer_id_hash = :hash AND created_at <= :paid AND created_at >= :from ORDER BY created_at""".formatted(COLS))
                 .param("amount", amountCents).param("hash", payerIdHash).param("paid", odt(paidAt)).param("from", odt(paidAt.minus(MATCH_WINDOW)))
-                .query(PaymentIntentStore::map).list();
+                .param("tx", transactionId).query(PaymentIntentStore::map).list();
     }
 
     /**

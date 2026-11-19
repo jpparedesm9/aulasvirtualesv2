@@ -273,8 +273,14 @@ class PaymentIntentStoreTest extends BillingTestSupport {
         Instant paidAt = now;
         Duration day = Duration.ofHours(24);
         Instant expires = now.plus(Duration.ofHours(2));
+        String noticeTx = tx();
         Intent pending = insert("PENDING", 2500, payerHash, paidAt.minus(Duration.ofHours(1)), expires, null);
-        Intent claimed = insert("CLAIMED", 2500, payerHash, paidAt.minus(Duration.ofHours(2)), expires, tx());
+        // sin transacción: también los caducados y en revisión (caducar no dice qué pedido se pagó)
+        Intent claimedWithoutTx = insert("CLAIMED", 2500, payerHash, paidAt.minus(Duration.ofHours(2)), expires, null);
+        Intent expired = insert("EXPIRED", 2500, payerHash, paidAt.minus(Duration.ofHours(3)), expires, null);
+        Intent review = insert("REVIEW", 2500, payerHash, paidAt.minus(Duration.ofHours(3)), expires, null);
+        // con la transacción de este mismo aviso
+        Intent sameTx = insert("CLAIMED", 2500, payerHash, paidAt.minus(Duration.ofHours(2)), expires, noticeTx);
         // los bordes de la ventana entran: creado justo en el momento del pago y justo 24 h antes
         Intent atPaidAt = insert("PENDING", 2500, payerHash, paidAt, expires, null);
         Intent atWindowStart = insert("PENDING", 2500, payerHash, paidAt.minus(day), expires, null);
@@ -283,12 +289,35 @@ class PaymentIntentStoreTest extends BillingTestSupport {
         insert("PENDING", 2500, hash(), paidAt.minus(Duration.ofHours(1)), expires, null);
         insert("PENDING", 2500, payerHash, paidAt.plusSeconds(1), expires, null);
         insert("PENDING", 2500, payerHash, paidAt.minus(day).minusSeconds(1), expires, null);
-        // fuera: ya no son candidatos por su estado
-        for (String status : List.of("SETTLING", "PAID", "REVIEW", "EXPIRED")) insert(status, 2500, payerHash, paidAt.minus(Duration.ofHours(1)), expires, null);
+        // fuera: tomaron OTRA transacción, en cualquier estado
+        for (String status : List.of("CLAIMED", "EXPIRED", "REVIEW")) insert(status, 2500, payerHash, paidAt.minus(Duration.ofHours(1)), expires, tx());
+        // fuera: en liquidación o pagados nunca cuentan
+        for (String status : List.of("SETTLING", "PAID")) insert(status, 2500, payerHash, paidAt.minus(Duration.ofHours(1)), expires, null);
 
-        List<Intent> found = intents.candidates(2500, payerHash, paidAt);
+        List<Intent> found = intents.candidates(2500, payerHash, paidAt, noticeTx);
 
-        assertThat(found).extracting(Intent::id).containsExactlyInAnyOrder(pending.id(), claimed.id(), atPaidAt.id(), atWindowStart.id());
+        assertThat(found).extracting(Intent::id).containsExactlyInAnyOrder(pending.id(), claimedWithoutTx.id(), expired.id(), review.id(), sameTx.id(),
+                atPaidAt.id(), atWindowStart.id());
+    }
+
+    @Test
+    void candidatesAreUnchangedByExpiryAndReview() {
+        // el conjunto es monótono: caducar o pasar a revisión no saca a nadie; solo tomar otra transacción
+        String payerHash = hash();
+        Instant created = now.minus(Duration.ofHours(3));
+        Intent a = insert("PENDING", 2500, payerHash, created, now.minus(Duration.ofMinutes(1)), null);
+        Intent b = insert("PENDING", 2500, payerHash, created, now.plus(Duration.ofHours(1)), null);
+        String noticeTx = tx();
+
+        intents.expireOlderThan(Instant.now());
+        assertThat(reload(a).status()).isEqualTo("EXPIRED");
+        assertThat(intents.candidates(2500, payerHash, now, noticeTx)).extracting(Intent::id).containsExactlyInAnyOrder(a.id(), b.id());
+
+        intents.markReview(b.id(), "revisión");
+        assertThat(intents.candidates(2500, payerHash, now, noticeTx)).extracting(Intent::id).containsExactlyInAnyOrder(a.id(), b.id());
+
+        intents.assignTransaction(a.id(), tx());
+        assertThat(intents.candidates(2500, payerHash, now, noticeTx)).extracting(Intent::id).containsExactly(b.id());
     }
 
     @Test

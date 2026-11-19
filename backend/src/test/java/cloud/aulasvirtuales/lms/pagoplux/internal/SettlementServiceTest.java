@@ -456,6 +456,130 @@ class SettlementServiceTest extends BillingTestSupport {
         assertThat(handler.fulfilled()).hasSize(24);
     }
 
+    /** Caduca el pedido como lo haría la tarea programada: plazo vencido y {@code expireOlderThan}. */
+    private void expire(Intent i) {
+        superuser("UPDATE payment_intent SET expires_at = now() - interval '1 minute' WHERE id = '" + i.id() + "'");
+        intents.expireOlderThan(Instant.now());
+        assertThat(reload(i).status()).isEqualTo("EXPIRED");
+    }
+
+    /** Lo deja como lo vería el reintento: recibido hace tres minutos (más que settling-retry-after). */
+    private void ageNotice(String tx) {
+        superuser("UPDATE pagoplux_event SET received_at = now() - interval '3 minutes' WHERE transaction_id = '" + tx + "'");
+    }
+
+    @Test
+    void expiryOfOneAmbiguousCandidateNeverMakesTheNoticeMatchable() {
+        // mismo pagador e importe, A y B antes del pago, pestaña cerrada: el aviso es ambiguo y va a la bandeja
+        Intent a = intent("PENDING");
+        Intent b = intent("PENDING");
+        String tx = tx();
+        assertThat(paidNotice(tx)).isEqualTo(200);
+        assertThat(event(tx).intentId()).isNull();
+
+        // A caduca: eso no dice qué pedido se pagó; ni el reintento ni una repetición de PagoPlux pueden casarlo con B
+        expire(a);
+        ageNotice(tx);
+        settlement.retryStuck();
+        assertThat(paidNotice(tx)).isEqualTo(200);
+
+        assertThat(reload(a).status()).isEqualTo("EXPIRED");
+        assertThat(reload(b).status()).isEqualTo("PENDING");
+        assertThat(reload(a).transactionId()).isNull();
+        assertThat(reload(b).transactionId()).isNull();
+        Event e = event(tx);
+        assertThat(e.intentId()).isNull();
+        assertThat(e.processedAt()).isNull();
+        assertThat(events.unmatched(1000)).extracting(Event::id).contains(e.id());
+        assertThat(handler.fulfilled()).isEmpty();
+    }
+
+    @Test
+    void aSingleCandidateStillAutoMatchesOnFirstProcessing() {
+        Intent i = intent("PENDING");
+        String tx = tx();
+
+        assertThat(paidNotice(tx)).isEqualTo(200);
+
+        assertThat(reload(i).status()).isEqualTo("PAID");
+        assertThat(reload(i).transactionId()).isEqualTo(tx);
+        assertThat(event(tx).intentId()).isEqualTo(i.id());
+        assertThat(fulfilledFor(tx)).hasSize(1);
+    }
+
+    @Test
+    void anExpiredSingleCandidateStillAutoMatches() {
+        // el dinero recibido siempre se asienta: el único candidato caducó antes de que llegara el aviso
+        Intent i = intent("PENDING");
+        expire(i);
+        String tx = tx();
+
+        assertThat(paidNotice(tx)).isEqualTo(200);
+
+        assertThat(reload(i).status()).isEqualTo("PAID");
+        assertThat(reload(i).transactionId()).isEqualTo(tx);
+        assertThat(fulfilledFor(tx)).extracting(PaidIntent::intentId).containsExactly(i.id());
+    }
+
+    @Test
+    void aCandidateThatTookAnotherTransactionLeavesTheSet() {
+        // ambiguo {A, B}; después A reclama y cobra OTRA transacción: ese pago era el de A, así que el aviso pendiente solo puede ser de B
+        Intent a = intent("PENDING");
+        Intent b = intent("PENDING");
+        String tx = tx();
+        assertThat(paidNotice(tx)).isEqualTo(200);
+        assertThat(event(tx).intentId()).isNull();
+        String otherTx = tx();
+        settlement.claim(t.tenantId(), a.id(), otherTx);
+        assertThat(paidNotice(otherTx)).isEqualTo(200);
+        assertThat(reload(a).status()).isEqualTo("PAID");
+
+        ageNotice(tx);
+        settlement.retryStuck();
+
+        assertThat(reload(b).status()).isEqualTo("PAID");
+        assertThat(reload(b).transactionId()).isEqualTo(tx);
+        assertThat(reload(a).transactionId()).isEqualTo(otherTx);
+        assertThat(fulfilledFor(tx)).extracting(PaidIntent::intentId).containsExactly(b.id());
+        assertThat(fulfilledFor(otherTx)).extracting(PaidIntent::intentId).containsExactly(a.id());
+    }
+
+    @Test
+    void concurrentDuplicateWebhookDeliveriesSettleExactlyOnce() throws Exception {
+        // la misma (transacción, PAGADO) entregada dos veces a la vez: una fila de aviso, un fulfill, un pago. Rondas alternas con el
+        // pedido ya reclamado (dueño por transacción) y sin reclamar (casado sin reclamo); fulfill lento para que la repetición llegue con
+        // la primera liquidación en curso (puede responder 200 antes de que termine).
+        handler.slowFulfill(Duration.ofMillis(60));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 12; round++) {
+                Intent i = intent("PENDING");
+                String tx = tx();
+                if (round % 2 == 0) settlement.claim(t.tenantId(), i.id(), tx);
+                CountDownLatch go = new CountDownLatch(1);
+                List<Future<Integer>> deliveries = new ArrayList<>();
+                for (int n = 0; n < 2; n++) {
+                    deliveries.add(pool.submit(() -> {
+                        go.await();
+                        return paidNotice(tx);
+                    }));
+                }
+                go.countDown();
+
+                for (Future<Integer> f : deliveries) assertThat(f.get(60, TimeUnit.SECONDS)).as("ronda %d", round).isEqualTo(200);
+                assertThat(reload(i).status()).as("ronda %d", round).isEqualTo("PAID");
+                assertThat(fulfilledFor(tx)).as("ronda %d", round).hasSize(1);
+                assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE provider = 'PAGOPLUX' AND external_ref = '" + tx + "'"))
+                        .as("ronda %d", round).isEqualTo(1);
+                assertThat(superuserCount("SELECT count(*) FROM pagoplux_event WHERE transaction_id = '" + tx + "'")).as("ronda %d", round).isEqualTo(1);
+                assertThat(event(tx).processedAt()).as("ronda %d", round).isNotNull();
+                assertThat(reload(i).paymentRef()).as("ronda %d", round).isNotNull();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     @Test
     void claimFromAnotherTenantIsRejected() {
         Intent i = intent("PENDING");

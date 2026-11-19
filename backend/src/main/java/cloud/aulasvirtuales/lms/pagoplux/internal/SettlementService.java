@@ -179,12 +179,14 @@ public class SettlementService {
     }
 
     /**
-     * Casado sin reclamo (pestaña cerrada tras pagar): solo con exactamente un pedido {@code PENDING}/{@code CLAIMED} del mismo monto e
-     * identificación, creado antes del pago y no más de 24 h antes. Sin {@code fecha} legible rige la hora de recepción del aviso.
+     * Casado sin reclamo (pestaña cerrada tras pagar): solo con exactamente un candidato ({@link PaymentIntentStore#candidates}: mismo
+     * monto e identificación, creado antes del pago y no más de 24 h antes, sin otra transacción). El conjunto no se reduce porque un
+     * candidato caduque o pase a revisión, así que reevaluarlo en el reintento o en una repetición nunca vuelve casable un aviso ambiguo.
+     * Un único candidato caducado sí se casa: el dinero recibido siempre se asienta. Sin {@code fecha} legible rige la hora de recepción.
      */
     private Optional<Intent> autoMatch(Event e) {
         if (e.clientIdHash() == null) return Optional.empty();
-        List<Intent> candidates = intents.candidates(e.amountCents(), e.clientIdHash(), paidAt(e));
+        List<Intent> candidates = intents.candidates(e.amountCents(), e.clientIdHash(), paidAt(e), e.transactionId());
         if (candidates.size() != 1) {
             log.debug("Aviso PagoPlux {} sin casar: {} candidatos", e.id(), candidates.size());
             return Optional.empty();
