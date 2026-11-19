@@ -199,6 +199,14 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void pagoPluxWebhookServerErrorsDoNotSpendTheBudget() throws Exception {
+        // un PAGADO ilegible responde 500 para que PagoPlux reintente (Ruling 6 de la ola 1): esos 5xx no gastan el cupo de rechazos
+        String path = "/api/webhooks/pagoplux";
+        for (int i = 0; i < 70; i++) assertThat(requestAnswering(500, "POST", path, "203.0.113.52")).isEqualTo(500);
+        assertThat(request("POST", path, "203.0.113.52")).isEqualTo(200);
+    }
+
+    @Test
     void platformBunnyTestIsLimitedToTenPerMinute() throws Exception {
         String path = "/api/platform/settings/bunny/test";
         for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);

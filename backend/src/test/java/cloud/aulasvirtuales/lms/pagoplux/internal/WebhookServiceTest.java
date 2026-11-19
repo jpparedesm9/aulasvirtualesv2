@@ -213,10 +213,11 @@ class WebhookServiceTest {
 
     @Test
     void theBodyIsQuarantinedWhenTheMinimumFieldsAreNotText() {
-        assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "123"))).isEqualTo(200);
+        // Ruling 6: un PAGADO ilegible da 500 (PagoPlux reintenta); el id numérico queda en la cuarentena como texto (B2), sin liquidar
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "123"))).isEqualTo(500);
         assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "\"\""))).isEqualTo(200);
         assertThat(handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "null"))).isEqualTo(200);
-        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("id_transaccion")), eq(null), eq("PAGADO"), eq(700), anyInt());
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("id_transaccion")), eq("123"), eq("PAGADO"), eq(700), anyInt());
         verify(events, org.mockito.Mockito.times(2)).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("state")), eq("6a574ae6-1"), eq(null), eq(700), anyInt());
         verify(events, never()).insertIfAbsent(any());
         verifyNoInteractions(settlement);
@@ -230,9 +231,10 @@ class WebhookServiceTest {
         assertThat(handle(basic(ID, SECRET), notJson)).isEqualTo(200);
         assertThat(handle(basic(ID, SECRET), "[1, 2]")).isEqualTo(200);
         assertThat(handle(basic(ID, SECRET), "null")).isEqualTo(200);
-        assertThat(handle(basic(ID, SECRET), noTx)).isEqualTo(200);
+        // Ruling 6: los que dicen PAGADO (sin id legible, importe negativo) dan 500 tras guardar la fila; el resto, 200
+        assertThat(handle(basic(ID, SECRET), noTx)).isEqualTo(500);
         assertThat(handle(basic(ID, SECRET), bigNumberState)).isEqualTo(200);
-        assertThat(handle(basic(ID, SECRET), BODY.replace("7.00", "-7.00"))).isEqualTo(200);
+        assertThat(handle(basic(ID, SECRET), BODY.replace("7.00", "-7.00"))).isEqualTo(500);
 
         verify(events).quarantine(Reason.NOT_JSON, List.of(), null, null, null, notJson.getBytes(StandardCharsets.UTF_8).length);
         verify(events).quarantine(Reason.NOT_AN_OBJECT, List.of(), null, null, null, 6);
@@ -267,7 +269,8 @@ class WebhookServiceTest {
             status[1] = handle(basic(ID, SECRET), BODY.replace("\"PAGADO\"", "\"" + longState + "\""));
         });
 
-        assertThat(status).containsOnly(200);   // nunca 500 (que PagoPlux repetiría en bucle)
+        // el id desmesurado viene con PAGADO: 500 tras guardar la fila (Ruling 6); el estado desmesurado no es PAGADO: 200
+        assertThat(status).containsExactly(500, 200);
         ArgumentCaptor<String> tx = ArgumentCaptor.forClass(String.class);
         verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("id_transaccion")), tx.capture(), eq("PAGADO"), eq(700), anyInt());
         assertThat(tx.getValue()).hasSize(TransactionIds.MAX).matches("[A-Za-z0-9_ -]+").startsWith("tx-scripttx-script");
@@ -333,7 +336,7 @@ class WebhookServiceTest {
         int[] status = new int[1];
         List<String> logged = warnings(() -> status[0] = handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "123").replace("7.00", "\"siete\"")));
 
-        assertThat(status[0]).isEqualTo(200);   // contrato nuevo (R1): antes 401
+        assertThat(status[0]).isEqualTo(500);   // Ruling 6: un PAGADO ilegible se guarda en cuarentena y se responde 500 (R1 decía 200; antes 401)
         assertThat(logged).singleElement().satisfies(m -> assertThat(m).contains("id_transaccion").contains("amount").doesNotContain("state")
                 // ningún valor del cuerpo: ni la identificación, ni el nombre, ni el comprobante
                 .doesNotContain("171-003 4065").doesNotContain("1710034065").doesNotContain("CRISTIAN").doesNotContain("088021").doesNotContain("123"));
@@ -359,7 +362,7 @@ class WebhookServiceTest {
 
         String max = "t".repeat(TransactionIds.MAX);
         assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"" + max + "\""))).isEqualTo(200);
-        List<String> logged = warnings(() -> assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"" + max + "x\""))).isEqualTo(200));   // R1: antes 401
+        List<String> logged = warnings(() -> assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "\"" + max + "x\""))).isEqualTo(500));   // Ruling 6 (PAGADO): antes 200, y antes de R1 401
         assertThat(logged).singleElement().satisfies(m -> assertThat(m).contains("id_transaccion").doesNotContain(max));
         verify(events, org.mockito.Mockito.times(2)).insertIfAbsent(any());   // el desmesurado nunca llega a la base
     }
@@ -370,5 +373,51 @@ class WebhookServiceTest {
         ArgumentCaptor<Event> stored = ArgumentCaptor.forClass(Event.class);
         verify(events).insertIfAbsent(stored.capture());
         assertThat(stored.getValue().state()).isEqualTo("PAGADO");
+    }
+
+    @Test
+    void anUnreadablePaidNoticeIsQuarantinedAnd500SoPagoPluxRetries() {
+        // Ruling 6: el aviso dice PAGADO (en cualquier forma) pero no se puede leer entero: fila de cuarentena y 500, sin liquidar
+        String commaAmount = BODY.replace("7.00", "\"7,00\"");
+        assertThat(handle(basic(ID, SECRET), commaAmount)).isEqualTo(500);
+        assertThat(handle(basic(ID, SECRET), commaAmount)).isEqualTo(500);   // el reintento añade otra fila (no hay índice único: aceptado)
+        assertThat(handle(basic(ID, SECRET), commaAmount.replace("\"PAGADO\"", "\"  pagado \""))).isEqualTo(500);
+        verify(events, org.mockito.Mockito.times(3)).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("amount")), eq("6a574ae6-1"), eq("PAGADO"), eq(null), anyInt());
+        // otro estado con el mismo importe ilegible: 200 (un reintento no lo arreglaría y no es dinero recibido)
+        assertThat(handle(basic(ID, SECRET), commaAmount.replace("\"PAGADO\"", "\"ANULADO\""))).isEqualTo(200);
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("amount")), eq("6a574ae6-1"), eq("ANULADO"), eq(null), anyInt());
+        verify(events, never()).insertIfAbsent(any());
+        verifyNoInteractions(settlement, hasher);
+    }
+
+    @Test
+    void anUnreadablePaidNoticeIsLoggedAs500WithoutValues() {
+        List<String> logged = warnings(() -> assertThat(handle(basic(ID, SECRET), BODY.replace("7.00", "\"7,00\""))).isEqualTo(500));
+        assertThat(logged).singleElement().satisfies(m -> assertThat(m).contains("amount").contains("PAGADO").contains("500")
+                .doesNotContain("7,00").doesNotContain("6a574ae6").doesNotContain("CRISTIAN").doesNotContain("1710034065"));
+    }
+
+    @Test
+    void aPaidQuarantineThatCannotBeStoredIsStill500() {
+        when(events.quarantine(any(), any(), any(), any(), any(), anyInt())).thenThrow(new DataAccessResourceFailureException("conexión caída"));
+
+        assertThat(handle(basic(ID, SECRET), BODY.replace("7.00", "\"7,00\""))).isEqualTo(500);
+        assertThat(handle(basic(ID, SECRET), BODY.replace("7.00", "\"7,00\"").replace("\"PAGADO\"", "\"ANULADO\""))).isEqualTo(500);
+        verifyNoInteractions(settlement);
+    }
+
+    @Test
+    void aNumericTransactionIdIsKeptAsTextInTheQuarantineButNeverSettles() {
+        // B2: el número llega a la fila de cuarentena como texto (saneado y con tope); la liquidación sigue sin aceptarlo
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "1234567890123"))).isEqualTo(500);
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("id_transaccion")), eq("1234567890123"), eq("PAGADO"), eq(700), anyInt());
+        // un número desmesurado no se copia entero: queda cortado al tope de los ids
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "9".repeat(900)))).isEqualTo(500);
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("id_transaccion")), eq("9".repeat(TransactionIds.MAX)), eq("PAGADO"), eq(700), anyInt());
+        // con decimales: su forma de texto, saneada (sin el punto)
+        assertThat(handle(basic(ID, SECRET), BODY.replace("\"6a574ae6-1\"", "12.5").replace("\"PAGADO\"", "\"ANULADO\""))).isEqualTo(200);
+        verify(events).quarantine(eq(Reason.INVALID_FIELDS), eq(List.of("id_transaccion")), eq("125"), eq("ANULADO"), eq(700), anyInt());
+        verify(events, never()).insertIfAbsent(any());
+        verifyNoInteractions(settlement);
     }
 }

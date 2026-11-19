@@ -147,10 +147,10 @@ class PagoPluxWebhookTest extends BillingTestSupport {
         assertThat(status(send("Authorization", basic(), "{no es json"))).isEqualTo(200);
         assertThat(status(send("Authorization", basic(), ""))).isEqualTo(200);
         assertThat(status(send("Authorization", basic(), "[1, 2]"))).isEqualTo(200);
-        // los campos mínimos: id_transaccion, state y amount
-        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"id_transaccion\"", "\"otro\"")))).isEqualTo(200);
+        // los campos mínimos: id_transaccion, state y amount. Si el aviso dice PAGADO, la fila se guarda igual y se responde 500 (Ruling 6)
+        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"id_transaccion\"", "\"otro\"")))).isEqualTo(500);
         assertThat(status(send("Authorization", basic(), paid(tx).replace("\"state\"", "\"otro\"")))).isEqualTo(200);
-        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"amount\"", "\"otro\"")))).isEqualTo(200);
+        assertThat(status(send("Authorization", basic(), paid(tx).replace("\"amount\"", "\"otro\"")))).isEqualTo(500);
         assertThat(rows(tx)).isZero();
         assertThat(quarantine()).extracting(q -> q.get("reason") + "/" + q.get("failing_fields"))
                 .containsExactly("NOT_JSON/null", "EMPTY_BODY/null", "NOT_AN_OBJECT/null", "INVALID_FIELDS/id_transaccion", "INVALID_FIELDS/state", "INVALID_FIELDS/amount");
@@ -162,7 +162,8 @@ class PagoPluxWebhookTest extends BillingTestSupport {
         String[] amounts = {"0.00", "-7.00", "7.005", "\"abc\"", "null", "99999999999.00", "1e999999999"};
 
         for (String amount : amounts) {
-            assertThat(status(send("Authorization", basic(), paid(tx).replace("7.00", amount)))).as("importe %s", amount).isEqualTo(200);
+            // PAGADO con un importe ilegible: fila de cuarentena y 500 para que PagoPlux reintente (Ruling 6)
+            assertThat(status(send("Authorization", basic(), paid(tx).replace("7.00", amount)))).as("importe %s", amount).isEqualTo(500);
         }
         assertThat(rows(tx)).isZero();
         assertThat(quarantine()).hasSize(amounts.length).allSatisfy(q -> {
@@ -191,7 +192,9 @@ class PagoPluxWebhookTest extends BillingTestSupport {
                 paid(tx).replace("\"PAGADO\"", "[\"PAGADO\"]"),                 // state como array
                 big};                                                         // mayor que el tope
 
-        for (String body : bodies) assertThat(status(send("Authorization", basic(), body))).isEqualTo(200);
+        // solo el que dice PAGADO legible (le falta el id) da 500 (Ruling 6); el resto, 200
+        int[] expected = {200, 200, 500, 200, 200, 200};
+        for (int i = 0; i < bodies.length; i++) assertThat(status(send("Authorization", basic(), bodies[i]))).as("cuerpo %d", i).isEqualTo(expected[i]);
 
         List<Map<String, Object>> q = quarantine();
         assertThat(q).extracting(r -> r.get("reason") + "/" + r.get("failing_fields")).containsExactly("NOT_JSON/null", "NOT_AN_OBJECT/null",
@@ -236,10 +239,11 @@ class PagoPluxWebhookTest extends BillingTestSupport {
         String longTx = TX_PREFIX + "<b>&".repeat(2500);
         String longState = "ANULADO{}" + "s".repeat(10_000);
 
-        assertThat(status(send("Authorization", basic(), FakePagoPlux.body(longTx, "PAGADO", 7.00, PAYER_ID, FECHA)))).isEqualTo(200);
+        // el id desmesurado viene con PAGADO: 500 tras guardar la fila (Ruling 6); el estado desmesurado no es PAGADO: 200
+        assertThat(status(send("Authorization", basic(), FakePagoPlux.body(longTx, "PAGADO", 7.00, PAYER_ID, FECHA)))).isEqualTo(500);
         assertThat(status(send("Authorization", basic(), FakePagoPlux.body(tx(), longState, 7.00, PAYER_ID, FECHA)))).isEqualTo(200);
-        // el reenvío del mismo aviso tampoco da 500 (ni choca con un índice único): otra fila de cuarentena
-        assertThat(status(send("Authorization", basic(), FakePagoPlux.body(longTx, "PAGADO", 7.00, PAYER_ID, FECHA)))).isEqualTo(200);
+        // el reenvío del mismo aviso no choca con un índice único: otra fila de cuarentena
+        assertThat(status(send("Authorization", basic(), FakePagoPlux.body(longTx, "PAGADO", 7.00, PAYER_ID, FECHA)))).isEqualTo(500);
 
         List<Map<String, Object>> q = quarantine();
         assertThat(q).hasSize(3);
@@ -257,6 +261,64 @@ class PagoPluxWebhookTest extends BillingTestSupport {
 
         for (int i = 0; i < 70; i++) assertThat(status(FakePagoPlux.send(mvc, "Authorization", basic(), "{no es json", ip))).isEqualTo(200);
         // ni uno de los 70 gastó cupo: el aviso PAGADO posterior de la misma IP entra
+        assertThat(status(FakePagoPlux.send(mvc, "Authorization", basic(), paid(tx), ip))).isEqualTo(200);
+        assertThat(rows(tx)).isEqualTo(1);
+        assertThat(quarantine()).hasSize(70);
+    }
+
+    @Test
+    void anUnreadablePaidNoticeIsQuarantinedAnd500AndARetryAddsARowButNeverSettles() {
+        // Ruling 6: PAGADO con importe «7,00»: fila de cuarentena + 500 (PagoPlux reintenta); el reintento añade otra fila, nunca liquida
+        String tx = tx();
+        UUID intent = UUID.randomUUID();
+        superuser("""
+                INSERT INTO payment_intent (id, tenant_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description, payer_id_hash, status,
+                                            transaction_id, claimed_at, expires_at)
+                VALUES ('%s', '%s', 'PACK', 'PACK-X', 700, 700, 0, 'Paquete', '%s', 'CLAIMED', '%s', now(), now() + interval '2 hours')"""
+                .formatted(intent, t.tenantId(), hasher.hash(EcuadorId.normalize(PAYER_ID)), tx));
+        String comma = paid(tx).replace("7.00", "\"7,00\"");
+
+        assertThat(status(send("Authorization", basic(), comma))).isEqualTo(500);
+        assertThat(quarantine()).singleElement().satisfies(q -> {
+            assertThat(q.get("failing_fields")).isEqualTo("amount");
+            assertThat(q.get("transaction_id")).isEqualTo(tx);
+            assertThat(q.get("state")).isEqualTo("PAGADO");
+        });
+        assertThat(status(send("Authorization", basic(), comma))).isEqualTo(500);
+        // en minúsculas y con espacios también es PAGADO
+        assertThat(status(send("Authorization", basic(), comma.replace("\"PAGADO\"", "\" pagado  \"")))).isEqualTo(500);
+        assertThat(quarantine()).hasSize(3).allSatisfy(q -> assertThat(q.get("state")).isEqualTo("PAGADO"));
+        // otro estado con el mismo importe ilegible: 200
+        assertThat(status(send("Authorization", basic(), comma.replace("\"PAGADO\"", "\"ANULADO\"")))).isEqualTo(200);
+        assertThat(quarantine()).hasSize(4);
+        assertThat(rows(tx)).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM payment_intent WHERE id = ?", String.class, intent)).isEqualTo("CLAIMED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM billing_payment WHERE provider = 'PAGOPLUX' AND external_ref = ?", Integer.class, tx)).isZero();
+    }
+
+    @Test
+    void aNumericTransactionIdIsRecordedAsTextInTheQuarantineOnly() {
+        // B2: el id numérico se ve en la bandeja (texto), pero el aviso no se guarda ni liquida
+        String tx = tx();
+        String body = paid(tx).replace("\"" + tx + "\"", "987654321012");
+
+        assertThat(status(send("Authorization", basic(), body))).isEqualTo(500);   // dice PAGADO (Ruling 6)
+        assertThat(quarantine()).singleElement().satisfies(q -> {
+            assertThat(q.get("failing_fields")).isEqualTo("id_transaccion");
+            assertThat(q.get("transaction_id")).isEqualTo("987654321012");
+            assertThat(q.get("state")).isEqualTo("PAGADO");
+        });
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM pagoplux_event WHERE transaction_id = '987654321012'", Integer.class)).isZero();
+    }
+
+    @Test
+    void unreadablePaidNotices500DoNotConsumeTheIpBudget() {
+        // un 5xx no gasta cupo (RateLimitFilter solo cuenta 4xx): 70 PAGADO ilegibles seguidos no frenan al PAGADO válido posterior
+        String ip = ip();
+        String tx = tx();
+        String comma = paid(tx()).replace("7.00", "\"7,00\"");
+
+        for (int i = 0; i < 70; i++) assertThat(status(FakePagoPlux.send(mvc, "Authorization", basic(), comma, ip))).isEqualTo(500);
         assertThat(status(FakePagoPlux.send(mvc, "Authorization", basic(), paid(tx), ip))).isEqualTo(200);
         assertThat(rows(tx)).isEqualTo(1);
         assertThat(quarantine()).hasSize(70);
