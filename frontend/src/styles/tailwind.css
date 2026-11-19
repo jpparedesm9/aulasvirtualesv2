@@ -37,6 +37,11 @@
   --color-sky-50: #eff8ff; --color-sky-100: #d1e9ff; --color-sky-200: #b2ddff; --color-sky-300: #84caff;
   --color-sky-400: #53b1fd; --color-sky-500: #2e90fa; --color-sky-600: #1570ef; --color-sky-700: #175cd3;
 
+  /* Verde bosque: la marca de la plataforma (nube blanca sobre #295d38). 600 es el campo de color de cabecera, hero y cierre; 900 el pie. */
+  --color-forest-50: #f1f7f2; --color-forest-100: #e1efe5; --color-forest-200: #c3dfcb; --color-forest-300: #93c4a0;
+  --color-forest-400: #5fa070; --color-forest-500: #3a7d4f; --color-forest-600: #295d38; --color-forest-700: #1f4a2c;
+  --color-forest-800: #183b23; --color-forest-900: #14301f; --color-forest-950: #0e2417;
+
   --color-danger-50: #fef3f2; --color-danger-100: #fee4e2; --color-danger-300: #fda29b; --color-danger-500: #f04438;
   --color-danger-600: #d92d20; --color-danger-700: #b42318;
   --color-warning-50: #fffaeb; --color-warning-100: #fef0c7; --color-warning-300: #fec84b; --color-warning-500: #f79009;
@@ -113,12 +118,12 @@
 
 /* Valores por defecto (tema `aulas`) por si la hoja del tema no llega: la app nunca queda sin color. */
 :root {
-  --bg-app: #fbfbfa; --bg-surface: #ffffff; --bg-sunken: #f7f7f5; --bg-elevated: #ffffff; --bg-sidebar: #f7f7f5; --bg-inverse: #1f1f1d;
-  --fg-primary: #1f1f1d; --fg-default: #2f2f2c; --fg-muted: #6b6b64; --fg-subtle: #8c8c84; --fg-disabled: #b4b4ac;
-  --fg-on-brand: #ffffff; --fg-on-strong: #ffffff; --fg-link: #4b41d4; --fg-link-hover: #3d36ad;
-  --border-subtle: #e3e3df; --border-default: #d3d3cd; --border-strong: #b4b4ac; --border-focus: #5d54e8;
-  --fill-subtle: #f1f1ef; --fill-subtle-hover: #ebebe8; --fill-strong: #2f2f2c; --fill-strong-hover: #1f1f1d;
-  --accent: #5d54e8; --accent-hover: #4b41d4; --accent-soft: #f0effe; --accent-soft-hover: #e1dffd;
+  --bg-app: #f7faf7; --bg-surface: #ffffff; --bg-sunken: #f0f5f1; --bg-elevated: #ffffff; --bg-sidebar: #f0f5f1; --bg-inverse: #14301f;
+  --fg-primary: #17221b; --fg-default: #27322b; --fg-muted: #5c685f; --fg-subtle: #7c887f; --fg-disabled: #b0bab3;
+  --fg-on-brand: #ffffff; --fg-on-strong: #ffffff; --fg-link: #295d38; --fg-link-hover: #1f4a2c;
+  --border-subtle: #dfe8e1; --border-default: #cbd7ce; --border-strong: #aab9ae; --border-focus: #3a7d4f;
+  --fill-subtle: #eef4ef; --fill-subtle-hover: #e4ede6; --fill-strong: #14301f; --fill-strong-hover: #0e2417;
+  --accent: #295d38; --accent-hover: #1f4a2c; --accent-soft: #e6f1e9; --accent-soft-hover: #d5e8da;
   --status-success: #12b76a; --status-success-soft: #ecfdf3; --status-info: #2e90fa; --status-info-soft: #eff8ff;
   --status-warning: #f79009; --status-warning-soft: #fffaeb; --status-danger: #f04438; --status-danger-soft: #fef3f2;
   --status-xp: #e8a300; --status-xp-soft: #fff8e1;
@@ -128,7 +133,7 @@
   --font-mono: var(--font-geist-mono), 'Geist Mono', ui-monospace, Menlo, monospace;
   --font-base-size: 15px;
   --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-xl: 20px; --radius-2xl: 24px;
-  --shadow-focus: 0 0 0 4px rgba(93, 84, 232, 0.18);
+  --shadow-focus: 0 0 0 4px rgba(41, 93, 56, 0.22);
   --sidebar-width: 248px; --topbar-height: 60px; --content-max: 1180px; --rail-width: 320px;
 }
 
@@ -144,6 +149,18 @@ body { background: var(--bg-app); color: var(--fg-default); font-family: var(--f
 @utility ds-overline { font-size: 11px; line-height: 1.2; letter-spacing: var(--tracking-caps); font-weight: 600; text-transform: uppercase; color: var(--fg-muted); }
 @utility ds-numeral { font-family: var(--font-serif); font-feature-settings: 'ss01', 'tnum'; font-weight: 500; letter-spacing: var(--tracking-tight); }
 @utility focus-ring { outline: 2px solid var(--border-focus); outline-offset: 2px; box-shadow: var(--shadow-focus); border-color: var(--border-focus); }
+/* Foco sobre las bandas de verde bosque (cabecera, hero, cierre, pie): el anillo verde no se distingue ahí, así que es blanco. */
+@utility focus-ring-inverse { outline: 2px solid #ffffff; outline-offset: 2px; }
+
+/* Nubes de fondo de las bandas verdes: derivan despacio una vez que la página carga; sin movimiento se quedan quietas. */
+@keyframes av-cloud-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(3rem, -0.75rem, 0); } }
+.av-cloud-a { animation: av-cloud-drift 38s ease-in-out infinite alternate; }
+.av-cloud-b { animation: av-cloud-drift 52s ease-in-out -20s infinite alternate-reverse; }
+@media (prefers-reduced-motion: reduce) { .av-cloud-a, .av-cloud-b { animation: none; } }
+
+/* Texto seleccionado con el acento del tema (en la plataforma, el verde bosque; en un campus, el color de esa institución). Las bandas de verde
+   bosque de la landing lo invierten (`selection:bg-white`), porque ahí el acento sería del mismo color que el fondo. */
+::selection { background: var(--accent); color: var(--fg-on-brand); }
 
 /* Radix pinta junto a Checkbox/Switch/Select un <input>/<select> oculto (para formularios nativos) y lo oculta con `style=""` en línea.
    La CSP (`style-src` sin 'unsafe-inline') bloquea ese atributo en el HTML renderizado en el servidor, y el control nativo quedaba visible
@@ -161,7 +178,7 @@ button[role='combobox'] ~ select[aria-hidden='true'] { @apply sr-only; }
 /* Color de marca de la vista previa de la landing (solo demostración): reasigna el acento en el subárbol. Contraste de texto blanco >= 4,5:1. */
 [data-brand='iris'] { --accent: #5d54e8; --accent-soft: #f0effe; }
 [data-brand='sky'] { --accent: #175cd3; --accent-soft: #eff8ff; }
-[data-brand='leaf'] { --accent: #027a48; --accent-soft: #ecfdf3; }
+[data-brand='leaf'] { --accent: #295d38; --accent-soft: #e6f1e9; }
 [data-brand='coral'] { --accent: #d63b1f; --accent-soft: #fff2ef; }
 
 /* Barra de acciones fija abajo (editor del tema): al tabular, el control enfocado no debe quedar bajo ella (barra ≈ 75 px). */

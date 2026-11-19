@@ -35,7 +35,7 @@ export function HeroStudio({ baseDomain, directoryEnabled, cover, intro, note }:
   const input = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [listed, setListed] = useState(true);
-  const [brand, setBrand] = useState<Brand>('iris');
+  const [brand, setBrand] = useState<Brand>('leaf');
   const [tried, setTried] = useState(false);
   const [finding, setFinding] = useState(false);
   const { slug, status, canSubmit, retry } = useSlugAvailability(name);
@@ -56,7 +56,8 @@ export function HeroStudio({ baseDomain, directoryEnabled, cover, intro, note }:
     <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
       <div className="grid max-w-xl gap-8 lg:col-span-5">
         {intro}
-        <form onSubmit={submit} noValidate className="grid gap-5">
+        {/* El alta vive en una tarjeta blanca: sobre el verde del hero, los campos y el estado de la dirección conservan su contraste. */}
+        <form onSubmit={submit} noValidate className="grid gap-5 rounded-2xl bg-bg-surface p-6 text-fg-default shadow-xl ring-1 ring-black/5 sm:p-8">
           <label htmlFor="landing-name" className="text-sm font-medium text-fg-primary">{t('formName')}</label>
           <Input id="landing-name" ref={input} value={name} onChange={(e) => { setName(e.target.value); setTried(false); }} placeholder={t('formNamePlaceholder')}
             autoComplete="organization" maxLength={200} aria-describedby="slug-status" aria-invalid={blocked} className="h-control-lg rounded-lg border-border-default text-base" />

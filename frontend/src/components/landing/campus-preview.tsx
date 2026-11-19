@@ -12,8 +12,8 @@ import { cn } from '@/lib/utils/cn';
  * una institución real que todavía no subió su foto. Así la portada del campus de muestra cambia con el color y nunca es una foto ajena.
  */
 export const BRANDS = [
-  { id: 'iris', label: 'colorIris', art: 'aurora', align: 'bottom' },
   { id: 'leaf', label: 'colorGreen', art: 'campus', align: 'center' },
+  { id: 'iris', label: 'colorIris', art: 'aurora', align: 'bottom' },
   { id: 'coral', label: 'colorCoral', art: 'sunset', align: 'bottom' },
   { id: 'sky', label: 'colorBlue', art: 'slate', align: 'bottom' },
 ] as const satisfies readonly { id: string; label: string; art: SiteStyle; align: 'center' | 'bottom' }[];

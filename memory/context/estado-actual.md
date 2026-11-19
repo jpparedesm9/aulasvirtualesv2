@@ -8,6 +8,13 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
+## Landing en verde bosque y logo de nube (2026-11-19) — rama `claude/landing-page-green-cloud-logo-a59622`, SIN FUSIONAR
+
+**Pedido del usuario:** identidad más verde y logo de nube (referencia: nube blanca + «AulasVirtuales» sobre verde). Decisión: [[0126-marca-de-plataforma-verde-bosque-y-logo-de-nube]].
+- **Hecho:** escala `forest` y tokens `:root` por defecto en verde (`tailwind.css`); `logo-mark.svg`/`logo-lockup.svg` con la nube; componente `components/brand/aulas-logo.tsx` (`AulasLogo`, `CloudMark`, `CloudField`); cabecera + hero + cierre en un mismo campo de verde con nubes que derivan; tarjeta blanca para el alta; pie `forest-900`; foco blanco en bandas verdes; demo del campus arranca en verde. Corregido el desborde de la cabecera en móvil (el idioma pasa al menú bajo `sm`).
+- **Verificado:** `tsc`, eslint, detector de Impeccable (sin hallazgos) y 66 pruebas (landing, tema); vista en escritorio y móvil (375) con el dev server; `/register` hereda la nube. Brief de superficie en `.impeccable/surfaces/`.
+- **No tocado:** copia, datos, temas de los campus (vienen del backend). Pendiente: fusionar; exportar el wordmark de `logo-lockup.svg` a trazos si se usa fuera de la app.
+
 ## PagoPlux: revisión independiente de `main` tras el merge (2026-11-19) — SOLO LECTURA
 
 Revisión de la integración ya fusionada (`main` en `8f583846`, merge del PR #4), sin tocar código ni ejecutar pruebas o build. **Sin críticos verificados**: no hay ruta de doble acreditación ni de acceso sin aviso `PAGADO` autenticado, y la idempotencia por índice único va antes de las validaciones de negocio en los tres consumidores. **Veredicto: sandbox sí** (en staging con base propia, tras sanear los datos del pagador); **producción no** hasta cerrar I1–I5, la tarea 17, el RUC societario y el huérfano de cobro tardío de PayPal. Nueve importantes nuevos (I1–I9) y varios menores, con las preguntas para PagoPlux, en [[backlog]] («PagoPlux, revisión independiente de `main` tras el merge»); lecciones en [[aprendizajes]]. Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]]. C6 (`claude/pagoplux-c6-ref-canonico`) ya está en `main` (`0c3d8147`), después del commit revisado.

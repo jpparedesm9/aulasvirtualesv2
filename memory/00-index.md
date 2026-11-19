@@ -12,6 +12,7 @@ tags: [memoria, indice]
 ## Mapa
 - [[estado-actual]] — dónde estamos hoy
 - Cobros con PagoPlux (procesador principal junto a PayPal; **investigación 2026-11-18, sin código**): [[pagoplux-estudio-de-integracion]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] (propuesta) · [[0009-integracion-pagoplux]] (tarea con borrador de respuesta a PagoPlux)
+- Marca de plataforma: verde bosque + logo de nube en la landing (2026-11-19, rama sin fusionar): [[0126-marca-de-plataforma-verde-bosque-y-logo-de-nube]]
 - [[objetivos]] — a dónde vamos
 - [[decisions/README|Decisiones (ADR)]]
 - [[backlog]] — tareas pendientes

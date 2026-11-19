@@ -30,13 +30,15 @@ describe('HeroStudio', () => {
   it('the brand color picker changes the preview brand', async () => {
     render(<HeroStudio baseDomain="aulasvirtuales.cloud" directoryEnabled={false} cover={null} intro={intro} note="Nota" />);
     const preview = screen.getByRole('group', { name: 'Vista previa de tu campus' });
-    expect(preview.closest('[data-brand]')).toHaveAttribute('data-brand', 'iris');
+    // el verde de la marca de plataforma es el color con que arranca la demostración
+    expect(preview.closest('[data-brand]')).toHaveAttribute('data-brand', 'leaf');
     // dos selectores (móvil bajo `lg` y el del campus completo); jsdom no aplica las clases responsive, así que hay uno de cada
-    const [compact, full] = screen.getAllByRole('radio', { name: 'Verde' });
+    const [compact] = screen.getAllByRole('radio', { name: 'Índigo' });
     await userEvent.click(compact!);
-    expect(preview.closest('[data-brand]')).toHaveAttribute('data-brand', 'leaf');
+    expect(preview.closest('[data-brand]')).toHaveAttribute('data-brand', 'iris');
+    const [, full] = screen.getAllByRole('radio', { name: 'Coral' });
     await userEvent.click(full!);
-    expect(preview.closest('[data-brand]')).toHaveAttribute('data-brand', 'leaf');
+    expect(preview.closest('[data-brand]')).toHaveAttribute('data-brand', 'coral');
     expect(screen.queryByLabelText('Mostrar mi institución en el directorio público')).toBeNull();
   });
 

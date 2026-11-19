@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
+import { AulasLogo, CloudField, CloudHorizon } from '@/components/brand/aulas-logo';
 import { DirectorySection } from './directory-section';
 import { HeroStudio } from './hero-studio';
 import { InstitutionFinder } from './institution-finder';
@@ -32,6 +33,8 @@ export const WRAP = 'mx-auto w-full max-w-7xl px-6 sm:px-9 lg:px-10';
 export const H2 = 'font-display text-3xl font-semibold leading-[1.05] tracking-tighter text-fg-primary text-balance sm:text-4xl lg:text-5xl';
 const H3 = 'font-display text-2xl font-semibold leading-tight tracking-tight text-fg-primary text-balance sm:text-3xl';
 const SECTION = 'py-12 lg:py-13';
+/** Enlaces del pie (verde bosque): verde claro en reposo, blanco al apuntar; el foco es un anillo blanco. */
+const FOOT_LINK = 'rounded-sm py-3 text-forest-200 transition-colors hover:text-white focus-visible:focus-ring-inverse';
 
 /** Imagen con proporción fija; si no hay imagen devuelve null para que el bloque pase a su versión de solo texto. */
 function Shot({ photo, ratio, alt = '', className = '' }: { photo: Photo | null; ratio: string; alt?: string; className?: string }) {
@@ -95,8 +98,11 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
       <LandingNav links={links} />
 
       <main id="top">
-        {/* HERO: titular y lanzador a la izquierda; el campus de muestra sobre su escenario a la derecha */}
-        <section id="crear" className="scroll-mt-16 pb-12 pt-9 lg:pb-13 lg:pt-11">
+        {/* HERO: el campo de verde bosque de la marca (continúa el de la cabecera) con la nube blanca al fondo; titular y lanzador a la izquierda, el campus de muestra sobre su escenario a la derecha */}
+        <section id="crear" className="relative isolate scroll-mt-16 overflow-hidden bg-forest-600 pb-[8.5rem] pt-9 text-white selection:bg-white selection:text-forest-700 lg:pb-[9rem] lg:pt-11">
+          {/* La nube fantasma solo en pantallas sin panel (bajo `lg` el panel del campus queda debajo); en escritorio la firma es el horizonte de nubes. */}
+          <CloudField className="lg:hidden" cloudClassName="-right-6 top-4 w-[22rem] sm:-right-10 sm:w-[30rem]" />
+          <CloudHorizon tone={directory.enabled && directory.items.length > 0 ? 'surface' : 'app'} />
           <div className={WRAP}>
             <HeroStudio
               baseDomain={baseDomain}
@@ -105,8 +111,8 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
               note={heroNote}
               intro={(
                 <div className="grid gap-6">
-                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both max-sm:animate-none font-display text-4xl font-semibold leading-[1.02] tracking-tighter text-fg-primary text-balance duration-400 ease-out-strong sm:text-5xl lg:text-[3.4rem]">{t('heroTitle')}</h1>
-                  <p className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both max-sm:animate-none max-w-[42ch] text-lg leading-relaxed text-fg-muted text-pretty delay-75 duration-400 ease-out-strong">{t('heroSub')}</p>
+                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both max-sm:animate-none font-display text-4xl font-bold leading-[1.02] tracking-tighter text-white text-balance duration-400 ease-out-strong sm:text-5xl lg:text-[3.4rem]">{t('heroTitle')}</h1>
+                  <p className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both max-sm:animate-none max-w-[42ch] text-lg leading-relaxed text-forest-100 text-pretty delay-75 duration-400 ease-out-strong">{t('heroSub')}</p>
                 </div>
               )}
             />
@@ -191,7 +197,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
               <div className="grid items-center gap-8 rounded-2xl bg-bg-inverse p-7 text-fg-on-strong sm:p-9 lg:col-span-12 lg:grid-cols-2 lg:gap-12">
                 <div className="grid max-w-md gap-4">
                   <h3 className={cn(H3, 'text-fg-on-strong')}>{t('ben3Title')}</h3>
-                  <p className="text-base leading-relaxed text-neutral-300 text-pretty">{t('ben3Body')}</p>
+                  <p className="text-base leading-relaxed text-forest-200 text-pretty">{t('ben3Body')}</p>
                 </div>
                 <Fragment title={t('frag3Title')} aside={t('frag3Aside')} className="shadow-xl ring-0">
                   <CategoryTree root={t('ben3Root')} rootChip={t('frag3Visible')} mid={t('ben3Mid')} midChip={t('frag3From')} leaves={[t('ben3Leaf1'), t('ben3Leaf2'), t('ben3Leaf3')]} />
@@ -325,14 +331,15 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
           </div>
         </section>
 
-        {/* CIERRE: el mismo lanzador, sobre el color de marca, para empezar sin volver arriba */}
-        <section className="py-12 lg:py-13">
-          <div className={WRAP}>
-            <div className="grid items-center gap-9 rounded-2xl bg-accent-soft p-8 sm:p-11 lg:grid-cols-2 lg:gap-13 lg:p-12">
-              <div className="grid max-w-xl gap-5">
-                <h2 className={H2}>{t('finalTitle')}</h2>
-                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('finalText')}</p>
-              </div>
+        {/* CIERRE: el mismo lanzador sobre el verde de la marca (con su nube), para empezar sin volver arriba; la página termina donde empezó */}
+        <section className="relative isolate overflow-hidden bg-forest-600 py-12 text-white selection:bg-white selection:text-forest-700 lg:py-13">
+          <CloudField cloudClassName="left-4 top-6 w-[20rem] sm:w-[26rem] lg:left-[3%] lg:top-1/2 lg:mt-[-9rem] lg:w-[28rem]" />
+          <div className={`${WRAP} grid items-center gap-9 lg:grid-cols-2 lg:gap-13`}>
+            <div className="grid max-w-xl gap-5">
+              <h2 className={cn(H2, 'text-white')}>{t('finalTitle')}</h2>
+              <p className="text-base leading-relaxed text-forest-100 text-pretty">{t('finalText')}</p>
+            </div>
+            <div className="rounded-2xl bg-bg-surface p-6 text-fg-default shadow-xl ring-1 ring-black/5 sm:p-8">
               <QuickStart baseDomain={baseDomain} directoryEnabled={directory.enabled} />
             </div>
           </div>
@@ -340,36 +347,36 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
       </main>
 
       {/* FOOTER */}
-      <footer className="border-t border-border-subtle bg-bg-sunken">
+      <footer className="bg-forest-900 text-forest-200 selection:bg-white selection:text-forest-700">
         <div className={`${WRAP} grid gap-9 pb-8 pt-11`}>
           <div className="grid gap-9 sm:grid-cols-2 lg:grid-cols-4">
             <div className="grid content-start gap-4">
-              <img src="/brand/logo-lockup.svg" alt="AulasVirtuales" width={150} height={30} className="h-7 w-auto" />
-              <p className="max-w-[28ch] text-sm leading-relaxed text-fg-muted">{t('footerTagline')}</p>
+              <AulasLogo tone="on-dark" />
+              <p className="max-w-[28ch] text-sm leading-relaxed text-forest-200">{t('footerTagline')}</p>
             </div>
             <nav aria-label={t('footerNav')} className="contents">
               <div className="grid content-start gap-1 text-sm">
-                <span className="py-3 font-semibold text-fg-primary">{t('footerProduct')}</span>
-                <a className="py-3 text-fg-muted hover:text-fg-primary" href="#como-funciona">{t('navHow')}</a>
-                <a className="py-3 text-fg-muted hover:text-fg-primary" href="#funciones">{t('navFeatures')}</a>
-                {showPricing ? <a className="py-3 text-fg-muted hover:text-fg-primary" href="#precios">{t('navPricing')}</a> : null}
+                <span className="py-3 font-semibold text-white">{t('footerProduct')}</span>
+                <a className={FOOT_LINK} href="#como-funciona">{t('navHow')}</a>
+                <a className={FOOT_LINK} href="#funciones">{t('navFeatures')}</a>
+                {showPricing ? <a className={FOOT_LINK} href="#precios">{t('navPricing')}</a> : null}
               </div>
               <div className="grid content-start gap-1 text-sm">
-                <span className="py-3 font-semibold text-fg-primary">{t('footerInstitutions')}</span>
-                {showDirectory ? <a className="py-3 text-fg-muted hover:text-fg-primary" href="#instituciones">{t('footerDirectory')}</a> : null}
-                <a className="py-3 text-fg-muted hover:text-fg-primary" href="#entrar">{t('navEnter')}</a>
-                <a className="py-3 text-fg-muted hover:text-fg-primary" href="#crear">{t('cta')}</a>
+                <span className="py-3 font-semibold text-white">{t('footerInstitutions')}</span>
+                {showDirectory ? <a className={FOOT_LINK} href="#instituciones">{t('footerDirectory')}</a> : null}
+                <a className={FOOT_LINK} href="#entrar">{t('navEnter')}</a>
+                <a className={FOOT_LINK} href="#crear">{t('cta')}</a>
               </div>
               <div className="grid content-start gap-1 text-sm">
-                <span className="py-3 font-semibold text-fg-primary">{t('footerContact')}</span>
-                {mailto ? <a className="py-3 text-fg-muted hover:text-fg-primary" href={mailto}>{t('priceCta')}</a> : null}
-                {accessHref ? <a className="py-3 text-fg-muted hover:text-fg-primary" href={accessHref}>{tp('platformAccess')}</a> : null}
-                <a className="py-3 text-fg-muted hover:text-fg-primary" href={LEGAL_PATHS.privacy}>{tl('privacyLink')}</a>
-                <a className="py-3 text-fg-muted hover:text-fg-primary" href={LEGAL_PATHS.terms}>{tl('termsLink')}</a>
+                <span className="py-3 font-semibold text-white">{t('footerContact')}</span>
+                {mailto ? <a className={FOOT_LINK} href={mailto}>{t('priceCta')}</a> : null}
+                {accessHref ? <a className={FOOT_LINK} href={accessHref}>{tp('platformAccess')}</a> : null}
+                <a className={FOOT_LINK} href={LEGAL_PATHS.privacy}>{tl('privacyLink')}</a>
+                <a className={FOOT_LINK} href={LEGAL_PATHS.terms}>{tl('termsLink')}</a>
               </div>
             </nav>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-border-default pt-6 text-sm text-fg-muted">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-white/15 pt-6 text-sm text-forest-200">
             <span>{t('footerRights', { year: new Date().getFullYear() })}</span>
             <LocaleButtons />
           </div>
