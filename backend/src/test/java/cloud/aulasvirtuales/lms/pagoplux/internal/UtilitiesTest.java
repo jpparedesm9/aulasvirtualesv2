@@ -63,6 +63,38 @@ class UtilitiesTest {
     }
 
     @Test
+    void descriptionAlsoDropsBracesAndAngleBrackets() {
+        // las llaves y los ángulos de una plantilla o de una etiqueta no llegan al Paybox; el resto del texto se conserva
+        assertThat(DescriptionSanitizer.clean("Plan {{7*7}} <b>Pro</b>")).isEqualTo("Plan 7*7 bPro/b");
+        assertThat(DescriptionSanitizer.clean("<script>alert(1)</script>")).isEqualTo("scriptalert(1)/script");
+        // los caracteres de control separan como un espacio (no pegan las palabras) y se colapsan
+        assertThat(DescriptionSanitizer.clean("Plan\u0000Pro\u0007 \u2028 mensual\u0085")).isEqualTo("Plan Pro mensual");
+        // el tope de 120 se conserva, también con lo que se quita
+        assertThat(DescriptionSanitizer.clean("<".repeat(50) + "a".repeat(130))).isEqualTo("a".repeat(120));
+    }
+
+    @Test
+    void paramSanitizerAppliesTheGivenLimit() {
+        assertThat(ParamSanitizer.clean("abcdefghij", 5)).isEqualTo("abcde");
+        assertThat(ParamSanitizer.clean("abcde", 5)).isEqualTo("abcde");
+        assertThat(ParamSanitizer.clean("abc de", 4)).isEqualTo("abc");
+        assertThat(ParamSanitizer.clean(null, 5)).isEmpty();
+        assertThat(ParamSanitizer.clean("&=<>{}", 5)).isEmpty();
+        assertThatThrownBy(() -> ParamSanitizer.clean("abc", 0)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void paramSanitizerNeverLeavesAHalfSurrogatePair() {
+        String emoji = "😀";
+        // el corte caería entre las dos mitades del emoji: se queda sin él
+        assertThat(ParamSanitizer.clean("abc" + emoji, 4)).isEqualTo("abc");
+        // cabe entero: se conserva
+        assertThat(ParamSanitizer.clean("ab" + emoji, 4)).isEqualTo("ab" + emoji);
+        // una mitad suelta que llegue en la entrada (JSON con un escape suplente aislado) se descarta
+        assertThat(ParamSanitizer.clean("a\ud83db\ude00c", 10)).isEqualTo("abc");
+    }
+
+    @Test
     void hashIsStableAndPepperDependent() {
         IdentificationHasher a = new IdentificationHasher(props("pimienta-a"));
         IdentificationHasher b = new IdentificationHasher(props("pimienta-b"));

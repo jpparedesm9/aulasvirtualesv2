@@ -64,6 +64,8 @@ public class PlatformPagoPluxController {
 
     @PutMapping
     public PagoPluxView update(@Valid @RequestBody PagoPluxUpdate body) {
+        // quien no es una persona de la plataforma recibe 403 antes de validar nada
+        UUID actor = actor();
         Map<String, String> values = body.toValues();
         values.forEach(settings::validate);
         // se decide con lo que quedaría guardado tras este PUT (no solo con lo ya guardado); si se rechaza, no se escribe nada
@@ -71,7 +73,6 @@ public class PlatformPagoPluxController {
             List<String> missing = missing(config.afterApplying(values));
             if (!missing.isEmpty()) throw new DomainException(ErrorCode.PAGOPLUX_INCOMPLETE).withProperty("missing", missing);
         }
-        UUID actor = actor();
         settings.update(actor, values);
         // solo claves, nunca valores: el detalle no lleva credenciales
         if (!values.isEmpty()) settings.recordAudit(actor, "pagoplux.update", null, "keys=" + String.join(",", new TreeSet<>(values.keySet())));
@@ -81,10 +82,11 @@ public class PlatformPagoPluxController {
     /** Revisa la configuración guardada; no llama a PagoPlux ni guarda nada. */
     @PostMapping("/test")
     public PagoPluxTestResult test() {
+        UUID actor = actor();
         PagoPluxConfig c = config.fresh();
         List<String> missing = missing(c);
         PagoPluxTestResult r = new PagoPluxTestResult(missing.isEmpty(), missing);
-        settings.recordAudit(actor(), "pagoplux.test", null, "mode=" + c.mode() + " ok=" + r.ok() + " missing=" + missing.size());
+        settings.recordAudit(actor, "pagoplux.test", null, "mode=" + c.mode() + " ok=" + r.ok() + " missing=" + missing.size());
         return r;
     }
 
@@ -103,5 +105,10 @@ public class PlatformPagoPluxController {
         return keys;
     }
 
-    private static UUID actor() { return AuthenticatedPrincipal.current().userId(); }
+    /** Defensa en profundidad (como la bandeja): además de PLATFORM_ADMIN, el principal tiene que ser una persona de la plataforma. */
+    private static UUID actor() {
+        AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
+        if (p.kind() != AuthenticatedPrincipal.Kind.PLATFORM || p.userId() == null) throw new DomainException(ErrorCode.FORBIDDEN);
+        return p.userId();
+    }
 }

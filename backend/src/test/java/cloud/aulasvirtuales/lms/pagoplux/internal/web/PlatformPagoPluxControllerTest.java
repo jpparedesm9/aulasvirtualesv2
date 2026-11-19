@@ -11,15 +11,20 @@ import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxDtos.PagoPluxView;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /** Ajustes de PagoPlux del portal (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §5 y §6): mismo patrón que PayPal. */
@@ -34,9 +39,19 @@ class PlatformPagoPluxControllerTest extends BillingTestSupport {
             + ",\"feeFixedCents\":" + PagoPluxTestSettings.FEE_FIXED_CENTS + ",\"taxMode\":\"" + PagoPluxTestSettings.TAX_MODE + "\"";
 
     @Autowired PagoPluxConfigProvider provider;
+    @Autowired PlatformPagoPluxController controller;
 
     @AfterEach
-    void clearPagoPlux() { PagoPluxTestSettings.clear(settings, rootId); }
+    void clearPagoPlux() {
+        SecurityContextHolder.clearContext();
+        PagoPluxTestSettings.clear(settings, rootId);
+    }
+
+    /** Llamar al controlador sin HTTP exige poner el principal a mano: con la autoridad de administrador de la plataforma y el tipo que se indique. */
+    private static void authenticateAs(AuthenticatedPrincipal principal) {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, List.of(new SimpleGrantedAuthority("PLATFORM_ADMIN"))));
+    }
 
     @Test
     void viewMasksSecret() {
@@ -133,6 +148,8 @@ class PlatformPagoPluxControllerTest extends BillingTestSupport {
     void enablingWithoutThePepperIs422EvenWithTheWholeConfiguration() {
         // la pimienta es una propiedad de la aplicación (en las pruebas vale «test-pepper»): se prueba con un controlador de otra aplicación sin ella
         PagoPluxTestSettings.configure(settings, rootId);
+        // se llama al controlador sin HTTP: el actor (una persona de la plataforma) se comprueba antes que nada
+        authenticateAs(new AuthenticatedPrincipal(rootId, null, AuthenticatedPrincipal.Kind.PLATFORM, "es"));
         for (String pepper : new String[] {"", "   "}) {
             PlatformPagoPluxController withoutPepper = new PlatformPagoPluxController(settings, provider,
                     new PagoPluxProperties(pepper, true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200, 5, Duration.ofMinutes(15), Duration.ofMinutes(30)), "https://api.aulasvirtuales.cloud/");
@@ -183,6 +200,31 @@ class PlatformPagoPluxControllerTest extends BillingTestSupport {
         assertThat(api.put(admin, URI, "{\"mode\":\"prod\"}").getResponse().getStatus()).isIn(401, 403);
         assertThat(api.post(admin, URI + "/test", "{}").getResponse().getStatus()).isIn(401, 403);
         assertThat(settings.fresh().values()).doesNotContainKey(SettingKeys.PAGOPLUX_MODE);
+    }
+
+    @Test
+    void actorMustBeAPlatformPrincipal() {
+        // defensa en profundidad, igual que la bandeja: aun con la autoridad PLATFORM_ADMIN, un principal que no es de la plataforma recibe 403
+        // antes de validar nada y sin dejar rastro (ni ajuste ni auditoría)
+        long auditBefore = superuserCount("SELECT count(*) FROM platform_audit WHERE action LIKE 'pagoplux.%'");
+        PagoPluxUpdate rename = new PagoPluxUpdate(null, null, null, "Intruso", null, null, null, null, null);
+        PagoPluxUpdate invalidMode = new PagoPluxUpdate(null, "live", null, null, null, null, null, null, null);
+        for (AuthenticatedPrincipal outsider : List.of(
+                new AuthenticatedPrincipal(UUID.randomUUID(), t.tenantId(), AuthenticatedPrincipal.Kind.USER, "es"),
+                new AuthenticatedPrincipal(null, null, AuthenticatedPrincipal.Kind.PLATFORM, "es"))) {
+            authenticateAs(outsider);
+            assertThatThrownBy(() -> controller.update(rename)).isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.FORBIDDEN));
+            assertThatThrownBy(() -> controller.update(invalidMode)).isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.FORBIDDEN));
+            assertThatThrownBy(controller::test).isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.FORBIDDEN));
+        }
+        assertThat(settings.fresh().values()).doesNotContainKeys(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, SettingKeys.PAGOPLUX_MODE);
+        assertThat(superuserCount("SELECT count(*) FROM platform_audit WHERE action LIKE 'pagoplux.%'")).isEqualTo(auditBefore);
+
+        // control: con un principal de plataforma con persona el mismo controlador funciona
+        authenticateAs(new AuthenticatedPrincipal(rootId, null, AuthenticatedPrincipal.Kind.PLATFORM, "es"));
+        assertThat(controller.update(rename)).isNotNull();
+        assertThat(controller.test().ok()).isFalse();
+        assertThat(settings.fresh().values()).containsEntry(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "Intruso");
     }
 
     @Test
