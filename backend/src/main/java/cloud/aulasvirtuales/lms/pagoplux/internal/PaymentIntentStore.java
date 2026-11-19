@@ -94,6 +94,7 @@ public class PaymentIntentStore {
      * tiene transacción. Un {@code id_transaccion} pertenece a un solo pedido: si ya es de otro, {@code TRANSACTION_TAKEN}; si es de este
      * mismo pedido (en cualquier estado, incluso ya pagado), {@code SAME_CLAIM}. Los reclamos de una misma transacción se serializan con un
      * cerrojo de aviso de la base, de modo que el perdedor de una carrera recibe {@code TRANSACTION_TAKEN} y no un fallo del índice único.
+     * Una transacción nula o en blanco es un error del llamador ({@link IllegalArgumentException}; el servicio responde antes 422).
      */
     @Transactional
     public ClaimResult claim(UUID id, String transactionId) {

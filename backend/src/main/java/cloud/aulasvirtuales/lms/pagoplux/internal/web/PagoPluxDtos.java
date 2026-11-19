@@ -65,6 +65,12 @@ public final class PagoPluxDtos {
     }
 
     /**
+     * Cuerpo de {@code POST /api/public/pagoplux/claim}: el {@code id_transaccion} que el Paybox entregó al navegador en {@code onAuthorize}.
+     * Solo lo asigna al pedido; liquidar exige el aviso autenticado del procesador.
+     */
+    public record ClaimBody(@NotNull UUID intentId, @NotBlank @Size(max = 128) String transactionId) { }
+
+    /**
      * Estado público del pedido para la página de pago. Sin {@code note}: es el motivo interno de una revisión (identificación distinta,
      * importe distinto…) y esta lectura no lleva sesión.
      */

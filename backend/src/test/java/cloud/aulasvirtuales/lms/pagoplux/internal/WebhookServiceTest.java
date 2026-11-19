@@ -12,8 +12,11 @@ import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -77,12 +80,40 @@ class WebhookServiceTest {
     }
 
     @Test
-    void aRepeatedNoticeIsAnsweredWithoutSettlingAgain() {
+    void aRepeatedNoticeAlreadyProcessedIsAnsweredWithoutSettlingAgain() {
         when(events.insertIfAbsent(any())).thenReturn(false);
+        when(events.byTransaction("6a574ae6-1", "PAGADO")).thenReturn(Optional.of(stored(Instant.now())));
 
         assertThat(handle()).isEqualTo(200);
 
         verifyNoInteractions(settlement);
+    }
+
+    @Test
+    void aRepeatedNoticeNeverProcessedIsHandedToTheSettlementAgain() {
+        // como el webhook de PayPal: la primera entrega se guardó pero no llegó a cerrarse (caída, o la liquidación falló)
+        Event first = stored(null);
+        when(events.insertIfAbsent(any())).thenReturn(false);
+        when(events.byTransaction("6a574ae6-1", "PAGADO")).thenReturn(Optional.of(first));
+
+        assertThat(handle()).isEqualTo(200);
+
+        verify(settlement).onEvent(first.id());   // el aviso guardado, no el recién recibido
+    }
+
+    @Test
+    void aRepeatedNoticeWhoseSettlementFailsAnswers500() {
+        Event first = stored(null);
+        when(events.insertIfAbsent(any())).thenReturn(false);
+        when(events.byTransaction("6a574ae6-1", "PAGADO")).thenReturn(Optional.of(first));
+        doThrow(new IllegalStateException("falla")).when(settlement).onEvent(first.id());
+
+        assertThat(handle()).isEqualTo(500);
+    }
+
+    private static Event stored(Instant processedAt) {
+        return new Event(UUID.randomUUID(), "6a574ae6-1", "PAGADO", 700, "hash-1710034065", null, null, "TARJETA", "088021-200826-000019", null, Instant.now(),
+                null, processedAt, null);
     }
 
     @Test

@@ -24,6 +24,7 @@ class IntentControllerTest extends BillingTestSupport {
 
     private static final String TENANT_URI = "/api/tenant/pagoplux/intents";
     private static final String PUBLIC_URI = "/api/public/pagoplux/intents";
+    private static final String CLAIM_URI = "/api/public/pagoplux/claim";
     private static final String USER_PASSWORD = "ClaveUser123";
 
     @Autowired RecordingPurposeHandler handler;
@@ -177,14 +178,79 @@ class IntentControllerTest extends BillingTestSupport {
         assertThat(handler.quotes().get(0).tenantId()).isEqualTo(t.tenantId());
     }
 
+    private MvcTestResult claim(String host, String json) {
+        // /api/public/** lo permite SecurityConfig, igual que a la membresía pública: ni un token vencido lo rechaza con 401/403
+        return mvc.post().uri(CLAIM_URI).header("Host", host).header("Authorization", "Bearer token-vencido-o-basura")
+                .contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+    }
+
+    private static String claimBody(UUID intentId, String transactionId) {
+        return "{\"intentId\":\"%s\",\"transactionId\":\"%s\"}".formatted(intentId, transactionId);
+    }
+
+    private UUID publicIntent() {
+        return UUID.fromString(TenantApi.json(publicPost(t.host(), body("MEMBERSHIP", UUID.randomUUID().toString())), "$.intentId"));
+    }
+
     @Test
     void theClaimRouteIsReachableWithoutASession() {
-        // /api/public/** ya lo permite SecurityConfig, igual que a la membresía pública: sin sesión ni siquiera un token vencido la rechaza con 401/403
-        // (el reclamo mismo llega con la tarea 7; mientras tanto la ruta no existe y responde 404, después responderá su validación)
-        MvcTestResult r = mvc.post().uri("/api/public/pagoplux/claim").header("Host", t.host()).header("Authorization", "Bearer token-vencido-o-basura")
-                .contentType(MediaType.APPLICATION_JSON).content("{}").exchange();
+        UUID id = publicIntent();
+        String tx = "claim-" + UUID.randomUUID();
 
-        assertThat(status(r)).isNotIn(401, 403);
+        MvcTestResult r = claim(t.host(), claimBody(id, tx));
+
+        assertThat(status(r)).isEqualTo(200);
+        assertThat((String) TenantApi.json(r, "$.id")).isEqualTo(id.toString());
+        assertThat((String) TenantApi.json(r, "$.status")).isEqualTo("CLAIMED");
+        assertThat((String) TenantApi.json(r, "$.purpose")).isEqualTo("MEMBERSHIP");
+        assertThat(intents.byId(id).orElseThrow().transactionId()).isEqualTo(tx);
+        // el navegador nunca concede acceso: sin aviso no hay liquidación
+        assertThat(handler.fulfilled()).isEmpty();
+        // repetirlo es inocuo
+        assertThat(status(claim(t.host(), claimBody(id, tx)))).isEqualTo(200);
+    }
+
+    @Test
+    void claimValidatesItsBody() {
+        UUID id = publicIntent();
+
+        assertThat(status(claim(t.host(), "{}"))).isEqualTo(422);
+        assertThat(status(claim(t.host(), "{\"intentId\":\"" + id + "\"}"))).isEqualTo(422);
+        assertThat(status(claim(t.host(), claimBody(id, "  ")))).isEqualTo(422);
+        assertThat(status(claim(t.host(), claimBody(id, "x".repeat(200))))).isEqualTo(422);
+        assertThat(status(claim(t.host(), "{\"transactionId\":\"tx-1\"}"))).isEqualTo(422);
+        assertThat(intents.byId(id).orElseThrow().status()).isEqualTo("PENDING");
+    }
+
+    @Test
+    void claimOnlyInTheIntentsOwnTenant() {
+        UUID id = publicIntent();
+        var other = provision("otro");
+        String tx = "claim-" + UUID.randomUUID();
+
+        // otra institución, un pedido inexistente o un host de plataforma: el mismo 404
+        assertThat(status(claim(other.host(), claimBody(id, tx)))).isEqualTo(404);
+        assertThat(status(claim(t.host(), claimBody(UUID.randomUUID(), tx)))).isEqualTo(404);
+        assertThat(status(claim(PLATFORM_HOST, claimBody(id, tx)))).isEqualTo(404);
+        assertThat(intents.byId(id).orElseThrow().transactionId()).isNull();
+    }
+
+    @Test
+    void claimingAnotherIntentsTransactionIs409AndLeavesItInReview() {
+        UUID first = publicIntent();
+        UUID second = publicIntent();
+        String tx = "claim-" + UUID.randomUUID();
+        assertThat(status(claim(t.host(), claimBody(first, tx)))).isEqualTo(200);
+
+        MvcTestResult r = claim(t.host(), claimBody(second, tx));
+
+        assertThat(status(r)).isEqualTo(409);
+        assertThat(intents.byId(second).orElseThrow().status()).isEqualTo("REVIEW");
+        assertThat(intents.byId(first).orElseThrow().status()).isEqualTo("CLAIMED");
+        // la vista pública no lleva la nota interna de la revisión
+        MvcTestResult view = publicGet(t.host(), second);
+        assertThat((String) TenantApi.json(view, "$.status")).isEqualTo("REVIEW");
+        assertThat(TenantApi.body(view)).doesNotContain("note");
     }
 
     @Test

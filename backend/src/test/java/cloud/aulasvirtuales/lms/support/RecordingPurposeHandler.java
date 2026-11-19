@@ -2,11 +2,13 @@ package cloud.aulasvirtuales.lms.support;
 
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,7 +34,10 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
     private final Map<String, Armed> armed = new ConcurrentHashMap<>();
     private final List<QuoteRequest> quotes = new CopyOnWriteArrayList<>();
     private final List<PaidIntent> fulfilled = new CopyOnWriteArrayList<>();
+    private final List<String> fulfillThreads = new CopyOnWriteArrayList<>();
+    private final AtomicReference<RuntimeException> fulfillFailure = new AtomicReference<>();
     private volatile RuntimeException quoteFailure;
+    private volatile Duration fulfillDelay = Duration.ZERO;
 
     public RecordingPurposeHandler(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
@@ -40,7 +45,10 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
         armed.clear();
         quotes.clear();
         fulfilled.clear();
+        fulfillThreads.clear();
+        fulfillFailure.set(null);
         quoteFailure = null;
+        fulfillDelay = Duration.ZERO;
     }
 
     /** Atiende el propósito con ese importe y la descripción {@link #DESCRIPTION}. */
@@ -54,8 +62,17 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
     /** Las cotizaciones recibidas, en orden. */
     public List<QuoteRequest> quotes() { return List.copyOf(quotes); }
 
-    /** Cada llamada a {@code fulfill}, también las repetidas (el servicio de liquidación debe llamar una sola vez). */
+    /** Cada llamada a {@code fulfill} que terminó bien, también las repetidas (el servicio de liquidación debe llamar una sola vez). */
     public List<PaidIntent> fulfilled() { return List.copyOf(fulfilled); }
+
+    /** Los nombres de los hilos que completaron cada {@code fulfill}, en el mismo orden que {@link #fulfilled()}. */
+    public List<String> fulfillThreads() { return List.copyOf(fulfillThreads); }
+
+    /** El próximo {@code fulfill} (solo ese) lanza esta excepción antes de registrar nada, como un consumidor real caído. */
+    public void failNextFulfillWith(RuntimeException failure) { fulfillFailure.set(failure); }
+
+    /** Cada {@code fulfill} espera esto antes de asentar el pago: abre la ventana de las carreras en las pruebas de concurrencia. */
+    public void slowFulfill(Duration delay) { this.fulfillDelay = delay; }
 
     @Override
     public boolean supports(String purpose) { return armed.containsKey(purpose); }
@@ -72,7 +89,18 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
 
     @Override
     public UUID fulfill(PaidIntent paid) {
+        RuntimeException failure = fulfillFailure.getAndSet(null);
+        if (failure != null) throw failure;
+        if (!fulfillDelay.isZero()) {
+            try {
+                Thread.sleep(fulfillDelay.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
         fulfilled.add(paid);
+        fulfillThreads.add(Thread.currentThread().getName());
         // idempotente por (provider, external_ref) como el consumidor real: el índice único parcial decide una carrera
         jdbc.update("""
                 INSERT INTO billing_payment (id, tenant_id, kind, amount_cents, status, paid_at, provider, external_ref)

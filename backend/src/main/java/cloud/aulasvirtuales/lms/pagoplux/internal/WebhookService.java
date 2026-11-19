@@ -12,6 +12,7 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,7 +25,8 @@ import tools.jackson.databind.ObjectReader;
 
 /**
  * Webhook de PagoPlux (spec §4.3 y §5): autentica con Basic Auth, valida el cuerpo, guarda el aviso (idempotente por
- * {@code (id_transaccion, state)}) y se lo pasa a {@link SettlementService}. Devuelve el código HTTP a responder: 401 sin credencial
+ * {@code (id_transaccion, state)}) y se lo pasa a {@link SettlementService} (también un aviso repetido cuya primera entrega no llegó a
+ * cerrarse). Devuelve el código HTTP a responder: 401 sin credencial
  * válida o con un cuerpo inaceptable, 200 aviso aceptado o repetido, 500 si falla algo recuperable (PagoPlux reintenta), también si no se
  * pueden leer los ajustes (credenciales sin configurar es 401; base caída es 500). Responde con independencia de {@code pagoplux.enabled}
  * (un pago en curso al apagar el interruptor debe quedar registrado) siempre que las credenciales del webhook estén configuradas. No es transaccional: cada escritura del almacén es una transacción corta. Nunca registra el cuerpo, las
@@ -89,8 +91,14 @@ public class WebhookService {
         try {
             Event e = new Event(UUID.randomUUID(), transactionId, state, amountCents, clientIdHash(text(n, "clientID")), text(n, "cardIssuer"), text(n, "cardType"),
                     text(n, "tipoPago"), text(n, "token"), paidAt(text(n, "fecha")), null, null, null, null);
-            if (!events.insertIfAbsent(e)) return 200;   // repetido: ya se registró (y se entregó a la liquidación) la primera vez
-            settlement.onEvent(e.id());
+            if (events.insertIfAbsent(e)) {
+                settlement.onEvent(e.id());
+                return 200;
+            }
+            // repetido: si la primera entrega se cerró, nada más; si no llegó a cerrarse (caída o liquidación fallida), se reprocesa el aviso
+            // guardado, como hace el webhook de PayPal. La liquidación es idempotente: repetirla no duplica nada.
+            Optional<Event> stored = events.byTransaction(transactionId, state);
+            if (stored.isPresent() && stored.get().processedAt() == null) settlement.onEvent(stored.get().id());
             return 200;
         } catch (RuntimeException e) {
             // sin pimienta, sin base de datos o liquidación fallida: un 5xx hace que PagoPlux reintente (solo la clase: el mensaje podría llevar datos)
