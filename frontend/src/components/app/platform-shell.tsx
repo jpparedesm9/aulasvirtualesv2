@@ -56,6 +56,7 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
         { href: '/console/settings/sso', label: t('sso'), icon: KeyRound },
         { href: '/console/settings/accessibility', label: t('accessibility'), icon: Accessibility },
         { href: '/console/settings/paypal', label: t('paypal'), icon: CreditCard },
+        { href: '/console/settings/pagoplux', label: t('pagoplux'), icon: CreditCard },
         { href: '/console/ai', label: t('ai'), icon: Sparkles, also: ['/console/settings/ai'] },
       ]),
       ...group('platform.billing', t('groupBilling'), CreditCard, [

@@ -272,6 +272,14 @@ export type BillingSubscriptionStatus = 'PENDING' | 'ACTIVE' | 'PAST_DUE' | 'CAN
 export interface PayPalSettings { fields: SettingView[]; mode: 'sandbox' | 'live'; configured: boolean; webhookConfigured: boolean; webhookUrl: string }
 export interface PayPalTestResult { ok: boolean; message: string; elapsedMs: number }
 export interface WebhookRegistration { webhookId: string; url: string; created: boolean }
+/**
+ * `GET|PUT /api/platform/settings/pagoplux` (backend: `PagoPluxView`). `enabled` es el interruptor guardado y `ready`, que no falta nada
+ * para cobrar; PagoPlux cobra solo con las dos cosas. `missing` mezcla claves de ajuste (`fields[].key`) con la propiedad de entorno
+ * `app.pagoplux.hash-pepper`, que no es un campo del formulario.
+ */
+export interface PagoPluxSettings { fields: SettingView[]; ready: boolean; enabled: boolean; missing: string[]; webhookUrl: string }
+/** `POST /api/platform/settings/pagoplux/test`: revisa lo guardado sin llamar a PagoPlux. */
+export interface PagoPluxTestResult { ok: boolean; missing: string[] }
 /** Plan del catálogo para el portal (`/api/platform/billing/plans`), con el estado de sus planes en PayPal. */
 /** Cupos nulos = sin límite; `commissionPct` nulo = la comisión global de los ajustes (ADR-0101). */
 export interface BillingPlanView {

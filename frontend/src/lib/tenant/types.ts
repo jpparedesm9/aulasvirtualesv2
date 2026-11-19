@@ -51,6 +51,8 @@ export interface Problem {
   errors?: { field: string; message: string }[];
   /** Clave del ajuste que falló la validación (422 de /platform/settings/*), p. ej. `meetings.realtimekit.app_id`. */
   field?: string;
+  /** Lo que falta para activar PagoPlux (PAGOPLUX_INCOMPLETE): claves de ajuste y, si no está definida, `app.pagoplux.hash-pepper`. */
+  missing?: string[];
   /** Propiedades de dominio de la cuota/subida de material (QUOTA_EXCEEDED, UPLOAD_TOO_LARGE). */
   availableBytes?: number;
   limitBytes?: number;
