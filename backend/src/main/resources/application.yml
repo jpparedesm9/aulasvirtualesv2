@@ -249,6 +249,11 @@ app:
     # Pedidos que una institución puede crear por hora (contados en la base; 429 al pasarse): PLAN y PACK juntos, y MEMBERSHIP aparte (las altas públicas llegan en ráfagas)
     intents-per-hour-checkout: 10
     intents-per-hour-membership: 200
+    # ...y antes, por (propósito, referencia) de la institución: un anónimo con un solo id de alta no agota el cupo de membresías
+    intents-per-hour-per-ref: 5
+    # La bandeja del portal lista como atascados (solo lectura) los pedidos CLAIMED sin aviso y SETTLING sin terminar desde hace esto
+    stuck-claimed-after: PT15M
+    stuck-settling-after: PT30M
   rate-limit:
     # Ingreso con contraseña: intentos FALLIDOS (4xx) por IP y minuto; los correctos no cuentan (un aula entera entra tras la IP del colegio)
     login-per-minute: 20
