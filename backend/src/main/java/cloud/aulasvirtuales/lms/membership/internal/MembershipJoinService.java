@@ -70,8 +70,12 @@ public class MembershipJoinService {
     static final int MAX_PUBLIC_COURSES = 50;
 
     public record PublicCourse(UUID id, String fullName, String summary) { }
-    /** {@code pagoPluxEnabled}: PagoPlux activo en la plataforma ({@link PagoPluxStatus#enabled()}), para ofrecer el medio de pago. */
-    public record PublicView(boolean enabled, int priceCents, String title, String benefits, List<PublicCourse> courses, boolean pagoPluxEnabled) { }
+    /**
+     * {@code pagoPluxEnabled}: PagoPlux activo en la plataforma ({@link PagoPluxStatus#enabled()}); {@code paypalConfigured}: PayPal
+     * configurado ({@code PayPalGateway.configured()}, el mismo valor que la oferta). Con ambos, la página de alta ofrece solo los medios que hay.
+     */
+    public record PublicView(boolean enabled, int priceCents, String title, String benefits, List<PublicCourse> courses, boolean pagoPluxEnabled,
+                             boolean paypalConfigured) { }
     /** {@code approvalUrl}: enlace de PayPal; {@code payUrl}: ruta relativa a {@code /pagar} de PagoPlux; nulos los dos en un alta gratuita. */
     public record JoinResult(UUID subscriptionId, String approvalUrl, boolean confirmationSent, String payUrl) {
         static JoinResult paypal(UUID id, String approvalUrl) { return new JoinResult(id, approvalUrl, false, null); }
@@ -126,7 +130,7 @@ public class MembershipJoinService {
                 ? courses.visibleCourses().stream().filter(c -> !c.readOnly()).limit(MAX_PUBLIC_COURSES)
                         .map(c -> new PublicCourse(c.id(), c.fullName(), c.summary())).toList()
                 : List.of();
-        return new PublicView(open, o.priceCents(), o.title(), o.benefits(), list, pagoPlux.enabled());
+        return new PublicView(open, o.priceCents(), o.title(), o.benefits(), list, pagoPlux.enabled(), paypal.configured());
     }
 
     /**
@@ -301,18 +305,21 @@ public class MembershipJoinService {
      * Retorno tras pagar: el estado de la suscripción de ESTA institución (404 si es de otra). Una de PayPal se concilia antes (idempotente);
      * una de PagoPlux se devuelve tal cual, sin llamada remota: la activa el webhook y la página de retorno vuelve a consultar.
      */
-    public SubscriptionStatus afterReturn(UUID tenantId, UUID subscriptionId) {
+    public SubscriptionStatus afterReturn(UUID tenantId, UUID subscriptionId) { return afterReturnRow(tenantId, subscriptionId).status(); }
+
+    /** Como {@link #afterReturn}, la fila entera (el retorno público expone además su fuente). Mismo 404 para una inexistente o de otra institución. */
+    public MemberSub afterReturnRow(UUID tenantId, UUID subscriptionId) {
         MemberSub s = subs.byId(subscriptionId).filter(x -> x.tenantId().equals(tenantId)).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (s.source() == MemberSource.PAGOPLUX) return s.status();
-        return lifecycle.reconcile(s).status();
+        if (s.source() == MemberSource.PAGOPLUX) return s;
+        return lifecycle.reconcile(s);
     }
 
     /**
      * Confirmación del correo de un alta gratuita. El enlace solo vale para una cuenta PENDING (lo comprueba {@code consumeConfirmation})
      * con una suscripción PENDING FREE abierta (lo comprueba {@code confirmFree}); cualquier otro caso es 401 y deshace el consumo.
      */
-    public SubscriptionStatus confirm(UUID tenantId, String token) {
-        return lifecycle.confirmFree(tenantId, () -> confirmations.consumeConfirmation(token)).status();
+    public MemberSub confirm(UUID tenantId, String token) {
+        return lifecycle.confirmFree(tenantId, () -> confirmations.consumeConfirmation(token));
     }
 
     /**

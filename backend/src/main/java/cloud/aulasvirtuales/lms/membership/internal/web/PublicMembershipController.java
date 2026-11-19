@@ -53,7 +53,7 @@ public class PublicMembershipController {
     }
 
     @PostMapping("/return")
-    public ReturnResponse afterReturn(@Valid @RequestBody ReturnRequest body) { return ReturnResponse.of(join.afterReturn(tenant(), body.subscriptionId())); }
+    public ReturnResponse afterReturn(@Valid @RequestBody ReturnRequest body) { return ReturnResponse.of(join.afterReturnRow(tenant(), body.subscriptionId())); }
 
     @PostMapping("/confirm")
     public ReturnResponse confirm(@Valid @RequestBody ConfirmRequest body) { return ReturnResponse.of(join.confirm(tenant(), body.token())); }

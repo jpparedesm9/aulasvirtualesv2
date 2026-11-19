@@ -464,10 +464,55 @@ class MembershipPagoPluxJoinTest extends MembershipTestSupport {
     @Test
     void publicViewAndOfferExposeTheFlag() {
         paidOffer();
-        assertThat(TenantApi.<Boolean>json(mvc.get().uri("/api/public/membership").header("Host", t.host()).exchange(), "$.pagoPluxEnabled")).isTrue();
+        // los dos medios
+        MvcTestResult both = mvc.get().uri("/api/public/membership").header("Host", t.host()).exchange();
+        assertThat(TenantApi.<Boolean>json(both, "$.pagoPluxEnabled")).isTrue();
+        assertThat(TenantApi.<Boolean>json(both, "$.paypalConfigured")).isTrue();
         assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/tenant/membership/offer"), "$.pagoPluxEnabled")).isTrue();
+        // solo PayPal
         PagoPluxTestSettings.clear(settings, rootId);
-        assertThat(TenantApi.<Boolean>json(mvc.get().uri("/api/public/membership").header("Host", t.host()).exchange(), "$.pagoPluxEnabled")).isFalse();
+        MvcTestResult paypalOnly = mvc.get().uri("/api/public/membership").header("Host", t.host()).exchange();
+        assertThat(TenantApi.<Boolean>json(paypalOnly, "$.pagoPluxEnabled")).isFalse();
+        assertThat(TenantApi.<Boolean>json(paypalOnly, "$.paypalConfigured")).isTrue();
         assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/tenant/membership/offer"), "$.pagoPluxEnabled")).isFalse();
+        // solo PagoPlux: la vista pública dice que PayPal no está (el mismo valor que la oferta)
+        PagoPluxTestSettings.configure(settings, rootId);
+        payPalNotConfigured();
+        MvcTestResult pagoPluxOnly = mvc.get().uri("/api/public/membership").header("Host", t.host()).exchange();
+        assertThat(TenantApi.<Boolean>json(pagoPluxOnly, "$.pagoPluxEnabled")).isTrue();
+        assertThat(TenantApi.<Boolean>json(pagoPluxOnly, "$.paypalConfigured")).isFalse();
+        assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/tenant/membership/offer"), "$.paypalConfigured")).isFalse();
+        assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/tenant/membership/offer"), "$.pagoPluxEnabled")).isTrue();
+    }
+
+    // ------------------------------------------------------------------ fuente en el retorno (Task 10d)
+
+    @Test
+    void afterReturnTellsTheSourceOfTheRow() {
+        paidOffer();
+        String pp = TenantApi.json(join("ppj20@x.test", "ClaveSocia123", "PAGOPLUX"), "$.subscriptionId");
+        MvcTestResult prepaid = afterReturn(pp);
+        assertThat(TenantApi.<String>json(prepaid, "$.source")).isEqualTo("PAGOPLUX");
+        assertThat(TenantApi.<String>json(prepaid, "$.status")).isEqualTo("PENDING");
+        String paypal = TenantApi.json(join("ppj21@x.test", "ClaveSocia123", "PAYPAL"), "$.subscriptionId");
+        MvcTestResult paypalBack = afterReturn(paypal);
+        assertThat(TenantApi.<String>json(paypalBack, "$.source")).isEqualTo("PAYPAL");
+        assertThat(TenantApi.<String>json(paypalBack, "$.status")).isEqualTo("PENDING");
+        assertThat(TenantApi.<Boolean>json(paypalBack, "$.accountReady")).isFalse();
+    }
+
+    @Test
+    void afterReturnForAnUnknownOrForeignRowIsUnchanged() {
+        paidOffer();
+        MvcTestResult unknown = afterReturn(UUID.randomUUID().toString());
+        assertThat(unknown.getResponse().getStatus()).isEqualTo(404);
+        assertThat(TenantApi.body(unknown)).doesNotContain("\"source\"", "PAGOPLUX", "PAYPAL");
+        String pp = TenantApi.json(join("ppj22@x.test", "ClaveSocia123", "PAGOPLUX"), "$.subscriptionId");
+        var other = provision("otra");
+        MvcTestResult foreign = mvc.post().uri("/api/public/membership/return").header("Host", other.host()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"subscriptionId\":\"" + pp + "\"}").exchange();
+        assertThat(foreign.getResponse().getStatus()).isEqualTo(404);
+        assertThat(TenantApi.body(foreign)).doesNotContain("\"source\"", "PAGOPLUX");
+        assertThat(TenantApi.<String>json(foreign, "$.code")).isEqualTo(TenantApi.<String>json(unknown, "$.code"));   // el mismo 404 que un id inexistente
     }
 }

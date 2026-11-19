@@ -52,9 +52,14 @@ public final class MembershipDtos {
     }
     public record ReturnRequest(@NotNull UUID subscriptionId) { }
     public record ConfirmRequest(@NotBlank @Size(max = 200) String token) { }
-    /** {@code accountReady}: la persona ya puede iniciar sesión con acceso (ACTIVE o PAST_DUE en gracia). */
-    public record ReturnResponse(SubscriptionStatus status, boolean accountReady) {
-        public static ReturnResponse of(SubscriptionStatus s) { return new ReturnResponse(s, s == SubscriptionStatus.ACTIVE || s == SubscriptionStatus.PAST_DUE); }
+    /**
+     * {@code accountReady}: la persona ya puede iniciar sesión con acceso (ACTIVE o PAST_DUE en gracia). {@code source}: fuente de la fila
+     * ({@code PAYPAL|PAGOPLUX|FREE|MANUAL}), para que la página de retorno sepa qué espera; solo de una fila que el endpoint ya podía leer.
+     */
+    public record ReturnResponse(SubscriptionStatus status, boolean accountReady, MemberSource source) {
+        public static ReturnResponse of(MemberSub s) {
+            return new ReturnResponse(s.status(), s.status() == SubscriptionStatus.ACTIVE || s.status() == SubscriptionStatus.PAST_DUE, s.source());
+        }
     }
     /**
      * Vista del miembro: datos de la baja (nulos si no la pidió), sin decir si PayPal ya la confirmó (para él ya está hecha).
