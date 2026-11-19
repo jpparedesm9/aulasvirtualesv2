@@ -71,7 +71,7 @@ public class IntentService {
      * {@code PAGOPLUX_NOT_CONFIGURED} si PagoPlux no está activo y completo; 422 si la identificación no es una cédula o un RUC de
      * persona natural válidos, si tras sanearlos el nombre, la dirección o el teléfono quedan vacíos o el correo se queda sin un lado de
      * la arroba ({@code payer.name}, {@code payer.address}, {@code payer.phone}, {@code payer.email}: el Paybox los exige; el error no echa
-     * ningún valor) o nadie atiende el propósito; 409 {@code PAYMENT_IN_PROGRESS} con la propiedad {@code intentId} si ya hay un pedido
+     * ningún valor; la propiedad {@code field} del problema nombra el campo, también {@code payer.identification}) o nadie atiende el propósito; 409 {@code PAYMENT_IN_PROGRESS} con la propiedad {@code intentId} si ya hay un pedido
      * {@code CLAIMED} o {@code SETTLING} de la misma institución, propósito y referencia canónica creado en las últimas 24 h (va antes de
      * los topes: no gasta cupo ni deja fila; {@code PENDING} no bloquea); 429 {@code RATE_LIMITED} si la institución ya creó su tope de
      * pedidos en la última hora (el tope va antes de cotizar: un pedido frenado no llama al consumidor ni deja fila).
@@ -82,14 +82,14 @@ public class IntentService {
         // la configuración pudo cambiar entre las dos lecturas: sin ella completa no hay correo ni nombre del establecimiento para el Paybox
         if (!cfg.ready()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
         String identification = EcuadorId.normalize(cmd.payer().identification());
-        if (!EcuadorId.isValid(identification)) throw new DomainException(ErrorCode.VALIDATION, "identification");
+        if (!EcuadorId.isValid(identification)) throw invalidPayer("identification", "payer.identification");
         // el Paybox exige los cuatro datos libres del pagador: se valida lo que quedará tras el saneado (el mismo que aplica el constructor de
         // data), no lo que llegó, y antes de contar tope o escribir nada
         Payer payer = PayboxDataBuilder.sanitize(cmd.payer());
-        if (payer.name().isEmpty()) throw new DomainException(ErrorCode.VALIDATION, "payer.name");
-        if (payer.address().isEmpty()) throw new DomainException(ErrorCode.VALIDATION, "payer.address");
-        if (payer.phone().isEmpty()) throw new DomainException(ErrorCode.VALIDATION, "payer.phone");
-        if (!SANITIZED_EMAIL.matcher(payer.email()).matches()) throw new DomainException(ErrorCode.VALIDATION, "payer.email");
+        if (payer.name().isEmpty()) throw invalidPayer("payer.name", "payer.name");
+        if (payer.address().isEmpty()) throw invalidPayer("payer.address", "payer.address");
+        if (payer.phone().isEmpty()) throw invalidPayer("payer.phone", "payer.phone");
+        if (!SANITIZED_EMAIL.matcher(payer.email()).matches()) throw invalidPayer("payer.email", "payer.email");
 
         PaymentPurposeHandler handler = handlerFor(cmd.purpose());
         // la forma canónica antes de nada: la clave del tope, lo que se cotiza y lo que se guarda son la misma cadena, así dos grafías del
@@ -152,6 +152,14 @@ public class IntentService {
     }
 
     /** El primero por orden de Spring cuyo {@code supports} sea verdadero. */
+    /**
+     * 422 {@code VALIDATION} de un dato del pagador: {@code arg} es el argumento de siempre, y la propiedad {@code field} del problema
+     * ({@code payer.<campo>}, como la de los ajustes) deja a la página marcar el campo. Nunca lleva el valor.
+     */
+    private static DomainException invalidPayer(String arg, String field) {
+        return new DomainException(ErrorCode.VALIDATION, arg).withProperty("field", field);
+    }
+
     private PaymentPurposeHandler handlerFor(String purpose) {
         return handlers.orderedStream().filter(h -> h.supports(purpose)).findFirst().orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "purpose"));
     }

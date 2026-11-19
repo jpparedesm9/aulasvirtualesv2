@@ -124,6 +124,21 @@ class IntentControllerTest extends BillingTestSupport {
 
         assertThat(status(r)).isEqualTo(422);
         assertThat((String) TenantApi.json(r, "$.code")).isEqualTo("VALIDATION");
+        assertThat((String) TenantApi.json(r, "$.field")).isEqualTo("payer.identification");
+    }
+
+    @Test
+    void aPayerFieldEmptiedBySanitizingIs422WithTheFieldName() throws Exception {
+        // la página marca el campo (M4): el 422 nombra el campo del pagador, nunca su valor
+        String nameOnlySymbols = body("PLAN", "BASIC:MONTHLY").replace("Maria Zambrano", "&=");
+        MvcTestResult r = api.post(admin, TENANT_URI, nameOnlySymbols);
+
+        assertThat(status(r)).isEqualTo(422);
+        assertThat((String) TenantApi.json(r, "$.code")).isEqualTo("VALIDATION");
+        assertThat((String) TenantApi.json(r, "$.field")).isEqualTo("payer.name");
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("&=");
+        assertThat((String) TenantApi.json(api.post(admin, TENANT_URI, body("PLAN", "BASIC:MONTHLY").replace("0991234567", "&&")), "$.field")).isEqualTo("payer.phone");
+        assertThat(handler.quotes()).isEmpty();
     }
 
     @Test
