@@ -4,13 +4,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Spinner } from '@/components/ui';
 import { Link } from '@/components/ui/link';
 import { membershipApi } from '@/lib/membership/api';
+import type { ReturnProvider } from './provider';
 
 type State = 'checking' | 'ready' | 'pending' | 'failed' | 'error';
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Vuelta de PayPal: concilia (POST /return) y sondea hasta 30 s mientras PayPal no confirma (spec B §5). */
-export function ReturnView({ subscriptionId, pollMs = 2000, pollMaxMs = 30_000 }: { subscriptionId: string | null; pollMs?: number; pollMaxMs?: number }) {
+/**
+ * Vuelta del pago: concilia (POST /return) y sondea hasta 30 s mientras no se confirma (spec B §5). Con PayPal confirma PayPal; con PagoPlux
+ * la activa el aviso del pagador de forma asíncrona y el mismo sondeo la ve pasar de PENDING a ACTIVE. `provider` solo cambia la redacción
+ * (`PAGOPLUX` usa avisos que no nombran PayPal); sin él, la de PayPal de siempre.
+ */
+export function ReturnView({ subscriptionId, provider = 'PAYPAL', pollMs = 2000, pollMaxMs = 30_000 }:
+  { subscriptionId: string | null; provider?: ReturnProvider; pollMs?: number; pollMaxMs?: number }) {
   const t = useTranslations('membership.return');
+  const neutral = provider === 'PAGOPLUX';
   const tc = useTranslations('common');
   const [state, setState] = useState<State>(subscriptionId ? 'checking' : 'error');
   const mounted = useRef(true);
@@ -39,7 +46,7 @@ export function ReturnView({ subscriptionId, pollMs = 2000, pollMaxMs = 30_000 }
     void check();
   }, [check]);
 
-  if (state === 'checking') return <p role="status" aria-live="polite" className="flex items-center gap-4 text-sm text-fg-muted"><Spinner />{t('checking')}</p>;
+  if (state === 'checking') return <p role="status" aria-live="polite" className="flex items-center gap-4 text-sm text-fg-muted"><Spinner />{t(neutral ? 'checkingNeutral' : 'checking')}</p>;
   if (state === 'ready') return (
     <div className="grid gap-6">
       <Alert tone="success" title={t('readyTitle')}>{t('ready')}</Alert>
@@ -48,13 +55,13 @@ export function ReturnView({ subscriptionId, pollMs = 2000, pollMaxMs = 30_000 }
   );
   if (state === 'pending') return (
     <div className="grid gap-6">
-      <Alert tone="info">{t('pending')}</Alert>
+      <Alert tone="info">{t(neutral ? 'pendingNeutral' : 'pending')}</Alert>
       <Button variant="secondary" onClick={() => void check()}>{tc('retry')}</Button>
     </div>
   );
   if (state === 'failed') return (
     <div className="grid gap-6">
-      <Alert tone="danger">{t('failed')}</Alert>
+      <Alert tone="danger">{t(neutral ? 'failedNeutral' : 'failed')}</Alert>
       <Link href="/unirse">{t('again')}</Link>
     </div>
   );

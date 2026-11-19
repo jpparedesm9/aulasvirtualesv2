@@ -13,5 +13,7 @@ export const ENTITLEMENT_V2: Pick<Entitlement, 'exempt' | 'quotas' | 'videoBytes
 export const PRICE_V2: Pick<PriceView, 'aiCallsMonth' | 'meetingMinutesMonth' | 'recordingMinutesMonth' | 'transcriptionMinutesMonth' | 'videoGb' | 'commissionPct' | 'customDomain'> = {
   aiCallsMonth: null, meetingMinutesMonth: null, recordingMinutesMonth: null, transcriptionMinutesMonth: null, videoGb: null, commissionPct: 10, customDomain: false,
 };
+/** `pagoPluxEnabled` de `BillingOverview`: PagoPlux apagado en la plataforma (los casos de PayPal de siempre). */
+export const PAGOPLUX_OFF = { pagoPluxEnabled: false } as const;
 /** Campos v2 de `BillingPlanView` del portal. */
 export const PLAN_V2 = { aiCallsMonth: null, meetingMinutesMonth: null, recordingMinutesMonth: null, transcriptionMinutesMonth: null, videoGb: null, commissionPct: null, customDomain: false } as const;

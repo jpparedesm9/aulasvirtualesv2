@@ -6,7 +6,7 @@ import { MyMembershipView } from './my-membership';
 
 vi.mock('@/lib/membership/approval', () => ({ goToPayPal: vi.fn() }));
 
-const offer = { enabled: true, priceCents: 1500, title: 'Comunidad', benefits: null, courses: [] };
+const offer = { enabled: true, priceCents: 1500, title: 'Comunidad', benefits: null, courses: [], pagoPluxEnabled: false };
 const sub = (over: Partial<MemberView> = {}): MemberView => ({ id: 's1', status: 'ACTIVE', source: 'PAYPAL', priceCents: 1500, currentPeriodEnd: '2099-11-14T00:00:00Z', cancelAtPeriodEnd: false,
   cancelRequestedAt: null, cancelOrigin: null, cancelReasonCode: null, cancelReasonText: null, keepAvailable: false, keepPriceCents: null, successor: null, ...over });
 const mine = (subscription: MemberView | null, enabled = true): MyMembership => ({ offer: { ...offer, enabled }, subscription });
@@ -216,5 +216,80 @@ describe('MyMembershipView', () => {
     const spy = vi.spyOn(globalThis, 'fetch');
     render(<MyMembershipView initial={mine(sub())} locale="es" />);
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('MyMembershipView · filas PagoPlux (prepago)', () => {
+  const prepaid = (over: Partial<MemberView> = {}) => sub({ source: 'PAGOPLUX', ...over });
+  const PAY_URL = '/pagar?purpose=MEMBERSHIP&ref=s1&return=%2Fprofile%2Fmembership';
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
+
+  it('renewButtonForPagoPluxRows: POSTs the renewal and goes to the payment route with a full navigation', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ subscriptionId: 's1', payUrl: PAY_URL }));
+    const { container } = render(<MyMembershipView initial={mine(prepaid())} locale="es" />);
+    await expectNoA11yViolations(container);
+    await userEvent.click(screen.getByRole('button', { name: 'Renovar' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(PAY_URL));
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url).toBe('/bff/tenant/membership/me/renew');
+    expect(init?.method).toBe('POST');
+    expect(goToPayPal).not.toHaveBeenCalled();
+  });
+
+  it('shows the paid-until date instead of the next charge, and the contracted price', () => {
+    render(<MyMembershipView initial={mine(prepaid())} locale="es" />);
+    expect(screen.getByText('Pagada hasta')).toBeInTheDocument();
+    expect(screen.getByText('14 de noviembre de 2099')).toBeInTheDocument();
+    expect(screen.queryByText('Próximo cobro')).toBeNull();
+    expect(screen.getByText(/15,00/)).toBeInTheDocument();
+  });
+
+  it('noKeepForPagoPluxRows: a cancelled prepaid row never offers «Mantener», even if the backend says keepAvailable', () => {
+    render(<MyMembershipView initial={mine(prepaid({ cancelAtPeriodEnd: true, cancelRequestedAt: '2099-10-01T00:00:00Z', cancelOrigin: 'SELF', keepAvailable: true, keepPriceCents: 1500 }))} locale="es" />);
+    expect(screen.queryByRole('button', { name: 'Mantener mi suscripción' })).toBeNull();
+    expect(screen.getByText('Termina el')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Renovar' })).toBeInTheDocument();
+  });
+
+  it('PayPal rows keep «Mantener» and have no «Renovar»', () => {
+    render(<MyMembershipView initial={mine(sub({ cancelAtPeriodEnd: true, keepAvailable: true, keepPriceCents: 1500 }))} locale="es" />);
+    expect(screen.getByRole('button', { name: 'Mantener mi suscripción' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Renovar' })).toBeNull();
+  });
+
+  it('cancelling keeps the access until the end of what was paid and says so', async () => {
+    const bodies: unknown[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/me/cancel')) bodies.push(JSON.parse(String(init?.body)));
+      return Response.json(mine(prepaid({ cancelAtPeriodEnd: true })));
+    });
+    render(<MyMembershipView initial={mine(prepaid())} locale="es" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar suscripción' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Conservas el acceso hasta el 14 de noviembre de 2099.');
+    expect(dialog).not.toHaveTextContent('ahora mismo');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sí, cancelar' }));
+    await waitFor(() => expect(bodies).toEqual([{}]));
+  });
+
+  it('a failed renewal keeps the member in the page with an error and does not navigate', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 409, code: 'MEMBERSHIP_EXISTS', detail: 'x' }, { status: 409 }));
+    render(<MyMembershipView initial={mine(prepaid())} locale="es" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renovar' }));
+    expect(await screen.findByText('Algo ha fallado. Inténtalo de nuevo.')).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Renovar' })).toBeEnabled();
+  });
+
+  it('a pending PagoPlux sign-up does not talk about PayPal and still offers to resume it', () => {
+    render(<MyMembershipView initial={mine(prepaid({ status: 'PENDING', currentPeriodEnd: null }))} locale="es" />);
+    expect(screen.getByText(/Tu alta está esperando el pago/)).toBeInTheDocument();
+    expect(screen.queryByText(/PayPal/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Retomar mi alta' })).toHaveAttribute('href', '/unirse');
+    expect(screen.queryByRole('button', { name: 'Renovar' })).toBeNull();
   });
 });

@@ -3,7 +3,8 @@ import { renderWithProviders as render, screen, userEvent } from '@/test/render'
 import type { OfferView } from '@/lib/membership/types';
 import { OfferForm } from './offer-form';
 
-const base: OfferView = { enabled: false, priceCents: 1500, title: 'Comunidad', benefits: 'Todo', sellingEnabled: true, paypalConfigured: true, estimatedNetCents: 1239 };
+const base: OfferView = { enabled: false, priceCents: 1500, title: 'Comunidad', benefits: 'Todo', sellingEnabled: true, paypalConfigured: true, estimatedNetCents: 1239, pagoPluxEnabled: false };
+const NOT_CONFIGURED = 'Los cobros con PayPal aún no están configurados en la plataforma: solo puedes abrir una membresía gratuita.';
 const problem = (status: number, code: string) => new Response(JSON.stringify({ status, code, detail: code }), { status, headers: { 'content-type': 'application/problem+json' } });
 
 describe('OfferForm', () => {
@@ -90,5 +91,25 @@ describe('OfferForm', () => {
   it('has no axe violations', async () => {
     const { container } = render(<main><OfferForm initial={{ ...base, enabled: true }} publicUrl="https://demo.test/unirse" /></main>);
     await expectNoA11yViolations(container);
+  });
+
+  it('payPalAlertHiddenWhenPagoPluxEnabled: PagoPlux alone is enough to charge, so the not-configured notice does not show', () => {
+    render(<OfferForm initial={{ ...base, paypalConfigured: false, pagoPluxEnabled: true }} publicUrl="https://demo.test/unirse" />);
+    expect(screen.queryByText(NOT_CONFIGURED)).toBeNull();
+  });
+
+  it('the not-configured notice shows only when neither PayPal nor PagoPlux is available', () => {
+    const { unmount } = render(<OfferForm initial={{ ...base, paypalConfigured: false, pagoPluxEnabled: false }} publicUrl="https://demo.test/unirse" />);
+    expect(screen.getByText(NOT_CONFIGURED)).toBeInTheDocument();
+    unmount();
+    render(<OfferForm initial={base} publicUrl="https://demo.test/unirse" />);
+    expect(screen.queryByText(NOT_CONFIGURED)).toBeNull();
+  });
+
+  it('a PAYPAL_NOT_CONFIGURED answer on save keeps its message', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(problem(503, 'PAYPAL_NOT_CONFIGURED'));
+    render(<OfferForm initial={{ ...base, paypalConfigured: false, pagoPluxEnabled: false }} publicUrl="https://demo.test/unirse" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect((await screen.findAllByText(NOT_CONFIGURED)).length).toBeGreaterThanOrEqual(1);
   });
 });

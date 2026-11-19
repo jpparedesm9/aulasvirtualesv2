@@ -1,10 +1,17 @@
 /** Espejo de los DTO de membresías del backend (`membership`): `MembershipDtos`, `MembershipJoinService.PublicView` y `MembershipOfferService.OfferView`. Instantes ISO-8601. */
 export type MemberStatus = 'PENDING' | 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'EXPIRED';
-export type MemberSource = 'PAYPAL' | 'FREE' | 'MANUAL';
+/** `PAGOPLUX`: membresía prepago de un mes (se paga de nuevo con «Renovar»); no se renueva sola como la de PayPal. */
+export type MemberSource = 'PAYPAL' | 'FREE' | 'MANUAL' | 'PAGOPLUX';
+/** Medio de pago de un alta (`JoinRequest.provider` del backend). Sin él decide el servidor: PayPal si está configurado, si no PagoPlux si está activo. */
+export type JoinProvider = 'PAYPAL' | 'PAGOPLUX';
 export interface PublicCourse { id: string; fullName: string; summary: string | null }
-export interface PublicMembership { enabled: boolean; priceCents: number; title: string | null; benefits: string | null; courses: PublicCourse[] }
-export interface JoinBody { displayName: string; email: string; password: string; locale: string }
-export interface JoinResponse { subscriptionId: string; approvalUrl: string | null; confirmationSent: boolean }
+/** `pagoPluxEnabled`: PagoPlux activo en la plataforma (el backend no dice si PayPal está configurado en la vista pública). */
+export interface PublicMembership { enabled: boolean; priceCents: number; title: string | null; benefits: string | null; courses: PublicCourse[]; pagoPluxEnabled: boolean }
+export interface JoinBody { displayName: string; email: string; password: string; locale: string; provider?: JoinProvider }
+/** `approvalUrl`: aprobación de PayPal (https); `payUrl`: ruta relativa a `/pagar` de PagoPlux. Nulos los dos en un alta gratuita; una alta retomada puede traer solo `payUrl` aunque se eligiera PayPal. */
+export interface JoinResponse { subscriptionId: string; approvalUrl: string | null; confirmationSent: boolean; payUrl: string | null }
+/** «Renovar» (prepago con PagoPlux): la fila que se paga y la ruta relativa a `/pagar`. */
+export interface RenewResponse { subscriptionId: string; payUrl: string }
 export interface ReturnResponse { status: MemberStatus; accountReady: boolean }
 /** Quién pidió la baja (`CancelOrigin` del backend). */
 export type CancelOrigin = 'SELF' | 'ADMIN' | 'USER_SUSPENDED' | 'TENANT_SUSPENDED' | 'PAYPAL' | 'PLATFORM';
@@ -24,7 +31,7 @@ export interface MemberView {
 }
 export interface KeepResponse { approveUrl: string }
 export interface MyMembership { offer: PublicMembership; subscription: MemberView | null }
-export interface OfferView { enabled: boolean; priceCents: number; title: string | null; benefits: string | null; sellingEnabled: boolean; paypalConfigured: boolean; estimatedNetCents: number }
+export interface OfferView { enabled: boolean; priceCents: number; title: string | null; benefits: string | null; sellingEnabled: boolean; paypalConfigured: boolean; estimatedNetCents: number; pagoPluxEnabled: boolean }
 export interface OfferUpdate { enabled: boolean; priceCents: number; title: string | null; benefits: string | null }
 /**
  * Un mes de ingresos (reembolsos, tarifas y comisión en positivo; `commissionCents` ya descuenta la comisión devuelta; `netCents` = bruto − reembolsos − tarifas − comisión). La serie es NETA POR MES DE LA VENTA: un reembolso o reversión se asienta en el mes del cobro que revierte (no en el

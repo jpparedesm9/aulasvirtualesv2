@@ -21,7 +21,7 @@ const defaults = (o: OfferView) => ({ enabled: o.enabled, price: centsToInput(o.
 
 /**
  * Oferta de la membresía (spec B §4.1, §5). Abrir la venta exige el plan Comunidad: sin él solo se puede APAGAR la venta (si estaba abierta) y editar
- * precio/título, y se enlaza a «Plan y pagos» (la lógica de cobro es de A, no se duplica). Un precio > 0 exige PayPal configurado.
+ * precio/título, y se enlaza a «Plan y pagos» (la lógica de cobro es de A, no se duplica). Un precio > 0 exige PayPal configurado o PagoPlux activo.
  */
 export function OfferForm({ initial, publicUrl }: { initial: OfferView; publicUrl: string }) {
   const t = useTranslations('admin.membership');
@@ -58,7 +58,7 @@ export function OfferForm({ initial, publicUrl }: { initial: OfferView; publicUr
       {locked ? (
         <Alert tone="warning" title={t('needsCommunityTitle')} action={<Link href="/admin/billing">{t('seePlans')}</Link>}>{t('needsCommunity')}</Alert>
       ) : null}
-      {!locked && !data.paypalConfigured ? <Alert tone="info">{t('paypalNotConfigured')}</Alert> : null}
+      {!locked && !data.paypalConfigured && !data.pagoPluxEnabled ? <Alert tone="info">{t('paypalNotConfigured')}</Alert> : null}
       {data.enabled && !locked ? <Alert tone="success" title={t('openTitle')}>{t('openBody', { url: publicUrl })}</Alert> : null}
       <Card>
         <form onSubmit={onSubmit} noValidate>

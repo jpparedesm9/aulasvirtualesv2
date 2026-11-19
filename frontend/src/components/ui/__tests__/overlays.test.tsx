@@ -316,6 +316,26 @@ describe('AlertDialog: confirmación asíncrona', () => {
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sí' })).toBeEnabled();
   });
+
+  it('la segunda opción va entre Cancelar y la principal, comparte espera y errores, y la principal no se dispara', async () => {
+    const boom = new Error('boom');
+    const onConfirm = vi.fn();
+    const onSecondary = vi.fn(() => Promise.reject(boom));
+    const onError = vi.fn();
+    render(<AlertDialog defaultOpen><AlertDialogContent title="¿Cómo pagas?" confirmLabel="Principal" cancelLabel="No" secondaryLabel="Otra" onSecondary={onSecondary} onConfirm={onConfirm} onError={onError} /></AlertDialog>);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['No', 'Otra', 'Principal']);
+    expect(screen.getByRole('button', { name: 'Otra' })).toHaveAttribute('data-variant', 'secondary');
+    await userEvent.click(await screen.findByRole('button', { name: 'Otra' }));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(boom));
+    expect(onSecondary).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  });
+
+  it('sin segunda opción solo hay Cancelar y la principal', () => {
+    render(<AlertDialog defaultOpen><AlertDialogContent title="¿Seguro?" confirmLabel="Sí" cancelLabel="No" onConfirm={vi.fn()} /></AlertDialog>);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['No', 'Sí']);
+  });
 });
 
 describe('CommandPalette: a11y y navegación', () => {
