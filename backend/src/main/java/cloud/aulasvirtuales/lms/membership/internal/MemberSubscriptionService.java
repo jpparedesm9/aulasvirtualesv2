@@ -45,14 +45,24 @@ import org.springframework.transaction.support.TransactionTemplate;
  * bajo la institución de la fila (toca {@code app_user} con RLS); los avisos y {@link MembershipChanged} salen tras el commit. Una
  * PENDING sin aprobar se cierra en local sin pedir la baja (PayPal solo cancela ACTIVE/SUSPENDED). Una baja se registra primero
  * (marcada y con su origen y motivo) y después se pide a PayPal; si PayPal no la confirma queda pendiente y el tic rápido de billing
- * la reintenta ({@link #retryPendingCancels}).
+ * la reintenta ({@link #retryPendingCancels}). Las prepago de PagoPlux ({@link MemberSource#PAGOPLUX}) no pasan por PayPal en ningún
+ * paso: el repaso las vence al fin de lo pagado, avisa 7 días antes y su baja marca la fila sin cortar el acceso ya pagado.
  */
 @Service
 public class MemberSubscriptionService implements Memberships {
 
     private static final Logger log = LoggerFactory.getLogger(MemberSubscriptionService.class);
     static final Duration PENDING_MAX_AGE = Duration.ofHours(24);
+    /**
+     * Edad a la que el repaso abandona una PENDING de PagoPlux (Ruling 11). Más que las {@link #PENDING_MAX_AGE} de PayPal: una cotización
+     * anónima vale 24 h ({@link #PENDING_MAX_AGE}, que sigue fijando {@link MembershipPagoPluxPurpose}), el pedido iniciado al final de esa
+     * ventana caduca 2 h después y la liquidación aún puede tardar tras el cobro. Cerrar antes la fila (y borrar la cuenta que creó el alta)
+     * dejaría un cobro sin fila a la que aplicarse.
+     */
+    static final Duration PAGOPLUX_PENDING_MAX_AGE = Duration.ofHours(48);
     static final Duration EXPIRING_LEAD = Duration.ofDays(3);
+    /** Antelación del aviso «termina el…» de una prepago de PagoPlux (una sola vez; PayPal conserva {@link #EXPIRING_LEAD}, solo para las marcadas). */
+    static final Duration PREPAID_EXPIRING_LEAD = Duration.ofDays(7);
     static final int MAX_PER_TICK = 200;
     /** Bajas pendientes de confirmar en PayPal que se reintentan por pasada del tic rápido. */
     static final int MAX_CANCEL_RETRIES_PER_TICK = 500;
@@ -549,8 +559,10 @@ public class MemberSubscriptionService implements Memberships {
      * transacción). Devuelve el id de {@code billing_payment}. En UNA transacción bajo la institución (RLS) y el bloqueo de la fila: el pago
      * ({@code paypal_sale_id} nulo, tarifa estimada de PagoPlux y comisión del plan vigente), sus asientos (venta, tarifa y comisión) y el
      * cambio de la fila: una PENDING pasa a ACTIVE con un mes desde el cobro (nunca después de ahora), activa la cuenta PENDING y avisa como
-     * un alta; una ACTIVE (o PAST_DUE) se alarga un mes desde {@code max(fin, ahora)} y se reinicia el aviso «termina el…». Siempre
-     * {@link MembershipChanged} tras el commit.
+     * un alta; una ACTIVE (o PAST_DUE) se alarga un mes desde {@code max(fin, ahora)} y se reinicia el aviso «termina el…». Si tenía la
+     * baja pedida, pagar es renovar: se quita la baja ({@link MemberSubscriptionStore#reopenRenewing}, que conserva el motivo) salvo que
+     * otra abierta del usuario ya renueve (índice {@code member_sub_one_renewing}): entonces la marca se queda y el periodo se alarga
+     * igual. Siempre {@link MembershipChanged} tras el commit.
      *
      * <p>Idempotente por {@code (PAGOPLUX, transactionId)}: lo decide el índice único del pago (dos llamadas solapadas esperan además en el
      * bloqueo de la fila); si el pago ya existía se devuelve su id sin ningún efecto. Una fila que no puede recibir el cobro es un conflicto
@@ -614,6 +626,12 @@ public class MemberSubscriptionService implements Memberships {
         Instant periodStart = running && fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now;
         MemberSub u = fresh.with(SubscriptionStatus.ACTIVE, periodStart, plusMonth(running ? end : now), fresh.cancelAtPeriodEnd()).withExpiringNotified(null);
         subs.update(u);
+        // pagar una cancelada con periodo por delante es renovar: la baja deja de estar en pie. Después del update (que no desmarca una fila
+        // con la baja pedida). Si otra abierta del usuario ya renueva, quitar la marca violaría member_sub_one_renewing: se queda y la
+        // fila termina al fin del periodo nuevo (el dinero ya está asentado y el periodo, alargado).
+        if (cancelRequested(fresh) && !subs.reopenRenewing(fresh.id())) {
+            log.warn("Cobro prepago de la membresía {} con la baja pedida: otra abierta del usuario ya renueva, la baja se conserva", fresh.id());
+        }
         changed(u);
         return new Outcome(u, null);
     }
@@ -677,6 +695,8 @@ public class MemberSubscriptionService implements Memberships {
      * Baja con la intención primero (spec §4.1). En una transacción corta bajo el bloqueo de la fila: si no está abierta o ya tiene la
      * baja pedida, se devuelve tal cual y sin aviso; una PENDING del propio miembro (SELF) da 409 BILLING_STATE y la de otro origen se
      * deja como está; una que no cobra PayPal registra la baja confirmada y vence al instante; una de PayPal la registra pendiente.
+     * Una prepago de PagoPlux registra la baja confirmada igual (no hay nada que cancelar fuera) pero NO corta el acceso ya pagado: queda
+     * marcada y vence al fin del periodo ({@link #isDue}); solo si el periodo ya terminó vence en el acto, como las demás.
      * Después, fuera de la transacción, se pide a PayPal y, si lo confirma, se anota (y vence si no le queda periodo pagado). Si
      * PayPal falla, la fila queda abierta, marcada y pendiente: {@link #inForce} ya la da por terminada al fin del periodo y
      * {@link #retryPendingCancels} la reintenta. Los avisos salen tras el commit y una sola vez (solo quien registró la petición):
@@ -696,7 +716,9 @@ public class MemberSubscriptionService implements Memberships {
             boolean atPayPal = chargedByPayPal(fresh);
             subs.requestCancel(fresh.id(), new Cancellation(now, origin, r.code(), r.text(), actor, note, atPayPal ? null : now));
             MemberSub marked = reread(fresh);
-            return new Requested(atPayPal ? new Outcome(marked, null) : expireNow(marked), true);
+            // lo pagado de una prepago no se corta (Review Focus 5): vence al fin del periodo, sin PayPal de por medio
+            boolean paidAhead = marked.source() == MemberSource.PAGOPLUX && periodAhead(marked, now);
+            return new Requested(atPayPal || paidAhead ? new Outcome(marked, null) : expireNow(marked), true);
         });
         MemberSub cur = emit(req.outcome());
         if (!req.written()) return cur;
@@ -791,11 +813,13 @@ public class MemberSubscriptionService implements Memberships {
      * La cancelada que se puede mantener entre las abiertas de un miembro: la más reciente ACTIVE o PAST_DUE con la baja pedida y al
      * menos {@link #KEEP_MIN_LEFT} de periodo por delante. Vacío si alguna abierta ACTIVE o PAST_DUE se renueva (sin baja pedida: ya hay
      * una sucesora aprobada o nunca canceló) o hay una sucesora aprobada sin empezar, aunque su baja esté pendiente en PayPal (nunca una
-     * sucesora de la sucesora). Una sucesora PENDING no lo impide: «mantener» la retira antes de crear otra.
+     * sucesora de la sucesora). Una sucesora PENDING no lo impide: «mantener» la retira antes de crear otra. Una prepago de PagoPlux
+     * cancelada nunca es candidata: «mantener» crea una sucesora de PayPal, y la prepago se renueva pagándola de nuevo.
      */
     static Optional<MemberSub> keepable(List<MemberSub> open, Instant now) {
         MemberSub found = null;
         for (MemberSub s : open) {
+            if (s.source() == MemberSource.PAGOPLUX) continue;
             if (notStarted(s, now)) return Optional.empty();   // ya hay una sucesora aprobada (o su baja sigue pendiente en PayPal)
             if (s.status() != SubscriptionStatus.ACTIVE && s.status() != SubscriptionStatus.PAST_DUE) continue;
             if (!cancelRequested(s)) return Optional.empty();
@@ -922,6 +946,9 @@ public class MemberSubscriptionService implements Memberships {
         }
     }
 
+    /** Edad a la que el repaso abandona una PENDING de esa fuente: {@link #PAGOPLUX_PENDING_MAX_AGE} para PagoPlux, {@link #PENDING_MAX_AGE} para el resto. */
+    static Duration pendingMaxAge(MemberSource source) { return source == MemberSource.PAGOPLUX ? PAGOPLUX_PENDING_MAX_AGE : PENDING_MAX_AGE; }
+
     private void sweepStep(MemberSub s, Instant now, Duration grace) {
         // red de seguridad del oyente de TenantStatusChanged; las ya marcadas siguen el curso normal (vencen al fin del periodo)
         boolean unmarkedOrPending = s.status() == SubscriptionStatus.PENDING || !cancelRequested(s);
@@ -935,7 +962,7 @@ public class MemberSubscriptionService implements Memberships {
             return;
         }
         if (s.status() == SubscriptionStatus.PENDING) {
-            if (s.createdAt().isBefore(now.minus(PENDING_MAX_AGE))) abandonPending(s);
+            if (s.createdAt().isBefore(now.minus(pendingMaxAge(s.source())))) abandonPending(s);
             else if (s.paypalSubscriptionId() != null) reconcile(s);
             return;
         }
@@ -949,6 +976,13 @@ public class MemberSubscriptionService implements Memberships {
             expireIfDue(s, grace);
             return;
         }
+        if (s.source() == MemberSource.PAGOPLUX) {   // prepago: nada que leer ni cobrar en otro sitio; solo el aviso «termina el…»
+            if (!cancelRequested(s) && s.expiringNotifiedAt() == null && s.currentPeriodEnd() != null
+                    && !s.currentPeriodEnd().isAfter(now.plus(PREPAID_EXPIRING_LEAD))) {
+                markExpiring(s);
+            }
+            return;
+        }
         if (s.source() != MemberSource.PAYPAL) return;
         if (s.cancelAtPeriodEnd() && s.expiringNotifiedAt() == null && s.currentPeriodEnd() != null && !s.currentPeriodEnd().isAfter(now.plus(EXPIRING_LEAD))) {
             markExpiring(s);
@@ -956,9 +990,13 @@ public class MemberSubscriptionService implements Memberships {
         reconcile(s);   // incluye las marcadas: reintenta su baja si PayPal sigue cobrando
     }
 
-    /** ¿Le toca vencer? FREE/MANUAL solo si están marcadas y pasó el fin; PAYPAL con la baja pedida al pasar el fin, sin ella al pasar fin + gracia. */
+    /**
+     * ¿Le toca vencer? PAGOPLUX (prepago) al pasar el fin, marcada o no y sin gracia: lo pagado termina ahí y nadie cobra después; FREE/MANUAL solo
+     * si están marcadas y pasó el fin; PAYPAL con la baja pedida al pasar el fin, sin ella al pasar fin + gracia.
+     */
     static boolean isDue(MemberSub s, Instant now, Duration grace) {
         if (s.currentPeriodEnd() == null || (s.status() != SubscriptionStatus.ACTIVE && s.status() != SubscriptionStatus.PAST_DUE)) return false;
+        if (s.source() == MemberSource.PAGOPLUX) return s.currentPeriodEnd().isBefore(now);
         if (s.source() != MemberSource.PAYPAL) return s.cancelAtPeriodEnd() && s.currentPeriodEnd().isBefore(now);
         if (cancelRequested(s)) return s.currentPeriodEnd().isBefore(now);   // tras la baja no hay gracia (ACTIVE o PAST_DUE)
         return s.currentPeriodEnd().plus(grace).isBefore(now);
@@ -967,7 +1005,8 @@ public class MemberSubscriptionService implements Memberships {
     /**
      * Vence si le toca, sin tocar el estado local hasta confirmar en PayPal: sin marca se lee PayPal primero (ACTIVE ⇒ se aplica, estaba
      * renovada; SUSPENDED/CANCELLED/EXPIRED o desconocida ⇒ baja confirmada); con marca, baja confirmada. Sin confirmación, sigue abierta
-     * y marcada para que el repaso reintente.
+     * y marcada para que el repaso reintente. Una prepago de PagoPlux nunca llama a PayPal: no hay nada que leer ni que cancelar fuera, y
+     * vence directamente (con la baja, si la había, ya confirmada al pedirla).
      */
     public MemberSub expireIfDue(MemberSub s, Duration grace) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
@@ -1007,7 +1046,10 @@ public class MemberSubscriptionService implements Memberships {
         });
     }
 
-    /** PENDING de más de 24 h: si PayPal ya la aprobó o cerró, se concilia; si sigue APPROVAL_PENDING o no existe, se cierra aquí sin baja (R12). */
+    /**
+     * PENDING abandonada (de más de 24 h; 48 h la de PagoPlux, {@link #pendingMaxAge}): si PayPal ya la aprobó o cerró, se concilia; si
+     * sigue APPROVAL_PENDING o no existe, se cierra aquí sin baja (R12). Una de PagoPlux no tiene nada en PayPal: se cierra directamente.
+     */
     public MemberSub abandonPending(MemberSub s) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
         if (cur.status() != SubscriptionStatus.PENDING) return cur;
@@ -1053,6 +1095,7 @@ public class MemberSubscriptionService implements Memberships {
         return emit(write(s.tenantId(), () -> {
             MemberSub fresh = locked(s);
             if (!fresh.status().open() || fresh.expiringNotifiedAt() != null) return new Outcome(fresh, null);
+            if (fresh.source() == MemberSource.PAGOPLUX && cancelRequested(fresh)) return new Outcome(fresh, null);   // canceló entre la lectura y el bloqueo: sin recordatorios
             if (approvedSuccessor(fresh).isPresent()) return new Outcome(fresh, null);   // no termina: la sucesora toma el relevo
             MemberSub u = fresh.withExpiringNotified(Instant.now());
             subs.update(u);
