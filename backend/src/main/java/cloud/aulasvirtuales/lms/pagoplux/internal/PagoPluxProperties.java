@@ -1,0 +1,20 @@
+package cloud.aulasvirtuales.lms.pagoplux.internal;
+
+import java.time.Duration;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+/**
+ * Parámetros de PagoPlux que no son ajustes del portal. {@code hashPepper} es la pimienta del HMAC de la identificación del pagador
+ * (obligatoria para activar PagoPlux); {@code requireIdentificationMatch} exige que la identificación del aviso coincida con la del
+ * pedido; {@code intentTtl} es la vida de un pedido {@code PENDING}; {@code settlingRetryAfter}, la espera antes de reintentar una
+ * liquidación que quedó a medias.
+ */
+@ConfigurationProperties("app.pagoplux")
+public record PagoPluxProperties(@DefaultValue("") String hashPepper,
+                                 @DefaultValue("true") boolean requireIdentificationMatch,
+                                 @DefaultValue("PT2H") Duration intentTtl,
+                                 @DefaultValue("PT2M") Duration settlingRetryAfter) {
+
+    public boolean hasPepper() { return hashPepper != null && !hashPepper.isBlank(); }
+}

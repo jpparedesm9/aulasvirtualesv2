@@ -1,0 +1,140 @@
+package cloud.aulasvirtuales.lms.pagoplux.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
+import cloud.aulasvirtuales.lms.pagoplux.PagoPluxStatus;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+
+/** Configuración del módulo (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.1 y §6). */
+class PagoPluxConfigProviderTest extends BillingTestSupport {
+
+    @Autowired PagoPluxConfigProvider provider;
+    @Autowired PagoPluxProperties props;
+    @Autowired PagoPluxStatus status;
+
+    @AfterEach
+    void clearPagoPlux() { PagoPluxTestSettings.clear(settings, rootId); }
+
+    private static PagoPluxConfig complete() {
+        return new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, 30, "BASE0");
+    }
+
+    @Test
+    void readyOnlyWhenEveryFieldIsSet() {
+        // el registro: completo está listo; cada campo ausente o en blanco lo deja sin listo
+        assertThat(complete().ready()).isTrue();
+        assertThat(complete().prod()).isFalse();
+        assertThat(new PagoPluxConfig(true, "prod", "a@b.co", "Aulas", "c", "s", 0, 0, "BASE12").prod()).isTrue();
+        assertThat(new PagoPluxConfig(true, "prod", "a@b.co", "Aulas", "c", "s", 0, 0, "BASE12").ready()).isTrue();
+        List<PagoPluxConfig> incomplete = List.of(
+                new PagoPluxConfig(true, null, "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, 30, "BASE0"),
+                new PagoPluxConfig(true, " ", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, 30, "BASE0"),
+                new PagoPluxConfig(true, "sandbox", null, "Aulas", "cliente", "secreto-1234", 400, 30, "BASE0"),
+                new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "", "cliente", "secreto-1234", 400, 30, "BASE0"),
+                new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", null, "secreto-1234", 400, 30, "BASE0"),
+                new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", " ", 400, 30, "BASE0"),
+                new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", null, 30, "BASE0"),
+                new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, null, "BASE0"),
+                new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, 30, null));
+        for (PagoPluxConfig c : incomplete) assertThat(c.ready()).as(c.toString()).isFalse();
+        // «listo» no mira el interruptor: eso lo suma el estado
+        assertThat(new PagoPluxConfig(false, "sandbox", "cobros@aulas.example", "Aulas", "cliente", "secreto-1234", 400, 30, "BASE0").ready()).isTrue();
+        // el secreto nunca sale en el texto del registro
+        assertThat(complete().toString()).doesNotContain("secreto-1234");
+
+        // el proveedor: sin ajustes no hay nada; el modo por defecto es sandbox
+        PagoPluxConfig empty = provider.current();
+        assertThat(empty.ready()).isFalse();
+        assertThat(empty.enabled()).isFalse();
+        assertThat(empty.mode()).isEqualTo("sandbox");
+        assertThat(empty.prod()).isFalse();
+
+        PagoPluxTestSettings.configure(settings, rootId);
+        PagoPluxConfig c = provider.current();
+        assertThat(c.ready()).isTrue();
+        assertThat(c.enabled()).isTrue();
+        assertThat(c.mode()).isEqualTo("sandbox");
+        assertThat(c.establishmentEmail()).isEqualTo(PagoPluxTestSettings.ESTABLISHMENT_EMAIL);
+        assertThat(c.establishmentName()).isEqualTo(PagoPluxTestSettings.ESTABLISHMENT_NAME);
+        assertThat(c.webhookClientId()).isEqualTo(PagoPluxTestSettings.WEBHOOK_CLIENT_ID);
+        assertThat(c.webhookClientSecret()).isEqualTo(PagoPluxTestSettings.WEBHOOK_CLIENT_SECRET);
+        assertThat(c.feeBp()).isEqualTo(PagoPluxTestSettings.FEE_BP);
+        assertThat(c.feeFixedCents()).isEqualTo(PagoPluxTestSettings.FEE_FIXED_CENTS);
+        assertThat(c.taxMode()).isEqualTo(PagoPluxTestSettings.TAX_MODE);
+        assertThat(provider.fresh()).isEqualTo(c);
+
+        settings.update(rootId, Map.of(SettingKeys.PAGOPLUX_MODE, "prod"));
+        assertThat(provider.current().prod()).isTrue();
+        assertThat(provider.current().ready()).isTrue();
+
+        // quitar cualquiera de los campos requeridos lo deja sin listo
+        for (String key : List.of(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL, SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME,
+                SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET, SettingKeys.BILLING_PAGOPLUX_FEE_BP,
+                SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS, SettingKeys.BILLING_PAGOPLUX_TAX_MODE)) {
+            PagoPluxTestSettings.configure(settings, rootId);
+            settings.clear(rootId, key);
+            assertThat(provider.current().ready()).as("sin " + key).isFalse();
+            assertThat(provider.fresh().ready()).as("sin " + key + " (fresh)").isFalse();
+        }
+    }
+
+    @Test
+    void statusDisabledWithoutPepper() {
+        PagoPluxTestSettings.configure(settings, rootId);
+        PagoPluxProperties withPepper = new PagoPluxProperties("pimienta-de-prueba", true, Duration.ofHours(2), Duration.ofMinutes(2));
+        PagoPluxProperties noPepper = new PagoPluxProperties("", true, Duration.ofHours(2), Duration.ofMinutes(2));
+        PagoPluxProperties blankPepper = new PagoPluxProperties("   ", true, Duration.ofHours(2), Duration.ofMinutes(2));
+
+        assertThat(new PagoPluxStatusImpl(provider, withPepper).enabled()).isTrue();
+        assertThat(new PagoPluxStatusImpl(provider, noPepper).enabled()).isFalse();
+        assertThat(new PagoPluxStatusImpl(provider, blankPepper).enabled()).isFalse();
+
+        // apagado por el administrador
+        settings.update(rootId, Map.of(SettingKeys.PAGOPLUX_ENABLED, "false"));
+        assertThat(new PagoPluxStatusImpl(provider, withPepper).enabled()).isFalse();
+
+        // encendido pero con la configuración incompleta
+        settings.update(rootId, Map.of(SettingKeys.PAGOPLUX_ENABLED, "true"));
+        assertThat(new PagoPluxStatusImpl(provider, withPepper).enabled()).isTrue();
+        settings.clear(rootId, SettingKeys.BILLING_PAGOPLUX_TAX_MODE);
+        assertThat(new PagoPluxStatusImpl(provider, withPepper).enabled()).isFalse();
+    }
+
+    @Test
+    void contextStatusUsesTheTestPepper() {
+        assertThat(props.hashPepper()).isEqualTo("test-pepper");
+        assertThat(status.enabled()).isFalse();   // sin ajustes
+        PagoPluxTestSettings.configure(settings, rootId);
+        assertThat(status.enabled()).isTrue();
+        settings.clear(rootId, SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET);
+        assertThat(status.enabled()).isFalse();
+    }
+
+    @Test
+    void propertiesDefaults() {
+        PagoPluxProperties d = new Binder(new MapConfigurationPropertySource(Map.of("app.pagoplux.hash-pepper", "x")))
+                .bind("app.pagoplux", PagoPluxProperties.class).get();
+        assertThat(d.hashPepper()).isEqualTo("x");
+        assertThat(d.requireIdentificationMatch()).isTrue();
+        assertThat(d.intentTtl()).isEqualTo(Duration.ofHours(2));
+        assertThat(d.settlingRetryAfter()).isEqualTo(Duration.ofMinutes(2));
+
+        PagoPluxProperties bound = new Binder(new MapConfigurationPropertySource(Map.of("app.pagoplux.require-identification-match", "false",
+                "app.pagoplux.intent-ttl", "PT30M", "app.pagoplux.settling-retry-after", "PT10S")))
+                .bind("app.pagoplux", PagoPluxProperties.class).get();
+        assertThat(bound.hashPepper()).isEmpty();
+        assertThat(bound.requireIdentificationMatch()).isFalse();
+        assertThat(bound.intentTtl()).isEqualTo(Duration.ofMinutes(30));
+        assertThat(bound.settlingRetryAfter()).isEqualTo(Duration.ofSeconds(10));
+    }
+}

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SettingRegistryTest {
@@ -197,6 +198,95 @@ class SettingRegistryTest {
         assertThat(err(SettingKeys.REALTIMEKIT_API_TOKEN, "con espacio")).isNotNull();
         assertThat(err(SettingKeys.REALTIMEKIT_PRESET_HOST, "group_call_host")).isNull();
         assertThat(err(SettingKeys.REALTIMEKIT_PRESET_PARTICIPANT, "con espacio")).isNotNull();
+    }
+
+    @Test
+    void pagoPluxKeysAreRegistered() {
+        assertThat(SettingKeys.PAGOPLUX).containsExactly("pagoplux.enabled", "pagoplux.mode", "pagoplux.establishment_email",
+                "pagoplux.establishment_name", "pagoplux.webhook_client_id", "pagoplux.webhook_client_secret");
+        assertThat(SettingKeys.BILLING_PAGOPLUX_FEE_BP).isEqualTo("billing.pagoplux_fee_bp");
+        assertThat(SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS).isEqualTo("billing.pagoplux_fee_fixed_cents");
+        assertThat(SettingKeys.BILLING_PAGOPLUX_TAX_MODE).isEqualTo("billing.pagoplux_tax_mode");
+        // las tarifas viven en el grupo de cobros, no en el de PagoPlux
+        assertThat(SettingKeys.BILLING).contains(SettingKeys.BILLING_PAGOPLUX_FEE_BP, SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS,
+                SettingKeys.BILLING_PAGOPLUX_TAX_MODE);
+        assertThat(SettingKeys.PAGOPLUX).doesNotContain(SettingKeys.BILLING_PAGOPLUX_FEE_BP, SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS,
+                SettingKeys.BILLING_PAGOPLUX_TAX_MODE);
+        for (String k : SettingKeys.PAGOPLUX) assertThat(SettingRegistry.require(k).key()).isEqualTo(k);
+        for (String k : List.of(SettingKeys.BILLING_PAGOPLUX_FEE_BP, SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS,
+                SettingKeys.BILLING_PAGOPLUX_TAX_MODE)) {
+            assertThat(SettingRegistry.require(k).secret()).as(k).isFalse();
+        }
+    }
+
+    @Test
+    void pagoPluxWebhookSecretIsSecret() {
+        assertThat(SettingRegistry.require(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET).secret()).isTrue();
+        for (String k : SettingKeys.PAGOPLUX) {
+            if (!k.equals(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET)) assertThat(SettingRegistry.require(k).secret()).as(k).isFalse();
+        }
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET, "secreto-largo-1234")).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET, "corto")).isNotNull();
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET, "con espacio dentro")).isNotNull();
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET, "a".repeat(257))).isNotNull();
+    }
+
+    @Test
+    void pagoPluxModeRejectsLive() {
+        assertThat(err(SettingKeys.PAGOPLUX_MODE, "sandbox")).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_MODE, "prod")).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_MODE, "live")).isNotNull();   // «live» es de PayPal
+        assertThat(err(SettingKeys.PAGOPLUX_MODE, "PROD")).isNotNull();
+        assertThat(err(SettingKeys.PAGOPLUX_MODE, "")).isNotNull();
+    }
+
+    @Test
+    void pagoPluxTaxModeRejectsOther() {
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "BASE0")).isNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "BASE12")).isNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "BASE15")).isNotNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "base0")).isNotNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "IVA")).isNotNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "0")).isNotNull();
+    }
+
+    @Test
+    void pagoPluxFeeBpRange() {
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_BP, "0")).isNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_BP, "400")).isNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_BP, "2000")).isNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_BP, "2001")).isNotNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_BP, "-1")).isNotNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_BP, "4,5")).isNotNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_BP, "mucho")).isNotNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS, "0")).isNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS, "500")).isNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS, "501")).isNotNull();
+        assertThat(err(SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS, "-1")).isNotNull();
+    }
+
+    @Test
+    void pagoPluxEnabledAndTextValuesAreValidated() {
+        assertThat(err(SettingKeys.PAGOPLUX_ENABLED, "true")).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_ENABLED, "false")).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_ENABLED, "TRUE")).isNotNull();
+        assertThat(err(SettingKeys.PAGOPLUX_ENABLED, "1")).isNotNull();
+        assertThat(err(SettingKeys.PAGOPLUX_ENABLED, "on")).isNotNull();
+
+        assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL, "cobros@aulas.example")).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL, "Cobros <cobros@aulas.example>")).isNotNull();
+        assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL, "sin-arroba")).isNotNull();
+
+        assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "Aulas Virtuales")).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "a".repeat(80))).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "a".repeat(81))).isNotNull();
+        assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, "con\nsalto")).isNotNull();
+
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "mi-cliente_01")).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "a".repeat(128))).isNull();
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "a".repeat(129))).isNotNull();
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "con espacio")).isNotNull();
+        assertThat(err(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, "usuario:clave")).isNotNull();   // el «:» separa usuario y clave en Basic
     }
 
     @Test

@@ -238,6 +238,14 @@ app:
       # Vacío = según paypal.mode (sandbox: api-m.sandbox.paypal.com; live: api-m.paypal.com). Las credenciales son ajustes del portal.
       api-base-url: ${BILLING_PAYPAL_API_BASE_URL:}
       timeout: 15s
+  pagoplux:
+    # Pimienta del HMAC de la identificación del pagador (obligatoria para activar PagoPlux; vacía = no se puede activar). El resto de
+    # ajustes (correo y nombre del establecimiento, credenciales del webhook, tarifas) son ajustes del portal.
+    hash-pepper: ${APP_PAGOPLUX_HASH_PEPPER:}
+    # La identificación del aviso debe coincidir con la del pedido; vida de un pedido PENDING; espera antes de reintentar una liquidación a medias.
+    require-identification-match: true
+    intent-ttl: PT2H
+    settling-retry-after: PT2M
   rate-limit:
     # Ingreso con contraseña: intentos FALLIDOS (4xx) por IP y minuto; los correctos no cuentan (un aula entera entra tras la IP del colegio)
     login-per-minute: 20

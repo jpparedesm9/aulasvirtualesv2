@@ -102,9 +102,24 @@ public final class SettingKeys {
     /** Tarifa estimada del procesador cuando el evento de PayPal no la trae: puntos básicos del bruto (540 = 5,40 %) más un fijo en centavos. */
     public static final String BILLING_PROCESSOR_FEE_BP = "billing.processor_fee_bp";
     public static final String BILLING_PROCESSOR_FEE_FIXED_CENTS = "billing.processor_fee_fixed_cents";
+    /** Tarifa estimada de PagoPlux (el evento del webhook no la trae): puntos básicos del bruto más un fijo en centavos, y la base del IVA ({@code BASE0|BASE12}). */
+    public static final String BILLING_PAGOPLUX_FEE_BP = "billing.pagoplux_fee_bp";
+    public static final String BILLING_PAGOPLUX_FEE_FIXED_CENTS = "billing.pagoplux_fee_fixed_cents";
+    public static final String BILLING_PAGOPLUX_TAX_MODE = "billing.pagoplux_tax_mode";
     public static final List<String> BILLING = List.of(BILLING_ANNUAL_DISCOUNT_PCT, BILLING_GRACE_DAYS, BILLING_SALES_CONTACT_URL,
             BILLING_WITHDRAWAL_COMMISSION_PCT, BILLING_WITHDRAWAL_MIN_CENTS, BILLING_CONTACT_EMAIL, BILLING_HOLD_DAYS, BILLING_ANNUAL_FREE_MONTHS,
-            BILLING_PROCESSOR_FEE_BP, BILLING_PROCESSOR_FEE_FIXED_CENTS);
+            BILLING_PROCESSOR_FEE_BP, BILLING_PROCESSOR_FEE_FIXED_CENTS, BILLING_PAGOPLUX_FEE_BP, BILLING_PAGOPLUX_FEE_FIXED_CENTS,
+            BILLING_PAGOPLUX_TAX_MODE);
+
+    // PagoPlux (spec 2026-11-18 §6): un establecimiento para toda la plataforma. Las tarifas viven en el grupo de cobros (BILLING_PAGOPLUX_*).
+    public static final String PAGOPLUX_ENABLED = "pagoplux.enabled";                                 // true|false; ausente = false
+    public static final String PAGOPLUX_MODE = "pagoplux.mode";                                       // sandbox|prod; ausente = sandbox
+    public static final String PAGOPLUX_ESTABLISHMENT_EMAIL = "pagoplux.establishment_email";         // PayboxRemail
+    public static final String PAGOPLUX_ESTABLISHMENT_NAME = "pagoplux.establishment_name";           // PayboxRename
+    public static final String PAGOPLUX_WEBHOOK_CLIENT_ID = "pagoplux.webhook_client_id";             // usuario del Basic Auth del webhook
+    public static final String PAGOPLUX_WEBHOOK_CLIENT_SECRET = "pagoplux.webhook_client_secret";     // clave del Basic Auth del webhook (secreta)
+    public static final List<String> PAGOPLUX = List.of(PAGOPLUX_ENABLED, PAGOPLUX_MODE, PAGOPLUX_ESTABLISHMENT_EMAIL,
+            PAGOPLUX_ESTABLISHMENT_NAME, PAGOPLUX_WEBHOOK_CLIENT_ID, PAGOPLUX_WEBHOOK_CLIENT_SECRET);
 
     // Reuniones en línea con Cloudflare RealtimeKit (spec 2026-11-03 §6): una cuenta/app para toda la plataforma.
     public static final String REALTIMEKIT_ACCOUNT_ID = "meetings.realtimekit.account_id";               // cuenta de Cloudflare (32 hex)
