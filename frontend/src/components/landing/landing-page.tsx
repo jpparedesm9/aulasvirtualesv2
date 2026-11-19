@@ -1,4 +1,5 @@
 import { getTranslations } from 'next-intl/server';
+import { AuthNavigation } from '@/components/app/auth-navigation';
 import { AulasLogo } from '@/components/brand/aulas-logo';
 import { LEGAL_PATHS } from '@/lib/legal/links';
 import type { PublicPlans } from '@/lib/billing/types';
@@ -94,6 +95,8 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
   ];
 
   return (
+    // AuthNavigation: al salir del landing (crear la institución, ir a su acceso) la nube de carga aparece si el destino tarda (ADR-0130).
+    <AuthNavigation>
     <div className="min-h-dvh overflow-x-clip bg-bg-app text-fg-default">
       <a href="#top" className="sr-only focus:not-sr-only focus:fixed focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:font-medium focus:text-fg-primary focus:shadow-lg focus-visible:focus-ring">{t('skip')}</a>
       <LandingNav links={links} />
@@ -252,5 +255,6 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
         </div>
       </footer>
     </div>
+    </AuthNavigation>
   );
 }

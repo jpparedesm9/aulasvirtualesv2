@@ -6,17 +6,18 @@ describe('AuthLayout', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('shows the navigation bar (never the page skeleton) when leaving a sign-in screen takes long', () => {
+  it('shows the centred cloud (never the bar nor the page skeleton) when leaving a sign-in screen takes long', () => {
     render(<AuthLayout brand={{ name: 'Instituto' }} title="Entrar"><p>formulario</p></AuthLayout>);
-    expect(screen.queryByTestId('nav-progress')).toBeNull();
+    expect(screen.queryByTestId('nav-cloud')).toBeNull();
     let end = () => {};
     act(() => { end = beginNavigation(); });
     act(() => { vi.advanceTimersByTime(1500); });
-    expect(screen.getByTestId('nav-progress')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-cloud')).toBeInTheDocument();
+    expect(screen.queryByTestId('nav-progress')).toBeNull();
     expect(screen.queryByTestId('nav-skeleton')).toBeNull();
     expect(screen.getByText('formulario')).toBeInTheDocument();
     act(() => end());
-    expect(screen.queryByTestId('nav-progress')).toBeNull();
+    expect(screen.queryByTestId('nav-cloud')).toBeNull();
   });
 
   it('the brand links to the institution home page', () => {

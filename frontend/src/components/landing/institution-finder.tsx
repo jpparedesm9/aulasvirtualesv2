@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
 import { institutionUrl, parseInstitutionInput } from '@/lib/landing/slug';
+import { leavePage } from '@/lib/nav/pending';
 
 type State = 'idle' | 'invalid' | 'checking' | 'found' | 'notfound' | 'error';
 const TEXT: Record<State, string> = { idle: 'text-fg-muted', invalid: 'text-status-danger-fg', checking: 'text-fg-muted', found: 'text-status-success-fg', notfound: 'text-status-danger-fg', error: 'text-status-warning-fg' };
@@ -29,6 +30,7 @@ export function InstitutionFinder({ baseDomain, idPrefix = 'find' }: { baseDomai
       const url = institutionUrl(slug, baseDomain, window.location);
       setHost(new URL(url).host);
       setState('found');
+      leavePage();          // otro host: navegación completa; la nube aparece si el acceso de la institución tarda
       window.location.assign(url);
     } catch {
       setState('error');

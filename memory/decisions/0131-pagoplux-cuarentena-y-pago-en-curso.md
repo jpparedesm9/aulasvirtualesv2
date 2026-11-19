@@ -5,7 +5,7 @@ fecha: 2026-11-19
 tags: [decision, cobros, pagoplux, webhook, cuarentena, saneado, pago-en-curso, bandeja, seguridad, frontend]
 ---
 
-# ADR-0130: PagoPlux, ola 1 de correcciones: cuarentena con 200, pago en curso con 409, lista de avisos y un solo saneador
+# ADR-0131: PagoPlux, ola 1 de correcciones: cuarentena con 200, pago en curso con 409, lista de avisos y un solo saneador
 
 Decisiones de la primera ola de correcciones de la revisión independiente de `main` ([[backlog]], «PagoPlux, revisión independiente de `main` tras el merge», hallazgos I1, I3, I5 e I6). Parte de [[0125-pagoplux-procesador-principal-junto-a-paypal]] (que sigue en «propuesta» hasta el sandbox) y de [[0009-integracion-pagoplux]]; el contrato del proveedor, su vocabulario y sus reintentos están en [[pagoplux-estudio-de-integracion]]. Rama `claude/pagoplux-ola1-correcciones` (sin fusionar ni desplegar), plan `docs/superpowers/plans/2026-11-19-pagoplux-ola1.md`, despliegue en `docs/deploy.md` §54 (V61) y diseño en `docs/superpowers/specs/2026-11-18-pagoplux-diseno.md` (§4.3, §4.4, §4.9, §5, §7, §8).
 
