@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
@@ -267,6 +268,75 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
         });
 
         assertThat(row(id[0]).reason()).isEqualTo(Reason.EMPTY_BODY);
+    }
+
+    // ---- Cuarentena fijada (ola 2, R7 y R8): sin resolver y con los PAGADO primero; motivo desconocido leído sin romper (R10)
+
+    /** Fija la hora de recepción de una fila de cuarentena (la pone la base): así el orden no depende del reloj ni del orden de inserción. */
+    private void receivedAgo(UUID quarantineId, Duration ago) {
+        superuser("UPDATE pagoplux_rejected_notice SET received_at = '" + now.minus(ago) + "' WHERE id = '" + quarantineId + "'");
+    }
+
+    /** Los ids de la cuarentena listada que son de la prueba, en el orden en que sale (la tabla es global: lo ajeno no cuenta). */
+    private List<UUID> listedAmong(UUID... mine) {
+        List<UUID> wanted = List.of(mine);
+        return events.quarantined(1000).stream().map(Quarantined::id).filter(wanted::contains).toList();
+    }
+
+    @Test
+    void quarantinedExcludesResolvedRowsAndListsPaidFirst() {
+        UUID paidOldest = quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "PAGADO", null, 280);
+        UUID paidNewer = quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "PAGADO", null, 280);
+        UUID otherNewest = quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "ANULADO", null, 280);
+        UUID otherOlder = quarantine(Reason.INVALID_FIELDS, List.of("state"), null, "RECHAZADO", null, 280);
+        UUID paidResolved = quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "PAGADO", null, 280);
+        receivedAgo(paidOldest, Duration.ofDays(30));
+        receivedAgo(paidNewer, Duration.ofDays(20));
+        receivedAgo(otherNewest, Duration.ofMinutes(1));
+        receivedAgo(otherOlder, Duration.ofMinutes(2));
+        receivedAgo(paidResolved, Duration.ofSeconds(1));   // la más reciente de todas: si no estuviera resuelta saldría la primera
+        assertThat(events.registerFromQuarantine(paidResolved, tx(), 700, "Verificado").outcome()).isEqualTo(RegisterOutcome.REGISTERED);
+
+        List<UUID> listed = listedAmong(paidOldest, paidNewer, otherNewest, otherOlder, paidResolved);
+
+        // los PAGADO sin resolver primero (el más reciente antes), aunque sean mucho más antiguos; después el resto por fecha; la resuelta no sale
+        assertThat(listed).containsExactly(paidNewer, paidOldest, otherNewest, otherOlder);
+        // la tabla la conserva
+        assertThat(resolved(paidResolved)).isTrue();
+        assertThat(superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + paidResolved + "'")).isEqualTo(1);
+    }
+
+    @Test
+    void aNullStateIsNotTreatedAsPaid() {
+        // en PostgreSQL, ORDER BY (state = 'PAGADO') DESC pone primero los NULL: una fila sin estado no puede colarse entre las fijadas
+        UUID paid = quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "PAGADO", null, 280);
+        UUID noStateNewest = quarantine(Reason.NOT_JSON, List.of(), null, null, null, 11);
+        UUID otherOlder = quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "ANULADO", null, 280);
+        receivedAgo(paid, Duration.ofDays(30));
+        receivedAgo(noStateNewest, Duration.ofSeconds(5));
+        receivedAgo(otherOlder, Duration.ofMinutes(1));
+
+        assertThat(listedAmong(paid, noStateNewest, otherOlder)).containsExactly(paid, noStateNewest, otherOlder);
+    }
+
+    @Test
+    void anUnknownStoredReasonIsReadAsUnknownInsteadOfBreakingTheList() {
+        // el CHECK de la tabla impide guardar un motivo que esta versión no conoce, pero una versión posterior sí podría ampliarlo: la lectura
+        // no lanza (rompería toda la bandeja); lo prueba el mapeo, que es lo que usa quarantined()
+        for (Reason known : Reason.values()) assertThat(Reason.read(known.name())).isEqualTo(known);
+        assertThat(Reason.read("A_REASON_OF_A_NEWER_VERSION")).isEqualTo(Reason.UNKNOWN);
+        assertThat(Reason.read("")).isEqualTo(Reason.UNKNOWN);
+        assertThat(Reason.read(null)).isEqualTo(Reason.UNKNOWN);
+    }
+
+    @Test
+    void quarantineRefusesTheUnknownReason() {
+        // UNKNOWN es solo de lectura: no se guarda (la tabla no lo admite) y se rechaza antes de tocar la base
+        long before = superuserCount("SELECT count(*) FROM pagoplux_rejected_notice");
+
+        assertThatThrownBy(() -> events.quarantine(Reason.UNKNOWN, List.of(), null, "PAGADO", 700, 11)).isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(superuserCount("SELECT count(*) FROM pagoplux_rejected_notice")).isEqualTo(before);
     }
 
     @Test

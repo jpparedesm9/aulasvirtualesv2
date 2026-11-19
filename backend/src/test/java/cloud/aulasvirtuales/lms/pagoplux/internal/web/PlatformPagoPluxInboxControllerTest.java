@@ -149,12 +149,35 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         return e;
     }
 
-    /** Una fila de cuarentena con la hora de recepción dada (la columna la pone la base: se corrige por SQL). */
-    private UUID quarantineRow(Instant receivedAt) {
-        UUID id = events.quarantine(Reason.INVALID_FIELDS, List.of("amount"), tx(), "PAGADO", 700, 300);
+    /**
+     * Una fila de cuarentena con la hora de recepción dada (la columna la pone la base: se corrige por SQL). Su estado es {@code ANULADO}: no
+     * es {@code PAGADO}, así que la lista la ordena por fecha como a cualquier otra y no va fijada arriba (R7).
+     */
+    private UUID quarantineRow(Instant receivedAt) { return quarantineRow(receivedAt, "ANULADO"); }
+
+    private UUID quarantineRow(Instant receivedAt, String state) {
+        UUID id = events.quarantine(Reason.INVALID_FIELDS, List.of("amount"), tx(), state, 700, 300);
         quarantined.add(id);
         superuser("UPDATE pagoplux_rejected_notice SET received_at = '" + receivedAt + "' WHERE id = '" + id + "'");
         return id;
+    }
+
+    /**
+     * {@code count} filas de cuarentena de ese estado de un solo golpe (una sentencia: no hay que insertar y corregir una a una), la primera
+     * recibida un segundo antes de {@code newest} y cada siguiente un segundo antes que la anterior. Devuelve los ids del más reciente al más antiguo.
+     */
+    private List<UUID> bulkQuarantine(int count, Instant newest, String state) {
+        List<UUID> ids = new ArrayList<>();
+        List<String> tuples = new ArrayList<>();
+        for (int n = 0; n < count; n++) {
+            UUID id = UUID.randomUUID();
+            ids.add(id);
+            tuples.add("('%s', '%s', 'INVALID_FIELDS', 'amount', '%s', '%s', 700, 300)".formatted(id, newest.minusSeconds(n + 1L), tx(), state));
+        }
+        quarantined.addAll(ids);
+        superuser("INSERT INTO pagoplux_rejected_notice (id, received_at, reason, failing_fields, transaction_id, state, amount_cents, body_size) VALUES "
+                + String.join(", ", tuples));
+        return ids;
     }
 
     /** La fila de «Avisos con otro estado» con ese id (exactamente una). */
@@ -504,7 +527,7 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         // una fila de cuarentena: el motivo (código fijo) y los nombres de los campos que fallan
         Map<String, Object> rejected = otherState(r, mine.get(1));
         assertThat(rejected).containsEntry("kind", "QUARANTINE").containsEntry("reason", "INVALID_FIELDS").containsEntry("failingFields", List.of("amount"))
-                .containsEntry("state", "PAGADO").containsEntry("amountCents", 700).containsEntry("intentPaid", false);
+                .containsEntry("state", "ANULADO").containsEntry("amountCents", 700).containsEntry("intentPaid", false);
         assertThat(rejected.get("transactionId")).asString().startsWith(TX_PREFIX);
         assertThat(rejected.get("intentStatus")).isNull();
     }
@@ -578,6 +601,68 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         List<String> newerIds = newer.stream().map(UUID::toString).toList();
         List<String> seen = ids.stream().filter(newerIds::contains).toList();
         assertThat(seen).isNotEmpty().isEqualTo(newerIds.subList(0, seen.size()));
+    }
+
+    // ---- M6 (ola 2, R7 y R8): la cuarentena PAGADO sin resolver va fijada arriba; la resuelta sale de la lista
+
+    @Test
+    void pinnedPaidQuarantineSurvivesTheCapAndComesFirst() {
+        // 150 filas de cuarentena y la PAGADO es la más antigua: sin fijarla, el tope de 100 la dejaría fuera y el dinero recibido que nunca
+        // se aplicó dejaría de verse justo cuando más basura llega
+        Instant base = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        UUID pinned = quarantineRow(base.minus(Duration.ofDays(60)), "PAGADO");
+        List<UUID> others = bulkQuarantine(149, base, "ANULADO");
+
+        MvcTestResult r = platformGet(URI);
+
+        List<String> ids = otherStateIds(r);
+        assertThat(ids).hasSize(100);   // 150 filas: el tope de la lista no cambia
+        assertThat(ids.get(0)).isEqualTo(pinned.toString());
+        assertThat(otherState(r, pinned)).containsEntry("kind", "QUARANTINE").containsEntry("state", "PAGADO");
+        // tras la fijada van las más recientes de las demás y en su orden: el tope recorta por el final, las más antiguas
+        List<String> otherIds = others.stream().map(UUID::toString).toList();
+        List<String> seen = ids.subList(1, ids.size()).stream().filter(otherIds::contains).toList();
+        assertThat(seen).isNotEmpty().isEqualTo(otherIds.subList(0, seen.size()));
+        assertThat(ids).doesNotContainAnyElementsOf(otherIds.subList(99, otherIds.size()));
+    }
+
+    @Test
+    void pinnedRowsComeBeforeNewerNoticesAndAreNewestFirstAmongThemselves() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        UUID pinnedOlder = quarantineRow(now.minus(Duration.ofDays(40)), "PAGADO");
+        UUID pinnedNewer = quarantineRow(now.minus(Duration.ofDays(5)), "PAGADO");
+        UUID stored = storedNotice("ANULADO", now.minusSeconds(1), null).id();
+        // una fila de cuarentena sin estado (no se pudo leer) no es PAGADO: va con el resto, por fecha
+        UUID noState = events.quarantine(Reason.NOT_JSON, List.of(), null, null, null, 11);
+        quarantined.add(noState);
+        superuser("UPDATE pagoplux_rejected_notice SET received_at = '" + now.minusSeconds(2) + "' WHERE id = '" + noState + "'");
+        UUID other = quarantineRow(now.minusSeconds(3), "RECHAZADO");
+
+        List<String> ids = otherStateIds(platformGet(URI));
+
+        List<String> expected = List.of(pinnedNewer, pinnedOlder, stored, noState, other).stream().map(UUID::toString).toList();
+        assertThat(ids.stream().filter(expected::contains).toList()).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void registeredRowsLeaveTheOtherStatesList() {
+        // R8: las filas con resolved_at salen de la lista (y de su conteo); la tabla las conserva. La fijada que sigue abierta, en cambio, se queda arriba
+        UUID registered = paidQuarantineRow();
+        UUID resolvedByHand = paidQuarantineRow();
+        superuser("UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = '" + resolvedByHand + "'");
+        UUID stillOpen = paidQuarantineRow();
+        UUID other = quarantineRow(Instant.now().minusSeconds(3));
+        List<String> before = otherStateIds(platformGet(URI));
+        assertThat(before).contains(registered.toString(), stillOpen.toString(), other.toString()).doesNotContain(resolvedByHand.toString());
+
+        MvcTestResult r = register(registered, tx(), 700, "Verificado en el panel de PagoPlux");
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        List<String> after = otherStateIds(platformGet(URI));
+        assertThat(after).doesNotContain(registered.toString(), resolvedByHand.toString()).contains(stillOpen.toString(), other.toString());
+        assertThat(after.indexOf(stillOpen.toString())).isLessThan(after.indexOf(other.toString()));
+        assertThat(resolved(registered)).isTrue();
+        assertThat(superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id IN ('" + registered + "', '" + resolvedByHand + "')")).isEqualTo(2);
     }
 
     @Test

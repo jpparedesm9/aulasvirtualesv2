@@ -148,8 +148,25 @@ public class PagoPluxEventStore {
                 .list();
     }
 
-    /** Motivo (código fijo) de un aviso autenticado pero inaceptable que va a cuarentena (ola 1, R1). */
-    public enum Reason { EMPTY_BODY, BODY_TOO_LARGE, NOT_JSON, NOT_AN_OBJECT, INVALID_FIELDS }
+    /**
+     * Motivo (código fijo) de un aviso autenticado pero inaceptable que va a cuarentena (ola 1, R1). {@link #UNKNOWN} es solo de lectura
+     * (ola 2, R10): un motivo que la tabla guarda y esta versión no conoce (p. ej. el que escribió una versión posterior durante un
+     * despliegue gradual) se lee como {@code UNKNOWN} en vez de romper toda la lista; nunca se guarda ({@link #quarantine} lo rechaza y el
+     * {@code CHECK} de la tabla tampoco lo admite).
+     */
+    public enum Reason {
+        EMPTY_BODY, BODY_TOO_LARGE, NOT_JSON, NOT_AN_OBJECT, INVALID_FIELDS, UNKNOWN;
+
+        /** El motivo que guarda la tabla como texto; {@link #UNKNOWN} (y no una excepción) si es nulo o no es de esta versión. */
+        public static Reason read(String stored) {
+            if (stored == null) return UNKNOWN;
+            try {
+                return valueOf(stored);
+            } catch (IllegalArgumentException e) {
+                return UNKNOWN;
+            }
+        }
+    }
 
     /**
      * Una fila de cuarentena ({@code pagoplux_rejected_notice}). Sin el cuerpo ni valores libres: {@code transactionId} y {@code state},
@@ -157,6 +174,12 @@ public class PagoPluxEventStore {
      */
     public record Quarantined(UUID id, Instant receivedAt, Reason reason, List<String> failingFields, String transactionId, String state, Integer amountCents,
                               int bodySize) { }
+
+    /**
+     * El estado ({@value}) de la fila de cuarentena que la bandeja fija arriba (ola 2, R7): un aviso de pago ilegible, dinero recibido que
+     * nunca se aplicó. Es el estado exacto que el webhook guarda canonizado ({@link SettlementService#PAID_STATE}); un estado nulo no lo es.
+     */
+    public static final String PINNED_STATE = SettlementService.PAID_STATE;
 
     /** Topes de lo que se guarda de un aviso en cuarentena (los mismos que comprueba la tabla). */
     static final int QUARANTINE_MAX_STATE = 32;
@@ -167,9 +190,11 @@ public class PagoPluxEventStore {
      * y {@value #QUARANTINE_MAX_STATE} caracteres, o nulos si no queda nada; un importe no positivo no se guarda. No toca avisos ni pedidos.
      *
      * @return el id de la fila
+     * @throws IllegalArgumentException si {@code reason} es {@link Reason#UNKNOWN} (solo de lectura): antes de tocar la base
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public UUID quarantine(Reason reason, List<String> failingFields, String transactionId, String state, Integer amountCents, int bodySize) {
+        if (reason == Reason.UNKNOWN) throw new IllegalArgumentException("El motivo UNKNOWN es solo de lectura: no se guarda en cuarentena");
         UUID id = UUID.randomUUID();
         String fields = failingFields == null || failingFields.isEmpty() ? null : String.join(",", failingFields);
         jdbc.sql("""
@@ -229,15 +254,21 @@ public class PagoPluxEventStore {
         return registration;
     }
 
-    /** Las filas de cuarentena sin resolver (R8: una registrada con {@link #registerFromQuarantine} sale de la lista; la tabla la conserva), la más reciente primero. */
+    /**
+     * Las filas de cuarentena sin resolver (R8: una registrada con {@link #registerFromQuarantine} sale de la lista; la tabla la conserva).
+     * Primero las de estado {@value #PINNED_STATE} (R7: dinero recibido que nunca se aplicó), después las demás, y en cada grupo la más
+     * reciente primero. Así, con {@code limit}, las {@code PAGADO} son las últimas en perderse. Una fila sin estado (nulo) NO es
+     * {@code PAGADO}: {@code state = 'PAGADO'} vale nulo para ella y {@code DESC} pone los nulos primero, de ahí el {@code COALESCE}.
+     */
     @Transactional(readOnly = true)
     public List<Quarantined> quarantined(int limit) {
         return jdbc.sql("SELECT id, received_at, reason, failing_fields, transaction_id, state, amount_cents, body_size FROM pagoplux_rejected_notice"
-                        + " WHERE resolved_at IS NULL ORDER BY received_at DESC, id LIMIT :limit")
+                        + " WHERE resolved_at IS NULL ORDER BY COALESCE(state = :pinned, false) DESC, received_at DESC, id LIMIT :limit")
+                .param("pinned", PINNED_STATE)
                 .param("limit", limit)
                 .query((rs, n) -> {
                     String fields = rs.getString("failing_fields");
-                    return new Quarantined(rs.getObject("id", UUID.class), PaymentIntentStore.ts(rs, "received_at"), Reason.valueOf(rs.getString("reason")),
+                    return new Quarantined(rs.getObject("id", UUID.class), PaymentIntentStore.ts(rs, "received_at"), Reason.read(rs.getString("reason")),
                             fields == null ? List.of() : List.of(fields.split(",")), rs.getString("transaction_id"), rs.getString("state"),
                             rs.getObject("amount_cents", Integer.class), rs.getInt("body_size"));
                 }).list();

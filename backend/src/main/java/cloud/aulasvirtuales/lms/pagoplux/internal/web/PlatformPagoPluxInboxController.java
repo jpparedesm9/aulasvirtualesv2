@@ -13,6 +13,7 @@ import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.DiscardB
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.InboxView;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.LinkBody;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.LinkResult;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.NoticeKind;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.OtherStateNotice;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.RegisterBody;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.RegisterResult;
@@ -105,17 +106,29 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * «Avisos con otro estado» (ola 1, R2; solo lectura): los avisos guardados con estado distinto de {@code PAGADO} de los últimos
-     * {@value #OTHER_STATES_DAYS} días más las filas de cuarentena de CUALQUIER fecha, juntos, el más reciente primero y a lo sumo
-     * {@value #LIMIT}. Cada fuente se pide con su propio tope, así que el corte conjunto nunca pierde una fila más reciente de la que
-     * se queda: una cuarentena antigua solo entra si hay sitio y nunca desplaza a una fila más nueva.
+     * «Avisos con otro estado» (ola 1, R2; ola 2, R7; solo lectura): los avisos guardados con estado distinto de {@code PAGADO} de los
+     * últimos {@value #OTHER_STATES_DAYS} días más las filas de cuarentena sin resolver de CUALQUIER fecha, juntos y a lo sumo
+     * {@value #LIMIT}. Van primero las filas de cuarentena con estado {@code PAGADO} (dinero recibido que nunca se aplicó; no se pueden
+     * descartar y no deben perderse bajo una ráfaga de basura más nueva), la más reciente primero, y después todo lo demás, la más
+     * reciente primero.
+     *
+     * <p>Cada fuente se pide con su propio tope y en un orden que es el de esta lista restringido a ella (los avisos guardados, del más
+     * reciente al más antiguo; la cuarentena, con las {@code PAGADO} primero y después por fecha: {@link PagoPluxEventStore#quarantined}).
+     * Por eso el corte conjunto nunca pierde una fila que deba quedar por delante de otra que se queda: si una fuente deja fuera una fila, ya
+     * hay {@value #LIMIT} filas de esa misma fuente por delante de ella, y entonces tampoco cabría en el corte conjunto. En particular, las
+     * {@code PAGADO} sin resolver (hasta {@value #LIMIT}, las más recientes si hubiera más) abren siempre el resultado de la consulta de
+     * cuarentena y por tanto la lista, y una cuarentena antigua solo entra si hay sitio: nunca desplaza a una fila más nueva ni a una fijada.
      */
     private List<OtherStateNotice> otherStates(Instant now) {
         Instant since = now.minus(Duration.ofDays(OTHER_STATES_DAYS));
         return Stream.concat(events.otherStates(since, LIMIT).stream().map(OtherStateNotice::of), events.quarantined(LIMIT).stream().map(OtherStateNotice::of))
-                .sorted(Comparator.comparing(OtherStateNotice::receivedAt).reversed().thenComparing(OtherStateNotice::id))
+                .sorted(Comparator.comparing((OtherStateNotice n) -> !pinned(n)).thenComparing(OtherStateNotice::receivedAt, Comparator.reverseOrder())
+                        .thenComparing(OtherStateNotice::id))
                 .limit(LIMIT).toList();
     }
+
+    /** ¿Va fijada arriba (R7)? Una fila de cuarentena cuyo estado es exactamente {@code PAGADO}; una sin estado (nulo) no. */
+    private static boolean pinned(OtherStateNotice n) { return n.kind() == NoticeKind.QUARANTINE && PagoPluxEventStore.PINNED_STATE.equals(n.state()); }
 
     @PostMapping("/events/{eventId}/link")
     public LinkResult link(@PathVariable UUID eventId, @Valid @RequestBody LinkBody body) {
