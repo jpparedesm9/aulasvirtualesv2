@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.dao.DataAccessResourceFailureException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -40,7 +41,7 @@ class WebhookServiceTest {
 
     @BeforeEach
     void configured() {
-        when(config.fresh()).thenReturn(config(ID, SECRET));
+        when(config.freshOrThrow()).thenReturn(config(ID, SECRET));
         when(hasher.hash("1710034065")).thenReturn("hash-1710034065");
         when(events.insertIfAbsent(any())).thenReturn(true);
     }
@@ -126,12 +127,24 @@ class WebhookServiceTest {
     @Test
     void unconfiguredCredentialsRejectEvenAnEmptySecret() {
         for (PagoPluxConfig c : new PagoPluxConfig[] {config(null, null), config("", ""), config(ID, ""), config(ID, "  "), config(ID, null), config("  ", SECRET)}) {
-            when(config.fresh()).thenReturn(c);
+            when(config.freshOrThrow()).thenReturn(c);
             assertThat(handle(basic("", ""), BODY)).isEqualTo(401);
             assertThat(handle(basic(ID, ""), BODY)).isEqualTo(401);
             assertThat(handle(basic(ID, SECRET), BODY)).isEqualTo(401);
         }
         verifyNoInteractions(events);
+    }
+
+    @Test
+    void unreadableSettingsAnswer500SoPagoPluxRetriesInsteadOf401() {
+        // la base no responde: no es «sin configurar» (401, que PagoPlux no reintenta y gasta el cupo de rechazos de la IP) sino un fallo recuperable
+        when(config.freshOrThrow()).thenThrow(new DataAccessResourceFailureException("conexión caída: jdbc:postgresql://host/db"));
+
+        assertThat(handle()).isEqualTo(500);
+        assertThat(handle(basic("", ""), BODY)).isEqualTo(500);   // ni siquiera se mira la credencial recibida
+        assertThat(handle(null, BODY)).isEqualTo(500);
+
+        verifyNoInteractions(events, hasher, settlement);
     }
 
     @Test

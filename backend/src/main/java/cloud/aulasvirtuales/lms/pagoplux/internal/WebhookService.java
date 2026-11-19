@@ -25,9 +25,9 @@ import tools.jackson.databind.ObjectReader;
 /**
  * Webhook de PagoPlux (spec §4.3 y §5): autentica con Basic Auth, valida el cuerpo, guarda el aviso (idempotente por
  * {@code (id_transaccion, state)}) y se lo pasa a {@link SettlementService}. Devuelve el código HTTP a responder: 401 sin credencial
- * válida o con un cuerpo inaceptable, 200 aviso aceptado o repetido, 500 si falla algo recuperable (PagoPlux reintenta). Responde con
- * independencia de {@code pagoplux.enabled} (un pago en curso al apagar el interruptor debe quedar registrado) siempre que las credenciales
- * del webhook estén configuradas. No es transaccional: cada escritura del almacén es una transacción corta. Nunca registra el cuerpo, las
+ * válida o con un cuerpo inaceptable, 200 aviso aceptado o repetido, 500 si falla algo recuperable (PagoPlux reintenta), también si no se
+ * pueden leer los ajustes (credenciales sin configurar es 401; base caída es 500). Responde con independencia de {@code pagoplux.enabled}
+ * (un pago en curso al apagar el interruptor debe quedar registrado) siempre que las credenciales del webhook estén configuradas. No es transaccional: cada escritura del almacén es una transacción corta. Nunca registra el cuerpo, las
  * cabeceras ni la identificación o el nombre del pagador, y no guarda ni uno ni otro en claro (de la identificación solo su HMAC).
  */
 @Service
@@ -65,7 +65,15 @@ public class WebhookService {
      * @param rawBody el cuerpo tal cual llegó, o {@code null} si superó {@link #MAX_BODY}
      */
     public int handle(Map<String, String> headers, byte[] rawBody) {
-        if (!authenticated(headers)) return 401;
+        PagoPluxConfig c;
+        try {
+            c = config.freshOrThrow();
+        } catch (RuntimeException e) {
+            // no es «sin configurar» (401, que PagoPlux quizá no reintente): es un fallo recuperable y el aviso de un pago no debe perderse
+            log.warn("Webhook PagoPlux: no se pudieron leer los ajustes ({}); se responde 500 para que PagoPlux reintente", e.getClass().getSimpleName());
+            return 500;
+        }
+        if (!authenticated(c, headers)) return 401;
         if (rawBody == null || rawBody.length == 0 || rawBody.length > MAX_BODY) return 401;
         JsonNode n;
         try {
@@ -92,12 +100,11 @@ public class WebhookService {
     }
 
     /**
-     * Credencial Basic de {@code Authorization} o de {@code Authentication} contra los ajustes del webhook, leídos sin caché. Sin id y
-     * secreto configurados nada pasa: jamás vale un secreto vacío. El secreto puede llevar {@code ':'} (se parte en el primero) y la
-     * comparación es en tiempo constante, sin cortar al fallar el id.
+     * Credencial Basic de {@code Authorization} o de {@code Authentication} contra los ajustes del webhook ({@code c}, leídos sin caché).
+     * Sin id y secreto configurados nada pasa: jamás vale un secreto vacío. El secreto puede llevar {@code ':'} (se parte en el primero)
+     * y la comparación es en tiempo constante, sin cortar al fallar el id.
      */
-    private boolean authenticated(Map<String, String> headers) {
-        PagoPluxConfig c = config.fresh();
+    private boolean authenticated(PagoPluxConfig c, Map<String, String> headers) {
         if (blank(c.webhookClientId()) || blank(c.webhookClientSecret())) return false;
         byte[] id = c.webhookClientId().getBytes(StandardCharsets.UTF_8);
         byte[] secret = c.webhookClientSecret().getBytes(StandardCharsets.UTF_8);

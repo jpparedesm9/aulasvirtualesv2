@@ -23,6 +23,13 @@ public class PagoPluxConfigProvider {
     public PagoPluxConfig fresh() { return read(true); }
 
     /**
+     * Como {@link #fresh()}, pero un fallo al leer los ajustes se propaga en vez de verse como «sin configurar». Para quien debe distinguir
+     * ambos casos: el webhook responde 401 a una credencial no configurada (nadie debe poder entrar) pero 500 si la base no responde (un
+     * fallo recuperable: PagoPlux reintenta y el aviso de un pago no se pierde).
+     */
+    public PagoPluxConfig freshOrThrow() { return from(settings.fresh().values()); }
+
+    /**
      * Lo que quedaría configurado al aplicar {@code changes} sobre lo guardado, sin escribir nada: para rechazar una escritura que
      * dejaría PagoPlux activado e incompleto. Sigue las reglas de {@code PlatformSettings.update}: un valor nulo no cambia nada, uno en
      * blanco borra el ajuste (y el secreto en blanco se conserva) y los demás se guardan sin espacios sobrantes.

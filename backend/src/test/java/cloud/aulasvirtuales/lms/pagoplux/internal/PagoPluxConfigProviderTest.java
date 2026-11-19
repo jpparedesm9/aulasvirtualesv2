@@ -1,9 +1,13 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.pagoplux.PagoPluxStatus;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
 import java.time.Duration;
@@ -15,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 /** Configuración del módulo (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.1 y §6). */
 class PagoPluxConfigProviderTest extends BillingTestSupport {
@@ -98,6 +103,29 @@ class PagoPluxConfigProviderTest extends BillingTestSupport {
         assertThat(provider.current().ready()).isTrue();
         assertThat(provider.fresh().taxMode()).isEqualTo("BASE0");
         assertThat(provider.fresh().ready()).isTrue();
+    }
+
+    @Test
+    void freshOrThrowPropagatesAReadFailureWhileFreshAndCurrentStillSeeAnEmptyConfig() {
+        PlatformSettings unreadable = mock(PlatformSettings.class);
+        when(unreadable.fresh()).thenThrow(new DataAccessResourceFailureException("conexión caída"));
+        when(unreadable.snapshot()).thenThrow(new DataAccessResourceFailureException("conexión caída"));
+        PagoPluxConfigProvider broken = new PagoPluxConfigProvider(unreadable);
+
+        // quien necesita distinguir «sin configurar» de «no se pudo leer» (el webhook) recibe el fallo
+        assertThatThrownBy(broken::freshOrThrow).isInstanceOf(DataAccessResourceFailureException.class);
+        // el comportamiento de siempre no cambia: una lectura fallida es una configuración vacía (cobros sin configurar)
+        assertThat(broken.fresh().ready()).isFalse();
+        assertThat(broken.fresh().webhookClientId()).isNull();
+        assertThat(broken.current().ready()).isFalse();
+    }
+
+    @Test
+    void freshOrThrowReadsWithoutCacheLikeFresh() {
+        assertThat(provider.freshOrThrow().ready()).isFalse();   // sin ajustes no es un fallo: es una configuración vacía
+        PagoPluxTestSettings.configure(settings, rootId);
+        assertThat(provider.freshOrThrow()).isEqualTo(provider.fresh());
+        assertThat(provider.freshOrThrow().webhookClientSecret()).isEqualTo(PagoPluxTestSettings.WEBHOOK_CLIENT_SECRET);
     }
 
     @Test
