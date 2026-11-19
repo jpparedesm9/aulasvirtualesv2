@@ -1,12 +1,20 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-16
+actualizado: 2026-11-18
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## PagoPlux: lo que no se ve a primera vista en su documentación (2026-11-18) — ver [[pagoplux-estudio-de-integracion]]
+- **El webhook de PagoPlux no lleva firma ni referencia del comercio** (solo `clientID`, `amount`, `id_transaccion`, `state`, `token`). Correlacionar pedido y pago obliga a que el navegador «reclame» el `id_transaccion` y a validar monto y cédula; con recurrentes, cédula + monto es ambiguo.
+- **`onAuthorize` es un callback del navegador:** no prueba que se pagó. Solo el webhook autenticado (o una consulta a su API, aún sin documentar) liquida un cobro.
+- **El reverso solo existe el mismo día hasta las 17:30** y a mano en el panel (código por correo): los reembolsos automáticos que hoy hace PayPal (cobro tardío, último pago de la institución) no tienen equivalente documentado.
+- **Los planes recurrentes se crean en el panel de PagoPlux** y su monto es fijo (solo el primer pago es variable): no cubren membresías a precio libre por institución sin API de planes.
+- **Nombres que engañan:** `PayboxBase12` es «con IVA incluido» y la guía habla de IVA 12 %; la cabecera Basic figura como `Authentication` en el texto del manual y como `Authorization` en la captura. No usar `&` ni `=` en ningún parámetro del botón.
+- **Método de lectura:** `pdftotext -layout` para cifras (tarjetas de prueba) y lectura visual solo para capturas; los `.xlsx` se leen con `zipfile` + XML cuando no hay `openpyxl`.
 
 ## Camino caliente del backend (2026-11-16)
 - **`@Transactional` en un método que casi siempre responde de caché cuesta una conexión por llamada.** Con el modo de conexión por defecto de Hibernate, abrir la transacción ya toma la conexión del pool (y aquí, los dos `set_config` de la RLS) aunque no se ejecute ninguna consulta. Medido con `Statistics.getConnectCount()`: 20 llamadas con caché caliente, 20 conexiones. Patrón: sin anotación y `TransactionTemplate` de lectura solo al fallar la caché. Ver [[0123-lecturas-con-cache-sin-transaccion-y-argon2-con-tope]].

@@ -2,11 +2,30 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-16
-tags: [contexto, estado, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
+actualizado: 2026-11-18
+tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Plan de implementación de PagoPlux (2026-11-18) — SOLO DISEÑO Y PLAN, sin código
+
+**Pedido por el usuario** («Si, ambas. requerimos que en base a tu conocimiento elabores el plan de implementacion … podemos seguir adelantando el codigo. sugiero una rama nueva»). Modalidad **«Ambas»** confirmada. Spec `docs/superpowers/specs/2026-11-18-pagoplux-diseno.md`, plan 1 `docs/superpowers/plans/2026-11-18-pagoplux.md` (17 tareas), decisión [[0125-pagoplux-procesador-principal-junto-a-paypal]], tarea [[0009-integracion-pagoplux]].
+- **Rama:** `claude/pagoplux-integration-3f6602`, nacida de `main` 6db8466e; un commit por tarea; nada commiteado aún.
+- **Diseño:** módulo `pagoplux` que no importa `billing` ni `membership` (SPI `PaymentPurposeHandler`); pedido `payment_intent` + avisos `pagoplux_event` (V60 aditiva); webhook Basic Auth; planes, membresías y paquetes **prepago** (recurrentes automáticos en un Plan 2 cuando PagoPlux entregue su API); ruta de pago `/pagar` por navegación completa con CSP de pago solo ahí.
+- **Se adelanta sin credenciales** (tareas 1–16, con `FakePagoPlux` y un script falso del Paybox); **necesita sandbox** solo la tarea 17 (contrato real, CSP, matriz de 25 tarjetas, checklist).
+- **Hallazgos del código que condicionan el plan:** `paypal_sale_id` lo leen los repasos de PayPal (los pagos PagoPlux lo dejan en NULL); la liquidación va sin transacción exterior por el contexto de RLS de `membership`; el barrido de membresías hoy solo vence las `PAYPAL`; la CSP se fija por documento.
+- **Pendiente con el usuario:** revisar spec y plan y elegir método de ejecución; sandbox y respuestas P0 de PagoPlux.
+
+## Investigación PagoPlux (2026-11-18) — SOLO ESTUDIO, sin código
+
+**Pedido por el usuario** («deseamos integrar un nuevo procesador de pagos paralelo a Paypal … el procesador de pagos principal será PagoPlux … esta tarea es de investigacion»). Estudio: [[pagoplux-estudio-de-integracion]]; decisión propuesta: [[0125-pagoplux-procesador-principal-junto-a-paypal]]; tarea: [[0009-integracion-pagoplux]].
+- **Leído:** guías React 1.2 y Móvil 1.3, manual de desarrolladores 1.7, manual de usuario 1.7 (74 págs), checklists web y móvil y formulario sandbox; más el código de cobros (`billing`, `membership`, `withdrawal`) y sus ADR. **No hay código ni se probó el sandbox.**
+- **Cómo funciona PagoPlux:** botón «Paybox» (jQuery + script externo, objeto `data`, callback `onAuthorize`); webhook `POST` JSON con Basic Auth **sin firma ni referencia del comercio**; planes recurrentes creados en su panel; reverso solo el mismo día hasta las 17:30.
+- **No vino:** la documentación de la **API REST** (consulta de estado, planes, suscripciones, reversos).
+- **Bloqueantes de diseño:** API, referencia en el webhook, importe por suscripción en recurrentes, reembolsos tras las 17:30 y un único establecimiento que cobra por varias instituciones.
+- **Propuesta (ADR-0125, sin aceptar):** módulo PagoPlux en paralelo con PayPal intacto, entrega por fases (pagos únicos primero); modalidad a declarar: «Ambas».
+- **Pendiente con el usuario:** enviar modalidad y formulario sandbox, pedir la API, revisión legal y tributaria, decidir IVA y quién es el establecimiento. Borrador de respuesta a PagoPlux en [[0009-integracion-pagoplux]] (no enviado).
 
 ## Despliegue `v2.12.1` (2026-11-16 23:11–23:13 UTC) — EN PRODUCCIÓN
 

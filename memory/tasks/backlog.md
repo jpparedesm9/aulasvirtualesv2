@@ -1,12 +1,15 @@
 ---
 tipo: backlog
-actualizado: 2026-11-16
-tags: [tarea, backlog, frente-e, calificador, cuestionarios, scorm, frente-d, sso]
+actualizado: 2026-11-18
+tags: [tarea, backlog, pagoplux, cobros, frente-e, calificador, cuestionarios, scorm, frente-d, sso]
 ---
 
 # Backlog
 
 Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `estado`, `fecha`, `tags`. Ver la vista en [[dashboard.base|Dashboard]].
+
+## Integración de PagoPlux (2026-11-18)
+- [ ] [[0009-integracion-pagoplux]] — investigación hecha ([[pagoplux-estudio-de-integracion]]); sin código. Falta: enviar modalidad («Ambas») y formulario sandbox, pedir la API REST, revisión legal y tributaria, decidir IVA y establecimiento, y aceptar [[0125-pagoplux-procesador-principal-junto-a-paypal]].
 
 ## Ejecutar el plan de la base backend
 - ✅ Tareas 1–14 de `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` (ejecutadas; ver [[estado-actual]]).

@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-11-16
+actualizado: 2026-11-18
 tags: [memoria, indice]
 ---
 
@@ -11,6 +11,7 @@ tags: [memoria, indice]
 
 ## Mapa
 - [[estado-actual]] — dónde estamos hoy
+- Cobros con PagoPlux (procesador principal junto a PayPal; **investigación 2026-11-18, sin código**): [[pagoplux-estudio-de-integracion]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] (propuesta) · [[0009-integracion-pagoplux]] (tarea con borrador de respuesta a PagoPlux)
 - [[objetivos]] — a dónde vamos
 - [[decisions/README|Decisiones (ADR)]]
 - [[backlog]] — tareas pendientes
