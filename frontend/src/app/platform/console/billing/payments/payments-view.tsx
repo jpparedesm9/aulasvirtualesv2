@@ -15,16 +15,18 @@ import { useMarkRefunded } from '@/lib/platform-billing/hooks';
 import { PAGE_SIZE, qs } from '@/lib/platform-billing/query';
 import { useUnifiedPayments } from '@/lib/platform-withdrawals/hooks';
 import { unifiedPaymentsKey } from '@/lib/platform-withdrawals/keys';
-import { PAYMENT_TYPES, type PaymentType, type PaymentsPage, type UnifiedPaymentRow } from '@/lib/platform-withdrawals/types';
+import { PAYMENT_PROVIDERS, PAYMENT_TYPES, type PaymentProvider, type PaymentType, type PaymentsPage, type UnifiedPaymentRow } from '@/lib/platform-withdrawals/types';
 import { BillingPager } from '../billing-pager';
+import { ManualRefundDialog } from './manual-refund-dialog';
 
 const SEARCH_DELAY_MS = 350;
 const TYPE_TONE: Record<PaymentType, 'success' | 'info' | 'warning' | 'neutral'> = { PLATFORM_PLAN: 'success', ADDON_PACK: 'success', MEMBERSHIP: 'info', REFUND: 'warning', WITHDRAWAL: 'neutral' };
+const PROVIDER_TONE: Record<PaymentProvider, 'neutral' | 'accent'> = { PAYPAL: 'neutral', PAGOPLUX: 'accent' };
 
 export interface PaymentsViewProps {
   initial: PaymentsPage;
-  /** Filtros ya validados por la página (tipo, `YYYY-MM-DD`, identificador de institución y su id resuelto). */
-  type: PaymentType | ''; from: string; to: string; tenant: string; tenantId: string;
+  /** Filtros ya validados por la página (tipo, proveedor, `YYYY-MM-DD`, identificador de institución y su id resuelto). */
+  type: PaymentType | ''; provider: PaymentProvider | ''; from: string; to: string; tenant: string; tenantId: string;
   /** Hay un identificador pero no corresponde a ninguna institución activa: no se pide nada. */
   tenantUnresolved: boolean;
   page: number;
@@ -32,10 +34,12 @@ export interface PaymentsViewProps {
 
 /**
  * «Pagos» (spec C §5–§6, R13): cobros de planes y de membresías, reembolsos y retiros pagados, con totales del filtro.
- * El reembolso manual de A solo se ofrece en cobros de plan y de paquetes completados (en las membresías el backend responde 409).
+ * «Marcar reembolsado» (el reembolso real se hizo en PayPal) solo se ofrece en cobros de plan y de paquetes completados (en las membresías de
+ * PayPal el backend responde 409). Las membresías cobradas con PagoPlux se reembolsan fuera de la aplicación y aquí se asientan con «Reembolso manual».
+ * La columna y el filtro «Proveedor» distinguen PayPal de PagoPlux (los retiros no tienen proveedor).
  * Un fallo de carga muestra el error con reintento, nunca el texto de «sin pagos».
  */
-export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenantUnresolved, page }: PaymentsViewProps) {
+export function PaymentsView({ initial, type, provider, from, to, tenant, tenantId, tenantUnresolved, page }: PaymentsViewProps) {
   const t = useTranslations('platformBilling');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
@@ -47,15 +51,16 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
   const pathname = usePathname();
   const [text, setText] = useState(tenant);
   const [target, setTarget] = useState<UnifiedPaymentRow | null>(null);
-  const params = { type: type || undefined, from: dateToIso(from), to: dateToIso(to, true), tenantId: tenantId || undefined, page, size: PAGE_SIZE };
+  const [manualTarget, setManualTarget] = useState<UnifiedPaymentRow | null>(null);
+  const params = { type: type || undefined, provider: provider || undefined, from: dateToIso(from), to: dateToIso(to, true), tenantId: tenantId || undefined, page, size: PAGE_SIZE };
   const query = useUnifiedPayments(params, initial, !tenantUnresolved);
   const data = query.data;
   const refund = useMarkRefunded();
   const usd = (cents: number) => formatUsd(cents, locale);
 
-  const go = (next: Partial<{ type: string; from: string; to: string; tenant: string; page: number }>) => {
-    const n = { type, from, to, tenant, page: 0, ...next };
-    navigate.replace(`${pathname}${qs({ type: n.type, from: n.from, to: n.to, tenant: n.tenant, page: n.page || undefined })}`);
+  const go = (next: Partial<{ type: string; provider: string; from: string; to: string; tenant: string; page: number }>) => {
+    const n = { type, provider, from, to, tenant, page: 0, ...next };
+    navigate.replace(`${pathname}${qs({ type: n.type, provider: n.provider, from: n.from, to: n.to, tenant: n.tenant, page: n.page || undefined })}`);
   };
   // El identificador espera a que se deje de escribir antes de reescribir la URL.
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -89,15 +94,19 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
     toast({ title: te('generic'), tone: 'danger' });
   };
 
-  const filtered = Boolean(type || from || to || tenant);
+  const filtered = Boolean(type || provider || from || to || tenant);
   const rateLimited = isApiError(query.error) && (query.error.status === 429 || query.error.code === 'RATE_LIMITED');
   const totals = data?.totals;
   return (
     <div className="grid gap-7">
-      <div className="grid gap-6 sm:grid-cols-2 lg:max-w-4xl lg:grid-cols-4">
+      <div className="grid gap-6 sm:grid-cols-2 lg:max-w-6xl lg:grid-cols-5">
         <Field htmlFor="pay-type" label={t('filterType')}>
           <Select id="pay-type" value={type || 'ALL'} onValueChange={(v) => go({ type: v === 'ALL' ? '' : v })}
             options={[{ value: 'ALL', label: t('typeALL') }, ...PAYMENT_TYPES.map((p) => ({ value: p, label: t(`type${p}`) }))]} />
+        </Field>
+        <Field htmlFor="pay-provider" label={t('filterProvider')}>
+          <Select id="pay-provider" value={provider || 'ALL'} onValueChange={(v) => go({ provider: v === 'ALL' ? '' : v })}
+            options={[{ value: 'ALL', label: t('providerALL') }, ...PAYMENT_PROVIDERS.map((p) => ({ value: p, label: t(`provider${p}`) }))]} />
         </Field>
         <Field htmlFor="pay-from" label={t('filterFrom')}>
           <Input id="pay-from" type="date" value={from} max={to || undefined} onChange={(e) => go({ from: e.target.value, page: 0 })} />
@@ -143,7 +152,7 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
               <TableHeader>
                 <TableRow>
                   <TableHead>{t('colDate')}</TableHead><TableHead>{t('colTenant')}</TableHead><TableHead>{t('colType')}</TableHead>
-                  <TableHead>{t('colAmount')}</TableHead><TableHead>{t('colCommission')}</TableHead><TableHead>{t('colReference')}</TableHead>
+                  <TableHead>{t('colAmount')}</TableHead><TableHead>{t('colCommission')}</TableHead><TableHead>{t('colProvider')}</TableHead><TableHead>{t('colReference')}</TableHead>
                   <TableHead><span className="sr-only">{t('colActions')}</span></TableHead>
                 </TableRow>
               </TableHeader>
@@ -159,10 +168,14 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
                     </TableCell>
                     <TableCell className="tabular-nums">{usd(p.amountCents)}</TableCell>
                     <TableCell className="tabular-nums">{p.commissionCents === null ? '—' : usd(p.commissionCents)}</TableCell>
+                    <TableCell>{p.provider ? <Badge tone={PROVIDER_TONE[p.provider]}>{t(`provider${p.provider}`)}</Badge> : '—'}</TableCell>
                     <TableCell className="font-mono text-xs">{p.reference ?? '—'}</TableCell>
                     <TableCell className="text-right">
                       {(p.type === 'PLATFORM_PLAN' || p.type === 'ADDON_PACK') && p.status === 'COMPLETED' ? (
                         <Button variant="secondary" size="sm" onClick={() => setTarget(p)}>{t('markRefunded')}<span className="sr-only"> {p.tenantSlug}</span></Button>
+                      ) : null}
+                      {p.type === 'MEMBERSHIP' && p.provider === 'PAGOPLUX' && p.status === 'COMPLETED' ? (
+                        <Button variant="secondary" size="sm" onClick={() => setManualTarget(p)}>{t('manualRefund')}<span className="sr-only"> {p.tenantSlug}</span></Button>
                       ) : null}
                     </TableCell>
                   </TableRow>
@@ -181,6 +194,7 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
             confirmLabel={t('markRefunded')} cancelLabel={tc('cancel')} onConfirm={confirmRefund} onError={onRefundError} />
         ) : null}
       </AlertDialog>
+      <ManualRefundDialog payment={manualTarget} onClose={() => setManualTarget(null)} />
     </div>
   );
 }

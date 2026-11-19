@@ -57,6 +57,9 @@ export interface Problem {
   availableBytes?: number;
   limitBytes?: number;
   maxBytes?: number;
+  /** Reembolso manual de PagoPlux (409/422 de `POST /api/platform/payments/{id}/manual-refund`): motivo (`REFERENCE_TAKEN`, `EXCEEDS_REFUNDABLE`, `NOT_PAGOPLUX_MEMBERSHIP`, `TENANT_MISMATCH`) y lo que queda por reembolsar. */
+  reason?: string;
+  refundableCents?: number;
   /** Retiros (WITHDRAWAL_INSUFFICIENT, WITHDRAWAL_BELOW_MIN). */
   availableCents?: number;
   minCents?: number;

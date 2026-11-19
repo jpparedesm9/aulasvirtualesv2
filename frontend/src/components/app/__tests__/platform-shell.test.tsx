@@ -53,6 +53,8 @@ describe('PlatformShell', () => {
     expect(href('Planes')).toBe('/console/billing/plans');
     expect(href('Suscripciones')).toBe('/console/billing/subscriptions');
     expect(href('Pagos')).toBe('/console/billing/payments');
+    // «PagoPlux» (bandeja de revisión) cuelga de Cobros, justo después de «Pagos»; la de ajustes está en Servicios
+    expect(screen.getAllByRole('link', { name: 'PagoPlux' }).map((a) => a.getAttribute('href'))).toContain('/console/billing/pagoplux');
     expect(href('Cupones')).toBe('/console/billing/coupons');
     expect(href('Retiros')).toBe('/console/billing/withdrawals');
   });
