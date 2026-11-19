@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils/cn';
  */
 export function Fragment({ title, aside, className, children }: { title: string; aside?: string; className?: string; children: ReactNode }) {
   return (
-    <div aria-hidden className={cn('grid gap-4 rounded-xl bg-bg-surface p-6 shadow-md ring-1 ring-inset ring-border-subtle', className)}>
+    <div aria-hidden className={cn('grid grid-cols-[minmax(0,1fr)] gap-4 rounded-xl bg-bg-surface p-6 shadow-md ring-1 ring-inset ring-border-subtle', className)}>
       <div className="flex items-baseline justify-between gap-4 border-b border-border-subtle pb-4">
         <span className="truncate text-sm font-semibold text-fg-primary">{title}</span>
         {aside ? <span className="shrink-0 text-xs text-fg-muted">{aside}</span> : null}

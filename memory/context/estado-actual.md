@@ -8,6 +8,13 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
+## Rediseño estratégico de la landing (2026-11-19) — rama `claude/landing-page-green-cloud-logo-a59622`, SIN FUSIONAR
+
+**Pedido del usuario:** quitar las nubes decorativas (quedaban infantiles) y rediseñar la landing como software educativo premium. Decisión: [[0127-rediseno-estrategico-de-la-landing-sin-adornos]] (sigue a [[0126-marca-de-plataforma-verde-bosque-y-logo-de-nube]], que ya está en `main` y desplegada).
+- **Hecho:** hero limpio de dos columnas con vista previa estilo app y alta mejorada; secciones nuevas (diferenciadores, IA, seguridad y control), funciones en cinco grupos, pestañas por tipo con escenas distintas, precios comparables con definiciones, una sola FAQ, cierre corto; textos es/en (393 claves por idioma, paridad exacta); metadatos por idioma + canónica + Open Graph; Fraunces sin precarga; `QuickStart` eliminado.
+- **Verificado:** `tsc`, eslint, detector (sin hallazgos), 474 archivos / 5502 pruebas; sin scroll horizontal a 320/375/390/768/1024/1440 px; inglés sin restos; teclado y foco; revisión independiente del acabado.
+- **A confirmar con el dueño antes de desplegar:** reuniones en vivo (se activan por institución), cobro de membresías en producción, vídeo transcrito (servicio externo), y que los cupos de IA/reuniones aún no se aplican en producción (la FAQ describe el comportamiento diseñado). Sin `sitemap.xml`/`robots.txt` por la arquitectura multi-host.
+
 ## Landing en verde bosque y logo de nube (2026-11-19) — rama `claude/landing-page-green-cloud-logo-a59622`, SIN FUSIONAR
 
 **Pedido del usuario:** identidad más verde y logo de nube (referencia: nube blanca + «AulasVirtuales» sobre verde). Decisión: [[0126-marca-de-plataforma-verde-bosque-y-logo-de-nube]].

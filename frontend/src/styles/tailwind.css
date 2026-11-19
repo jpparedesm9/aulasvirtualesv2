@@ -118,7 +118,7 @@
 
 /* Valores por defecto (tema `aulas`) por si la hoja del tema no llega: la app nunca queda sin color. */
 :root {
-  --bg-app: #f7faf7; --bg-surface: #ffffff; --bg-sunken: #f0f5f1; --bg-elevated: #ffffff; --bg-sidebar: #f0f5f1; --bg-inverse: #14301f;
+  --bg-app: #faf9f5; --bg-surface: #ffffff; --bg-sunken: #eff4ec; --bg-elevated: #ffffff; --bg-sidebar: #eff4ec; --bg-inverse: #14301f;
   --fg-primary: #17221b; --fg-default: #27322b; --fg-muted: #5c685f; --fg-subtle: #7c887f; --fg-disabled: #b0bab3;
   --fg-on-brand: #ffffff; --fg-on-strong: #ffffff; --fg-link: #295d38; --fg-link-hover: #1f4a2c;
   --border-subtle: #dfe8e1; --border-default: #cbd7ce; --border-strong: #aab9ae; --border-focus: #3a7d4f;
@@ -151,12 +151,6 @@ body { background: var(--bg-app); color: var(--fg-default); font-family: var(--f
 @utility focus-ring { outline: 2px solid var(--border-focus); outline-offset: 2px; box-shadow: var(--shadow-focus); border-color: var(--border-focus); }
 /* Foco sobre las bandas de verde bosque (cabecera, hero, cierre, pie): el anillo verde no se distingue ahí, así que es blanco. */
 @utility focus-ring-inverse { outline: 2px solid #ffffff; outline-offset: 2px; }
-
-/* Nubes de fondo de las bandas verdes: derivan despacio una vez que la página carga; sin movimiento se quedan quietas. */
-@keyframes av-cloud-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(3rem, -0.75rem, 0); } }
-.av-cloud-a { animation: av-cloud-drift 38s ease-in-out infinite alternate; }
-.av-cloud-b { animation: av-cloud-drift 52s ease-in-out -20s infinite alternate-reverse; }
-@media (prefers-reduced-motion: reduce) { .av-cloud-a, .av-cloud-b { animation: none; } }
 
 /* Texto seleccionado con el acento del tema (en la plataforma, el verde bosque; en un campus, el color de esa institución). Las bandas de verde
    bosque de la landing lo invierten (`selection:bg-white`), porque ahí el acento sería del mismo color que el fondo. */

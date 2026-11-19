@@ -67,7 +67,7 @@ export function LandingNav({ links }: { links: NavLink[] }) {
         <a href="#top" aria-label="AulasVirtuales" className="shrink-0 rounded-sm focus-visible:focus-ring-inverse">
           <AulasLogo tone="on-dark" />
         </a>
-        <ul className="ml-4 hidden items-center gap-1 lg:flex">
+        <ul className="ml-4 hidden items-center gap-1 xl:flex">
           {links.map((l) => <li key={l.href}><a href={l.href} className={linkCls}>{l.label}</a></li>)}
         </ul>
         <div className="ml-auto flex items-center gap-3">
@@ -75,17 +75,21 @@ export function LandingNav({ links }: { links: NavLink[] }) {
             className="h-control min-w-control rounded-md px-4 text-sm font-medium text-forest-100 transition-colors hover:bg-white/10 hover:text-white focus-visible:focus-ring-inverse max-sm:hidden">
             {LOCALE_NAMES[other]}
           </button>
-          <a href="#entrar" className={cn(linkCls, 'hidden font-medium text-white lg:inline-flex')}>{t('navEnter')}</a>
-          <FocusLink className={cn(buttonVariants({ size: 'md' }), 'bg-white text-forest-700 hover:bg-forest-50 active:bg-forest-100 focus-visible:focus-ring-inverse')}>{t('cta')}</FocusLink>
+          <a href="#entrar" className={cn(linkCls, 'hidden font-medium text-white md:inline-flex')}>{t('navEnter')}</a>
+          {/* En pantallas muy estrechas (≈ 350 px o menos) el botón no cabe junto al logotipo y al menú: pasa a ser la primera opción del menú desplegable. */}
+          <FocusLink className={cn(buttonVariants({ size: 'md' }), 'bg-white text-forest-700 hover:bg-forest-50 active:bg-forest-100 focus-visible:focus-ring-inverse max-[21.875rem]:hidden')}>{t('cta')}</FocusLink>
           <button type="button" aria-expanded={open} aria-controls="landing-menu" aria-label={open ? t('closeMenu') : t('menu')} onClick={() => setOpen((v) => !v)}
-            className="grid size-control place-items-center rounded-md bg-white/10 text-white hover:bg-white/15 focus-visible:focus-ring-inverse lg:hidden">
+            className="grid size-control place-items-center rounded-md bg-white/10 text-white hover:bg-white/15 focus-visible:focus-ring-inverse xl:hidden">
             {open ? <X aria-hidden className="size-icon-lg" /> : <Menu aria-hidden className="size-icon-lg" />}
           </button>
         </div>
       </nav>
       {open ? (
-        <div id="landing-menu" className="border-t border-white/10 bg-forest-600 px-6 pb-6 pt-4 sm:px-9 lg:hidden">
+        <div id="landing-menu" className="border-t border-white/10 bg-forest-600 px-6 pb-6 pt-4 sm:px-9 xl:hidden">
           <ul className="grid gap-1">
+            <li className="min-[21.9rem]:hidden">
+              <FocusLink className={cn(buttonVariants({ size: 'lg' }), 'w-full bg-white text-forest-700 hover:bg-forest-50 focus-visible:focus-ring-inverse')}>{t('cta')}</FocusLink>
+            </li>
             {[...links, { href: '#entrar', label: t('navEnter') }].map((l) => (
               <li key={l.href}><a href={l.href} onClick={() => setOpen(false)} className="block rounded-md px-5 py-5 text-base text-white hover:bg-white/10 focus-visible:focus-ring-inverse">{l.label}</a></li>
             ))}
