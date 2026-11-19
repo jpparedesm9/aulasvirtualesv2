@@ -1,30 +1,36 @@
 'use client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import {
-  Alert, AlertDialog, AlertDialogContent, Badge, Button, Dialog, DialogContent, DialogFooter, EmptyState, Field, Select, Skeleton, Table, TableBody,
-  TableCell, TableHead, TableHeader, TableRow, Textarea, useToast,
+  Alert, AlertDialog, AlertDialogContent, Badge, Button, Dialog, DialogContent, DialogFooter, EmptyState, Field, Input, Select, Skeleton, Table,
+  TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useToast,
 } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
-import { formatUsd } from '@/lib/billing/money';
-import { useDiscardInboxEvent, useLinkInboxEvent, usePagoPluxInbox, useReleaseInboxIntent } from '@/lib/platform-pagoplux/hooks';
+import { formatUsd, parseUsdToCents } from '@/lib/billing/money';
+import { centsToUsd } from '@/lib/platform-billing/format';
+import {
+  useDiscardInboxEvent, useLinkInboxEvent, usePagoPluxInbox, useRegisterQuarantineNotice, useReleaseInboxIntent, useSendIntentToReview,
+} from '@/lib/platform-pagoplux/hooks';
 import { pagoPluxInboxKey } from '@/lib/platform-pagoplux/keys';
 import {
-  NOTE_MAX, PAGOPLUX_PAID_STATE, type InboxCandidate, type InboxEvent, type InboxIntent, type PagoPluxInbox,
+  AMOUNT_CENTS_MAX, NOTE_MAX, PAGOPLUX_PAID_STATE, TRANSACTION_ID_MAX, type InboxCandidate, type InboxEvent, type InboxIntent, type OtherStateNotice,
+  type PagoPluxInbox, type RegisterNoticeBody, type StuckIntent,
 } from '@/lib/platform-pagoplux/types';
-import { checkFreeText } from '@/lib/platform-withdrawals/validate';
+import { checkFreeText, type FreeTextResult } from '@/lib/platform-withdrawals/validate';
 
 type Translate = ReturnType<typeof useTranslations>;
 const SEPARATOR = ' · ';
 
 /**
- * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos de pago sin pedido, pedidos en revisión y, solo para leer, pedidos
- * atascados (reclamados sin aviso o liquidándose sin terminar) y avisos con un estado distinto de PAGADO, más los que llegaron con
- * credenciales válidas pero ilegibles (cuarentena), con resalte si su pedido ya está cobrado. Una persona decide cada caso: vincular el
- * aviso a su pedido (el backend revalida el importe y liquida), descartarlo con una nota o liberar la transacción de un pedido que tomó la
- * de otro pagador. Solo muestra los campos que devuelve el API (nunca datos del pagador). Un fallo de carga muestra el error con reintento,
- * nunca el texto de «bandeja vacía».
+ * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos de pago sin pedido, pedidos en revisión, pedidos atascados (reclamados sin aviso
+ * o liquidándose sin terminar) y avisos con un estado distinto de PAGADO, más los que llegaron con credenciales válidas pero ilegibles
+ * (cuarentena), con resalte si su pedido ya está cobrado. Una persona decide cada caso: vincular el aviso a su pedido (el backend revalida el
+ * importe y liquida), descartarlo con una nota, liberar la transacción de un pedido que tomó la de otro pagador, registrar como aviso sin
+ * casar un PAGADO de cuarentena (con el id y el importe que ella confirma en el panel de PagoPlux; no liquida nada) o mandar a revisión un
+ * pedido reclamado que se quedó sin aviso (deja de bloquear pagos nuevos, conserva su transacción). Ninguna de esas acciones da acceso por sí
+ * sola: solo «Vincular» liquida. Solo muestra los campos que devuelve el API (nunca datos del pagador). Un fallo de carga muestra el error
+ * con reintento, nunca el texto de «bandeja vacía».
  */
 export function InboxView({ initial }: { initial: PagoPluxInbox }) {
   const t = useTranslations('platformPagoPluxInbox');
@@ -38,14 +44,20 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
   const link = useLinkInboxEvent();
   const discard = useDiscardInboxEvent();
   const release = useReleaseInboxIntent();
+  const register = useRegisterQuarantineNotice();
+  const review = useSendIntentToReview();
   const [linking, setLinking] = useState<InboxEvent | null>(null);
   const [discarding, setDiscarding] = useState<InboxEvent | null>(null);
   const [releasing, setReleasing] = useState<InboxIntent | null>(null);
+  const [registering, setRegistering] = useState<OtherStateNotice | null>(null);
+  const [reviewing, setReviewing] = useState<StuckIntent | null>(null);
   const data = query.data;
   const usd = (cents: number) => formatUsd(cents, locale);
   const when = (iso: string) => f.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' });
   /** Un 409 (o un fallo a medias) significa que la bandeja ya cambió: se vuelve a leer para que no muestre lo ya tratado. */
   const refresh = () => { void qc.invalidateQueries({ queryKey: pagoPluxInboxKey }); };
+  /** Un 422 (un dato mal tecleado) no cambia la bandeja: se corrige en el diálogo sin releerla; cualquier otro fallo sí puede haberla cambiado. */
+  const refreshUnlessRejected = (e: unknown) => { if (!(isApiError(e) && e.status === 422)) refresh(); };
 
   const submitLink = async (event: InboxEvent, intentId: string) => {
     try {
@@ -64,6 +76,34 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
       setDiscarding(null);
     } catch (e) {
       refresh();
+      throw e;
+    }
+  };
+  const submitRegister = async (notice: OtherStateNotice, body: RegisterNoticeBody) => {
+    try {
+      const result = await register.mutateAsync({ noticeId: notice.id, ...body });
+      // `created = false`: esa transacción ya tenía un aviso PAGADO; no se duplicó y la fila se resolvió igual, y la persona debe saberlo
+      toast(result?.created === false ? { title: t('registeredExisting'), tone: 'info' } : { title: t('registered'), tone: 'success' });
+      setRegistering(null);
+    } catch (e) {
+      refreshUnlessRejected(e);
+      throw e;
+    }
+  };
+  const submitReview = async (intent: StuckIntent, note: string) => {
+    try {
+      await review.mutateAsync({ intentId: intent.id, note });
+      toast({ title: t('sentToReview'), tone: 'success' });
+      setReviewing(null);
+    } catch (e) {
+      if (isApiError(e) && (e.status === 409 || e.status === 404)) {
+        // el pedido ya no es un reclamado atascado (llegó su aviso, se está liquidando, ya está en revisión...): la acción no aplica, se cierra y la bandeja se corrige sola
+        setReviewing(null);
+        refresh();
+        toast({ title: t('errReviewConflict'), tone: 'danger' });
+        return;
+      }
+      refreshUnlessRejected(e);
       throw e;
     }
   };
@@ -195,6 +235,7 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
                 <TableHead>{t('colReference')}</TableHead><TableHead>{t('colPurpose')}</TableHead><TableHead>{t('colAmount')}</TableHead>
                 <TableHead>{t('colTenant')}</TableHead><TableHead>{t('colState')}</TableHead><TableHead>{t('colSince')}</TableHead>
                 <TableHead>{t('colNote')}</TableHead>
+                <TableHead><span className="sr-only">{t('colActions')}</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -207,6 +248,14 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
                   <TableCell><Badge tone="warning">{t(`statuses.${i.status}`)}</Badge></TableCell>
                   <TableCell>{when(i.since)}</TableCell>
                   <TableCell className="font-mono text-xs">{i.note ?? '—'}</TableCell>
+                  <TableCell>
+                    <div className="flex justify-end">
+                      {/* solo un reclamado sin aviso: uno que se está liquidando o ya pagado nunca retrocede (el backend responde 409) */}
+                      {i.status === 'CLAIMED' ? (
+                        <Button variant="secondary" size="sm" onClick={() => setReviewing(i)}>{t('sendToReview')}<span className="sr-only"> {i.purposeRef ?? i.id}</span></Button>
+                      ) : null}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -225,6 +274,7 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
               <TableRow>
                 <TableHead>{t('colTransaction')}</TableHead><TableHead>{t('colAmount')}</TableHead><TableHead>{t('colState')}</TableHead>
                 <TableHead>{t('colKind')}</TableHead><TableHead>{t('colNote')}</TableHead><TableHead>{t('colOrder')}</TableHead><TableHead>{t('colDate')}</TableHead>
+                <TableHead><span className="sr-only">{t('colActions')}</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -255,6 +305,14 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
                     ) : <span className="text-fg-muted">{n.kind === 'EVENT' ? t('noOrder') : '—'}</span>}
                   </TableCell>
                   <TableCell>{when(n.receivedAt)}</TableCell>
+                  <TableCell>
+                    <div className="flex justify-end">
+                      {/* solo el PAGADO de cuarentena: el único rastro de un cobro que no se aplicó; un aviso guardado ya está en «Avisos sin casar» o casado */}
+                      {n.kind === 'QUARANTINE' && n.state === PAGOPLUX_PAID_STATE ? (
+                        <Button variant="secondary" size="sm" onClick={() => setRegistering(n)}>{t('register')}<span className="sr-only"> {n.transactionId ?? t('noTransaction')}</span></Button>
+                      ) : null}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -274,6 +332,18 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
             onSubmit={(note) => submitDiscard(discarding, note)} onCancel={() => setDiscarding(null)} />
         ) : null}
       </Dialog>
+      <Dialog open={registering !== null} onOpenChange={(o) => { if (!o && !register.isPending) setRegistering(null); }}>
+        {registering ? (
+          <RegisterDialogContent notice={registering} pending={register.isPending}
+            onSubmit={(body) => submitRegister(registering, body)} onCancel={() => setRegistering(null)} />
+        ) : null}
+      </Dialog>
+      <Dialog open={reviewing !== null} onOpenChange={(o) => { if (!o && !review.isPending) setReviewing(null); }}>
+        {reviewing ? (
+          <ReviewDialogContent intent={reviewing} amount={usd(reviewing.amountCents)} pending={review.isPending}
+            onSubmit={(note) => submitReview(reviewing, note)} onCancel={() => setReviewing(null)} />
+        ) : null}
+      </Dialog>
       <AlertDialog open={releasing !== null} onOpenChange={(o) => { if (!o) setReleasing(null); }}>
         {releasing ? (
           <AlertDialogContent title={t('releaseTitle')} description={t('releaseBody', { transaction: releasing.transactionId ?? '', reference: releasing.purposeRef ?? releasing.id })}
@@ -284,7 +354,7 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
   );
 }
 
-/** Mensaje en el propio diálogo de lo que falló al llamar al backend (`link`/`discard`); `conflict` es el texto del 409 (o del 404: ya no existe). */
+/** Mensaje en el propio diálogo de lo que falló al llamar al backend (vincular, descartar, registrar, enviar a revisión); `conflict` es el texto del 409 (o del 404: ya no existe). */
 function failureMessage(e: unknown, te: Translate, conflict: string): string {
   if (!isApiError(e)) return te('network');
   if (e.status === 409 || e.status === 404) return conflict;
@@ -340,10 +410,27 @@ function LinkDialogContent({ event, intents, amount, pending, when, onSubmit, on
   );
 }
 
-interface DiscardDialogProps { event: InboxEvent; amount: string; pending: boolean; onSubmit: (note: string) => Promise<void>; onCancel: () => void }
+/** Mensaje por campo de lo que `checkFreeText` rechazó en una nota (las mismas reglas del servidor). */
+function noteProblem(check: Extract<FreeTextResult, { ok: false }>, t: Translate): string {
+  return check.error === 'required' ? t('errNoteRequired') : check.error === 'tooLong' ? t('errNoteTooLong', { max: NOTE_MAX }) : t('errNoteChars');
+}
 
-/** «Descartar con nota»: la nota es obligatoria (el botón queda apagado mientras esté vacía) y se valida con las reglas del servidor. */
-function DiscardDialogContent({ event, amount, pending, onSubmit, onCancel }: DiscardDialogProps) {
+interface NoteDialogProps {
+  /** Prefijo de los `id` del campo (cada diálogo tiene el suyo: el lector de pantalla y las pruebas lo distinguen). */
+  idPrefix: string; title: string; description: string; label: string; help: string; submitLabel: string;
+  /** Texto del 409/404 que se muestra en el propio diálogo. */
+  conflict: string;
+  /** Aviso adicional sobre el formulario (cuándo usar la acción). */
+  hint?: ReactNode;
+  pending: boolean; onSubmit: (note: string) => Promise<void>; onCancel: () => void;
+}
+
+/**
+ * Diálogo de una acción que pide solo una nota («Descartar» y «Enviar a revisión»): la nota es obligatoria (el botón queda apagado mientras
+ * esté vacía) y se valida con las reglas del servidor antes de enviar. El estado se reinicia en cada apertura porque el contenido se monta al
+ * abrir; Escape y el clic fuera no lo cierran mientras envía.
+ */
+function NoteDialogContent({ idPrefix, title, description, label, help, submitLabel, conflict, hint, pending, onSubmit, onCancel }: NoteDialogProps) {
   const t = useTranslations('platformPagoPluxInbox');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
@@ -355,24 +442,155 @@ function DiscardDialogContent({ event, amount, pending, onSubmit, onCancel }: Di
     if (pending) return;
     const check = checkFreeText(note, NOTE_MAX);
     if (!check.ok) {
-      setFieldError(check.error === 'required' ? t('errNoteRequired') : check.error === 'tooLong' ? t('errNoteTooLong', { max: NOTE_MAX }) : t('errNoteChars'));
+      setFieldError(noteProblem(check, t));
       return;
     }
     setFieldError(null);
     setError(null);
-    try { await onSubmit(check.value); } catch (e) { setError(failureMessage(e, te, t('errDiscardConflict'))); }
+    try { await onSubmit(check.value); } catch (e) { setError(failureMessage(e, te, conflict)); }
   };
   return (
-    <DialogContent title={t('discardTitle')} description={t('discardBody', { transaction: event.transactionId, amount })}
+    <DialogContent title={title} description={description}
       onEscapeKeyDown={(e) => { if (pending) e.preventDefault(); }} onInteractOutside={(e) => { if (pending) e.preventDefault(); }}>
       <form noValidate onSubmit={(e) => { void submit(e); }} className="grid gap-6">
-        <Field htmlFor="pp-discard-note" label={t('discardNote')} help={t('discardNoteHelp', { max: NOTE_MAX })} error={fieldError ?? undefined}>
-          <Textarea id="pp-discard-note" maxLength={NOTE_MAX} value={note} disabled={pending} onChange={(ev) => { setNote(ev.target.value); setFieldError(null); }} />
+        {hint ? <Alert tone="info">{hint}</Alert> : null}
+        <Field htmlFor={`${idPrefix}-note`} label={label} help={help} error={fieldError ?? undefined}>
+          <Textarea id={`${idPrefix}-note`} maxLength={NOTE_MAX} value={note} disabled={pending} onChange={(ev) => { setNote(ev.target.value); setFieldError(null); }} />
         </Field>
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <DialogFooter className="mt-0">
           <Button variant="secondary" disabled={pending} onClick={onCancel}>{tc('cancel')}</Button>
-          <Button type="submit" loading={pending} disabled={note.trim() === ''}>{t('discardSubmit')}</Button>
+          <Button type="submit" loading={pending} disabled={note.trim() === ''}>{submitLabel}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+interface DiscardDialogProps { event: InboxEvent; amount: string; pending: boolean; onSubmit: (note: string) => Promise<void>; onCancel: () => void }
+
+/** «Descartar con nota»: cierra el aviso sin liquidar nada. */
+function DiscardDialogContent({ event, amount, pending, onSubmit, onCancel }: DiscardDialogProps) {
+  const t = useTranslations('platformPagoPluxInbox');
+  return (
+    <NoteDialogContent idPrefix="pp-discard" title={t('discardTitle')} description={t('discardBody', { transaction: event.transactionId, amount })}
+      label={t('discardNote')} help={t('discardNoteHelp', { max: NOTE_MAX })} submitLabel={t('discardSubmit')} conflict={t('errDiscardConflict')}
+      pending={pending} onSubmit={onSubmit} onCancel={onCancel} />
+  );
+}
+
+interface ReviewDialogProps { intent: StuckIntent; amount: string; pending: boolean; onSubmit: (note: string) => Promise<void>; onCancel: () => void }
+
+/**
+ * «Enviar a revisión»: un pedido reclamado que no recibe su aviso. Explica qué cambia (deja de bloquear pagos nuevos de la misma referencia,
+ * conserva su transacción y un aviso PAGADO posterior aún lo liquida) y cuándo usarla (cuando el pago no está llegando). El 409/404 lo
+ * resuelve quien abre el diálogo (cierra, relee y avisa), así que `conflict` solo cubre el caso improbable de que llegue hasta aquí.
+ */
+function ReviewDialogContent({ intent, amount, pending, onSubmit, onCancel }: ReviewDialogProps) {
+  const t = useTranslations('platformPagoPluxInbox');
+  return (
+    <NoteDialogContent idPrefix="pp-review" title={t('reviewTitle')} description={t('reviewBody', { reference: intent.purposeRef ?? intent.id, amount })}
+      hint={t('reviewHint')} label={t('reviewNote')} help={t('reviewNoteHelp', { max: NOTE_MAX })} submitLabel={t('reviewSubmit')}
+      conflict={t('errReviewConflict')} pending={pending} onSubmit={onSubmit} onCancel={onCancel} />
+  );
+}
+
+/** Controles, caracteres de formato Unicode (espacio de ancho cero, marcas de dirección...) y separadores de línea y de párrafo: no se ven y harían que el id no coincida con el del panel. */
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+type RegisterField = 'transactionId' | 'amount' | 'note';
+type RegisterErrors = Partial<Record<RegisterField, string>>;
+/** Propiedad `field` del 422 del backend → campo del formulario (el importe viaja como `amountCents`). */
+const SERVER_FIELDS = new Map<string, RegisterField>([['transactionId', 'transactionId'], ['amountCents', 'amount'], ['note', 'note']]);
+
+/** Lo que dice un campo rechazado, sea por la comprobación local o por el 422 del servidor tras haberla pasado. */
+function registerRejection(field: RegisterField, t: Translate): string {
+  return field === 'transactionId' ? t('errTransactionInvalid', { max: TRANSACTION_ID_MAX }) : field === 'amount' ? t('errAmountInvalid') : t('errNoteChars');
+}
+
+/**
+ * Valida lo que se teclea en «Registrar aviso» con las reglas del backend (R5): el id recortado, de 1 a 128 caracteres y sin invisibles; el
+ * importe en dólares → centavos enteros de 1 a `Integer.MAX_VALUE` (sin separador de miles: `1,234` no es 1234); la nota de 1 a 500. Devuelve
+ * el cuerpo listo para enviar o un mensaje por campo; en ningún caso llama al backend.
+ */
+function checkRegister(input: { transactionId: string; amount: string; note: string }, t: Translate, locale: string):
+  { ok: true; body: RegisterNoticeBody } | { ok: false; errors: RegisterErrors } {
+  const errors: RegisterErrors = {};
+  const transactionId = input.transactionId.trim();
+  if (!transactionId) errors.transactionId = t('errTransactionRequired');
+  else if (transactionId.length > TRANSACTION_ID_MAX || HIDDEN_CHARACTERS.test(transactionId)) errors.transactionId = registerRejection('transactionId', t);
+  let amountCents: number | null = null;
+  if (input.amount.trim() === '') errors.amount = t('errAmountRequired');
+  else {
+    const parsed = parseUsdToCents(input.amount);
+    if (parsed === null || parsed <= 0) errors.amount = registerRejection('amount', t);
+    else if (parsed > AMOUNT_CENTS_MAX) errors.amount = t('errAmountTooBig', { max: formatUsd(AMOUNT_CENTS_MAX, locale) });
+    else amountCents = parsed;
+  }
+  const note = checkFreeText(input.note, NOTE_MAX);
+  if (!note.ok) errors.note = noteProblem(note, t);
+  if (errors.transactionId || amountCents === null || !note.ok) return { ok: false, errors };
+  return { ok: true, body: { transactionId, amountCents, note: note.value } };
+}
+
+interface RegisterDialogProps { notice: OtherStateNotice; pending: boolean; onSubmit: (body: RegisterNoticeBody) => Promise<void>; onCancel: () => void }
+
+/**
+ * «Registrar aviso»: crea un aviso PAGADO sin casar a partir de una fila de cuarentena con el id de la transacción y el importe que la
+ * persona confirma en el panel de PagoPlux (se ofrecen los que se pudieron leer de la fila). No liquida nada: después hay que vincularlo a su
+ * pedido. El importe se teclea en dólares y viaja en centavos enteros (`parseUsdToCents`, sin coma flotante); cada campo se valida antes de
+ * enviar y un 422 con `field` marca el campo que rechazó el servidor. El estado se reinicia en cada apertura (el contenido se monta al abrir).
+ */
+function RegisterDialogContent({ notice, pending, onSubmit, onCancel }: RegisterDialogProps) {
+  const t = useTranslations('platformPagoPluxInbox');
+  const tc = useTranslations('common');
+  const te = useTranslations('errors');
+  const locale = useLocale();
+  const [transactionId, setTransactionId] = useState(notice.transactionId ?? '');
+  const [amount, setAmount] = useState(notice.amountCents === null ? '' : centsToUsd(notice.amountCents));
+  const [note, setNote] = useState('');
+  const [errors, setErrors] = useState<RegisterErrors>({});
+  const [error, setError] = useState<string | null>(null);
+  const clearError = (field: RegisterField) => setErrors((prev) => ({ ...prev, [field]: undefined }));
+
+  const submit = async (ev: FormEvent) => {
+    ev.preventDefault();
+    if (pending) return;
+    const checked = checkRegister({ transactionId, amount, note }, t, locale);
+    if (!checked.ok) {
+      setErrors(checked.errors);
+      return;
+    }
+    setErrors({});
+    setError(null);
+    try {
+      await onSubmit(checked.body);
+    } catch (e) {
+      const field = isApiError(e) && e.status === 422 && typeof e.problem?.field === 'string' ? SERVER_FIELDS.get(e.problem.field) : undefined;
+      if (field) setErrors({ [field]: registerRejection(field, t) });
+      else setError(failureMessage(e, te, t('errRegisterConflict')));
+    }
+  };
+  return (
+    <DialogContent title={t('registerTitle')} description={t('registerBody')}
+      onEscapeKeyDown={(e) => { if (pending) e.preventDefault(); }} onInteractOutside={(e) => { if (pending) e.preventDefault(); }}>
+      <form noValidate onSubmit={(e) => { void submit(e); }} className="grid gap-6">
+        <Field htmlFor="pp-register-transaction" label={t('registerTransaction')} help={t('registerTransactionHelp', { max: TRANSACTION_ID_MAX })}
+          error={errors.transactionId} required requiredLabel={tc('required')}>
+          <Input id="pp-register-transaction" autoComplete="off" spellCheck={false} value={transactionId} disabled={pending}
+            onChange={(ev) => { setTransactionId(ev.target.value); clearError('transactionId'); }} />
+        </Field>
+        <Field htmlFor="pp-register-amount" label={t('registerAmount')} help={t('registerAmountHelp')} error={errors.amount} required requiredLabel={tc('required')}>
+          <Input id="pp-register-amount" inputMode="decimal" autoComplete="off" value={amount} disabled={pending}
+            onChange={(ev) => { setAmount(ev.target.value); clearError('amount'); }} />
+        </Field>
+        <Field htmlFor="pp-register-note" label={t('registerNote')} help={t('registerNoteHelp', { max: NOTE_MAX })} error={errors.note} required requiredLabel={tc('required')}>
+          <Textarea id="pp-register-note" maxLength={NOTE_MAX} value={note} disabled={pending} onChange={(ev) => { setNote(ev.target.value); clearError('note'); }} />
+        </Field>
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+        <DialogFooter className="mt-0">
+          <Button variant="secondary" disabled={pending} onClick={onCancel}>{tc('cancel')}</Button>
+          <Button type="submit" loading={pending}>{t('registerSubmit')}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

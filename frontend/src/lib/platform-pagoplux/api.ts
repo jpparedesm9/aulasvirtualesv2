@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { LinkResult, PagoPluxInbox } from './types';
+import type { LinkResult, PagoPluxInbox, RegisterNoticeBody, RegisterResult } from './types';
 
 const enc = encodeURIComponent;
 
@@ -12,4 +12,15 @@ export const platformPagoPluxApi = {
   discard: (eventId: string, note: string) => api.post<void>(`platform/pagoplux/inbox/events/${enc(eventId)}/discard`, { note }),
   /** Suelta la transacción de un pedido en revisión: su aviso vuelve a la bandeja sin casar. */
   release: (intentId: string) => api.post<void>(`platform/pagoplux/inbox/intents/${enc(intentId)}/release`),
+  /**
+   * «Registrar aviso»: convierte una fila de cuarentena `PAGADO` en un aviso abierto y sin casar (no liquida nada). `noticeId` es el `id` de la
+   * fila `QUARANTINE`. 422 con `field` (`transactionId`, `amountCents` o `note`); 404 si la fila no existe; 409 si ya se resolvió o no es `PAGADO`.
+   */
+  registerNotice: (noticeId: string, body: RegisterNoticeBody) =>
+    api.post<RegisterResult>(`platform/pagoplux/inbox/quarantine/${enc(noticeId)}/register`, body),
+  /**
+   * «Enviar a revisión»: un pedido `CLAIMED` atascado pasa a `REVIEW` conservando su transacción. La nota es obligatoria (como la de descartar).
+   * 404 si el pedido no existe; 409 si ya no es un reclamado atascado (un `SETTLING` o un `PAID` nunca retroceden).
+   */
+  sendToReview: (intentId: string, note: string) => api.post<void>(`platform/pagoplux/inbox/intents/${enc(intentId)}/review`, { note }),
 };

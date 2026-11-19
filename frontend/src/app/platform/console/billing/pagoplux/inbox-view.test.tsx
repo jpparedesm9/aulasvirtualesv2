@@ -1,5 +1,5 @@
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { formatUsd } from '@/lib/billing/money';
 import type { InboxCandidate, InboxEvent, InboxIntent, OtherStateNotice, PagoPluxInbox, StuckIntent } from '@/lib/platform-pagoplux/types';
 import { InboxView } from './inbox-view';
@@ -328,7 +328,7 @@ describe('InboxView', () => {
     await waitFor(() => expect(reads().length).toBeGreaterThan(0));
   });
 
-  it('lists stuck orders read only, oldest first as the backend sends them', async () => {
+  it('lists stuck orders oldest first as the backend sends them, with an action only on the claimed one', async () => {
     const withStuck: PagoPluxInbox = {
       ...INBOX,
       stuck: [stuck({}), stuck({ id: 'st-2', tenantSlug: null, purpose: 'MEMBERSHIP', purposeRef: 'M-20', amountCents: 900, status: 'SETTLING',
@@ -345,8 +345,10 @@ describe('InboxView', () => {
     expect(within(settling).getByText('Liquidándose')).toBeInTheDocument();
     expect(within(settling).getByText('Ya no existe')).toBeInTheDocument();
     expect(within(settling).getByText('java.lang.IllegalStateException')).toBeInTheDocument();
-    // solo lectura: ninguna acción
-    expect(within(table).queryAllByRole('button')).toHaveLength(0);
+    // la única acción es «Enviar a revisión» y solo en el reclamado: el que se está liquidando no la tiene
+    expect(within(table).getAllByRole('button')).toHaveLength(1);
+    expect(within(claimed).getByRole('button', { name: /Enviar a revisión/ })).toBeInTheDocument();
+    expect(within(settling).queryByRole('button')).toBeNull();
     await expectNoA11yViolations(container);
   });
 
@@ -423,8 +425,9 @@ describe('InboxView', () => {
     expect(within(table).getAllByText(unapplied)).toHaveLength(1);
     for (const stored of [paid, settling, review, noOrder]) expect(within(stored).queryByText(unapplied)).toBeNull();
 
-    // solo lectura, en el orden en que llega del backend, y sin romper las otras listas
-    expect(within(table).queryAllByRole('button')).toHaveLength(0);
+    // la única acción es «Registrar aviso» y solo en la fila PAGADO de cuarentena; el orden es el del backend y las otras listas siguen a la vista
+    expect(within(table).getAllByRole('button')).toHaveLength(1);
+    expect(within(quarantined).getByRole('button', { name: /Registrar aviso/ })).toBeInTheDocument();
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(OTHER_STATES.length);
     expect(rows[0]).toHaveTextContent('TX-5001');
@@ -489,5 +492,348 @@ describe('InboxView', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(opener).toHaveFocus());
     expect(writes()).toHaveLength(0);
+  });
+
+  describe('«Registrar aviso» (cuarentena PAGADO)', () => {
+    const WITH_OTHER: PagoPluxInbox = { ...INBOX, otherStates: OTHER_STATES };
+    const registerUrl = '/bff/platform/pagoplux/inbox/quarantine/os-5/register';
+    const row = (name: RegExp) => screen.getByRole('row', { name });
+    /** Abre el diálogo desde la fila `TX-5005` (cuarentena PAGADO, 7,00 USD) y devuelve el diálogo y sus tres campos. */
+    async function openRegister() {
+      await userEvent.click(within(row(/TX-5005/)).getByRole('button', { name: /Registrar aviso/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Registrar el aviso de pago' });
+      return {
+        dialog,
+        transaction: within(dialog).getByRole('textbox', { name: /Id de la transacción/ }),
+        amount: within(dialog).getByRole('textbox', { name: /Importe/ }),
+        note: within(dialog).getByRole('textbox', { name: /Nota/ }),
+        submit: within(dialog).getByRole('button', { name: 'Registrar aviso' }),
+      };
+    }
+    const registered = 'Aviso registrado: ya está en «Avisos sin casar».';
+    const alreadyRegistered = 'Esa transacción ya tenía un aviso de pago registrado: no se creó otro y la fila de cuarentena quedó resuelta.';
+    const amountInvalid = 'Escribe un importe mayor que 0, con punto o coma y hasta dos decimales, sin separador de miles.';
+
+    it('showsRegisterOnlyOnPaidQuarantineRows', async () => {
+      // un aviso guardado nunca llega PAGADO, pero el botón mira también el origen y no solo el estado
+      const rows = [...OTHER_STATES, other({ id: 'os-8', transactionId: 'TX-5008', state: 'PAGADO' })];
+      const { container } = render(<InboxView initial={{ ...INBOX, otherStates: rows }} />);
+      const table = screen.getByRole('table', { name: 'Avisos con otro estado' });
+      expect(within(table).getByRole('columnheader', { name: 'Acciones' })).toBeInTheDocument();
+      const buttons = within(table).getAllByRole('button');
+      expect(buttons).toHaveLength(1);
+      expect(within(row(/TX-5005/)).getByRole('button', { name: /^Registrar aviso\s*TX-5005$/ })).toBe(buttons[0]);
+      // cuarentena de otro estado, cuarentena sin nada legible, avisos guardados (también uno PAGADO): ninguno lo ofrece
+      for (const tx of [/TX-5001/, /TX-5002/, /TX-5003/, /TX-5004/, /TX-5007/, /TX-5008/]) expect(within(row(tx)).queryByRole('button')).toBeNull();
+      const unreadable = within(table).getAllByRole('row').find((r) => within(r).queryByText('El cuerpo no es JSON'))!;
+      expect(within(unreadable).queryByRole('button')).toBeNull();
+      await expectNoA11yViolations(container);
+    });
+
+    it('registerDialogPrefillsAndPostsCents', async () => {
+      // 12,50 y 12.50 son el mismo importe; la nota viaja recortada
+      for (const typed of ['12,50', '12.50']) {
+        calls = [];
+        mockBackend(() => Response.json({ eventId: 'ev-9', created: true }));
+        const { unmount } = render(<InboxView initial={WITH_OTHER} />);
+        const { dialog, transaction, amount, note, submit } = await openRegister();
+        // se abre con lo que se pudo leer de la fila: el id y el importe (7,00)
+        expect(transaction).toHaveValue('TX-5005');
+        expect(amount).toHaveValue('7.00');
+        expect(note).toHaveValue('');
+        await userEvent.clear(amount);
+        await userEvent.type(amount, typed);
+        await userEvent.type(note, '  Confirmado en el panel de PagoPlux  ');
+        expect(writes()).toHaveLength(0);
+        await userEvent.click(submit);
+        await waitFor(() => expect(writes()).toEqual([{
+          url: registerUrl, method: 'POST', body: { transactionId: 'TX-5005', amountCents: 1_250, note: 'Confirmado en el panel de PagoPlux' },
+        }]));
+        await waitFor(() => expect(dialog).not.toBeInTheDocument());
+        expect(await screen.findByText(registered)).toBeInTheDocument();
+        await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+        await waitFor(() => expect(screen.queryByRole('row', { name: /TX-5005/ })).toBeNull());
+        unmount();
+      }
+      // el aviso ya existía: otro mensaje, y el diálogo también se cierra
+      calls = [];
+      mockBackend(() => Response.json({ eventId: 'ev-1', created: false }));
+      render(<InboxView initial={WITH_OTHER} />);
+      const { note, submit } = await openRegister();
+      await userEvent.type(note, 'Ya estaba en el panel');
+      await userEvent.click(submit);
+      expect(await screen.findByText(alreadyRegistered)).toBeInTheDocument();
+      expect(screen.queryByText(registered)).toBeNull();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('registerDialogPrefillsWhatTheRowCouldNotRead', async () => {
+      // un PAGADO en cuarentena puede llegar sin id ni importe: los campos quedan vacíos para que la persona los copie del panel
+      const bare = other({ kind: 'QUARANTINE', id: 'os-9', transactionId: null, state: 'PAGADO', amountCents: null, reason: 'INVALID_FIELDS', failingFields: ['amount'] });
+      render(<InboxView initial={{ ...INBOX, otherStates: [bare] }} />);
+      await userEvent.click(screen.getByRole('button', { name: /Registrar aviso/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Registrar el aviso de pago' });
+      expect(within(dialog).getByRole('textbox', { name: /Id de la transacción/ })).toHaveValue('');
+      expect(within(dialog).getByRole('textbox', { name: /Importe/ })).toHaveValue('');
+    });
+
+    it('registerDialogValidatesBeforeCalling', async () => {
+      render(<InboxView initial={WITH_OTHER} />);
+      const { dialog, transaction, amount, note, submit } = await openRegister();
+      // todo vacío: un mensaje por campo, cada campo marcado, y ninguna llamada
+      await userEvent.clear(transaction);
+      await userEvent.clear(amount);
+      await userEvent.click(submit);
+      expect(await within(dialog).findByText('Escribe el id de la transacción.')).toBeInTheDocument();
+      expect(within(dialog).getByText('Escribe el importe.')).toBeInTheDocument();
+      expect(within(dialog).getByText('Escribe una nota.')).toBeInTheDocument();
+      for (const field of [transaction, amount, note]) expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(writes()).toHaveLength(0);
+
+      // importes que el backend rechazaría: cero, con separador de miles, texto, negativo y por encima de lo que cabe en un entero de 32 bits
+      for (const bad of ['0', '0,00', '1,234', 'doce', '-5']) {
+        await userEvent.clear(amount);
+        await userEvent.type(amount, bad);
+        await userEvent.click(submit);
+        expect(await within(dialog).findByText(amountInvalid)).toBeInTheDocument();
+        expect(amount).toHaveAttribute('aria-invalid', 'true');
+      }
+      await userEvent.clear(amount);
+      await userEvent.type(amount, '21474836.48');
+      await userEvent.click(submit);
+      expect(await within(dialog).findByText(/El importe no puede pasar de/)).toBeInTheDocument();
+      expect(within(dialog).queryByText(amountInvalid)).toBeNull();
+
+      // id con un carácter invisible (espacio de ancho cero) o demasiado largo: no se compara con el del panel
+      fireEvent.change(transaction, { target: { value: 'TX​5005' } });
+      await userEvent.click(submit);
+      expect(await within(dialog).findByText(/Hasta 128 caracteres, sin caracteres de control ni invisibles/)).toBeInTheDocument();
+      fireEvent.change(transaction, { target: { value: 'A'.repeat(129) } });
+      await userEvent.click(submit);
+      expect(await within(dialog).findByText(/Hasta 128 caracteres, sin caracteres de control ni invisibles/)).toBeInTheDocument();
+
+      // nota de más de 500 caracteres (la pegó algo que ignora `maxLength`) o con un salto de línea
+      fireEvent.change(note, { target: { value: 'x'.repeat(501) } });
+      await userEvent.click(submit);
+      expect(await within(dialog).findByText('Hasta 500 caracteres.')).toBeInTheDocument();
+      fireEvent.change(note, { target: { value: '' } });
+      await userEvent.type(note, 'uno{Enter}dos');
+      await userEvent.click(submit);
+      expect(await within(dialog).findByText('La nota no puede llevar saltos de línea ni caracteres de control.')).toBeInTheDocument();
+      expect(writes()).toHaveLength(0);
+
+      // corregir un campo quita su mensaje
+      await userEvent.clear(note);
+      expect(within(dialog).queryByText('La nota no puede llevar saltos de línea ni caracteres de control.')).toBeNull();
+
+      // con todo corregido se envía una sola vez; 21474836.47 es el mayor importe que cabe (Integer.MAX_VALUE centavos)
+      fireEvent.change(transaction, { target: { value: '  TX-5005  ' } });
+      await userEvent.clear(amount);
+      await userEvent.type(amount, '21474836.47');
+      await userEvent.type(note, 'Confirmado');
+      await userEvent.click(submit);
+      await waitFor(() => expect(writes()).toEqual([{ url: registerUrl, method: 'POST', body: { transactionId: 'TX-5005', amountCents: 2_147_483_647, note: 'Confirmado' } }]));
+    });
+
+    it('registerDialogShowsConflictOn409And404', async () => {
+      for (const status of [409, 404]) {
+        calls = [];
+        mockBackend(() => Response.json({ status, code: status === 409 ? 'CONFLICT' : 'NOT_FOUND', title: 'x' }, { status }));
+        const { unmount } = render(<InboxView initial={WITH_OTHER} />);
+        const { dialog, note, submit } = await openRegister();
+        await userEvent.type(note, 'Confirmado');
+        await userEvent.click(submit);
+        // mensaje en el propio diálogo, que sigue abierto; ni éxito ni cierre, y la bandeja se vuelve a pedir
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(/La fila ya no se puede registrar/);
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(screen.queryByText(registered)).toBeNull();
+        await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+        unmount();
+      }
+    });
+
+    it('registerDialogMarksTheFieldTheBackendRejected', async () => {
+      for (const [field, text] of [['amountCents', amountInvalid], ['transactionId', 'Hasta 128 caracteres, sin caracteres de control ni invisibles.'], ['note', 'La nota no puede llevar saltos de línea ni caracteres de control.']] as const) {
+        calls = [];
+        mockBackend(() => Response.json({ status: 422, code: 'VALIDATION', title: 'x', field }, { status: 422 }));
+        const { unmount } = render(<InboxView initial={WITH_OTHER} />);
+        const { dialog, note, submit } = await openRegister();
+        await userEvent.type(note, 'Confirmado');
+        await userEvent.click(submit);
+        // el rechazo del servidor cae en su campo y no en un error genérico; una validación rechazada no cambia la bandeja: no se relee
+        expect(await within(dialog).findByText(text)).toBeInTheDocument();
+        expect(within(dialog).queryByText('Algo ha fallado. Inténtalo de nuevo.')).toBeNull();
+        expect(reads()).toHaveLength(0);
+        unmount();
+      }
+    });
+
+    it('registerDialogShowsAGenericMessageForOtherFailures', async () => {
+      mockBackend(() => Response.json({ status: 500, code: 'INTERNAL' }, { status: 500 }));
+      render(<InboxView initial={WITH_OTHER} />);
+      const { dialog, note, submit } = await openRegister();
+      await userEvent.type(note, 'Confirmado');
+      await userEvent.click(submit);
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Algo ha fallado. Inténtalo de nuevo.');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('registerDialogStaysOpenWhileTheRequestIsPending', async () => {
+      let answer!: () => void;
+      mockBackend(() => new Promise<Response>((resolve) => { answer = () => resolve(Response.json({ eventId: 'ev-9', created: true })); }));
+      render(<InboxView initial={WITH_OTHER} />);
+      const { dialog, transaction, note, submit } = await openRegister();
+      await userEvent.type(note, 'Confirmado');
+      await userEvent.click(submit);
+      await waitFor(() => expect(writes()).toHaveLength(1));
+      // mientras envía: Escape y clic fuera no lo cierran, y los campos no se pueden editar
+      await userEvent.keyboard('{Escape}');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(transaction).toBeDisabled();
+      expect(note).toBeDisabled();
+      answer();
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(await screen.findByText(registered)).toBeInTheDocument();
+    });
+
+    it('registerDialogResetsOnEveryOpeningAndGivesTheFocusBack', async () => {
+      render(<InboxView initial={WITH_OTHER} />);
+      const opener = within(row(/TX-5005/)).getByRole('button', { name: /Registrar aviso/ });
+      await userEvent.click(opener);
+      const first = await screen.findByRole('dialog', { name: 'Registrar el aviso de pago' });
+      await expectNoA11yViolations(first);
+      await userEvent.clear(within(first).getByRole('textbox', { name: /Id de la transacción/ }));
+      await userEvent.type(within(first).getByRole('textbox', { name: /Id de la transacción/ }), 'OTRA');
+      await userEvent.type(within(first).getByRole('textbox', { name: /Nota/ }), 'algo');
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(opener).toHaveFocus());
+      // la siguiente vez vuelve a empezar desde los datos de la fila
+      const { transaction, amount, note } = await openRegister();
+      expect(transaction).toHaveValue('TX-5005');
+      expect(amount).toHaveValue('7.00');
+      expect(note).toHaveValue('');
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('showsTheNoteOfARegisteredNoticeWhereItIsLinked', () => {
+      // el aviso creado por «Registrar aviso» sale en «Avisos sin casar» con su nota: «Vincular a pedido» lo liquida como a cualquier otro
+      render(<InboxView initial={{ ...INBOX, events: [event({ note: 'REGISTRADO: Confirmado en el panel de PagoPlux' })] }} />);
+      const registeredRow = row(/TX-1001/);
+      expect(within(registeredRow).getByText('REGISTRADO: Confirmado en el panel de PagoPlux')).toBeInTheDocument();
+      expect(within(registeredRow).getByRole('button', { name: /Vincular/ })).toBeInTheDocument();
+    });
+
+    it('anUnknownQuarantineReasonStillRenders', () => {
+      // un motivo que el backend no reconoce llega como UNKNOWN: se muestra una etiqueta genérica, no la clave en bruto
+      const unknown = other({ kind: 'QUARANTINE', id: 'q-x', transactionId: null, state: null, amountCents: null, reason: 'UNKNOWN', failingFields: [] });
+      render(<InboxView initial={{ ...INBOX, otherStates: [unknown] }} />);
+      const table = screen.getByRole('table', { name: 'Avisos con otro estado' });
+      expect(within(table).getByText('Motivo no reconocido')).toBeInTheDocument();
+      expect(within(table).queryByText(/UNKNOWN/)).toBeNull();
+      expect(within(table).queryByRole('button')).toBeNull();
+    });
+  });
+
+  describe('«Enviar a revisión» (pedido reclamado y atascado)', () => {
+    const WITH_STUCK: PagoPluxInbox = {
+      ...INBOX,
+      stuck: [stuck({}), stuck({ id: 'st-2', tenantSlug: null, purpose: 'MEMBERSHIP', purposeRef: 'M-20', amountCents: 900, status: 'SETTLING', note: 'java.lang.IllegalStateException', since: '2026-11-09T10:00:00Z' })],
+    };
+    const reviewUrl = '/bff/platform/pagoplux/inbox/intents/st-1/review';
+    async function openReview() {
+      await userEvent.click(within(screen.getByRole('row', { name: /BASIC:MONTHLY/ })).getByRole('button', { name: /Enviar a revisión/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Enviar el pedido a revisión' });
+      return { dialog, note: within(dialog).getByRole('textbox', { name: /Nota/ }), submit: within(dialog).getByRole('button', { name: 'Enviar a revisión' }) };
+    }
+
+    it('showsSendToReviewOnlyOnClaimedStuckRows', async () => {
+      const { container } = render(<InboxView initial={WITH_STUCK} />);
+      const table = screen.getByRole('table', { name: 'Pedidos atascados' });
+      expect(within(table).getByRole('columnheader', { name: 'Acciones' })).toBeInTheDocument();
+      const claimed = within(table).getByRole('row', { name: /BASIC:MONTHLY/ });
+      expect(within(claimed).getByRole('button', { name: /^Enviar a revisión\s*BASIC:MONTHLY$/ })).toBeInTheDocument();
+      // un pedido liquidándose nunca se manda a revisión (el backend tampoco lo admite: 409)
+      expect(within(within(table).getByRole('row', { name: /M-20/ })).queryByRole('button')).toBeNull();
+      expect(within(table).getAllByRole('button')).toHaveLength(1);
+      await expectNoA11yViolations(container);
+    });
+
+    it('sendToReviewPostsTheNote', async () => {
+      mockBackend(() => new Response(null, { status: 200 }), { ...AFTER, stuck: [WITH_STUCK.stuck[1]!] });
+      render(<InboxView initial={WITH_STUCK} />);
+      const { dialog, note, submit } = await openReview();
+      // el diálogo explica qué cambia: deja de bloquear pagos nuevos de la referencia, conserva la transacción y un PAGADO posterior aún lo liquida
+      expect(within(dialog).getByText(/deja de bloquear nuevos pagos de la misma referencia/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/conserva su transacción/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/ese aviso todavía lo liquida/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/cuando el pago no está llegando/)).toBeInTheDocument();
+      // la nota es obligatoria: el botón espera a que haya texto y no envía nada con espacios
+      expect(submit).toBeDisabled();
+      await userEvent.type(note, '   ');
+      expect(submit).toBeDisabled();
+      expect(writes()).toHaveLength(0);
+      await userEvent.type(note, 'Sin cobro en el panel de PagoPlux   ');
+      expect(submit).toBeEnabled();
+      await userEvent.click(submit);
+      await waitFor(() => expect(writes()).toEqual([{ url: reviewUrl, method: 'POST', body: { note: 'Sin cobro en el panel de PagoPlux' } }]));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(await screen.findByText('Pedido enviado a revisión')).toBeInTheDocument();
+      // la bandeja se relee: el pedido ya no está atascado
+      await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+      await waitFor(() => expect(screen.queryByRole('row', { name: /BASIC:MONTHLY/ })).toBeNull());
+    });
+
+    it('sendToReviewRejectsAControlCharacterBeforeSending', async () => {
+      render(<InboxView initial={WITH_STUCK} />);
+      const { dialog, note, submit } = await openReview();
+      await userEvent.type(note, 'uno{Enter}dos');
+      await userEvent.click(submit);
+      expect(await within(dialog).findByText('La nota no puede llevar saltos de línea ni caracteres de control.')).toBeInTheDocument();
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('sendToReviewConflictClosesAndRefreshes', async () => {
+      for (const status of [409, 404]) {
+        calls = [];
+        mockBackend(() => Response.json({ status, code: status === 409 ? 'CONFLICT' : 'NOT_FOUND', title: 'x' }, { status }));
+        const { unmount } = render(<InboxView initial={WITH_STUCK} />);
+        const { note, submit } = await openReview();
+        await userEvent.type(note, 'Sin cobro');
+        await userEvent.click(submit);
+        // el pedido ya no es un reclamado atascado (le llegó su aviso, ya se liquida...): se cierra, se avisa y la bandeja se corrige sola
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(await screen.findByText(/El pedido ya no está reclamado y atascado/)).toBeInTheDocument();
+        expect(screen.queryByText('Pedido enviado a revisión')).toBeNull();
+        await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+        unmount();
+      }
+    });
+
+    it('sendToReviewKeepsTheDialogOpenWithAMessageOnOtherFailures', async () => {
+      mockBackend(() => Response.json({ status: 500, code: 'INTERNAL' }, { status: 500 }));
+      render(<InboxView initial={WITH_STUCK} />);
+      const { dialog, note, submit } = await openReview();
+      await userEvent.type(note, 'Sin cobro');
+      await userEvent.click(submit);
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Algo ha fallado. Inténtalo de nuevo.');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('sendToReviewDialogIsAccessibleAndGivesTheFocusBack', async () => {
+      render(<InboxView initial={WITH_STUCK} />);
+      const opener = within(screen.getByRole('row', { name: /BASIC:MONTHLY/ })).getByRole('button', { name: /Enviar a revisión/ });
+      await userEvent.click(opener);
+      const dialog = await screen.findByRole('dialog', { name: 'Enviar el pedido a revisión' });
+      await expectNoA11yViolations(dialog);
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /Nota/ }), 'algo');
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(opener).toHaveFocus());
+      // la siguiente vez la nota vuelve vacía
+      const { note } = await openReview();
+      expect(note).toHaveValue('');
+      expect(writes()).toHaveLength(0);
+    });
   });
 });
