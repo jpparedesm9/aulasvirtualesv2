@@ -1410,15 +1410,22 @@ Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-
 
 ## PagoPlux, ola 1: seguimientos (2026-11-19)
 
-Contexto: [[0126-pagoplux-cuarentena-y-pago-en-curso]] · [[0009-integracion-pagoplux]] · `docs/deploy.md` §54 · rama `claude/pagoplux-ola1-correcciones`. Menores que la revisión de cada tarea dejó diferidos; ninguno bloquea el sandbox.
+Contexto: [[0126-pagoplux-cuarentena-y-pago-en-curso]] · [[0009-integracion-pagoplux]] · `docs/deploy.md` §54 · rama `claude/pagoplux-ola1-correcciones`. Menores que la revisión de cada tarea dejó diferidos; ninguno bloquea el sandbox. La revisión final de la ola (2026-11-19) añadió los dos de prioridad alta de abajo y arregló en la propia rama el 500 a un `PAGADO` ilegible (Ruling 6), el id numérico en la cuarentena, `restartable` (M3) y el mensaje por campo de un 422 `payer.*` (M4).
+
+**Prioridad ALTA: antes de habilitar PagoPlux en producción** (revisión final de la ola, I-1 c e I-2)
+- [ ] **Acción de bandeja «Registrar aviso» sobre una fila de cuarentena `PAGADO`** (I-1 c): el operador introduce el `id_transaccion` y el importe leídos del panel de PagoPlux y una nota; crea un `pagoplux_event` manual que cae en «Avisos sin casar», desde donde se usa «Vincular a pedido». Requiere **V62** con `resolved_at` en `pagoplux_rejected_notice` (la fila queda resuelta y deja de contar). Restaura la traza `billing_payment` y el asiento del libro mayor que una concesión manual no deja. Con el 500 del Ruling 6 un `PAGADO` ilegible se reintenta, pero si el reintento no llega (o PagoPlux no reintenta 5xx) esta es la única vía con traza contable.
+- [ ] **Acción «Enviar a revisión» para un pedido `CLAIMED` atascado** (I-2; antes en «Cuarentena y bandeja»: «no se puede liberar desde la bandeja»): nota obligatoria y auditoría; `markReview` ya admite `CLAIMED`; un `REVIEW` no dispara el 409 `PAYMENT_IN_PROGRESS` (deja de bloquear su referencia 24 h) y «Liberar» ya funciona después.
 
 **Cuarentena y bandeja**
+- [ ] **Reintentos sin fin de un `PAGADO` ilegible** (Ruling 6): cada 500 añade otra fila de cuarentena con el mismo `id_transaccion`. Si el sandbox muestra que PagoPlux reintenta sin límite, acotarlo (p. ej. 200 a partir de N filas del mismo `id_transaccion`) sin migración.
+- [ ] **M5: la cuarentena solo conserva `[A-Za-z0-9_ -]`** del `id_transaccion`: un id real con `.`, `:` o `/` no coincidiría exacto con el del panel de PagoPlux al conciliar. Ampliar el conjunto (manteniendo el `CHECK` de la tabla sin texto libre) cuando el sandbox muestre el formato real.
+- [ ] **M6: fijar arriba las filas de cuarentena `PAGADO`** de «Avisos con otro estado»: con el tope de 100, una ráfaga de basura autenticada puede sacar de la lista un «Posible pago sin aplicar».
 - [ ] **Retención de la cuarentena e índices:** la tabla no tiene purga ni cierre (solo crece con avisos autenticados) y `pagoplux_event` no tiene índice por `received_at` ni parcial `state <> 'PAGADO'` para la lista «Avisos con otro estado»; una fila de cuarentena más vieja que las 100 más nuevas sale de la lista aunque siga en la tabla. Cierre o descarte con nota, retención y migración del índice si el volumen crece.
-- [ ] **Un pedido `CLAIMED` atascado no se puede liberar desde la bandeja** (solo libera `REVIEW`) y bloquea su referencia 24 h con el 409 `PAYMENT_IN_PROGRESS`: salida de administrador (cerrar o liberar con nota, auditada).
 - [ ] **`Reason.valueOf` al leer filas de cuarentena** rompería la lectura de un backend anterior ante un motivo nuevo (como `SubscriptionSource.valueOf`): leer con tolerancia o no añadir motivos sin pensar en el N-1. También `sanitized()` podría colapsar «PAG*ADO» a `PAGADO` en cuarentena (falso positivo inocuo; exige un emisor autenticado).
 
 **Frontend de pago**
-- [ ] **`restartable` debe exigir además que no haya un id de transacción guardado** (hoy basta `transactionId === null`; el caso `CLAIMED` tras un 409 con id guardado no debería ofrecer «Empezar de nuevo»).
+- [x] **`restartable` debe exigir además que no haya un id de transacción guardado** (hecho en la revisión final de la ola, M3: `transactionId === null && !storedTransaction(id)`, con prueba del `CLAIMED` tras un 409 con id guardado).
+- [ ] **M7: presupuesto de bundle al límite:** la ruta más pesada sujeta al límite general es `/platform/console/design` con 299/300 KB (`/tenant/pagar` está en 180 KB, medido en la revisión final de la ola; la cifra «/pagar en 299» de la revisión venía del máximo global); el próximo cambio en esa ruta o en lo común lo rompe.
 - [ ] **Las claves `pagoplux:claim:<intentId>` de pedidos abandonados no se limpian nunca** (acotadas a la pestaña; solo el id de transacción, sin datos personales).
 - [ ] **La comprobación al reanudar compara solo el `purpose`:** un pedido pagado del mismo propósito pero otra referencia (p. ej. otro plan) aún mostraría «Pago confirmado» en un enlace manipulado; la vista de estado no trae `ref`. Añadir la referencia canónica a la vista de estado y compararla.
 - [ ] **`history.replaceState` con `?intent=` (Next 16) y `beforeunload` solo están probados en jsdom:** comprobarlos a mano en un navegador real durante el sandbox (§54.5 del despliegue, punto 4).
@@ -1426,8 +1433,8 @@ Contexto: [[0126-pagoplux-cuarentena-y-pago-en-curso]] · [[0009-integracion-pag
 
 **Datos del pagador**
 - [ ] **`PayboxRename` puede quedar vacío tras sanear** mientras `PagoPluxConfig.ready()` comprueba el valor sin sanear: validarlo en `SettingRegistry` (rechazar un nombre que quede vacío).
-- [ ] **Sanear un correo por borrado puede cambiar el buzón** (`o&brien@…` → `obrien@…`): valorar un 422 en lugar de sanear.
-- [ ] **`#`, `%` y `+` en direcciones y teléfonos** no se han verificado contra el Paybox: comprobar en el sandbox.
+- [ ] **Sanear un correo por borrado puede cambiar el buzón** (`o&brien@…` → `obrien@…`): preferir un 422 `payer.email` si el saneado difiere del crudo (desde M4 la página ya marca el campo con su mensaje).
+- [ ] **`+`, `%`, `#`, `?`, `;`, comillas y barra invertida** en nombre, dirección, teléfono, correo y `PayboxRename` no se han verificado contra el Paybox (un `juan+pagos@gmail.com` se volvería espacio si arma una query sin codificar): comprobar en el sandbox (`docs/deploy.md` §54.5, punto 5).
 - [ ] **Los caracteres de formato Unicode** (ancho cero, direccionales) pasan el saneador.
 
 **Pruebas**
