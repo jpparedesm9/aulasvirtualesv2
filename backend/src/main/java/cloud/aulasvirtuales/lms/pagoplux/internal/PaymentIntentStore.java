@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -158,6 +159,18 @@ public class PaymentIntentStore {
                    AND created_at <= :paid AND created_at >= :from ORDER BY created_at""".formatted(COLS))
                 .param("amount", amountCents).param("hash", payerIdHash).param("paid", odt(paidAt)).param("from", odt(paidAt.minus(MATCH_WINDOW)))
                 .query(PaymentIntentStore::map).list();
+    }
+
+    /**
+     * Instantes de creación (más antiguo primero, hasta {@code limit}) de los pedidos de la institución con alguno de esos propósitos en la
+     * última hora: el tope por institución y hora cuenta filas, así vale entre réplicas (como el de checkouts de PayPal).
+     */
+    @Transactional(readOnly = true)
+    public List<Instant> createdLastHour(UUID tenantId, Collection<String> purposes, int limit) {
+        return jdbc.sql("""
+                SELECT created_at FROM payment_intent WHERE tenant_id = :t AND purpose IN (:purposes) AND created_at > now() - interval '1 hour'
+                 ORDER BY created_at ASC LIMIT :l""").param("t", tenantId).param("purposes", purposes).param("l", limit)
+                .query((rs, n) -> ts(rs, "created_at")).list();
     }
 
     /** Bandeja de revisión: lo último que cambió primero. */

@@ -60,6 +60,14 @@ class IntentControllerTest extends BillingTestSupport {
 
     private static int status(MvcTestResult r) { return r.getResponse().getStatus(); }
 
+    /** {@code count} pedidos del propósito creados hace un momento en la institución de la prueba. */
+    private void seed(String purpose, int count) {
+        superuser("""
+                INSERT INTO payment_intent (id, tenant_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description, payer_id_hash, status, expires_at)
+                SELECT gen_random_uuid(), '%s', '%s', 'REF', 1000, 1000, 0, 'Semilla', 'hash-semilla', 'PENDING', now() + interval '2 hours'
+                  FROM generate_series(1, %d)""".formatted(t.tenantId(), purpose, count));
+    }
+
     private String loginPlainUser() {
         api.createUser(admin, "plain");
         return api.login("plain", USER_PASSWORD);
@@ -131,6 +139,23 @@ class IntentControllerTest extends BillingTestSupport {
 
         assertThat(status(r)).isEqualTo(503);
         assertThat((String) TenantApi.json(r, "$.code")).isEqualTo("PAGOPLUX_NOT_CONFIGURED");
+    }
+
+    @Test
+    void tooManyIntentsInAnHourAnswer429WithRetryAfter() {
+        // tope por institución y hora (10 de PLAN/PACK, 200 de MEMBERSHIP): ya hay 10 de PLAN y 200 de MEMBERSHIP en la última hora
+        seed("PLAN", 10);
+        seed("MEMBERSHIP", 200);
+
+        MvcTestResult planned = api.post(admin, TENANT_URI, body("PLAN", "BASIC:MONTHLY"));
+        MvcTestResult joined = publicPost(t.host(), body("MEMBERSHIP", UUID.randomUUID().toString()));
+
+        for (MvcTestResult r : new MvcTestResult[] {planned, joined}) {
+            assertThat(status(r)).isEqualTo(429);
+            assertThat((String) TenantApi.json(r, "$.code")).isEqualTo("RATE_LIMITED");
+            assertThat(r.getResponse().getHeader("Retry-After")).isNotNull();
+        }
+        assertThat(handler.quotes()).isEmpty();
     }
 
     @Test

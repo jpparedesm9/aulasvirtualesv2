@@ -7,7 +7,9 @@ import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.QuoteRequest;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -61,7 +63,8 @@ public class IntentService {
     /**
      * Cotiza con el consumidor del propósito (409/404 de su validación se propagan tal cual) y guarda el pedido {@code PENDING}. 503
      * {@code PAGOPLUX_NOT_CONFIGURED} si PagoPlux no está activo y completo; 422 si la identificación no es una cédula o un RUC de
-     * persona natural válidos o nadie atiende el propósito.
+     * persona natural válidos o nadie atiende el propósito; 429 {@code RATE_LIMITED} si la institución ya creó su tope de pedidos en la última
+     * hora (el tope va antes de cotizar: un pedido frenado no llama al consumidor ni deja fila).
      */
     public IntentCreated create(CreateIntent cmd) {
         if (!status.enabled()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
@@ -72,6 +75,8 @@ public class IntentService {
         if (!EcuadorId.isValid(identification)) throw new DomainException(ErrorCode.VALIDATION, "identification");
 
         PaymentPurposeHandler handler = handlerFor(cmd.purpose());
+        // antes de cotizar: un pedido frenado ni llama al consumidor ni deja fila
+        throttle(cmd.tenantId(), cmd.purpose());
         Quote quote = handler.quote(new QuoteRequest(cmd.tenantId(), cmd.userId(), cmd.purpose(), cmd.ref()));
         if (quote.amountCents() <= 0) {
             throw new IllegalStateException("El propósito " + cmd.purpose() + " cotizó un importe no positivo: " + quote.amountCents());
@@ -92,6 +97,23 @@ public class IntentService {
     public IntentView status(UUID tenantId, UUID intentId) {
         return intents.byId(intentId).filter(i -> i.tenantId().equals(tenantId)).map(i -> new IntentView(i.id(), i.status(), i.purpose(), i.note()))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    /**
+     * Tope por institución y hora contando filas de la base (vale entre réplicas), como el de checkouts de PayPal: 10 pedidos de
+     * {@code PLAN}/{@code PACK} (juntos) y 200 de {@code MEMBERSHIP} (las altas públicas llegan en ráfagas legítimas), 429 al pasarse. Es un
+     * freno y no un contador exacto: con peticiones simultáneas pueden colarse unas pocas.
+     */
+    private void throttle(UUID tenantId, String purpose) {
+        boolean membership = "MEMBERSHIP".equals(purpose);
+        int limit = membership ? props.intentsPerHourMembership() : props.intentsPerHourCheckout();
+        List<Instant> recent = intents.createdLastHour(tenantId, membership ? List.of("MEMBERSHIP") : List.of("PLAN", "PACK"), limit);
+        if (recent.size() >= limit) {
+            // el cupo vuelve cuando el pedido más antiguo de la ventana cumple su hora
+            long retry = Math.max(1, Duration.between(Instant.now(), recent.get(0).plus(Duration.ofHours(1))).toSeconds());
+            log.warn("Tope de pedidos PagoPlux por hora alcanzado: institución {}, propósito {}", tenantId, purpose);
+            throw new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", retry);
+        }
     }
 
     /** El primero por orden de Spring cuyo {@code supports} sea verdadero. */

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class UtilitiesTest {
 
     private static PagoPluxProperties props(String pepper) {
-        return new PagoPluxProperties(pepper, true, Duration.ofHours(2), Duration.ofMinutes(2));
+        return new PagoPluxProperties(pepper, true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200);
     }
 
     @Test

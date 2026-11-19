@@ -246,6 +246,9 @@ app:
     require-identification-match: true
     intent-ttl: PT2H
     settling-retry-after: PT2M
+    # Pedidos que una institución puede crear por hora (contados en la base; 429 al pasarse): PLAN y PACK juntos, y MEMBERSHIP aparte (las altas públicas llegan en ráfagas)
+    intents-per-hour-checkout: 10
+    intents-per-hour-membership: 200
   rate-limit:
     # Ingreso con contraseña: intentos FALLIDOS (4xx) por IP y minuto; los correctos no cuentan (un aula entera entra tras la IP del colegio)
     login-per-minute: 20

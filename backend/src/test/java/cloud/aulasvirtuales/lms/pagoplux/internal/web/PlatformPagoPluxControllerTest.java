@@ -135,7 +135,7 @@ class PlatformPagoPluxControllerTest extends BillingTestSupport {
         PagoPluxTestSettings.configure(settings, rootId);
         for (String pepper : new String[] {"", "   "}) {
             PlatformPagoPluxController withoutPepper = new PlatformPagoPluxController(settings, provider,
-                    new PagoPluxProperties(pepper, true, Duration.ofHours(2), Duration.ofMinutes(2)), "https://api.aulasvirtuales.cloud/");
+                    new PagoPluxProperties(pepper, true, Duration.ofHours(2), Duration.ofMinutes(2), 10, 200), "https://api.aulasvirtuales.cloud/");
             assertThatThrownBy(() -> withoutPepper.update(new PagoPluxUpdate("true", null, null, null, null, null, null, null, null)))
                     .isInstanceOfSatisfying(DomainException.class, e -> {
                         assertThat(e.code()).isEqualTo(ErrorCode.PAGOPLUX_INCOMPLETE);

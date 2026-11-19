@@ -43,12 +43,15 @@ class IntentServiceTest extends BillingTestSupport {
     @Autowired IdentificationHasher hasher;
     @Autowired RecordingPurposeHandler handler;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PagoPluxProperties props;
 
     @BeforeEach
     void setUpPagoPlux() {
         PagoPluxTestSettings.configure(settings, rootId);
         handler.reset();
         handler.arm("PLAN", 2500);
+        handler.arm("PACK", 1500);
+        handler.arm("MEMBERSHIP", 1000);
     }
 
     @AfterEach
@@ -64,6 +67,30 @@ class IntentServiceTest extends BillingTestSupport {
     private CreateIntent cmd() { return cmd("PLAN", "BASIC:MONTHLY", payer(ID)); }
 
     private long intentCount() { return superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "'"); }
+
+    private long intentCount(UUID tenantId) { return superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + tenantId + "'"); }
+
+    /** {@code count} pedidos del propósito creados hace {@code age} (p. ej. {@code '5 minutes'}): lo que ya hay en la base sin pasar por el servicio. */
+    private void seed(UUID tenantId, String purpose, int count, String age) {
+        superuser("""
+                INSERT INTO payment_intent (id, tenant_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description, payer_id_hash, status,
+                                            expires_at, created_at, updated_at)
+                SELECT gen_random_uuid(), '%s', '%s', 'REF', 1000, 1000, 0, 'Semilla', 'hash-semilla', 'PENDING', now() + interval '2 hours',
+                       now() - interval '%s', now() - interval '%s'
+                  FROM generate_series(1, %d)""".formatted(tenantId, purpose, age, age, count));
+    }
+
+    private CreateIntent cmdFor(UUID tenantId, UUID userId, String purpose) { return new CreateIntent(tenantId, userId, purpose, "REF", payer(ID)); }
+
+    /** La excepción de dominio que lanza la acción, o {@code null} si no lanza ninguna. */
+    private static DomainException rateLimited(Runnable action) {
+        try {
+            action.run();
+            return null;
+        } catch (DomainException e) {
+            return e;
+        }
+    }
 
     private static void assertFails(Runnable action, ErrorCode code) {
         assertThatThrownBy(action::run).isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(code));
@@ -188,6 +215,8 @@ class IntentServiceTest extends BillingTestSupport {
 
     @Test
     void rejectsAPurposeNobodyHandles() {
+        handler.reset();
+
         assertFails(() -> service.create(cmd("PACK", "AI_100", payer(ID))), ErrorCode.VALIDATION);
 
         assertThat(intentCount()).isZero();
@@ -232,5 +261,104 @@ class IntentServiceTest extends BillingTestSupport {
         assertThat(view).isEqualTo(new IntentView(created.intentId(), "PENDING", "PLAN", null));
         assertFails(() -> service.status(UUID.randomUUID(), created.intentId()), ErrorCode.NOT_FOUND);
         assertFails(() -> service.status(t.tenantId(), UUID.randomUUID()), ErrorCode.NOT_FOUND);
+    }
+
+    @Test
+    void capsComeFromTheApplicationConfiguration() {
+        assertThat(props.intentsPerHourCheckout()).isEqualTo(10);
+        assertThat(props.intentsPerHourMembership()).isEqualTo(200);
+    }
+
+    @Test
+    void checkoutIntentsAreCappedPerInstitutionPerHour() {
+        // PLAN y PACK cuentan juntos: 10 en una hora y el 11.º es 429 con Retry-After, sin cotizar ni insertar nada
+        for (int i = 0; i < 5; i++) service.create(cmd("PLAN", "BASIC:MONTHLY", payer(ID)));
+        for (int i = 0; i < 5; i++) service.create(cmd("PACK", "AI_100", payer(ID)));
+        assertThat(intentCount()).isEqualTo(10);
+
+        DomainException planFails = rateLimited(() -> service.create(cmd()));
+        DomainException packFails = rateLimited(() -> service.create(cmd("PACK", "AI_100", payer(ID))));
+
+        for (DomainException e : new DomainException[] {planFails, packFails}) {
+            assertThat(e).isNotNull();
+            assertThat(e.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+            assertThat(e.code().status().value()).isEqualTo(429);
+            assertThat(((Number) e.properties().get("retryAfterSeconds")).longValue()).isBetween(1L, 3600L);
+        }
+        assertThat(intentCount()).isEqualTo(10);
+    }
+
+    @Test
+    void rateLimitedRequestNeverCallsQuote() {
+        seed(t.tenantId(), "PLAN", 10, "5 minutes");
+
+        assertFails(() -> service.create(cmd()), ErrorCode.RATE_LIMITED);
+
+        // ni el consumidor del propósito ni la tabla de pedidos se tocan
+        assertThat(handler.quotes()).isEmpty();
+        assertThat(intentCount()).isEqualTo(10);
+    }
+
+    @Test
+    void theCapIsCheckedAfterTheConfigurationAndIdentificationValidation() {
+        seed(t.tenantId(), "PLAN", 10, "5 minutes");
+
+        // con el tope agotado, una identificación inválida sigue siendo 422 y PagoPlux apagado sigue siendo 503
+        assertFails(() -> service.create(cmd("PLAN", "BASIC:MONTHLY", payer("1710034066"))), ErrorCode.VALIDATION);
+        PagoPluxTestSettings.clear(settings, rootId);
+        assertFails(() -> service.create(cmd()), ErrorCode.PAGOPLUX_NOT_CONFIGURED);
+    }
+
+    @Test
+    void membershipIntentsHaveTheirOwnHigherCap() {
+        // el tope de PLAN/PACK agotado no frena la membresía
+        seed(t.tenantId(), "PLAN", 10, "5 minutes");
+        assertFails(() -> service.create(cmd()), ErrorCode.RATE_LIMITED);
+        seed(t.tenantId(), "MEMBERSHIP", 199, "5 minutes");
+
+        // la 200.ª de membresía pasa y la 201.ª es 429
+        service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP"));
+        assertThat(rateLimited(() -> service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP")))).isNotNull().satisfies(e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+            assertThat(e.code().status().value()).isEqualTo(429);
+        });
+        assertThat(superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "' AND purpose = 'MEMBERSHIP'")).isEqualTo(200);
+    }
+
+    @Test
+    void membershipIntentsDoNotSpendTheCheckoutCap() {
+        seed(t.tenantId(), "MEMBERSHIP", 200, "5 minutes");
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(intents.byId(created.intentId())).isPresent();
+        assertFails(() -> service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP")), ErrorCode.RATE_LIMITED);
+    }
+
+    @Test
+    void capIsPerInstitution() {
+        seed(t.tenantId(), "PLAN", 10, "5 minutes");
+        assertFails(() -> service.create(cmd()), ErrorCode.RATE_LIMITED);
+        var other = provision("otra");
+
+        IntentCreated created = service.create(cmdFor(other.tenantId(), other.adminUserId(), "PLAN"));
+
+        assertThat(intents.byId(created.intentId()).orElseThrow().tenantId()).isEqualTo(other.tenantId());
+        assertThat(intentCount(other.tenantId())).isEqualTo(1);
+    }
+
+    @Test
+    void rowsOlderThanAnHourDoNotCount() {
+        seed(t.tenantId(), "PLAN", 10, "61 minutes");
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(intents.byId(created.intentId())).isPresent();
+        // y los de hace 59 minutos todavía cuentan: faltan unos 60 s para que el más antiguo salga de la ventana
+        seed(t.tenantId(), "PLAN", 9, "59 minutes");
+        DomainException e = rateLimited(() -> service.create(cmd()));
+        assertThat(e).isNotNull();
+        assertThat(e.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+        assertThat(((Number) e.properties().get("retryAfterSeconds")).longValue()).isBetween(1L, 120L);
     }
 }
