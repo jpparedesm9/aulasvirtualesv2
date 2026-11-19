@@ -8,6 +8,10 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
+## PagoPlux: revisión independiente de `main` tras el merge (2026-11-19) — SOLO LECTURA
+
+Revisión de la integración ya fusionada (`main` en `8f583846`, merge del PR #4), sin tocar código ni ejecutar pruebas o build. **Sin críticos verificados**: no hay ruta de doble acreditación ni de acceso sin aviso `PAGADO` autenticado, y la idempotencia por índice único va antes de las validaciones de negocio en los tres consumidores. **Veredicto: sandbox sí** (en staging con base propia, tras fusionar C6 y sanear los datos del pagador); **producción no** hasta cerrar I1–I5, la tarea 17, el RUC societario y el huérfano de cobro tardío de PayPal. Nueve importantes nuevos (I1–I9) y varios menores, con las preguntas para PagoPlux, en [[backlog]] («PagoPlux, revisión independiente de `main` tras el merge»); lecciones en [[aprendizajes]]. Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]]. C6 (`claude/pagoplux-c6-ref-canonico`) sigue sin fusionar.
+
 ## PagoPlux, Plan 1 construido en la rama (2026-11-19) — SIN INTEGRAR, SIN SANDBOX
 
 **Ejecución del plan 1** tarea por tarea con subagentes (cada una con su revisión; el registro está en `.superpowers/sdd/2026-11-18-pagoplux/`, fuera de git). Rama `claude/pagoplux-integration-3f6602` (32 commits desde `da7b9405`, **no empujada ni fusionada**; `main` sigue en `6db8466e`). Spec `docs/superpowers/specs/2026-11-18-pagoplux-diseno.md`, plan `docs/superpowers/plans/2026-11-18-pagoplux.md`, decisión [[0125-pagoplux-procesador-principal-junto-a-paypal]] (**sigue propuesta**), tarea [[0009-integracion-pagoplux]], guía de despliegue `docs/deploy.md` §54, lecciones en [[aprendizajes]].
