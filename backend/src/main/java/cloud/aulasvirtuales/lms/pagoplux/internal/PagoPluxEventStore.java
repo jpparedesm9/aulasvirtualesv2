@@ -22,7 +22,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class PagoPluxEventStore {
 
     public record Event(UUID id, String transactionId, String state, int amountCents, String clientIdHash, String cardIssuer, String cardType, String tipoPago,
-                        String voucher, Instant paidAt, Instant receivedAt, UUID intentId, Instant processedAt, String note) { }
+                        String voucher, Instant paidAt, Instant receivedAt, UUID intentId, Instant processedAt, String note) {
+        /**
+         * Un aviso que una persona registró desde la cuarentena ({@link PagoPluxEventStore#registerFromQuarantine}) y que sigue abierto: solo
+         * una persona lo liquida, desde la bandeja. Cerrado (liquidado o descartado) deja de serlo: su nota pasa a ser otra.
+         */
+        public boolean registeredManually() { return processedAt == null && note != null && note.startsWith(REGISTERED_PREFIX); }
+    }
 
     private static final String COLS = "id, transaction_id, state, amount_cents, client_id_hash, card_issuer, card_type, tipo_pago, voucher, paid_at, received_at,"
             + " intent_id, processed_at, note";
@@ -39,7 +45,10 @@ public class PagoPluxEventStore {
 
     /** {@code true} si el aviso es nuevo; la repetición de un mismo (id_transaccion, estado) no inserta ni modifica nada. Sin {@code receivedAt} rige {@code now()}. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean insertIfAbsent(Event e) {
+    public boolean insertIfAbsent(Event e) { return insert(e); }
+
+    /** El {@code INSERT} de {@link #insertIfAbsent}, sin transacción propia: lo reutiliza {@link #registerFromQuarantine} dentro de la suya. */
+    private boolean insert(Event e) {
         return jdbc.sql("""
                 INSERT INTO pagoplux_event (id, transaction_id, state, amount_cents, client_id_hash, card_issuer, card_type, tipo_pago, voucher, paid_at, received_at,
                                             intent_id, processed_at, note)
@@ -89,6 +98,9 @@ public class PagoPluxEventStore {
 
     /** Prefijo de la nota de un aviso descartado desde la bandeja. */
     public static final String DISCARDED_PREFIX = "DESCARTADO: ";
+
+    /** Prefijo de la nota de un aviso registrado a mano desde la cuarentena (ola 2, R1); {@link Event#registeredManually} lo reconoce por él. */
+    public static final String REGISTERED_PREFIX = "REGISTRADO: ";
 
     /** Un aviso de la bandeja: sin pedido y sin cerrar. La misma condición para listarla ({@link #unmatched}) y para descartar ({@link #discard}). */
     private static final String IN_INBOX = "intent_id IS NULL AND processed_at IS NULL";
@@ -169,11 +181,59 @@ public class PagoPluxEventStore {
         return id;
     }
 
-    /** Las filas de cuarentena, la más reciente primero. */
+    /** Desenlace de {@link #registerFromQuarantine}. */
+    public enum RegisterOutcome {
+        /** Se creó el aviso y la fila quedó resuelta. */
+        REGISTERED,
+        /** Ya existía un aviso {@code PAGADO} de esa transacción: no se duplica y la fila queda resuelta igualmente. */
+        ALREADY_RECORDED,
+        /** La fila de cuarentena no existe. */
+        NOT_FOUND,
+        /** La fila ya estaba resuelta o su estado no es {@code PAGADO} (nulo incluido). */
+        NOT_REGISTRABLE
+    }
+
+    /** {@code eventId}: el aviso creado ({@code REGISTERED}) o el que ya existía ({@code ALREADY_RECORDED}); nulo en los otros dos desenlaces. */
+    public record Registration(RegisterOutcome outcome, UUID eventId) { }
+
+    /**
+     * «Registrar aviso» (ola 2, R1 a R4): convierte una fila de cuarentena sin resolver y con estado {@value SettlementService#PAID_STATE}
+     * (dinero recibido que nunca se aplicó) en un aviso abierto y sin casar, que «Vincular a pedido» liquida. Todo en una sola transacción:
+     * la fila se bloquea ({@code FOR UPDATE}) hasta el final, así que dos registros a la vez no crean dos avisos (el segundo la encuentra
+     * ya resuelta); el aviso se inserta con {@code ON CONFLICT DO NOTHING} y la fila se marca resuelta en ambos casos.
+     *
+     * <p>El aviso lleva el id y el importe que tecleó la persona, la nota con {@value #REGISTERED_PREFIX}, {@code paid_at} igual a la
+     * recepción de la fila (la mejor aproximación del pago), {@code received_at} ahora y nada más: ni identificación, ni tarjeta, ni
+     * comprobante, ni pedido; la liquidación automática lo ignora ({@link Event#registeredManually}). El llamador valida los tres datos.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Registration registerFromQuarantine(UUID quarantineId, String transactionId, int amountCents, String note) {
+        record Row(Instant receivedAt, String state, boolean resolved) { }
+        Optional<Row> row = jdbc.sql("SELECT received_at, state, resolved_at FROM pagoplux_rejected_notice WHERE id = :id FOR UPDATE").param("id", quarantineId)
+                .query((rs, n) -> new Row(PaymentIntentStore.ts(rs, "received_at"), rs.getString("state"), PaymentIntentStore.ts(rs, "resolved_at") != null))
+                .optional();
+        if (row.isEmpty()) return new Registration(RegisterOutcome.NOT_FOUND, null);
+        if (row.get().resolved() || !SettlementService.PAID_STATE.equals(row.get().state())) return new Registration(RegisterOutcome.NOT_REGISTRABLE, null);
+        Event e = new Event(UUID.randomUUID(), transactionId, SettlementService.PAID_STATE, amountCents, null, null, null, null, null, row.get().receivedAt(), null,
+                null, null, REGISTERED_PREFIX + note);
+        Registration registration;
+        if (insert(e)) {
+            registration = new Registration(RegisterOutcome.REGISTERED, e.id());
+        } else {
+            // la primera entrega sí llegó (o la registró otra fila de la misma transacción): se conserva tal cual
+            UUID existing = jdbc.sql("SELECT id FROM pagoplux_event WHERE transaction_id = :tx AND state = :state").param("tx", transactionId)
+                    .param("state", SettlementService.PAID_STATE).query(UUID.class).single();
+            registration = new Registration(RegisterOutcome.ALREADY_RECORDED, existing);
+        }
+        jdbc.sql("UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = :id").param("id", quarantineId).update();
+        return registration;
+    }
+
+    /** Las filas de cuarentena sin resolver (R8: una registrada con {@link #registerFromQuarantine} sale de la lista; la tabla la conserva), la más reciente primero. */
     @Transactional(readOnly = true)
     public List<Quarantined> quarantined(int limit) {
         return jdbc.sql("SELECT id, received_at, reason, failing_fields, transaction_id, state, amount_cents, body_size FROM pagoplux_rejected_notice"
-                        + " ORDER BY received_at DESC, id LIMIT :limit")
+                        + " WHERE resolved_at IS NULL ORDER BY received_at DESC, id LIMIT :limit")
                 .param("limit", limit)
                 .query((rs, n) -> {
                     String fields = rs.getString("failing_fields");

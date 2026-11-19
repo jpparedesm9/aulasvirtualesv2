@@ -291,4 +291,28 @@ class PagoPluxSchemaTest extends AbstractIntegrationTest {
             owner.update("DELETE FROM pagoplux_rejected_notice WHERE id = ?", ok);
         }
     }
+
+    @Test
+    void theQuarantineTableHasAnOptionalResolvedAtAndTheRowsOfV61StillRead() {
+        // V62 (aditiva): resolved_at, nula por defecto. Una fila escrita como lo hacía V61 (sin la columna) se sigue escribiendo y
+        // leyendo por nombre de columna, que es lo que hace el backend anterior (N-1) con la tabla ya migrada
+        assertThat(owner.queryForMap("SELECT data_type, is_nullable, column_default FROM information_schema.columns"
+                + " WHERE table_name = 'pagoplux_rejected_notice' AND column_name = 'resolved_at'"))
+                .containsEntry("data_type", "timestamp with time zone").containsEntry("is_nullable", "YES").containsEntry("column_default", null);
+        JdbcTemplate app = new JdbcTemplate(dataSource);
+        UUID id = UUID.randomUUID();
+        app.update("INSERT INTO pagoplux_rejected_notice (id, reason, failing_fields, transaction_id, state, amount_cents, body_size)"
+                + " VALUES (?, 'INVALID_FIELDS', 'amount', 'tx-v61', 'PAGADO', 700, 120)", id);
+        try {
+            assertThat(app.queryForObject("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = ? AND resolved_at IS NULL", Integer.class, id)).isEqualTo(1);
+            String read = app.queryForObject("SELECT id, received_at, reason, failing_fields, transaction_id, state, amount_cents, body_size"
+                    + " FROM pagoplux_rejected_notice WHERE id = ?", (rs, n) -> rs.getString("state") + "/" + rs.getInt("amount_cents"), id);
+            assertThat(read).isEqualTo("PAGADO/700");
+            // el rol de la aplicación la resuelve (privilegios por defecto de la tabla) y la fila se conserva
+            assertThat(app.update("UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = ? AND resolved_at IS NULL", id)).isEqualTo(1);
+            assertThat(app.queryForObject("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = ? AND resolved_at IS NOT NULL", Integer.class, id)).isEqualTo(1);
+        } finally {
+            owner.update("DELETE FROM pagoplux_rejected_notice WHERE id = ?", id);
+        }
+    }
 }

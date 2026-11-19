@@ -12,6 +12,7 @@ import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.SettlementService;
+import cloud.aulasvirtuales.lms.pagoplux.internal.TransactionIds;
 import cloud.aulasvirtuales.lms.pagoplux.internal.WebhookService;
 import cloud.aulasvirtuales.lms.support.FakePagoPlux;
 import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
@@ -26,6 +27,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,7 +36,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Bandeja de revisión de PagoPlux del portal (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §8): avisos sin casar y pedidos
@@ -618,5 +622,209 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         assertThat(event(tx).intentId()).isNull();
         assertThat(event(tx).processedAt()).isNull();
         assertThat(fulfilledFor(tx)).isEmpty();
+    }
+
+    // ---- «Registrar aviso» (ola 2): una fila de cuarentena PAGADO se convierte en un aviso abierto y sin casar; liquidar sigue siendo «Vincular»
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    /** Una fila de cuarentena de un aviso {@code PAGADO} ilegible (sin id_transaccion ni importe: los teclea la persona). */
+    private UUID paidQuarantineRow() {
+        UUID id = events.quarantine(Reason.INVALID_FIELDS, List.of("id_transaccion", "amount"), null, "PAGADO", null, 300);
+        quarantined.add(id);
+        return id;
+    }
+
+    /** Cuerpo de «Registrar aviso»: un valor nulo omite el campo (JSON bien formado también con caracteres de control). */
+    private static String registerBody(String transactionId, Integer amountCents, String note) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        if (transactionId != null) body.put("transactionId", transactionId);
+        if (amountCents != null) body.put("amountCents", amountCents);
+        if (note != null) body.put("note", note);
+        return JSON.writeValueAsString(body);
+    }
+
+    private MvcTestResult register(UUID quarantineId, String transactionId, Integer amountCents, String note) {
+        return platformPost(URI + "/quarantine/" + quarantineId + "/register", registerBody(transactionId, amountCents, note));
+    }
+
+    private boolean resolved(UUID quarantineId) {
+        return superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + quarantineId + "' AND resolved_at IS NOT NULL") == 1;
+    }
+
+    private long noticesOf(String transactionId) {
+        return superuserCount("SELECT count(*) FROM pagoplux_event WHERE transaction_id = '" + transactionId + "'");
+    }
+
+    @Test
+    void registerCreatesTheNoticeAndAuditsOnlyIds() {
+        UUID q = paidQuarantineRow();
+        String tx = tx();
+        String note = "Verificado en el panel de PagoPlux por soporte";
+
+        // el id_transaccion se normaliza como el del reclamo (sin espacios alrededor); el importe tecleado es 9876,54
+        MvcTestResult r = register(q, "  " + tx + " ", 987654, note);
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<Boolean>json(r, "$.created")).isTrue();
+        Event e = event(tx);
+        assertThat(TenantApi.<String>json(r, "$.eventId")).isEqualTo(e.id().toString());
+        assertThat(e.amountCents()).isEqualTo(987654);
+        assertThat(e.note()).isEqualTo(PagoPluxEventStore.REGISTERED_PREFIX + note);
+        assertThat(e.intentId()).isNull();
+        assertThat(e.processedAt()).isNull();
+        assertThat(e.clientIdHash()).isNull();
+        assertThat(resolved(q)).isTrue();
+        // registrar no liquida nada ni concede acceso: solo crea el aviso sin casar
+        assertThat(fulfilledFor(tx)).isEmpty();
+        // auditado con ids y desenlace: ni la nota, ni el importe, ni el id_transaccion
+        assertThat(audits("pagoplux.inbox.register", q)).singleElement().satisfies(d -> {
+            assertThat(d).isEqualTo("quarantine=" + q + " event=" + e.id() + " created=true");
+            assertThat(d).doesNotContain(note).doesNotContain("987654").doesNotContain(tx);
+        });
+    }
+
+    @Test
+    void registerValidationsAre422WithTheFieldName() {
+        UUID q = paidQuarantineRow();
+        String tx = tx();
+        String note = "Verificado en el panel";
+        // (id_transaccion, importe, nota, campo que debe señalar). Los caracteres invisibles van en medio del id (al final los quitaría el
+        // recorte de espacios): BEL (control, Cc), espacio de ancho cero y marca de dirección RLO (formato, Cf) y separador de línea (Zl)
+        Object[][] bad = {
+                {null, 700, note, "transactionId"},
+                {"", 700, note, "transactionId"},
+                {"   ", 700, note, "transactionId"},
+                {"t".repeat(TransactionIds.MAX + 1), 700, note, "transactionId"},
+                {"ab\u0007cd" + tx, 700, note, "transactionId"},
+                {"ab\u200bcd" + tx, 700, note, "transactionId"},
+                {"ab\u202ecd" + tx, 700, note, "transactionId"},
+                {"ab\u2028cd" + tx, 700, note, "transactionId"},
+                {tx, 0, note, "amountCents"},
+                {tx, -5, note, "amountCents"},
+                {tx, null, note, "amountCents"},
+                {tx, 700, null, "note"},
+                {tx, 700, "", "note"},
+                {tx, 700, "   ", "note"},
+                {tx, 700, "x".repeat(501), "note"},
+                {tx, 700, "con\u0007control", "note"}};
+
+        for (int n = 0; n < bad.length; n++) {
+            Object[] b = bad[n];
+            MvcTestResult r = register(q, (String) b[0], (Integer) b[1], (String) b[2]);
+            String as = "caso " + n + " (campo " + b[3] + ")";
+            assertThat(r.getResponse().getStatus()).as(as).isEqualTo(422);
+            assertThat(TenantApi.<String>json(r, "$.field")).as(as).isEqualTo(b[3]);
+            // el error nunca devuelve el valor tecleado
+            assertThat(TenantApi.body(r)).as(as).doesNotContain(tx).doesNotContain("x".repeat(50)).doesNotContain("Verificado");
+        }
+
+        // un 422 no deja nada hecho: ni aviso, ni fila resuelta, ni auditoría
+        assertThat(noticesOf(tx)).isZero();
+        assertThat(resolved(q)).isFalse();
+        assertThat(audits("pagoplux.inbox.register", q)).isEmpty();
+        // un objeto vacío también es una petición inválida (falta el id_transaccion), no un 500
+        assertThat(platformPost(URI + "/quarantine/" + q + "/register", "{}").getResponse().getStatus()).isEqualTo(422);
+    }
+
+    @Test
+    void registerOfAnUnknownRowIs404AndOfAResolvedOrNonPaidOneIs409() {
+        UUID notPaid = events.quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "ANULADO", null, 300);
+        UUID noState = events.quarantine(Reason.NOT_JSON, List.of(), null, null, null, 11);
+        quarantined.add(notPaid);
+        quarantined.add(noState);
+        UUID done = paidQuarantineRow();
+        String doneTx = tx();
+        String otherTx = tx();
+        assertThat(register(done, doneTx, 700, "Primera vez").getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(register(UUID.randomUUID(), tx(), 700, "x").getResponse().getStatus()).isEqualTo(404);
+        assertThat(register(notPaid, tx(), 700, "x").getResponse().getStatus()).isEqualTo(409);
+        assertThat(register(noState, tx(), 700, "x").getResponse().getStatus()).isEqualTo(409);
+        // ya registrada (doble clic o dos operadores): 409, con el mismo id_transaccion o con otro, y sin segundo aviso
+        assertThat(register(done, doneTx, 700, "Segunda vez").getResponse().getStatus()).isEqualTo(409);
+        assertThat(register(done, otherTx, 700, "Segunda vez").getResponse().getStatus()).isEqualTo(409);
+
+        assertThat(noticesOf(doneTx)).isEqualTo(1);
+        assertThat(noticesOf(otherTx)).isZero();
+        assertThat(event(doneTx).note()).isEqualTo(PagoPluxEventStore.REGISTERED_PREFIX + "Primera vez");
+        assertThat(resolved(notPaid)).isFalse();
+        assertThat(resolved(noState)).isFalse();
+        // solo la que se registró deja auditoría
+        assertThat(audits("pagoplux.inbox.register", done)).hasSize(1);
+        assertThat(audits("pagoplux.inbox.register", notPaid)).isEmpty();
+        assertThat(audits("pagoplux.inbox.register", noState)).isEmpty();
+    }
+
+    @Test
+    void registerOfAnAlreadyRecordedTransactionDoesNotDuplicateAndAudits() {
+        // R3: la primera entrega sí llegó y está guardada (sin casar): 200 con created=false y el id del aviso existente
+        String tx = tx();
+        ambiguousNotice(tx);
+        Event existing = event(tx);
+        UUID q = paidQuarantineRow();
+
+        MvcTestResult r = register(q, tx, 700, "Ya estaba");
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<Boolean>json(r, "$.created")).isFalse();
+        assertThat(TenantApi.<String>json(r, "$.eventId")).isEqualTo(existing.id().toString());
+        assertThat(noticesOf(tx)).isEqualTo(1);
+        assertThat(event(tx).note()).isNull();   // el aviso real queda como estaba
+        assertThat(resolved(q)).isTrue();
+        assertThat(audits("pagoplux.inbox.register", q)).singleElement().isEqualTo("quarantine=" + q + " event=" + existing.id() + " created=false");
+        assertThat(otherStateIds(platformGet(URI))).doesNotContain(q.toString());
+    }
+
+    @Test
+    void registerRequiresAPlatformPrincipal() {
+        UUID q = paidQuarantineRow();
+        String tx = tx();
+        String uri = URI + "/quarantine/" + q + "/register";
+        String body = registerBody(tx, 700, "Verificado");
+
+        assertThat(api.post(admin, uri, body).getResponse().getStatus()).isIn(401, 403);
+        // el token de la institución en el host de la plataforma tampoco, ni sin credenciales
+        assertThat(mvc.post().uri(uri).header("Host", PLATFORM_HOST).header("Authorization", "Bearer " + admin).contentType(MediaType.APPLICATION_JSON).content(body)
+                .exchange().getResponse().getStatus()).isIn(401, 403);
+        assertThat(mvc.post().uri(uri).header("Host", PLATFORM_HOST).contentType(MediaType.APPLICATION_JSON).content(body).exchange().getResponse().getStatus())
+                .isIn(401, 403);
+
+        assertThat(noticesOf(tx)).isZero();
+        assertThat(resolved(q)).isFalse();
+        assertThat(audits("pagoplux.inbox.register", q)).isEmpty();
+    }
+
+    @Test
+    void aRegisteredRowLeavesOtherStatesAndTheNoticeShowsInEventsWithItsCandidates() {
+        // un pedido ya reclamó la transacción (CLAIMED) y su aviso real llegó ilegible: tras registrarlo, el aviso sale en «Avisos sin casar»
+        // con ese pedido entre sus candidatos y «Vincular a pedido» lo liquida
+        Intent claiming = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), claiming.id(), tx);
+        UUID q = paidQuarantineRow();
+        assertThat(otherStateIds(platformGet(URI))).contains(q.toString());
+
+        MvcTestResult r = register(q, tx, 700, "Verificado en el panel de PagoPlux");
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        UUID eventId = UUID.fromString(TenantApi.json(r, "$.eventId"));
+        MvcTestResult inbox = platformGet(URI);
+        assertThat(otherStateIds(inbox)).doesNotContain(q.toString());   // R8: la fila resuelta sale de la lista
+        String ev = "$.events[?(@.id=='" + eventId + "')]";
+        assertThat(TenantApi.<List<String>>json(inbox, ev + ".transactionId")).containsExactly(tx);
+        assertThat(TenantApi.<List<String>>json(inbox, ev + ".state")).containsExactly("PAGADO");
+        assertThat(TenantApi.<List<Integer>>json(inbox, ev + ".amountCents")).containsExactly(700);
+        assertThat(TenantApi.<List<String>>json(inbox, ev + ".note")).containsExactly(PagoPluxEventStore.REGISTERED_PREFIX + "Verificado en el panel de PagoPlux");
+        assertThat(TenantApi.<List<String>>json(inbox, ev + ".candidates[*].id")).contains(claiming.id().toString());
+        assertThat(reload(claiming).status()).isEqualTo("CLAIMED");
+
+        MvcTestResult linked = link(eventId, claiming.id());
+
+        assertThat(linked.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<String>json(linked, "$.status")).isEqualTo("PAID");
+        assertThat(reload(claiming).status()).isEqualTo("PAID");
+        assertThat(fulfilledFor(tx)).extracting(PaidIntent::intentId).containsExactly(claiming.id());
+        assertThat(TenantApi.<List<String>>json(platformGet(URI), "$.events[*].id")).doesNotContain(eventId.toString());
     }
 }

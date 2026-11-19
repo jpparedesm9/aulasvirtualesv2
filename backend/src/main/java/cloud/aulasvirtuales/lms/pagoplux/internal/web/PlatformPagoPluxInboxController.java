@@ -1,16 +1,21 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal.web;
 
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.RegisterOutcome;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Registration;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxProperties;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore;
 import cloud.aulasvirtuales.lms.pagoplux.internal.SettlementService;
 import cloud.aulasvirtuales.lms.pagoplux.internal.SettlementService.Settlement;
+import cloud.aulasvirtuales.lms.pagoplux.internal.TransactionIds;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.CandidateIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.DiscardBody;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.InboxView;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.LinkBody;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.LinkResult;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.OtherStateNotice;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.RegisterBody;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.RegisterResult;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.ReviewIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.StuckIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.UnmatchedEvent;
@@ -45,9 +50,11 @@ import org.springframework.web.bind.annotation.RestController;
  * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos sin casar (con sus pedidos candidatos), pedidos en {@code REVIEW} y,
  * de solo lectura, pedidos atascados en {@code CLAIMED} o {@code SETTLING} y avisos con un estado distinto de {@code PAGADO} (más la
  * cuarentena de avisos ilegibles), con las acciones «Vincular a pedido»
- * (revalida el monto y liquida), «Descartar con nota» y «Liberar transacción» (un pedido que tomó la transacción de otro pagador la
- * suelta y el aviso vuelve a la bandeja para vincularlo al pedido correcto). Solo PLATFORM_ADMIN, con el mismo cableado condicional que
- * los ajustes; cada acción queda en {@code platform_audit} con ids y desenlace, nunca la nota ni importes ni datos del pagador.
+ * (revalida el monto y liquida), «Descartar con nota», «Liberar transacción» (un pedido que tomó la transacción de otro pagador la
+ * suelta y el aviso vuelve a la bandeja para vincularlo al pedido correcto) y «Registrar aviso» (una fila de cuarentena {@code PAGADO}
+ * se convierte, con el id y el importe que la persona lee en el panel de PagoPlux, en un aviso sin casar que «Vincular a pedido»
+ * liquida; por sí sola no concede nada). Solo PLATFORM_ADMIN, con el mismo cableado condicional que los ajustes; cada acción queda en
+ * {@code platform_audit} con ids y desenlace, nunca la nota ni importes ni datos del pagador.
  */
 @RestController
 @RequestMapping("/api/platform/pagoplux/inbox")
@@ -135,6 +142,25 @@ public class PlatformPagoPluxInboxController {
         settings.recordAudit(actor, "pagoplux.inbox.discard", null, "event=" + eventId);
     }
 
+    /**
+     * «Registrar aviso» (ola 2): una fila de cuarentena {@code PAGADO} sin resolver pasa a ser un aviso abierto y sin casar. 422 con la
+     * propiedad {@code field} ({@code transactionId}, {@code amountCents} o {@code note}), nunca el valor; 404 si la fila no existe;
+     * 409 si ya está resuelta o su estado no es {@code PAGADO}. Si ya había un aviso de esa transacción responde 200 con
+     * {@code created=false} y el id del existente. Auditoría: ids y desenlace.
+     */
+    @PostMapping("/quarantine/{quarantineId}/register")
+    public RegisterResult register(@PathVariable UUID quarantineId, @RequestBody RegisterBody body) {
+        UUID actor = actor();
+        RegisterBody b = body == null ? new RegisterBody(null, null, null) : body;
+        String transactionId = transactionId(b.transactionId());
+        int amountCents = amountCents(b.amountCents());
+        String note = clean(b.note());
+        Registration r = settlement.registerFromQuarantine(quarantineId, transactionId, amountCents, note, actor);
+        boolean created = r.outcome() == RegisterOutcome.REGISTERED;
+        settings.recordAudit(actor, "pagoplux.inbox.register", null, "quarantine=" + quarantineId + " event=" + r.eventId() + " created=" + created);
+        return new RegisterResult(r.eventId(), created);
+    }
+
     @PostMapping("/intents/{intentId}/release")
     @ResponseStatus(HttpStatus.OK)
     public void release(@PathVariable UUID intentId) {
@@ -153,17 +179,44 @@ public class PlatformPagoPluxInboxController {
     /** Nota obligatoria de 1 a {@value #NOTE_MAX} caracteres, sin caracteres de control ni de dirección (como las notas de retiros). */
     static String clean(String value) {
         String v = value == null ? "" : value.strip();
-        if (v.isEmpty() || v.length() > NOTE_MAX) throw invalid("note");
+        if (v.isEmpty() || v.length() > NOTE_MAX || hasHiddenCharacters(v, false)) throw invalid("note");
+        return v;
+    }
+
+    /**
+     * El {@code id_transaccion} que teclea la persona (R5): como el del reclamo ({@link TransactionIds#normalize}: sin espacios alrededor, de 1
+     * a {@value TransactionIds#MAX} caracteres) y además sin caracteres de control ni de formato Unicode (p. ej. un espacio de ancho cero),
+     * que no se ven y harían que la transacción no coincida con la del pedido ni con la del panel de PagoPlux.
+     */
+    static String transactionId(String value) {
+        String v = TransactionIds.normalize(value);
+        if (v == null || hasHiddenCharacters(v, true)) throw invalid("transactionId");
+        return v;
+    }
+
+    /** El importe tecleado, en centavos: un entero de 1 a {@link Integer#MAX_VALUE}. */
+    static int amountCents(Integer value) {
+        if (value == null || value < 1) throw invalid("amountCents");
+        return value;
+    }
+
+    /**
+     * ¿Lleva {@code v} caracteres de control, separadores de línea o de párrafo o marcas de dirección (embebido, anulación y aislamiento)?
+     * Con {@code alsoFormat}, también cualquier otro carácter de formato Unicode (espacio de ancho cero, marca de orden de bytes, guion
+     * blando...). La nota no lo pide (sigue aceptando, p. ej., el unidor de ancho cero de los emoji compuestos); un id, que se compara por
+     * su texto exacto, sí.
+     */
+    private static boolean hasHiddenCharacters(String v, boolean alsoFormat) {
         for (int i = 0; i < v.length(); ) {
             int cp = v.codePointAt(i);
             int type = Character.getType(cp);
             if (type == Character.CONTROL || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR
-                    || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2066 && cp <= 0x2069)) {
-                throw invalid("note");
+                    || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2066 && cp <= 0x2069) || (alsoFormat && type == Character.FORMAT)) {
+                return true;
             }
             i += Character.charCount(cp);
         }
-        return v;
+        return false;
     }
 
     private static DomainException invalid(String field) { return new DomainException(ErrorCode.VALIDATION).withProperty("field", field); }

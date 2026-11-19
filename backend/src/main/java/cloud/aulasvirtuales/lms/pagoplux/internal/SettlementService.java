@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentView;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Registration;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -182,6 +183,23 @@ public class SettlementService {
     }
 
     /**
+     * «Registrar aviso» desde la bandeja (ola 2): una fila de cuarentena {@code PAGADO} sin resolver se convierte en un aviso abierto y
+     * sin casar ({@link PagoPluxEventStore#registerFromQuarantine}); liquidar sigue exigiendo {@link #linkFromInbox}. 404 si la fila no
+     * existe; 409 si ya está resuelta o su estado no es {@code PAGADO}. Si ya había un aviso de esa transacción, no se duplica
+     * ({@code ALREADY_RECORDED}). Los tres datos los valida el controlador; el log lleva solo ids (la nota y el importe son de la persona).
+     */
+    public Registration registerFromQuarantine(UUID quarantineId, String transactionId, int amountCents, String note, UUID actor) {
+        Registration r = events.registerFromQuarantine(quarantineId, transactionId, amountCents, note);
+        switch (r.outcome()) {
+            case NOT_FOUND -> throw new DomainException(ErrorCode.NOT_FOUND);
+            case NOT_REGISTRABLE -> throw new DomainException(ErrorCode.CONFLICT);
+            case REGISTERED, ALREADY_RECORDED ->
+                    log.info("Fila de cuarentena PagoPlux {} registrada como aviso {} por {} ({})", quarantineId, r.eventId(), actor, r.outcome());
+        }
+        return r;
+    }
+
+    /**
      * Pedidos que la bandeja ofrece para vincular un aviso sin casar (spec §8): los del casado automático ({@link
      * PaymentIntentStore#inboxCandidates}: mismo monto, abiertos, sin otra transacción, creados antes del pago y dentro de su ventana) sin
      * exigir la identificación, que decide el superadministrador; a lo sumo {@value #INBOX_CANDIDATES}, el más reciente primero.
@@ -225,6 +243,10 @@ public class SettlementService {
     }
 
     private void process(Event e) {
+        // «Registrar aviso» (ola 2, R1): el aviso que una persona creó desde la cuarentena no trae clientID, así que no hay con qué comprobar la
+        // identificación, y el reintento o un reclamo posterior lo liquidarían (o lo mandarían a REVIEW) sin que nadie lo vea. Solo «Vincular a
+        // pedido» lo liquida, y esa vía no pasa por aquí (la identificación la decide el superadministrador).
+        if (e.registeredManually()) return;
         if (e.processedAt() != null) return;
         if (!isPaid(e.state())) {
             // el vocabulario real de estados se confirma con el sandbox (Task 17): un estado de éxito con otro texto no debe quedar solo en la nota

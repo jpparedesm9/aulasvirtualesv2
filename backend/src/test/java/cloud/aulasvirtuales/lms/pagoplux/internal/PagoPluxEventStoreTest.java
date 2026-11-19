@@ -7,13 +7,22 @@ import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.OtherState;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Quarantined;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.RegisterOutcome;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Registration;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -292,6 +301,157 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
         assertThat(found.get(ids.indexOf(middle.id())).intentStatus()).isEqualTo("PENDING");
         assertThat(found.get(ids.indexOf(dangling.id())).intentStatus()).isNull();
         assertThat(events.otherStates(since, 1)).hasSize(1);
+    }
+
+    // ---- «Registrar aviso» (ola 2, R1 a R4): una fila de cuarentena PAGADO se convierte en un aviso abierto y sin casar
+
+    /** Una fila de cuarentena de un aviso {@code PAGADO} ilegible (sin id_transaccion ni importe: los teclea la persona). */
+    private UUID paidQuarantine() { return quarantine(Reason.INVALID_FIELDS, List.of("id_transaccion", "amount"), null, "PAGADO", null, 280); }
+
+    private boolean resolved(UUID quarantineId) {
+        return superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + quarantineId + "' AND resolved_at IS NOT NULL") == 1;
+    }
+
+    /** Avisos {@code PAGADO} guardados para esos id_transaccion (cada id cuenta una vez aunque se repita). */
+    private long noticesOf(String... transactionIds) {
+        long n = 0;
+        for (String tx : java.util.Arrays.stream(transactionIds).distinct().toList()) {
+            n += superuserCount("SELECT count(*) FROM pagoplux_event WHERE transaction_id = '" + tx + "' AND state = 'PAGADO'");
+        }
+        return n;
+    }
+
+    @Test
+    void registerFromQuarantineCreatesAnOpenUnmatchedPaidNoticeAndResolvesTheRow() {
+        UUID q = paidQuarantine();
+        Instant receivedOfTheRow = row(q).receivedAt();
+        String tx = tx();
+
+        Registration r = events.registerFromQuarantine(q, tx, 1234, "Confirmado en el panel de PagoPlux");
+
+        assertThat(r.outcome()).isEqualTo(RegisterOutcome.REGISTERED);
+        Event e = events.byTransaction(tx, "PAGADO").orElseThrow();
+        assertThat(r.eventId()).isEqualTo(e.id());
+        // el importe y el id_transaccion son los tecleados; sin pedido, sin cerrar y sin nada del pagador ni de la tarjeta
+        assertThat(e.amountCents()).isEqualTo(1234);
+        assertThat(e.intentId()).isNull();
+        assertThat(e.processedAt()).isNull();
+        assertThat(e.clientIdHash()).isNull();
+        assertThat(e.cardIssuer()).isNull();
+        assertThat(e.cardType()).isNull();
+        assertThat(e.tipoPago()).isNull();
+        assertThat(e.voucher()).isNull();
+        assertThat(e.note()).isEqualTo(PagoPluxEventStore.REGISTERED_PREFIX + "Confirmado en el panel de PagoPlux");
+        assertThat(e.registeredManually()).isTrue();
+        // R2: paid_at es la recepción de la fila de cuarentena; received_at, ahora
+        assertThat(e.paidAt()).isEqualTo(receivedOfTheRow);
+        assertThat(e.receivedAt()).isAfter(receivedOfTheRow);   // ambas son horas de la base: la del aviso se fija al registrar, después
+        // queda en la bandeja de avisos sin casar y la fila sale de la cuarentena listada, pero la tabla la conserva (R8)
+        assertThat(events.unmatched(1000)).extracting(Event::id).contains(e.id());
+        assertThat(events.quarantined(1000)).extracting(Quarantined::id).doesNotContain(q);
+        assertThat(resolved(q)).isTrue();
+        assertThat(superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + q + "'")).isEqualTo(1);
+    }
+
+    @Test
+    void anEventIsOnlyRegisteredManuallyWhileItIsOpenAndCarriesThePrefix() {
+        Event plain = event(tx(), "PAGADO");
+        Event discarded = new Event(UUID.randomUUID(), tx(), "PAGADO", 700, null, null, null, null, null, null, now, null, null, PagoPluxEventStore.DISCARDED_PREFIX + "nota");
+        Event registered = new Event(UUID.randomUUID(), tx(), "PAGADO", 700, null, null, null, null, null, null, now, null, null, PagoPluxEventStore.REGISTERED_PREFIX + "nota");
+        Event closed = new Event(UUID.randomUUID(), tx(), "PAGADO", 700, null, null, null, null, null, null, now, null, now, PagoPluxEventStore.REGISTERED_PREFIX + "nota");
+
+        assertThat(plain.registeredManually()).isFalse();
+        assertThat(discarded.registeredManually()).isFalse();
+        assertThat(registered.registeredManually()).isTrue();
+        assertThat(closed.registeredManually()).isFalse();   // ya cerrado (liquidado o descartado): deja de ser un aviso a la espera de una persona
+    }
+
+    @Test
+    void registerIsRefusedForAResolvedRowOrOneWhoseStateIsNotPaid() {
+        String tx = tx();
+        UUID notPaid = quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "ANULADO", null, 280);
+        UUID noState = quarantine(Reason.NOT_JSON, List.of(), null, null, null, 11);
+        UUID resolvedByHand = paidQuarantine();
+        superuser("UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = '" + resolvedByHand + "'");
+
+        assertThat(events.registerFromQuarantine(UUID.randomUUID(), tx, 700, "x")).isEqualTo(new Registration(RegisterOutcome.NOT_FOUND, null));
+        assertThat(events.registerFromQuarantine(notPaid, tx, 700, "x")).isEqualTo(new Registration(RegisterOutcome.NOT_REGISTRABLE, null));
+        assertThat(events.registerFromQuarantine(noState, tx, 700, "x")).isEqualTo(new Registration(RegisterOutcome.NOT_REGISTRABLE, null));
+        assertThat(events.registerFromQuarantine(resolvedByHand, tx, 700, "x")).isEqualTo(new Registration(RegisterOutcome.NOT_REGISTRABLE, null));
+        assertThat(resolved(notPaid)).isFalse();
+        assertThat(resolved(noState)).isFalse();
+        assertThat(noticesOf(tx)).isZero();
+
+        // una fila ya registrada tampoco se registra otra vez, ni con otro id_transaccion
+        UUID once = paidQuarantine();
+        assertThat(events.registerFromQuarantine(once, tx, 700, "x").outcome()).isEqualTo(RegisterOutcome.REGISTERED);
+        String other = tx();
+        assertThat(events.registerFromQuarantine(once, tx, 700, "x")).isEqualTo(new Registration(RegisterOutcome.NOT_REGISTRABLE, null));
+        assertThat(events.registerFromQuarantine(once, other, 700, "x")).isEqualTo(new Registration(RegisterOutcome.NOT_REGISTRABLE, null));
+        assertThat(noticesOf(tx, other)).isEqualTo(1);
+    }
+
+    @Test
+    void registerWithAnExistingPaidNoticeDoesNotDuplicateAndStillResolvesTheRow() {
+        // R3: la primera entrega sí llegó. No se duplica (ni se pisa lo guardado) y la fila se resuelve igualmente para no ensuciar la lista
+        String tx = tx();
+        Event existing = event(tx, "PAGADO");
+        assertThat(events.insertIfAbsent(existing)).isTrue();
+        UUID q = paidQuarantine();
+
+        Registration r = events.registerFromQuarantine(q, tx, 700, "Ya estaba");
+
+        assertThat(r).isEqualTo(new Registration(RegisterOutcome.ALREADY_RECORDED, existing.id()));
+        assertThat(events.byTransaction(tx, "PAGADO")).contains(existing);   // intacto: el importe, la nota y la hora son los del aviso real
+        assertThat(noticesOf(tx)).isEqualTo(1);
+        assertThat(resolved(q)).isTrue();
+        assertThat(events.quarantined(1000)).extracting(Quarantined::id).doesNotContain(q);
+    }
+
+    @Test
+    void twoConcurrentRegistrationsOfTheSameRowCreateOneNotice() throws Exception {
+        // R4: otra conexión sostiene el cerrojo de la fila y los dos registros esperan en el mismo FOR UPDATE; al soltarlo, el primero
+        // crea el aviso y resuelve la fila en su transacción y el segundo la encuentra ya resuelta. Con el mismo id_transaccion (doble
+        // clic) y con otro distinto (dos operadores): en ambos, un solo aviso.
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (boolean sameTransaction : new boolean[] {true, false}) {
+                UUID q = paidQuarantine();
+                String txA = tx();
+                String txB = sameTransaction ? txA : tx();
+                Future<Registration> a;
+                Future<Registration> b;
+                try (Connection holder = superuserConnection()) {
+                    holder.setAutoCommit(false);
+                    holder.createStatement().execute("SELECT 1 FROM pagoplux_rejected_notice WHERE id = '" + q + "' FOR UPDATE");
+                    a = pool.submit(() -> events.registerFromQuarantine(q, txA, 700, "primero"));
+                    b = pool.submit(() -> events.registerFromQuarantine(q, txB, 700, "segundo"));
+                    awaitBlockedOnTheRow(2);
+                    holder.commit();
+                }
+
+                List<RegisterOutcome> outcomes = List.of(a.get(30, TimeUnit.SECONDS).outcome(), b.get(30, TimeUnit.SECONDS).outcome());
+                assertThat(outcomes).as("mismo id: %s", sameTransaction).containsExactlyInAnyOrder(RegisterOutcome.REGISTERED, RegisterOutcome.NOT_REGISTRABLE);
+                assertThat(noticesOf(txA, txB)).as("mismo id: %s", sameTransaction).isEqualTo(1);
+                assertThat(resolved(q)).isTrue();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private Connection superuserConnection() throws SQLException {
+        return DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password"));
+    }
+
+    /** Espera (a lo sumo unos segundos) a que {@code n} sesiones estén bloqueadas en un {@code FOR UPDATE} de la cuarentena. */
+    private void awaitBlockedOnTheRow(int n) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline && superuserCount("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                + " AND query LIKE '%pagoplux_rejected_notice%FOR UPDATE%'") < n) {
+            Thread.sleep(25);
+        }
     }
 
     private Event notice(String state, Instant receivedAt) {

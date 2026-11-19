@@ -12,6 +12,9 @@ import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentView;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.RegisterOutcome;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Registration;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.SettlementService.Settlement;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -76,11 +79,15 @@ class SettlementServiceTest extends BillingTestSupport {
         handler.arm("PLAN", 700);
     }
 
+    /** Filas de cuarentena de la prueba (tabla global): se borran por id al terminar. */
+    private final List<UUID> quarantined = new ArrayList<>();
+
     @AfterEach
     void tearDownPagoPlux() {
         handler.reset();
         PagoPluxTestSettings.clear(settings, rootId);
         superuser("DELETE FROM pagoplux_event WHERE transaction_id LIKE '" + TX_PREFIX + "%'");
+        for (UUID id : quarantined) superuser("DELETE FROM pagoplux_rejected_notice WHERE id = '" + id + "'");
     }
 
     private static String tx() { return TX_PREFIX + UUID.randomUUID(); }
@@ -820,5 +827,80 @@ class SettlementServiceTest extends BillingTestSupport {
         assertThatThrownBy(() -> settlement.linkFromInbox(e.id(), b.id(), actor)).isInstanceOf(DomainException.class)
                 .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.CONFLICT));
         assertThat(fulfilledFor(tx)).hasSize(1);
+    }
+
+    /** «Registrar aviso» (ola 2): una fila de cuarentena PAGADO se convierte en un aviso abierto y sin casar, y devuelve ese aviso. */
+    private Event registered(String tx, int amountCents) {
+        UUID row = events.quarantine(Reason.INVALID_FIELDS, List.of("id_transaccion", "amount"), null, "PAGADO", null, 280);
+        quarantined.add(row);
+        Registration r = settlement.registerFromQuarantine(row, tx, amountCents, "Confirmado en el panel de PagoPlux", UUID.randomUUID());
+        assertThat(r.outcome()).isEqualTo(RegisterOutcome.REGISTERED);
+        return events.byId(r.eventId()).orElseThrow();
+    }
+
+    @Test
+    void registerFromQuarantineMapsTheOutcomeToNotFoundOrConflict() {
+        UUID notPaid = events.quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "ANULADO", null, 280);
+        quarantined.add(notPaid);
+        UUID actor = UUID.randomUUID();
+
+        assertThatThrownBy(() -> settlement.registerFromQuarantine(UUID.randomUUID(), tx(), 700, "x", actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.NOT_FOUND));
+        assertThatThrownBy(() -> settlement.registerFromQuarantine(notPaid, tx(), 700, "x", actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.CONFLICT));
+    }
+
+    @Test
+    void aRegisteredNoticeIsNeverProcessedAutomatically() {
+        // R1: el pedido ya reclamó la transacción y el importe coincide, pero el aviso registrado no trae clientID: nada lo liquida solo
+        Intent i = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), i.id(), tx);
+        Event e = registered(tx, 700);
+        assertThat(reload(i).status()).isEqualTo("CLAIMED");
+
+        // el aviso entero: ni onEvent...
+        settlement.onEvent(e.id());
+        assertThat(reload(i).status()).isEqualTo("CLAIMED");
+        // ...ni el reintento programado (el aviso es lo bastante antiguo para que lo recoja)...
+        ageNotice(tx);
+        assertThat(events.unprocessed(Instant.now().minus(Duration.ofMinutes(2)), Instant.now().minus(Duration.ofHours(24)), 1000)).extracting(Event::id).contains(e.id());
+        settlement.retryStuck();
+        assertThat(reload(i).status()).isEqualTo("CLAIMED");
+        // ...ni un reclamo repetido
+        assertThat(settlement.claim(t.tenantId(), i.id(), tx).status()).isEqualTo("CLAIMED");
+
+        assertThat(handler.fulfilled()).isEmpty();
+        Event still = event(tx);
+        assertThat(still.processedAt()).isNull();
+        assertThat(still.intentId()).isNull();
+        assertThat(still.note()).startsWith(PagoPluxEventStore.REGISTERED_PREFIX);
+        assertThat(reload(i).note()).isNull();   // ni siquiera a revisión
+    }
+
+    @Test
+    void linkingARegisteredNoticeSettlesTheClaimingOrderWithoutIdentification() {
+        // el pedido que reclamó la transacción es de otro pagador y se exige la identificación: el aviso registrado no tiene clientID, pero
+        // «Vincular a pedido» la decide el superadministrador y no la exige (R1)
+        SettlementService strict = withIdentificationMatch(true);
+        Intent i = intent("PENDING", 700, hasher.hash("0999999999"));
+        String tx = tx();
+        strict.claim(t.tenantId(), i.id(), tx);
+        Event e = registered(tx, 700);
+        assertThat(strict.inboxCandidates(e)).extracting(Intent::id).contains(i.id());   // el pedido que ya reclamó la transacción es candidato
+
+        Settlement s = strict.linkFromInbox(e.id(), i.id(), UUID.randomUUID());
+
+        assertThat(s.status()).isEqualTo("PAID");
+        assertThat(reload(i).status()).isEqualTo("PAID");
+        assertThat(reload(i).paymentRef()).isNotNull();
+        Event closed = event(tx);
+        assertThat(closed.processedAt()).isNotNull();
+        assertThat(closed.intentId()).isEqualTo(i.id());
+        assertThat(fulfilledFor(tx)).singleElement().satisfies(p -> {
+            assertThat(p.intentId()).isEqualTo(i.id());
+            assertThat(p.amountCents()).isEqualTo(700);
+            assertThat(p.voucher()).isNull();
+        });
     }
 }

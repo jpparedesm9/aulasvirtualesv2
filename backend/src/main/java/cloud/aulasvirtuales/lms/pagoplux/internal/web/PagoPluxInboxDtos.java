@@ -101,4 +101,14 @@ public final class PagoPluxInboxDtos {
 
     /** Estado en que quedó el pedido tras vincular el aviso. */
     public record LinkResult(UUID intentId, UUID eventId, String status) { }
+
+    /**
+     * Cuerpo de «Registrar aviso»: lo que la persona lee en el panel de PagoPlux de una fila de cuarentena {@code PAGADO} (el id de la
+     * transacción y el importe, que el aviso ilegible no pudo dar) y una nota. Los tres los valida el controlador (422 con la propiedad
+     * {@code field}); un campo ausente llega nulo.
+     */
+    public record RegisterBody(String transactionId, Integer amountCents, String note) { }
+
+    /** {@code eventId}: el aviso abierto y sin casar. {@code created}: falso si ya existía uno de esa transacción (no se duplica). */
+    public record RegisterResult(UUID eventId, boolean created) { }
 }
