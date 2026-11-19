@@ -216,10 +216,14 @@ class IntentServiceTest extends BillingTestSupport {
     @Test
     void rejectsAPurposeNobodyHandles() {
         handler.reset();
+        // PLAN, PACK y MEMBERSHIP ya tienen consumidor real: un propósito que nadie atiende (se resuelve antes de escribir nada, así que
+        // el CHECK de payment_intent.purpose nunca llega a mirarse)
+        handler.arm("PLAN", 1000);   // armado para otro propósito: tampoco reclama este
 
-        assertFails(() -> service.create(cmd("PACK", "AI_100", payer(ID))), ErrorCode.VALIDATION);
+        assertFails(() -> service.create(cmd("DONATION", "X", payer(ID))), ErrorCode.VALIDATION);
 
         assertThat(intentCount()).isZero();
+        assertThat(handler.quotes()).isEmpty();
     }
 
     @Test
