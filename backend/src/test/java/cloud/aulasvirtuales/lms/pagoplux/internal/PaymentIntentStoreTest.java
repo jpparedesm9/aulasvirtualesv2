@@ -422,6 +422,29 @@ class PaymentIntentStoreTest extends BillingTestSupport {
     }
 
     @Test
+    void reviewSettlingMovesOnlyASettlingIntentToReview() {
+        // conflicto permanente del consumidor: SETTLING → REVIEW con el código, conservando la transacción
+        String tx = tx();
+        Intent settling = insert("SETTLING", 2500, hash(), now, now.plus(Duration.ofHours(2)), tx);
+
+        assertThat(intents.reviewSettling(settling.id(), "BILLING_STATE")).isTrue();
+
+        Intent review = reload(settling);
+        assertThat(review.status()).isEqualTo("REVIEW");
+        assertThat(review.note()).isEqualTo("BILLING_STATE");
+        assertThat(review.transactionId()).isEqualTo(tx);
+        assertThat(intents.reviewSettling(settling.id(), "otra")).isFalse();
+        // nada fuera de SETTLING: ni un pedido abierto ni uno pagado
+        for (String status : List.of("PENDING", "CLAIMED", "PAID", "EXPIRED")) {
+            Intent i = insert(status);
+            assertThat(intents.reviewSettling(i.id(), "no debe aplicarse")).as(status).isFalse();
+            assertThat(reload(i).status()).as(status).isEqualTo(status);
+            assertThat(reload(i).note()).as(status).isNull();
+        }
+        assertThat(intents.reviewSettling(UUID.randomUUID(), "x")).isFalse();
+    }
+
+    @Test
     void retakeSettlingGatesARetryOnAStuckIntent() {
         Instant expires = now.plus(Duration.ofHours(2));
         Intent stuck = insert("SETTLING", 2500, hash(), now.minus(Duration.ofMinutes(10)), expires, tx());

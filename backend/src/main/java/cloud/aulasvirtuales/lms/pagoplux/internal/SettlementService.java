@@ -29,7 +29,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><b>Sin transacción exterior</b> ({@code NEVER}): los consumidores ({@code membership}) abren la suya con el contexto de RLS de la
  * institución, y cada paso del almacén es una transacción corta propia. Liquidar: (1) {@code startSettling}; (2) {@code fulfill} del
- * consumidor, fuera de toda transacción; (3) {@code markPaid} y cierre del aviso. Si {@code fulfill} falla, el pedido queda
+ * consumidor, fuera de toda transacción; (3) {@code markPaid} y cierre del aviso. Si {@code fulfill} lanza un {@code DomainException}
+ * 4xx (conflicto de negocio permanente, Ruling 9), el pedido pasa a {@code REVIEW} con el código como nota, el aviso se cierra y el
+ * llamador sigue por el camino normal (webhook 200), sin reintentos. Cualquier otro fallo es transitorio: el pedido queda
  * {@code SETTLING} con la clase de la excepción como nota y la excepción sube (el webhook responde 500 y PagoPlux reintenta);
  * {@link #retryStuck} lo completa después. Todo es idempotente y se puede repetir: el aviso cerrado no se reprocesa y {@code fulfill} lo
  * es por {@code (provider, external_ref)}.
@@ -88,7 +90,8 @@ public class SettlementService {
 
     /**
      * Un aviso guardado ({@code pagoplux_event.id}), nuevo o repetido sin cerrar: lo casa con el pedido dueño de su transacción o, sin
-     * dueño, con el único candidato (spec §4.5), y liquida. Un aviso ya cerrado o inexistente no hace nada. Si {@code fulfill} falla, la
+     * dueño, con el único candidato (spec §4.5), y liquida. Un aviso ya cerrado o inexistente no hace nada. Un conflicto permanente del consumidor lo deja en revisión sin error; si
+     * {@code fulfill} falla de otro modo, la
      * excepción sube.
      */
     public void onEvent(UUID eventId) {
@@ -237,6 +240,10 @@ public class SettlementService {
                     e.voucher(), paidAt));
             if (payment == null) throw new IllegalStateException("fulfill no devolvió el pago");
         } catch (RuntimeException ex) {
+            if (ex instanceof DomainException d && d.code().status().is4xxClientError()) {
+                conflict(i, e, d);
+                return;
+            }
             try {
                 intents.noteSettling(i.id(), ex.getClass().getName());   // solo la clase: el mensaje podría llevar datos
             } catch (RuntimeException noteFailure) {
@@ -248,6 +255,23 @@ public class SettlementService {
         if (!intents.markPaid(i.id(), payment, paidAt)) log.warn("Pedido PagoPlux {} liquidado pero ya no estaba en SETTLING", i.id());
         events.markProcessed(e.id(), null);
         log.info("Pedido PagoPlux {} pagado: institución {}, propósito {}, {} centavos", i.id(), i.tenantId(), i.purpose(), i.amountCents());
+    }
+
+    /**
+     * Conflicto de negocio permanente del consumidor (un {@link DomainException} 4xx, Ruling 9; p. ej. 409 {@code BILLING_STATE}): el
+     * dinero está recibido pero el efecto no se puede aplicar sin una persona. El pedido pasa de {@code SETTLING} a {@code REVIEW} con
+     * solo el código (nunca el mensaje ni sus argumentos), el aviso se cierra y no hay más reintentos; quien llamó sigue por el camino
+     * normal (el webhook responde 200: el aviso quedó registrado y PagoPlux no debe repetirlo). El pedido aparece en la bandeja de revisión.
+     */
+    private void conflict(Intent i, Event e, DomainException ex) {
+        String code = ex.code().name();
+        if (!intents.reviewSettling(i.id(), code)) {
+            // ya no estaba en liquidación (un reintento simultáneo lo cerró): no se toca el aviso, el reintento decide
+            log.warn("Pedido PagoPlux {}: conflicto {} del consumidor, pero ya no estaba en liquidación", i.id(), code);
+            return;
+        }
+        events.markProcessed(e.id(), "REVIEW: conflicto " + code + " del consumidor");
+        log.warn("Pedido PagoPlux {} en revisión: el consumidor de {} rechazó el efecto ({}); dinero recibido, decide el portal", i.id(), i.purpose(), code);
     }
 
     /** {@code paid_at} del aviso, o su hora de recepción si la {@code fecha} no se pudo leer. */

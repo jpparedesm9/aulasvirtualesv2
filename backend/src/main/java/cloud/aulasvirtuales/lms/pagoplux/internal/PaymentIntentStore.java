@@ -177,6 +177,17 @@ public class PaymentIntentStore {
     }
 
     /**
+     * {@code SETTLING → REVIEW} cuando el consumidor rechazó el efecto con un conflicto de negocio permanente (spec §4.5, Ruling 9): el
+     * dinero está recibido y decide una persona desde la bandeja. {@code note} es solo el código del error. Conserva la transacción.
+     * {@code false} si el pedido no estaba en liquidación. Distinto de {@link #markReview}, que nunca degrada un {@code SETTLING}.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean reviewSettling(UUID id, String note) {
+        return jdbc.sql("UPDATE payment_intent SET status = 'REVIEW', note = CAST(:note AS text), updated_at = now() WHERE id = :id AND status = 'SETTLING'")
+                .param("id", id).param("note", note).update() == 1;
+    }
+
+    /**
      * Retoma un {@code SETTLING} sin movimiento desde antes de {@code olderThan} para reintentar su liquidación: quien obtiene {@code true}
      * reintenta, y como renueva {@code updated_at}, un segundo reintento simultáneo no lo vuelve a tomar.
      */

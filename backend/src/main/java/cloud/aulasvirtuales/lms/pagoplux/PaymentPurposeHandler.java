@@ -15,7 +15,22 @@ public interface PaymentPurposeHandler {
     /** Valida (409/404 con DomainException) y fija el importe. Sin efectos. */
     Quote quote(QuoteRequest request);
 
-    /** Idempotente por (provider, externalRef). Cada implementación abre su propia transacción. Devuelve billing_payment.id. */
+    /**
+     * Asienta el pago y su efecto en una transacción propia de la implementación (la liquidación la llama fuera de toda transacción) y
+     * devuelve {@code billing_payment.id}. Contrato (spec §4.5, Ruling 9):
+     * <ul>
+     *   <li><b>Idempotente por {@code (provider, externalRef)}</b>, garantizado por el índice único de la base
+     *   ({@code billing_payment_provider_ref}), NO por consultar antes de insertar: dos llamadas pueden solaparse de verdad (el reintento
+     *   retoma un pedido cuyo {@code fulfill} tarda más que {@code app.pagoplux.settling-retry-after}). La repetición devuelve el mismo pago
+     *   sin repetir efectos.</li>
+     *   <li><b>Conflicto de negocio permanente</b> (el efecto ya no se puede aplicar: p. ej. una suscripción PayPal aprobada o otro plan
+     *   pagado entre la cotización y la liquidación, o un plan desconocido): lanzar un {@code DomainException} con estado HTTP 4xx, sin
+     *   dejar NINGÚN efecto parcial (la transacción propia debe deshacerse). La liquidación deja el pedido en revisión con solo el código
+     *   del error, cierra el aviso y no reintenta: el dinero está recibido y decide una persona desde la bandeja.</li>
+     *   <li><b>Fallo transitorio</b> (base caída, un {@code DomainException} 5xx, cualquier otra excepción): lanzar otra cosa. El pedido
+     *   queda en liquidación, el webhook responde 500 y la tarea programada reintenta.</li>
+     * </ul>
+     */
     UUID fulfill(PaidIntent paid);
 
     record QuoteRequest(UUID tenantId, UUID userId, String purpose, String ref) { }

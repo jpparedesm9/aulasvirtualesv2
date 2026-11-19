@@ -35,6 +35,7 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
     private final List<QuoteRequest> quotes = new CopyOnWriteArrayList<>();
     private final List<PaidIntent> fulfilled = new CopyOnWriteArrayList<>();
     private final List<String> fulfillThreads = new CopyOnWriteArrayList<>();
+    private final List<PaidIntent> attempts = new CopyOnWriteArrayList<>();
     private final AtomicReference<RuntimeException> fulfillFailure = new AtomicReference<>();
     private volatile RuntimeException quoteFailure;
     private volatile Duration fulfillDelay = Duration.ZERO;
@@ -46,6 +47,7 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
         quotes.clear();
         fulfilled.clear();
         fulfillThreads.clear();
+        attempts.clear();
         fulfillFailure.set(null);
         quoteFailure = null;
         fulfillDelay = Duration.ZERO;
@@ -64,6 +66,9 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
 
     /** Cada llamada a {@code fulfill} que terminó bien, también las repetidas (el servicio de liquidación debe llamar una sola vez). */
     public List<PaidIntent> fulfilled() { return List.copyOf(fulfilled); }
+
+    /** Cada llamada a {@code fulfill}, también las que fallaron (para contar reintentos). */
+    public List<PaidIntent> attempts() { return List.copyOf(attempts); }
 
     /** Los nombres de los hilos que completaron cada {@code fulfill}, en el mismo orden que {@link #fulfilled()}. */
     public List<String> fulfillThreads() { return List.copyOf(fulfillThreads); }
@@ -89,6 +94,7 @@ public class RecordingPurposeHandler implements PaymentPurposeHandler {
 
     @Override
     public UUID fulfill(PaidIntent paid) {
+        attempts.add(paid);
         RuntimeException failure = fulfillFailure.getAndSet(null);
         if (failure != null) throw failure;
         if (!fulfillDelay.isZero()) {

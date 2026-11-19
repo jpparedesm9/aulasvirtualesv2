@@ -38,6 +38,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 /**
  * Liquidación de PagoPlux (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4 y §4.5): el reclamo del navegador y el aviso del
@@ -578,6 +579,131 @@ class SettlementServiceTest extends BillingTestSupport {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    private List<PaidIntent> attemptsFor(String tx) { return handler.attempts().stream().filter(p -> p.transactionId().equals(tx)).toList(); }
+
+    @Test
+    void permanentConflictFromFulfillMovesTheIntentToReviewAndClosesTheNotice() {
+        // el consumidor rechaza el efecto con un 409 (p. ej. una suscripción PayPal aprobada entre la cotización y la liquidación)
+        Intent i = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), i.id(), tx);
+        handler.failNextFulfillWith(new DomainException(ErrorCode.BILLING_STATE, "dato-que-no-debe-guardarse"));
+
+        assertThat(paidNotice(tx)).isEqualTo(200);   // el aviso quedó registrado: PagoPlux no debe reintentarlo
+
+        Intent review = reload(i);
+        assertThat(review.status()).isEqualTo("REVIEW");
+        assertThat(review.note()).isEqualTo("BILLING_STATE");   // solo el código
+        assertThat(review.transactionId()).isEqualTo(tx);
+        assertThat(review.paymentRef()).isNull();
+        Event e = event(tx);
+        assertThat(e.processedAt()).isNotNull();
+        assertThat(e.note()).contains("BILLING_STATE").doesNotContain("dato-que-no-debe-guardarse");
+        assertThat(attemptsFor(tx)).hasSize(1);
+        assertThat(handler.fulfilled()).isEmpty();
+
+        // sin más reintentos: ni la tarea programada ni una repetición del aviso ni el reclamo repetido
+        age(i);
+        settlement.retryStuck();
+        assertThat(paidNotice(tx)).isEqualTo(200);
+        assertThat(settlement.claim(t.tenantId(), i.id(), tx).status()).isEqualTo("REVIEW");
+        assertThat(attemptsFor(tx)).hasSize(1);
+        assertThat(reload(i).status()).isEqualTo("REVIEW");
+    }
+
+    @Test
+    void transientFailureFromFulfillStillStaysSettlingAndAnswers500() {
+        Intent i = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), i.id(), tx);
+        handler.failNextFulfillWith(new DataAccessResourceFailureException("base caída"));
+
+        assertThat(paidNotice(tx)).isEqualTo(500);
+
+        assertThat(reload(i).status()).isEqualTo("SETTLING");
+        assertThat(reload(i).note()).isEqualTo(DataAccessResourceFailureException.class.getName());
+        assertThat(event(tx).processedAt()).isNull();
+
+        age(i);
+        settlement.retryStuck();
+        assertThat(reload(i).status()).isEqualTo("PAID");
+        assertThat(attemptsFor(tx)).hasSize(2);
+        assertThat(fulfilledFor(tx)).hasSize(1);
+    }
+
+    @Test
+    void serverErrorDomainExceptionIsTransient() {
+        // un DomainException 5xx (p. ej. 503) no es un conflicto de negocio: se reintenta
+        Intent i = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), i.id(), tx);
+        handler.failNextFulfillWith(new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED));
+
+        assertThat(paidNotice(tx)).isEqualTo(500);
+
+        assertThat(reload(i).status()).isEqualTo("SETTLING");
+        assertThat(reload(i).note()).isEqualTo(DomainException.class.getName());
+        assertThat(event(tx).processedAt()).isNull();
+
+        age(i);
+        settlement.retryStuck();
+        assertThat(reload(i).status()).isEqualTo("PAID");
+        assertThat(fulfilledFor(tx)).hasSize(1);
+    }
+
+    @Test
+    void reviewedConflictIsListedInTheInbox() {
+        Intent i = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), i.id(), tx);
+        handler.failNextFulfillWith(new DomainException(ErrorCode.VALIDATION, "ref"));   // 422: plan desconocido
+
+        assertThat(paidNotice(tx)).isEqualTo(200);
+
+        assertThat(intents.inReview(1000)).filteredOn(x -> x.id().equals(i.id())).singleElement().satisfies(x -> {
+            assertThat(x.transactionId()).isEqualTo(tx);
+            assertThat(x.note()).isEqualTo("VALIDATION");
+        });
+    }
+
+    @Test
+    void conflictThroughTheClaimPathAlsoGoesToReview() {
+        // el aviso llega primero y queda sin casar (dos pedidos iguales); el reclamo liquida y el consumidor responde 409
+        Intent i = intent("PENDING");
+        intent("PENDING");
+        String tx = tx();
+        assertThat(paidNotice(tx)).isEqualTo(200);
+        assertThat(event(tx).intentId()).isNull();
+        handler.failNextFulfillWith(new DomainException(ErrorCode.BILLING_STATE));
+
+        IntentView view = settlement.claim(t.tenantId(), i.id(), tx);
+
+        assertThat(view.status()).isEqualTo("REVIEW");
+        assertThat(view.note()).isEqualTo("BILLING_STATE");
+        assertThat(event(tx).processedAt()).isNotNull();
+        assertThat(attemptsFor(tx)).hasSize(1);
+        age(i);
+        settlement.retryStuck();
+        assertThat(attemptsFor(tx)).hasSize(1);
+    }
+
+    @Test
+    void aSuccessfulSettlementIsUnchangedByTheConflictRule() {
+        Intent i = intent("PENDING");
+        String tx = tx();
+        settlement.claim(t.tenantId(), i.id(), tx);
+
+        assertThat(paidNotice(tx)).isEqualTo(200);
+
+        Intent paid = reload(i);
+        assertThat(paid.status()).isEqualTo("PAID");
+        assertThat(paid.note()).isNull();
+        assertThat(paid.paymentRef()).isNotNull();
+        assertThat(event(tx).processedAt()).isNotNull();
+        assertThat(event(tx).note()).isNull();
+        assertThat(attemptsFor(tx)).hasSize(1);
     }
 
     @Test
