@@ -73,12 +73,16 @@ public class ManualRefundService implements MembershipRefunds {
         }
     }
 
-    /** Dentro de la transacción: devuelve lo debitado ahora (0 si la referencia ya estaba asentada para este pago). */
+    /**
+     * Dentro de la transacción: devuelve lo debitado ahora (0 si la referencia ya estaba asentada para este pago con el mismo importe). La
+     * misma referencia con otro importe, o de otro pago, es 409 {@code REFERENCE_TAKEN}: no es una repetición y no se asienta nada.
+     */
     private long settle(UUID tenantId, UUID paymentId, long amountCents, String ref, String note, UUID actor) {
         payments.lockPayment(paymentId);
-        Optional<UUID> owner = ledger.paymentOfReference(LedgerService.REFUND, ref);
-        if (owner.isPresent()) {
-            if (owner.get().equals(paymentId)) return 0;   // repetición del mismo reembolso: ya asentado una vez
+        Optional<LedgerStore.Referenced> previous = ledger.ofReference(LedgerService.REFUND, ref);
+        if (previous.isPresent()) {
+            // repetición del mismo reembolso (mismo pago e importe): ya asentado una vez
+            if (previous.get().paymentId().equals(paymentId) && -previous.get().amountCents() == amountCents) return 0;
             throw referenceTaken();
         }
         if (!subs.paymentOwner(paymentId).map(o -> o.consistent(tenantId)).orElse(false)) {
@@ -99,7 +103,7 @@ public class ManualRefundService implements MembershipRefunds {
         return debited;
     }
 
-    /** La referencia ya es de otro pago: 409 sin repetirla en la respuesta (la escribe una persona; nunca se devuelve). */
+    /** La referencia ya es de otro pago o de otro importe: 409 sin repetirla en la respuesta (la escribe una persona; nunca se devuelve). */
     private static DomainException referenceTaken() {
         return new DomainException(ErrorCode.CONFLICT).withProperty("field", "reference").withProperty("reason", "REFERENCE_TAKEN");
     }

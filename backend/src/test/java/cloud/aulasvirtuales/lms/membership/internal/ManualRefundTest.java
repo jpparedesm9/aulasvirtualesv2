@@ -129,6 +129,26 @@ class ManualRefundTest extends MembershipTestSupport {
     }
 
     @Test
+    void theSameReferenceWithAnotherAmountIsAConflictNotARepetition() {
+        UUID p = pagoPluxPayment("mr-ref-amount");
+        String reference = ref();
+        assertThat(refund(p, 500, reference).getResponse().getStatus()).isEqualTo(200);
+
+        MvcTestResult other = refund(p, 700, reference);
+
+        assertThat(other.getResponse().getStatus()).isEqualTo(409);
+        assertThat(TenantApi.<String>json(other, "$.reason")).isEqualTo("REFERENCE_TAKEN");
+        assertThat(TenantApi.<String>json(other, "$.field")).isEqualTo("reference");
+        assertThat(TenantApi.body(other)).doesNotContain(reference);
+        assertThat(rows(p, "REFUND")).isEqualTo(1);
+        assertThat(sum(p, "REFUND")).isEqualTo(-500);
+        assertThat(audits(p)).hasSize(1);
+        // la repetición exacta sigue siendo idempotente
+        assertThat(refund(p, 500, reference).getResponse().getStatus()).isEqualTo(200);
+        assertThat(rows(p, "REFUND")).isEqualTo(1);
+    }
+
+    @Test
     void manualRefundRejectsPayPalPayment() {
         UUID sub = memberRow(UUID.randomUUID(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, PRICE);
         UUID paypal = payment(sub, PRICE);   // venta de PayPal (paypal_sale_id, provider PAYPAL)

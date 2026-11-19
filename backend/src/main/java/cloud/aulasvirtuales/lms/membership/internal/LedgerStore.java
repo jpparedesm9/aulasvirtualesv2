@@ -90,14 +90,18 @@ public class LedgerStore {
                 .param("k", kind).param("ref", externalRef).query(Boolean.class).single();
     }
 
+    /** Pago e importe (con su signo) de un asiento con referencia externa. */
+    public record Referenced(UUID paymentId, long amountCents) { }
+
     /**
-     * El pago del asiento de ese tipo con esa referencia externa (única por tipo, índice {@code ledger_entry_external_ref}), si existe y
-     * tiene pago.
+     * El pago y el importe del asiento de ese tipo con esa referencia externa (única por tipo, índice {@code ledger_entry_external_ref}),
+     * si existe y tiene pago.
      */
     @Transactional(readOnly = true)
-    public Optional<UUID> paymentOfReference(String kind, String externalRef) {
-        return jdbc.sql("SELECT payment_id FROM ledger_entry WHERE kind = :k AND external_ref = :ref AND payment_id IS NOT NULL")
-                .param("k", kind).param("ref", externalRef).query(UUID.class).optional();
+    public Optional<Referenced> ofReference(String kind, String externalRef) {
+        return jdbc.sql("SELECT payment_id, amount_cents FROM ledger_entry WHERE kind = :k AND external_ref = :ref AND payment_id IS NOT NULL")
+                .param("k", kind).param("ref", externalRef)
+                .query((rs, n) -> new Referenced(rs.getObject("payment_id", UUID.class), rs.getLong("amount_cents"))).optional();
     }
 
     @Transactional(readOnly = true)

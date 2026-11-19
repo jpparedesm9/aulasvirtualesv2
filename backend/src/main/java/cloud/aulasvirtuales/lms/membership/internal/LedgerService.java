@@ -112,8 +112,8 @@ public class LedgerService implements Ledger {
     /** ¿Ya hay un asiento de ese tipo con esa referencia externa (un reenvío del mismo reembolso)? */
     public boolean hasReference(String kind, String externalRef) { return store.hasReference(kind, externalRef); }
 
-    /** El pago al que ya se asentó un asiento de ese tipo con esa referencia externa, si lo hay (la referencia es única por tipo). */
-    public java.util.Optional<UUID> paymentOfReference(String kind, String externalRef) { return store.paymentOfReference(kind, externalRef); }
+    /** El pago y el importe del asiento de ese tipo con esa referencia externa, si lo hay (la referencia es única por tipo). */
+    public java.util.Optional<LedgerStore.Referenced> ofReference(String kind, String externalRef) { return store.ofReference(kind, externalRef); }
 
     /** Corrección auditada (con nota obligatoria): la única forma de enmendar el libro mayor. Disponible ya. */
     @Transactional
