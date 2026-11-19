@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.billing.BillingTerms;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.billing.PayPalGateway;
 import cloud.aulasvirtuales.lms.billing.SaleCharges;
+import cloud.aulasvirtuales.lms.pagoplux.PagoPluxStatus;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
@@ -22,8 +23,12 @@ public class MembershipOfferService {
 
     public static final int MAX_PRICE_CENTS = 100_000;
 
-    /** {@code estimatedNetCents}: lo que recibiría la institución por un cobro al precio vigente (precio − tarifa estimada − comisión de su plan); 0 si el precio es 0. */
-    public record OfferView(boolean enabled, int priceCents, String title, String benefits, boolean sellingEnabled, boolean paypalConfigured, int estimatedNetCents) { }
+    /**
+     * {@code estimatedNetCents}: lo que recibiría la institución por un cobro al precio vigente (precio − tarifa estimada − comisión de su plan); 0 si el precio es 0.
+     * {@code pagoPluxEnabled}: PagoPlux activo en la plataforma ({@link PagoPluxStatus#enabled()}).
+     */
+    public record OfferView(boolean enabled, int priceCents, String title, String benefits, boolean sellingEnabled, boolean paypalConfigured, int estimatedNetCents,
+                            boolean pagoPluxEnabled) { }
     public record PayPalPlan(String id, int priceCents) { }
 
     private final MembershipOfferStore offers;
@@ -32,9 +37,11 @@ public class MembershipOfferService {
     private final TenantLookup tenants;
     private final SessionAdvisoryLock lock;
     private final BillingTerms terms;
+    private final PagoPluxStatus pagoPlux;
 
     MembershipOfferService(MembershipOfferStore offers, Entitlements entitlements, PayPalGateway paypal, TenantLookup tenants, SessionAdvisoryLock lock,
-                           BillingTerms terms) {
+                           BillingTerms terms, PagoPluxStatus pagoPlux) {
+        this.pagoPlux = pagoPlux;
         this.offers = offers;
         this.entitlements = entitlements;
         this.paypal = paypal;
@@ -46,7 +53,7 @@ public class MembershipOfferService {
     public OfferView view(UUID tenantId) {
         MembershipOfferStore.Offer o = offers.get(tenantId);
         return new OfferView(o.enabled(), o.priceCents(), o.title(), o.benefits(), entitlements.current(tenantId).sellingEnabled(), paypal.configured(),
-                estimatedNetCents(tenantId, o.priceCents()));
+                estimatedNetCents(tenantId, o.priceCents()), pagoPlux.enabled());
     }
 
     /** Lo mismo que una venta real a ese precio: cálculo de {@link SaleCharges} con la tarifa estimada y la comisión del plan vigente. */

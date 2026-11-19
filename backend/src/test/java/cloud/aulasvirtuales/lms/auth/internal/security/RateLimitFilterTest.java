@@ -233,6 +233,15 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void renewIsRateLimited() throws Exception {
+        String path = "/api/tenant/membership/me/renew";
+        for (int i = 0; i < 20; i++) assertThat(request("POST", path, "203.0.113.94")).isEqualTo(200);
+        assertThat(request("POST", path, "203.0.113.94")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.95")).isEqualTo(200);   // por IP
+        assertThat(request("GET", "/api/tenant/membership/me", "203.0.113.94")).isEqualTo(200);   // «Mi membresía» no gasta el cupo
+    }
+
+    @Test
     void billingCheckoutIsLimitedToTenPerMinutePerIp() throws Exception {
         String path = "/api/tenant/billing/checkout";
         for (int i = 0; i < 10; i++) assertThat(request("POST", path, "203.0.113.50")).isEqualTo(200);

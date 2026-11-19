@@ -46,7 +46,10 @@ public class PublicMembershipController {
     @PostMapping("/join")
     public JoinResponse join(@Valid @RequestBody JoinRequest body, HttpServletRequest req) {
         // misma IP que el límite por minuto de RateLimitFilter (token del BFF o saltos de confianza): tope por IP y hora en el servicio
-        return JoinResponse.of(join.joinNew(tenant(), body.displayName(), body.email(), body.password(), body.locale(), proxy.clientIp(req)));
+        String ip = proxy.clientIp(req);
+        return JoinResponse.of(body.pagoPlux()
+                ? join.joinNewPrepaid(tenant(), body.displayName(), body.email(), body.password(), body.locale(), ip)
+                : join.joinNew(tenant(), body.displayName(), body.email(), body.password(), body.locale(), ip));
     }
 
     @PostMapping("/return")

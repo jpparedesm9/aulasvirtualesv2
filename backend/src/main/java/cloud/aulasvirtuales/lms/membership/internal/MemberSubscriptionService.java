@@ -108,11 +108,13 @@ public class MemberSubscriptionService implements Memberships {
     private final TenantLookup tenants;
     private final TransactionTemplate tx;
     private final TransactionTemplate newTx;
+    private final MembershipOfferStore offers;
 
     MemberSubscriptionService(MemberSubscriptionStore subs, PayPalGateway paypal, BillingTerms terms, MembershipPayments payments, LedgerService ledger,
                               UserAccounts accounts, MembershipNotifier notifier, ApplicationEventPublisher events, TenantLookup tenants,
-                              PlatformTransactionManager txManager, SaleRecovery sales) {
+                              PlatformTransactionManager txManager, SaleRecovery sales, MembershipOfferStore offers) {
         this.sales = sales;
+        this.offers = offers;
         this.subs = subs; this.paypal = paypal; this.terms = terms; this.payments = payments; this.ledger = ledger;
         this.accounts = accounts; this.notifier = notifier; this.events = events; this.tenants = tenants;
         this.tx = new TransactionTemplate(txManager);
@@ -604,6 +606,44 @@ public class MemberSubscriptionService implements Memberships {
         });
         if (done.outcome() != null) emit(done.outcome());
         return done.paymentId();
+    }
+
+    /**
+     * «Renovar» de una persona con sesión (spec 2026-11-18 §4.6 MEMBERSHIP y §7): la fila {@code PAGOPLUX} que pagará con PagoPlux. Su
+     * ACTIVE prepago si la tiene (el cobro la alarga desde {@code max(fin, ahora)}, también si ya terminó y el repaso aún no la venció), si
+     * no su PENDING prepago, y si no tiene ninguna abierta crea una PENDING al precio de la oferta de hoy (p. ej. tras vencer la anterior),
+     * sin cuenta nueva (cerrarla nunca la borra). 409 {@code MEMBERSHIP_EXISTS} si tiene abierta una de otra fuente (PayPal, gratuita o
+     * manual, marcada o no): pagar aparte duplicaría el periodo y una sin marcar violaría {@code member_sub_one_renewing}.
+     *
+     * <p>La creación, bajo el candado de altas de la institución (que recuenta su tope por hora y vuelve a mirar las abiertas: dos pestañas
+     * a la vez reciben la misma fila). Sin llamadas remotas. Quien llama comprueba antes PagoPlux y la venta.
+     */
+    public UUID renewPrepaid(UUID tenantId, UUID userId) {
+        Optional<UUID> open = prepaidToPay(subs.openAllOf(tenantId, userId));
+        if (open.isPresent()) return open.get();
+        MemberSub pending = MemberSub.pending(tenantId, userId, offers.get(tenantId).priceCents(), MemberSource.PAGOPLUX);
+        try {
+            return write(tenantId, () -> {
+                subs.lockJoins(tenantId);
+                Optional<UUID> raced = prepaidToPay(subs.openAllOf(tenantId, userId));
+                if (raced.isPresent()) return raced.get();
+                if (subs.createdLastHour(tenantId) >= MembershipJoinService.JOINS_PER_TENANT_PER_HOUR) {
+                    throw new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", 3600);
+                }
+                subs.insert(pending);   // la cuenta ya existía: cerrar esta PENDING nunca la borra
+                return pending.id();
+            });
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);   // otra abierta sin marcar apareció a la vez
+        }
+    }
+
+    /** La abierta que «Renovar» paga (la ACTIVE prepago y, si no, la PENDING prepago); vacío sin abiertas; 409 si alguna es de otra fuente. */
+    private static Optional<UUID> prepaidToPay(List<MemberSub> open) {
+        if (open.stream().anyMatch(s -> s.source() != MemberSource.PAGOPLUX)) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);
+        return open.stream().filter(s -> s.status() == SubscriptionStatus.ACTIVE).findFirst()
+                .or(() -> open.stream().filter(s -> s.status() == SubscriptionStatus.PENDING).findFirst())
+                .map(MemberSub::id);
     }
 
     /** ¿Puede la fila (bajo su bloqueo) recibir un cobro prepago? De PagoPlux y abierta; una PENDING, solo si su cuenta aún existe. */

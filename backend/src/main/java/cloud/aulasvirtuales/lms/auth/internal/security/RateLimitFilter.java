@@ -116,6 +116,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/public/membership/confirm", props.membershipPublicPerMinute()),
                 // Alta con sesión: crea una suscripción de PayPal, como el checkout
                 Map.entry("/api/tenant/membership/join", props.checkoutPerMinute()),
+                // «Renovar» con PagoPlux: puede crear una suscripción PENDING por llamada (sin llamada remota)
+                Map.entry("/api/tenant/membership/me/renew", 20),
                 // Pedidos de PagoPlux (con sesión y público): cada llamada cotiza con el consumidor del propósito y guarda un pedido
                 Map.entry("/api/tenant/pagoplux/intents", 20),
                 Map.entry("/api/public/pagoplux/intents", 20),

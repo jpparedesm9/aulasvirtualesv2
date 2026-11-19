@@ -29,6 +29,8 @@ import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MonthView
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MyMembership;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.OfferUpdate;
 import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.PaymentRow;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.RenewResponse;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.SignedInJoinRequest;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -168,8 +170,20 @@ public class TenantMembershipController {
         return new MyMembership(join.publicView(tenantId, false), join.mine(tenantId, userId).map(MemberView::of).orElse(null));
     }
 
+    /** Alta con sesión; cuerpo opcional con el medio de pago ({@code PAYPAL} por omisión o {@code PAGOPLUX}). */
     @PostMapping("/join")
-    public JoinResponse joinSignedIn() { return JoinResponse.of(join.joinSignedIn(TenantContext.require(), userId())); }
+    public JoinResponse joinSignedIn(@Valid @RequestBody(required = false) SignedInJoinRequest body) {
+        UUID tenantId = TenantContext.require();
+        return JoinResponse.of(body != null && body.pagoPlux() ? join.joinSignedInPrepaid(tenantId, userId()) : join.joinSignedIn(tenantId, userId()));
+    }
+
+    /**
+     * «Renovar» una membresía prepago con PagoPlux: la fila que se paga (la ACTIVE prepago del miembro o una PENDING nueva) y la ruta a
+     * {@code /pagar} que vuelve a «Mi membresía». 503 sin PagoPlux; 409 MEMBERSHIP_CLOSED con la venta cerrada o gratuita; 409
+     * MEMBERSHIP_EXISTS si otra fuente tiene una abierta.
+     */
+    @PostMapping("/me/renew")
+    public RenewResponse renew() { return RenewResponse.of(join.renew(TenantContext.require(), userId())); }
 
     /** Cancela la renovación de la propia membresía; motivo opcional. Nunca 502: si PayPal falla, la baja queda registrada y se reintenta. */
     @PostMapping("/me/cancel")
