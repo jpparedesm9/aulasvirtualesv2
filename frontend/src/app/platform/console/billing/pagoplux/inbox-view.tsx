@@ -230,7 +230,7 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
             <TableBody>
               {otherStates.map((n) => (
                 <TableRow key={`${n.kind}-${n.id}`}>
-                  <TableCell rowHeader className="font-mono text-xs">{n.transactionId ?? '—'}</TableCell>
+                  <TableCell rowHeader className="font-mono text-xs">{n.transactionId ?? <span className="font-sans text-fg-muted">{t('noTransaction')}</span>}</TableCell>
                   <TableCell className="tabular-nums">{n.amountCents === null ? '—' : usd(n.amountCents)}</TableCell>
                   <TableCell>{n.state ? <Badge tone="neutral">{n.state}</Badge> : '—'}</TableCell>
                   <TableCell><Badge tone={n.kind === 'QUARANTINE' ? 'warning' : 'neutral'}>{t(`kinds.${n.kind}`)}</Badge></TableCell>
@@ -245,6 +245,12 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
                       <>
                         <Badge tone={n.intentPaid ? 'danger' : 'neutral'} dot={n.intentPaid}>{t(`statuses.${n.intentStatus}`)}</Badge>
                         {n.intentPaid ? <span className="mt-2 block text-xs font-medium text-status-danger-fg">{t('paidOrderWarning')}</span> : null}
+                      </>
+                    ) : n.kind === 'QUARANTINE' && n.state === PAGOPLUX_PAID_STATE ? (
+                      // el aviso de pago que no se pudo leer ni aplicar (PagoPlux recibió un 200 y no reintenta): el rastro más probable de un cobro sin asentar
+                      <>
+                        <Badge tone="danger" dot>{t('unappliedBadge')}</Badge>
+                        <span className="mt-2 block text-xs font-medium text-status-danger-fg">{t('unappliedPayment')}</span>
                       </>
                     ) : <span className="text-fg-muted">{n.kind === 'EVENT' ? t('noOrder') : '—'}</span>}
                   </TableCell>

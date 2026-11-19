@@ -536,7 +536,9 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
     }
 
     @Test
-    void itExcludesPaidNoticesAndAnythingOlderThan14Days() {
+    void itExcludesPaidNoticesAndStoredNoticesOlderThan14DaysButKeepsOldQuarantine() {
+        // la ventana de 14 días es de los avisos guardados; la cuarentena no se ventanea: PagoPlux recibió 200 y no reintenta, y esa fila es
+        // el único rastro de un aviso que no se aplicó (no hay forma de descartarla)
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         Event paid = storedNotice("PAGADO", now.minusSeconds(1), null);
         Event recent = storedNotice("ANULADO", now.minusSeconds(2), null);
@@ -545,11 +547,32 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         UUID quarantineRecent = quarantineRow(now.minusSeconds(3));
         UUID quarantineThirteenDays = quarantineRow(now.minus(Duration.ofDays(13)));
         UUID quarantineFifteenDays = quarantineRow(now.minus(Duration.ofDays(15)));
+        UUID quarantineSixtyDays = quarantineRow(now.minus(Duration.ofDays(60)));
 
         List<String> ids = otherStateIds(platformGet(URI));
 
-        assertThat(ids).contains(recent.id().toString(), thirteenDays.id().toString(), quarantineRecent.toString(), quarantineThirteenDays.toString());
-        assertThat(ids).doesNotContain(paid.id().toString(), fifteenDays.id().toString(), quarantineFifteenDays.toString());
+        assertThat(ids).contains(recent.id().toString(), thirteenDays.id().toString(), quarantineRecent.toString(), quarantineThirteenDays.toString(),
+                quarantineFifteenDays.toString(), quarantineSixtyDays.toString());
+        assertThat(ids).doesNotContain(paid.id().toString(), fifteenDays.id().toString());
+        // siguen en su sitio, del más reciente al más antiguo: lo viejo no se cuela delante de lo nuevo
+        assertThat(ids.indexOf(thirteenDays.id().toString())).isLessThan(ids.indexOf(quarantineFifteenDays.toString()));
+        assertThat(ids.indexOf(quarantineFifteenDays.toString())).isLessThan(ids.indexOf(quarantineSixtyDays.toString()));
+    }
+
+    @Test
+    void oldQuarantineNeverDisplacesNewerRowsWhenTheListIsFull() {
+        Instant base = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        List<UUID> newer = new ArrayList<>();
+        for (int n = 0; n < 100; n++) newer.add(n % 2 == 0 ? storedNotice("ANULADO", base.minusSeconds(n + 1), null).id() : quarantineRow(base.minusSeconds(n + 1)));
+        UUID old = quarantineRow(base.minus(Duration.ofDays(60)));
+
+        List<String> ids = otherStateIds(platformGet(URI));
+
+        // 100 filas más nuevas llenan la lista: la cuarentena de hace 60 días queda fuera, no desplaza a ninguna
+        assertThat(ids).hasSize(100).doesNotContain(old.toString());
+        List<String> newerIds = newer.stream().map(UUID::toString).toList();
+        List<String> seen = ids.stream().filter(newerIds::contains).toList();
+        assertThat(seen).isNotEmpty().isEqualTo(newerIds.subList(0, seen.size()));
     }
 
     @Test

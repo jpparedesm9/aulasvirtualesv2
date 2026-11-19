@@ -58,7 +58,11 @@ public class PlatformPagoPluxInboxController {
     /** Filas de cada lista de la bandeja: es una cola de trabajo, no un historial. */
     static final int LIMIT = 100;
     static final int NOTE_MAX = 500;
-    /** Antigüedad máxima, en días, de lo que lista «Avisos con otro estado»: una cola de trabajo, no un historial. */
+    /**
+     * Antigüedad máxima, en días, de los AVISOS GUARDADOS que lista «Avisos con otro estado» (cola de trabajo, no historial). No rige para
+     * la cuarentena: PagoPlux recibió un 200 y no reintenta, y esa fila no se puede descartar, así que es el único rastro de un aviso que
+     * no se aplicó y no debe desaparecer de la bandeja por el paso del tiempo.
+     */
     static final int OTHER_STATES_DAYS = 14;
 
     private final SettlementService settlement;
@@ -92,14 +96,14 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * «Avisos con otro estado» (ola 1, R2; solo lectura): los avisos guardados con estado distinto de {@code PAGADO} y las filas de
-     * cuarentena de los últimos {@value #OTHER_STATES_DAYS} días, juntos, el más reciente primero y a lo sumo {@value #LIMIT}. Cada fuente
-     * se pide con su propio tope, así que el corte conjunto nunca pierde una fila más reciente de la que se queda.
+     * «Avisos con otro estado» (ola 1, R2; solo lectura): los avisos guardados con estado distinto de {@code PAGADO} de los últimos
+     * {@value #OTHER_STATES_DAYS} días más las filas de cuarentena de CUALQUIER fecha, juntos, el más reciente primero y a lo sumo
+     * {@value #LIMIT}. Cada fuente se pide con su propio tope, así que el corte conjunto nunca pierde una fila más reciente de la que
+     * se queda: una cuarentena antigua solo entra si hay sitio y nunca desplaza a una fila más nueva.
      */
     private List<OtherStateNotice> otherStates(Instant now) {
         Instant since = now.minus(Duration.ofDays(OTHER_STATES_DAYS));
-        return Stream.concat(events.otherStates(since, LIMIT).stream().map(OtherStateNotice::of),
-                        events.quarantined(LIMIT).stream().filter(q -> !q.receivedAt().isBefore(since)).map(OtherStateNotice::of))
+        return Stream.concat(events.otherStates(since, LIMIT).stream().map(OtherStateNotice::of), events.quarantined(LIMIT).stream().map(OtherStateNotice::of))
                 .sorted(Comparator.comparing(OtherStateNotice::receivedAt).reversed().thenComparing(OtherStateNotice::id))
                 .limit(LIMIT).toList();
     }

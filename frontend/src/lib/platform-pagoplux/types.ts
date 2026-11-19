@@ -42,8 +42,9 @@ export interface StuckIntent {
 export type QuarantineReason = 'EMPTY_BODY' | 'BODY_TOO_LARGE' | 'NOT_JSON' | 'NOT_AN_OBJECT' | 'INVALID_FIELDS';
 
 /**
- * Fila de «Avisos con otro estado» (solo lectura): un aviso guardado con estado distinto de `PAGADO` (`EVENT`) o un aviso autenticado e
- * ilegible en cuarentena (`QUARANTINE`), de los últimos 14 días. Una fila de cuarentena puede llegar sin `transactionId`, `state` ni
+ * Fila de «Avisos con otro estado» (solo lectura): un aviso guardado con estado distinto de `PAGADO` (`EVENT`, solo de los últimos 14 días)
+ * o un aviso autenticado e ilegible en cuarentena (`QUARANTINE`, de cualquier fecha: no se puede descartar y es el único rastro de un aviso
+ * que no se aplicó; el backend recorta el conjunto a las 100 más recientes). Una fila de cuarentena puede llegar sin `transactionId`, `state` ni
  * `amountCents` (no se pudieron leer) y lleva `reason` y `failingFields` (nombres de campo); un aviso guardado lleva `intentStatus`, el estado
  * del pedido con que se casó (nulo si no se casó). `intentPaid`: ese pedido ya está `PAID` o `SETTLING`, hay dinero recibido y el procesador
  * avisó otro estado después. Nunca datos del pagador.

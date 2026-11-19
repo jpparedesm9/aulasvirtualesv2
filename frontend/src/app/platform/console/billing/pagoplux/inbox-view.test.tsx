@@ -50,7 +50,8 @@ const other = (over: Partial<OtherStateNotice>): OtherStateNotice => ({
 /**
  * - os-1: aviso ANULADO cuyo pedido ya está PAID (se resalta); os-2: RECHAZADO con el pedido SETTLING (se resalta);
  * - os-3: ANULADO con el pedido en REVIEW (sin resaltar); os-4: DEVUELTO sin pedido;
- * - os-5: cuarentena de un PAGADO con el importe mal formado; os-6: cuarentena de un cuerpo que no es JSON (no se pudo leer nada).
+ * - os-5: cuarentena de un PAGADO con el importe mal formado (posible pago sin aplicar: se resalta); os-6: cuarentena de un cuerpo que no es JSON
+ *   (no se pudo leer nada); os-7: cuarentena con otro estado legible (ANULADO: sin resaltar).
  */
 const OTHER_STATES: OtherStateNotice[] = [
   other({ intentStatus: 'PAID', intentPaid: true }),
@@ -60,6 +61,8 @@ const OTHER_STATES: OtherStateNotice[] = [
   other({ kind: 'QUARANTINE', id: 'os-5', transactionId: 'TX-5005', state: 'PAGADO', amountCents: 700, reason: 'INVALID_FIELDS', failingFields: ['amount', 'fecha'],
     receivedAt: '2026-11-09T09:00:00Z' }),
   other({ kind: 'QUARANTINE', id: 'os-6', transactionId: null, state: null, amountCents: null, reason: 'NOT_JSON', failingFields: [], receivedAt: '2026-11-08T09:00:00Z' }),
+  other({ kind: 'QUARANTINE', id: 'os-7', transactionId: 'TX-5007', state: 'ANULADO', amountCents: null, reason: 'INVALID_FIELDS', failingFields: ['amount'],
+    receivedAt: '2026-10-01T09:00:00Z' }),
 ];
 const stuck = (over: Partial<StuckIntent>): StuckIntent => ({
   id: 'st-1', tenantId: T1, tenantSlug: 'instituto-a', purpose: 'PLAN', purposeRef: 'BASIC:MONTHLY', amountCents: 2_500, status: 'CLAIMED',
@@ -362,6 +365,7 @@ describe('InboxView', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Avisos con otro estado' })).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Avisos con otro estado' });
     const warning = 'Pedido ya cobrado: revísalo en el panel de PagoPlux.';
+    const unapplied = 'Posible pago sin aplicar: compruébalo en el panel de PagoPlux.';
 
     // aviso guardado con el pedido ya pagado: resaltado con insignia y con texto, no solo con color
     const paid = within(table).getByRole('row', { name: /TX-5001/ });
@@ -395,12 +399,29 @@ describe('InboxView', () => {
     expect(within(quarantined).getByText('Campos ausentes o con un formato inválido')).toBeInTheDocument();
     expect(within(quarantined).getByText('Campos: amount, fecha')).toBeInTheDocument();
     expect(within(quarantined).queryByText(warning)).toBeNull();
+    // un PAGADO en cuarentena es el posible pago sin aplicar: insignia y texto propios (distintos del aviso del pedido ya cobrado)
+    expect(within(quarantined).getByText('Sin aplicar').closest('[data-tone]')).toHaveAttribute('data-tone', 'danger');
+    expect(within(quarantined).getByText(unapplied)).toBeInTheDocument();
     // ilegible: no se pudo leer ni la transacción, ni el estado, ni el importe
     const unreadable = within(table).getAllByRole('row').find((r) => within(r).queryByText('El cuerpo no es JSON'))!;
     expect(within(unreadable).getByText('Cuarentena')).toBeInTheDocument();
     expect(within(unreadable).queryByText(/Campos:/)).toBeNull();
     expect(within(unreadable).getAllByText('—').length).toBeGreaterThanOrEqual(3);
     expect(within(unreadable).getByText(/8 nov 2026/)).toBeInTheDocument();
+    expect(within(unreadable).queryByText(unapplied)).toBeNull();
+    // la celda que nombra la fila nunca queda vacía ni con un guion: sin transacción dice «Sin transacción»
+    expect(within(unreadable).getByRole('rowheader')).toHaveTextContent('Sin transacción');
+    for (const header of within(table).getAllByRole('rowheader')) {
+      expect(header.textContent?.trim()).toBeTruthy();
+      expect(header.textContent?.trim()).not.toBe('—');
+    }
+    // solo un PAGADO en cuarentena se resalta como posible pago sin aplicar: ni otro estado en cuarentena ni un aviso guardado
+    const otherQuarantine = within(table).getByRole('row', { name: /TX-5007/ });
+    expect(within(otherQuarantine).getByText('Cuarentena')).toBeInTheDocument();
+    expect(within(otherQuarantine).queryByText(unapplied)).toBeNull();
+    expect(within(otherQuarantine).queryByText('Sin aplicar')).toBeNull();
+    expect(within(table).getAllByText(unapplied)).toHaveLength(1);
+    for (const stored of [paid, settling, review, noOrder]) expect(within(stored).queryByText(unapplied)).toBeNull();
 
     // solo lectura, en el orden en que llega del backend, y sin romper las otras listas
     expect(within(table).queryAllByRole('button')).toHaveLength(0);
@@ -408,6 +429,7 @@ describe('InboxView', () => {
     expect(rows).toHaveLength(OTHER_STATES.length);
     expect(rows[0]).toHaveTextContent('TX-5001');
     expect(rows[5]).toHaveTextContent('El cuerpo no es JSON');
+    expect(rows[6]).toHaveTextContent('TX-5007');
     expect(screen.getByRole('table', { name: 'Avisos sin casar' })).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Pedidos en revisión' })).toBeInTheDocument();
     await expectNoA11yViolations(container);
