@@ -136,6 +136,28 @@ public class PaymentStore {
     }
 
     /**
+     * Cobro de membresía de un proveedor sin venta de PayPal (PagoPlux): las columnas de {@link #insertMembershipIfAbsent} más
+     * {@code provider} y {@code external_ref}, con {@code paypal_sale_id} nulo (los repasos de PayPal lo saltan). {@code true} si se insertó
+     * ahora: decide el índice único parcial {@code (provider, external_ref)}, también entre dos llamadas solapadas. Se une a la transacción
+     * del llamador.
+     */
+    @Transactional
+    public boolean insertMembershipExternalIfAbsent(UUID id, UUID tenantId, UUID memberSubscriptionId, int amountCents, String provider, String externalRef,
+                                                    Instant paidAt, SaleCharges charges) {
+        if (provider == null || provider.isBlank()) throw new IllegalArgumentException("provider");
+        if (externalRef == null || externalRef.isBlank()) throw new IllegalArgumentException("externalRef");
+        return jdbc.sql("""
+                INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, status, paid_at,
+                                             fee_cents, fee_estimated, commission_pct, commission_cents, provider, external_ref)
+                VALUES (:id, :tenant, :msub, 'MEMBERSHIP', :amount, 'COMPLETED', :paid, :fee, :estimated, :pct, :commission, :provider, :ref)
+                ON CONFLICT (provider, external_ref) WHERE external_ref IS NOT NULL DO NOTHING""")
+                .param("id", id).param("tenant", tenantId).param("msub", memberSubscriptionId).param("amount", amountCents)
+                .param("paid", SubscriptionStore.odt(paidAt)).param("fee", charges.feeCents()).param("estimated", charges.feeEstimated())
+                .param("pct", charges.commissionPct()).param("commission", charges.commissionCents())
+                .param("provider", provider).param("ref", externalRef).update() == 1;
+    }
+
+    /**
      * Cobro tardío de membresía (spec §4.1.3): sin cargos (tarifa y comisión nulas) porque no entra en el libro mayor. {@code true} si
      * se insertó ahora; un mismo paypal_sale_id nunca entra dos veces. Se une a la transacción del llamador.
      */

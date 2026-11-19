@@ -536,6 +536,88 @@ public class MemberSubscriptionService implements Memberships {
         TenantMismatch() { super(null, null, false, false); }
     }
 
+    // ------------------------------------------------------------------ prepago con PagoPlux (spec 2026-11-18 §4.6 MEMBERSHIP)
+
+    /** Valor de {@code billing_payment.provider} de los cobros de PagoPlux. */
+    static final String PAGOPLUX = "PAGOPLUX";
+
+    /** Resultado de asentar un cobro prepago: el pago y, si se aplicó ahora, el cambio de la fila con su aviso (tras el commit). */
+    private record Prepaid(UUID paymentId, Outcome outcome) { }
+
+    /**
+     * Cobro prepago de PagoPlux de la fila {@code PAGOPLUX} indicada (el {@code fulfill} de la SPI; la liquidación lo llama fuera de toda
+     * transacción). Devuelve el id de {@code billing_payment}. En UNA transacción bajo la institución (RLS) y el bloqueo de la fila: el pago
+     * ({@code paypal_sale_id} nulo, tarifa estimada de PagoPlux y comisión del plan vigente), sus asientos (venta, tarifa y comisión) y el
+     * cambio de la fila: una PENDING pasa a ACTIVE con un mes desde el cobro (nunca después de ahora), activa la cuenta PENDING y avisa como
+     * un alta; una ACTIVE (o PAST_DUE) se alarga un mes desde {@code max(fin, ahora)} y se reinicia el aviso «termina el…». Siempre
+     * {@link MembershipChanged} tras el commit.
+     *
+     * <p>Idempotente por {@code (PAGOPLUX, transactionId)}: lo decide el índice único del pago (dos llamadas solapadas esperan además en el
+     * bloqueo de la fila); si el pago ya existía se devuelve su id sin ningún efecto. Una fila que no puede recibir el cobro es un conflicto
+     * permanente que se lanza ANTES de escribir nada (la liquidación deja el pedido en revisión): 404 {@code NOT_FOUND} si no existe en esa
+     * institución; 409 {@code BILLING_STATE} si es de otra fuente, está cerrada (CANCELLED/EXPIRED) o es una PENDING cuya cuenta ya no
+     * existe. Una cuenta suspendida se trata como en PayPal: el dinero se asienta y la fila se activa, pero la cuenta no se toca (sigue sin
+     * entrar); lo mismo con la institución suspendida.
+     */
+    public UUID activatePrepaid(UUID tenantId, UUID memberSubscriptionId, String transactionId, int amountCents, Instant paidAt) {
+        if (tenantId == null) throw new DomainException(ErrorCode.VALIDATION, "tenantId");
+        if (memberSubscriptionId == null) throw new DomainException(ErrorCode.VALIDATION, "ref");
+        if (transactionId == null || transactionId.isBlank()) throw new DomainException(ErrorCode.VALIDATION, "transactionId");
+        if (amountCents <= 0) throw new DomainException(ErrorCode.VALIDATION, "amountCents");
+        // como en recordSale: tarifa y comisión se resuelven antes de abrir la transacción; si fallan, no se escribe nada (y se reintenta)
+        SaleCharges charges = SaleCharges.of(amountCents, null, terms.estimateFeeCents(PAGOPLUX, amountCents), terms.commissionPct(tenantId));
+        Prepaid done = write(tenantId, () -> {
+            subs.lock(memberSubscriptionId);
+            MemberSub fresh = subs.byId(memberSubscriptionId).filter(s -> tenantId.equals(s.tenantId()))
+                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            if (!acceptsPrepaid(fresh)) {
+                // el reintento de un cobro ya asentado cuya fila cambió después (p. ej. vencida) devuelve ese pago, sin conflicto
+                Optional<UUID> recorded = payments.externalPaymentId(PAGOPLUX, transactionId);
+                if (recorded.isPresent()) return new Prepaid(recorded.get(), null);
+                throw new DomainException(ErrorCode.BILLING_STATE);
+            }
+            Instant now = Instant.now();
+            Instant paid = paidAt != null ? paidAt : now;
+            Optional<UUID> inserted = payments.recordExternalSale(PAGOPLUX, tenantId, fresh.id(), amountCents, transactionId, paid, charges);
+            if (inserted.isEmpty()) return new Prepaid(payments.externalPaymentId(PAGOPLUX, transactionId).orElseThrow(), null);   // ya asentado
+            UUID paymentId = inserted.get();
+            // P5, como recordSale: pago e institución deben casar antes de asentar (si no, se deshace todo)
+            if (!subs.paymentOwner(paymentId).map(o -> o.consistent(tenantId)).orElse(false)) throw new DomainException(ErrorCode.BILLING_STATE);
+            ledger.recordSale(tenantId, paymentId, amountCents, charges, paid);
+            return new Prepaid(paymentId, prepaidPeriod(fresh, paid.isAfter(now) ? now : paid, now));
+        });
+        if (done.outcome() != null) emit(done.outcome());
+        return done.paymentId();
+    }
+
+    /** ¿Puede la fila (bajo su bloqueo) recibir un cobro prepago? De PagoPlux y abierta; una PENDING, solo si su cuenta aún existe. */
+    private boolean acceptsPrepaid(MemberSub fresh) {
+        if (fresh.source() != MemberSource.PAGOPLUX) return false;
+        return switch (fresh.status()) {
+            case ACTIVE, PAST_DUE -> true;
+            case PENDING -> accounts.findById(fresh.userId()).isPresent();
+            case CANCELLED, EXPIRED -> false;
+        };
+    }
+
+    /** El cambio de la fila por un cobro prepago ya asentado (dentro de la transacción y bajo el bloqueo). {@code start}: el cobro, nunca después de ahora. */
+    private Outcome prepaidPeriod(MemberSub fresh, Instant start, Instant now) {
+        if (fresh.status() == SubscriptionStatus.PENDING) {
+            MemberSub u = fresh.with(SubscriptionStatus.ACTIVE, start, plusMonth(start), false);
+            subs.update(u);
+            activateAccount(u.userId());
+            changed(u);
+            return new Outcome(u, () -> { notifier.welcome(u); notifier.memberJoined(u); });
+        }
+        Instant end = fresh.currentPeriodEnd();
+        boolean running = end != null && end.isAfter(now);
+        Instant periodStart = running && fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now;
+        MemberSub u = fresh.with(SubscriptionStatus.ACTIVE, periodStart, plusMonth(running ? end : now), fresh.cancelAtPeriodEnd()).withExpiringNotified(null);
+        subs.update(u);
+        changed(u);
+        return new Outcome(u, null);
+    }
+
     /**
      * Dentro de la transacción de billing, con la fila del pago bloqueada: asiento negativo limitado a lo que queda por reembolsar e
      * idempotente por la referencia externa (un reenvío no deja nota; uno nuevo sin nada por reembolsar sí). El aviso sale tras ese
