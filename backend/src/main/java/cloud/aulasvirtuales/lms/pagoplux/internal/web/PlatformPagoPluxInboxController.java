@@ -1,0 +1,153 @@
+package cloud.aulasvirtuales.lms.pagoplux.internal.web;
+
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxProperties;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore;
+import cloud.aulasvirtuales.lms.pagoplux.internal.SettlementService;
+import cloud.aulasvirtuales.lms.pagoplux.internal.SettlementService.Settlement;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.CandidateIntent;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.DiscardBody;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.InboxView;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.LinkBody;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.LinkResult;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.ReviewIntent;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.StuckIntent;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.UnmatchedEvent;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import jakarta.validation.Valid;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos sin casar (con sus pedidos candidatos), pedidos en {@code REVIEW} y,
+ * de solo lectura, pedidos atascados en {@code CLAIMED} o {@code SETTLING}, con las acciones «Vincular a pedido»
+ * (revalida el monto y liquida), «Descartar con nota» y «Liberar transacción» (un pedido que tomó la transacción de otro pagador la
+ * suelta y el aviso vuelve a la bandeja para vincularlo al pedido correcto). Solo PLATFORM_ADMIN, con el mismo cableado condicional que
+ * los ajustes; cada acción queda en {@code platform_audit} con ids y desenlace, nunca la nota ni importes ni datos del pagador.
+ */
+@RestController
+@RequestMapping("/api/platform/pagoplux/inbox")
+@PreAuthorize("hasAuthority('PLATFORM_ADMIN')")
+@ConditionalOnProperty(name = "app.platform.admin-api-enabled", havingValue = "true", matchIfMissing = true)
+public class PlatformPagoPluxInboxController {
+
+    /** Filas de cada lista de la bandeja: es una cola de trabajo, no un historial. */
+    static final int LIMIT = 100;
+    static final int NOTE_MAX = 500;
+
+    private final SettlementService settlement;
+    private final PagoPluxEventStore events;
+    private final PaymentIntentStore intents;
+    private final PlatformSettings settings;
+    private final TenantLookup tenants;
+    private final PagoPluxProperties props;
+
+    public PlatformPagoPluxInboxController(SettlementService settlement, PagoPluxEventStore events, PaymentIntentStore intents, PlatformSettings settings,
+                                           TenantLookup tenants, PagoPluxProperties props) {
+        this.settlement = settlement;
+        this.events = events;
+        this.intents = intents;
+        this.settings = settings;
+        this.tenants = tenants;
+        this.props = props;
+    }
+
+    @GetMapping
+    public InboxView inbox() {
+        Map<UUID, Optional<String>> slugs = new HashMap<>();
+        List<UnmatchedEvent> unmatched = events.unmatched(LIMIT).stream()
+                .map(e -> UnmatchedEvent.of(e, settlement.inboxCandidates(e).stream().map(i -> CandidateIntent.of(i, slug(slugs, i.tenantId()))).toList()))
+                .toList();
+        List<ReviewIntent> review = intents.inReview(LIMIT).stream().map(i -> ReviewIntent.of(i, slug(slugs, i.tenantId()))).toList();
+        Instant now = Instant.now();
+        List<StuckIntent> stuck = intents.stuck(now.minus(props.stuckClaimedAfter()), now.minus(props.stuckSettlingAfter()), LIMIT).stream()
+                .map(i -> StuckIntent.of(i, slug(slugs, i.tenantId()))).toList();
+        return new InboxView(unmatched, review, stuck);
+    }
+
+    @PostMapping("/events/{eventId}/link")
+    public LinkResult link(@PathVariable UUID eventId, @Valid @RequestBody LinkBody body) {
+        UUID actor = actor();
+        Settlement s;
+        try {
+            s = settlement.linkFromInbox(eventId, body.intentId(), actor);
+        } catch (RuntimeException e) {
+            // un 4xx sale antes de tocar nada (no hay desenlace que auditar); otro fallo llega con el aviso ya casado y el pedido en
+            // liquidación (el reintento la completa): queda constancia de quién lo vinculó
+            if (!(e instanceof DomainException d && d.code().status().is4xxClientError())) {
+                settings.recordAudit(actor, "pagoplux.inbox.link", null, ids(eventId, body.intentId()) + " status=ERROR");
+            }
+            throw e;
+        }
+        settings.recordAudit(actor, "pagoplux.inbox.link", null, ids(eventId, body.intentId()) + " status=" + s.status());
+        return new LinkResult(s.intentId(), s.eventId(), s.status());
+    }
+
+    @PostMapping("/events/{eventId}/discard")
+    @ResponseStatus(HttpStatus.OK)
+    public void discard(@PathVariable UUID eventId, @RequestBody DiscardBody body) {
+        UUID actor = actor();
+        String note = clean(body == null ? null : body.note());
+        settlement.discardFromInbox(eventId, note, actor);
+        settings.recordAudit(actor, "pagoplux.inbox.discard", null, "event=" + eventId);
+    }
+
+    @PostMapping("/intents/{intentId}/release")
+    @ResponseStatus(HttpStatus.OK)
+    public void release(@PathVariable UUID intentId) {
+        UUID actor = actor();
+        settlement.releaseFromInbox(intentId, actor);
+        settings.recordAudit(actor, "pagoplux.inbox.release", null, "intent=" + intentId);
+    }
+
+    /** El slug de la institución (nulo si ya no existe), una consulta por institución en cada lectura de la bandeja. */
+    private String slug(Map<UUID, Optional<String>> cache, UUID tenantId) {
+        return cache.computeIfAbsent(tenantId, id -> tenants.byId(id).map(TenantInfo::slug)).orElse(null);
+    }
+
+    private static String ids(UUID eventId, UUID intentId) { return "event=" + eventId + " intent=" + intentId; }
+
+    /** Nota obligatoria de 1 a {@value #NOTE_MAX} caracteres, sin caracteres de control ni de dirección (como las notas de retiros). */
+    static String clean(String value) {
+        String v = value == null ? "" : value.strip();
+        if (v.isEmpty() || v.length() > NOTE_MAX) throw invalid("note");
+        for (int i = 0; i < v.length(); ) {
+            int cp = v.codePointAt(i);
+            int type = Character.getType(cp);
+            if (type == Character.CONTROL || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR
+                    || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2066 && cp <= 0x2069)) {
+                throw invalid("note");
+            }
+            i += Character.charCount(cp);
+        }
+        return v;
+    }
+
+    private static DomainException invalid(String field) { return new DomainException(ErrorCode.VALIDATION).withProperty("field", field); }
+
+    /** Defensa en profundidad: además de PLATFORM_ADMIN, el principal tiene que ser una persona de la plataforma. */
+    private static UUID actor() {
+        AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
+        if (p.kind() != AuthenticatedPrincipal.Kind.PLATFORM || p.userId() == null) throw new DomainException(ErrorCode.FORBIDDEN);
+        return p.userId();
+    }
+}

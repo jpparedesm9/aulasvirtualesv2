@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApiMutation } from '@/lib/api/hooks';
 import { platformWithdrawalsApi, type UnifiedPaymentsParams, type WithdrawalQueueParams } from './api';
 import { ledgerKey, ledgerRootKey, unifiedPaymentsKey, withdrawalCountsKey, withdrawalDetailKey, withdrawalQueueKey } from './keys';
-import type { PaymentsPage, PlatformWithdrawalDetail, PlatformWithdrawalRow, TenantLedgerView, WithdrawalCounts } from './types';
+import type { ManualRefundBody, PaymentsPage, PlatformWithdrawalDetail, PlatformWithdrawalRow, TenantLedgerView, WithdrawalCounts } from './types';
 import type { WithdrawalStatus } from '@/lib/withdrawals/types';
 
 const STALE = 30_000;
@@ -67,6 +67,11 @@ export function useMarkWithdrawalPaid(id: string) { return useWithdrawalAction<s
 
 export function useUnifiedPayments(params: UnifiedPaymentsParams, initialData?: PaymentsPage, enabled = true) {
   return useQuery({ queryKey: unifiedPaymentsKey(params), queryFn: () => platformWithdrawalsApi.payments(params), initialData, staleTime: STALE, enabled });
+}
+
+/** El reembolso se asienta en el libro mayor de la institución: la lista de pagos (el pago puede pasar a «Reembolsado») y los libros se releen. */
+export function useManualRefund() {
+  return useApiMutation((v: { paymentId: string; body: ManualRefundBody }) => platformWithdrawalsApi.manualRefund(v.paymentId, v.body), [unifiedPaymentsKey(), ledgerRootKey]);
 }
 
 export function useTenantLedger(tenantId: string, initialData?: TenantLedgerView, page = 0) {

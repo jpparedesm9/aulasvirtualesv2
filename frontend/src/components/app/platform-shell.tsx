@@ -1,5 +1,5 @@
 'use client';
-import { Accessibility, Banknote, Building2, CircleSlash, Clapperboard, Film, CreditCard, Gauge, HardDrive, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket, Video, KeyRound } from 'lucide-react';
+import { Accessibility, Banknote, Building2, CircleSlash, Clapperboard, Film, CreditCard, Gauge, HardDrive, Inbox, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket, Video, KeyRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -56,12 +56,14 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
         { href: '/console/settings/sso', label: t('sso'), icon: KeyRound },
         { href: '/console/settings/accessibility', label: t('accessibility'), icon: Accessibility },
         { href: '/console/settings/paypal', label: t('paypal'), icon: CreditCard },
+        { href: '/console/settings/pagoplux', label: t('pagoplux'), icon: CreditCard },
         { href: '/console/ai', label: t('ai'), icon: Sparkles, also: ['/console/settings/ai'] },
       ]),
       ...group('platform.billing', t('groupBilling'), CreditCard, [
         { href: '/console/billing/plans', label: t('billingPlans'), icon: Layers },
         { href: '/console/billing/subscriptions', label: t('billingSubscriptions'), icon: Building2 },
         { href: '/console/billing/payments', label: t('billingPayments'), icon: Receipt },
+        { href: '/console/billing/pagoplux', label: t('billingPagoPlux'), icon: Inbox },
         { href: '/console/billing/withdrawals', label: t('billingWithdrawals'), icon: Banknote, pill: pendingWithdrawals > 0 ? String(pendingWithdrawals) : undefined },
         { href: '/console/billing/pending-cancellations', label: t('billingPendingCancellations'), icon: CircleSlash },
         { href: '/console/billing/coupons', label: t('billingCoupons'), icon: Ticket },

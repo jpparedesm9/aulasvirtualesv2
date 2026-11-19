@@ -8,9 +8,10 @@ import { isApiError } from '@/lib/api/problem';
 import { formatUsd } from '@/lib/billing/money';
 import { membershipApi } from '@/lib/membership/api';
 import { goToPayPal } from '@/lib/membership/approval';
-import { useCancelMembership, useKeepMembership, useMyMembership } from '@/lib/membership/hooks';
+import { useCancelMembership, useKeepMembership, useMyMembership, useRenewMembership } from '@/lib/membership/hooks';
 import { myMembershipKey } from '@/lib/membership/keys';
 import type { CancelBody, CancelReasonCode, MemberStatus, MyMembership } from '@/lib/membership/types';
+import { goToCheckout } from '@/lib/pagoplux/checkout-url';
 
 const REASONS: CancelReasonCode[] = ['PRICE', 'NOT_USING', 'CONTENT', 'TECHNICAL', 'OTHER'];
 const MAX_REASON_TEXT = 500;
@@ -22,8 +23,10 @@ const TONE: Record<MemberStatus, 'success' | 'warning' | 'neutral'> = { ACTIVE: 
  * «Mi membresía» (spec B §5 y cancelación §4): estado, precio CONTRATADO (no el de la oferta de hoy), próximo cobro o fin, y cancelar la suscripción
  * (dos clics: botón y confirmar; el motivo es opcional) o mantener la cancelada (aprobarla de nuevo en PayPal, con el primer cobro al fin de lo pagado).
  * Si se vuelve de PayPal tras mantenerla (`returnSubscriptionId`), se concilia la sucesora con el mismo endpoint público de la inscripción y se relee la vista.
- * El backend corta el acceso al instante cuando la membresía no es de PayPal o ya pasó el fin del periodo (gracia por cobro fallido);
+ * El backend corta el acceso al instante cuando la membresía no es de PayPal ni de PagoPlux o ya pasó el fin del periodo (gracia por cobro fallido);
  * en ese caso el texto de confirmación lo dice en vez de prometer una fecha.
+ * Una membresía de PagoPlux es prepago (un mes por pago): muestra hasta cuándo está pagada, ofrece «Renovar» (otro pago en `/pagar`) y nunca
+ * «Mantener» (es de PayPal); cancelarla conserva el acceso ya pagado hasta esa fecha.
  */
 export function MyMembershipView({ initial, locale, returnSubscriptionId = null, pollMs = 2000, pollMaxMs = 20_000 }:
   { initial: MyMembership; locale: string; returnSubscriptionId?: string | null; pollMs?: number; pollMaxMs?: number }) {
@@ -37,6 +40,7 @@ export function MyMembershipView({ initial, locale, returnSubscriptionId = null,
   const data = query.data ?? initial;
   const cancel = useCancelMembership();
   const keep = useKeepMembership();
+  const renew = useRenewMembership();
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [keeping, setKeeping] = useState(false);
@@ -92,12 +96,14 @@ export function MyMembershipView({ initial, locale, returnSubscriptionId = null,
   const date = (iso: string | null) => (iso ? format.dateTime(new Date(iso), { dateStyle: 'long' }) : '—');
   const price = s.priceCents === 0 ? t('free') : t('perMonth', { price: formatUsd(s.priceCents, locale) });
   const periodEnded = s.currentPeriodEnd !== null && new Date(s.currentPeriodEnd) <= new Date();
-  const immediate = s.source !== 'PAYPAL' || s.currentPeriodEnd === null || periodEnded;
+  const prepaid = s.source === 'PAGOPLUX';
+  const immediate = (s.source !== 'PAYPAL' && !prepaid) || s.currentPeriodEnd === null || periodEnded;
   const cancelled = s.cancelAtPeriodEnd || s.cancelRequestedAt !== null;
   const successor = s.successor;
   const canCancel = s.status !== 'PENDING' && (!cancelled || successor !== null);
-  const canKeep = cancelled && successor === null && s.keepAvailable;
-  const dateRow = cancelled ? t('endsOn') : s.status === 'ACTIVE' ? t('nextCharge') : null;
+  const canKeep = !prepaid && cancelled && successor === null && s.keepAvailable;
+  const canRenew = prepaid && s.status !== 'PENDING';
+  const dateRow = cancelled ? t('endsOn') : s.status === 'ACTIVE' ? t(prepaid ? 'paidUntil' : 'nextCharge') : null;
   const items = [
     { label: t('status'), value: <Badge tone={TONE[s.status]}>{tm(`status.${s.status}`)}</Badge> },
     { label: t('price'), value: price },
@@ -116,6 +122,15 @@ export function MyMembershipView({ initial, locale, returnSubscriptionId = null,
     const { approveUrl } = await keep.mutateAsync();
     goToPayPal(approveUrl);   // navegación completa: el diálogo queda abierto hasta que el navegador cambie de página
   };
+  // «Renovar»: la fila de PagoPlux se paga en `/pagar` (navegación completa); si el servidor la rechaza se avisa y se puede reintentar.
+  const onRenew = async () => {
+    try {
+      const { payUrl } = await renew.mutateAsync();
+      goToCheckout(payUrl);
+    } catch {
+      toast({ title: te('generic'), tone: 'danger' });
+    }
+  };
   const onError = (error: unknown) => {
     // 409: el estado cambió desde que se cargó la pantalla (ya estaba cancelada o su alta sigue pendiente): se relee y se cierra.
     if (isApiError(error) && error.status === 409) {
@@ -128,17 +143,18 @@ export function MyMembershipView({ initial, locale, returnSubscriptionId = null,
   return (
     <div className="grid gap-7">
       {failed}
-      {s.status === 'PENDING' ? <Alert tone="info" action={<Link href="/unirse">{t('resume')}</Link>}>{t('pending')}</Alert> : null}
+      {s.status === 'PENDING' ? <Alert tone="info" action={<Link href="/unirse">{t('resume')}</Link>}>{t(prepaid ? 'pendingPagoPlux' : 'pending')}</Alert> : null}
       {s.status === 'PAST_DUE' ? <Alert tone="warning">{t('pastDue')}</Alert> : null}
       {returning === 'checking' ? <Alert tone="info">{t('returnChecking')}</Alert> : null}
       {returning === 'error' ? <Alert tone="warning">{t('returnError')}</Alert> : null}
       {successor ? <Alert tone="success">{t('successor', { date: date(successor.firstChargeAt) })}</Alert> : cancelled ? <Alert tone="info">{t('cancelling')}</Alert> : null}
       <Card>
         <KeyValue columns={2} items={items} />
-        {canCancel || canKeep ? (
-          <div className="mt-8">
+        {canCancel || canKeep || canRenew ? (
+          <div className="mt-8 flex flex-wrap items-center gap-4">
             {canCancel ? <Button variant="secondary" onClick={openCancel}>{immediate ? t('cancelFree') : t('cancel')}</Button> : null}
             {canKeep ? <Button onClick={() => setKeeping(true)}>{t('keep')}</Button> : null}
+            {canRenew ? <Button loading={renew.isPending} onClick={() => void onRenew()}>{t('renew')}</Button> : null}
           </div>
         ) : null}
       </Card>

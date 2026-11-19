@@ -72,10 +72,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final String CERTIFICATE_VERIFY_KEY = "GET " + CERTIFICATE_VERIFY_PREFIX + "*";
     /**
      * Rutas cuyo tope cuenta solo las peticiones rechazadas (ver {@link #withFailureBudget}): el ingreso con contraseña
-     * ({@code login-per-minute}) y el webhook de PayPal (60 por IP y minuto).
+     * ({@code login-per-minute}) y los webhooks de PayPal y de PagoPlux (60 por IP y minuto cada uno).
      */
     private static final String LOGIN = "/api/auth/login";
     private static final String PAYPAL_WEBHOOK = "/api/webhooks/paypal";
+    private static final String PAGOPLUX_WEBHOOK = "/api/webhooks/pagoplux";
 
     private final Cache<String, AtomicInteger> counters = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(200_000).build();
@@ -105,6 +106,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/platform/settings/video-service/test", 10),
                 Map.entry("/api/platform/settings/video-service/sync-origins", 10),
                 Map.entry("/api/platform/settings/paypal/test", 10),
+                Map.entry("/api/platform/settings/pagoplux/test", 10),
                 Map.entry("/api/platform/settings/sso/test", 10),
                 // Checkout de PayPal: crea una suscripción en PayPal por llamada
                 Map.entry("/api/tenant/billing/checkout", props.checkoutPerMinute()),
@@ -114,6 +116,13 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/public/membership/confirm", props.membershipPublicPerMinute()),
                 // Alta con sesión: crea una suscripción de PayPal, como el checkout
                 Map.entry("/api/tenant/membership/join", props.checkoutPerMinute()),
+                // «Renovar» con PagoPlux: puede crear una suscripción PENDING por llamada (sin llamada remota)
+                Map.entry("/api/tenant/membership/me/renew", 20),
+                // Pedidos de PagoPlux (con sesión y público): cada llamada cotiza con el consumidor del propósito y guarda un pedido
+                Map.entry("/api/tenant/pagoplux/intents", 20),
+                Map.entry("/api/public/pagoplux/intents", 20),
+                // Reclamo del id_transaccion (ruta exacta, sin variable de ruta, para poder limitarla aquí)
+                Map.entry("/api/public/pagoplux/claim", 30),
                 // Solicitud de retiro: además del límite por institución y día (WithdrawalService), un tope por IP.
                 // Solo cuenta el POST de la ruta exacta: el historial (GET) y /{id}/cancel no se limitan aquí.
                 Map.entry("/api/tenant/withdrawals", props.withdrawalRequestPerMinute()),
@@ -124,7 +133,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 // Webhook de RealtimeKit: mismo criterio (varios avisos por reunión y grabación)
                 Map.entry("/api/webhooks/realtimekit", 300),
                 // Webhook de PayPal: cada llamada cuesta una verificación contra PayPal; el tráfico legítimo es de unas pocas por minuto
-                Map.entry("/api/webhooks/paypal", 60));
+                Map.entry("/api/webhooks/paypal", 60),
+                // Webhook de PagoPlux: lo legítimo (200) no gasta cupo; los rechazos (credencial o cuerpo inválidos) se frenan a 60 por IP y minuto
+                Map.entry("/api/webhooks/pagoplux", 60));
     }
 
     @Override
@@ -164,7 +175,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String route = routeKey(req.getMethod(), path(req));
         String key = route + "|" + proxy.clientIp(req);
-        if (LOGIN.equals(route) || PAYPAL_WEBHOOK.equals(route)) {
+        if (LOGIN.equals(route) || PAYPAL_WEBHOOK.equals(route) || PAGOPLUX_WEBHOOK.equals(route)) {
             withFailureBudget(req, res, chain, counters.get(key, k -> new AtomicInteger()), limitOf(route));
             return;
         }
@@ -187,6 +198,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
      *   <li>Webhook de PayPal (firma inválida, cuerpo ilegible): PayPal cobra las renovaciones a la vez (por fecha, a las 10:00 UTC) y
      *   entrega ráfagas desde pocas IP; un tope sobre todo devolvía 429 a avisos legítimos (PayPal reintenta, pero se retrasan). Cada aviso
      *   falso cuesta una verificación contra PayPal: ese abuso sigue acotado.</li>
+     *   <li>Webhook de PagoPlux (credencial o cuerpo inválidos): avisa cada pago al instante y varios a la vez desde pocas IP; los avisos
+     *   aceptados (200) y los fallos del servidor (500, que PagoPlux reintenta) no gastan cupo, solo los rechazos 4xx.</li>
      * </ul>
      * Con peticiones simultáneas el tope puede pasarse en las que ya estaban en curso: es un freno, no un contador exacto.
      */

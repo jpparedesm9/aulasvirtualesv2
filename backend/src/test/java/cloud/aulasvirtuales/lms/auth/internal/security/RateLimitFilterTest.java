@@ -183,10 +183,62 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void pagoPluxWebhookBurstsAreNotLimited() throws Exception {
+        // PagoPlux avisa cada pago al instante y varios a la vez: los avisos aceptados (200) no gastan cupo
+        for (int i = 0; i < 200; i++) assertThat(request("POST", "/api/webhooks/pagoplux", "203.0.113.50")).isEqualTo(200);
+    }
+
+    @Test
+    void pagoPluxWebhookRejectionsAreLimitedPerIp() throws Exception {
+        String path = "/api/webhooks/pagoplux";
+        for (int i = 0; i < 60; i++) assertThat(requestAnswering(401, "POST", path, "203.0.113.50")).isEqualTo(401);
+        assertThat(requestAnswering(401, "POST", path, "203.0.113.50")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.50")).isEqualTo(429);           // agotado, tampoco pasa uno válido
+        assertThat(requestAnswering(401, "POST", path, "203.0.113.51")).isEqualTo(401);   // por IP
+        assertThat(request("GET", path, "203.0.113.50")).isEqualTo(200);            // solo POST
+    }
+
+    @Test
     void platformBunnyTestIsLimitedToTenPerMinute() throws Exception {
         String path = "/api/platform/settings/bunny/test";
         for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
         assertThat(post(path, path)).isEqualTo(429);
+    }
+
+    @Test
+    void platformPagoPluxTestIsLimitedToTenPerMinute() throws Exception {
+        String path = "/api/platform/settings/pagoplux/test";
+        for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
+        assertThat(post(path, path)).isEqualTo(429);
+    }
+
+    @Test
+    void pagoPluxIntentCreationIsLimitedToTwentyPerMinutePerIpWithOneCounterPerRoute() throws Exception {
+        for (String path : new String[] {"/api/tenant/pagoplux/intents", "/api/public/pagoplux/intents"}) {
+            for (int i = 0; i < 20; i++) assertThat(request("POST", path, "203.0.113.90")).isEqualTo(200);
+            assertThat(request("POST", path, "203.0.113.90")).isEqualTo(429);
+            assertThat(request("POST", path, "203.0.113.91")).isEqualTo(200);   // por IP
+        }
+        // la consulta del estado (GET con id del pedido) no gasta el cupo de la creación
+        assertThat(request("GET", "/api/public/pagoplux/intents/" + java.util.UUID.randomUUID(), "203.0.113.90")).isEqualTo(200);
+    }
+
+    @Test
+    void pagoPluxClaimIsLimitedToThirtyPerMinutePerIpOnTheExactPost() throws Exception {
+        String path = "/api/public/pagoplux/claim";
+        for (int i = 0; i < 30; i++) assertThat(request("POST", path, "203.0.113.92")).isEqualTo(200);
+        assertThat(request("POST", path, "203.0.113.92")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.93")).isEqualTo(200);      // por IP
+        assertThat(request("POST", path + "/" + java.util.UUID.randomUUID(), "203.0.113.92")).isEqualTo(200);   // solo la ruta exacta
+    }
+
+    @Test
+    void renewIsRateLimited() throws Exception {
+        String path = "/api/tenant/membership/me/renew";
+        for (int i = 0; i < 20; i++) assertThat(request("POST", path, "203.0.113.94")).isEqualTo(200);
+        assertThat(request("POST", path, "203.0.113.94")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.95")).isEqualTo(200);   // por IP
+        assertThat(request("GET", "/api/tenant/membership/me", "203.0.113.94")).isEqualTo(200);   // «Mi membresía» no gasta el cupo
     }
 
     @Test

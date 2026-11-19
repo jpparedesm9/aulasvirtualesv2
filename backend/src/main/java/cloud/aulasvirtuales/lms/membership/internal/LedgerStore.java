@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -87,6 +88,20 @@ public class LedgerStore {
     public boolean hasReference(String kind, String externalRef) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM ledger_entry WHERE kind = :k AND external_ref = :ref)")
                 .param("k", kind).param("ref", externalRef).query(Boolean.class).single();
+    }
+
+    /** Pago e importe (con su signo) de un asiento con referencia externa. */
+    public record Referenced(UUID paymentId, long amountCents) { }
+
+    /**
+     * El pago y el importe del asiento de ese tipo con esa referencia externa (única por tipo, índice {@code ledger_entry_external_ref}),
+     * si existe y tiene pago.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Referenced> ofReference(String kind, String externalRef) {
+        return jdbc.sql("SELECT payment_id, amount_cents FROM ledger_entry WHERE kind = :k AND external_ref = :ref AND payment_id IS NOT NULL")
+                .param("k", kind).param("ref", externalRef)
+                .query((rs, n) -> new Referenced(rs.getObject("payment_id", UUID.class), rs.getLong("amount_cents"))).optional();
     }
 
     @Transactional(readOnly = true)

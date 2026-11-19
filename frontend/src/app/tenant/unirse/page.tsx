@@ -41,7 +41,7 @@ export default async function JoinPage({ searchParams }: { searchParams: Promise
               <ul className="grid gap-1 text-sm text-fg-default">{offer.courses.map((c) => <li key={c.id}>{c.fullName}</li>)}</ul>
             </section>
           ) : null}
-          {me ? <SignedInJoin name={me.displayName} free={free} /> : <JoinForm free={free} />}
+          {me ? <SignedInJoin name={me.displayName} free={free} pagoPluxEnabled={offer.pagoPluxEnabled === true} paypalConfigured={offer.paypalConfigured !== false} /> : <JoinForm free={free} pagoPluxEnabled={offer.pagoPluxEnabled === true} paypalConfigured={offer.paypalConfigured !== false} />}
         </div>
       )}
     </AuthLayout>

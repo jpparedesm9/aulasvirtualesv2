@@ -20,8 +20,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class PlatformPaymentsQueries {
 
+    /**
+     * Un movimiento. {@code reference}: la venta de PayPal o, sin ella, la referencia del proveedor ({@code external_ref}: la transacción
+     * de PagoPlux). {@code provider}: {@code PAYPAL} o {@code PAGOPLUX}, el del pago (un REFUND del libro mayor lleva el de su pago); nulo
+     * en los retiros, que no son cobros de ningún procesador (y en un REFUND huérfano sin pago).
+     */
     public record PaymentRow(String type, UUID id, UUID tenantId, String tenantSlug, Instant at, long amountCents, Long commissionCents,
-                             String reference, String status) { }
+                             String reference, String status, String provider) { }
 
     public record Totals(long platformPlanCents, long addonPackCents, long membershipCents, long refundCents, long withdrawalCents, long commissionCents,
                          long cashFlowCents) { }
@@ -41,40 +46,43 @@ public class PlatformPaymentsQueries {
     /** Nota: {@code COMMISSION_REFUND} no genera fila REFUND (solo resta del total de comisión), así que el filtro REFUND no la incluye, a propósito. */
     private static final String MOVEMENTS = """
             SELECT b.id, b.tenant_id, b.kind AS type, b.paid_at AS moved_at, b.amount_cents::bigint AS amount_cents, NULL::bigint AS commission_cents,
-                   b.paypal_sale_id AS reference, b.status
+                   COALESCE(b.paypal_sale_id, b.external_ref) AS reference, b.status, b.provider
               FROM billing_payment b
             UNION ALL
-            SELECT b.id, b.tenant_id, 'REFUND', b.refunded_at, -b.amount_cents::bigint, NULL::bigint, b.paypal_sale_id, 'REFUNDED'
+            SELECT b.id, b.tenant_id, 'REFUND', b.refunded_at, -b.amount_cents::bigint, NULL::bigint, COALESCE(b.paypal_sale_id, b.external_ref), 'REFUNDED',
+                   b.provider
               FROM billing_payment b WHERE (b.kind IN ('PLATFORM_PLAN','ADDON_PACK') OR b.late_charge) AND b.refunded_at IS NOT NULL
             UNION ALL
-            SELECT l.id, l.tenant_id, 'REFUND', l.created_at, l.amount_cents, NULL::bigint, p.paypal_sale_id, l.kind
+            SELECT l.id, l.tenant_id, 'REFUND', l.created_at, l.amount_cents, NULL::bigint, COALESCE(p.paypal_sale_id, p.external_ref), l.kind, p.provider
               FROM ledger_entry l LEFT JOIN billing_payment p ON p.id = l.payment_id WHERE l.kind IN ('REFUND','REVERSAL')
             UNION ALL
-            SELECT w.id, w.tenant_id, 'WITHDRAWAL', w.paid_at, -w.net_cents, w.commission_cents, w.paid_reference, w.status
+            SELECT w.id, w.tenant_id, 'WITHDRAWAL', w.paid_at, -w.net_cents, w.commission_cents, w.paid_reference, w.status, NULL::text
               FROM withdrawal w WHERE w.status = 'PAID'""";
 
     /** Con espacio inicial explícito: el bloque de texto recorta la sangría común y pegaría el WHERE al alias anterior. */
     private static final String FILTER = " " + """
             WHERE (:type::text IS NULL OR m.type = :type) AND (:t::uuid IS NULL OR m.tenant_id = :t)
-              AND (:from::timestamptz IS NULL OR m.moved_at >= :from) AND (:to::timestamptz IS NULL OR m.moved_at < :to)""";
+              AND (:from::timestamptz IS NULL OR m.moved_at >= :from) AND (:to::timestamptz IS NULL OR m.moved_at < :to)
+              AND (:provider::text IS NULL OR m.provider = :provider)""";
 
     private final JdbcClient jdbc;
 
     PlatformPaymentsQueries(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
     @Transactional(readOnly = true)
-    public List<PaymentRow> page(String type, UUID tenantId, Instant from, Instant to, int page, int size) {
+    /** {@code provider} nulo = todos; con proveedor, solo sus movimientos (los retiros, sin proveedor, quedan fuera). */
+    public List<PaymentRow> page(String type, UUID tenantId, Instant from, Instant to, String provider, int page, int size) {
         return jdbc.sql("SELECT m.*, tn.slug FROM (" + MOVEMENTS + ") m JOIN tenant tn ON tn.id = m.tenant_id" + FILTER
                         + " ORDER BY m.moved_at DESC, m.id OFFSET :off LIMIT :size")
                 .param("type", type).param("t", tenantId).param("from", WithdrawalStore.odt(from)).param("to", WithdrawalStore.odt(to))
-                .param("off", (long) page * size).param("size", size)
+                .param("provider", provider).param("off", (long) page * size).param("size", size)
                 .query((rs, n) -> new PaymentRow(rs.getString("type"), rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class),
                         rs.getString("slug"), WithdrawalStore.ts(rs, "moved_at"), rs.getLong("amount_cents"), rs.getObject("commission_cents", Long.class),
-                        rs.getString("reference"), rs.getString("status"))).list();
+                        rs.getString("reference"), rs.getString("status"), rs.getString("provider"))).list();
     }
 
     @Transactional(readOnly = true)
-    public Totals totals(String type, UUID tenantId, Instant from, Instant to) {
+    public Totals totals(String type, UUID tenantId, Instant from, Instant to, String provider) {
         return jdbc.sql("""
                 SELECT coalesce(sum(m.amount_cents) FILTER (WHERE m.type = 'PLATFORM_PLAN'), 0)::bigint AS plans,
                        coalesce(sum(m.amount_cents) FILTER (WHERE m.type = 'ADDON_PACK'), 0)::bigint AS packs,
@@ -84,25 +92,28 @@ public class PlatformPaymentsQueries {
                        coalesce(sum(m.commission_cents), 0)::bigint AS commissions,
                        coalesce(sum(m.amount_cents), 0)::bigint AS cash
                   FROM (%s) m%s""".formatted(MOVEMENTS, FILTER))
-                .param("type", type).param("t", tenantId).param("from", WithdrawalStore.odt(from)).param("to", WithdrawalStore.odt(to))
+                .param("type", type).param("t", tenantId).param("from", WithdrawalStore.odt(from)).param("to", WithdrawalStore.odt(to)).param("provider", provider)
                 .query((rs, n) -> new Totals(rs.getLong("plans"), rs.getLong("packs"), rs.getLong("memberships"), rs.getLong("refunds"),
-                        rs.getLong("withdrawals"), rs.getLong("commissions") + saleCommission(type, tenantId, from, to), rs.getLong("cash"))).single();
+                        rs.getLong("withdrawals"), rs.getLong("commissions") + saleCommission(type, tenantId, from, to, provider), rs.getLong("cash"))).single();
     }
 
     /**
      * Comisión de ventas del rango en positivo: {@code Σ SALE_COMMISSION − Σ COMMISSION_REFUND}. La comisión de cada venta se asigna al
      * instante del cobro (como la fila de la venta) y la devuelta al del reembolso (como su fila REFUND). Solo cuenta sin filtro de tipo o con
      * el de membresías, que es de donde sale. Los retiros antiguos que cobraron comisión al retirar siguen sumando por su fila de retiro.
+     * Con {@code provider}, solo la de los pagos de ese proveedor.
      */
-    private long saleCommission(String type, UUID tenantId, Instant from, Instant to) {
+    private long saleCommission(String type, UUID tenantId, Instant from, Instant to, String provider) {
         if (type != null && !"MEMBERSHIP".equals(type)) return 0;
         return jdbc.sql("""
                 SELECT coalesce(-sum(l.amount_cents), 0)::bigint
                   FROM ledger_entry l LEFT JOIN billing_payment p ON p.id = l.payment_id
                  WHERE l.kind IN ('SALE_COMMISSION','COMMISSION_REFUND') AND (:t::uuid IS NULL OR l.tenant_id = :t)
+                   AND (:provider::text IS NULL OR p.provider = :provider)
                    AND (:from::timestamptz IS NULL OR coalesce(CASE WHEN l.kind = 'SALE_COMMISSION' THEN p.paid_at END, l.created_at) >= :from)
                    AND (:to::timestamptz IS NULL OR coalesce(CASE WHEN l.kind = 'SALE_COMMISSION' THEN p.paid_at END, l.created_at) < :to)""")
-                .param("t", tenantId).param("from", WithdrawalStore.odt(from)).param("to", WithdrawalStore.odt(to)).query(Long.class).single();
+                .param("t", tenantId).param("from", WithdrawalStore.odt(from)).param("to", WithdrawalStore.odt(to)).param("provider", provider)
+                .query(Long.class).single();
     }
 
     @Transactional(readOnly = true)

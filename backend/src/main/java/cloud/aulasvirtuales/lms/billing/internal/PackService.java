@@ -114,16 +114,61 @@ public class PackService {
         tx.executeWithoutResult(s -> {
             if (!orders.complete(o.id())) return;   // otro camino (webhook o retorno) ya acreditó
             String reference = "PayPal " + (captureId == null ? o.paypalOrderId() : captureId);
-            credits.insert(new CreditStore.Credit(UUID.randomUUID(), o.tenantId(), pack.kind(), pack.units(), "PAYPAL_ORDER", reference, pack.name(), o.createdBy(), Instant.now()));
-            if (pack.bonusKind() != null && pack.bonusUnits() != null) {
-                credits.insert(new CreditStore.Credit(UUID.randomUUID(), o.tenantId(), pack.bonusKind(), pack.bonusUnits(), "PAYPAL_ORDER", reference, pack.name() + " (bonificación)",
-                        o.createdBy(), Instant.now()));
-            }
+            insertCredits(o.tenantId(), o.createdBy(), pack, "PAYPAL_ORDER", reference);
             payments.insertIfAbsent(new PaymentStore.Payment(UUID.randomUUID(), o.tenantId(), null, "ADDON_PACK", amountCents,
                     captureId == null ? "ORDER-" + o.paypalOrderId() : captureId, "COMPLETED", Instant.now(), null));
             log.info("Paquete {} acreditado a la institución {} (pedido {})", pack.code(), o.tenantId(), o.id());
         });
         entitlements.invalidate(o.tenantId());
+    }
+
+    /** Unidades del paquete y su bonificación (si la tiene): las dos filas de {@code tenant_credit} que acreditan una compra, la de PayPal y la de PagoPlux. */
+    private void insertCredits(UUID tenantId, UUID createdBy, Pack pack, String source, String reference) {
+        credits.insert(new CreditStore.Credit(UUID.randomUUID(), tenantId, pack.kind(), pack.units(), source, reference, pack.name(), createdBy, Instant.now()));
+        if (pack.bonusKind() != null && pack.bonusUnits() != null) {
+            credits.insert(new CreditStore.Credit(UUID.randomUUID(), tenantId, pack.bonusKind(), pack.bonusUnits(), source, reference, pack.name() + " (bonificación)",
+                    createdBy, Instant.now()));
+        }
+    }
+
+    private record Fulfilled(UUID paymentId, boolean credited) { }
+
+    /** Código de paquete como lo escribe el cliente: sin espacios y en mayúsculas (igual que en {@link #checkout}). */
+    static String normalizeCode(String code) { return code.trim().toUpperCase(Locale.ROOT); }
+
+    /**
+     * Acredita un paquete ya pagado con otro proveedor (PagoPlux, spec 2026-11-18 §4.6 PACK): sin pedido de PayPal ({@code tenant_pack_order}
+     * no se usa). En una sola transacción inserta el {@code billing_payment} {@code ADDON_PACK} ({@code provider}, {@code external_ref},
+     * {@code paypal_sale_id} nulo) y, solo si esa inserción ganó, las filas de {@code tenant_credit} (unidades y bonificación, como PayPal;
+     * origen y referencia salen del proveedor, p. ej. {@code PAGOPLUX <id de transacción>}). El índice único {@code (provider, external_ref)}
+     * decide la carrera: con dos llamadas solapadas la segunda espera a la primera y, al perder, devuelve el pago existente
+     * ({@link PaymentStore#idByExternal}) sin acreditar de nuevo; {@code tenant_credit} no tiene clave única, por eso el crédito depende de
+     * haber ganado. El paquete se busca por código aunque ya no esté activo (el dinero está recibido); un código desconocido lanza 422
+     * antes de escribir nada. Cualquier fallo al acreditar deshace también el pago. La caché de {@link EntitlementService} se invalida tras
+     * confirmar, solo si se acreditó ahora. Devuelve el id del {@code billing_payment}.
+     */
+    public UUID fulfilExternal(UUID tenantId, UUID actor, String packCode, String provider, String externalRef, int amountCents, Instant paidAt) {
+        if (provider == null || provider.isBlank()) throw new DomainException(ErrorCode.VALIDATION, "provider");
+        if (externalRef == null || externalRef.isBlank()) throw new DomainException(ErrorCode.VALIDATION, "externalRef");
+        if (amountCents <= 0) throw new DomainException(ErrorCode.VALIDATION, "amountCents");
+        // El dinero ya se cobró: un paquete desactivado después de cotizar se acredita igual; solo se rechaza lo que nunca pudo cotizarse.
+        Pack pack = packs.byCode(packCode == null ? "" : normalizeCode(packCode)).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "packCode"));
+        Instant paid = paidAt != null ? paidAt : Instant.now();
+        String reference = provider + " " + externalRef;
+        if (reference.length() > 100) reference = reference.substring(0, 100);   // tenant_credit.reference admite 100
+        String creditReference = reference;
+        Fulfilled done = tx.execute(st -> {
+            UUID paymentId = UUID.randomUUID();
+            PaymentStore.Payment payment = new PaymentStore.Payment(paymentId, tenantId, null, "ADDON_PACK", amountCents, null, "COMPLETED", paid, null);
+            if (!payments.insertExternalIfAbsent(payment, provider, externalRef)) {
+                return new Fulfilled(payments.idByExternal(provider, externalRef).orElseThrow(), false);   // ya asentado: sin repetir efectos
+            }
+            insertCredits(tenantId, actor, pack, provider, creditReference);
+            log.info("Paquete {} acreditado a la institución {} ({} {})", pack.code(), tenantId, provider, externalRef);
+            return new Fulfilled(paymentId, true);
+        });
+        if (done.credited()) entitlements.invalidate(tenantId);
+        return done.paymentId();
     }
 
     static CreditKind kindOf(Pack p) { return p.kind(); }

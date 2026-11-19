@@ -5,7 +5,7 @@ import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant, getTheme } from '@/lib/tenant/server';
 import { ReturnView } from './return-view';
 
-/** `return_url` de PayPal: `/unirse/retorno?sub=<id>` (PayPal añade sus propios parámetros, que se ignoran). */
+/** `return_url` de PayPal y retorno de `/pagar` de PagoPlux: `/unirse/retorno?sub=<id>` (PayPal añade sus propios parámetros, que se ignoran; la fuente de la fila la da `/return`). */
 export default async function JoinReturnPage({ searchParams }: { searchParams: Promise<{ sub?: string | string[] }> }) {
   const sp = await searchParams;
   const sub = Array.isArray(sp.sub) ? sp.sub[0] : sp.sub;

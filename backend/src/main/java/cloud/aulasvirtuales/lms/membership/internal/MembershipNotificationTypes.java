@@ -13,6 +13,8 @@ class MembershipNotificationTypes implements NotificationTypes {
     static final String WELCOME = "membership.welcome";
     static final String PAYMENT_FAILED = "membership.payment-failed";
     static final String EXPIRING = "membership.expiring";
+    /** Recordatorio de renovación de una prepago de PagoPlux sin baja pedida: no se renueva sola, así que invita a renovarla (EXPIRING dice que ya se canceló). */
+    static final String PREPAID_EXPIRING = "membership.prepaid-expiring";
     static final String EXPIRED = "membership.expired";
     static final String CANCELLED = "membership.cancelled";
     static final String KEPT = "membership.kept";
@@ -30,6 +32,7 @@ class MembershipNotificationTypes implements NotificationTypes {
                 new NotificationType(WELCOME, NotificationMode.ALL, true),
                 new NotificationType(PAYMENT_FAILED, NotificationMode.ALL, true),
                 new NotificationType(EXPIRING, NotificationMode.ALL, true),
+                new NotificationType(PREPAID_EXPIRING, NotificationMode.ALL, true),
                 new NotificationType(EXPIRED, NotificationMode.ALL, true),
                 new NotificationType(CANCELLED, NotificationMode.ALL, true),
                 new NotificationType(KEPT, NotificationMode.ALL, true),

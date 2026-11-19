@@ -2,11 +2,11 @@ import { api } from '@/lib/api/client';
 import { qs } from '@/lib/platform-billing/query';
 import type { WithdrawalStatus } from '@/lib/withdrawals/types';
 import { LEDGER_PAGE_SIZE } from './keys';
-import type { PaymentType, PaymentsPage, PlatformWithdrawalDetail, PlatformWithdrawalRow, TenantLedgerView, WithdrawalCounts } from './types';
+import type { ManualRefundBody, ManualRefundResult, PaymentProvider, PaymentType, PaymentsPage, PlatformWithdrawalDetail, PlatformWithdrawalRow, TenantLedgerView, WithdrawalCounts } from './types';
 
 /** El backend topa `size` en 100 (por defecto 50): el cliente nunca pide más. */
 export interface WithdrawalQueueParams { status?: WithdrawalStatus; tenantId?: string; page?: number; size?: number }
-export interface UnifiedPaymentsParams { type?: PaymentType; tenantId?: string; from?: string; to?: string; page?: number; size?: number }
+export interface UnifiedPaymentsParams { type?: PaymentType; provider?: PaymentProvider; tenantId?: string; from?: string; to?: string; page?: number; size?: number }
 
 const enc = encodeURIComponent;
 
@@ -22,6 +22,8 @@ export const platformWithdrawalsApi = {
   reject: (id: string, reason: string) => api.post<PlatformWithdrawalRow>(`platform/withdrawals/${enc(id)}/reject`, { reason }),
   paid: (id: string, reference: string) => api.post<PlatformWithdrawalRow>(`platform/withdrawals/${enc(id)}/paid`, { reference }),
   payments: (params: UnifiedPaymentsParams = {}) => api.get<PaymentsPage>(`platform/payments${qs({ ...params, size: clampSize(params.size) })}`),
+  /** Asienta un reembolso hecho fuera de la aplicación (solo membresías cobradas con PagoPlux). 409: referencia repetida o importe por encima de lo que queda. */
+  manualRefund: (paymentId: string, body: ManualRefundBody) => api.post<ManualRefundResult>(`platform/payments/${enc(paymentId)}/manual-refund`, body),
   /** Asientos paginados (el backend topa `size` en 100 y lo usa por defecto): el saldo y lo pendiente vienen siempre completos. */
   ledger: (tenantId: string, page = 0, size = LEDGER_PAGE_SIZE) => api.get<TenantLedgerView>(`platform/ledger/${enc(tenantId)}${qs({ page: page || undefined, size: size === LEDGER_PAGE_SIZE ? undefined : clampSize(size) })}`),
 };

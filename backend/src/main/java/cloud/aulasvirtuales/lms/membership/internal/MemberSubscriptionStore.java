@@ -267,15 +267,38 @@ public class MemberSubscriptionStore {
     }
 
     /**
-     * Candidatas del barrido (todas las instituciones): las PENDING, las de PayPal abiertas y las marcadas para terminar, en rotación
-     * justa: primero las nunca barridas y después las barridas hace más tiempo ({@code swept_at}, que el barrido marca tras cada fila,
-     * cambie o no). Sin prioridad para las marcadas: filas que no cambian nunca acapararían el límite y dejarían sin barrer al resto.
+     * Candidatas del barrido (todas las instituciones): las PENDING, las de PayPal y las prepago de PagoPlux abiertas (estas vencen al fin
+     * de lo pagado aunque nadie pida la baja) y las marcadas para terminar, en rotación justa: primero las nunca barridas y después las
+     * barridas hace más tiempo ({@code swept_at}, que el barrido marca tras cada fila, cambie o no). Sin prioridad para las marcadas:
+     * filas que no cambian nunca acapararían el límite y dejarían sin barrer al resto.
      */
     @Transactional(readOnly = true)
     public List<MemberSub> openForSweep(int limit) {
         return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE status IN ('PENDING','ACTIVE','PAST_DUE')"
-                        + " AND (source = 'PAYPAL' OR status = 'PENDING' OR cancel_at_period_end) ORDER BY swept_at ASC NULLS FIRST, id LIMIT :l")
+                        + " AND (source IN ('PAYPAL','PAGOPLUX') OR status = 'PENDING' OR cancel_at_period_end) ORDER BY swept_at ASC NULLS FIRST, id LIMIT :l")
                 .param("l", limit).query(MemberSubscriptionStore::map).list();
+    }
+
+    /**
+     * Quita la baja de una prepago de PagoPlux que acaba de cobrar un periodo nuevo (el miembro renueva), en una sola sentencia y sin
+     * lanzar: solo si no hay OTRA abierta sin marcar del mismo usuario en la institución, porque la fila marcada es la que deja libre el
+     * índice único parcial {@code member_sub_one_renewing} (PENDING/ACTIVE/PAST_DUE y {@code NOT cancel_at_period_end}); si la hay, no
+     * escribe nada y la marca se queda. Retira lo que decide que la baja sigue en pie ({@code cancel_at_period_end},
+     * {@code cancel_requested_at} y {@code cancel_confirmed_at}: con la petición puesta, {@link #update} volvería a marcar la fila y
+     * {@link #requestCancel} no dejaría pedir otra baja) y conserva el motivo ({@code cancel_origin}, {@code cancel_reason_*},
+     * {@code cancel_actor}, {@code cancel_note}) para el análisis de bajas: nada lo lee sin {@code cancel_requested_at} y la siguiente
+     * petición lo sobrescribe entero. Se une a la transacción del llamador, bajo el bloqueo de la fila. {@code true} si quitó la marca.
+     */
+    @Transactional
+    public boolean reopenRenewing(UUID id) {
+        return jdbc.sql("""
+                UPDATE member_subscription m SET cancel_at_period_end = false, cancel_requested_at = NULL, cancel_confirmed_at = NULL, updated_at = now()
+                 WHERE m.id = :id AND m.source = 'PAGOPLUX' AND m.status IN ('ACTIVE','PAST_DUE')
+                   AND (m.cancel_at_period_end OR m.cancel_requested_at IS NOT NULL)
+                   AND NOT EXISTS (SELECT 1 FROM member_subscription o
+                                    WHERE o.tenant_id = m.tenant_id AND o.user_id = m.user_id AND o.id <> m.id
+                                      AND o.status IN ('PENDING','ACTIVE','PAST_DUE') AND NOT o.cancel_at_period_end)""")
+                .param("id", id).update() == 1;
     }
 
     /** Fila ya barrida en esta pasada: solo mueve la rotación (no toca estado, {@code updated_at} ni bloqueos). Transacción corta propia. */
@@ -312,7 +335,10 @@ public class MemberSubscriptionStore {
                 .param("t", tenantId).param("s", status == null ? null : status.name(), Types.VARCHAR).query(Long.class).single();
     }
 
-    /** Ingreso mensual recurrente: precio de las suscripciones de PayPal vigentes que se renovarán (no marcadas para terminar). */
+    /**
+     * Ingreso mensual recurrente: precio de las suscripciones de PayPal vigentes que se renovarán (no marcadas para terminar). Las
+     * prepago de PagoPlux no cuentan: no se renuevan solas (cada mes es un pago nuevo del miembro).
+     */
     @Transactional(readOnly = true)
     public long mrrCents(UUID tenantId) {
         return jdbc.sql("""

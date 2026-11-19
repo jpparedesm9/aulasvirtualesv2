@@ -764,6 +764,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "event_recording",                         // grabaciones de reuniones: dato de actividad ligado a assets y a la reunión externa; fuera del respaldo en esta fase (V39)
                 "certificate_check", "certificate_order", "certificate_sweep", // cola y estado de trabajo, no datos de la institución (V52)
                 "billing_exemption", "tenant_usage_month", "tenant_credit", "tenant_pack_order", // precios v2: exención, uso, créditos y pedidos, globales como el resto de cobros (V42)
+                "payment_intent",                          // pedidos de pago con PagoPlux: dinero global, nunca se restaura (V60, spec PagoPlux §4.2)
                 "quiz_import",                             // vista previa de una importación de preguntas: temporal (15 min), V56
                 "user_import_job", "user_import_row", "welcome_queue", // carga masiva de usuarios: datos de operación, no de la institución (spec frente B §7)
                 "sso_flow", "sso_pass",                    // flujo y pase de ingreso con Google/Microsoft: temporales y globales (V54)

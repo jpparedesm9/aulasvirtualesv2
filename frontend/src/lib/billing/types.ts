@@ -1,7 +1,8 @@
 /** Espejo de los DTO de cobros del backend (`billing`): `Entitlement`, `PlanCatalogService.PriceView` y `BillingDtos`. Instantes en ISO-8601, ids UUID como cadena. */
 export type PlanKind = 'FREE' | 'TIERED' | 'COMMUNITY';
 export type SubscriptionPeriod = 'MONTHLY' | 'ANNUAL';
-export type SubscriptionSource = 'PAYPAL' | 'COUPON' | 'MANUAL';
+/** `PAGOPLUX`: plan prepago de un periodo (se paga de nuevo al terminar); no se renueva solo como el de PayPal. */
+export type SubscriptionSource = 'PAYPAL' | 'COUPON' | 'MANUAL' | 'PAGOPLUX';
 export type SubscriptionStatus = 'PENDING' | 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'EXPIRED';
 /** Quién originó la baja (backend `CancelOrigin`). */
 export type CancelOrigin = 'SELF' | 'ADMIN' | 'USER_SUSPENDED' | 'TENANT_SUSPENDED' | 'PAYPAL' | 'PLATFORM';
@@ -65,7 +66,7 @@ export interface PriceView {
 
 /** Paquete comprable: unidades del tipo principal y, si la hay, bonificación. Mismo precio en todos los planes; no caduca. */
 export interface PackView { code: string; name: string; kind: CreditKind; units: number; bonusKind: CreditKind | null; bonusUnits: number | null; priceCents: number; active: boolean; sortOrder: number }
-export interface CreditView { id: string; kind: CreditKind; units: number; source: 'PAYPAL_ORDER' | 'MANUAL'; reference: string | null; note: string | null; createdAt: string }
+export interface CreditView { id: string; kind: CreditKind; units: number; source: 'PAYPAL_ORDER' | 'MANUAL' | 'PAGOPLUX'; reference: string | null; note: string | null; createdAt: string }
 
 export interface SubscriptionView {
   id: string;
@@ -113,6 +114,8 @@ export interface BillingOverview {
   credits: CreditView[];
   /** «Mantener mi plan» está disponible: el plan vigente está cancelado y todavía puede continuar. */
   keepAvailable: boolean;
+  /** PagoPlux está activo en la plataforma: planes y paquetes pueden pagarse también en `/pagar` (con `paypalConfigured` decide qué medios se ofrecen). */
+  pagoPluxEnabled: boolean;
 }
 
 /**

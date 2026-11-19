@@ -81,6 +81,9 @@ services:
       APP_RATE_LIMIT_QUIZ_ATTEMPT_START_PER_MINUTE: ${APP_RATE_LIMIT_QUIZ_ATTEMPT_START_PER_MINUTE:-2000}
       APP_BILLING_RECONCILE_DELAY: ${APP_BILLING_RECONCILE_DELAY:-PT6H}
       APP_BILLING_RECONCILE_INITIAL_DELAY: ${APP_BILLING_RECONCILE_INITIAL_DELAY:-PT5M}
+      # PagoPlux (docs/deploy.md §54): pimienta del HMAC de la identificación del pagador. Vacía = no se puede activar PagoPlux en el portal;
+      # el valor va en el .env (nunca en este archivo) y no se rota a la ligera. También la lee `platform-app`, que decide si se puede activar.
+      APP_PAGOPLUX_HASH_PEPPER: ${APP_PAGOPLUX_HASH_PEPPER:-}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN es obligatoria en producción}
       # Cloudflare R2: se rellenan cuando exista el bucket. Sin ellas la subida de assets no funciona, pero la app arranca
       # (BucketInitializer solo registra el error y reintenta).
@@ -140,6 +143,8 @@ services:
       # Base pública de la API: de ella sale la URL del webhook de PayPal (docs/deploy.md §20).
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}
       APP_BILLING_ENFORCE_PLAN: ${APP_BILLING_ENFORCE_PLAN:-true}
+      # PagoPlux (docs/deploy.md §54): el portal no deja activar PagoPlux si el backend que atiende /api/platform/** no ve la pimienta (mismo valor que `app`).
+      APP_PAGOPLUX_HASH_PEPPER: ${APP_PAGOPLUX_HASH_PEPPER:-}
       # Respaldo si aún no hay ajustes en BD; lo guardado en el portal los sobrescribe.
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-auto}

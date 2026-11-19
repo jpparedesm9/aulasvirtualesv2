@@ -30,6 +30,17 @@ class MembershipPaymentsImpl implements MembershipPayments {
     }
 
     @Override
+    public Optional<UUID> recordExternalSale(String provider, UUID tenantId, UUID memberSubscriptionId, int amountCents, String externalRef, Instant paidAt,
+                                             SaleCharges charges) {
+        UUID id = UUID.randomUUID();
+        return payments.insertMembershipExternalIfAbsent(id, tenantId, memberSubscriptionId, amountCents, provider, externalRef, paidAt, charges)
+                ? Optional.of(id) : Optional.empty();
+    }
+
+    @Override
+    public Optional<UUID> externalPaymentId(String provider, String externalRef) { return payments.idByExternal(provider, externalRef); }
+
+    @Override
     public Optional<UUID> recordLateCharge(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt) {
         UUID id = UUID.randomUUID();
         return payments.insertLateMembershipIfAbsent(id, tenantId, memberSubscriptionId, amountCents, paypalSaleId, paidAt) ? Optional.of(id) : Optional.empty();
@@ -59,6 +70,9 @@ class MembershipPaymentsImpl implements MembershipPayments {
     public boolean markRefundedIfSettled(UUID paymentId) {
         return payments.byId(paymentId).filter(p -> payments.refundedCents(p.id()) >= p.amountCents()).map(p -> payments.markRefunded(p.id())).orElse(false);
     }
+
+    @Override
+    public Optional<PaymentSource> source(UUID paymentId) { return payments.source(paymentId); }
 
     @Override
     public Optional<PaymentCharges> charges(UUID paymentId) { return payments.charges(paymentId); }

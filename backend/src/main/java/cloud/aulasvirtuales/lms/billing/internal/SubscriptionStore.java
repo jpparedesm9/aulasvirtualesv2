@@ -140,6 +140,18 @@ public class SubscriptionStore {
                 .params(cancelParams(c)).param("id", id).update() == 1;
     }
 
+    /**
+     * Retira la baja registrada (columnas {@code cancel_*} a nulo y sin marca de fin de periodo). Solo para suscripciones que no cobra
+     * nadie por su cuenta: un nuevo pago prepago de PagoPlux del mismo plan deja sin efecto la baja anterior.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void clearCancel(UUID id) {
+        jdbc.sql("""
+                UPDATE tenant_subscription SET cancel_at_period_end = false, cancel_requested_at = NULL, cancel_origin = NULL, cancel_reason_code = NULL,
+                       cancel_reason_text = NULL, cancel_actor = NULL, cancel_note = NULL, cancel_confirmed_at = NULL, updated_at = now()
+                 WHERE id = :id AND source <> 'PAYPAL'""").param("id", id).update();
+    }
+
     /** Anota que la baja ya consta en PayPal. Solo si hay baja pedida y sin confirmar. */
     @Transactional
     public void confirmCancel(UUID id, Instant at) {

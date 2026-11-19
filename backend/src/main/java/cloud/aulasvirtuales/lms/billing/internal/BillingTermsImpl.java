@@ -23,10 +23,18 @@ class BillingTermsImpl implements BillingTerms {
     @Override public int holdDays() { return settings.holdDays(); }
 
     @Override
-    public int estimateProcessorFeeCents(int grossCents) {
+    public int estimateProcessorFeeCents(int grossCents) { return fee(grossCents, settings.processorFeeBp(), settings.processorFeeFixedCents()); }
+
+    @Override
+    public int estimateFeeCents(String provider, int grossCents) {
+        if (PaymentStore.PROVIDER_PAGOPLUX.equals(provider)) return fee(grossCents, settings.pagoPluxFeeBp(), settings.pagoPluxFeeFixedCents());
+        return estimateProcessorFeeCents(grossCents);
+    }
+
+    private static int fee(int grossCents, int bp, int fixedCents) {
         if (grossCents < 0) throw new IllegalArgumentException("grossCents");
-        long variable = (grossCents * (long) settings.processorFeeBp() + 5_000) / 10_000;   // mitad hacia arriba (importes no negativos)
-        return (int) Math.min(Integer.MAX_VALUE, variable + settings.processorFeeFixedCents());
+        long variable = (grossCents * (long) bp + 5_000) / 10_000;   // mitad hacia arriba (importes no negativos)
+        return (int) Math.min(Integer.MAX_VALUE, variable + fixedCents);
     }
 
     /** El plan en fresco; si no fija comisión, el ajuste global leído en fresco (el porcentaje que se congela es el vigente al vender). */

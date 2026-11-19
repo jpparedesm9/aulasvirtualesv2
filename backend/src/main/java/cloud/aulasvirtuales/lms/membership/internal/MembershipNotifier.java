@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.billing.BillingTerms;
 import cloud.aulasvirtuales.lms.billing.CancelReason;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.membership.MemberSource;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
 import cloud.aulasvirtuales.lms.notification.NotificationRequest;
 import cloud.aulasvirtuales.lms.notification.Notifications;
@@ -60,7 +61,16 @@ public class MembershipNotifier {
         toMember(s, MembershipNotificationTypes.PAYMENT_FAILED,
                 () -> day(s.currentPeriodEnd() == null ? null : s.currentPeriodEnd().plus(Duration.ofDays(terms.graceDays()))));
     }
-    public void expiring(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRING, () -> day(s.currentPeriodEnd())); }
+    /**
+     * «Termina el…». El texto de {@link MembershipNotificationTypes#EXPIRING} dice que la renovación ya se canceló (PayPal solo lo envía
+     * así, y una prepago cancelada que conserva el acceso hasta el fin). Una prepago de PagoPlux SIN baja pedida no se renueva sola y nadie
+     * la canceló: recibe {@link MembershipNotificationTypes#PREPAID_EXPIRING}, que la invita a renovarla desde «Mi membresía». El tipo se
+     * decide con la fila ya releída bajo su bloqueo, así que una baja que llegue justo antes no recibe el recordatorio.
+     */
+    public void expiring(MemberSub s) {
+        boolean renewalReminder = s != null && s.source() == MemberSource.PAGOPLUX && !MemberSubscriptionService.cancelRequested(s);
+        toMember(s, renewalReminder ? MembershipNotificationTypes.PREPAID_EXPIRING : MembershipNotificationTypes.EXPIRING, () -> day(s.currentPeriodEnd()));
+    }
     public void expired(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRED, () -> day(Instant.now())); }
     public void cancelled(MemberSub s) { toMember(s, MembershipNotificationTypes.CANCELLED, () -> day(s.currentPeriodEnd())); }
     /** Al miembro: mantuvo su membresía (spec §4.3, sucesora aprobada). Fecha: el primer cobro de la sucesora; importe: su precio. */

@@ -39,6 +39,26 @@ describe('membershipApi', () => {
     expect((spy.mock.calls[0]![1] as RequestInit).method).toBe('POST');
   });
 
+  it('sends the chosen provider in the public join and in the signed-in join, and nothing when none is chosen', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ subscriptionId: 's1', approvalUrl: null, confirmationSent: false, payUrl: '/pagar?purpose=MEMBERSHIP&ref=s1&return=%2Funirse%2Fretorno' }));
+    const r = await membershipApi.join({ displayName: 'Ana', email: 'ana@x.test', password: 'ClaveSocia123', locale: 'es', provider: 'PAGOPLUX' });
+    expect(r.payUrl).toBe('/pagar?purpose=MEMBERSHIP&ref=s1&return=%2Funirse%2Fretorno');
+    expect(JSON.parse(String((spy.mock.calls[0]![1] as RequestInit).body))).toEqual({ displayName: 'Ana', email: 'ana@x.test', password: 'ClaveSocia123', locale: 'es', provider: 'PAGOPLUX' });
+    await membershipApi.joinSignedIn('PAGOPLUX');
+    expect(spy.mock.calls[1]![0]).toBe('/bff/tenant/membership/join');
+    expect((spy.mock.calls[1]![1] as RequestInit).body).toBe(JSON.stringify({ provider: 'PAGOPLUX' }));
+    await membershipApi.joinSignedIn();
+    expect((spy.mock.calls[2]![1] as RequestInit).body).toBe(JSON.stringify({}));
+  });
+
+  it('renews a PagoPlux membership with POST me/renew and gets the payment route', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ subscriptionId: 's1', payUrl: '/pagar?purpose=MEMBERSHIP&ref=s1&return=%2Fprofile%2Fmembership' }));
+    const r = await membershipApi.renew();
+    expect(r.payUrl).toBe('/pagar?purpose=MEMBERSHIP&ref=s1&return=%2Fprofile%2Fmembership');
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/me/renew');
+    expect((spy.mock.calls[0]![1] as RequestInit).method).toBe('POST');
+  });
+
   it('updates the offer with PUT', async () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
     const body = { enabled: true, priceCents: 1500, title: 'T', benefits: null };

@@ -1,0 +1,77 @@
+package cloud.aulasvirtuales.lms.pagoplux.internal.web;
+
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
+import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Cuerpos de la bandeja de revisión de PagoPlux del portal (spec 2026-11-18 §8). Solo campos seguros: nunca el nombre ni la
+ * identificación del pagador, ni sus hashes ({@code client_id_hash}, {@code payer_id_hash}), ni quién pagó ({@code payer_user_id}).
+ */
+public final class PagoPluxInboxDtos {
+    private PagoPluxInboxDtos() { }
+
+    /**
+     * Avisos sin casar, pedidos en revisión y pedidos atascados ({@code CLAIMED} o {@code SETTLING} desde hace demasiado; solo lectura),
+     * cada lista acotada.
+     */
+    public record InboxView(List<UnmatchedEvent> events, List<ReviewIntent> intents, List<StuckIntent> stuck) { }
+
+    /**
+     * Aviso pagado (u otro estado) sin pedido y sin cerrar. {@code note}: el desenlace anotado, si lo hay. {@code candidates}: los pedidos
+     * con que se puede vincular (mismo monto, abiertos, sin otra transacción, creados antes del pago y dentro de la ventana del casado), a lo
+     * sumo 20, el más reciente primero.
+     */
+    public record UnmatchedEvent(UUID id, String transactionId, String state, int amountCents, String cardIssuer, String cardType, String tipoPago,
+                                 String voucher, Instant paidAt, Instant receivedAt, String note, List<CandidateIntent> candidates) {
+        static UnmatchedEvent of(Event e, List<CandidateIntent> candidates) {
+            return new UnmatchedEvent(e.id(), e.transactionId(), e.state(), e.amountCents(), e.cardIssuer(), e.cardType(), e.tipoPago(), e.voucher(),
+                    e.paidAt(), e.receivedAt(), e.note(), candidates);
+        }
+    }
+
+    /** Pedido con que se puede vincular un aviso sin casar. {@code tenantSlug} nulo si la institución ya no existe. Sin datos del pagador. */
+    public record CandidateIntent(UUID id, UUID tenantId, String tenantSlug, String purpose, String purposeRef, int amountCents, String status,
+                                  Instant createdAt) {
+        static CandidateIntent of(Intent i, String tenantSlug) {
+            return new CandidateIntent(i.id(), i.tenantId(), tenantSlug, i.purpose(), i.purposeRef(), i.amountCents(), i.status(), i.createdAt());
+        }
+    }
+
+    /**
+     * Pedido atascado: {@code CLAIMED} sin aviso o {@code SETTLING} sin terminar desde {@code since} (su reclamo o, sin reclamo, su
+     * creación). {@code note}: el último error anotado (la clase de la excepción), si lo hay. Solo lectura: se resuelve contra el panel de
+     * PagoPlux o con las acciones de las otras listas.
+     */
+    public record StuckIntent(UUID id, UUID tenantId, String tenantSlug, String purpose, String purposeRef, int amountCents, String status,
+                              String transactionId, String note, Instant createdAt, Instant since) {
+        static StuckIntent of(Intent i, String tenantSlug) {
+            return new StuckIntent(i.id(), i.tenantId(), tenantSlug, i.purpose(), i.purposeRef(), i.amountCents(), i.status(), i.transactionId(), i.note(),
+                    i.createdAt(), i.claimedAt() != null ? i.claimedAt() : i.createdAt());
+        }
+    }
+
+    /**
+     * Pedido en {@code REVIEW}. {@code tenantSlug} nulo si la institución ya no existe. {@code note}: el motivo de la revisión (el código
+     * del error del consumidor, un desajuste o {@code RELEASED}); nunca lleva datos del pagador.
+     */
+    public record ReviewIntent(UUID id, UUID tenantId, String tenantSlug, String purpose, String purposeRef, int amountCents, String status,
+                               String transactionId, String note, Instant createdAt) {
+        static ReviewIntent of(Intent i, String tenantSlug) {
+            return new ReviewIntent(i.id(), i.tenantId(), tenantSlug, i.purpose(), i.purposeRef(), i.amountCents(), i.status(), i.transactionId(), i.note(),
+                    i.createdAt());
+        }
+    }
+
+    /** Cuerpo de «Vincular a pedido». */
+    public record LinkBody(@NotNull UUID intentId) { }
+
+    /** Cuerpo de «Descartar con nota»; la nota (1..500, sin caracteres de control) la valida el controlador. */
+    public record DiscardBody(String note) { }
+
+    /** Estado en que quedó el pedido tras vincular el aviso. */
+    public record LinkResult(UUID intentId, UUID eventId, String status) { }
+}

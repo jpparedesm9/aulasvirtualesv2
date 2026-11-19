@@ -51,10 +51,17 @@ export interface Problem {
   errors?: { field: string; message: string }[];
   /** Clave del ajuste que falló la validación (422 de /platform/settings/*), p. ej. `meetings.realtimekit.app_id`. */
   field?: string;
+  /** Lo que falta para activar PagoPlux (PAGOPLUX_INCOMPLETE): claves de ajuste y, si no está definida, `app.pagoplux.hash-pepper`. */
+  missing?: string[];
   /** Propiedades de dominio de la cuota/subida de material (QUOTA_EXCEEDED, UPLOAD_TOO_LARGE). */
   availableBytes?: number;
   limitBytes?: number;
   maxBytes?: number;
+  /** Reembolso manual de PagoPlux (409/422 de `POST /api/platform/payments/{id}/manual-refund`): motivo (`REFERENCE_TAKEN` —la referencia ya es de otro pago o de otro importe—, `EXCEEDS_REFUNDABLE`, `NOT_PAGOPLUX_MEMBERSHIP`, `TENANT_MISMATCH`; y `PAGOPLUX_PREPAID` del checkout de PayPal) y lo que queda por reembolsar. */
+  reason?: string;
+  refundableCents?: number;
+  /** Checkout de PayPal rechazado por un plan PagoPlux prepago vigente (409 BILLING_STATE, `reason` `PAGOPLUX_PREPAID`): fin del periodo pagado. */
+  periodEnd?: string;
   /** Retiros (WITHDRAWAL_INSUFFICIENT, WITHDRAWAL_BELOW_MIN). */
   availableCents?: number;
   minCents?: number;

@@ -1,0 +1,393 @@
+package cloud.aulasvirtuales.lms.pagoplux.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
+import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.QuoteRequest;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.CreateIntent;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentCreated;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentView;
+import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
+import cloud.aulasvirtuales.lms.support.RecordingPurposeHandler;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * Creación de pedidos de pago (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.2, §4.4 y §5): el importe lo fija el servidor,
+ * los datos personales del pagador no se guardan y los errores del consumidor del propósito se propagan. Los pedidos son de la institución
+ * {@link #t} y caen con ella al terminar la prueba ({@code ON DELETE CASCADE}).
+ */
+class IntentServiceTest extends BillingTestSupport {
+
+    private static final String ID = "1710034065";
+    private static final String NAME = "Maria Fernanda Zambrano";
+    private static final String PHONE = "0991234567";
+    private static final String ADDRESS = "Av. Siempre Viva 742";
+    private static final String EMAIL = "maria.zambrano@pagador.test";
+
+    @Autowired IntentService service;
+    @Autowired PaymentIntentStore intents;
+    @Autowired IdentificationHasher hasher;
+    @Autowired RecordingPurposeHandler handler;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PagoPluxProperties props;
+
+    @BeforeEach
+    void setUpPagoPlux() {
+        PagoPluxTestSettings.configure(settings, rootId);
+        handler.reset();
+        handler.arm("PLAN", 2500);
+        handler.arm("PACK", 1500);
+        handler.arm("MEMBERSHIP", 1000);
+    }
+
+    @AfterEach
+    void tearDownPagoPlux() {
+        handler.reset();
+        PagoPluxTestSettings.clear(settings, rootId);
+    }
+
+    private static Payer payer(String identification) { return new Payer(identification, NAME, PHONE, ADDRESS, EMAIL); }
+
+    private CreateIntent cmd(String purpose, String ref, Payer payer) { return new CreateIntent(t.tenantId(), t.adminUserId(), purpose, ref, payer); }
+
+    private CreateIntent cmd() { return cmd("PLAN", "BASIC:MONTHLY", payer(ID)); }
+
+    private long intentCount() { return superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "'"); }
+
+    private long intentCount(UUID tenantId) { return superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + tenantId + "'"); }
+
+    /**
+     * {@code count} pedidos del propósito creados hace {@code age} (p. ej. {@code '5 minutes'}): lo que ya hay en la base sin pasar por el
+     * servicio. Cada uno con su propia referencia: llenan el cupo de la institución sin tocar el de una referencia.
+     */
+    private void seed(UUID tenantId, String purpose, int count, String age) {
+        superuser("""
+                INSERT INTO payment_intent (id, tenant_id, purpose, purpose_ref, amount_cents, base0_cents, base12_cents, description, payer_id_hash, status,
+                                            expires_at, created_at, updated_at)
+                SELECT gen_random_uuid(), '%s', '%s', 'SEED-' || g, 1000, 1000, 0, 'Semilla', 'hash-semilla', 'PENDING', now() + interval '2 hours',
+                       now() - interval '%s', now() - interval '%s'
+                  FROM generate_series(1, %d) AS g""".formatted(tenantId, purpose, age, age, count));
+    }
+
+    private CreateIntent cmdFor(UUID tenantId, UUID userId, String purpose) { return new CreateIntent(tenantId, userId, purpose, "REF", payer(ID)); }
+
+    /** La excepción de dominio que lanza la acción, o {@code null} si no lanza ninguna. */
+    private static DomainException rateLimited(Runnable action) {
+        try {
+            action.run();
+            return null;
+        } catch (DomainException e) {
+            return e;
+        }
+    }
+
+    private static void assertFails(Runnable action, ErrorCode code) {
+        assertThatThrownBy(action::run).isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(code));
+    }
+
+    @Test
+    void createsPendingIntentWithServerAmount() {
+        Instant before = Instant.now();
+
+        IntentCreated created = service.create(cmd());
+
+        Intent i = intents.byId(created.intentId()).orElseThrow();
+        assertThat(i.status()).isEqualTo("PENDING");
+        assertThat(i.tenantId()).isEqualTo(t.tenantId());
+        assertThat(i.payerUserId()).isEqualTo(t.adminUserId());
+        assertThat(i.purpose()).isEqualTo("PLAN");
+        assertThat(i.purposeRef()).isEqualTo("BASIC:MONTHLY");
+        // el importe es el de la cotización del consumidor: el comando no lleva importe alguno
+        assertThat(i.amountCents()).isEqualTo(2500);
+        assertThat(i.base0Cents()).isEqualTo(2500);
+        assertThat(i.base12Cents()).isZero();
+        assertThat(i.transactionId()).isNull();
+        assertThat(i.expiresAt()).isBetween(before.plus(Duration.ofMinutes(119)), Instant.now().plus(Duration.ofMinutes(121)));
+        assertThat(handler.quotes()).containsExactly(new QuoteRequest(t.tenantId(), t.adminUserId(), "PLAN", "BASIC:MONTHLY"));
+        assertThat(created.environment()).isEqualTo("sandbox");
+    }
+
+    @Test
+    void dataHasPayboxKeysAndSanitizedDescription() {
+        IntentCreated created = service.create(cmd());
+
+        Map<String, Object> data = created.data();
+        assertThat(data).containsOnlyKeys("PayboxRemail", "PayboxSendmail", "PayboxRename", "PayboxSendname", "PayboxBase0", "PayboxBase12",
+                "PayboxDescription", "PayboxProduction", "PayboxEnvironment", "PayboxLanguage", "PayboxPagoPlux", "PayboxDirection",
+                "PayBoxClientPhone", "PayBoxClientIdentification", "PayboxRecurrent");
+        assertThat(data).containsEntry("PayboxRemail", PagoPluxTestSettings.ESTABLISHMENT_EMAIL)
+                .containsEntry("PayboxRename", PagoPluxTestSettings.ESTABLISHMENT_NAME)
+                .containsEntry("PayboxSendmail", EMAIL).containsEntry("PayboxSendname", NAME)
+                .containsEntry("PayboxDirection", ADDRESS).containsEntry("PayBoxClientPhone", PHONE).containsEntry("PayBoxClientIdentification", ID)
+                .containsEntry("PayboxBase0", "25.00").containsEntry("PayboxBase12", "0.00")
+                .containsEntry("PayboxProduction", false).containsEntry("PayboxEnvironment", "sandbox")
+                .containsEntry("PayboxLanguage", "es").containsEntry("PayboxPagoPlux", true).containsEntry("PayboxRecurrent", false);
+        // la descripción del consumidor lleva & y =; al Paybox llega sin ellos, y es la misma que se guarda
+        String description = (String) data.get("PayboxDescription");
+        assertThat(description).isEqualTo("Compra de prueba test1").doesNotContain("&").doesNotContain("=");
+        assertThat(intents.byId(created.intentId()).orElseThrow().description()).isEqualTo(description);
+        assertThat(created.scripts().jquery()).isEqualTo("https://code.jquery.com/jquery-3.4.1.min.js");
+        assertThat(created.scripts().paybox()).isEqualTo("https://sandbox-paybox.pagoplux.com/paybox/index_angular.js");
+    }
+
+    @Test
+    void productionModeUsesTheProductionPaybox() {
+        settings.update(rootId, Map.of(SettingKeys.PAGOPLUX_MODE, "prod"));
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(created.environment()).isEqualTo("prod");
+        assertThat(created.data()).containsEntry("PayboxProduction", true).containsEntry("PayboxEnvironment", "prod");
+        assertThat(created.scripts().paybox()).isEqualTo("https://paybox.pagoplux.com/paybox/index_angular.js");
+    }
+
+    @Test
+    void descriptionThatSanitizesToNothingFallsBackToTheBrandName() {
+        handler.arm("PLAN", 2500, "&= =&");
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(created.data()).containsEntry("PayboxDescription", "Aulas Virtuales");
+        assertThat(intents.byId(created.intentId()).orElseThrow().description()).isEqualTo("Aulas Virtuales");
+    }
+
+    @Test
+    void dataSplitsByTaxMode() {
+        IntentCreated base0 = service.create(cmd());
+        assertThat(base0.data()).containsEntry("PayboxBase0", "25.00").containsEntry("PayboxBase12", "0.00");
+
+        settings.update(rootId, Map.of(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "BASE12"));
+        IntentCreated base12 = service.create(cmd());
+
+        assertThat(base12.data()).containsEntry("PayboxBase0", "0.00").containsEntry("PayboxBase12", "25.00");
+        Intent i = intents.byId(base12.intentId()).orElseThrow();
+        assertThat(i.base0Cents()).isZero();
+        assertThat(i.base12Cents()).isEqualTo(2500);
+    }
+
+    @Test
+    void rejectsInvalidIdentification() {
+        assertFails(() -> service.create(cmd("PLAN", "BASIC:MONTHLY", payer("1710034066"))), ErrorCode.VALIDATION);
+        assertFails(() -> service.create(cmd("PLAN", "BASIC:MONTHLY", payer("no-es-una-cedula"))), ErrorCode.VALIDATION);
+
+        assertThat(intentCount()).isZero();
+        // ni siquiera se cotizó: la validación va antes que el consumidor
+        assertThat(handler.quotes()).isEmpty();
+    }
+
+    @Test
+    void identificationIsNormalizedBeforeValidatingAndHashing() {
+        IntentCreated created = service.create(cmd("PLAN", "BASIC:MONTHLY", payer(" 171003-4065 ")));
+
+        assertThat(created.data()).containsEntry("PayBoxClientIdentification", ID);
+        assertThat(intents.byId(created.intentId()).orElseThrow().payerIdHash()).isEqualTo(hasher.hash(ID));
+    }
+
+    @Test
+    void rejectsWhenDisabled() {
+        PagoPluxTestSettings.clear(settings, rootId);
+
+        assertThatThrownBy(() -> service.create(cmd())).isInstanceOfSatisfying(DomainException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
+            assertThat(e.code().status().value()).isEqualTo(503);
+        });
+        assertThat(intentCount()).isZero();
+        assertThat(handler.quotes()).isEmpty();
+    }
+
+    @Test
+    void rejectsWhenSwitchedOffEvenIfConfigurationIsComplete() {
+        settings.update(rootId, Map.of(SettingKeys.PAGOPLUX_ENABLED, "false"));
+
+        assertFails(() -> service.create(cmd()), ErrorCode.PAGOPLUX_NOT_CONFIGURED);
+    }
+
+    @Test
+    void rejectsAPurposeNobodyHandles() {
+        handler.reset();
+        // PLAN, PACK y MEMBERSHIP ya tienen consumidor real: un propósito que nadie atiende (se resuelve antes de escribir nada, así que
+        // el CHECK de payment_intent.purpose nunca llega a mirarse)
+        handler.arm("PLAN", 1000);   // armado para otro propósito: tampoco reclama este
+
+        assertFails(() -> service.create(cmd("DONATION", "X", payer(ID))), ErrorCode.VALIDATION);
+
+        assertThat(intentCount()).isZero();
+        assertThat(handler.quotes()).isEmpty();
+    }
+
+    @Test
+    void neverStoresPersonalData() {
+        IntentCreated created = service.create(cmd());
+
+        Intent i = intents.byId(created.intentId()).orElseThrow();
+        // la fila completa, columna por columna: ni nombre, ni teléfono, ni dirección, ni correo, ni la identificación en claro
+        String row = jdbc.queryForObject("SELECT to_jsonb(p)::text FROM payment_intent p WHERE p.id = ?", String.class, created.intentId());
+        assertThat(row).doesNotContain(NAME).doesNotContain("Zambrano").doesNotContain(PHONE).doesNotContain(ADDRESS).doesNotContain(EMAIL).doesNotContain(ID);
+        assertThat(i.payerIdHash()).isNotEqualTo(ID).isEqualTo(hasher.hash(ID)).hasSize(64);
+    }
+
+    @Test
+    void propagatesQuoteConflict() {
+        handler.failQuoteWith(new DomainException(ErrorCode.BILLING_STATE));
+
+        assertThatThrownBy(() -> service.create(cmd())).isInstanceOfSatisfying(DomainException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.BILLING_STATE);
+            assertThat(e.code().status().value()).isEqualTo(409);
+        });
+        assertThat(intentCount()).isZero();
+    }
+
+    @Test
+    void propagatesQuoteNotFound() {
+        handler.failQuoteWith(new DomainException(ErrorCode.NOT_FOUND));
+
+        assertFails(() -> service.create(cmd()), ErrorCode.NOT_FOUND);
+        assertThat(intentCount()).isZero();
+    }
+
+    @Test
+    void statusIsReadOnlyInTheIntentsOwnTenant() {
+        IntentCreated created = service.create(cmd());
+
+        IntentView view = service.status(t.tenantId(), created.intentId());
+
+        assertThat(view).isEqualTo(new IntentView(created.intentId(), "PENDING", "PLAN", null));
+        assertFails(() -> service.status(UUID.randomUUID(), created.intentId()), ErrorCode.NOT_FOUND);
+        assertFails(() -> service.status(t.tenantId(), UUID.randomUUID()), ErrorCode.NOT_FOUND);
+    }
+
+    @Test
+    void capsComeFromTheApplicationConfiguration() {
+        assertThat(props.intentsPerHourCheckout()).isEqualTo(10);
+        assertThat(props.intentsPerHourMembership()).isEqualTo(200);
+    }
+
+    @Test
+    void checkoutIntentsAreCappedPerInstitutionPerHour() {
+        // PLAN y PACK cuentan juntos: 10 en una hora y el 11.º es 429 con Retry-After, sin cotizar ni insertar nada
+        for (int i = 0; i < 5; i++) service.create(cmd("PLAN", "BASIC:MONTHLY", payer(ID)));
+        for (int i = 0; i < 5; i++) service.create(cmd("PACK", "AI_100", payer(ID)));
+        assertThat(intentCount()).isEqualTo(10);
+
+        DomainException planFails = rateLimited(() -> service.create(cmd()));
+        DomainException packFails = rateLimited(() -> service.create(cmd("PACK", "AI_100", payer(ID))));
+
+        for (DomainException e : new DomainException[] {planFails, packFails}) {
+            assertThat(e).isNotNull();
+            assertThat(e.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+            assertThat(e.code().status().value()).isEqualTo(429);
+            assertThat(((Number) e.properties().get("retryAfterSeconds")).longValue()).isBetween(1L, 3600L);
+        }
+        assertThat(intentCount()).isEqualTo(10);
+    }
+
+    @Test
+    void rateLimitedRequestNeverCallsQuote() {
+        seed(t.tenantId(), "PLAN", 10, "5 minutes");
+
+        assertFails(() -> service.create(cmd()), ErrorCode.RATE_LIMITED);
+
+        // ni el consumidor del propósito ni la tabla de pedidos se tocan
+        assertThat(handler.quotes()).isEmpty();
+        assertThat(intentCount()).isEqualTo(10);
+    }
+
+    @Test
+    void theCapIsCheckedAfterTheConfigurationAndIdentificationValidation() {
+        seed(t.tenantId(), "PLAN", 10, "5 minutes");
+
+        // con el tope agotado, una identificación inválida sigue siendo 422 y PagoPlux apagado sigue siendo 503
+        assertFails(() -> service.create(cmd("PLAN", "BASIC:MONTHLY", payer("1710034066"))), ErrorCode.VALIDATION);
+        PagoPluxTestSettings.clear(settings, rootId);
+        assertFails(() -> service.create(cmd()), ErrorCode.PAGOPLUX_NOT_CONFIGURED);
+    }
+
+    @Test
+    void membershipIntentsHaveTheirOwnHigherCap() {
+        // el tope de PLAN/PACK agotado no frena la membresía
+        seed(t.tenantId(), "PLAN", 10, "5 minutes");
+        assertFails(() -> service.create(cmd()), ErrorCode.RATE_LIMITED);
+        seed(t.tenantId(), "MEMBERSHIP", 199, "5 minutes");
+
+        // la 200.ª de membresía pasa y la 201.ª es 429
+        service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP"));
+        assertThat(rateLimited(() -> service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP")))).isNotNull().satisfies(e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+            assertThat(e.code().status().value()).isEqualTo(429);
+        });
+        assertThat(superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "' AND purpose = 'MEMBERSHIP'")).isEqualTo(200);
+    }
+
+    @Test
+    void membershipIntentsDoNotSpendTheCheckoutCap() {
+        seed(t.tenantId(), "MEMBERSHIP", 200, "5 minutes");
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(intents.byId(created.intentId())).isPresent();
+        assertFails(() -> service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP")), ErrorCode.RATE_LIMITED);
+    }
+
+    @Test
+    void oneReferenceCannotSpendTheWholeMembershipCapOfTheInstitution() {
+        // un anónimo con un solo id de alta PENDING válido: el 6.º pedido de esa referencia en la hora es 429; otra referencia sigue pasando
+        for (int i = 0; i < 5; i++) service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP"));
+
+        DomainException e = rateLimited(() -> service.create(cmdFor(t.tenantId(), null, "MEMBERSHIP")));
+
+        assertThat(e).isNotNull();
+        assertThat(e.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+        assertThat(e.code().status().value()).isEqualTo(429);
+        assertThat(((Number) e.properties().get("retryAfterSeconds")).longValue()).isBetween(1L, 3600L);
+        assertThat(handler.quotes()).hasSize(5);   // el refusado ni siquiera cotiza
+        IntentCreated other = service.create(new CreateIntent(t.tenantId(), null, "MEMBERSHIP", "OTRA-ALTA", payer(ID)));
+        assertThat(intents.byId(other.intentId()).orElseThrow().purposeRef()).isEqualTo("OTRA-ALTA");
+        assertThat(superuserCount("SELECT count(*) FROM payment_intent WHERE tenant_id = '" + t.tenantId() + "' AND purpose = 'MEMBERSHIP'")).isEqualTo(6);
+    }
+
+    @Test
+    void capsComeWithThePerReferenceDefault() {
+        assertThat(props.intentsPerHourPerRef()).isEqualTo(5);
+    }
+
+    @Test
+    void capIsPerInstitution() {
+        seed(t.tenantId(), "PLAN", 10, "5 minutes");
+        assertFails(() -> service.create(cmd()), ErrorCode.RATE_LIMITED);
+        var other = provision("otra");
+
+        IntentCreated created = service.create(cmdFor(other.tenantId(), other.adminUserId(), "PLAN"));
+
+        assertThat(intents.byId(created.intentId()).orElseThrow().tenantId()).isEqualTo(other.tenantId());
+        assertThat(intentCount(other.tenantId())).isEqualTo(1);
+    }
+
+    @Test
+    void rowsOlderThanAnHourDoNotCount() {
+        seed(t.tenantId(), "PLAN", 10, "61 minutes");
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(intents.byId(created.intentId())).isPresent();
+        // y los de hace 59 minutos todavía cuentan: faltan unos 60 s para que el más antiguo salga de la ventana
+        seed(t.tenantId(), "PLAN", 9, "59 minutes");
+        DomainException e = rateLimited(() -> service.create(cmd()));
+        assertThat(e).isNotNull();
+        assertThat(e.code()).isEqualTo(ErrorCode.RATE_LIMITED);
+        assertThat(((Number) e.properties().get("retryAfterSeconds")).longValue()).isBetween(1L, 120L);
+    }
+}

@@ -30,6 +30,19 @@ public interface MembershipPayments {
     Optional<UUID> recordSale(UUID tenantId, UUID memberSubscriptionId, int amountCents, String paypalSaleId, Instant paidAt, SaleCharges charges);
 
     /**
+     * Cobro de membresía de un proveedor sin venta de PayPal (PagoPlux, spec 2026-11-18 §4.6): como {@link #recordSale} pero con
+     * {@code provider} y {@code externalRef} (su id de transacción) y {@code paypal_sale_id} nulo, así los repasos de PayPal lo saltan.
+     * Inserta y devuelve su id si {@code (provider, externalRef)} es nuevo; vacío si ya estaba registrado. Lo decide el índice único
+     * parcial {@code billing_payment_provider_ref}, también entre dos llamadas solapadas (la segunda espera a la primera y no inserta).
+     * Se une a la transacción del llamador: los asientos del libro mayor entran en la misma.
+     */
+    Optional<UUID> recordExternalSale(String provider, UUID tenantId, UUID memberSubscriptionId, int amountCents, String externalRef, Instant paidAt,
+                                      SaleCharges charges);
+
+    /** Id del pago de ese proveedor con esa referencia externa, si existe (el ya registrado cuando {@link #recordExternalSale} no inserta). */
+    Optional<UUID> externalPaymentId(String provider, String externalRef);
+
+    /**
      * Cobro tardío (spec §4.1.3: ejecutado después de pedida la baja): inserta el pago con {@code late_charge}, sin cargos (no entra en
      * el libro mayor), si su venta de PayPal es nueva y devuelve su id; vacío si la venta ya estaba registrada. Se une a la transacción
      * del llamador.
@@ -66,6 +79,12 @@ public interface MembershipPayments {
      * bruto (la misma regla que el webhook de reembolso). {@code true} si cambió ahora.
      */
     boolean markRefundedIfSettled(UUID paymentId);
+
+    /** De quién y de qué es un pago: institución, tipo ({@code kind}), proveedor ({@code PAYPAL}|{@code PAGOPLUX}) y si es un cobro tardío. */
+    record PaymentSource(UUID tenantId, String kind, String provider, boolean lateCharge) { }
+
+    /** Institución, tipo y proveedor del pago (de cualquier tipo); vacío si no existe. */
+    Optional<PaymentSource> source(UUID paymentId);
 
     /** Bruto y comisión del pago; vacío si no existe. */
     Optional<PaymentCharges> charges(UUID paymentId);

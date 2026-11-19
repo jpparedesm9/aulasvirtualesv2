@@ -50,6 +50,13 @@ final class SettingRegistry {
     private static final Pattern PAYPAL_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
     private static final Pattern WEBHOOK_ID = Pattern.compile("^[A-Z0-9]{10,32}$");
 
+    /** Usuario del Basic Auth del webhook de PagoPlux: ASCII imprimible sin espacios y sin «:» (separa usuario y clave en la cabecera). */
+    private static final Pattern PAGOPLUX_CLIENT_ID = Pattern.compile("^[\\x21-\\x7E&&[^:]]{1,128}$");
+    /** Clave del Basic Auth del webhook de PagoPlux: ASCII imprimible sin espacios (el juego de caracteres de Basic es ambiguo fuera de él). */
+    private static final Pattern PAGOPLUX_CLIENT_SECRET = Pattern.compile("^[\\x21-\\x7E]{8,256}$");
+    private static final Set<String> PAGOPLUX_TAX_MODES = Set.of("BASE0", "BASE12");
+    private static final int MAX_ESTABLISHMENT_NAME = 80;
+
     /** Client id de Google (…apps.googleusercontent.com) o de Microsoft (GUID): un token sin espacios. */
     private static final Pattern OIDC_CLIENT_ID = Pattern.compile("^\\S{8,256}$");
     private static final Pattern OIDC_CLIENT_SECRET = Pattern.compile("^\\S{8,512}$");
@@ -124,6 +131,15 @@ final class SettingRegistry {
             def(SettingKeys.BILLING_ANNUAL_FREE_MONTHS, false, range(0, 6)),
             def(SettingKeys.BILLING_PROCESSOR_FEE_BP, false, range(0, 2000)),
             def(SettingKeys.BILLING_PROCESSOR_FEE_FIXED_CENTS, false, range(0, 500)),
+            def(SettingKeys.BILLING_PAGOPLUX_FEE_BP, false, range(0, 2000)),
+            def(SettingKeys.BILLING_PAGOPLUX_FEE_FIXED_CENTS, false, range(0, 500)),
+            def(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, false, v -> PAGOPLUX_TAX_MODES.contains(v) ? null : "base de impuesto no válida (BASE0 o BASE12)"),
+            def(SettingKeys.PAGOPLUX_ENABLED, false, v -> v.equals("true") || v.equals("false") ? null : "valor no válido (true o false)"),
+            def(SettingKeys.PAGOPLUX_MODE, false, v -> v.equals("sandbox") || v.equals("prod") ? null : "modo no válido (sandbox o prod)"),
+            def(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
+            def(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, false, v -> displayName(v, MAX_ESTABLISHMENT_NAME)),
+            def(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID, false, v -> PAGOPLUX_CLIENT_ID.matcher(v).matches() ? null : "usuario del webhook no válido (hasta 128 caracteres imprimibles, sin espacios ni «:»)"),
+            def(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET, true, v -> PAGOPLUX_CLIENT_SECRET.matcher(v).matches() ? null : "clave del webhook no válida (de 8 a 256 caracteres imprimibles, sin espacios)"),
             def(SettingKeys.ACCESSIBILITY_CONTACT_EMAIL, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
             def(SettingKeys.AUTH_GOOGLE_CLIENT_ID, false, v -> OIDC_CLIENT_ID.matcher(v).matches() ? null : "client id no válido"),
             def(SettingKeys.AUTH_GOOGLE_CLIENT_SECRET, true, v -> OIDC_CLIENT_SECRET.matcher(v).matches() ? null : "client secret no válido"),
@@ -174,8 +190,10 @@ final class SettingRegistry {
     }
 
     /** Nombre visible del remitente: hasta 100 caracteres y sin caracteres de control (evita inyección de cabeceras). */
-    private static String displayName(String v) {
-        if (v.length() > MAX_DISPLAY_NAME) return "debe tener como máximo " + MAX_DISPLAY_NAME + " caracteres";
+    private static String displayName(String v) { return displayName(v, MAX_DISPLAY_NAME); }
+
+    private static String displayName(String v, int max) {
+        if (v.length() > max) return "debe tener como máximo " + max + " caracteres";
         if (v.chars().anyMatch(Character::isISOControl)) return "no debe contener caracteres de control";
         return null;
     }

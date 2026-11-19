@@ -137,6 +137,48 @@ class PlatformPaymentsControllerTest extends WithdrawalTestSupport {
         assertThat(TenantApi.<Integer>json(platformGet("/api/platform/payments?from=2099-01-01T00:00:00Z&tenantId=" + t.tenantId()), "$.totals.commissionCents")).isZero();
     }
 
+    /**
+     * PagoPlux (spec 2026-11-18 §8): cada fila lleva su proveedor y la referencia es la venta de PayPal o, sin ella, la transacción del
+     * proveedor ({@code external_ref}); el reembolso del libro mayor hereda ambas de su pago y los retiros no tienen proveedor. El filtro
+     * {@code provider} acota filas y totales; uno desconocido es 422.
+     */
+    @Test
+    void paymentsListShowsProviderAndExternalReference() {
+        UUID paypal = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(paypal, t.tenantId(), null, "PLATFORM_PLAN", 5_000, "SALE-PV-" + paypal, "COMPLETED",
+                Instant.now().minusSeconds(3_600), null));
+        UUID pagoplux = UUID.randomUUID();
+        String tx = "TX-PV-" + pagoplux;
+        payments.insertExternalIfAbsent(new PaymentStore.Payment(pagoplux, t.tenantId(), null, "MEMBERSHIP", 3_000, null, "COMPLETED",
+                Instant.now().minusSeconds(1_800), null), PaymentStore.PROVIDER_PAGOPLUX, tx);
+        jdbc().sql("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id, external_ref) VALUES (:id, :t, 'REFUND', -1000, now(), :p, :r)")
+                .param("id", UUID.randomUUID()).param("t", t.tenantId()).param("p", pagoplux).param("r", "manual:PV-" + pagoplux).update();
+        credit(t.tenantId(), 12_000);
+        paidWithdrawal(10_000);
+
+        MvcTestResult r = platformGet("/api/platform/payments?tenantId=" + t.tenantId());
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<List<String>>json(r, "$.rows[?(@.type=='PLATFORM_PLAN')].provider")).containsExactly("PAYPAL");
+        assertThat(TenantApi.<List<String>>json(r, "$.rows[?(@.type=='PLATFORM_PLAN')].reference")).containsExactly("SALE-PV-" + paypal);
+        assertThat(TenantApi.<List<String>>json(r, "$.rows[?(@.type=='MEMBERSHIP')].provider")).containsExactly("PAGOPLUX");
+        assertThat(TenantApi.<List<String>>json(r, "$.rows[?(@.type=='MEMBERSHIP')].reference")).containsExactly(tx);
+        assertThat(TenantApi.<List<String>>json(r, "$.rows[?(@.type=='REFUND')].provider")).containsExactly("PAGOPLUX");
+        assertThat(TenantApi.<List<String>>json(r, "$.rows[?(@.type=='REFUND')].reference")).containsExactly(tx);
+        assertThat(TenantApi.<List<Object>>json(r, "$.rows[?(@.type=='WITHDRAWAL')].provider")).containsExactly((Object) null);
+
+        MvcTestResult onlyPagoPlux = platformGet("/api/platform/payments?provider=PAGOPLUX&tenantId=" + t.tenantId());
+        assertThat(onlyPagoPlux.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<List<String>>json(onlyPagoPlux, "$.rows[*].type")).containsExactlyInAnyOrder("MEMBERSHIP", "REFUND");
+        assertThat(TenantApi.<Integer>json(onlyPagoPlux, "$.totals.membershipCents")).isEqualTo(3_000);
+        assertThat(TenantApi.<Integer>json(onlyPagoPlux, "$.totals.platformPlanCents")).isZero();
+        assertThat(TenantApi.<Integer>json(onlyPagoPlux, "$.totals.withdrawalCents")).isZero();
+        assertThat(TenantApi.<Integer>json(onlyPagoPlux, "$.totals.cashFlowCents")).isEqualTo(2_000);
+        assertThat(TenantApi.<List<String>>json(platformGet("/api/platform/payments?provider=PAYPAL&tenantId=" + t.tenantId()), "$.rows[*].type"))
+                .containsExactly("PLATFORM_PLAN");
+        assertThat(platformGet("/api/platform/payments?provider=NOPE").getResponse().getStatus()).isEqualTo(422);
+    }
+
     @Test
     void ledgerOfATenantListsItsEntriesWithTheBalance() {
         credit(t.tenantId(), 10_000);

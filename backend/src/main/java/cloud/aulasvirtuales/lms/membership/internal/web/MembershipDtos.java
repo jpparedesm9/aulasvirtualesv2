@@ -25,16 +25,41 @@ public final class MembershipDtos {
     public record OfferUpdate(@NotNull Boolean enabled, @NotNull @Min(0) @Max(100_000) Integer priceCents, @Size(max = 80) String title,
                               @Size(max = 600) String benefits) { }
 
+    /**
+     * Medio de pago de un alta: {@code PAYPAL} o {@code PAGOPLUX}; cualquier otro valor, 422. Sin él decide el servidor
+     * ({@code MembershipJoinService.pagoPluxFor}): PayPal si está configurado, si no PagoPlux si está activo.
+     */
+    static final String PROVIDERS = "PAYPAL|PAGOPLUX";
+
+    /** {@code provider} opcional (ver {@link #PROVIDERS}); con una oferta gratuita se ignora. */
     public record JoinRequest(@NotBlank @Size(max = 120) String displayName, @NotBlank @Email @Size(max = 254) String email,
-                              @NotBlank @Size(max = 128) String password, @Pattern(regexp = "es|en") String locale) { }
-    public record JoinResponse(UUID subscriptionId, String approvalUrl, boolean confirmationSent) {
-        public static JoinResponse of(MembershipJoinService.JoinResult r) { return new JoinResponse(r.subscriptionId(), r.approvalUrl(), r.confirmationSent()); }
+                              @NotBlank @Size(max = 128) String password, @Pattern(regexp = "es|en") String locale,
+                              @Pattern(regexp = PROVIDERS) String provider) { }
+    /** Cuerpo opcional del alta con sesión: solo el medio de pago. */
+    public record SignedInJoinRequest(@Pattern(regexp = PROVIDERS) String provider) { }
+    /**
+     * {@code approvalUrl}: enlace de aprobación de PayPal; {@code payUrl}: ruta relativa a {@code /pagar} de PagoPlux (la valida el
+     * frontend). Nulos los dos en un alta gratuita.
+     */
+    public record JoinResponse(UUID subscriptionId, String approvalUrl, boolean confirmationSent, String payUrl) {
+        public static JoinResponse of(MembershipJoinService.JoinResult r) {
+            return new JoinResponse(r.subscriptionId(), r.approvalUrl(), r.confirmationSent(), r.payUrl());
+        }
+    }
+    /** «Renovar» (prepago con PagoPlux): la fila que se paga y la ruta relativa a {@code /pagar}. */
+    public record RenewResponse(UUID subscriptionId, String payUrl) {
+        public static RenewResponse of(MembershipJoinService.JoinResult r) { return new RenewResponse(r.subscriptionId(), r.payUrl()); }
     }
     public record ReturnRequest(@NotNull UUID subscriptionId) { }
     public record ConfirmRequest(@NotBlank @Size(max = 200) String token) { }
-    /** {@code accountReady}: la persona ya puede iniciar sesión con acceso (ACTIVE o PAST_DUE en gracia). */
-    public record ReturnResponse(SubscriptionStatus status, boolean accountReady) {
-        public static ReturnResponse of(SubscriptionStatus s) { return new ReturnResponse(s, s == SubscriptionStatus.ACTIVE || s == SubscriptionStatus.PAST_DUE); }
+    /**
+     * {@code accountReady}: la persona ya puede iniciar sesión con acceso (ACTIVE o PAST_DUE en gracia). {@code source}: fuente de la fila
+     * ({@code PAYPAL|PAGOPLUX|FREE|MANUAL}), para que la página de retorno sepa qué espera; solo de una fila que el endpoint ya podía leer.
+     */
+    public record ReturnResponse(SubscriptionStatus status, boolean accountReady, MemberSource source) {
+        public static ReturnResponse of(MemberSub s) {
+            return new ReturnResponse(s.status(), s.status() == SubscriptionStatus.ACTIVE || s.status() == SubscriptionStatus.PAST_DUE, s.source());
+        }
     }
     /**
      * Vista del miembro: datos de la baja (nulos si no la pidió), sin decir si PayPal ya la confirmó (para él ya está hecha).

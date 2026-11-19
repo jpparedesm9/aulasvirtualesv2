@@ -32,6 +32,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlatformPaymentsController {
 
     private static final Set<String> TYPES = Set.of("PLATFORM_PLAN", "ADDON_PACK", "MEMBERSHIP", "REFUND", "WITHDRAWAL");
+    /** Valores de {@code billing_payment.provider} (spec 2026-11-18 §4.8). */
+    private static final Set<String> PROVIDERS = Set.of("PAYPAL", "PAGOPLUX");
 
     private final PlatformPaymentsQueries queries;
     private final WithdrawalService service;
@@ -46,11 +48,14 @@ public class PlatformPaymentsController {
     @GetMapping("/payments")
     public PaymentsPage payments(@RequestParam(required = false) String type, @RequestParam(required = false) UUID tenantId,
                                  @RequestParam(required = false) Instant from, @RequestParam(required = false) Instant to,
+                                 @RequestParam(required = false) String provider,
                                  @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
         String kind = type == null || type.isBlank() ? null : type.trim();
         if (kind != null && !TYPES.contains(kind)) throw new DomainException(ErrorCode.VALIDATION).withProperty("field", "type");
-        return new PaymentsPage(queries.page(kind, tenantId, from, to, boundedPage(page), boundedSize(size)),
-                queries.totals(kind, tenantId, from, to));
+        String by = provider == null || provider.isBlank() ? null : provider.trim();
+        if (by != null && !PROVIDERS.contains(by)) throw new DomainException(ErrorCode.VALIDATION).withProperty("field", "provider");
+        return new PaymentsPage(queries.page(kind, tenantId, from, to, by, boundedPage(page), boundedSize(size)),
+                queries.totals(kind, tenantId, from, to, by));
     }
 
     /** Cola de trabajo: bajas pedidas que PayPal aún no confirmó y cobros tardíos sin reembolsar, la más antigua primero. */

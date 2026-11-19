@@ -1,12 +1,15 @@
 ---
 tipo: backlog
-actualizado: 2026-11-16
-tags: [tarea, backlog, frente-e, calificador, cuestionarios, scorm, frente-d, sso]
+actualizado: 2026-11-19
+tags: [tarea, backlog, pagoplux, cobros, frente-e, calificador, cuestionarios, scorm, frente-d, sso]
 ---
 
 # Backlog
 
 Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `estado`, `fecha`, `tags`. Ver la vista en [[dashboard.base|Dashboard]].
+
+## Integración de PagoPlux (2026-11-18)
+- [ ] [[0009-integracion-pagoplux]] — investigación hecha ([[pagoplux-estudio-de-integracion]]); sin código. Falta: enviar modalidad («Ambas») y formulario sandbox, pedir la API REST, revisión legal y tributaria, decidir IVA y establecimiento, y aceptar [[0125-pagoplux-procesador-principal-junto-a-paypal]].
 
 ## Ejecutar el plan de la base backend
 - ✅ Tareas 1–14 de `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` (ejecutadas; ver [[estado-actual]]).
@@ -1363,3 +1366,13 @@ Hecho en la rama, sin desplegar: la ficha del curso baja de 323 a 294 KB (`5bfe6
 - [ ] **Turbopack deja entradas huérfanas en `react-loadable-manifest.json`** (tres ids en la ficha tras el cambio; ningún chunk del navegador las pide). `check-bundle` ahora las cuenta 0 con aviso; vigilar si aparecen en otras rutas o si alguna vez sí se pide uno (404 en el navegador).
 - [ ] **No probado en un navegador:** abrir «Editar contenido» en la ficha (carga del editor por `React.lazy`), «Abrir mi intento» y «Volver a entrar» con una sesión real; solo pruebas unitarias, `tsc`, `eslint` y el build.
 - [x] (hecho el 2026-11-16: confirmación cargada aparte, sin coste en el presupuesto) **Cerrar sesión con respuestas de examen sin enviar** sigue borrándolas sin avisar (privacidad en equipos compartidos); ahora hay «Volver a entrar», pero un aviso en «Cerrar sesión» cuando quedan respuestas pendientes completaría el arreglo (cuidado: el menú está en todas las rutas, presupuesto).
+
+## PagoPlux, revisión final del Plan 1: seguimientos (2026-11-19)
+
+Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] · `docs/deploy.md` §54. La ola de arreglos de la revisión final cerró los obligatorios (descartar solo avisos de bandeja, referencia de reembolso con otro importe, candidatos y atascados en la bandeja, WARN de descartes, bloqueo de PayPal sobre un prepago vigente, tope por referencia); esto queda, agrupado:
+
+- [ ] **ALTA — huérfano del cobro tardío de PayPal:** un primer cobro que llega para una fila ya cerrada localmente se registra y se acredita a la institución pero **no se reembolsa al pagador**; el cierre a los 15 min de las `PENDING` de PayPal (Ruling 14 del plan) lo hace más alcanzable. **Arreglar antes de ofrecer los dos medios en membresías en producción.**
+- [ ] **Robustez y operación:** intermitente `MemberLifecycleTest.aFailedCancellationForASuspendedInstitutionStaysOpenFlaggedAndIsRetried` (familia de candados consultivos; `openForSweep` ahora admite filas `ACTIVE PAGOPLUX` que compiten por `MAX_PER_TICK=200`, sin verificar); paso automático `SETTLING → REVIEW` tras N intentos (hoy solo visible en «Pedidos atascados»); acción para cerrar pedidos liberados y perdedores `TRANSACTION_TAKEN` que se quedan en `REVIEW`; pedidos `EXPIRED` reclamables sin tope de antigüedad; un secreto del webhook que no se puede descifrar responde 401 (debería ser 500); índices de candidatos y bandeja si crece el volumen; retención de `pagoplux_event` y `payment_intent`.
+- [ ] **Membresías:** la renovación `MEMBERSHIP` cotiza con el precio actual de la oferta y `member_subscription.price_cents` nunca se actualiza; `MembershipJoinService.resume` devuelve el enlace de pago de PagoPlux sin comprobar que siga activo.
+- [ ] **Código:** pasar el SpEL `@perm` de `TenantIntentController` a `access.Permissions.has`.
+- [ ] **Frontend (verificar en sandbox):** tiempo máximo del cargador del Paybox y detección de que el SDK no enlaza `#pay`; etiqueta duplicada «PagoPlux» en el menú del portal (→ «Bandeja PagoPlux»), nota cruda del backend en la bandeja y tope silencioso de 100 filas; la interfaz no refleja el 409 «otro plan PagoPlux abierto».

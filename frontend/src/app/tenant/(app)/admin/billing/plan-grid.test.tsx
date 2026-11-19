@@ -45,6 +45,30 @@ describe('PlanGrid', () => {
     for (const b of screen.getAllByRole('button', { name: 'Elegir' })) expect(b).toBeDisabled();
   });
 
+  it('enabledWithOnlyPagoPlux: PagoPlux alone enables the choose buttons and hides the platform message', async () => {
+    const onChoose = vi.fn();
+    render(<PlanGrid {...base} paypalConfigured={false} pagoPluxEnabled onChoose={onChoose} />);
+    expect(screen.queryByText('Los cobros aún no están configurados en la plataforma.')).toBeNull();
+    for (const b of screen.getAllByRole('button', { name: 'Elegir' })) expect(b).toBeEnabled();
+    await userEvent.click(within(card('Básico')).getByRole('button', { name: 'Elegir' }));
+    expect(onChoose).toHaveBeenCalledWith('BASIC');
+  });
+
+  it('with PagoPlux and PayPal both off every choose button is disabled', () => {
+    render(<PlanGrid {...base} paypalConfigured={false} pagoPluxEnabled={false} />);
+    expect(screen.getByText('Los cobros aún no están configurados en la plataforma.')).toBeInTheDocument();
+    for (const b of screen.getAllByRole('button', { name: 'Elegir' })) expect(b).toBeDisabled();
+  });
+
+  it('a PAGOPLUX current plan is badged with its source and «Elegir» stays enabled to pay again', async () => {
+    const onChoose = vi.fn();
+    render(<PlanGrid {...base} paypalConfigured={false} pagoPluxEnabled currentCode="BASIC" currentPeriod="MONTHLY" currentSource="PAGOPLUX" onChoose={onChoose} />);
+    expect(within(card('Básico')).getByText('Tu plan (PagoPlux)')).toBeInTheDocument();
+    expect(within(card('Básico')).queryByText('Tu plan')).toBeNull();
+    await userEvent.click(within(card('Básico')).getByRole('button', { name: 'Elegir' }));
+    expect(onChoose).toHaveBeenCalledWith('BASIC');
+  });
+
   it('disables choose buttons with the given blocked reason', () => {
     render(<PlanGrid {...base} blockedReason="Ya tienes un cambio programado. Cancélalo para elegir otro plan." />);
     expect(screen.getByText('Ya tienes un cambio programado. Cancélalo para elegir otro plan.')).toBeInTheDocument();

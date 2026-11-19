@@ -77,13 +77,20 @@ public class LedgerService implements Ledger {
      */
     @Transactional
     public long recordReversal(UUID tenantId, UUID paymentId, String kind, long amountCents, String externalRef, MembershipPayments.PaymentCharges charges) {
+        return recordReversal(tenantId, paymentId, kind, amountCents, externalRef, charges, null);
+    }
+
+    /** Como {@link #recordReversal(UUID, UUID, String, long, String, MembershipPayments.PaymentCharges)}, con una nota en el asiento del débito (el reembolso manual del portal). */
+    @Transactional
+    public long recordReversal(UUID tenantId, UUID paymentId, String kind, long amountCents, String externalRef, MembershipPayments.PaymentCharges charges,
+                               String note) {
         if (!REFUND.equals(kind) && !REVERSAL.equals(kind)) throw new IllegalArgumentException("kind");
         if (amountCents <= 0) throw new IllegalArgumentException("amountCents");
         if (externalRef == null || externalRef.isBlank()) throw new IllegalArgumentException("externalRef");
         long refunded = -store.sumOfPayment(paymentId, REFUND, REVERSAL);
         long debit = Math.min(amountCents, charges.amountCents() - refunded);
         if (debit <= 0) return 0;
-        if (!store.insertIfAbsent(new LedgerStore.Entry(UUID.randomUUID(), tenantId, kind, -debit, AVAILABLE_NOW, paymentId, null, null, externalRef, null))) return 0;
+        if (!store.insertIfAbsent(new LedgerStore.Entry(UUID.randomUUID(), tenantId, kind, -debit, AVAILABLE_NOW, paymentId, null, note, externalRef, null))) return 0;
         long alreadyReturned = store.sumOfPayment(paymentId, COMMISSION_REFUND);
         long returned = Math.min(Math.max(commissionShare(charges, refunded + debit) - alreadyReturned, 0), charges.commissionCents() - alreadyReturned);
         if (returned > 0) {
@@ -104,6 +111,9 @@ public class LedgerService implements Ledger {
 
     /** ¿Ya hay un asiento de ese tipo con esa referencia externa (un reenvío del mismo reembolso)? */
     public boolean hasReference(String kind, String externalRef) { return store.hasReference(kind, externalRef); }
+
+    /** El pago y el importe del asiento de ese tipo con esa referencia externa, si lo hay (la referencia es única por tipo). */
+    public java.util.Optional<LedgerStore.Referenced> ofReference(String kind, String externalRef) { return store.ofReference(kind, externalRef); }
 
     /** Corrección auditada (con nota obligatoria): la única forma de enmendar el libro mayor. Disponible ya. */
     @Transactional

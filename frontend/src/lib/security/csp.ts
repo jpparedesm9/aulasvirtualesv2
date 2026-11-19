@@ -9,6 +9,10 @@ export interface CspOrigins {
   frameOnlyOrigins?: string[];
   /** Fuentes de red de RealtimeKit (REALTIMEKIT_ORIGINS, p. ej. `https://*.host`): solo la página de la reunión (`/meet/*`) las pasa. Con ellas la política añade `connect-src` (cada una y su gemela `wss://`), `blob:` en `media-src` y `worker-src 'self' blob:`; sin ellas, nada de eso existe. */
   realtimeOrigins?: string[];
+  /** Orígenes del Paybox de PagoPlux y de jQuery (DEFAULT_PAGOPLUX_ORIGINS + PAGOPLUX_ORIGINS): solo la página de pago (`/pagar`) los pasa. Con ellos la
+   *  política los añade a `script-src`, `style-src`, `font-src`, `img-src`, `connect-src`, `frame-src` y `form-action`; vacío o ausente, la
+   *  política es idéntica a la de siempre. Nunca añade `'unsafe-eval'`. */
+  paymentOrigins?: string[];
 }
 
 /** Reproductores admitidos (spec de material §9): YouTube sin cookies y el reproductor de Bunny Stream. */
@@ -34,21 +38,24 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
   const realtimeConnect = [...new Set(realtime.flatMap((o) => (o.startsWith('https://') ? [o, `wss://${o.slice('https://'.length)}`] : [o])))];
   const connect = ["'self'", ...clean(origins.connectOrigins), ...MEDIA_CONNECT_ORIGINS, ...realtimeConnect].join(' ');
   const media = ["'self'", ...clean(origins.frameOrigins ?? []), ...(withRealtime || opts.blobMedia ? ['blob:'] : [])].join(' ');
+  // Página de pago: los mismos orígenes en cada directiva que el Paybox necesita (cadena vacía sin ellos, así la política no cambia).
+  const payment = [...new Set(clean(origins.paymentOrigins ?? []))];
+  const pay = payment.length > 0 ? ` ${payment.join(' ')}` : '';
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${opts.dev ? " 'unsafe-eval'" : ''}`,
-    `style-src 'self' 'nonce-${nonce}'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${pay}${opts.dev ? " 'unsafe-eval'" : ''}`,
+    `style-src 'self' 'nonce-${nonce}'${pay}`,
     // Atributos style="…" (React `style={{}}`, p. ej. anchos de ProgressBar): sin esto el HTML renderizado en servidor los pierde.
     "style-src-attr 'unsafe-inline'",
-    `img-src ${img}`,
-    "font-src 'self'",
-    `connect-src ${connect}`,
-    `frame-src ${frame}`,
+    `img-src ${img}${pay}`,
+    `font-src 'self'${pay}`,
+    `connect-src ${connect}${pay}`,
+    `frame-src ${frame}${pay}`,
     `media-src ${media}`,
     ...(withRealtime ? ["worker-src 'self' blob:"] : []),
     `frame-ancestors ${opts.selfFraming ? "'self'" : "'none'"}`,
     "base-uri 'self'",
-    "form-action 'self'",
+    `form-action 'self'${pay}`,
     "object-src 'none'",
   ].join('; ') + ';';
 }
