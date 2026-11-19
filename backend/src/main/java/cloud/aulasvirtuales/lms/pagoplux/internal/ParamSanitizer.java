@@ -9,7 +9,9 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
  * de datos: no valida nada, y un valor que queda vacío se devuelve vacío.
  *
  * <p>Los caracteres de formato incluyen el unidor de ancho cero (ZWJ) que une los emoji de una secuencia (una familia, una profesión): al
- * quitarlo cada emoji queda suelto. Es un precio aceptado: un nombre o una dirección no lo necesitan.
+ * quitarlo cada emoji queda suelto. Es un precio aceptado: un nombre o una dirección no lo necesitan. Lo mismo vale para el unidor y el
+ * no-unidor de ancho cero (ZWJ y ZWNJ) que también se usan en escrituras como la persa o las índicas: quitarlos las altera, pero es
+ * inocuo para el público de Ecuador.
  */
 final class ParamSanitizer {
 

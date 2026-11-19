@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Quarantined
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
 import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -18,8 +19,9 @@ public final class PagoPluxInboxDtos {
     private PagoPluxInboxDtos() { }
 
     /**
-     * Avisos sin casar, pedidos en revisión, pedidos atascados ({@code CLAIMED} o {@code SETTLING} desde hace demasiado; solo lectura) y
-     * avisos con un estado distinto de {@code PAGADO} más la cuarentena (solo lectura), cada lista acotada.
+     * Avisos sin casar, pedidos en revisión, pedidos atascados ({@code CLAIMED} o {@code SETTLING} desde hace demasiado; un {@code CLAIMED}
+     * se puede enviar a revisión, un {@code SETTLING} es de solo lectura) y avisos con un estado distinto de {@code PAGADO} más la
+     * cuarentena (los avisos guardados son de solo lectura; una fila de cuarentena {@code PAGADO} se puede registrar), cada lista acotada.
      */
     public record InboxView(List<UnmatchedEvent> events, List<ReviewIntent> intents, List<StuckIntent> stuck, List<OtherStateNotice> otherStates) { }
 
@@ -27,8 +29,9 @@ public final class PagoPluxInboxDtos {
     public enum NoticeKind { EVENT, QUARANTINE }
 
     /**
-     * Fila de «Avisos con otro estado» (solo lectura): un aviso guardado con {@code state} distinto de {@code PAGADO}
-     * ({@link NoticeKind#EVENT}) o un aviso autenticado e ilegible en cuarentena ({@link NoticeKind#QUARANTINE}). Los de cuarentena pueden
+     * Fila de «Avisos con otro estado»: un aviso guardado con {@code state} distinto de {@code PAGADO}
+     * ({@link NoticeKind#EVENT}; solo lectura) o un aviso autenticado e ilegible en cuarentena ({@link NoticeKind#QUARANTINE}; si su
+     * {@code state} es {@code PAGADO} y está sin resolver, la persona lo puede registrar con «Registrar aviso»). Los de cuarentena pueden
      * llegar sin {@code transactionId}, {@code state} ni {@code amountCents} (no se pudieron leer) y llevan {@code reason} (código fijo) y
      * {@code failingFields} (nombres de campo); los guardados, solo {@code intentStatus}, el estado del pedido con que se casaron, si lo hay.
      * {@code intentPaid}: ese pedido ya está {@code PAID} o {@code SETTLING}, es decir, hay dinero recibido y el procesador avisó otro
@@ -70,8 +73,9 @@ public final class PagoPluxInboxDtos {
 
     /**
      * Pedido atascado: {@code CLAIMED} sin aviso o {@code SETTLING} sin terminar desde {@code since} (su reclamo o, sin reclamo, su
-     * creación). {@code note}: el último error anotado (la clase de la excepción), si lo hay. Solo lectura: se resuelve contra el panel de
-     * PagoPlux o con las acciones de las otras listas.
+     * creación). {@code note}: el último error anotado (la clase de la excepción), si lo hay. Un {@code CLAIMED} se puede enviar a revisión
+     * («Enviar a revisión»: pasa a {@code REVIEW} con una nota y deja de bloquear su referencia); un {@code SETTLING} es de solo lectura (la
+     * tarea de reintento programada lo vuelve a intentar). Se resuelve contra el panel de PagoPlux o con las acciones de las otras listas.
      */
     public record StuckIntent(UUID id, UUID tenantId, String tenantSlug, String purpose, String purposeRef, int amountCents, String status,
                               String transactionId, String note, Instant createdAt, Instant since) {
@@ -110,9 +114,10 @@ public final class PagoPluxInboxDtos {
     /**
      * Cuerpo de «Registrar aviso»: lo que la persona lee en el panel de PagoPlux de una fila de cuarentena {@code PAGADO} (el id de la
      * transacción y el importe, que el aviso ilegible no pudo dar) y una nota. Los tres los valida el controlador (422 con la propiedad
-     * {@code field}); un campo ausente llega nulo.
+     * {@code field}); un campo ausente llega nulo. El importe llega como {@link BigDecimal} y no como entero para que un decimal ({@code 12.9})
+     * o un valor fuera del rango de un {@code int} ({@code 3000000000}) se rechacen con ese 422 en vez de truncarse o dar un 400 del framework.
      */
-    public record RegisterBody(String transactionId, Integer amountCents, String note) { }
+    public record RegisterBody(String transactionId, BigDecimal amountCents, String note) { }
 
     /** {@code eventId}: el aviso abierto y sin casar. {@code created}: falso si ya existía uno de esa transacción (no se duplica). */
     public record RegisterResult(UUID eventId, boolean created) { }

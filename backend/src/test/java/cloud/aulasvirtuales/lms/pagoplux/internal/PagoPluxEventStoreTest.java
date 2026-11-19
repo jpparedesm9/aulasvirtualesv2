@@ -331,7 +331,7 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
 
     @Test
     void quarantineRefusesTheUnknownReason() {
-        // UNKNOWN es solo de lectura: no se guarda (la tabla no lo admite) y se rechaza antes de tocar la base
+        // UNKNOWN es solo de lectura: no se guarda (la tabla no lo admite) y se rechaza antes de ejecutar SQL
         long before = superuserCount("SELECT count(*) FROM pagoplux_rejected_notice");
 
         assertThatThrownBy(() -> events.quarantine(Reason.UNKNOWN, List.of(), null, "PAGADO", 700, 11)).isInstanceOf(IllegalArgumentException.class);
@@ -515,13 +515,22 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
                 env.getRequiredProperty("spring.flyway.password"));
     }
 
-    /** Espera (a lo sumo unos segundos) a que {@code n} sesiones estén bloqueadas en un {@code FOR UPDATE} de la cuarentena. */
+    /**
+     * Espera (a lo sumo unos segundos) a que {@code n} sesiones estén bloqueadas en un {@code FOR UPDATE} de la cuarentena y falla si el
+     * plazo vence sin que lo estén: sin esa comprobación la prueba seguiría sin haber probado la espera en el mismo cerrojo.
+     */
     private void awaitBlockedOnTheRow(int n) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (System.nanoTime() < deadline && superuserCount("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
-                + " AND query LIKE '%pagoplux_rejected_notice%FOR UPDATE%'") < n) {
+        long blocked = blockedOnTheRow();
+        while (blocked < n && System.nanoTime() < deadline) {
             Thread.sleep(25);
+            blocked = blockedOnTheRow();
         }
+        assertThat(blocked).as("sesiones bloqueadas en el FOR UPDATE de la fila").isGreaterThanOrEqualTo(n);
+    }
+
+    private long blockedOnTheRow() {
+        return superuserCount("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%pagoplux_rejected_notice%FOR UPDATE%'");
     }
 
     private Event notice(String state, Instant receivedAt) {

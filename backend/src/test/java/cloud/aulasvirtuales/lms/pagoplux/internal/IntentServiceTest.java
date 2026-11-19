@@ -248,7 +248,7 @@ class IntentServiceTest extends BillingTestSupport {
         // el saneado no corrige el correo en silencio: `o&brien@x.com` llegaría como `obrien@x.com`, que puede ser otro buzón. Si el saneado
         // quitó, colapsó o cortó algo, el correo se rechaza entero, antes de cotizar y de escribir (sin cotización no hay fila ni cupo gastado)
         String tooLong = "e".repeat(250) + "@x.com";   // 256: el saneado lo corta a 254 y lo que queda aún parece un correo
-        for (String email : new String[] {"o&brien@x.com", "a=b@x.com", "a@x.com​", "<a>@x.com", "{a}@x.com", "a\u0000b@x.com", tooLong}) {
+        for (String email : new String[] {"o&brien@x.com", "a=b@x.com", "a@x.com\u200b", "<a>@x.com", "{a}@x.com", "a\u0000b@x.com", tooLong}) {
             assertThatThrownBy(() -> service.create(cmd("PLAN", "BASIC:MONTHLY", new Payer(ID, NAME, PHONE, ADDRESS, email))))
                     .as(email.length() > 60 ? "un correo de " + email.length() + " caracteres" : "correo " + email)
                     .isInstanceOfSatisfying(DomainException.class, e -> {

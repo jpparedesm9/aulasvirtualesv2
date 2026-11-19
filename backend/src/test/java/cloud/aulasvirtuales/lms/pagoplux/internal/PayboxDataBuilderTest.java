@@ -74,11 +74,11 @@ class PayboxDataBuilderTest {
     @Test
     void invisibleFormatCharactersNeverReachThePaybox() {
         // un carácter de ancho cero o direccional pasaría por un nombre «limpio»: se quita en todos los datos libres, también en el establecimiento
-        Map<String, Object> d = data(new Payer("1710034065", "Ana​Pérez", "099‎1234567", "‮Calle 1", "﻿ana@x.test"));
+        Map<String, Object> d = data(new Payer("1710034065", "Ana\u200bPérez", "099\u200e1234567", "\u202eCalle 1", "\ufeffana@x.test"));
 
         assertThat(d).containsEntry("PayboxSendname", "AnaPérez").containsEntry("PayBoxClientPhone", "0991234567")
                 .containsEntry("PayboxDirection", "Calle 1").containsEntry("PayboxSendmail", "ana@x.test");
-        assertThat(dataForEstablishment("Aulas​ de‮ prueba")).containsEntry("PayboxRename", "Aulas de prueba");
+        assertThat(dataForEstablishment("Aulas\u200b de\u202e prueba")).containsEntry("PayboxRename", "Aulas de prueba");
     }
 
     @Test

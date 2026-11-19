@@ -28,6 +28,7 @@ import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
@@ -49,14 +50,16 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos sin casar (con sus pedidos candidatos), pedidos en {@code REVIEW} y,
- * de solo lectura, pedidos atascados en {@code CLAIMED} o {@code SETTLING} y avisos con un estado distinto de {@code PAGADO} (más la
- * cuarentena de avisos ilegibles), con las acciones «Vincular a pedido»
+ * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos sin casar (con sus pedidos candidatos), pedidos en {@code REVIEW}, pedidos
+ * atascados en {@code CLAIMED} o {@code SETTLING} y avisos con un estado distinto de {@code PAGADO} (más la cuarentena de avisos
+ * ilegibles), con las acciones «Vincular a pedido»
  * (revalida el monto y liquida), «Descartar con nota», «Liberar transacción» (un pedido que tomó la transacción de otro pagador la
  * suelta y el aviso vuelve a la bandeja para vincularlo al pedido correcto) y «Registrar aviso» (una fila de cuarentena {@code PAGADO}
  * se convierte, con el id y el importe que la persona lee en el panel de PagoPlux, en un aviso sin casar que «Vincular a pedido»
  * liquida; por sí sola no concede nada) y «Enviar a revisión» (un pedido {@code CLAIMED} atascado pasa a {@code REVIEW} con una nota y deja
- * de bloquear su referencia; desde ahí se puede liberar). Solo PLATFORM_ADMIN, con el mismo cableado condicional que los ajustes; cada
+ * de bloquear su referencia; desde ahí se puede liberar). Las listas de atascados y de otro estado solo tienen esas dos acciones: un
+ * {@code CLAIMED} atascado se envía a revisión y una fila de cuarentena {@code PAGADO} se registra; un {@code SETTLING} atascado y los avisos
+ * guardados con otro estado son de solo lectura. Solo PLATFORM_ADMIN, con el mismo cableado condicional que los ajustes; cada
  * acción queda en {@code platform_audit} con ids y desenlace, nunca la nota ni importes ni datos del pagador.
  */
 @RestController
@@ -223,10 +226,16 @@ public class PlatformPagoPluxInboxController {
         return v;
     }
 
-    /** El importe tecleado, en centavos: un entero de 1 a {@link Integer#MAX_VALUE}. */
-    static int amountCents(Integer value) {
-        if (value == null || value < 1) throw invalid("amountCents");
-        return value;
+    /**
+     * El importe tecleado, en centavos: un entero de 1 a {@link Integer#MAX_VALUE}. Llega como {@link BigDecimal} para no truncar un
+     * decimal ({@code 12.9}) ni dejar que uno fuera del rango del {@code int} ({@code 3000000000}) salga como un 400 del framework: ambos
+     * son 422 con {@code field=amountCents}. {@code 12.0} es el entero 12 y se acepta.
+     */
+    static int amountCents(BigDecimal value) {
+        if (value == null || value.signum() <= 0 || value.stripTrailingZeros().scale() > 0 || value.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) > 0) {
+            throw invalid("amountCents");
+        }
+        return value.intValueExact();
     }
 
     /**

@@ -97,19 +97,19 @@ class UtilitiesTest {
     @Test
     void zeroWidthAndDirectionalCharactersAreDropped() {
         // los caracteres de formato (Cf) no se ven: se quitan SIN dejar hueco, así que dos palabras unidas por uno no se separan
-        assertThat(ParamSanitizer.clean("Ana​Pérez", 100)).isEqualTo("AnaPérez");     // espacio de ancho cero
-        assertThat(ParamSanitizer.clean("‮abc", 100)).isEqualTo("abc");                // marca direccional (inversión de texto)
-        assertThat(ParamSanitizer.clean("﻿x", 100)).isEqualTo("x");                    // BOM
-        assertThat(ParamSanitizer.clean("a‌b‍c‎d⁠e­f", 100)).isEqualTo("abcdef");
+        assertThat(ParamSanitizer.clean("Ana\u200bPérez", 100)).isEqualTo("AnaPérez");     // espacio de ancho cero
+        assertThat(ParamSanitizer.clean("\u202eabc", 100)).isEqualTo("abc");                // marca direccional (inversión de texto)
+        assertThat(ParamSanitizer.clean("\ufeffx", 100)).isEqualTo("x");                    // BOM
+        assertThat(ParamSanitizer.clean("a\u200cb\u200dc\u200ed\u2060e\u00adf", 100)).isEqualTo("abcdef");
         // un hueco de verdad entre palabras se conserva, uno solo, aunque lo flanqueen o lo partan caracteres de formato
-        assertThat(ParamSanitizer.clean("Ana ​ Pérez", 100)).isEqualTo("Ana Pérez");
-        assertThat(ParamSanitizer.clean("​ Ana​ ​Pérez ​", 100)).isEqualTo("Ana Pérez");
+        assertThat(ParamSanitizer.clean("Ana \u200b Pérez", 100)).isEqualTo("Ana Pérez");
+        assertThat(ParamSanitizer.clean("\u200b Ana\u200b \u200bPérez \u200b", 100)).isEqualTo("Ana Pérez");
         // un valor que solo tenía caracteres de formato queda vacío
-        assertThat(ParamSanitizer.clean("​‮﻿", 100)).isEmpty();
+        assertThat(ParamSanitizer.clean("\u200b\u202e\ufeff", 100)).isEmpty();
         // no cuentan para el tope: este se aplica a lo que queda
-        assertThat(ParamSanitizer.clean("​".repeat(50) + "abcdefgh", 5)).isEqualTo("abcde");
+        assertThat(ParamSanitizer.clean("\u200b".repeat(50) + "abcdefgh", 5)).isEqualTo("abcde");
         // efecto conocido: también se va el ZWJ que une los emoji de una secuencia (cada uno queda suelto)
-        assertThat(ParamSanitizer.clean("👨‍👩", 10)).isEqualTo("👨👩");
+        assertThat(ParamSanitizer.clean("👨\u200d👩", 10)).isEqualTo("👨👩");
     }
 
     @Test

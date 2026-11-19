@@ -141,7 +141,7 @@ class PagoPluxConfigProviderTest extends BillingTestSupport {
     @Test
     void anEstablishmentNameThatSanitizesToNothingMakesTheConfigNotReady() {
         // al Paybox el nombre viaja saneado (PayboxRename): uno que se queda sin nada dejaría la configuración «lista» con un parámetro vacío
-        for (String name : new String[] {"&&&", "{}", "<>", "&= {}<>", " & ", "​‮"}) {
+        for (String name : new String[] {"&&&", "{}", "<>", "&= {}<>", " & ", "\u200b\u202e"}) {
             PagoPluxConfig c = new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", name, "cliente", "secreto-1234", 400, 30, "BASE0");
             assertThat(c.ready()).as("nombre «%s»", name).isFalse();
             assertThat(c.missing()).as("nombre «%s»", name).containsExactly(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME);

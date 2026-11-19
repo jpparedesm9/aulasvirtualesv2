@@ -291,8 +291,9 @@ class SettingRegistryTest {
 
     @Test
     void settingRegistryRejectsAnEstablishmentNameWithoutLettersOrDigits() {
-        // al Paybox el nombre viaja saneado (sin & = { } < >): uno sin ninguna letra ni dígito no dejaría nada que mostrar
-        for (String name : new String[] {"&&&", "{}", "<>", "&= {}<>", "---", "...", "  ", "😀", "​"}) {
+        // al Paybox el nombre viaja saneado (sin & = { } < >): uno sin ninguna letra ni dígito no dejaría nada que mostrar. Un valor en blanco
+        // no está aquí: nunca llega al validador, borra el ajuste (PlatformSettingServiceTest#aBlankEstablishmentNameClearsTheSettingInsteadOfBeingValidated)
+        for (String name : new String[] {"&&&", "{}", "<>", "&= {}<>", "---", "...", "😀", "\u200b"}) {
             assertThat(err(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, name)).as("nombre «%s»", name).contains("letra");
         }
         // basta con una letra o un dígito en cualquier alfabeto, aunque haya signos alrededor

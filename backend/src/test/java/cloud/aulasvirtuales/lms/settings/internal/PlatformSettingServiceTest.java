@@ -88,6 +88,26 @@ class PlatformSettingServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aBlankEstablishmentNameClearsTheSettingInsteadOfBeingValidated() {
+        // el validador del nombre del establecimiento rechaza uno sin letra ni dígito, pero un valor en blanco nunca llega a él: por el camino real de
+        // actualización borra el ajuste (como cualquier ajuste de texto que no es secreto), y la validación previa lo deja pasar
+        String key = SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME;
+        for (String blank : new String[] {"", "  ", "\t "}) {
+            settings.update(actor, Map.of(key, "Aulas Virtuales"));
+            assertThat(settings.fresh().values()).as("antes de «%s»", blank).containsEntry(key, "Aulas Virtuales");
+
+            settings.validate(key, blank);   // en blanco: sin error
+            settings.update(actor, Map.of(key, blank));
+
+            assertThat(settings.fresh().values()).as("tras «%s»", blank).doesNotContainKey(key);
+        }
+        // y un valor que NO está en blanco pero no tiene letra ni dígito sigue rechazado por ese camino, sin tocar lo guardado
+        settings.update(actor, Map.of(key, "Aulas Virtuales"));
+        assertThatThrownBy(() -> settings.update(actor, Map.of(key, "&&&"))).isInstanceOf(DomainException.class);
+        assertThat(settings.fresh().values()).containsEntry(key, "Aulas Virtuales");
+    }
+
+    @Test
     void invalidValueRollsBackTheWholeUpdate() {
         assertThatThrownBy(() -> settings.update(actor, Map.of(SettingKeys.STORAGE_BUCKET, "good-bucket", SettingKeys.STORAGE_ENDPOINT, "ftp://nope")))
                 .isInstanceOf(DomainException.class);

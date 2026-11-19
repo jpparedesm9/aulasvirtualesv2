@@ -775,8 +775,10 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         UUID q = paidQuarantineRow();
         String tx = tx();
         String note = "Verificado en el panel";
-        // (id_transaccion, importe, nota, campo que debe señalar). Los caracteres invisibles van en medio del id (al final los quitaría el
-        // recorte de espacios): BEL (control, Cc), espacio de ancho cero y marca de dirección RLO (formato, Cf) y separador de línea (Zl)
+        // (id_transaccion, importe, nota, campo que debe señalar). Los caracteres invisibles van en medio del id: BEL (control, Cc), espacio
+        // de ancho cero y marca de dirección RLO (formato, Cf) y separador de línea (Zl). El recorte de espacios (strip()) solo quita el
+        // espacio en blanco de los extremos, que incluye el Zl pero NO el BEL ni los de formato: un espacio de ancho cero al final lo
+        // rechaza la comprobación de caracteres ocultos, no el recorte (de ahí el caso con U+200B al final)
         Object[][] bad = {
                 {null, 700, note, "transactionId"},
                 {"", 700, note, "transactionId"},
@@ -786,6 +788,7 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
                 {"ab\u200bcd" + tx, 700, note, "transactionId"},
                 {"ab\u202ecd" + tx, 700, note, "transactionId"},
                 {"ab\u2028cd" + tx, 700, note, "transactionId"},
+                {tx + "\u200b", 700, note, "transactionId"},
                 {tx, 0, note, "amountCents"},
                 {tx, -5, note, "amountCents"},
                 {tx, null, note, "amountCents"},
@@ -811,6 +814,68 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         assertThat(audits("pagoplux.inbox.register", q)).isEmpty();
         // un objeto vacío también es una petición inválida (falta el id_transaccion), no un 500
         assertThat(platformPost(URI + "/quarantine/" + q + "/register", "{}").getResponse().getStatus()).isEqualTo(422);
+    }
+
+    @Test
+    void registerWithAnExplicitNullNoteIs422WithTheFieldName() {
+        // M-T2-4: {"note":null} (distinto de omitir el campo) también es 422 con field=note; el id y el importe son válidos
+        UUID q = paidQuarantineRow();
+        String tx = tx();
+
+        MvcTestResult r = platformPost(URI + "/quarantine/" + q + "/register", "{\"transactionId\":\"" + tx + "\",\"amountCents\":700,\"note\":null}");
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(422);
+        assertThat(TenantApi.<String>json(r, "$.field")).isEqualTo("note");
+        assertThat(noticesOf(tx)).isZero();
+        assertThat(resolved(q)).isFalse();
+        assertThat(audits("pagoplux.inbox.register", q)).isEmpty();
+    }
+
+    /** Cuerpo de «Registrar aviso» con el importe escrito tal cual en el JSON (un decimal o un entero fuera de rango no caben en un {@link Integer}). */
+    private MvcTestResult registerWithRawAmount(UUID quarantineId, String transactionId, String rawAmount) {
+        return platformPost(URI + "/quarantine/" + quarantineId + "/register",
+                "{\"transactionId\":\"" + transactionId + "\",\"amountCents\":" + rawAmount + ",\"note\":\"Verificado en el panel\"}");
+    }
+
+    @Test
+    void registerRejectsAFractionalAmountAs422InsteadOfTruncatingIt() {
+        // M-T1-1 (P8): es dinero que teclea la persona; 12.9 no puede acabar guardado como 12
+        UUID q = paidQuarantineRow();
+        String tx = tx();
+
+        for (String raw : List.of("12.9", "12.5", "0.4", "1e-1")) {
+            MvcTestResult r = registerWithRawAmount(q, tx, raw);
+            assertThat(r.getResponse().getStatus()).as(raw).isEqualTo(422);
+            assertThat(TenantApi.<String>json(r, "$.field")).as(raw).isEqualTo("amountCents");
+        }
+
+        // un 422 no deja nada hecho: ni aviso, ni fila resuelta, ni auditoría
+        assertThat(noticesOf(tx)).isZero();
+        assertThat(resolved(q)).isFalse();
+        assertThat(audits("pagoplux.inbox.register", q)).isEmpty();
+        // un entero escrito con decimales a cero sigue siendo un entero: 12.0 son 12 centavos exactos
+        assertThat(registerWithRawAmount(q, tx, "12.0").getResponse().getStatus()).isEqualTo(200);
+        assertThat(event(tx).amountCents()).isEqualTo(12);
+    }
+
+    @Test
+    void registerRejectsAnAmountBeyondTheIntegerRangeAs422InsteadOfAFrameworkError() {
+        // M-T1-1 (P8): 3000000000 no cabe en un int; debe ser 422 con field=amountCents, no el 400 del framework
+        UUID q = paidQuarantineRow();
+        String tx = tx();
+
+        for (String raw : List.of("3000000000", "2147483648", "99999999999999999999")) {
+            MvcTestResult r = registerWithRawAmount(q, tx, raw);
+            assertThat(r.getResponse().getStatus()).as(raw).isEqualTo(422);
+            assertThat(TenantApi.<String>json(r, "$.field")).as(raw).isEqualTo("amountCents");
+        }
+
+        assertThat(noticesOf(tx)).isZero();
+        assertThat(resolved(q)).isFalse();
+        assertThat(audits("pagoplux.inbox.register", q)).isEmpty();
+        // el tope es exacto: Integer.MAX_VALUE centavos sí se acepta
+        assertThat(registerWithRawAmount(q, tx, String.valueOf(Integer.MAX_VALUE)).getResponse().getStatus()).isEqualTo(200);
+        assertThat(event(tx).amountCents()).isEqualTo(Integer.MAX_VALUE);
     }
 
     @Test
@@ -982,6 +1047,20 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         // el tope son 500 caracteres exactos
         assertThat(sendToReview(i.id(), "x".repeat(500)).getResponse().getStatus()).isEqualTo(200);
         assertThat(reload(i).note()).isEqualTo(MANUAL_REVIEW_PREFIX + "x".repeat(500));
+    }
+
+    @Test
+    void sendToReviewWithAnExplicitNullNoteIs422WithTheFieldName() {
+        // M-T2-4: {"note":null} (distinto de omitir el campo) también es 422 con field=note y no deja nada hecho
+        Intent i = stuckClaimed();
+
+        MvcTestResult r = platformPost(URI + "/intents/" + i.id() + "/review", "{\"note\":null}");
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(422);
+        assertThat(TenantApi.<String>json(r, "$.field")).isEqualTo("note");
+        assertThat(reload(i).status()).isEqualTo("CLAIMED");
+        assertThat(reload(i).note()).isNull();
+        assertThat(audits("pagoplux.inbox.review", i.id())).isEmpty();
     }
 
     @Test

@@ -190,7 +190,7 @@ public class PagoPluxEventStore {
      * y {@value #QUARANTINE_MAX_STATE} caracteres, o nulos si no queda nada; un importe no positivo no se guarda. No toca avisos ni pedidos.
      *
      * @return el id de la fila
-     * @throws IllegalArgumentException si {@code reason} es {@link Reason#UNKNOWN} (solo de lectura): antes de tocar la base
+     * @throws IllegalArgumentException si {@code reason} es {@link Reason#UNKNOWN} (solo de lectura): antes de ejecutar SQL
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public UUID quarantine(Reason reason, List<String> failingFields, String transactionId, String state, Integer amountCents, int bodySize) {

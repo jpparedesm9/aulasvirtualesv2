@@ -239,7 +239,8 @@ class PlatformPagoPluxControllerTest extends BillingTestSupport {
 
     @Test
     void anEstablishmentNameWithoutLettersOrDigitsIs422AndAValidOneIsStored() {
-        // 422 como el resto de validadores (la excepción de dominio lleva la clave del ajuste; la respuesta no repite el valor); no se guarda nada
+        // 422 como el resto de validadores (la excepción de dominio lleva la clave del ajuste en sus args y esos args no repiten el valor, que es
+        // lo único que se afirma sobre el texto del error); no se guarda nada
         for (String name : new String[] {"&&&", "{}", "---"}) {
             MvcTestResult r = platformPut(URI, "{\"establishmentName\":\"" + name + "\"}");
             assertThat(r.getResponse().getStatus()).as("nombre «%s»", name).isEqualTo(422);
