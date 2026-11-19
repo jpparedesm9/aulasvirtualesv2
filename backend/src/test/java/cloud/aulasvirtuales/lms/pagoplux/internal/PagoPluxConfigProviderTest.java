@@ -7,6 +7,7 @@ import cloud.aulasvirtuales.lms.pagoplux.PagoPluxStatus;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -97,6 +98,41 @@ class PagoPluxConfigProviderTest extends BillingTestSupport {
         assertThat(provider.current().ready()).isTrue();
         assertThat(provider.fresh().taxMode()).isEqualTo("BASE0");
         assertThat(provider.fresh().ready()).isTrue();
+    }
+
+    @Test
+    void missingNamesTheAbsentSettingsAndMatchesReady() {
+        assertThat(complete().missing()).isEmpty();
+        assertThat(new PagoPluxConfig(true, "sandbox", null, " ", "cliente", null, null, 30, null).missing()).containsExactly(
+                SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL, SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET,
+                SettingKeys.BILLING_PAGOPLUX_FEE_BP);
+        assertThat(provider.current().missing()).contains(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID);
+        assertThat(provider.current().ready()).isEqualTo(provider.current().missing().isEmpty());
+    }
+
+    @Test
+    void afterApplyingPreviewsAnUpdateWithoutWritingIt() {
+        PagoPluxTestSettings.configure(settings, rootId);
+        // blanco en un ajuste borra; el secreto en blanco se conserva; nulo no cambia; el resto se guarda recortado
+        Map<String, String> changes = new HashMap<>();
+        changes.put(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL, "  ");
+        changes.put(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET, " ");
+        changes.put(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME, null);
+        changes.put(SettingKeys.PAGOPLUX_MODE, " prod ");
+        changes.put(SettingKeys.BILLING_PAGOPLUX_FEE_BP, "250");
+        PagoPluxConfig after = provider.afterApplying(changes);
+        assertThat(after.establishmentEmail()).isNull();
+        assertThat(after.webhookClientSecret()).isEqualTo(PagoPluxTestSettings.WEBHOOK_CLIENT_SECRET);
+        assertThat(after.establishmentName()).isEqualTo(PagoPluxTestSettings.ESTABLISHMENT_NAME);
+        assertThat(after.mode()).isEqualTo("prod");
+        assertThat(after.feeBp()).isEqualTo(250);
+        assertThat(after.missing()).containsExactly(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL);
+        // nada se escribió
+        assertThat(provider.fresh().establishmentEmail()).isEqualTo(PagoPluxTestSettings.ESTABLISHMENT_EMAIL);
+        assertThat(provider.fresh().mode()).isEqualTo("sandbox");
+        assertThat(provider.fresh().feeBp()).isEqualTo(PagoPluxTestSettings.FEE_BP);
+        // borrar el modo vuelve al de por defecto
+        assertThat(provider.afterApplying(Map.of(SettingKeys.PAGOPLUX_MODE, "")).mode()).isEqualTo("sandbox");
     }
 
     @Test

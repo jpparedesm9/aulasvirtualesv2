@@ -64,6 +64,8 @@ public enum ErrorCode {
     COUPON_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.billing.coupon-invalid"),
     COUPON_NOT_APPLICABLE(HttpStatus.CONFLICT, "error.billing.coupon-not-applicable"),
     BILLING_STATE(HttpStatus.CONFLICT, "error.billing.state"),
+    /** Activar PagoPlux sin la configuración completa (o sin la pimienta del hash); los ajustes que faltan van en la propiedad {@code missing}. */
+    PAGOPLUX_INCOMPLETE(HttpStatus.UNPROCESSABLE_CONTENT, "error.pagoplux.incomplete"),
     /** Reembolso del último pago de un miembro no permitido; el motivo va en la propiedad {@code reason} (spec cancelación §4.4). */
     MEMBERSHIP_REFUND_NOT_ALLOWED(HttpStatus.CONFLICT, "error.membership.refund-not-allowed"),
     MAIL_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "error.mail.failed"),

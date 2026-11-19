@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
 
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import java.util.HashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,15 +22,36 @@ public class PagoPluxConfigProvider {
     /** Sin caché: para decidir una escritura o probar con lo recién guardado. */
     public PagoPluxConfig fresh() { return read(true); }
 
-    private PagoPluxConfig read(boolean fresh) {
-        Map<String, String> v;
+    /**
+     * Lo que quedaría configurado al aplicar {@code changes} sobre lo guardado, sin escribir nada: para rechazar una escritura que
+     * dejaría PagoPlux activado e incompleto. Sigue las reglas de {@code PlatformSettings.update}: un valor nulo no cambia nada, uno en
+     * blanco borra el ajuste (y el secreto en blanco se conserva) y los demás se guardan sin espacios sobrantes.
+     */
+    public PagoPluxConfig afterApplying(Map<String, String> changes) {
+        Map<String, String> v = new HashMap<>(stored(true));
+        changes.forEach((key, value) -> {
+            if (value == null) return;
+            String trimmed = value.trim();
+            if (trimmed.isEmpty()) {
+                if (!SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET.equals(key)) v.remove(key);
+            } else v.put(key, trimmed);
+        });
+        return from(v);
+    }
+
+    private PagoPluxConfig read(boolean fresh) { return from(stored(fresh)); }
+
+    private Map<String, String> stored(boolean fresh) {
         try {
-            v = (fresh ? settings.fresh() : settings.snapshot()).values();
+            return (fresh ? settings.fresh() : settings.snapshot()).values();
         } catch (DataAccessException e) {
             // solo la clase: el mensaje podría llevar datos de conexión
             log.warn("No se pudieron leer los ajustes de PagoPlux ({}); cobros sin configurar", e.getClass().getSimpleName());
-            v = Map.of();
+            return Map.of();
         }
+    }
+
+    private static PagoPluxConfig from(Map<String, String> v) {
         return new PagoPluxConfig("true".equals(v.get(SettingKeys.PAGOPLUX_ENABLED)), v.getOrDefault(SettingKeys.PAGOPLUX_MODE, "sandbox"),
                 v.get(SettingKeys.PAGOPLUX_ESTABLISHMENT_EMAIL), v.get(SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME),
                 v.get(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_ID), v.get(SettingKeys.PAGOPLUX_WEBHOOK_CLIENT_SECRET),

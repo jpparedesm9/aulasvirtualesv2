@@ -190,6 +190,13 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void platformPagoPluxTestIsLimitedToTenPerMinute() throws Exception {
+        String path = "/api/platform/settings/pagoplux/test";
+        for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
+        assertThat(post(path, path)).isEqualTo(429);
+    }
+
+    @Test
     void billingCheckoutIsLimitedToTenPerMinutePerIp() throws Exception {
         String path = "/api/tenant/billing/checkout";
         for (int i = 0; i < 10; i++) assertThat(request("POST", path, "203.0.113.50")).isEqualTo(200);
