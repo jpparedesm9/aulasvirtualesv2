@@ -1,6 +1,6 @@
 import { __resetEnvForTests, env } from './env';
 
-const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE', 'STORAGE_ORIGINS', 'MEDIA_CDN_ORIGINS', 'VIDEO_SERVICE_ORIGINS', 'APP_MODE', 'ADMIN_URL', 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET'] as const;
+const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE', 'STORAGE_ORIGINS', 'MEDIA_CDN_ORIGINS', 'VIDEO_SERVICE_ORIGINS', 'SCORM_CONTENT_ORIGIN', 'PAGOPLUX_ORIGINS', 'APP_MODE', 'ADMIN_URL', 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET'] as const;
 
 beforeEach(() => {
   for (const k of KEYS) vi.stubEnv(k, undefined as unknown as string);
@@ -22,6 +22,7 @@ describe('env', () => {
       MEDIA_CDN_ORIGINS: '',
       VIDEO_SERVICE_ORIGINS: '',
       SCORM_CONTENT_ORIGIN: '',
+      PAGOPLUX_ORIGINS: '',
       COOKIE_SECURE: true,
       APP_MODE: 'all',
       ADMIN_URL: '',
@@ -53,6 +54,10 @@ describe('env', () => {
   it('reads STORAGE_ORIGINS as a raw space-separated string', () => {
     vi.stubEnv('STORAGE_ORIGINS', 'https://s3.a https://s3.b');
     expect(env().STORAGE_ORIGINS).toBe('https://s3.a https://s3.b');
+  });
+  it('reads PAGOPLUX_ORIGINS as a raw string (the proxy filters it)', () => {
+    vi.stubEnv('PAGOPLUX_ORIGINS', 'https://a.pagoplux.com, https://b.example');
+    expect(env().PAGOPLUX_ORIGINS).toBe('https://a.pagoplux.com, https://b.example');
   });
   it('strips trailing slashes from API_BASE_URL', () => {
     vi.stubEnv('API_BASE_URL', 'https://api.example.com//');

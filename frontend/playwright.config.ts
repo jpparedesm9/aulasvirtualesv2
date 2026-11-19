@@ -40,6 +40,8 @@ export default defineConfig({
       STORAGE_ORIGINS: storageOrigins,
       VIDEO_SERVICE_ORIGINS: videoServiceOrigins,
       SCORM_CONTENT_ORIGIN: scormContentOrigin,
+      // Página de pago (/pagar): orígenes extra de la CSP además de los fijos del Paybox y jQuery.
+      PAGOPLUX_ORIGINS: process.env.E2E_PAGOPLUX_ORIGINS ?? '',
     },
   },
   // E2E_CHROMIUM: ruta a un Chromium ya instalado (entornos sin acceso a la descarga de Playwright).

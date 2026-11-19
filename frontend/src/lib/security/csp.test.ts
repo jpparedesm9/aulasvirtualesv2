@@ -83,6 +83,48 @@ describe('buildCsp', () => {
     const both = buildCsp('n', { imgOrigins: [], connectOrigins: [], realtimeOrigins: ['https://sfu.example'] }, { blobMedia: true });
     expect(both).toContain("media-src 'self' blob:;");
   });
+  describe('payment origins (/pagar)', () => {
+    const directive = (policy: string, name: string) => policy.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+    const PAY = ['https://paybox.example', 'https://code.example'];
+
+    it('paymentOriginsExtendAllRelevantDirectives', () => {
+      const c = buildCsp('n', { imgOrigins: ['https://s3.example'], connectOrigins: ['https://s3.example'], paymentOrigins: PAY });
+      for (const name of ['script-src', 'style-src', 'font-src', 'img-src', 'connect-src', 'frame-src', 'form-action']) {
+        for (const o of PAY) expect(directive(c, name)).toContain(o);
+      }
+      // el nonce y 'strict-dynamic' siguen; nada de 'unsafe-eval' ni de 'unsafe-inline' en scripts
+      expect(directive(c, 'script-src')).toBe("script-src 'self' 'nonce-n' 'strict-dynamic' https://paybox.example https://code.example");
+      expect(c).not.toContain('unsafe-eval');
+      expect(directive(c, 'style-src')).toBe("style-src 'self' 'nonce-n' https://paybox.example https://code.example");
+      expect(directive(c, 'form-action')).toBe("form-action 'self' https://paybox.example https://code.example");
+      // el resto de directivas no cambia
+      for (const name of ['default-src', 'media-src', 'frame-ancestors', 'base-uri', 'object-src', 'style-src-attr']) {
+        for (const o of PAY) expect(directive(c, name)).not.toContain(o);
+      }
+      expect(c).toContain("frame-ancestors 'none'");
+    });
+
+    it('drops empty and duplicate payment origins', () => {
+      const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], paymentOrigins: ['', '  ', 'https://a.example', 'https://a.example'] });
+      expect(directive(c, 'frame-src').match(/https:\/\/a\.example/g)).toHaveLength(1);
+    });
+
+    it('noPaymentOriginsMeansUnchangedPolicy', () => {
+      const base = { imgOrigins: ['https://s3.example'], connectOrigins: ['https://s3.example'], frameOrigins: ['https://s3.example'] };
+      for (const opts of [{}, { dev: true }, { blobMedia: true, blobFrames: true }]) {
+        expect(buildCsp('n', { ...base, paymentOrigins: [] }, opts)).toBe(buildCsp('n', base, opts));
+        expect(buildCsp('n', { ...base, paymentOrigins: ['', ' '] }, opts)).toBe(buildCsp('n', base, opts));
+      }
+      // la política de hoy, literal
+      expect(buildCsp('n', { imgOrigins: [], connectOrigins: [], paymentOrigins: [] })).toBe(
+        "default-src 'self'; script-src 'self' 'nonce-n' 'strict-dynamic'; style-src 'self' 'nonce-n'; style-src-attr 'unsafe-inline'; "
+        + "img-src 'self' data: https://i.ytimg.com; font-src 'self'; connect-src 'self' https://video.bunnycdn.com; "
+        + "frame-src 'self' https://www.youtube-nocookie.com https://player.mediadelivery.net; media-src 'self'; frame-ancestors 'none'; "
+        + "base-uri 'self'; form-action 'self'; object-src 'none';",
+      );
+    });
+  });
+
   it('other routes keep the policy without worker-src, blob media or realtime hosts', () => {
     const c = buildCsp('n', { imgOrigins: [], connectOrigins: ['https://s3.example'] });
     expect(c).not.toContain('worker-src');

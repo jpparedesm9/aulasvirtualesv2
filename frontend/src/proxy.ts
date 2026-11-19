@@ -5,6 +5,7 @@ import { COOKIE } from '@/lib/auth/cookies';
 import { isExpired } from '@/lib/auth/jwt';
 import { applyCookies, clearSessionCookies } from '@/lib/auth/session';
 import { hasRetryMark, stripMarks } from '@/lib/auth/retry-mark';
+import { DEFAULT_PAGOPLUX_ORIGINS, isPaymentPath } from '@/lib/pagoplux/origins';
 
 /**
  * Proxy de Next (antes middleware):
@@ -80,7 +81,11 @@ export function proxy(request: NextRequest) {
   // Contenido SCORM (SCORM_CONTENT_ORIGIN): el reproductor incrusta la contenedora del Worker de contenido. Solo frame-src y en toda página de la
   // institución (se llega al reproductor navegando en el cliente desde el aula); nunca script-src, connect-src, img-src ni media-src.
   const scormContent = kind === 'tenant' ? parseOrigins(process.env.SCORM_CONTENT_ORIGIN) : [];
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: [...videoService, ...scormContent], ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames, blobMedia });
+  // Página de pago de PagoPlux (`/pagar` exacto o `/pagar/…`, solo en una institución): el Paybox y jQuery más PAGOPLUX_ORIGINS (solo https
+  // estricto). Se entra con navegación completa: la CSP es la del documento, así que el resto de páginas nunca la heredan (spec §7).
+  const inPayment = kind === 'tenant' && isPaymentPath(url.pathname);
+  const paymentOrigins = inPayment ? [...DEFAULT_PAGOPLUX_ORIGINS, ...parseOrigins(process.env.PAGOPLUX_ORIGINS).filter(strictHttps)] : [];
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: [...videoService, ...scormContent], ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}), ...(paymentOrigins.length > 0 ? { paymentOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming, blobFrames, blobMedia });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
 
@@ -138,6 +143,8 @@ export function proxy(request: NextRequest) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   // La sala necesita cámara, micrófono y compartir pantalla del propio origen; en el resto de rutas siguen desactivados.
+  // La página de pago lleva datos de facturación del pagador: ni el navegador ni un intermediario la guardan (spec §5).
+  if (inPayment) response.headers.set('Cache-Control', 'no-store');
   response.headers.set('Permissions-Policy', inMeeting ? 'camera=(self), microphone=(self), display-capture=(self), geolocation=()' : 'camera=(), microphone=(), geolocation=()');
   return response;
 }

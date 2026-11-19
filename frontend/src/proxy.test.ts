@@ -474,6 +474,68 @@ describe('proxy app modes', () => {
     });
   });
 
+  describe('payment page (/pagar)', () => {
+    const cookie = () => `av_at=${jwt(future())}; av_kind=USER`;
+    const DEFAULTS = ['https://sandbox-paybox.pagoplux.com', 'https://paybox.pagoplux.com', 'https://code.jquery.com'];
+    const directive = (policy: string, name: string) => policy.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+    const cspOf = (res: Response) => res.headers.get('content-security-policy') ?? '';
+
+    it('pagarRouteGetsPaymentOrigins', async () => {
+      for (const path of ['/pagar?purpose=MEMBERSHIP&ref=s1&return=%2Fprofile%2Fmembership', '/pagar', '/pagar/']) {
+        const res = await proxy(tenantReq(path));
+        expect(rewrittenTo(res)).toContain('/tenant/pagar');
+        const csp = cspOf(res);
+        for (const name of ['script-src', 'style-src', 'font-src', 'img-src', 'connect-src', 'frame-src', 'form-action']) {
+          for (const o of DEFAULTS) expect(directive(csp, name)).toContain(o);
+        }
+        expect(csp).not.toContain('unsafe-eval');
+        // la petición lleva la misma CSP (Next firma sus scripts con ese nonce)
+        expect(requestHeader(res, 'content-security-policy')).toBe(csp);
+      }
+    });
+
+    it('adds well-formed https PAGOPLUX_ORIGINS and drops the rest', async () => {
+      process.env.PAGOPLUX_ORIGINS = "https://extra.pagoplux.com, http://plain.example https://a.example'x;script-src basura https://fonts.example/path";
+      try {
+        const csp = cspOf(await proxy(tenantReq('/pagar')));
+        expect(directive(csp, 'frame-src')).toContain('https://extra.pagoplux.com');
+        expect(directive(csp, 'font-src')).toContain('https://fonts.example');
+        expect(csp).not.toContain('fonts.example/path');
+        expect(csp).not.toContain('plain.example');
+        expect(csp).not.toContain('a.example');
+        expect(csp.match(/script-src /g)).toHaveLength(1);
+        // nunca fuera de /pagar
+        expect(cspOf(await proxy(tenantReq('/unirse')))).not.toContain('extra.pagoplux.com');
+      } finally { delete process.env.PAGOPLUX_ORIGINS; }
+    });
+
+    it('otherRoutesDoNotGetPaymentOrigins', async () => {
+      for (const path of ['/', '/admin/billing', '/unirse', '/unirse/retorno?sub=x', '/profile/membership', '/pagarx', '/pagar-algo', '/pagar.js', '/x/pagar', '/courses/pagar']) {
+        const res = await proxy(tenantReq(path, cookie()));
+        expect(redirectedTo(res)).toBe('');
+        const csp = cspOf(res);
+        expect(csp).toContain("script-src 'self' 'nonce-");
+        expect(csp).not.toContain('pagoplux');
+        expect(csp).not.toContain('code.jquery.com');
+        expect(directive(csp, 'form-action')).toBe("form-action 'self'");
+      }
+    });
+
+    it('platformHostsNeverGetPaymentOrigins', async () => {
+      const csp = cspOf(await proxy(platformReq('/pagar?purpose=PLAN&ref=BASIC%3AMONTHLY')));
+      expect(csp).toContain("script-src 'self' 'nonce-");
+      expect(csp).not.toContain('pagoplux');
+      expect(csp).not.toContain('code.jquery.com');
+    });
+
+    it('pagarGetsNoStore', async () => {
+      expect((await proxy(tenantReq('/pagar?purpose=PLAN&ref=BASIC%3AMONTHLY'))).headers.get('cache-control')).toBe('no-store');
+      expect((await proxy(tenantReq('/pagar/'))).headers.get('cache-control')).toBe('no-store');
+      expect((await proxy(tenantReq('/unirse'))).headers.get('cache-control')).toBeNull();
+      expect((await proxy(tenantReq('/pagarx'))).headers.get('cache-control')).toBeNull();
+    });
+  });
+
   describe('meetings (/meet/*)', () => {
     const cookie = () => `av_at=${jwt(future())}; av_kind=USER`;
     const REALTIME = 'https://*.realtime.example wss://*.realtime.example';

@@ -5965,5 +5965,46 @@
         "staff": { "yourChoice": "Their choice", "yourAnswer": "Their answer: {answer}", "yourMatch": "Their answer", "yourOrder": "Their order" }
       }
     }
+  },
+  "pagar": {
+    "title": "Pay with PagoPlux",
+    "purpose": { "PLAN": "Institution plan", "PACK": "Institution pack", "MEMBERSHIP": "Membership" },
+    "billingTitle": "Billing details",
+    "billingHelp": "PagoPlux uses them for the payment receipt. We do not store them.",
+    "identification": "Cédula or RUC",
+    "identificationHelp": "10-digit cédula or personal RUC (13 digits ending in 001).",
+    "name": "Full name",
+    "phone": "Phone",
+    "address": "Address",
+    "email": "Email",
+    "continue": "Continue to payment",
+    "spanishOnly": "The PagoPlux payment window is only available in Spanish.",
+    "ready": "All set. Press “Pay” to open the secure PagoPlux window.",
+    "pay": "Pay",
+    "loading": "Preparing the payment…",
+    "processing": "Processing the payment. Do not close this page: we are waiting for PagoPlux to confirm it.",
+    "paidTitle": "Payment confirmed",
+    "paid": "PagoPlux confirmed the payment. You can go back now.",
+    "reviewTitle": "Payment under review",
+    "review": "We received the payment notice, but it needs a manual review before it is credited. Do not pay again: we will let you know.",
+    "expiredTitle": "The order expired",
+    "expired": "The payment order expired without receiving the payment. Go back and start it again.",
+    "back": "Back",
+    "errors": {
+      "required": "This field is required.",
+      "tooLong": "It is too long.",
+      "emailInvalid": "Enter a valid email.",
+      "identification": "The cédula or RUC is not valid.",
+      "notConfigured": "PagoPlux payments are not available right now.",
+      "conflict": "This payment cannot start: an active subscription or payment prevents it.",
+      "invalid": "Check the billing details: PagoPlux cannot accept them.",
+      "rateLimited": "Too many attempts. Wait a moment and try again.",
+      "rateLimitedWait": "Too many attempts. Wait {seconds} s and try again.",
+      "forbidden": "You do not have permission to make this payment.",
+      "scripts": "The PagoPlux payment window could not load. Check your connection and try again.",
+      "callback": "PagoPlux did not confirm the payment. You can try again.",
+      "timeout": "We have not received the PagoPlux confirmation yet. If you were charged, it will be credited in a few minutes: do not pay again and check back later.",
+      "generic": "We could not start the payment. Try again."
+    }
   }
 }
