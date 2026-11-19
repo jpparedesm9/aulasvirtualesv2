@@ -97,14 +97,45 @@ public class PaymentIntentStore {
      */
     @Transactional
     public ClaimResult claim(UUID id, String transactionId) {
-        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))").param("key", "pagoplux:claim:" + transactionId).query((rs, n) -> n).list();
-        Optional<UUID> owner = jdbc.sql("SELECT id FROM payment_intent WHERE transaction_id = :tx").param("tx", transactionId).query(UUID.class).optional();
-        if (owner.isPresent()) return owner.get().equals(id) ? ClaimResult.SAME_CLAIM : ClaimResult.TRANSACTION_TAKEN;
+        Optional<ClaimResult> owned = lockAndCheckOwner(id, transactionId);
+        if (owned.isPresent()) return owned.get();
         int rows = jdbc.sql("""
                 UPDATE payment_intent SET status = 'CLAIMED', transaction_id = :tx, claimed_at = now(), updated_at = now()
                  WHERE id = :id AND status IN ('PENDING','EXPIRED','CLAIMED') AND transaction_id IS NULL""")
                 .param("id", id).param("tx", transactionId).update();
         return rows == 1 ? ClaimResult.CLAIMED : ClaimResult.NOT_CLAIMABLE;
+    }
+
+    /**
+     * Asigna el {@code id_transaccion} de un aviso a un pedido que aún no tiene ninguno, sin reclamo del navegador: el casado automático
+     * (spec §4.5) y la vinculación desde la bandeja del portal. Acepta {@code PENDING} (pasa a {@code CLAIMED}, así un pedido con
+     * transacción ya no caduca), {@code CLAIMED} sin transacción, {@code EXPIRED} y {@code REVIEW} (estos conservan su estado: liquidarlos es
+     * decisión del servicio). Mismas respuestas y mismo cerrojo que {@link #claim}: {@code CLAIMED} si la asignó, {@code SAME_CLAIM} si ya era
+     * suya, {@code TRANSACTION_TAKEN} si es de otro pedido y {@code NOT_CLAIMABLE} si el pedido no existe, ya tiene otra o se está liquidando
+     * o está pagado.
+     */
+    @Transactional
+    public ClaimResult assignTransaction(UUID id, String transactionId) {
+        Optional<ClaimResult> owned = lockAndCheckOwner(id, transactionId);
+        if (owned.isPresent()) return owned.get();
+        int rows = jdbc.sql("""
+                UPDATE payment_intent SET transaction_id = :tx, updated_at = now(),
+                       claimed_at = CASE WHEN status = 'PENDING' THEN now() ELSE claimed_at END,
+                       status = CASE WHEN status = 'PENDING' THEN 'CLAIMED' ELSE status END
+                 WHERE id = :id AND status IN ('PENDING','CLAIMED','EXPIRED','REVIEW') AND transaction_id IS NULL""")
+                .param("id", id).param("tx", transactionId).update();
+        return rows == 1 ? ClaimResult.CLAIMED : ClaimResult.NOT_CLAIMABLE;
+    }
+
+    /**
+     * Serializa las asignaciones de una misma transacción con un cerrojo de aviso de la transacción en curso (el perdedor de una carrera
+     * ve al ganador y no choca con el índice único) y responde si ya tiene dueño. Una transacción vacía es un error del llamador.
+     */
+    private Optional<ClaimResult> lockAndCheckOwner(UUID id, String transactionId) {
+        if (transactionId == null || transactionId.isBlank()) throw new IllegalArgumentException("transactionId vacío");
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))").param("key", "pagoplux:claim:" + transactionId).query((rs, n) -> n).list();
+        Optional<UUID> owner = jdbc.sql("SELECT id FROM payment_intent WHERE transaction_id = :tx").param("tx", transactionId).query(UUID.class).optional();
+        return owner.map(o -> o.equals(id) ? ClaimResult.SAME_CLAIM : ClaimResult.TRANSACTION_TAKEN);
     }
 
     /**
@@ -132,6 +163,26 @@ public class PaymentIntentStore {
     public void markReview(UUID id, String note) {
         jdbc.sql("UPDATE payment_intent SET status = 'REVIEW', note = CAST(:note AS text), updated_at = now() WHERE id = :id AND status IN ('PENDING','CLAIMED','EXPIRED','REVIEW')")
                 .param("id", id).param("note", note).update();
+    }
+
+    /**
+     * Anota el último error de una liquidación a medias sin cambiar el estado (sigue {@code SETTLING} para el reintento). Solo la clase
+     * de la excepción, nunca su mensaje: podría llevar datos. No toca un pedido en otro estado.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void noteSettling(UUID id, String note) {
+        jdbc.sql("UPDATE payment_intent SET note = CAST(:note AS text), updated_at = now() WHERE id = :id AND status = 'SETTLING'")
+                .param("id", id).param("note", note).update();
+    }
+
+    /**
+     * Retoma un {@code SETTLING} sin movimiento desde antes de {@code olderThan} para reintentar su liquidación: quien obtiene {@code true}
+     * reintenta, y como renueva {@code updated_at}, un segundo reintento simultáneo no lo vuelve a tomar.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean retakeSettling(UUID id, Instant olderThan) {
+        return jdbc.sql("UPDATE payment_intent SET updated_at = now() WHERE id = :id AND status = 'SETTLING' AND updated_at < :older")
+                .param("id", id).param("older", odt(olderThan)).update() == 1;
     }
 
     /** Caduca los {@code PENDING} cuyo plazo ya venció (un pedido reclamado o en liquidación espera su aviso). Devuelve cuántos. */

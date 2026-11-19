@@ -58,6 +58,23 @@ public class PagoPluxEventStore {
                 .query(PagoPluxEventStore::map).optional();
     }
 
+    @Transactional(readOnly = true)
+    public Optional<Event> byId(UUID id) {
+        return jdbc.sql("SELECT " + COLS + " FROM pagoplux_event WHERE id = :id").param("id", id).query(PagoPluxEventStore::map).optional();
+    }
+
+    /**
+     * Avisos sin cerrar recibidos antes de {@code olderThan} y después de {@code since}, el más reciente primero: los que la liquidación no
+     * llegó a cerrar (caída a medias) y los que quedaron sin casar, para reintentarlos.
+     */
+    @Transactional(readOnly = true)
+    public List<Event> unprocessed(Instant olderThan, Instant since, int limit) {
+        return jdbc.sql("SELECT " + COLS + " FROM pagoplux_event WHERE processed_at IS NULL AND received_at < :older AND received_at > :since"
+                        + " ORDER BY received_at DESC LIMIT :limit")
+                .param("older", PaymentIntentStore.odt(olderThan)).param("since", PaymentIntentStore.odt(since)).param("limit", limit)
+                .query(PagoPluxEventStore::map).list();
+    }
+
     /** Casa el aviso con el pedido (queda constancia aunque el pedido no llegue a liquidarse). */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void link(UUID eventId, UUID intentId) {

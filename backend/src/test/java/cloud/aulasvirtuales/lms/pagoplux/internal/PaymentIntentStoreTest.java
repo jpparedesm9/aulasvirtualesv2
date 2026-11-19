@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.ClaimResult;
@@ -325,6 +326,86 @@ class PaymentIntentStoreTest extends BillingTestSupport {
 
         assertThat(found).extracting(Intent::id).contains(stuck.id()).doesNotContain(fresh.id(), oldPending.id());
         assertThat(found).extracting(Intent::status).containsOnly("SETTLING");
+    }
+
+    @Test
+    void claimRejectsAMissingTransactionId() {
+        Intent i = pending();
+
+        for (String blank : new String[] {null, "", "   "}) {
+            assertThatThrownBy(() -> intents.claim(i.id(), blank)).as("[%s]", blank).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(reload(i).status()).isEqualTo("PENDING");
+        assertThat(reload(i).transactionId()).isNull();
+    }
+
+    @Test
+    void assignTransactionAcceptsOpenIntentsWithoutTransaction() {
+        // el casado sin reclamo y la bandeja del portal: PENDING pasa a CLAIMED; CLAIMED sin transacción, EXPIRED y REVIEW conservan su estado
+        Intent pending = pending();
+        String tx = tx();
+        assertThat(intents.assignTransaction(pending.id(), tx)).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(reload(pending).status()).isEqualTo("CLAIMED");
+        assertThat(reload(pending).transactionId()).isEqualTo(tx);
+        assertThat(reload(pending).claimedAt()).isNotNull();
+
+        for (String status : List.of("CLAIMED", "EXPIRED", "REVIEW")) {
+            Intent i = insert(status);
+            String other = tx();
+            assertThat(intents.assignTransaction(i.id(), other)).as(status).isEqualTo(ClaimResult.CLAIMED);
+            assertThat(reload(i).status()).as(status).isEqualTo(status);
+            assertThat(reload(i).transactionId()).as(status).isEqualTo(other);
+        }
+    }
+
+    @Test
+    void assignTransactionRespectsTheOwnerAndTheSettledStates() {
+        Intent owner = pending();
+        String tx = tx();
+        intents.claim(owner.id(), tx);
+
+        assertThat(intents.assignTransaction(owner.id(), tx)).isEqualTo(ClaimResult.SAME_CLAIM);
+        assertThat(intents.assignTransaction(pending().id(), tx)).isEqualTo(ClaimResult.TRANSACTION_TAKEN);
+        // ya tiene otra transacción, o se está liquidando o ya está pagado: no se toca
+        assertThat(intents.assignTransaction(owner.id(), tx())).isEqualTo(ClaimResult.NOT_CLAIMABLE);
+        for (String status : List.of("SETTLING", "PAID")) {
+            Intent i = insert(status);
+            assertThat(intents.assignTransaction(i.id(), tx())).as(status).isEqualTo(ClaimResult.NOT_CLAIMABLE);
+            assertThat(reload(i).transactionId()).as(status).isNull();
+        }
+        assertThat(intents.assignTransaction(UUID.randomUUID(), tx())).isEqualTo(ClaimResult.NOT_CLAIMABLE);
+        assertThatThrownBy(() -> intents.assignTransaction(owner.id(), " ")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(reload(owner).transactionId()).isEqualTo(tx);
+    }
+
+    @Test
+    void noteSettlingWritesTheNoteWithoutChangingTheStatus() {
+        Intent settling = insert("SETTLING");
+        Intent open = pending();
+
+        intents.noteSettling(settling.id(), "java.lang.IllegalStateException");
+        intents.noteSettling(open.id(), "no debe aplicarse");
+
+        assertThat(reload(settling).status()).isEqualTo("SETTLING");
+        assertThat(reload(settling).note()).isEqualTo("java.lang.IllegalStateException");
+        // solo en un pedido que se está liquidando
+        assertThat(reload(open).note()).isNull();
+    }
+
+    @Test
+    void retakeSettlingGatesARetryOnAStuckIntent() {
+        Instant expires = now.plus(Duration.ofHours(2));
+        Intent stuck = insert("SETTLING", 2500, hash(), now.minus(Duration.ofMinutes(10)), expires, tx());
+        Intent fresh = insert("SETTLING", 2500, hash(), now.minus(Duration.ofSeconds(10)), expires, tx());
+        Intent oldPending = insert("PENDING", 2500, hash(), now.minus(Duration.ofMinutes(10)), expires, null);
+        Instant older = now.minus(Duration.ofMinutes(2));
+
+        assertThat(intents.retakeSettling(stuck.id(), older)).isTrue();
+        // el que lo retoma renueva updated_at: un segundo reintento simultáneo no lo vuelve a tomar
+        assertThat(intents.retakeSettling(stuck.id(), older)).isFalse();
+        assertThat(intents.retakeSettling(fresh.id(), older)).isFalse();
+        assertThat(intents.retakeSettling(oldPending.id(), older)).isFalse();
+        assertThat(reload(stuck).status()).isEqualTo("SETTLING");
     }
 
     @Test

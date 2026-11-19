@@ -109,6 +109,36 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
     }
 
     @Test
+    void byIdReadsTheEvent() {
+        Event e = event(tx(), "PAGADO");
+        events.insertIfAbsent(e);
+
+        assertThat(events.byId(e.id())).contains(e);
+        assertThat(events.byId(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void unprocessedListsOnlyOpenEventsInsideTheRetryWindow() {
+        // el reintento de la liquidación: avisos sin cerrar recibidos antes de «older» y después de «since», el más reciente primero
+        Instant older = now.minus(Duration.ofMinutes(2));
+        Instant since = now.minus(Duration.ofHours(24));
+        Event due = new Event(UUID.randomUUID(), tx(), "PAGADO", 2500, "h", null, null, null, null, null, now.minus(Duration.ofMinutes(10)), null, null, null);
+        Event dueLinked = new Event(UUID.randomUUID(), tx(), "PAGADO", 2500, "h", null, null, null, null, null, now.minus(Duration.ofMinutes(5)), null, null, null);
+        Event tooFresh = new Event(UUID.randomUUID(), tx(), "PAGADO", 2500, "h", null, null, null, null, null, now.minus(Duration.ofSeconds(10)), null, null, null);
+        Event tooOld = new Event(UUID.randomUUID(), tx(), "PAGADO", 2500, "h", null, null, null, null, null, now.minus(Duration.ofHours(25)), null, null, null);
+        Event closed = new Event(UUID.randomUUID(), tx(), "PAGADO", 2500, "h", null, null, null, null, null, now.minus(Duration.ofMinutes(10)), null, null, null);
+        for (Event e : new Event[] {due, dueLinked, tooFresh, tooOld, closed}) events.insertIfAbsent(e);
+        events.link(dueLinked.id(), UUID.randomUUID());
+        events.markProcessed(closed.id(), null);
+
+        var found = events.unprocessed(older, since, 1000).stream().map(Event::id).toList();
+
+        assertThat(found).contains(due.id(), dueLinked.id()).doesNotContain(tooFresh.id(), tooOld.id(), closed.id());
+        assertThat(found.indexOf(dueLinked.id())).isLessThan(found.indexOf(due.id()));
+        assertThat(events.unprocessed(older, since, 1)).hasSize(1);
+    }
+
+    @Test
     void writesAreDurableWhenTheCallerRollsBack() {
         // como PayPalEventStore: la fila del aviso existe aunque el procesamiento falle después (el webhook responde 500 y se reintenta)
         String tx = tx();
