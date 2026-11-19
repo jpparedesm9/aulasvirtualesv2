@@ -1380,7 +1380,7 @@ Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-
 
 ## PagoPlux, revisión independiente de `main` tras el merge: hallazgos nuevos (2026-11-19)
 
-Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] · [[pagoplux-estudio-de-integracion]] · `docs/deploy.md` §54. Revisión de **solo lectura** de `main` en `8f583846` (merge del PR #4); no se ejecutaron pruebas ni build. Sin críticos verificados: no hay ruta de doble acreditación ni de acceso sin aviso `PAGADO` autenticado. **Veredicto:** sandbox sí (en staging con base propia, tras C6 e I1); producción no hasta cerrar I1–I5, la tarea 17, el RUC societario y el huérfano de PayPal de la sección anterior. Lo que ya estaba en la sección anterior o en el ledger no se repite aquí.
+Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-junto-a-paypal]] · [[pagoplux-estudio-de-integracion]] · `docs/deploy.md` §54. Revisión de **solo lectura** de `main` en `8f583846` (merge del PR #4); no se ejecutaron pruebas ni build. Sin críticos verificados: no hay ruta de doble acreditación ni de acceso sin aviso `PAGADO` autenticado. **Veredicto:** sandbox sí (en staging con base propia, tras I1; C6 ya está en `main`); producción no hasta cerrar I1–I5, la tarea 17, el RUC societario y el huérfano de PayPal de la sección anterior. Lo que ya estaba en la sección anterior o en el ledger no se repite aquí.
 
 **Importantes (antes de activar en producción):**
 
@@ -1392,7 +1392,7 @@ Contexto: [[0009-integracion-pagoplux]] · [[0125-pagoplux-procesador-principal-
 - [ ] **I6 — Estados distintos de `PAGADO` se cierran fuera de la bandeja (S; sube la prioridad del Ruling I4 del ledger).** Un éxito con otro texto (el panel dice «Aprobada») o un reverso de un pedido ya `PAID` solo dejan un `WARN`. Cuarta lista en la bandeja, «avisos con otro estado», resaltando los de pedidos `PAID`. **Hacerlo antes del sandbox.**
 - [ ] **I7 — El reembolso manual no termina el acceso (decisión + S).** `ManualRefundService` asienta y marca `REFUNDED` pero no llama a `endNowAfterRefund` (el reembolso de la institución sí): reembolso total y el miembro conserva el periodo. Casilla «terminar acceso ahora» o documentarlo como decisión.
 - [ ] **I8 — Script de tercero con sesión de administrador en el origen de la institución (arquitectura, L; para el diseño del Plan 2).** `/pagar` exige `billing:manage` en el mismo origen donde corre el Paybox sin SRI; con `strict-dynamic`, un script comprometido puede llamar a toda la API de la institución. Crear el pedido en el origen de la institución y cargar el Paybox en un origen aislado sin cookies (reclamo y consulta ya son públicos por `intentId`).
-- [ ] **I9 — Fusionar C6** (`claude/pagoplux-c6-ref-canonico`, `0c3d8147`): en `main` el tope por referencia sigue usando la referencia cruda. Diff leído y correcto.
+- [x] (hecho el 2026-11-19: C6 ya está en `main`, `0c3d8147`) **I9 — Fusionar C6** (`claude/pagoplux-c6-ref-canonico`): en `8f583846` el tope por referencia usaba la referencia cruda. Diff leído y correcto.
 
 **Menores:**
 
