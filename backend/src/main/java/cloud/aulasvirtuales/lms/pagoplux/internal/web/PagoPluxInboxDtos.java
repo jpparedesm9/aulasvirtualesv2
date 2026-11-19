@@ -83,7 +83,9 @@ public final class PagoPluxInboxDtos {
 
     /**
      * Pedido en {@code REVIEW}. {@code tenantSlug} nulo si la institución ya no existe. {@code note}: el motivo de la revisión (el código
-     * del error del consumidor, un desajuste o {@code RELEASED}); nunca lleva datos del pagador.
+     * del error del consumidor, un desajuste, {@code RELEASED} o, tras «Enviar a revisión», {@code REVISIÓN MANUAL: } seguido del texto
+     * libre que escribió una persona de la plataforma, de hasta 500 caracteres); el sistema no le añade datos del pagador. Solo llega a
+     * esta bandeja: la vista pública del estado del pedido no lleva {@code note}.
      */
     public record ReviewIntent(UUID id, UUID tenantId, String tenantSlug, String purpose, String purposeRef, int amountCents, String status,
                                String transactionId, String note, Instant createdAt) {
@@ -98,6 +100,9 @@ public final class PagoPluxInboxDtos {
 
     /** Cuerpo de «Descartar con nota»; la nota (1..500, sin caracteres de control) la valida el controlador. */
     public record DiscardBody(String note) { }
+
+    /** Cuerpo de «Enviar a revisión»; la nota (1..500, sin caracteres de control) la valida el controlador. */
+    public record ReviewBody(String note) { }
 
     /** Estado en que quedó el pedido tras vincular el aviso. */
     public record LinkResult(UUID intentId, UUID eventId, String status) { }

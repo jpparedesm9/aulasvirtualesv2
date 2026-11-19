@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal.web;
 
+import static cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.MANUAL_REVIEW_PREFIX;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
@@ -826,5 +827,140 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         assertThat(reload(claiming).status()).isEqualTo("PAID");
         assertThat(fulfilledFor(tx)).extracting(PaidIntent::intentId).containsExactly(claiming.id());
         assertThat(TenantApi.<List<String>>json(platformGet(URI), "$.events[*].id")).doesNotContain(eventId.toString());
+    }
+
+    // ---- «Enviar a revisión» (ola 2, R6): un pedido CLAIMED atascado pasa a REVIEW con una nota y deja de bloquear su referencia
+
+    /** Un pedido {@code CLAIMED} reclamado hace 20 minutos (más que los 15 de {@code app.pagoplux.stuck-claimed-after}): el que la bandeja lista como atascado. */
+    private Intent stuckClaimed() {
+        Instant created = Instant.now().minus(Duration.ofHours(2)).truncatedTo(ChronoUnit.MICROS);
+        Intent i = new Intent(UUID.randomUUID(), t.tenantId(), t.adminUserId(), "PLAN", "BASIC:MONTHLY", 700, 700, 0, "Plan Básico", payerHash(), "CLAIMED",
+                tx(), null, created.plus(Duration.ofHours(2)), Instant.now().minus(Duration.ofMinutes(20)), null, created, created, null);
+        intents.insert(i);
+        return i;
+    }
+
+    /** Cuerpo de «Enviar a revisión»: una nota nula omite el campo (JSON bien formado también con caracteres de control). */
+    private MvcTestResult sendToReview(UUID intentId, String note) {
+        return platformPost(URI + "/intents/" + intentId + "/review", note == null ? "{}" : JSON.writeValueAsString(Map.of("note", note)));
+    }
+
+    @Test
+    void sendToReviewMovesTheOrderAndAuditsOnlyTheId() {
+        Intent i = stuckClaimed();
+        String note = "  El pagador cerró el Paybox y no llega el aviso  ";
+        MvcTestResult before = platformGet(URI);
+        assertThat(TenantApi.<List<String>>json(before, "$.stuck[*].id")).contains(i.id().toString());
+        assertThat(TenantApi.<List<String>>json(before, "$.intents[*].id")).doesNotContain(i.id().toString());
+
+        MvcTestResult r = sendToReview(i.id(), note);
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.body(r)).isEmpty();
+        Intent review = reload(i);
+        assertThat(review.status()).isEqualTo("REVIEW");
+        // la nota se guarda sin espacios alrededor y con el prefijo; la transacción queda: un aviso PAGADO posterior aún lo liquida
+        assertThat(review.note()).isEqualTo(MANUAL_REVIEW_PREFIX + note.strip());
+        assertThat(review.transactionId()).isEqualTo(i.transactionId());
+        // sale de «atascados» y entra en los pedidos en revisión, con la nota
+        MvcTestResult after = platformGet(URI);
+        assertThat(TenantApi.<List<String>>json(after, "$.stuck[*].id")).doesNotContain(i.id().toString());
+        String in = "$.intents[?(@.id=='" + i.id() + "')]";
+        assertThat(TenantApi.<List<String>>json(after, in + ".status")).containsExactly("REVIEW");
+        assertThat(TenantApi.<List<String>>json(after, in + ".note")).containsExactly(MANUAL_REVIEW_PREFIX + note.strip());
+        assertThat(fulfilledFor(i.transactionId())).isEmpty();
+        // auditado con el id: ni la nota ni nada más
+        assertThat(audits("pagoplux.inbox.review", i.id())).singleElement().satisfies(d -> {
+            assertThat(d).isEqualTo("intent=" + i.id());
+            assertThat(d).doesNotContain("Paybox").doesNotContain(note.strip());
+        });
+    }
+
+    @Test
+    void sendToReviewValidatesTheNoteAs422WithTheFieldName() {
+        Intent i = stuckClaimed();
+        // sin nota, vacía, en blanco, de 501 caracteres, con un carácter de control (BEL) o con una marca de dirección (RLO): la misma regla que «Descartar»
+        String[] bad = {null, "", "   ", "x".repeat(501), "con\u0007control", "con\u202erlo"};
+
+        for (int n = 0; n < bad.length; n++) {
+            MvcTestResult r = sendToReview(i.id(), bad[n]);
+            assertThat(r.getResponse().getStatus()).as("caso " + n).isEqualTo(422);
+            assertThat(TenantApi.<String>json(r, "$.field")).as("caso " + n).isEqualTo("note");
+            // el error nunca devuelve el valor tecleado
+            assertThat(TenantApi.body(r)).as("caso " + n).doesNotContain("x".repeat(50)).doesNotContain("control");
+        }
+
+        // un 422 no deja nada hecho: ni el pedido cambia ni queda auditoría
+        assertThat(reload(i).status()).isEqualTo("CLAIMED");
+        assertThat(reload(i).note()).isNull();
+        assertThat(audits("pagoplux.inbox.review", i.id())).isEmpty();
+        // el tope son 500 caracteres exactos
+        assertThat(sendToReview(i.id(), "x".repeat(500)).getResponse().getStatus()).isEqualTo(200);
+        assertThat(reload(i).note()).isEqualTo(MANUAL_REVIEW_PREFIX + "x".repeat(500));
+    }
+
+    @Test
+    void sendToReviewIs404ForAnUnknownOrderAnd409ForOneThatIsNotAStuckClaimedOrder() {
+        String note = "No llega el aviso";
+        assertThat(sendToReview(UUID.randomUUID(), note).getResponse().getStatus()).isEqualTo(404);
+
+        // un CLAIMED dentro del plazo (reclamado hace un minuto): todavía no está atascado
+        Instant created = Instant.now().minus(Duration.ofHours(2)).truncatedTo(ChronoUnit.MICROS);
+        Intent fresh = new Intent(UUID.randomUUID(), t.tenantId(), t.adminUserId(), "PLAN", "BASIC:MONTHLY", 700, 700, 0, "Plan Básico", payerHash(), "CLAIMED",
+                tx(), null, created.plus(Duration.ofHours(2)), Instant.now().minus(Duration.ofMinutes(1)), null, created, created, null);
+        intents.insert(fresh);
+        // y los demás estados, aunque sean antiguos (reclamados hace tres horas): un SETTLING o un PAID nunca retroceden
+        List<Intent> notSendable = new ArrayList<>(List.of(fresh));
+        for (String status : List.of("SETTLING", "PAID", "PENDING", "EXPIRED", "REVIEW")) {
+            Intent old = intent(status);
+            superuser("UPDATE payment_intent SET claimed_at = now() - interval '3 hours' WHERE id = '" + old.id() + "'");
+            notSendable.add(old);
+        }
+
+        for (Intent i : notSendable) {
+            assertThat(sendToReview(i.id(), note).getResponse().getStatus()).as(i.status()).isEqualTo(409);
+            assertThat(reload(i).status()).as(i.status()).isEqualTo(i.status());
+            assertThat(reload(i).note()).as(i.status()).isNull();
+            assertThat(audits("pagoplux.inbox.review", i.id())).as(i.status()).isEmpty();
+        }
+
+        // el atascado pasa una sola vez: repetirlo (doble clic o dos operadores) es 409 y no pisa la nota ni duplica la auditoría
+        Intent stuck = stuckClaimed();
+        assertThat(sendToReview(stuck.id(), note).getResponse().getStatus()).isEqualTo(200);
+        assertThat(sendToReview(stuck.id(), "otra nota").getResponse().getStatus()).isEqualTo(409);
+        assertThat(reload(stuck).note()).isEqualTo(MANUAL_REVIEW_PREFIX + note);
+        assertThat(audits("pagoplux.inbox.review", stuck.id())).hasSize(1);
+    }
+
+    @Test
+    void anOrderSentToReviewCanThenBeReleased() {
+        // «Liberar transacción» solo acepta un pedido en REVIEW con transacción: «Enviar a revisión» la conserva, así que desde ahí se puede liberar
+        Intent i = stuckClaimed();
+        assertThat(release(i.id()).getResponse().getStatus()).isEqualTo(409);
+        assertThat(sendToReview(i.id(), "El pagador pagó con otra identificación").getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(release(i.id()).getResponse().getStatus()).isEqualTo(200);
+
+        Intent released = reload(i);
+        assertThat(released.status()).isEqualTo("REVIEW");
+        assertThat(released.transactionId()).isNull();
+        assertThat(released.note()).isEqualTo(PaymentIntentStore.RELEASED_NOTE);
+    }
+
+    @Test
+    void sendToReviewRequiresAPlatformPrincipal() {
+        Intent i = stuckClaimed();
+        String uri = URI + "/intents/" + i.id() + "/review";
+        String body = "{\"note\":\"No llega el aviso\"}";
+
+        assertThat(api.post(admin, uri, body).getResponse().getStatus()).isIn(401, 403);
+        // el token de la institución en el host de la plataforma tampoco, ni sin credenciales
+        assertThat(mvc.post().uri(uri).header("Host", PLATFORM_HOST).header("Authorization", "Bearer " + admin).contentType(MediaType.APPLICATION_JSON).content(body)
+                .exchange().getResponse().getStatus()).isIn(401, 403);
+        assertThat(mvc.post().uri(uri).header("Host", PLATFORM_HOST).contentType(MediaType.APPLICATION_JSON).content(body).exchange().getResponse().getStatus())
+                .isIn(401, 403);
+
+        assertThat(reload(i).status()).isEqualTo("CLAIMED");
+        assertThat(audits("pagoplux.inbox.review", i.id())).isEmpty();
     }
 }

@@ -174,6 +174,26 @@ public class PaymentIntentStore {
                 .param("id", id).param("note", note).update();
     }
 
+    /** Prefijo de la nota que deja {@link #sendClaimedToReview}: una revisión que pidió una persona de la plataforma, no un desajuste automático. */
+    public static final String MANUAL_REVIEW_PREFIX = "REVISIÓN MANUAL: ";
+
+    /**
+     * «Enviar a revisión» desde la bandeja (ola 2, R6): un pedido {@code CLAIMED} reclamado antes de {@code claimedBefore} (la misma
+     * condición con que {@link #stuck} lo lista: el reclamo o, sin él, la creación) pasa a {@code REVIEW} con la nota que escribió la
+     * persona precedida de {@value #MANUAL_REVIEW_PREFIX}. Un solo {@code UPDATE} condicional: si el aviso llega justo antes y el pedido ya
+     * está {@code SETTLING} o {@code PAID}, o aún no cumple el plazo, o ya está en revisión, no toca nada y devuelve {@code false}; nunca
+     * degrada una liquidación. Conserva el {@code id_transaccion} y el reclamo: un aviso {@code PAGADO} posterior aún lo liquida
+     * ({@link #startSettling} admite {@code REVIEW}), y desde revisión se puede liberar la transacción ({@link #releaseTransaction}). Al
+     * salir de {@code CLAIMED} deja de bloquear nuevos pagos de su referencia ({@link #inProgress}).
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean sendClaimedToReview(UUID id, Instant claimedBefore, String note) {
+        return jdbc.sql("""
+                UPDATE payment_intent SET status = 'REVIEW', note = CAST(:note AS text), updated_at = now()
+                 WHERE id = :id AND status = 'CLAIMED' AND COALESCE(claimed_at, created_at) < :before""")
+                .param("id", id).param("note", MANUAL_REVIEW_PREFIX + note).param("before", odt(claimedBefore)).update() == 1;
+    }
+
     /**
      * Anota el último error de una liquidación a medias sin cambiar el estado (sigue {@code SETTLING} para el reintento). Solo la clase
      * de la excepción, nunca su mensaje: podría llevar datos. No toca un pedido en otro estado.

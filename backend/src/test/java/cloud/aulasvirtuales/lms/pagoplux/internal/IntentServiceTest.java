@@ -40,6 +40,7 @@ class IntentServiceTest extends BillingTestSupport {
     private static final String EMAIL = "maria.zambrano@pagador.test";
 
     @Autowired IntentService service;
+    @Autowired SettlementService settlement;
     @Autowired PaymentIntentStore intents;
     @Autowired IdentificationHasher hasher;
     @Autowired RecordingPurposeHandler handler;
@@ -532,6 +533,23 @@ class IntentServiceTest extends BillingTestSupport {
 
         assertThat(handler.quotes()).isEmpty();
         assertThat(intentCount()).isEqualTo(3);
+    }
+
+    @Test
+    void anOrderSentToReviewNoLongerBlocksTheSameReference() {
+        // un CLAIMED de hace 30 minutos (atascado: pasa los 15 de la bandeja) y dentro de las 24 h bloquea su referencia con 409
+        UUID blocker = existing(t.tenantId(), "PLAN", "BASIC:MONTHLY", "CLAIMED", "30 minutes");
+        assertInProgress(() -> service.create(cmd()), blocker);
+
+        // «Enviar a revisión» (ola 2, R6): el pedido sale de CLAIMED/SETTLING, así que deja de bloquear; sigue en revisión para una persona
+        settlement.sendToReviewFromInbox(blocker, "El pagador cerró el Paybox sin pagar", UUID.randomUUID());
+
+        IntentCreated created = service.create(cmd());
+
+        assertThat(intents.byId(created.intentId()).orElseThrow().status()).isEqualTo("PENDING");
+        assertThat(intents.byId(blocker).orElseThrow().status()).isEqualTo("REVIEW");
+        assertThat(intents.inProgress(t.tenantId(), "PLAN", "BASIC:MONTHLY")).isEmpty();
+        assertThat(intentCount()).isEqualTo(2);
     }
 
     @Test

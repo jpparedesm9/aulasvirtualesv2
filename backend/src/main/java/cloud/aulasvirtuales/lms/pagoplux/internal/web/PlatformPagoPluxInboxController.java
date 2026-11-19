@@ -16,6 +16,7 @@ import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.LinkResu
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.OtherStateNotice;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.RegisterBody;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.RegisterResult;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.ReviewBody;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.ReviewIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.StuckIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxInboxDtos.UnmatchedEvent;
@@ -53,8 +54,9 @@ import org.springframework.web.bind.annotation.RestController;
  * (revalida el monto y liquida), «Descartar con nota», «Liberar transacción» (un pedido que tomó la transacción de otro pagador la
  * suelta y el aviso vuelve a la bandeja para vincularlo al pedido correcto) y «Registrar aviso» (una fila de cuarentena {@code PAGADO}
  * se convierte, con el id y el importe que la persona lee en el panel de PagoPlux, en un aviso sin casar que «Vincular a pedido»
- * liquida; por sí sola no concede nada). Solo PLATFORM_ADMIN, con el mismo cableado condicional que los ajustes; cada acción queda en
- * {@code platform_audit} con ids y desenlace, nunca la nota ni importes ni datos del pagador.
+ * liquida; por sí sola no concede nada) y «Enviar a revisión» (un pedido {@code CLAIMED} atascado pasa a {@code REVIEW} con una nota y deja
+ * de bloquear su referencia; desde ahí se puede liberar). Solo PLATFORM_ADMIN, con el mismo cableado condicional que los ajustes; cada
+ * acción queda en {@code platform_audit} con ids y desenlace, nunca la nota ni importes ni datos del pagador.
  */
 @RestController
 @RequestMapping("/api/platform/pagoplux/inbox")
@@ -159,6 +161,20 @@ public class PlatformPagoPluxInboxController {
         boolean created = r.outcome() == RegisterOutcome.REGISTERED;
         settings.recordAudit(actor, "pagoplux.inbox.register", null, "quarantine=" + quarantineId + " event=" + r.eventId() + " created=" + created);
         return new RegisterResult(r.eventId(), created);
+    }
+
+    /**
+     * «Enviar a revisión» (ola 2, R6): un pedido {@code CLAIMED} atascado pasa a {@code REVIEW} con la nota de la persona. 422 con la
+     * propiedad {@code field=note} (misma regla que «Descartar»), nunca el valor; 404 si el pedido no existe; 409 si no es un
+     * {@code CLAIMED} atascado (un {@code SETTLING} o un {@code PAID} nunca retroceden). Auditoría: solo el id del pedido, nunca la nota.
+     */
+    @PostMapping("/intents/{intentId}/review")
+    @ResponseStatus(HttpStatus.OK)
+    public void sendToReview(@PathVariable UUID intentId, @RequestBody ReviewBody body) {
+        UUID actor = actor();
+        String note = clean(body == null ? null : body.note());
+        settlement.sendToReviewFromInbox(intentId, note, actor);
+        settings.recordAudit(actor, "pagoplux.inbox.review", null, "intent=" + intentId);
     }
 
     @PostMapping("/intents/{intentId}/release")

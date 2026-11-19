@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal;
 
+import static cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.MANUAL_REVIEW_PREFIX;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -537,6 +538,47 @@ class PaymentIntentStoreTest extends BillingTestSupport {
         assertThat(intents.retakeSettling(fresh.id(), older)).isFalse();
         assertThat(intents.retakeSettling(oldPending.id(), older)).isFalse();
         assertThat(reload(stuck).status()).isEqualTo("SETTLING");
+    }
+
+    @Test
+    void sendClaimedToReviewOnlyMovesAStuckClaimedOrder() {
+        // «Enviar a revisión» (ola 2, R6): solo un CLAIMED reclamado antes del umbral, medido como en «atascados» (el reclamo o, sin él, la creación)
+        Instant claimedBefore = now.minus(Duration.ofMinutes(15));
+        Instant created = now.minus(Duration.ofHours(3));
+        Intent stuck = claimedAt("CLAIMED", now.minus(Duration.ofMinutes(20)), created);
+        Intent stuckWithoutClaimDate = claimedAt("CLAIMED", null, now.minus(Duration.ofMinutes(40)));
+        Intent fresh = claimedAt("CLAIMED", now.minus(Duration.ofMinutes(5)), created);
+        // ningún otro estado, por antiguo que sea: nunca degrada un SETTLING ni un PAID, ni toca uno que ya espera a una persona
+        List<Intent> others = List.of(claimedAt("SETTLING", now.minus(Duration.ofMinutes(45)), created), claimedAt("PAID", now.minus(Duration.ofHours(2)), created),
+                claimedAt("REVIEW", now.minus(Duration.ofHours(2)), created), claimedAt("EXPIRED", now.minus(Duration.ofHours(2)), created),
+                claimedAt("PENDING", null, created));
+        String note = "El pagador no recibió el comprobante";
+
+        assertThat(intents.sendClaimedToReview(stuck.id(), claimedBefore, note)).isTrue();
+
+        Intent review = reload(stuck);
+        assertThat(review.status()).isEqualTo("REVIEW");
+        // el almacén antepone el prefijo: una revisión pedida por una persona se distingue de un desajuste automático
+        assertThat(review.note()).isEqualTo(MANUAL_REVIEW_PREFIX + note);
+        // conserva la transacción y el reclamo: un aviso PAGADO posterior aún lo liquida (startSettling admite REVIEW)
+        assertThat(review.transactionId()).isEqualTo(stuck.transactionId());
+        assertThat(review.claimedAt()).isEqualTo(stuck.claimedAt());
+        assertThat(review.updatedAt()).isAfter(stuck.updatedAt());
+        assertThat(intents.sendClaimedToReview(stuckWithoutClaimDate.id(), claimedBefore, note)).isTrue();
+        assertThat(reload(stuckWithoutClaimDate).status()).isEqualTo("REVIEW");
+
+        // dentro del plazo, ya enviado (REVIEW) o inexistente: no cambia nada y responde false
+        assertThat(intents.sendClaimedToReview(fresh.id(), claimedBefore, note)).isFalse();
+        assertThat(reload(fresh).status()).isEqualTo("CLAIMED");
+        assertThat(reload(fresh).note()).isNull();
+        assertThat(intents.sendClaimedToReview(stuck.id(), claimedBefore, "otra nota")).isFalse();
+        assertThat(reload(stuck).note()).isEqualTo(MANUAL_REVIEW_PREFIX + note);
+        assertThat(intents.sendClaimedToReview(UUID.randomUUID(), claimedBefore, note)).isFalse();
+        for (Intent i : others) {
+            assertThat(intents.sendClaimedToReview(i.id(), claimedBefore, note)).as(i.status()).isFalse();
+            assertThat(reload(i).status()).as(i.status()).isEqualTo(i.status());
+            assertThat(reload(i).note()).as(i.status()).isNull();
+        }
     }
 
     @Test

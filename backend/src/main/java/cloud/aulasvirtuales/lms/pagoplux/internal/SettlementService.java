@@ -183,6 +183,21 @@ public class SettlementService {
     }
 
     /**
+     * «Enviar a revisión» desde la bandeja (ola 2, R6): un pedido {@code CLAIMED} atascado (reclamado hace más de
+     * {@code app.pagoplux.stuck-claimed-after}, la misma condición con que la bandeja lo lista) pasa a {@code REVIEW} con la nota de la
+     * persona ({@link PaymentIntentStore#sendClaimedToReview}); así deja de bloquear nuevos pagos de su referencia y ya se puede liberar su
+     * transacción ({@link #releaseFromInbox}). 404 si el pedido no existe; 409 si no es un {@code CLAIMED} atascado: un {@code SETTLING}
+     * o un {@code PAID} (el aviso llegó justo antes) nunca retroceden, y tampoco uno aún dentro del plazo o ya en revisión. Conserva la
+     * transacción: un aviso {@code PAGADO} posterior aún lo liquida. La nota la valida el controlador; aquí no se registra (puede llevar
+     * texto libre).
+     */
+    public void sendToReviewFromInbox(UUID intentId, String note, UUID actor) {
+        intents.byId(intentId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (!intents.sendClaimedToReview(intentId, Instant.now().minus(props.stuckClaimedAfter()), note)) throw new DomainException(ErrorCode.CONFLICT);
+        log.info("Pedido PagoPlux {} enviado a revisión desde la bandeja por {}", intentId, actor);
+    }
+
+    /**
      * «Registrar aviso» desde la bandeja (ola 2): una fila de cuarentena {@code PAGADO} sin resolver se convierte en un aviso abierto y
      * sin casar ({@link PagoPluxEventStore#registerFromQuarantine}); liquidar sigue exigiendo {@link #linkFromInbox}. 404 si la fila no
      * existe; 409 si ya está resuelta o su estado no es {@code PAGADO}. Si ya había un aviso de esa transacción, no se duplica

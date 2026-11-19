@@ -878,6 +878,72 @@ class SettlementServiceTest extends BillingTestSupport {
         assertThat(reload(i).note()).isNull();   // ni siquiera a revisión
     }
 
+    /** Un pedido reclamado hace 20 minutos (más que {@code app.pagoplux.stuck-claimed-after}, 15): el que la bandeja lista como atascado. */
+    private Intent stuckClaimed(String tx) {
+        Intent i = intent("PENDING");
+        settlement.claim(t.tenantId(), i.id(), tx);
+        superuser("UPDATE payment_intent SET claimed_at = now() - interval '20 minutes' WHERE id = '" + i.id() + "'");
+        assertThat(reload(i).status()).isEqualTo("CLAIMED");
+        return i;
+    }
+
+    @Test
+    void aLaterPaidNoticeStillSettlesAnOrderSentToReview() {
+        // R6: «Enviar a revisión» conserva la transacción y no cierra nada: si el aviso PAGADO llega después, liquida el pedido como siempre
+        String tx = tx();
+        Intent i = stuckClaimed(tx);
+
+        settlement.sendToReviewFromInbox(i.id(), "El pagador dice que ya pagó", UUID.randomUUID());
+
+        Intent review = reload(i);
+        assertThat(review.status()).isEqualTo("REVIEW");
+        assertThat(review.note()).isEqualTo(PaymentIntentStore.MANUAL_REVIEW_PREFIX + "El pagador dice que ya pagó");
+        assertThat(review.transactionId()).isEqualTo(tx);
+        assertThat(fulfilledFor(tx)).isEmpty();
+
+        assertThat(paidNotice(tx)).isEqualTo(200);
+
+        Intent paid = reload(i);
+        assertThat(paid.status()).isEqualTo("PAID");
+        assertThat(paid.paymentRef()).isNotNull();
+        assertThat(fulfilledFor(tx)).singleElement().extracting(PaidIntent::intentId).isEqualTo(i.id());
+        assertThat(event(tx).processedAt()).isNotNull();
+    }
+
+    @Test
+    void sendToReviewIs404ForAMissingOrderAnd409ForOneThatIsNotStuckClaimed() {
+        UUID actor = UUID.randomUUID();
+        String note = "No llega el aviso";
+        assertThatThrownBy(() -> settlement.sendToReviewFromInbox(UUID.randomUUID(), note, actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.NOT_FOUND));
+
+        // un CLAIMED dentro del plazo (reclamado ahora) no está atascado todavía: 409
+        Intent claiming = intent("PENDING");
+        settlement.claim(t.tenantId(), claiming.id(), tx());
+        Intent fresh = reload(claiming);
+        assertThat(fresh.status()).isEqualTo("CLAIMED");
+        // SETTLING, PAID, PENDING, EXPIRED y REVIEW, aunque sean antiguos (reclamados hace tres horas): 409, y un SETTLING o un PAID nunca retroceden (R6)
+        List<Intent> old = List.of(intent("SETTLING"), intent("PAID"), intent("PENDING"), intent("EXPIRED"), intent("REVIEW"));
+        for (Intent i : old) superuser("UPDATE payment_intent SET claimed_at = now() - interval '3 hours' WHERE id = '" + i.id() + "'");
+        List<Intent> notSendable = new ArrayList<>(old);
+        notSendable.add(0, fresh);
+
+        for (Intent i : notSendable) {
+            assertThatThrownBy(() -> settlement.sendToReviewFromInbox(i.id(), note, actor)).as(i.status() + " " + i.id()).isInstanceOf(DomainException.class)
+                    .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.CONFLICT));
+            assertThat(reload(i).status()).as(i.status()).isEqualTo(i.status());
+            assertThat(reload(i).note()).as(i.status()).isNull();
+        }
+
+        // el atascado sí pasa, una sola vez: repetir (doble clic, otro operador) es 409 y no pisa la nota
+        Intent stuck = stuckClaimed(tx());
+        settlement.sendToReviewFromInbox(stuck.id(), note, actor);
+        assertThat(reload(stuck).status()).isEqualTo("REVIEW");
+        assertThatThrownBy(() -> settlement.sendToReviewFromInbox(stuck.id(), "otra nota", actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.CONFLICT));
+        assertThat(reload(stuck).note()).isEqualTo(PaymentIntentStore.MANUAL_REVIEW_PREFIX + note);
+    }
+
     @Test
     void linkingARegisteredNoticeSettlesTheClaimingOrderWithoutIdentification() {
         // el pedido que reclamó la transacción es de otro pagador y se exige la identificación: el aviso registrado no tiene clientID, pero
