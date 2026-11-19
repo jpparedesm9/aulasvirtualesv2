@@ -87,6 +87,23 @@ public class PagoPluxEventStore {
         jdbc.sql("UPDATE pagoplux_event SET processed_at = now(), note = CAST(:note AS text) WHERE id = :id").param("id", eventId).param("note", note).update();
     }
 
+    /** Prefijo de la nota de un aviso descartado desde la bandeja. */
+    public static final String DISCARDED_PREFIX = "DESCARTADO: ";
+
+    /**
+     * Descarta desde la bandeja: cierra el aviso con la nota del superadministrador ({@value #DISCARDED_PREFIX} + nota). Nunca un aviso
+     * casado con un pedido que se está liquidando o ya está pagado (su desenlace ya es el pago). {@code false} si no existe o no se
+     * permite; el llamador distingue con {@link #byId}.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean discard(UUID eventId, String note) {
+        return jdbc.sql("""
+                UPDATE pagoplux_event e SET processed_at = now(), note = :note
+                 WHERE e.id = :id
+                   AND NOT EXISTS (SELECT 1 FROM payment_intent i WHERE i.id = e.intent_id AND i.status IN ('SETTLING','PAID'))""")
+                .param("id", eventId).param("note", DISCARDED_PREFIX + note).update() == 1;
+    }
+
     /** Bandeja de avisos sin casar: sin pedido y sin cerrar, el último recibido primero. */
     @Transactional(readOnly = true)
     public List<Event> unmatched(int limit) {

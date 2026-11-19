@@ -156,6 +156,27 @@ public class SettlementService {
         return new Settlement(intentId, eventId, intents.byId(intentId).orElseThrow().status());
     }
 
+    /**
+     * Descartar con nota desde la bandeja (spec §8): cierra el aviso sin liquidar nada. 404 si no existe; 409 si está casado con un pedido
+     * que se está liquidando o ya está pagado. La nota la valida el controlador; aquí no se registra (puede llevar texto libre).
+     */
+    public void discardFromInbox(UUID eventId, String note, UUID actor) {
+        events.byId(eventId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (!events.discard(eventId, note)) throw new DomainException(ErrorCode.CONFLICT);
+        log.info("Aviso PagoPlux {} descartado desde la bandeja por {}", eventId, actor);
+    }
+
+    /**
+     * Liberar la transacción de un pedido en revisión (reclamo ajeno, ver {@link PaymentIntentStore#releaseTransaction}): el aviso vuelve
+     * a la bandeja sin casar y se puede vincular al pedido correcto con {@link #linkFromInbox}. 404 si el pedido no existe; 409 si no
+     * está en {@code REVIEW} o no tiene transacción (nunca libera uno en liquidación o pagado).
+     */
+    public void releaseFromInbox(UUID intentId, UUID actor) {
+        intents.byId(intentId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (intents.releaseTransaction(intentId).isEmpty()) throw new DomainException(ErrorCode.CONFLICT);
+        log.info("Pedido PagoPlux {}: transacción liberada desde la bandeja por {}; su aviso vuelve sin casar", intentId, actor);
+    }
+
     /** Tras un reclamo: si el aviso {@code PAGADO} de esa transacción ya está guardado y sin cerrar, lo procesa (el reclamo llegó segundo). */
     private void settleWithStoredNotice(String tx) {
         try {

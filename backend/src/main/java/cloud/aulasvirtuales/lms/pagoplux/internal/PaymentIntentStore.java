@@ -240,6 +240,30 @@ public class PaymentIntentStore {
                 .query((rs, n) -> ts(rs, "created_at")).list();
     }
 
+    /** Nota que deja {@link #releaseTransaction} en el pedido liberado. */
+    public static final String RELEASED_NOTE = "RELEASED";
+
+    /**
+     * Libera desde la bandeja la transacción de un pedido en {@code REVIEW} (reclamo ajeno: tomó el {@code id_transaccion} de otro
+     * pagador y el aviso se cerró en revisión con él). En UNA transacción propia: el pedido pierde la transacción y sigue {@code REVIEW}
+     * con la nota {@value #RELEASED_NOTE}, y los avisos de esa transacción casados con él se reabren ({@code processed_at} e
+     * {@code intent_id} nulos) para volver a la bandeja sin casar. Atómico a propósito: liberar el pedido sin reabrir el aviso lo dejaría
+     * cerrado y casado con un pedido que ya no tiene su transacción, sin forma de vincularlo. Nunca toca un pedido {@code SETTLING} ni
+     * {@code PAID}. Devuelve la transacción liberada; vacío si el pedido no existe, no está en {@code REVIEW} o no tiene transacción.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<String> releaseTransaction(UUID id) {
+        Optional<String> tx = jdbc.sql("""
+                UPDATE payment_intent p SET transaction_id = NULL, note = :note, updated_at = now()
+                  FROM (SELECT id, transaction_id FROM payment_intent WHERE id = :id FOR UPDATE) old
+                 WHERE p.id = old.id AND p.status = 'REVIEW' AND p.transaction_id IS NOT NULL
+                RETURNING old.transaction_id""")
+                .param("id", id).param("note", RELEASED_NOTE).query(String.class).optional();
+        tx.ifPresent(t -> jdbc.sql("UPDATE pagoplux_event SET processed_at = NULL, intent_id = NULL WHERE transaction_id = :tx AND intent_id = :id")
+                .param("tx", t).param("id", id).update());
+        return tx;
+    }
+
     /** Bandeja de revisión: lo último que cambió primero. */
     @Transactional(readOnly = true)
     public List<Intent> inReview(int limit) {
