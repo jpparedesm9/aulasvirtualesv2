@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -29,6 +30,9 @@ public class IntentService {
 
     /** Descripción de respaldo: la columna no admite vacío y el Paybox necesita una. */
     static final String FALLBACK_DESCRIPTION = "Aulas Virtuales";
+
+    /** Lo mínimo de un correo que sobrevive al saneado: algo antes y algo después de la única arroba, sin espacios. */
+    private static final Pattern SANITIZED_EMAIL = Pattern.compile("[^@\\s]+@[^@\\s]+");
 
     /** {@code userId} es nulo en el alta pública de membresía (no hay sesión). */
     public record CreateIntent(UUID tenantId, UUID userId, String purpose, String ref, Payer payer) { }
@@ -65,7 +69,9 @@ public class IntentService {
      * ningún tope), cotiza con él (409/404 de su validación se propagan tal cual) y guarda el pedido {@code PENDING} con la referencia
      * canónica. 503
      * {@code PAGOPLUX_NOT_CONFIGURED} si PagoPlux no está activo y completo; 422 si la identificación no es una cédula o un RUC de
-     * persona natural válidos o nadie atiende el propósito; 429 {@code RATE_LIMITED} si la institución ya creó su tope de pedidos en la última
+     * persona natural válidos, si tras sanearlos el nombre, la dirección o el teléfono quedan vacíos o el correo se queda sin un lado de
+     * la arroba ({@code payer.name}, {@code payer.address}, {@code payer.phone}, {@code payer.email}: el Paybox los exige; el error no echa
+     * ningún valor) o nadie atiende el propósito; 429 {@code RATE_LIMITED} si la institución ya creó su tope de pedidos en la última
      * hora (el tope va antes de cotizar: un pedido frenado no llama al consumidor ni deja fila).
      */
     public IntentCreated create(CreateIntent cmd) {
@@ -75,6 +81,13 @@ public class IntentService {
         if (!cfg.ready()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
         String identification = EcuadorId.normalize(cmd.payer().identification());
         if (!EcuadorId.isValid(identification)) throw new DomainException(ErrorCode.VALIDATION, "identification");
+        // el Paybox exige los cuatro datos libres del pagador: se valida lo que quedará tras el saneado (el mismo que aplica el constructor de
+        // data), no lo que llegó, y antes de contar tope o escribir nada
+        Payer payer = PayboxDataBuilder.sanitize(cmd.payer());
+        if (payer.name().isEmpty()) throw new DomainException(ErrorCode.VALIDATION, "payer.name");
+        if (payer.address().isEmpty()) throw new DomainException(ErrorCode.VALIDATION, "payer.address");
+        if (payer.phone().isEmpty()) throw new DomainException(ErrorCode.VALIDATION, "payer.phone");
+        if (!SANITIZED_EMAIL.matcher(payer.email()).matches()) throw new DomainException(ErrorCode.VALIDATION, "payer.email");
 
         PaymentPurposeHandler handler = handlerFor(cmd.purpose());
         // la forma canónica antes de nada: la clave del tope, lo que se cotiza y lo que se guarda son la misma cadena, así dos grafías del
@@ -94,7 +107,7 @@ public class IntentService {
         intents.insert(new Intent(id, cmd.tenantId(), cmd.userId(), cmd.purpose(), ref, quote.amountCents(), split.base0Cents(), split.base12Cents(),
                 description, hasher.hash(identification), "PENDING", null, null, Instant.now().plus(props.intentTtl()), null, null, null, null, null));
         log.info("Pedido PagoPlux {} creado: institución {}, propósito {}, {} centavos", id, cmd.tenantId(), cmd.purpose(), quote.amountCents());
-        return new IntentCreated(id, PayboxDataBuilder.data(cfg, cmd.payer(), identification, split, description), PayboxDataBuilder.scripts(cfg),
+        return new IntentCreated(id, PayboxDataBuilder.data(cfg, payer, identification, split, description), PayboxDataBuilder.scripts(cfg),
                 PayboxDataBuilder.environment(cfg));
     }
 

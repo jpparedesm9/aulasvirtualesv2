@@ -9,8 +9,9 @@ import java.util.Map;
 /**
  * Los datos que el navegador pasa a {@code Data.init} del Paybox de PagoPlux (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4)
  * y los scripts que debe cargar: las claves son exactamente las de la guía del Paybox, con los importes en dólares y dos decimales.
- * Los datos personales del pagador viajan solo en esta respuesta: no se guardan. Los datos libres del pagador (nombre, dirección,
- * teléfono y correo) salen saneados ({@link ParamSanitizer}): sin {@code & = { } < >} ni caracteres de control, como la descripción.
+ * Los datos personales del pagador viajan solo en esta respuesta: no se guardan. Los datos libres que no son una cifra fija (nombre,
+ * dirección, teléfono y correo del pagador, y el nombre del establecimiento) salen saneados ({@link ParamSanitizer}): sin
+ * {@code & = { } < >} ni caracteres de control, como la descripción.
  */
 final class PayboxDataBuilder {
 
@@ -23,19 +24,32 @@ final class PayboxDataBuilder {
     static final int PHONE_MAX = 20;
     static final int ADDRESS_MAX = 200;
     static final int EMAIL_MAX = 254;
+    /** El tope del ajuste del nombre del establecimiento (el validador de {@code SettingRegistry}, que solo mira la longitud y los controles). */
+    static final int ESTABLISHMENT_NAME_MAX = 80;
 
     private PayboxDataBuilder() { }
 
     /**
+     * El pagador con su nombre, dirección, teléfono y correo saneados a los topes de {@code PayerBody}: el único lugar donde se limpian,
+     * para que lo que se valida y lo que viaja al Paybox sea lo mismo. Es idempotente; no valida nada (un dato puede quedar vacío).
+     */
+    static Payer sanitize(Payer payer) {
+        return new Payer(payer.identification(), ParamSanitizer.clean(payer.name(), NAME_MAX), ParamSanitizer.clean(payer.phone(), PHONE_MAX),
+                ParamSanitizer.clean(payer.address(), ADDRESS_MAX), ParamSanitizer.clean(payer.email(), EMAIL_MAX));
+    }
+
+    /**
      * {@code identification} ya normalizada ({@link EcuadorId#normalize}); {@code description} ya saneada ({@link DescriptionSanitizer}). El
-     * nombre, la dirección, el teléfono y el correo del pagador se sanean aquí, a los topes de {@code PayerBody}.
+     * pagador se sanea aquí ({@link #sanitize}) y el nombre del establecimiento, a su tope; el correo del establecimiento no: su validador
+     * solo admite {@code [A-Za-z0-9._%+-]} y {@code @}.
      */
     static Map<String, Object> data(PagoPluxConfig config, Payer payer, String identification, AmountSplitter.Split split, String description) {
+        Payer clean = sanitize(payer);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("PayboxRemail", config.establishmentEmail());
-        data.put("PayboxSendmail", ParamSanitizer.clean(payer.email(), EMAIL_MAX));
-        data.put("PayboxRename", config.establishmentName());
-        data.put("PayboxSendname", ParamSanitizer.clean(payer.name(), NAME_MAX));
+        data.put("PayboxSendmail", clean.email());
+        data.put("PayboxRename", ParamSanitizer.clean(config.establishmentName(), ESTABLISHMENT_NAME_MAX));
+        data.put("PayboxSendname", clean.name());
         data.put("PayboxBase0", dollars(split.base0Cents()));
         data.put("PayboxBase12", dollars(split.base12Cents()));
         data.put("PayboxDescription", description);
@@ -43,8 +57,8 @@ final class PayboxDataBuilder {
         data.put("PayboxEnvironment", environment(config));
         data.put("PayboxLanguage", "es");
         data.put("PayboxPagoPlux", true);
-        data.put("PayboxDirection", ParamSanitizer.clean(payer.address(), ADDRESS_MAX));
-        data.put("PayBoxClientPhone", ParamSanitizer.clean(payer.phone(), PHONE_MAX));
+        data.put("PayboxDirection", clean.address());
+        data.put("PayBoxClientPhone", clean.phone());
         data.put("PayBoxClientIdentification", identification);
         data.put("PayboxRecurrent", false);
         return data;

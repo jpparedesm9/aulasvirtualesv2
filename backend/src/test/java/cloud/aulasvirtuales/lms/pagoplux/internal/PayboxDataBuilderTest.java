@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
+import cloud.aulasvirtuales.lms.pagoplux.internal.web.PagoPluxDtos.PayerBody;
+import jakarta.validation.constraints.Size;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +19,19 @@ class PayboxDataBuilderTest {
     private static final String EMOJI = "😀";
 
     private static Map<String, Object> data(Payer payer) { return PayboxDataBuilder.data(CONFIG, payer, "1710034065", SPLIT, "Plan"); }
+
+    private static final Payer CLEAN_PAYER = new Payer("1710034065", "Juan Pérez", "0991234567", "Calle 1", "juan@x.test");
+
+    /** Los datos con un establecimiento de ese nombre (el resto de la configuración, igual que {@link #CONFIG}). */
+    private static Map<String, Object> dataForEstablishment(String name) {
+        PagoPluxConfig config = new PagoPluxConfig(true, "sandbox", "cobros@aulas.example", name, "cliente", "secreto-1234", 400, 30, "BASE0");
+        return PayboxDataBuilder.data(config, CLEAN_PAYER, "1710034065", SPLIT, "Plan");
+    }
+
+    /** El {@code @Size.max} que {@code PayerBody} declara para ese componente. */
+    private static int dtoLimit(String component) throws NoSuchFieldException {
+        return PayerBody.class.getDeclaredField(component).getAnnotation(Size.class).max();
+    }
 
     @Test
     void centsBecomeDollarsWithTwoDecimals() {
@@ -85,5 +100,26 @@ class PayboxDataBuilderTest {
         assertThat((String) oversized.get("PayBoxClientPhone")).hasSize(20);
         assertThat((String) oversized.get("PayboxDirection")).hasSize(200);
         assertThat((String) oversized.get("PayboxSendmail")).hasSize(254);
+    }
+
+    @Test
+    void establishmentNameIsSanitizedBeforeItReachesThePaybox() {
+        // los nombres comerciales suelen llevar & y el validador de ajustes solo mira la longitud y los controles
+        assertThat(dataForEstablishment("Ríos & Asociados")).containsEntry("PayboxRename", "Ríos Asociados");
+        assertThat(dataForEstablishment("A=B {x}")).containsEntry("PayboxRename", "AB x");
+        assertThat(dataForEstablishment("<b>Aulas</b>\n  Ecuador")).containsEntry("PayboxRename", "bAulas/b Ecuador");
+        // lo limpio viaja igual, con el tope de 80 del ajuste; el correo del establecimiento no se toca (su validador ya lo restringe)
+        assertThat(dataForEstablishment("Aulas de prueba")).containsEntry("PayboxRename", "Aulas de prueba").containsEntry("PayboxRemail", "cobros@aulas.example");
+        assertThat((String) dataForEstablishment("e".repeat(200)).get("PayboxRename")).hasSize(80);
+        assertThat((String) dataForEstablishment("e".repeat(79) + EMOJI).get("PayboxRename")).isEqualTo("e".repeat(79));
+    }
+
+    @Test
+    void payerCapsMatchTheDtoLimits() throws NoSuchFieldException {
+        // el saneador corta donde PayerBody ya rechaza: si alguien cambia un @Size sin cambiar la constante (o al revés), esto avisa
+        assertThat(PayboxDataBuilder.NAME_MAX).isEqualTo(dtoLimit("name"));
+        assertThat(PayboxDataBuilder.ADDRESS_MAX).isEqualTo(dtoLimit("address"));
+        assertThat(PayboxDataBuilder.PHONE_MAX).isEqualTo(dtoLimit("phone"));
+        assertThat(PayboxDataBuilder.EMAIL_MAX).isEqualTo(dtoLimit("email"));
     }
 }

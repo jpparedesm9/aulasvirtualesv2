@@ -17,6 +17,7 @@ import cloud.aulasvirtuales.lms.support.PagoPluxTestSettings;
 import cloud.aulasvirtuales.lms.support.RecordingPurposeHandler;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -195,6 +196,57 @@ class IntentServiceTest extends BillingTestSupport {
 
         assertThat(created.data()).containsEntry("PayBoxClientIdentification", ID);
         assertThat(intents.byId(created.intentId()).orElseThrow().payerIdHash()).isEqualTo(hasher.hash(ID));
+    }
+
+    @Test
+    void aPayerFieldThatIsEmptyAfterSanitizingIsA422WithoutAnIntentOrSpendingTheCap() {
+        // el Paybox exige nombre, dirección, teléfono y correo: un dato que se queda sin nada (o un correo sin parte local o sin dominio) tras
+        // quitarle lo prohibido se rechaza antes de cotizar, de contar el tope y de escribir; el 9.º de 10 deja un único hueco en el cupo
+        seed(t.tenantId(), "PLAN", 9, "5 minutes");
+        Map<String, Payer> broken = new LinkedHashMap<>();
+        broken.put("payer.name", new Payer(ID, "&=", PHONE, ADDRESS, EMAIL));
+        broken.put("payer.address", new Payer(ID, NAME, PHONE, "{}<>", EMAIL));
+        broken.put("payer.phone", new Payer(ID, NAME, "&=", ADDRESS, EMAIL));
+        broken.put("payer.email", new Payer(ID, NAME, PHONE, ADDRESS, "{}@x.test"));
+
+        // tres intentos por campo (12, más que el cupo de la institución y que el de una referencia): ninguno gasta nada
+        for (int attempt = 0; attempt < 3; attempt++) {
+            broken.forEach((field, payer) -> assertThatThrownBy(() -> service.create(cmd("PLAN", "BASIC:MONTHLY", payer)))
+                    .isInstanceOfSatisfying(DomainException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION);
+                        // solo el nombre del campo: ningún valor del pagador viaja en el error
+                        assertThat(e.args()).containsExactly(field);
+                    }));
+        }
+        // un correo al que solo le queda un lado de la arroba tampoco sirve
+        for (String email : new String[] {"a@{}", "{}@{}", "&", "a b@x.test"}) {
+            assertThatThrownBy(() -> service.create(cmd("PLAN", "BASIC:MONTHLY", new Payer(ID, NAME, PHONE, ADDRESS, email))))
+                    .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.args()).containsExactly("payer.email"));
+        }
+
+        assertThat(handler.quotes()).isEmpty();
+        assertThat(intentCount()).isEqualTo(9);
+        // el cupo sigue intacto: el pedido válido de la misma referencia cabe
+        service.create(cmd());
+        assertThat(intentCount()).isEqualTo(10);
+    }
+
+    @Test
+    void payerFieldsWithRemovedCharactersButContentPassAndTravelSanitized() {
+        IntentCreated created = service.create(cmd("PLAN", "BASIC:MONTHLY",
+                new Payer(ID, "Ríos & Asociados", "099-123=4567", "Av. 6 de Diciembre & Colón", "ana&b@pagador.test")));
+
+        assertThat(created.data()).containsEntry("PayboxSendname", "Ríos Asociados").containsEntry("PayBoxClientPhone", "099-1234567")
+                .containsEntry("PayboxDirection", "Av. 6 de Diciembre Colón").containsEntry("PayboxSendmail", "anab@pagador.test");
+        assertThat(intentCount()).isEqualTo(1);
+    }
+
+    @Test
+    void establishmentNameCapMatchesTheSettingsValidator() {
+        // PayboxDataBuilder corta el nombre del establecimiento donde el ajuste ya lo rechaza: el mismo tope
+        String key = SettingKeys.PAGOPLUX_ESTABLISHMENT_NAME;
+        settings.validate(key, "n".repeat(PayboxDataBuilder.ESTABLISHMENT_NAME_MAX));
+        assertThatThrownBy(() -> settings.validate(key, "n".repeat(PayboxDataBuilder.ESTABLISHMENT_NAME_MAX + 1))).isInstanceOf(DomainException.class);
     }
 
     @Test
