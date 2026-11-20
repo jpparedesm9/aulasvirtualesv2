@@ -11,7 +11,7 @@ export interface CspOrigins {
   realtimeOrigins?: string[];
   /** Orígenes del Paybox de PagoPlux y de jQuery (DEFAULT_PAGOPLUX_ORIGINS + PAGOPLUX_ORIGINS): solo la página de pago (`/pagar`) los pasa. Con ellos la
    *  política los añade a `script-src`, `style-src`, `font-src`, `img-src`, `connect-src`, `frame-src` y `form-action`, y agrega `script-src-attr`
-   *  con el hash del único manejador en línea del Paybox; vacío o ausente, la política es idéntica a la de siempre. Nunca añade `'unsafe-eval'`
+   *  con el hash del único manejador en línea del Paybox y, solo a `frame-src`, el desafío 3DS de Cardinal; vacío o ausente, la política es idéntica a la de siempre. Nunca añade `'unsafe-eval'`
    *  ni `'unsafe-inline'`. */
   paymentOrigins?: string[];
 }
@@ -23,6 +23,15 @@ export interface CspOrigins {
  * atributo, así que solo ese manejador corre. Si PagoPlux cambia el texto, la «X» deja de funcionar y se añade el hash nuevo aquí.
  */
 export const PAYBOX_INLINE_HANDLER_HASHES = ["'sha256-TkxbG2MFB2GW2QBUmlyYvNXBLchfUSJQx/NFyEDeoQc='"] as const;
+
+/**
+ * Destinos a los que el iframe del Paybox se navega a sí mismo: con tarjeta y 3DS, `PaymentCard.js` escribe en `paybox.html` un
+ * `<form id="step_up_form" method="POST" target="_self">` con el JWT y lo envía al desafío de Cardinal (`*.cardinalcommerce.com`). Esa navegación del
+ * iframe hijo la valida la `frame-src` de ESTA página (la del padre), no la del Paybox, y sin el host Chrome muestra «This content is blocked»
+ * justo después de «Completar Pago» (observado en el sandbox el 2026-11-20). Solo `frame-src` y solo en `/pagar`: los marcos anidados de Cardinal
+ * (recolección de datos del dispositivo, desafío del banco) cuelgan del Paybox y los gobierna su propia política.
+ */
+export const PAYBOX_FRAME_ORIGINS = ['https://*.cardinalcommerce.com'] as const;
 
 /** Reproductores admitidos (spec de material §9): YouTube sin cookies y el reproductor de Bunny Stream. */
 export const MEDIA_FRAME_ORIGINS = ['https://www.youtube-nocookie.com', 'https://player.mediadelivery.net'] as const;
@@ -50,6 +59,8 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
   // Página de pago: los mismos orígenes en cada directiva que el Paybox necesita (cadena vacía sin ellos, así la política no cambia).
   const payment = [...new Set(clean(origins.paymentOrigins ?? []))];
   const pay = payment.length > 0 ? ` ${payment.join(' ')}` : '';
+  // Solo `frame-src` y solo con la página de pago: el desafío 3DS de Cardinal al que el iframe del Paybox se navega a sí mismo.
+  const payFrame = payment.length > 0 ? ` ${PAYBOX_FRAME_ORIGINS.join(' ')}` : '';
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${pay}${opts.dev ? " 'unsafe-eval'" : ''}`,
@@ -61,7 +72,7 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
     `img-src ${img}${pay}`,
     `font-src 'self'${pay}`,
     `connect-src ${connect}${pay}`,
-    `frame-src ${frame}${pay}`,
+    `frame-src ${frame}${pay}${payFrame}`,
     `media-src ${media}`,
     ...(withRealtime ? ["worker-src 'self' blob:"] : []),
     `frame-ancestors ${opts.selfFraming ? "'self'" : "'none'"}`,

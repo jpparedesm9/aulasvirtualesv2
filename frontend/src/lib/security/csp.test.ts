@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { buildCsp, PAYBOX_INLINE_HANDLER_HASHES } from './csp';
+import { buildCsp, PAYBOX_FRAME_ORIGINS, PAYBOX_INLINE_HANDLER_HASHES } from './csp';
 
 describe('buildCsp', () => {
   const csp = buildCsp('abc123', { imgOrigins: ['https://s3.aulasvirtuales.cloud'], connectOrigins: ['https://s3.aulasvirtuales.cloud'] });
@@ -113,6 +113,22 @@ describe('buildCsp', () => {
       expect(directive(c, 'script-src-attr')).toBe(`script-src-attr 'unsafe-hashes' ${hash}`);
       expect(directive(c, 'script-src')).not.toContain('unsafe-inline');
       expect(directive(c, 'script-src-attr')).not.toContain('unsafe-inline');
+    });
+
+    it('paymentPageAllowsTheCardinal3dsFrameOnlyInFrameSrc', () => {
+      const c = buildCsp('n', { imgOrigins: ['https://s3.example'], connectOrigins: ['https://s3.example'], paymentOrigins: PAY });
+      // el iframe del Paybox se navega a sí mismo al desafío de Cardinal: lo valida la frame-src del padre
+      expect(directive(c, 'frame-src')).toContain('https://*.cardinalcommerce.com');
+      expect(PAYBOX_FRAME_ORIGINS).toEqual(['https://*.cardinalcommerce.com']);
+      for (const name of ['default-src', 'script-src', 'style-src', 'img-src', 'font-src', 'connect-src', 'media-src', 'form-action', 'script-src-attr']) {
+        expect(directive(c, name)).not.toContain('cardinalcommerce');
+      }
+      // sin página de pago, ninguna política lo lleva
+      const base = { imgOrigins: ['https://s3.example'], connectOrigins: ['https://s3.example'] };
+      for (const opts of [{}, { dev: true }, { blobMedia: true, blobFrames: true }, { selfFraming: true }]) {
+        expect(buildCsp('n', { ...base, paymentOrigins: [] }, opts)).not.toContain('cardinalcommerce');
+        expect(buildCsp('n', base, opts)).not.toContain('cardinalcommerce');
+      }
     });
 
     it('onlyThePaymentPageGetsScriptSrcAttr', () => {
