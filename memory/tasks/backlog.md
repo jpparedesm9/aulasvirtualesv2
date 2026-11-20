@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-11-19
+actualizado: 2026-11-20
 tags: [tarea, backlog, pagoplux, cobros, frente-e, calificador, cuestionarios, scorm, frente-d, sso]
 ---
 
@@ -1482,3 +1482,46 @@ Contexto: [[0132-pagoplux-reconciliacion-desde-la-bandeja]] · [[0131-pagoplux-c
 - [ ] **m-5:** el lote de reintentos `unprocessed(…, 100)` lo pueden ocupar los avisos registrados abiertos (el reintento los salta); solo importa con 100 o más abiertos en 24 h.
 - [x] (hecho el 2026-11-20, rama `claude/pagoplux-ola3-bandeja`: el comentario SQL ya dice que una fila resuelta solo dice que se registró un aviso —o se descartó la fila— y manda a mirar el aviso y el pedido de esa transacción, y el punto (d) del retroceso lo dice igual; `docs/deploy.md` §54.7 y §54.9) **Redacción de `docs/deploy.md` (re-revisión de la tanda final):** el comentario SQL del Procedimiento C (≈ línea 3943: «si hay una fila con `resolved_at` no nulo, el cobro ya se aplicó») y el punto (d) del retroceso (≈ 3827: «N-1 no sabe que ya se aplicaron») afirman de más: una fila resuelta solo dice que se registró un aviso, que puede seguir abierto, vinculado y liquidado, o descartado. La instrucción segura es «ya se registró; mirar el aviso y el pedido de esa transacción (consultas del paso 6 de A) antes de actuar». La regla (d) «comprobar `resolved_at`» sigue siendo correcta.
 - [x] (hecho el 2026-11-19, rama `claude/pagoplux-ola3-bandeja`, commit `f36e3973`: el Javadoc de `otherStates` y el de la clase ya describen «Registrar aviso» y «Descartar») **Javadoc residual:** `PlatformPagoPluxInboxController.otherStates` (≈ línea 112) aún dice «(ola 1, R2; ola 2, R7; solo lectura)» para una lista que ya tiene «Registrar aviso».
+
+## PagoPlux, ola 3: seguimientos (2026-11-20)
+
+Contexto: [[0134-pagoplux-anular-registro-y-descartar-cuarentena]] · [[0132-pagoplux-reconciliacion-desde-la-bandeja]] · [[0009-integracion-pagoplux]] · `docs/deploy.md` §54.10 · rama `claude/pagoplux-ola3-bandeja` (sin fusionar ni desplegar). Lo que la revisión final de la rama y la de cada tarea dejaron abierto; los ids son los del registro de la ola (`.superpowers/sdd/2026-11-19-pagoplux-ola3/progress.md`, fuera de git): M = tarea 1, N = tarea 2, F = tarea 3, G y H = tarea 4, K = hallado en la tanda final. Lo cerrado en esa tanda (I1 a I3, J4 a J10, G1 a G8, H1, F4 y N1) no se repite aquí. **El de accesibilidad que más vale hacer a continuación es F2.**
+
+**Recomendaciones del revisor final (la siguiente ola; R1 y R3 de la ola 3 son vinculantes tal como están)**
+- [ ] **R-a:** proteger `discard` por el enlace `registered_event_id` y no por el prefijo de la nota: cierra «Liberar y luego Descartar» para todo registro posterior a V63, sin migración; permitir anular si una fila enlaza el aviso abierto y sin pedido, sea cual sea su nota (R1/R3 de la ola 3 son vinculantes tal como están: va a la siguiente ola). Relacionado con `M-T1-4` del grupo de la ola 2 (la marca por prefijo de la nota).
+- [ ] **R-b:** código de error propio para `NO_SOURCE` para que la interfaz señale la receta SQL en lugar de un conflicto genérico (hoy el 409 de «Anular registro» es el mismo para `NOT_ANNULLABLE` y `NO_SOURCE` y el texto del diálogo cubre las dos causas, I1).
+
+**Menores abiertos: interfaz y accesibilidad**
+- [ ] **F2 (el de accesibilidad que más vale hacer a continuación):** la advertencia fuerte de una fila `PAGADO` va en un `Alert role="status"` fuera de `aria-describedby`: plegarla a la descripción del diálogo para `PAGADO`; el aviso intermedio de una fila sin estado legible (J7) tiene el mismo problema.
+- [ ] **F1:** botones ocultos «Descartar Sin transacción» duplicados en varias filas (`aria-describedby` hacia la celda de motivo o de fecha).
+- [ ] **F3:** frase torpe «La fila de cuarentena Sin transacción se cierra…» cuando la fila no tiene `id_transaccion`.
+- [ ] **F6:** tras descartar o anular con éxito, el foco cae al `body` (patrón existente; ver `m-4` del grupo de la ola 2).
+- [ ] **F7:** tres bloques `submit*` parecidos en `inbox-view.tsx`.
+
+**Menores abiertos: pruebas del frontend**
+- [ ] **F5:** el nombre `discardQuarantineConflictAndNotFoundCloseAndRefresh` no coincide con el comportamiento: el diálogo sigue abierto con el mensaje (la anulación sí cierra).
+- [ ] **F8:** las 9 líneas `HTMLCanvasElement getContext` del ayudante axe, sin `act()`.
+- [ ] **F9:** `const row` repetido en dos `describe` de `inbox-view.test.tsx`.
+- [ ] **F10:** el informe de la tarea 3 contó 14 claves de mensajes nuevas y eran 15 (de proceso, sin efecto en el producto).
+
+**Menores abiertos: backend y pruebas del backend**
+- [ ] **M1:** `registerFromQuarantine`, rama `ALREADY_RECORDED`: si una anulación borra el aviso entre el `ON CONFLICT` y el `SELECT … .single()`, `EmptyResultDataAccessException` ⇒ 500 espurio (la transacción se revierte y el reintento funciona); leer con `.optional()` y reintentar el insert.
+- [ ] **M2 / G11:** `blockedOn` / `awaitBlockedOn` duplican `blockedOnTheRow` / `awaitBlockedOnTheRow` en `PagoPluxEventStoreTest`.
+- [ ] **M3:** ninguna prueba fija el orden `NOT_ANNULLABLE` antes de `NO_SOURCE` (un aviso cerrado o vinculado sin fila de origen).
+- [ ] **M4:** aserción críptica `isPresent()).isNotEqualTo(!resolved(q))` (≈ línea 728 de `PagoPluxEventStoreTest`).
+- [ ] **M5:** `PagoPluxEventStoreTest` ya tiene ≈ 891 líneas: separar la parte de anular y descartar en otra clase.
+- [ ] **M6:** una nota de más de 500 caracteres en el almacén solo se prueba en el esquema (el 422 del controlador sí se prueba).
+- [ ] **N2:** `.doesNotContain("control")` sobre el 422 de la bandeja depende del texto del error.
+- [ ] **N3:** el `Event` de 14 argumentos «registrado sin fila de origen» se construye dos veces (servicio y controlador): fábrica compartida.
+- [ ] **N4:** los casos 404 de la bandeja no comprueban que no se escribió auditoría (los 409 sí).
+- [ ] **N5:** `anAnnulledRowComesBackPinnedAtTheTop` supone que no hay otra fila `PAGADO` sin resolver en la base compartida (hoy es cierto).
+- [ ] **N6:** `WebhookServiceTest:342` tiene `.doesNotContain("123")` sobre un log: la misma intermitencia que arregló L6 si el mensaje lleva un UUID (sin verificar).
+- [ ] **K2:** la rama `body == null` (inalcanzable: `@RequestBody` es obligatorio y da 400) existe también en `discard` (aviso) y en `register`, y la prueba que fija el 400 sin cuerpo solo cubre «Descartar» una fila de cuarentena (J8); decidir si se quita la rama o se prueba también.
+
+**Menores abiertos: documentación**
+- [ ] **G9:** el informe de la tarea 4 decía que el ADR 0132 lleva el aviso de la ola 3 «en cada límite» y solo lleva una nota arriba (de proceso; la tanda final no reescribió el ADR 0132, solo corrigió su frase de estado).
+- [ ] **G10:** `docs/deploy.md` §54.9 A y C usan «se corregían» y «era definitivo» para un comportamiento que sigue vigente hasta `v2.16.0` (lo cubre el aviso «Qué vale hoy y qué vale desde la ola 3»): revisar el tiempo verbal al desplegar.
+- [ ] **H2:** el aviso de §54.9 dice que «cada consulta y receta» lleva etiqueta de esquema, pero el Procedimiento A (paso 6), el B (paso 1) y el `UPDATE` de corrección no la llevan (todas son seguras en V62).
+- [ ] **H3:** §54.7 V63 (a) cita «Avisos registrados a mano abiertos sin fila de origen» y la consulta de §54.9 se llama «Los registrados a mano abiertos SIN fila de origen»: unificar el nombre.
+- [ ] **H4:** el Procedimiento C (paso 7) manda a reabrir la fila «por SQL (abajo)» y con V62 esa receta no se publica (necesita V63): decir «con V63».
+- [ ] **K1:** `docs/deploy.md` §54.7, retroceso de la ola 2 (b), manda a «redesplegar los Workers desde la etiqueta `v2.14.0`»: tras `v2.15.1` revertiría también esa versión de rendimiento (el mismo error que I2 en la ola 3); decir `v2.15.1` o `wrangler rollback`.
