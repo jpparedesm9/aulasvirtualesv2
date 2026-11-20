@@ -243,8 +243,9 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         assertThat(fulfilledFor(tx)).hasSize(1);
         // ya no está en la bandeja
         assertThat(TenantApi.body(platformGet(URI))).doesNotContain(e.id().toString());
-        // auditado con ids, sin montos
-        assertThat(audits("pagoplux.inbox.link", e.id())).singleElement().satisfies(d -> assertThat(d).contains(a.id().toString()).doesNotContain("700"));
+        // auditado con los ids y el desenlace, nunca el importe: el detalle exacto (un «doesNotContain("700")» sobre una cadena con UUID al azar
+        // falla de vez en cuando porque un UUID puede llevar esos tres dígitos)
+        assertThat(audits("pagoplux.inbox.link", e.id())).containsExactly("event=" + e.id() + " intent=" + a.id() + " status=PAID");
         // ids desconocidos: 404
         assertThat(link(UUID.randomUUID(), a.id()).getResponse().getStatus()).isEqualTo(404);
         assertThat(link(e.id(), UUID.randomUUID()).getResponse().getStatus()).isEqualTo(404);
@@ -1126,5 +1127,321 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
 
         assertThat(reload(i).status()).isEqualTo("CLAIMED");
         assertThat(audits("pagoplux.inbox.review", i.id())).isEmpty();
+    }
+
+    // ---- ola 3: «Anular registro» y «Descartar fila de cuarentena»
+
+    /** Una fila de cuarentena {@code PAGADO} registrada con «Registrar aviso»: la fila, su aviso (abierto y sin casar) y el id_transaccion tecleado. */
+    private record RegisteredNotice(UUID quarantineId, UUID eventId, String tx) { }
+
+    private RegisteredNotice registeredNotice() {
+        UUID q = paidQuarantineRow();
+        String tx = tx();
+        MvcTestResult r = register(q, tx, 700, "Verificado en el panel de PagoPlux");
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        return new RegisteredNotice(q, UUID.fromString(TenantApi.json(r, "$.eventId")), tx);
+    }
+
+    /** «Anular registro»: sin cuerpo (y sin tipo de contenido, como lo manda la interfaz). */
+    private MvcTestResult annul(UUID eventId) {
+        return mvc.post().uri(URI + "/events/" + eventId + "/annul").header("Host", PLATFORM_HOST).header("Authorization", "Bearer " + root).exchange();
+    }
+
+    /** Cuerpo de «Descartar fila de cuarentena»: una nota nula omite el campo (JSON bien formado también con caracteres de control). */
+    private MvcTestResult discardQuarantine(UUID quarantineId, String note) {
+        return platformPost(URI + "/quarantine/" + quarantineId + "/discard", note == null ? "{}" : JSON.writeValueAsString(Map.of("note", note)));
+    }
+
+    /** ¿La fila de cuarentena guarda exactamente esa nota de descarte? (la columna solo se lee por SQL). */
+    private boolean discardNoteIs(UUID quarantineId, String note) {
+        return superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + quarantineId + "' AND discard_note = '" + note.replace("'", "''") + "'") == 1;
+    }
+
+    private boolean hasNoDiscardNote(UUID quarantineId) {
+        return superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + quarantineId + "' AND discard_note IS NULL") == 1;
+    }
+
+    private boolean linkedTo(UUID quarantineId, UUID eventId) {
+        return superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + quarantineId + "' AND registered_event_id = '" + eventId + "'") == 1;
+    }
+
+    @Test
+    void annulDeletesTheNoticeReopensTheRowAndAuditsOnlyIds() {
+        RegisteredNotice n = registeredNotice();
+        assertThat(otherStateIds(platformGet(URI))).doesNotContain(n.quarantineId().toString());
+
+        MvcTestResult r = annul(n.eventId());
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.body(r)).isEmpty();
+        // el aviso ya no existe y la fila vuelve a «Avisos con otro estado», sin resolver ni enlace
+        assertThat(events.byId(n.eventId())).isEmpty();
+        assertThat(events.byTransaction(n.tx(), "PAGADO")).isEmpty();
+        assertThat(resolved(n.quarantineId())).isFalse();
+        assertThat(superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + n.quarantineId() + "' AND registered_event_id IS NULL")).isEqualTo(1);
+        MvcTestResult after = platformGet(URI);
+        assertThat(otherStateIds(after)).contains(n.quarantineId().toString());
+        assertThat(TenantApi.<List<String>>json(after, "$.events[*].id")).doesNotContain(n.eventId().toString());
+        assertThat(fulfilledFor(n.tx())).isEmpty();
+        // auditado con los ids y nada más: ni la nota, ni el importe, ni el id_transaccion (el detalle exacto: un UUID puede llevar cualquier dígito)
+        assertThat(audits("pagoplux.inbox.annul", n.eventId())).containsExactly("event=" + n.eventId() + " quarantine=" + n.quarantineId());
+        // corregir es anular y registrar de nuevo: con otro id_transaccion, un aviso nuevo y la fila resuelta otra vez
+        String rightTx = tx();
+        MvcTestResult again = register(n.quarantineId(), rightTx, 500, "Corregido");
+        assertThat(again.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<Boolean>json(again, "$.created")).isTrue();
+        assertThat(event(rightTx).amountCents()).isEqualTo(500);
+        assertThat(resolved(n.quarantineId())).isTrue();
+        // y anular el aviso viejo otra vez (doble clic o dos operadores): ya no existe, sin segunda auditoría
+        assertThat(annul(n.eventId()).getResponse().getStatus()).isEqualTo(404);
+        assertThat(audits("pagoplux.inbox.annul", n.eventId())).hasSize(1);
+    }
+
+    @Test
+    void annulIs404ForAnUnknownNoticeAnd409ForOneThatIsLinkedRealOrWithoutASourceRow() {
+        assertThat(annul(UUID.randomUUID()).getResponse().getStatus()).isEqualTo(404);
+
+        // casado con un pedido (lo vinculó una persona o la liquidación)
+        RegisteredNotice linked = registeredNotice();
+        assertThat(events.link(linked.eventId(), intent("PENDING").id())).isTrue();
+        // real, del webhook: con identificación y sin la nota de un registro a mano
+        String realTx = tx();
+        ambiguousNotice(realTx);
+        UUID real = event(realTx).id();
+        // registrado sin fila de origen: la imagen anterior a V63 no guardaba el enlace
+        Event orphan = new Event(UUID.randomUUID(), tx(), "PAGADO", 700, null, null, null, null, null, null, Instant.now().truncatedTo(ChronoUnit.MICROS), null, null,
+                PagoPluxEventStore.REGISTERED_PREFIX + "sin enlace");
+        assertThat(events.insertIfAbsent(orphan)).isTrue();
+
+        for (UUID id : List.of(linked.eventId(), real, orphan.id())) {
+            Event before = events.byId(id).orElseThrow();
+            assertThat(annul(id).getResponse().getStatus()).as("aviso %s", id).isEqualTo(409);
+            assertThat(events.byId(id)).as("aviso %s", id).contains(before);   // sigue intacto
+            assertThat(audits("pagoplux.inbox.annul", id)).as("aviso %s", id).isEmpty();
+        }
+        // la fila del aviso casado sigue resuelta y enlazada
+        assertThat(resolved(linked.quarantineId())).isTrue();
+        assertThat(linkedTo(linked.quarantineId(), linked.eventId())).isTrue();
+    }
+
+    @Test
+    void annulRequiresAPlatformPrincipal() {
+        RegisteredNotice n = registeredNotice();
+        String uri = URI + "/events/" + n.eventId() + "/annul";
+
+        assertThat(api.post(admin, uri, "").getResponse().getStatus()).isIn(401, 403);
+        // el token de la institución en el host de la plataforma tampoco, ni sin credenciales
+        assertThat(mvc.post().uri(uri).header("Host", PLATFORM_HOST).header("Authorization", "Bearer " + admin).exchange().getResponse().getStatus()).isIn(401, 403);
+        assertThat(mvc.post().uri(uri).header("Host", PLATFORM_HOST).exchange().getResponse().getStatus()).isIn(401, 403);
+
+        assertThat(events.byId(n.eventId())).isPresent();
+        assertThat(resolved(n.quarantineId())).isTrue();
+        assertThat(audits("pagoplux.inbox.annul", n.eventId())).isEmpty();
+    }
+
+    @Test
+    void discardQuarantineClosesTheRowAndNeverAuditsTheNote() {
+        String tx = tx();
+        UUID q = events.quarantine(Reason.INVALID_FIELDS, List.of("amount"), tx, "PAGADO", 700, 300);
+        quarantined.add(q);
+        String note = "Cobro de prueba que nunca existió " + UUID.randomUUID();
+        assertThat(otherStateIds(platformGet(URI))).contains(q.toString());
+
+        MvcTestResult r = discardQuarantine(q, "  " + note + "  ");
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.body(r)).isEmpty();
+        assertThat(resolved(q)).isTrue();
+        // la nota (sin espacios alrededor) está en la tabla y solo ahí: no en la bandeja, ni en la auditoría
+        assertThat(discardNoteIs(q, note)).isTrue();
+        MvcTestResult after = platformGet(URI);
+        assertThat(otherStateIds(after)).doesNotContain(q.toString());
+        assertThat(TenantApi.body(after)).doesNotContain(note);
+        assertThat(audits("pagoplux.inbox.discard-quarantine", q)).containsExactly("quarantine=" + q);
+        assertThat(superuserCount("SELECT count(*) FROM platform_audit WHERE detail LIKE '%" + note + "%' OR key LIKE '%" + note + "%'")).isZero();
+        // descartar nunca crea un aviso ni toca pedidos
+        assertThat(noticesOf(tx)).isZero();
+        assertThat(fulfilledFor(tx)).isEmpty();
+    }
+
+    @Test
+    void discardQuarantineClosesRowsOfAnyStateAndReason() {
+        // R4: PAGADO, otro estado y sin estado, de motivos distintos (un motivo que esta versión no lee como UNKNOWN no se puede guardar: el CHECK de la tabla)
+        UUID paid = paidQuarantineRow();
+        UUID other = quarantineRow(Instant.now().minusSeconds(5), "ANULADO");
+        UUID noState = events.quarantine(Reason.NOT_JSON, List.of(), null, null, null, 11);
+        UUID empty = events.quarantine(Reason.EMPTY_BODY, List.of(), null, null, null, 0);
+        quarantined.add(noState);
+        quarantined.add(empty);
+        List<UUID> rows = List.of(paid, other, noState, empty);
+        assertThat(otherStateIds(platformGet(URI))).contains(rows.stream().map(UUID::toString).toArray(String[]::new));
+
+        for (UUID q : rows) {
+            assertThat(discardQuarantine(q, "No corresponde a un cobro real").getResponse().getStatus()).as("fila %s", q).isEqualTo(200);
+            assertThat(resolved(q)).as("fila %s", q).isTrue();
+            assertThat(audits("pagoplux.inbox.discard-quarantine", q)).as("fila %s", q).containsExactly("quarantine=" + q);
+        }
+        assertThat(otherStateIds(platformGet(URI))).doesNotContain(rows.stream().map(UUID::toString).toArray(String[]::new));
+    }
+
+    @Test
+    void discardQuarantineValidatesTheNoteBeforeLookingUpTheRow() {
+        UUID open = paidQuarantineRow();
+        UUID missing = UUID.randomUUID();
+        // sin nota, vacía, en blanco, de 501 caracteres, con un carácter de control (BEL) o con una marca de dirección (RLO): la misma regla que «Descartar»
+        String[] bad = {null, "", "   ", "x".repeat(501), "con\u0007control", "con\u202erlo"};
+
+        for (int n = 0; n < bad.length; n++) {
+            for (UUID q : List.of(missing, open)) {
+                MvcTestResult r = discardQuarantine(q, bad[n]);
+                String as = "caso " + n + (q.equals(missing) ? " (fila inexistente)" : " (fila abierta)");
+                // 422 aunque la fila no exista: la validación va antes de buscarla
+                assertThat(r.getResponse().getStatus()).as(as).isEqualTo(422);
+                assertThat(TenantApi.<String>json(r, "$.field")).as(as).isEqualTo("note");
+                // el error nunca devuelve el valor tecleado
+                assertThat(TenantApi.body(r)).as(as).doesNotContain("x".repeat(50)).doesNotContain("control");
+            }
+        }
+        // {"note":null} (distinto de omitir el campo) también es 422 con field=note; y un cuerpo ausente tampoco es un 500
+        for (UUID q : List.of(missing, open)) {
+            MvcTestResult r = platformPost(URI + "/quarantine/" + q + "/discard", "{\"note\":null}");
+            assertThat(r.getResponse().getStatus()).isEqualTo(422);
+            assertThat(TenantApi.<String>json(r, "$.field")).isEqualTo("note");
+        }
+
+        // un 422 no deja nada hecho: ni la fila se resuelve ni queda auditoría
+        assertThat(resolved(open)).isFalse();
+        assertThat(hasNoDiscardNote(open)).isTrue();
+        assertThat(audits("pagoplux.inbox.discard-quarantine", open)).isEmpty();
+        // el tope son 500 caracteres exactos
+        assertThat(discardQuarantine(open, "x".repeat(500)).getResponse().getStatus()).isEqualTo(200);
+        assertThat(discardNoteIs(open, "x".repeat(500))).isTrue();
+    }
+
+    @Test
+    void discardQuarantineIs404ForAnUnknownRowAnd409ForAResolvedOne() {
+        String note = "No corresponde a un cobro real";
+        assertThat(discardQuarantine(UUID.randomUUID(), note).getResponse().getStatus()).isEqualTo(404);
+
+        // ya registrada, ya cerrada a mano por SQL y ya descartada (doble clic o dos operadores): 409, y la nota de la primera no se pisa
+        RegisteredNotice registered = registeredNotice();
+        UUID byHand = paidQuarantineRow();
+        superuser("UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = '" + byHand + "'");
+        UUID discarded = paidQuarantineRow();
+        assertThat(discardQuarantine(discarded, "Primera nota").getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(discardQuarantine(registered.quarantineId(), note).getResponse().getStatus()).isEqualTo(409);
+        assertThat(discardQuarantine(byHand, note).getResponse().getStatus()).isEqualTo(409);
+        assertThat(discardQuarantine(discarded, "Segunda nota").getResponse().getStatus()).isEqualTo(409);
+
+        assertThat(hasNoDiscardNote(registered.quarantineId())).isTrue();
+        assertThat(hasNoDiscardNote(byHand)).isTrue();
+        assertThat(discardNoteIs(discarded, "Primera nota")).isTrue();
+        assertThat(linkedTo(registered.quarantineId(), registered.eventId())).isTrue();   // el aviso registrado sigue ahí y la fila enlazada
+        assertThat(events.byId(registered.eventId())).isPresent();
+        // solo el descarte que se hizo deja auditoría
+        assertThat(audits("pagoplux.inbox.discard-quarantine", discarded)).containsExactly("quarantine=" + discarded);
+        assertThat(audits("pagoplux.inbox.discard-quarantine", registered.quarantineId())).isEmpty();
+        assertThat(audits("pagoplux.inbox.discard-quarantine", byHand)).isEmpty();
+    }
+
+    @Test
+    void discardQuarantineRequiresAPlatformPrincipal() {
+        UUID q = paidQuarantineRow();
+        String uri = URI + "/quarantine/" + q + "/discard";
+        String body = "{\"note\":\"No corresponde\"}";
+
+        assertThat(api.post(admin, uri, body).getResponse().getStatus()).isIn(401, 403);
+        assertThat(mvc.post().uri(uri).header("Host", PLATFORM_HOST).header("Authorization", "Bearer " + admin).contentType(MediaType.APPLICATION_JSON).content(body)
+                .exchange().getResponse().getStatus()).isIn(401, 403);
+        assertThat(mvc.post().uri(uri).header("Host", PLATFORM_HOST).contentType(MediaType.APPLICATION_JSON).content(body).exchange().getResponse().getStatus())
+                .isIn(401, 403);
+
+        assertThat(resolved(q)).isFalse();
+        assertThat(audits("pagoplux.inbox.discard-quarantine", q)).isEmpty();
+    }
+
+    @Test
+    void aDiscardedRowLeavesTheOtherStatesList() {
+        UUID discarded = paidQuarantineRow();
+        UUID stays = paidQuarantineRow();
+        UUID other = quarantineRow(Instant.now().minusSeconds(3));
+        assertThat(otherStateIds(platformGet(URI))).contains(discarded.toString(), stays.toString(), other.toString());
+
+        assertThat(discardQuarantine(discarded, "Duplicado de otra transacción").getResponse().getStatus()).isEqualTo(200);
+
+        List<String> ids = otherStateIds(platformGet(URI));
+        assertThat(ids).doesNotContain(discarded.toString()).contains(stays.toString(), other.toString());
+        assertThat(ids.indexOf(stays.toString())).isLessThan(ids.indexOf(other.toString()));   // la fijada sigue arriba
+        // la tabla la conserva, y una fila descartada no se registra (R5) ni se descarta de nuevo
+        assertThat(superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + discarded + "'")).isEqualTo(1);
+        String tx = tx();
+        assertThat(register(discarded, tx, 700, "Tarde").getResponse().getStatus()).isEqualTo(409);
+        assertThat(discardQuarantine(discarded, "Otra vez").getResponse().getStatus()).isEqualTo(409);
+        assertThat(noticesOf(tx)).isZero();
+    }
+
+    @Test
+    void theEventsListFlagsRegisteredNotices() {
+        RegisteredNotice registered = registeredNotice();
+        String realTx = tx();
+        ambiguousNotice(realTx);
+        UUID real = event(realTx).id();
+
+        MvcTestResult r = platformGet(URI);
+
+        // «registered» solo en el aviso registrado a mano y aún abierto: la interfaz no tiene que leer el prefijo de la nota
+        assertThat(TenantApi.<List<Boolean>>json(r, "$.events[?(@.id=='" + registered.eventId() + "')].registered")).containsExactly(true);
+        assertThat(TenantApi.<List<Boolean>>json(r, "$.events[?(@.id=='" + real + "')].registered")).containsExactly(false);
+        assertThat(TenantApi.<List<String>>json(r, "$.events[?(@.registered==true)].id")).contains(registered.eventId().toString()).doesNotContain(real.toString());
+        // una vez anulado, el aviso registrado deja de listarse; el real sigue ahí, sin la marca
+        assertThat(annul(registered.eventId()).getResponse().getStatus()).isEqualTo(200);
+        MvcTestResult after = platformGet(URI);
+        assertThat(TenantApi.<List<String>>json(after, "$.events[*].id")).contains(real.toString()).doesNotContain(registered.eventId().toString());
+        assertThat(TenantApi.<List<Boolean>>json(after, "$.events[?(@.id=='" + real + "')].registered")).containsExactly(false);
+    }
+
+    @Test
+    void discardOfARegisteredNoticeThroughTheOldEndpointIs409() {
+        // R3: «Descartar» lo cerraba con su clave (id_transaccion, PAGADO) ocupada y sin cobro aplicado; ahora hay que anularlo
+        RegisteredNotice n = registeredNotice();
+        Event before = events.byId(n.eventId()).orElseThrow();
+
+        MvcTestResult r = discard(n.eventId(), "No corresponde");
+
+        assertThat(r.getResponse().getStatus()).isEqualTo(409);
+        assertThat(events.byId(n.eventId())).contains(before);
+        assertThat(before.processedAt()).isNull();
+        assertThat(before.registeredManually()).isTrue();
+        assertThat(audits("pagoplux.inbox.discard", n.eventId())).isEmpty();
+        assertThat(TenantApi.<List<String>>json(platformGet(URI), "$.events[*].id")).contains(n.eventId().toString());
+        // un aviso real sin casar sí se descarta con el mismo endpoint
+        String realTx = tx();
+        ambiguousNotice(realTx);
+        UUID real = event(realTx).id();
+        assertThat(discard(real, "No corresponde").getResponse().getStatus()).isEqualTo(200);
+        assertThat(event(realTx).processedAt()).isNotNull();
+    }
+
+    @Test
+    void anAnnulledRowComesBackPinnedAtTheTop() {
+        // la fila PAGADO es la más antigua y 120 filas más nuevas llenan la lista (tope 100): al anular el registro vuelve fijada arriba, con su
+        // fecha de recepción original (no «ahora») y sin perderse bajo el tope
+        Instant base = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        UUID q = quarantineRow(base.minus(Duration.ofDays(60)), "PAGADO");
+        bulkQuarantine(120, base, "ANULADO");
+        String originalReceivedAt = (String) otherState(platformGet(URI), q).get("receivedAt");
+        String tx = tx();
+        assertThat(register(q, tx, 700, "Verificado en el panel").getResponse().getStatus()).isEqualTo(200);
+        UUID eventId = event(tx).id();
+        assertThat(otherStateIds(platformGet(URI))).doesNotContain(q.toString());
+
+        assertThat(annul(eventId).getResponse().getStatus()).isEqualTo(200);
+
+        MvcTestResult r = platformGet(URI);
+        List<String> ids = otherStateIds(r);
+        assertThat(ids).hasSize(100);
+        assertThat(ids.get(0)).isEqualTo(q.toString());
+        assertThat(otherState(r, q)).containsEntry("kind", "QUARANTINE").containsEntry("state", "PAGADO").containsEntry("receivedAt", originalReceivedAt);
     }
 }

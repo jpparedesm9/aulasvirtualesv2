@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentView;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Annulment;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Registration;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
@@ -145,6 +146,11 @@ public class SettlementService {
      * difiere, el aviso ya es de otro pedido o la transacción no se puede asignar. La identificación no se vuelve a exigir: la decide el
      * superadministrador ({@code actor}, que el controlador audita). Si {@code fulfill} falla, la excepción sube y el pedido queda
      * {@code SETTLING} para el reintento.
+     *
+     * <p>Contra «Anular registro» (ola 3, R6): el casado ({@link PagoPluxEventStore#link}) devuelve {@code false} si el aviso ya no existe
+     * porque otra persona lo anuló entre su lectura y este punto, y entonces es 409 <b>antes de liquidar nada</b>: jamás se liquida
+     * desde un aviso borrado. Residual aceptado: el pedido ya tiene la transacción asignada y queda {@code CLAIMED} (aparece en «Pedidos
+     * atascados»; «Enviar a revisión» y «Liberar» lo resuelven).
      */
     public Settlement linkFromInbox(UUID eventId, UUID intentId, UUID actor) {
         Event e = events.byId(eventId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -155,15 +161,18 @@ public class SettlementService {
             case TRANSACTION_TAKEN, NOT_CLAIMABLE -> throw new DomainException(ErrorCode.CONFLICT);
             case CLAIMED, SAME_CLAIM -> { }
         }
-        events.link(e.id(), intentId);
+        if (!events.link(e.id(), intentId)) throw new DomainException(ErrorCode.CONFLICT);   // anulado mientras tanto (ola 3, R6): no se liquida
         log.info("Aviso PagoPlux {} vinculado al pedido {} desde la bandeja por {}", eventId, intentId, actor);
         settle(intents.byId(intentId).orElseThrow(), e, false);
         return new Settlement(intentId, eventId, intents.byId(intentId).orElseThrow().status());
     }
 
     /**
-     * Descartar con nota desde la bandeja (spec §8): cierra el aviso sin liquidar nada. 404 si no existe; 409 si no está en la bandeja (ya
-     * casado con un pedido o ya cerrado), sin tocarlo. La nota la valida el controlador; aquí no se registra (puede llevar texto libre).
+     * Descartar con nota desde la bandeja (spec §8): cierra el aviso sin liquidar nada. 404 si no existe; 409 si no se puede descartar,
+     * sin tocarlo: no está en la bandeja (ya casado con un pedido o ya cerrado) o es un aviso registrado a mano y aún abierto (ola 3, R3:
+     * cerrarlo dejaba su clave {@code (id_transaccion, PAGADO)} ocupada y sin cobro aplicado; ese se deshace con
+     * {@link #annulRegisteredFromInbox}). El 404 sale de la lectura previa ({@code byId}); el 409 de que {@code discard} no actualizó nada,
+     * sea cual sea la causa. La nota la valida el controlador; aquí no se registra (puede llevar texto libre).
      */
     public void discardFromInbox(UUID eventId, String note, UUID actor) {
         events.byId(eventId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
@@ -212,6 +221,39 @@ public class SettlementService {
                     log.info("Fila de cuarentena PagoPlux {} registrada como aviso {} por {} ({})", quarantineId, r.eventId(), actor, r.outcome());
         }
         return r;
+    }
+
+    /**
+     * «Anular registro» desde la bandeja (ola 3, R1, R2 y R7): deshace un aviso que «Registrar aviso» creó, borrándolo y reabriendo la fila
+     * de cuarentena de la que salió ({@link PagoPluxEventStore#annulRegistered}), para registrarlo de nuevo con los datos correctos. 404
+     * si el aviso no existe (también el que pierde la carrera contra otra anulación: ya no está); 409 si no se puede anular y sigue intacto:
+     * lo tiene casado un pedido, está cerrado, es un aviso real del webhook, o no se encuentra su fila de origen (se registró con la imagen
+     * anterior a V63; ahí vale la receta SQL de {@code docs/deploy.md} §54.9). Nunca liquida ni toca un pedido. El log lleva solo ids.
+     */
+    public Annulment annulRegisteredFromInbox(UUID eventId, UUID actor) {
+        Annulment a = events.annulRegistered(eventId);
+        switch (a.outcome()) {
+            case NOT_FOUND -> throw new DomainException(ErrorCode.NOT_FOUND);
+            case NOT_ANNULLABLE, NO_SOURCE -> throw new DomainException(ErrorCode.CONFLICT);
+            case ANNULLED -> log.info("Aviso PagoPlux {} registrado a mano anulado desde la bandeja por {}; su fila de cuarentena {} se reabre", eventId, actor,
+                    a.quarantineId());
+        }
+        return a;
+    }
+
+    /**
+     * «Descartar fila de cuarentena» desde la bandeja (ola 3, R4): cierra con una nota una fila sin resolver que no corresponde a un cobro
+     * real ({@link PagoPluxEventStore#discardQuarantine}); nunca crea un aviso ni toca pedidos. 404 si la fila no existe; 409 si ya estaba
+     * resuelta (registrada, descartada o cerrada a mano: el segundo de dos operadores, o un doble clic), sin pisar su nota. La nota
+     * (1 a 500 caracteres, sin control) la valida el controlador ANTES de llamar aquí, también antes de buscar la fila; aquí no se registra
+     * (es texto libre de una persona): el log lleva solo ids.
+     */
+    public void discardQuarantineFromInbox(UUID quarantineId, String note, UUID actor) {
+        switch (events.discardQuarantine(quarantineId, note)) {
+            case NOT_FOUND -> throw new DomainException(ErrorCode.NOT_FOUND);
+            case ALREADY_RESOLVED -> throw new DomainException(ErrorCode.CONFLICT);
+            case DISCARDED -> log.info("Fila de cuarentena PagoPlux {} descartada desde la bandeja por {}", quarantineId, actor);
+        }
     }
 
     /**

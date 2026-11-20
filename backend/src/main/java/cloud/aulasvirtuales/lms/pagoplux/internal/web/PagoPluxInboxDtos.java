@@ -19,9 +19,10 @@ public final class PagoPluxInboxDtos {
     private PagoPluxInboxDtos() { }
 
     /**
-     * Avisos sin casar, pedidos en revisión, pedidos atascados ({@code CLAIMED} o {@code SETTLING} desde hace demasiado; un {@code CLAIMED}
-     * se puede enviar a revisión, un {@code SETTLING} es de solo lectura) y avisos con un estado distinto de {@code PAGADO} más la
-     * cuarentena (los avisos guardados son de solo lectura; una fila de cuarentena {@code PAGADO} se puede registrar), cada lista acotada.
+     * Avisos sin casar (uno registrado a mano se puede anular; uno real se vincula o se descarta), pedidos en revisión, pedidos atascados
+     * ({@code CLAIMED} o {@code SETTLING} desde hace demasiado; un {@code CLAIMED} se puede enviar a revisión, un {@code SETTLING} es de
+     * solo lectura) y avisos con un estado distinto de {@code PAGADO} más la cuarentena (los avisos guardados son de solo lectura; una fila de
+     * cuarentena sin resolver se puede descartar con una nota y, si es {@code PAGADO}, registrar), cada lista acotada.
      */
     public record InboxView(List<UnmatchedEvent> events, List<ReviewIntent> intents, List<StuckIntent> stuck, List<OtherStateNotice> otherStates) { }
 
@@ -31,7 +32,8 @@ public final class PagoPluxInboxDtos {
     /**
      * Fila de «Avisos con otro estado»: un aviso guardado con {@code state} distinto de {@code PAGADO}
      * ({@link NoticeKind#EVENT}; solo lectura) o un aviso autenticado e ilegible en cuarentena ({@link NoticeKind#QUARANTINE}; si su
-     * {@code state} es {@code PAGADO} y está sin resolver, la persona lo puede registrar con «Registrar aviso»). Los de cuarentena pueden
+     * {@code state} es {@code PAGADO} y está sin resolver, la persona lo puede registrar con «Registrar aviso»; cualquiera sin resolver se
+     * puede descartar con «Descartar fila» y una nota, que no se expone aquí). Los de cuarentena pueden
      * llegar sin {@code transactionId}, {@code state} ni {@code amountCents} (no se pudieron leer) y llevan {@code reason} (código fijo) y
      * {@code failingFields} (nombres de campo); los guardados, solo {@code intentStatus}, el estado del pedido con que se casaron, si lo hay.
      * {@code intentPaid}: ese pedido ya está {@code PAID} o {@code SETTLING}, es decir, hay dinero recibido y el procesador avisó otro
@@ -51,15 +53,17 @@ public final class PagoPluxInboxDtos {
     }
 
     /**
-     * Aviso pagado (u otro estado) sin pedido y sin cerrar. {@code note}: el desenlace anotado, si lo hay. {@code candidates}: los pedidos
-     * con que se puede vincular (mismo monto, abiertos, sin otra transacción, creados antes del pago y dentro de la ventana del casado), a lo
-     * sumo 20, el más reciente primero.
+     * Aviso pagado (u otro estado) sin pedido y sin cerrar. {@code note}: el desenlace anotado, si lo hay. {@code registered}: lo creó una
+     * persona con «Registrar aviso» ({@link Event#registeredManually}) y sigue abierto: se puede «Anular registro» (y corregirlo registrando
+     * de nuevo) pero no «Descartar»; la interfaz lo lee de aquí y no del prefijo de la nota. {@code candidates}: los pedidos con que se puede
+     * vincular (mismo monto, abiertos, sin otra transacción, creados antes del pago y dentro de la ventana del casado), a lo sumo 20, el más
+     * reciente primero.
      */
     public record UnmatchedEvent(UUID id, String transactionId, String state, int amountCents, String cardIssuer, String cardType, String tipoPago,
-                                 String voucher, Instant paidAt, Instant receivedAt, String note, List<CandidateIntent> candidates) {
+                                 String voucher, Instant paidAt, Instant receivedAt, String note, boolean registered, List<CandidateIntent> candidates) {
         static UnmatchedEvent of(Event e, List<CandidateIntent> candidates) {
             return new UnmatchedEvent(e.id(), e.transactionId(), e.state(), e.amountCents(), e.cardIssuer(), e.cardType(), e.tipoPago(), e.voucher(),
-                    e.paidAt(), e.receivedAt(), e.note(), candidates);
+                    e.paidAt(), e.receivedAt(), e.note(), e.registeredManually(), candidates);
         }
     }
 
@@ -102,7 +106,10 @@ public final class PagoPluxInboxDtos {
     /** Cuerpo de «Vincular a pedido». */
     public record LinkBody(@NotNull UUID intentId) { }
 
-    /** Cuerpo de «Descartar con nota»; la nota (1..500, sin caracteres de control) la valida el controlador. */
+    /**
+     * Cuerpo de «Descartar con nota» (un aviso) y de «Descartar fila» (una fila de cuarentena); la nota (1..500, sin caracteres de control)
+     * la valida el controlador, antes de buscar nada.
+     */
     public record DiscardBody(String note) { }
 
     /** Cuerpo de «Enviar a revisión»; la nota (1..500, sin caracteres de control) la valida el controlador. */

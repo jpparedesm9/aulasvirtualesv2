@@ -117,7 +117,8 @@ public class PagoPluxEventStore {
      * la bandeja (sin pedido y sin cerrar): uno casado o ya cerrado tiene su desenlace (pago, revisión, estado que no liquida o un
      * descarte anterior) y no se toca. Tampoco uno registrado a mano y aún abierto ({@value #REGISTERED_PREFIX}, ola 3 R3): descartarlo lo
      * cerraba con su clave {@code (id_transaccion, PAGADO)} ocupada y sin cobro aplicado, y el aviso real de esa transacción no se guardaba;
-     * lo que corresponde es {@link #annulRegistered}. {@code false} si no existe o no puede descartarse; el llamador distingue con
+     * lo que corresponde es {@link #annulRegistered}. {@code false} si no existe o no puede descartarse (ya casado, ya cerrado o
+     * registrado a mano y abierto): no dice cuál de las causas; quien necesite distinguir «no existe» (404) lo comprueba antes con
      * {@link #byId}.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)

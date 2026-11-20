@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal.web;
 
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Annulment;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.RegisterOutcome;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Registration;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxProperties;
@@ -52,15 +53,18 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos sin casar (con sus pedidos candidatos), pedidos en {@code REVIEW}, pedidos
  * atascados en {@code CLAIMED} o {@code SETTLING} y avisos con un estado distinto de {@code PAGADO} (más la cuarentena de avisos
- * ilegibles), con las acciones «Vincular a pedido»
- * (revalida el monto y liquida), «Descartar con nota», «Liberar transacción» (un pedido que tomó la transacción de otro pagador la
- * suelta y el aviso vuelve a la bandeja para vincularlo al pedido correcto) y «Registrar aviso» (una fila de cuarentena {@code PAGADO}
- * se convierte, con el id y el importe que la persona lee en el panel de PagoPlux, en un aviso sin casar que «Vincular a pedido»
- * liquida; por sí sola no concede nada) y «Enviar a revisión» (un pedido {@code CLAIMED} atascado pasa a {@code REVIEW} con una nota y deja
- * de bloquear su referencia; desde ahí se puede liberar). Las listas de atascados y de otro estado solo tienen esas dos acciones: un
- * {@code CLAIMED} atascado se envía a revisión y una fila de cuarentena {@code PAGADO} se registra; un {@code SETTLING} atascado y los avisos
- * guardados con otro estado son de solo lectura. Solo PLATFORM_ADMIN, con el mismo cableado condicional que los ajustes; cada
- * acción queda en {@code platform_audit} con ids y desenlace, nunca la nota ni importes ni datos del pagador.
+ * ilegibles), con las acciones «Vincular a pedido» (revalida el monto y liquida), «Descartar con nota» (un aviso real sin casar),
+ * «Liberar transacción» (un pedido que tomó la transacción de otro pagador la suelta y el aviso vuelve a la bandeja para vincularlo al
+ * pedido correcto), «Registrar aviso» (una fila de cuarentena {@code PAGADO} se convierte, con el id y el importe que la persona lee en
+ * el panel de PagoPlux, en un aviso sin casar que «Vincular a pedido» liquida; por sí sola no concede nada), «Anular registro» (ola 3:
+ * deshace un aviso registrado a mano que aún no se vinculó y reabre su fila de cuarentena, para registrarlo de nuevo con los datos
+ * correctos: corregir es anular y registrar otra vez; «Descartar con nota» no vale para él), «Descartar fila de cuarentena» (ola 3: cierra
+ * con una nota una fila sin resolver que no es un cobro real) y «Enviar a revisión» (un pedido {@code CLAIMED} atascado pasa a
+ * {@code REVIEW} con una nota y deja de bloquear su referencia; desde ahí se puede liberar). Las listas de atascados y de otro estado solo
+ * tienen sus acciones propias: un {@code CLAIMED} atascado se envía a revisión; una fila de cuarentena se descarta con una nota y, si es
+ * {@code PAGADO}, se registra; un {@code SETTLING} atascado y los avisos guardados con otro estado son de solo lectura. Solo PLATFORM_ADMIN,
+ * con el mismo cableado condicional que los ajustes; cada acción queda en {@code platform_audit} con ids y desenlace, nunca la nota ni
+ * importes ni datos del pagador (un 4xx sale antes de tocar nada y no se audita).
  */
 @RestController
 @RequestMapping("/api/platform/pagoplux/inbox")
@@ -109,11 +113,12 @@ public class PlatformPagoPluxInboxController {
     }
 
     /**
-     * «Avisos con otro estado» (ola 1, R2; ola 2, R7; solo lectura): los avisos guardados con estado distinto de {@code PAGADO} de los
-     * últimos {@value #OTHER_STATES_DAYS} días más las filas de cuarentena sin resolver de CUALQUIER fecha, juntos y a lo sumo
-     * {@value #LIMIT}. Van primero las filas de cuarentena con estado {@code PAGADO} (dinero recibido que nunca se aplicó; no se pueden
-     * descartar y no deben perderse bajo una ráfaga de basura más nueva), la más reciente primero, y después todo lo demás, la más
-     * reciente primero.
+     * «Avisos con otro estado» (ola 1, R2; ola 2, R7): los avisos guardados con estado distinto de {@code PAGADO} de los últimos
+     * {@value #OTHER_STATES_DAYS} días (solo lectura) más las filas de cuarentena sin resolver de CUALQUIER fecha (acciones «Registrar
+     * aviso» si son {@code PAGADO} y «Descartar fila», ola 3: una descartada o registrada sale de la lista), juntos y a lo sumo
+     * {@value #LIMIT}. Van primero las filas de cuarentena con estado {@code PAGADO} (dinero recibido que nunca se aplicó; solo se descartan
+     * con una nota explícita y no deben perderse bajo una ráfaga de basura más nueva; una a la que se anuló su registro vuelve aquí, arriba,
+     * con su fecha de recepción original), la más reciente primero, y después todo lo demás, la más reciente primero.
      *
      * <p>Cada fuente se pide con su propio tope y en un orden que es el de esta lista restringido a ella (los avisos guardados, del más
      * reciente al más antiguo; la cuarentena, con las {@code PAGADO} primero y después por fecha: {@link PagoPluxEventStore#quarantined}).
@@ -151,6 +156,10 @@ public class PlatformPagoPluxInboxController {
         return new LinkResult(s.intentId(), s.eventId(), s.status());
     }
 
+    /**
+     * «Descartar con nota» un aviso real sin casar. 404 si no existe; 409 si no está en la bandeja o es un aviso registrado a mano y aún
+     * abierto (ese se anula: {@link #annul}).
+     */
     @PostMapping("/events/{eventId}/discard")
     @ResponseStatus(HttpStatus.OK)
     public void discard(@PathVariable UUID eventId, @RequestBody DiscardBody body) {
@@ -177,6 +186,36 @@ public class PlatformPagoPluxInboxController {
         boolean created = r.outcome() == RegisterOutcome.REGISTERED;
         settings.recordAudit(actor, "pagoplux.inbox.register", null, "quarantine=" + quarantineId + " event=" + r.eventId() + " created=" + created);
         return new RegisterResult(r.eventId(), created);
+    }
+
+    /**
+     * «Anular registro» (ola 3, R1, R2 y R8): deshace un aviso que «Registrar aviso» creó y que sigue abierto y sin casar: lo borra y reabre su
+     * fila de cuarentena (que vuelve fijada arriba, con su fecha original) para registrarla de nuevo con los datos correctos. Sin cuerpo y
+     * sin respuesta (200). 404 si el aviso no existe (también el segundo de dos anulaciones simultáneas: ya no está); 409 si no se puede
+     * anular y sigue intacto: casado con un pedido, cerrado, real del webhook o sin fila de origen. Auditoría solo si se anuló: los ids del
+     * aviso y de la fila, nunca la nota ni el importe.
+     */
+    @PostMapping("/events/{eventId}/annul")
+    @ResponseStatus(HttpStatus.OK)
+    public void annul(@PathVariable UUID eventId) {
+        UUID actor = actor();
+        Annulment a = settlement.annulRegisteredFromInbox(eventId, actor);
+        settings.recordAudit(actor, "pagoplux.inbox.annul", null, "event=" + eventId + " quarantine=" + a.quarantineId());
+    }
+
+    /**
+     * «Descartar fila de cuarentena» (ola 3, R4 y R8): cierra con una nota una fila sin resolver (de cualquier estado y motivo) que no
+     * corresponde a un cobro real; nunca crea un aviso ni toca pedidos. 422 con {@code field=note} (misma regla que «Descartar»; antes de
+     * buscar la fila, así que también si no existe), nunca el valor; 404 si la fila no existe; 409 si ya estaba resuelta (registrada,
+     * descartada o cerrada a mano). La nota solo se guarda en la tabla: ni la API ni la auditoría (el id de la fila) la exponen.
+     */
+    @PostMapping("/quarantine/{quarantineId}/discard")
+    @ResponseStatus(HttpStatus.OK)
+    public void discardQuarantine(@PathVariable UUID quarantineId, @RequestBody DiscardBody body) {
+        UUID actor = actor();
+        String note = clean(body == null ? null : body.note());
+        settlement.discardQuarantineFromInbox(quarantineId, note, actor);
+        settings.recordAudit(actor, "pagoplux.inbox.discard-quarantine", null, "quarantine=" + quarantineId);
     }
 
     /**

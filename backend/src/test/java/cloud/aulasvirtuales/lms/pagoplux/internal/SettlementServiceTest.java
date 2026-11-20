@@ -11,6 +11,8 @@ import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentView;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.AnnulOutcome;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Annulment;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.RegisterOutcome;
@@ -47,6 +49,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Liquidación de PagoPlux (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4 y §4.5): el reclamo del navegador y el aviso del
@@ -68,6 +71,8 @@ class SettlementServiceTest extends BillingTestSupport {
     @Autowired IdentificationHasher hasher;
     @Autowired RecordingPurposeHandler handler;
     @Autowired ObjectProvider<PaymentPurposeHandler> handlers;
+    @Autowired PagoPluxProperties realProps;
+    @Autowired JdbcTemplate jdbcTemplate;
 
     /** La identificación del pagador de esta prueba (diez dígitos al azar: el HMAC no exige una cédula válida). */
     private final String payerId = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
@@ -829,14 +834,20 @@ class SettlementServiceTest extends BillingTestSupport {
         assertThat(fulfilledFor(tx)).hasSize(1);
     }
 
-    /** «Registrar aviso» (ola 2): una fila de cuarentena PAGADO se convierte en un aviso abierto y sin casar, y devuelve ese aviso. */
-    private Event registered(String tx, int amountCents) {
+    /** Un aviso registrado a mano y la fila de cuarentena de la que salió (la que «Anular registro» reabre). */
+    private record Registered(UUID row, Event event) { }
+
+    /** «Registrar aviso» (ola 2): una fila de cuarentena PAGADO se convierte en un aviso abierto y sin casar. */
+    private Registered registeredFrom(String tx, int amountCents) {
         UUID row = events.quarantine(Reason.INVALID_FIELDS, List.of("id_transaccion", "amount"), null, "PAGADO", null, 280);
         quarantined.add(row);
         Registration r = settlement.registerFromQuarantine(row, tx, amountCents, "Confirmado en el panel de PagoPlux", UUID.randomUUID());
         assertThat(r.outcome()).isEqualTo(RegisterOutcome.REGISTERED);
-        return events.byId(r.eventId()).orElseThrow();
+        return new Registered(row, events.byId(r.eventId()).orElseThrow());
     }
+
+    /** Lo mismo, y devuelve solo el aviso. */
+    private Event registered(String tx, int amountCents) { return registeredFrom(tx, amountCents).event(); }
 
     @Test
     void registerFromQuarantineMapsTheOutcomeToNotFoundOrConflict() {
@@ -968,5 +979,146 @@ class SettlementServiceTest extends BillingTestSupport {
             assertThat(p.amountCents()).isEqualTo(700);
             assertThat(p.voucher()).isNull();
         });
+    }
+
+    // ---- ola 3: «Anular registro», «Descartar fila de cuarentena» y la carrera con «Vincular»
+
+    /** Todos los mensajes del log de la liquidación (cualquier nivel) mientras corre la acción. */
+    private static List<String> logged(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(SettlementService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    @Test
+    void linkingANoticeThatWasAnnulledMeanwhileIsAConflictAndSettlesNothing() {
+        // R6 y L1: «Anular registro» gana la carrera entre la lectura del aviso y su casado. El almacén de la prueba anula justo antes de
+        // casar, el instante exacto de la carrera: el casado ve que el aviso ya no existe y «Vincular» responde 409 sin liquidar.
+        Intent i = intent("PENDING");
+        String tx = tx();
+        Event e = registered(tx, 700);
+        PagoPluxEventStore annullingOnLink = new PagoPluxEventStore(jdbcTemplate) {
+            @Override
+            public boolean link(UUID eventId, UUID intentId) {
+                assertThat(events.annulRegistered(eventId).outcome()).isEqualTo(AnnulOutcome.ANNULLED);
+                return super.link(eventId, intentId);
+            }
+        };
+        SettlementService racing = new SettlementService(intents, annullingOnLink, handlers, realProps);
+
+        assertThatThrownBy(() -> racing.linkFromInbox(e.id(), i.id(), UUID.randomUUID())).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.CONFLICT));
+
+        // nada se liquidó desde un aviso borrado: ni el pedido pasó a PAID ni el consumidor aplicó el cobro (no hay billing_payment)
+        assertThat(events.byId(e.id())).isEmpty();
+        assertThat(reload(i).status()).isNotEqualTo("PAID");
+        assertThat(reload(i).paymentRef()).isNull();
+        assertThat(handler.fulfilled()).isEmpty();
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE tenant_id = '" + t.tenantId() + "'")).isZero();
+        // residual aceptado (R6): el pedido ya tenía la transacción asignada y queda CLAIMED; «Enviar a revisión» y «Liberar» lo resuelven
+        assertThat(reload(i).status()).isEqualTo("CLAIMED");
+        assertThat(reload(i).transactionId()).isEqualTo(tx);
+    }
+
+    @Test
+    void discardFromInboxRefusesARegisteredNotice() {
+        // R3: cerrar con «Descartar» un aviso registrado a mano lo dejaba con su clave (id_transaccion, PAGADO) ocupada y sin cobro aplicado
+        UUID actor = UUID.randomUUID();
+        Event registered = registered(tx(), 700);
+
+        assertThatThrownBy(() -> settlement.discardFromInbox(registered.id(), "No corresponde", actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.CONFLICT));
+
+        assertThat(events.byId(registered.id())).contains(registered);   // intacto y abierto
+        assertThat(registered.processedAt()).isNull();
+        assertThat(registered.registeredManually()).isTrue();
+        // un aviso real sin casar de la bandeja sí se descarta, y uno inexistente es 404
+        intent("PENDING");
+        intent("PENDING");
+        String tx = tx();
+        assertThat(paidNotice(tx)).isEqualTo(200);
+        settlement.discardFromInbox(event(tx).id(), "No corresponde", actor);
+        assertThat(event(tx).processedAt()).isNotNull();
+        assertThatThrownBy(() -> settlement.discardFromInbox(UUID.randomUUID(), "No corresponde", actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+
+    @Test
+    void annulRegisteredFromInboxIs404ForAnUnknownNoticeAnd409ForOneThatCannotBeAnnulled() {
+        UUID actor = UUID.randomUUID();
+        assertThatThrownBy(() -> settlement.annulRegisteredFromInbox(UUID.randomUUID(), actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.NOT_FOUND));
+        // un aviso real del webhook (con identificación) sin casar
+        intent("PENDING");
+        intent("PENDING");
+        String realTx = tx();
+        assertThat(paidNotice(realTx)).isEqualTo(200);
+        Event real = event(realTx);
+        assertThat(real.intentId()).isNull();
+        // un aviso registrado, pero ya casado con un pedido
+        Event linked = registered(tx(), 700);
+        assertThat(events.link(linked.id(), intent("PENDING").id())).isTrue();
+        Event linkedNow = events.byId(linked.id()).orElseThrow();
+        // un aviso registrado sin fila de origen (la imagen anterior a V63 no guardaba el enlace)
+        Event orphan = new Event(UUID.randomUUID(), tx(), "PAGADO", 700, null, null, null, null, null, null, Instant.now().truncatedTo(ChronoUnit.MICROS), null, null,
+                PagoPluxEventStore.REGISTERED_PREFIX + "sin enlace");
+        assertThat(events.insertIfAbsent(orphan)).isTrue();
+        Event orphanNow = events.byId(orphan.id()).orElseThrow();
+
+        for (Event e : List.of(real, linkedNow, orphanNow)) {
+            assertThatThrownBy(() -> settlement.annulRegisteredFromInbox(e.id(), actor)).as("aviso %s", e.id()).isInstanceOf(DomainException.class)
+                    .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.CONFLICT));
+            assertThat(events.byId(e.id())).as("aviso %s", e.id()).contains(e);   // sigue intacto
+        }
+    }
+
+    @Test
+    void annulRegisteredFromInboxDeletesTheNoticeReopensTheRowAndLogsOnlyIds() {
+        UUID actor = UUID.randomUUID();
+        String tx = tx();
+        Registered reg = registeredFrom(tx, 700);
+
+        List<String> logged = logged(() -> assertThat(settlement.annulRegisteredFromInbox(reg.event().id(), actor))
+                .isEqualTo(new Annulment(AnnulOutcome.ANNULLED, reg.row())));
+
+        assertThat(events.byId(reg.event().id())).isEmpty();
+        assertThat(events.quarantined(1000)).extracting(PagoPluxEventStore.Quarantined::id).contains(reg.row());
+        // el log lleva ids y nada más: ni el id_transaccion ni la nota de quien registró (el importe no se busca: un UUID puede llevar cualquier dígito)
+        assertThat(logged).anySatisfy(m -> assertThat(m).contains(reg.event().id().toString()).contains(reg.row().toString()).contains(actor.toString()));
+        assertThat(logged).noneMatch(m -> m.contains(tx) || m.contains("Confirmado en el panel"));
+        // anular otra vez (doble clic o dos operadores): el aviso ya no existe
+        assertThatThrownBy(() -> settlement.annulRegisteredFromInbox(reg.event().id(), actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+
+    @Test
+    void discardQuarantineFromInboxIs404ForAnUnknownRowAnd409ForAResolvedOneAndNeverLogsTheNote() {
+        UUID actor = UUID.randomUUID();
+        String note = "Nota privada " + UUID.randomUUID();
+        UUID open = events.quarantine(Reason.NOT_JSON, List.of(), null, null, null, 11);   // sin estado: también se descarta
+        quarantined.add(open);
+        UUID registeredRow = registeredFrom(tx(), 700).row();
+
+        assertThatThrownBy(() -> settlement.discardQuarantineFromInbox(UUID.randomUUID(), note, actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.NOT_FOUND));
+        List<String> logged = logged(() -> settlement.discardQuarantineFromInbox(open, note, actor));
+
+        assertThat(events.quarantined(1000)).extracting(PagoPluxEventStore.Quarantined::id).doesNotContain(open);
+        assertThat(logged).anySatisfy(m -> assertThat(m).contains(open.toString()).contains(actor.toString()));
+        assertThat(logged).noneSatisfy(m -> assertThat(m).contains(note));
+        // ya descartada (doble clic o dos operadores) o ya registrada: 409, y la nota de la primera no se pisa
+        assertThatThrownBy(() -> settlement.discardQuarantineFromInbox(open, "otra nota", actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.CONFLICT));
+        assertThatThrownBy(() -> settlement.discardQuarantineFromInbox(registeredRow, note, actor)).isInstanceOf(DomainException.class)
+                .satisfies(x -> assertThat(code(x)).isEqualTo(ErrorCode.CONFLICT));
+        assertThat(superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + open + "' AND discard_note = '" + note + "'")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + registeredRow + "' AND discard_note IS NULL")).isEqualTo(1);
     }
 }
