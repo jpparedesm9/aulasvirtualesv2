@@ -8,14 +8,17 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
-## Rondas en serie aplanadas; streaming descartado por ahora (2026-11-19) — EN EL ÁRBOL DE TRABAJO, SIN CONFIRMAR NI DESPLEGAR
+## Rondas en serie aplanadas; streaming descartado por ahora (2026-11-19) — FUSIONADO Y DESPLEGADO COMO `v2.15.1` (SOLO WORKERS)
 
-**Pedido por el usuario** (a «¿Aplano las 18 páginas de 2–3 rondas?» respondió «Sí, aplanar»). Rama `claude/site-speed-streaming-e6598f`, **sin commits** (ni el código ni estas notas). Decisión en [[0133-la-guardia-primero-sin-rondas-en-serie]]; medida en [[rendimiento-frontend-diagnostico]] §6.4.
+**Pedido por el usuario** (a «¿Aplano las 18 páginas de 2–3 rondas?» respondió «Sí, aplanar»; después «merge a main, push a repositorio y despliegue»). Rama `claude/site-speed-streaming-e6598f`, commits `1d393434` (código y CHANGELOG) y `30c6bcac` (memoria), fusionada en `origin/main` por avance directo desde `c88aef3a`; etiqueta anotada `v2.15.1` en `30c6bcac`. Decisión en [[0133-la-guardia-primero-sin-rondas-en-serie]]; medida en [[rendimiento-frontend-diagnostico]] §6.4.
+
+- **Despliegue (2026-11-19):** `make check` completo en una pasada, `EXIT=0` (backend **5166/0**, frontend **5592**, lint y tipos limpios, build con presupuesto 299/300 KB, Worker SCORM 39; tardó unos 25 min, casi todo el backend). Después `make deploy-workers YES=1` desde el árbol limpio de la etiqueta: `aulasvirtuales-frontend` **`ec9e4fcb`** y `aulasvirtuales-admin` **`f8fd6d1e`**; **sin backend, sin migración, sin variables**. Para volver atrás: `wrangler rollback` a `3db1951a` (frontend) y `c5b7d3bf` (admin). **Humo:** portada del apex 200, `/login` y `/console/tenants` del apex 404, `testing` y su `/login` 200, `admin.` 302, readiness de la API 200. **No comprobado:** una página aplanada con sesión en producción (no hay usuario de prueba allí), el efecto real en milisegundos, `make e2e-mobile`.
+- **Medir en producción** el antes y el después de una página de administración sigue en [[backlog]].
 
 - **Qué cambió:** la guardia (`requireSession`/`requireCapability`) va antes de `getTranslations`/`getLocale` y lleva las lecturas de la página en `load`. **27 archivos**: las 18 páginas medidas y 9 más con el mismo patrón que encontró la guarda (`admin/users/[id]`, tarea, intento de cuestionario, cinco de la comunidad del curso y `console/tenants`). Guarda nueva: `frontend/src/app/no-serial-rounds.test.ts`. Ocho pruebas de página cambiaron su doble de `requireSession` para que ejecute `load`.
 - **Medido después** (local, 300 ms por llamada): todo lo medido sale en **1 ronda** (≈ 320–350 ms; antes ≈ 650); las notas del estudiante, **2** (≈ 660; antes ≈ 970).
-- **Verificado:** `tsc`, `eslint`, `vitest` completo (**5592**, 479 archivos), `next build` con presupuesto 299/300 KB y HTTP 200 en todas las páginas medidas con sus tres usuarios. **No verificado:** backend (no se tocó), Worker de SCORM, `make e2e-mobile`, ni comprobación visual en navegador.
-- **Pendiente, decisión del dueño:** confirmar y desplegar; bajar «Mis notas» a una ronda (pide `gradebook/me` también a quien califica: un 403 de más por visita de docente); sembrar `initialData` en ficha y aula ([[backlog]], «Rendimiento del frontend»).
+- **Verificado antes de integrar:** `tsc`, `eslint`, `vitest` completo, `next build` con presupuesto y HTTP 200 en todas las páginas medidas con sus tres usuarios. **No verificado:** `make e2e-mobile` ni comprobación visual en navegador.
+- **Pendiente, decisión del dueño:** bajar «Mis notas» a una ronda (pide `gradebook/me` también a quien califica: un 403 de más por visita de docente); sembrar `initialData` en ficha y aula ([[backlog]], «Rendimiento del frontend»).
 - **Entorno de medida** parado, no borrado: contenedores y volumen `avperf` (`docker compose -p avperf -f infra/compose.dev.yml --profile full down -v` los borra).
 
 ### Medida previa: el streaming no convenía (2026-11-19)

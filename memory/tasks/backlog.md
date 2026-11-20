@@ -887,7 +887,8 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 - **Streaming con `<Suspense>` (fase 3, punto 6): medido el 2026-11-19, no conviene** ([[rendimiento-frontend-diagnostico]] §6, [[0133-la-guardia-primero-sin-rondas-en-serie]]). En su lugar:
   - [x] Aplanar las páginas de 2 rondas (2026-11-19, en el árbol de trabajo, **sin confirmar ni desplegar**): 27 archivos, las 18 medidas y 9 más con el mismo patrón. Medido después: 1 ronda; las notas del estudiante, 2.
   - [x] Guarda `frontend/src/app/no-serial-rounds.test.ts` (2026-11-19): falla si se espera algo que depende de `/me` antes de la guardia con carga, o si una guardia sin `load` entrega su `access`.
-  - [ ] Confirmar y desplegar lo anterior (solo frontend: `make deploy-workers`); medir en producción el antes y el después de una página de administración.
+  - [x] Confirmar y desplegar lo anterior: `v2.15.1`, solo Workers (2026-11-19).
+  - [ ] Medir en producción el antes y el después de una página de administración (con un usuario de prueba; hoy solo hay la estimación por rondas).
   - [ ] «Mis notas» del estudiante en una ronda: pedir `gradebook/me` a la vez que el acceso. Cuesta un 403 de más por visita de quien califica y hay que cambiar la prueba que afirma que no se pide. Decisión del dueño.
   - [ ] Ficha del curso y aula: pedir `material`, `progress`, `calendar/upcoming` y `groups/mine` en el servidor y sembrarlos como `initialData`; `certificate/me` sale una ronda después de las demás.
   - [ ] `/notifications` pide `unread-count` dos veces al cargar.
