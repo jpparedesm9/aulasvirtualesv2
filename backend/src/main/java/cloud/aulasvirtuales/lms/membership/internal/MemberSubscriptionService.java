@@ -89,6 +89,10 @@ public class MemberSubscriptionService implements Memberships {
     static final String NOTHING_TO_REFUND = "sin importe por reembolsar: no se asienta";
     /** Nota del evento de un cobro tardío (spec §4.1.3). */
     static final String LATE_CHARGE = "cobro tardío: se reembolsa entero";
+    /** Nota del evento de un cobro huérfano (R1): una venta sobre una fila cerrada que nunca tuvo periodo ni baja; se trata como tardío. */
+    static final String ORPHAN_CHARGE = "cobro huérfano (membresía cerrada sin periodo): se reembolsa entero";
+    /** Motivo de la baja en PayPal de una suscripción que cobra pero cuya fila local no está vigente (la retira la conciliación o el cobro huérfano). */
+    private static final String NOT_IN_FORCE = "Membresía no vigente";
 
     /** Resultado de una escritura: la fila resultante y el aviso (si procede) que se emite después del commit. */
     private record Outcome(MemberSub sub, Runnable notice) { }
@@ -276,7 +280,7 @@ public class MemberSubscriptionService implements Memberships {
     /** Terminal aquí pero PayPal cobra (p. ej. una PENDING cerrada que se aprobó tarde): se da de baja allí (mejor esfuerzo, registrado). */
     private void retireStranded(MemberSub cur) {
         log.warn("La membresía {} no está vigente aquí pero PayPal la tiene activa: se cancela en PayPal", cur.id());
-        tryCancel(cur, "Membresía no vigente");
+        tryCancel(cur, NOT_IN_FORCE);
     }
 
     /**
@@ -422,8 +426,13 @@ public class MemberSubscriptionService implements Memberships {
 
     // ------------------------------------------------------------------ cobros y reembolsos (spec B §4.5)
 
-    /** Resultado de asentar una venta: la nota del evento y, si fue un cobro tardío recién registrado, su pago (para reembolsarlo). */
-    private record SaleRecorded(String note, boolean late, UUID latePaymentId) { }
+    /**
+     * Resultado de asentar una venta: la nota del evento y, si fue un cobro tardío recién registrado, su pago (para reembolsarlo).
+     * {@code orphan}: lo fue por llegar a una fila cerrada que nunca tuvo periodo ni baja ({@link #isOrphanCharge}), no por una baja pedida.
+     */
+    private record SaleRecorded(String note, boolean late, UUID latePaymentId, boolean orphan) {
+        SaleRecorded(String note, boolean late, UUID latePaymentId) { this(note, late, latePaymentId, false); }
+    }
 
     /**
      * Pago de membresía y sus asientos (bruto, tarifa y comisión) en UNA transacción, bajo el bloqueo de la fila (la baja se registra
@@ -435,6 +444,10 @@ public class MemberSubscriptionService implements Memberships {
      * <p>Con la baja pedida (spec §4.1.3): un cobro ejecutado DESPUÉS de la petición es tardío ({@link #refundLateCharge}); uno anterior o del
      * mismo instante es legítimo, se asienta como hoy y extiende el periodo en la misma transacción ({@link #extendForLegitimateSale}),
      * porque la conciliación de una fila con la baja pedida no lo mueve.
+     *
+     * <p>Una fila cerrada que nunca tuvo periodo ni baja ({@link #isOrphanCharge}: la PENDING que cerró el barrido o el cambio a PagoPlux)
+     * no puede tener un cobro legítimo, así que PayPal cobró porque la persona aprobó tarde: el cobro se trata como tardío por la misma
+     * ruta (sin asientos, reembolso entero, baja en PayPal con otro motivo), decida lo que decida su fecha. La fila no se reabre.
      */
     public String recordSale(MemberSub s, PayPalSubscriptionHandler.Sale sale) {
         if (sale == null) {
@@ -442,17 +455,21 @@ public class MemberSubscriptionService implements Memberships {
             reconcile(s);
             return "invalid sale";
         }
-        // la fecha de la petición nunca cambia una vez escrita: si ya es tardío, lo será bajo el bloqueo (y no hacen falta los cargos)
-        boolean lateAlready = isLateCharge(subs.byId(s.id()).orElse(s), sale, false);
+        // la fecha de la petición nunca cambia una vez escrita y una fila cerrada sin periodo ni baja no se reabre ni recibe una baja: si ya
+        // es tardío o huérfano, lo será bajo el bloqueo (y no hacen falta los cargos)
+        MemberSub current = subs.byId(s.id()).orElse(s);
+        boolean lateAlready = isLateCharge(current, sale, false) || isOrphanCharge(current);
         SaleCharges charges = lateAlready ? null : SaleCharges.of(sale.amountCents(), sale.feeCents(), terms.estimateProcessorFeeCents(sale.amountCents()),
                 terms.commissionPct(s.tenantId()));
         SaleRecorded recorded;
         try {
             recorded = write(s.tenantId(), () -> {
                 MemberSub fresh = locked(s);
-                if (isLateCharge(fresh, sale, true)) {
+                boolean orphan = isOrphanCharge(fresh);
+                if (orphan || isLateCharge(fresh, sale, true)) {
                     Optional<UUID> late = payments.recordLateCharge(s.tenantId(), s.id(), sale.amountCents(), sale.saleId(), sale.paidAt());
-                    return new SaleRecorded(late.isPresent() ? LATE_CHARGE : alreadyRecorded(s, sale).orElse(LATE_CHARGE), true, late.orElse(null));
+                    String note = orphan ? ORPHAN_CHARGE : LATE_CHARGE;
+                    return new SaleRecorded(late.isPresent() ? note : alreadyRecorded(s, sale).orElse(note), true, late.orElse(null), orphan);
                 }
                 Optional<UUID> inserted = payments.recordSale(s.tenantId(), s.id(), sale.amountCents(), sale.saleId(), sale.paidAt(), charges);
                 // venta ya registrada: si es la de esta suscripción, su asiento entró con ella; si es de otra (o de un plan), no se toca nada
@@ -469,7 +486,13 @@ public class MemberSubscriptionService implements Memberships {
             return TENANT_MISMATCH;
         }
         if (recorded.late()) {
-            if (recorded.latePaymentId() != null) refundLateCharge(s, recorded.latePaymentId());
+            if (recorded.latePaymentId() != null) {   // un reenvío no vuelve a reembolsar ni a avisar: si el primero falló, el tic lo reintenta
+                if (recorded.orphan()) {
+                    log.warn("Cobro huérfano: la venta {} llegó a la membresía {} de la institución {}, cerrada y sin haber tenido periodo; se reembolsa entero",
+                            sale.saleId(), s.id(), s.tenantId());
+                }
+                refundLateCharge(s, recorded.latePaymentId(), recorded.orphan() ? NOT_IN_FORCE : "Baja pedida");
+            }
             return recorded.note();
         }
         reconcile(s);
@@ -488,6 +511,16 @@ public class MemberSubscriptionService implements Memberships {
             return false;
         }
         return Cancellation.isLateCharge(s.cancellation(), sale.paidAt());
+    }
+
+    /**
+     * ¿Cobro huérfano? Una venta de una fila cerrada ({@code CANCELLED} o {@code EXPIRED}), sin baja pedida y que nunca tuvo periodo: nunca
+     * fue miembro, y el primer cobro legítimo la activa y le da periodo. Se decide por el estado de la fila, no por la fecha del cobro
+     * (una venta sin fecha legible también lo es). Las tres condiciones a la vez: una fila que sí tuvo periodo, o con baja, sigue las
+     * reglas de siempre ({@link #isLateCharge}, o la renovación legítima que reabre una vencida).
+     */
+    private static boolean isOrphanCharge(MemberSub fresh) {
+        return !fresh.status().open() && fresh.cancellation() == null && fresh.currentPeriodEnd() == null;
     }
 
     /** Nota si la venta ya estaba registrada en el pago de OTRA suscripción (o de un plan); vacío si es de esta. */
@@ -533,14 +566,15 @@ public class MemberSubscriptionService implements Memberships {
      * Cobro tardío recién registrado (sin asientos, periodo intacto, sin aviso): fuera de toda transacción se reembolsa entero en PayPal
      * (si falla, el tic rápido de billing lo reintenta con la misma clave) y se vuelve a pedir la baja, esté la fila como esté (PayPal
      * acaba de cobrar: si ya no cobra, {@link #cancelStrict} lo da por bueno); si lo acepta y la baja estaba pendiente, se confirma.
-     * Nunca lanza.
+     * {@code cancelReason} es el motivo que se da a PayPal («Baja pedida» tras una baja; {@link #NOT_IN_FORCE} en un cobro huérfano, cuya
+     * fila ya está cerrada y no tiene baja que confirmar). Nunca lanza.
      */
-    private void refundLateCharge(MemberSub s, UUID paymentId) {
-        log.warn("Cobro tardío {} de la membresía {}: llegó con la baja pedida, se reembolsa entero", paymentId, s.id());
+    private void refundLateCharge(MemberSub s, UUID paymentId, String cancelReason) {
+        log.warn("Cobro tardío {} de la membresía {}: se reembolsa entero", paymentId, s.id());
         payments.refundLateCharge(paymentId);
         try {
             MemberSub cur = subs.byId(s.id()).orElse(s);
-            if (!chargedByPayPal(cur) || !tryCancel(cur, "Baja pedida")) return;   // sin confirmar: el tic rápido la reintenta
+            if (!chargedByPayPal(cur) || !tryCancel(cur, cancelReason)) return;   // sin confirmar: el tic rápido la reintenta
             if (cur.status().open() && cur.cancellation() != null && cur.cancellation().pending()) emit(confirmed(cur));
         } catch (RuntimeException e) {
             log.warn("Cobro tardío de la membresía {}: no se pudo reintentar la baja ({})", s.id(), e.getClass().getSimpleName());

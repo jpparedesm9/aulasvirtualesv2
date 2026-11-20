@@ -54,6 +54,7 @@ public final class FakePayPal {
     private final Map<String, List<String>> refundIds = new ConcurrentHashMap<>();   // saleId -> reembolsos creados
     private final Map<String, List<String>> refundKeys = new ConcurrentHashMap<>();   // saleId -> PayPal-Request-Id recibidos
     private final Map<String, String> refundBodies = new ConcurrentHashMap<>();   // saleId -> último cuerpo recibido
+    private final Map<String, List<String>> cancelReasons = new ConcurrentHashMap<>();   // suscripción -> motivos recibidos al cancelar (aceptados o no)
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger seq = new AtomicInteger();
     private volatile boolean failCancellation;   // POST .../cancel responde 422 aunque la suscripción sea ACTIVE o SUSPENDED
@@ -87,7 +88,7 @@ public final class FakePayPal {
 
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
-    public void reset() { subs.clear(); plans.clear(); orders.clear(); sales.clear(); refundsByKey.clear(); refundIds.clear(); refundKeys.clear(); refundBodies.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false; failRefund = false; refundState = "completed"; refundOutage = false;
+    public void reset() { subs.clear(); plans.clear(); orders.clear(); sales.clear(); refundsByKey.clear(); refundIds.clear(); refundKeys.clear(); refundBodies.clear(); cancelReasons.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false; failRefund = false; refundState = "completed"; refundOutage = false;
         refusedRefunds.clear(); refusedCancellations.clear(); failSubscriptionReads = false; lastWebhookEvent = null; omitNextBillingTime = false;
         transactions.clear(); failTransactionReads = false; saleStates.clear(); failSaleReads = false; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), {@link #activate} no informa {@code next_billing_time}. */
@@ -149,6 +150,8 @@ public final class FakePayPal {
     public List<String> refundRequestIds(String saleId) { return List.copyOf(refundKeys.getOrDefault(saleId, List.of())); }
     /** Último cuerpo JSON recibido al reembolsar la venta. */
     public String refundBody(String saleId) { return refundBodies.get(saleId); }
+    /** Motivos ({@code reason}) recibidos al cancelar la suscripción, en orden de llegada, también los de las bajas que PayPal rechazó. */
+    public List<String> cancelReasons(String subscriptionId) { return List.copyOf(cancelReasons.getOrDefault(subscriptionId, List.of())); }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), leer una suscripción responde 500. */
     public void failSubscriptionReads(boolean fail) { failSubscriptionReads = fail; }
     /** Texto exacto del {@code webhook_event} del último sobre de verificación recibido, tal como llegó en el cuerpo. */
@@ -321,6 +324,7 @@ public final class FakePayPal {
                 } else if (method.equals("POST") && path.matches("/v1/billing/subscriptions/[^/]+/cancel")) {
                     String id = path.split("/")[4];
                     FakeSub s = subs.get(id);
+                    cancelReasons.computeIfAbsent(id, k -> new CopyOnWriteArrayList<>()).add(n.path("reason").asString(""));
                     if (s == null) {
                         reply(ex, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
                     } else if (failCancellation || refusedCancellations.contains(id) || !("ACTIVE".equals(s.status()) || "SUSPENDED".equals(s.status()))) {
