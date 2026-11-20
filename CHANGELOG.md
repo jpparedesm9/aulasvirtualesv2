@@ -5,6 +5,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- (nada)
+
+## v2.16.2 (2026-11-20)
+
 - frontend: PagoPlux, certificación en el sandbox (tarea 17, paso 3, segunda violación de CSP): el Paybox escribe en `/pagar` un botón de cerrar con `onclick="Data.closeModal()"` y la CSP bloqueaba ese manejador en línea, así que la «X» del modal no cerraba. La CSP de `/pagar` añade `script-src-attr 'unsafe-hashes' 'sha256-TkxbG2MFB2GW2QBUmlyYvNXBLchfUSJQx/NFyEDeoQc='` (el hash del texto exacto del atributo; nunca `'unsafe-inline'`); el resto de páginas no cambia. Sin cambios de backend ni de esquema. Despliegue: solo Workers. `docs/deploy.md` §54.1.
 
 ## v2.16.1 (2026-11-20)
