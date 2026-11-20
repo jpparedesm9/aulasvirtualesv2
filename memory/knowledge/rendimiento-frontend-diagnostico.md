@@ -157,4 +157,61 @@ Con el Worker en GYE y el backend en Alemania, una respuesta que no toca el back
 - `experimental.staleTimes.dynamic` no está definido: volver a una página ya visitada repite el SSR. Valorar 30 s (riesgo: `initialData` viejo).
 - El cliente ya está cuidado: `staleTime` 30 s por defecto, `initialData` en 75 sitios, 129 cargas diferidas, sondeo de avisos cada 60 s en pausa con la pestaña oculta.
 
+## 6. ¿Vale la pena el streaming? Medida de rondas con sesión (2026-11-19, local)
+
+> [!abstract] Resumen
+> **El streaming con `<Suspense>` (fase 3, punto 6) no ganaría nada hoy.** En las páginas de una ronda, el shell necesita `/me` y los datos llegan a la vez que `/me`: no hay nada que adelantar. En las de dos o tres rondas, la causa es una espera en serie que se quita **aplanando** (el patrón `requireSession(path, load)` que ya existe), y eso entrega el contenido en la primera ronda sin el retraso de ~300 ms de un *fallback* ([[0029-feedback-de-navegacion-sin-loading-tsx]]). No se cambió código.
+
+**Método.** `next build` + `next start` (puerto 3100), backend y Postgres aislados en Docker (`docker compose -p avperf`, puertos 18080 y 55432), datos del seed y un proxy Node entre ambos que **retrasa 300 ms cada llamada** (lo que cuesta un salto en producción, §5.2) y registra cuándo empieza y termina cada una. Con `curl` y la cookie de sesión se cuenta el SSR; con el navegador (Performance API), las consultas del cliente tras hidratar. Segunda pasada de cada página (caché de tenant, tema y mantenimiento caliente).
+
+### 6.1 SSR: rondas en serie al backend antes del primer byte
+
+Layout y página **sí corren en paralelo** (`/courses`: `/me` y las cuatro lecturas salen en el mismo milisegundo). Una ronda ≈ 330–360 ms; cada ronda de más suma ~320 ms.
+
+| Rondas | Páginas | Causa |
+|---|---|---|
+| 1 | `/courses`, ficha del curso, aula (`/learn`), `/calendar`, `/notifications`, `/profile` y sus pestañas de notas y certificados, `/design`, `/admin/users`, `categories`, `cohorts`, `periods`, `certificates`, `domains`, `backups` | Ya aplanadas, o el SSR solo pide `/me` |
+| 2 | Panel `/` con sesión (`/me` → `me/courses`) | `Dashboard` espera a `/me` antes de pedir |
+| 2 | `/admin/settings`, `theme`, `site`, `roles`, `billing`, `income`, `membership`, `grading`, `maintenance`, `sign-in`, `withdrawals` y `/profile/membership` | `await getTranslations()` **antes** de `requireCapability(…, load)`: `i18n/request.ts` espera a `/me` y la carga adelantada arranca tarde (causa leída en `/admin/settings`; en las demás, inferida por el mismo patrón de rondas) |
+| 2 | Docente: `/courses/{id}/grades`, `groups`, `questions`, `certificates`, `community/moderation` | `requireSession(path)` sin `load` y después las lecturas (leído en `groups`; inferido en el resto) |
+| 3 | Estudiante: `/courses/{id}/grades` (`/me` → `access` + ficha → `gradebook/me`) | Dos esperas en serie |
+
+Sin medir (necesitan datos que el seed no trae): unidad, tarea, intento de cuestionario, SCORM, temas del foro, `/admin/users/{id}`, `/admin/cohorts/{id}`, `/meet`, `/pagar`.
+
+### 6.2 Cliente: una ronda más después de hidratar
+
+| Página | Consultas tras hidratar |
+|---|---|
+| Ficha del curso | `material`, `progress`, `calendar/upcoming`, `groups/mine`, `calendar` a la vez; después `certificate/me` (otra ronda) |
+| Aula | `material` y `progress` a la vez; después `progress/complete` y otra vez `progress` |
+| `/notifications` | `notifications?limit=20` y `unread-count` **dos veces** |
+| `/profile` | `gamification/me/badges`, `auth/me/identities` |
+| `/profile/grades` | `me/grades` |
+
+El contenido principal de la ficha y del aula llega en esa segunda ronda (un salto más, y en producción además la descarga y la hidratación del JS). Pedir esos datos en el servidor, a la vez que `/me`, y sembrarlos como `initialData` los pondría en el primer HTML.
+
+### 6.3 Conclusión y límites
+
+- **Aplanar gana donde el streaming no:** 18 páginas medidas tienen rondas de más; aplanarlas quita una (230–460 ms en producción), y dos en las notas del estudiante.
+- **El streaming solo serviría** si alguna lectura tardara en el backend bastante más que `/me`. En local todas tardan 10–100 ms; **en producción no está medido** (sin `pg_stat_statements` ni usuario de prueba). Si aparece una lectura lenta (libro de notas de un curso grande, material de un curso largo), ahí sí cabe un `<Suspense>` acotado a ese bloque.
+- Las cifras son de rondas, no de producción: el retraso es fijo y el seed es mínimo.
+
+### 6.4 Después de aplanar (2026-11-19, mismo método)
+
+Decisión y lista completa en [[0133-la-guardia-primero-sin-rondas-en-serie]]. Código en el árbol de trabajo de `claude/site-speed-streaming-e6598f`, sin confirmar ni desplegar.
+
+| Página | Usuario | Antes | Después |
+|---|---|---|---|
+| Panel `/` | estudiante, docente, administrador | 2 rondas, ≈ 650 ms | 1 ronda, 335–348 ms |
+| `/admin/settings`, `theme`, `site`, `roles`, `billing`, `income`, `membership`, `grading`, `maintenance`, `sign-in`, `withdrawals` | administrador | 2 rondas, ≈ 640–670 ms | 1 ronda, 322–343 ms |
+| `/profile/membership` | estudiante | 2 rondas | 1 ronda, 343 ms |
+| `/courses/{id}/grades` | docente | 2 rondas | 1 ronda, 345 ms |
+| `/courses/{id}/groups`, `questions`, `certificates`, `community/moderation` | docente | 2 rondas | 1 ronda, 330–347 ms |
+| `/courses/{id}/community/search` | estudiante, docente | sin medir | 1 ronda, 345–347 ms |
+| `/courses/{id}/grades` | estudiante | 3 rondas, ≈ 970–1005 ms | 2 rondas, 663 ms |
+
+- Todas respondieron 200 (y `groups` 404 para el estudiante, como antes).
+- **Aplanadas sin medir** (el seed no las alcanza o son de la consola): `admin/users/[id]`, `assignments/[itemId]`, el intento de cuestionario, `community/[topicId]`, las tres de `community/activities` y `console/tenants`.
+- La ronda que le queda al estudiante en sus notas es `gradebook/me`, que hoy solo se pide cuando el acceso dice que no califica.
+
 Relacionado: [[0018-frontend-bff-cloudflare]] · [[0010-frontend-accesibilidad-presupuesto]] · [[infra-produccion]] · [[estado-actual]]

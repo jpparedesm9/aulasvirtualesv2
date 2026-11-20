@@ -884,6 +884,14 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 - Borrar el bucket R2 `aulasvirtuales-next-cache` a partir del 2026-10-20 (`wrangler r2 bucket delete`), cuando la regla `caducar-todo` haya vaciado los objetos.
 - Comprobar en 1–2 días que `cf-placement` ya es `remote-…` con el *placement hint* `hostname: api.aulasvirtuales.cloud` ([[0083-rendimiento-fase-3-cascada-ssr-y-placement-hint]]); si sigue `local-MIA`, revisar la documentación de Cloudflare (el hint hace `HEAD` contra el host) o quitar el hint.
 - Fase 4 de [[rendimiento-frontend-diagnostico]] (región del backend) y cascadas de `useApiQuery` en el cliente: sin empezar.
+- **Streaming con `<Suspense>` (fase 3, punto 6): medido el 2026-11-19, no conviene** ([[rendimiento-frontend-diagnostico]] §6, [[0133-la-guardia-primero-sin-rondas-en-serie]]). En su lugar:
+  - [x] Aplanar las páginas de 2 rondas (2026-11-19, en el árbol de trabajo, **sin confirmar ni desplegar**): 27 archivos, las 18 medidas y 9 más con el mismo patrón. Medido después: 1 ronda; las notas del estudiante, 2.
+  - [x] Guarda `frontend/src/app/no-serial-rounds.test.ts` (2026-11-19): falla si se espera algo que depende de `/me` antes de la guardia con carga, o si una guardia sin `load` entrega su `access`.
+  - [ ] Confirmar y desplegar lo anterior (solo frontend: `make deploy-workers`); medir en producción el antes y el después de una página de administración.
+  - [ ] «Mis notas» del estudiante en una ronda: pedir `gradebook/me` a la vez que el acceso. Cuesta un 403 de más por visita de quien califica y hay que cambiar la prueba que afirma que no se pide. Decisión del dueño.
+  - [ ] Ficha del curso y aula: pedir `material`, `progress`, `calendar/upcoming` y `groups/mine` en el servidor y sembrarlos como `initialData`; `certificate/me` sale una ronda después de las demás.
+  - [ ] `/notifications` pide `unread-count` dos veces al cargar.
+  - [ ] Medir las páginas que el seed no cubre (unidad, tarea, intento de cuestionario, SCORM, foro, `/admin/users/{id}`, `/admin/cohorts/{id}`; varias ya están aplanadas por patrón, sin medida) y los tiempos reales del backend en producción antes de descartar del todo un `<Suspense>` acotado.
 
 ## Proveedor de vídeo propio `VIDEO_SERVICE` (2026-10-27, implementado en `feat/video-service-provider`, pendiente de despliegue)
 Spec `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md` §13 · [[0084-proveedor-de-video-propio-video-service]] · guion [[0008-despliegue-proveedor-video-service]].

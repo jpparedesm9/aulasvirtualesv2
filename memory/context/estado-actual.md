@@ -8,6 +8,25 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
+## Rondas en serie aplanadas; streaming descartado por ahora (2026-11-19) — EN EL ÁRBOL DE TRABAJO, SIN CONFIRMAR NI DESPLEGAR
+
+**Pedido por el usuario** (a «¿Aplano las 18 páginas de 2–3 rondas?» respondió «Sí, aplanar»). Rama `claude/site-speed-streaming-e6598f`, **sin commits** (ni el código ni estas notas). Decisión en [[0133-la-guardia-primero-sin-rondas-en-serie]]; medida en [[rendimiento-frontend-diagnostico]] §6.4.
+
+- **Qué cambió:** la guardia (`requireSession`/`requireCapability`) va antes de `getTranslations`/`getLocale` y lleva las lecturas de la página en `load`. **27 archivos**: las 18 páginas medidas y 9 más con el mismo patrón que encontró la guarda (`admin/users/[id]`, tarea, intento de cuestionario, cinco de la comunidad del curso y `console/tenants`). Guarda nueva: `frontend/src/app/no-serial-rounds.test.ts`. Ocho pruebas de página cambiaron su doble de `requireSession` para que ejecute `load`.
+- **Medido después** (local, 300 ms por llamada): todo lo medido sale en **1 ronda** (≈ 320–350 ms; antes ≈ 650); las notas del estudiante, **2** (≈ 660; antes ≈ 970).
+- **Verificado:** `tsc`, `eslint`, `vitest` completo (**5592**, 479 archivos), `next build` con presupuesto 299/300 KB y HTTP 200 en todas las páginas medidas con sus tres usuarios. **No verificado:** backend (no se tocó), Worker de SCORM, `make e2e-mobile`, ni comprobación visual en navegador.
+- **Pendiente, decisión del dueño:** confirmar y desplegar; bajar «Mis notas» a una ronda (pide `gradebook/me` también a quien califica: un 403 de más por visita de docente); sembrar `initialData` en ficha y aula ([[backlog]], «Rendimiento del frontend»).
+- **Entorno de medida** parado, no borrado: contenedores y volumen `avperf` (`docker compose -p avperf -f infra/compose.dev.yml --profile full down -v` los borra).
+
+### Medida previa: el streaming no convenía (2026-11-19)
+
+A «¿Mido en local la ganancia antes de diseñarlo?» el usuario respondió «Sí, medir primero». Detalle en [[rendimiento-frontend-diagnostico]] §6.
+
+- **Resultado:** con 300 ms de retraso por llamada al backend, la mayoría de las páginas con sesión ya salen en **una ronda** (layout y página corren en paralelo): ahí un `<Suspense>` no adelanta nada. **18 páginas hacen 2 rondas** (panel `/`, 11 de administración, `/profile/membership`, 5 del curso para docente) y **las notas del estudiante, 3**. La causa es una espera en serie (`await getTranslations()` antes de la guardia con carga, o `requireSession` sin `load`), no la falta de streaming.
+- **En el cliente:** la ficha del curso y el aula piden su contenido principal (`material`, `progress`…) después de hidratar: una ronda más.
+- **Sin verificar:** tiempos reales del backend en producción (en local, 10–100 ms por lectura); las páginas que el seed no cubre (unidad, tarea, cuestionario, SCORM, foro).
+- **Lo que siguió:** el dueño pidió aplanar (sección de arriba).
+
 ## PagoPlux, ola 2 de correcciones (2026-11-19) — FUSIONADA Y DESPLEGADA EN PRODUCCIÓN COMO `v2.15.0` (PagoPlux sigue apagado)
 
 **Pedido por el usuario** («Arranca con la ola 2»): cerrar lo que la ola 1 dejó como «antes de habilitar PagoPlux en producción» y no depende de las llaves del sandbox. Rama `claude/pagoplux-ola2-bandeja` (desde `main` `e770e49f`; fusionada en `origin/main` por avance directo y desplegada el 2026-11-19, ver «Despliegue» abajo), plan `docs/superpowers/plans/2026-11-19-pagoplux-ola2.md` (6 tareas, cada una con su revisión; registro en `.superpowers/sdd/2026-11-19-pagoplux-ola2/`, fuera de git), decisiones en [[0132-pagoplux-reconciliacion-desde-la-bandeja]] (aceptada), guía de despliegue y procedimiento del operador en `docs/deploy.md` §54.9, próxima etiqueta **`v2.15.0`** (Y: funciones nuevas y **V62 aditiva**; el CHANGELOG ya trae su sección con la fecha prevista y **sin etiqueta**).
