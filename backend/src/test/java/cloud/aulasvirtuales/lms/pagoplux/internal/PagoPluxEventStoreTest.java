@@ -4,16 +4,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.AnnulOutcome;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Annulment;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.OtherState;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Quarantined;
+import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.QuarantineDiscard;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.RegisterOutcome;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Registration;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PaymentIntentStore.Intent;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -508,6 +513,345 @@ class PagoPluxEventStoreTest extends BillingTestSupport {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    // ---- «Anular registro» y «Descartar fila de cuarentena» (ola 3, R1 a R10): el enlace del aviso a su fila y los dos cierres de la cuarentena
+
+    /** Primera columna de la primera fila (texto), o nulo si no hay fila o el valor es nulo: para leer lo que el almacén no expone. */
+    private String superuserString(String sql) {
+        try (Connection c = superuserConnection(); Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            return rs.next() ? rs.getString(1) : null;
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** El aviso que registró la fila ({@code registered_event_id}); nulo si la fila no está enlazada. */
+    private UUID registeredEventOf(UUID quarantineId) {
+        String id = superuserString("SELECT registered_event_id FROM pagoplux_rejected_notice WHERE id = '" + quarantineId + "'");
+        return id == null ? null : UUID.fromString(id);
+    }
+
+    private String discardNoteOf(UUID quarantineId) {
+        return superuserString("SELECT discard_note FROM pagoplux_rejected_notice WHERE id = '" + quarantineId + "'");
+    }
+
+    /** Registra la fila con un id nuevo y devuelve el aviso creado. */
+    private UUID registerAsNotice(UUID quarantineId) {
+        Registration r = events.registerFromQuarantine(quarantineId, tx(), 700, "x");
+        assertThat(r.outcome()).isEqualTo(RegisterOutcome.REGISTERED);
+        return r.eventId();
+    }
+
+    @Test
+    void registerRecordsTheLinkToItsSourceRowOnlyWhenItCreatesTheNotice() {
+        UUID created = paidQuarantine();
+        Registration r = events.registerFromQuarantine(created, tx(), 700, "x");
+        assertThat(r.outcome()).isEqualTo(RegisterOutcome.REGISTERED);
+        assertThat(registeredEventOf(created)).isEqualTo(r.eventId());
+
+        // ALREADY_RECORDED: el aviso ya existía (no lo creó esta fila), así que la fila queda resuelta pero sin enlace
+        String tx = tx();
+        Event existing = event(tx, "PAGADO");
+        assertThat(events.insertIfAbsent(existing)).isTrue();
+        UUID duplicate = paidQuarantine();
+        assertThat(events.registerFromQuarantine(duplicate, tx, 700, "x")).isEqualTo(new Registration(RegisterOutcome.ALREADY_RECORDED, existing.id()));
+        assertThat(resolved(duplicate)).isTrue();
+        assertThat(registeredEventOf(duplicate)).isNull();
+    }
+
+    @Test
+    void annulDeletesTheOpenRegisteredNoticeAndReopensItsSourceRow() {
+        UUID q = paidQuarantine();
+        UUID other = quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "ANULADO", null, 280);
+        receivedAgo(q, Duration.ofDays(30));
+        receivedAgo(other, Duration.ofMinutes(1));
+        Instant originalReceivedAt = row(q).receivedAt();
+        String wrongTx = tx();
+        UUID wrong = events.registerFromQuarantine(q, wrongTx, 7000, "Con el id y el importe equivocados").eventId();
+        assertThat(listedAmong(q, other)).containsExactly(other);
+
+        assertThat(events.annulRegistered(wrong)).isEqualTo(new Annulment(AnnulOutcome.ANNULLED, q));
+
+        // el aviso ya no existe y la fila vuelve, sin resolver ni enlace, fijada arriba y con su fecha de recepción original
+        assertThat(events.byId(wrong)).isEmpty();
+        assertThat(events.byTransaction(wrongTx, "PAGADO")).isEmpty();
+        assertThat(resolved(q)).isFalse();
+        assertThat(registeredEventOf(q)).isNull();
+        assertThat(listedAmong(q, other)).containsExactly(q, other);
+        assertThat(row(q).receivedAt()).isEqualTo(originalReceivedAt);
+        // la clave equivocada (id_transaccion, PAGADO) queda libre: un aviso real posterior de esa transacción se guarda
+        assertThat(events.insertIfAbsent(event(wrongTx, "PAGADO"))).isTrue();
+
+        // registrar de nuevo, con otro id y otro importe, crea un aviso nuevo y resuelve la fila
+        String rightTx = tx();
+        Registration again = events.registerFromQuarantine(q, rightTx, 700, "Corregido");
+        assertThat(again.outcome()).isEqualTo(RegisterOutcome.REGISTERED);
+        assertThat(again.eventId()).isNotEqualTo(wrong);
+        Event fixed = events.byTransaction(rightTx, "PAGADO").orElseThrow();
+        assertThat(fixed.id()).isEqualTo(again.eventId());
+        assertThat(fixed.amountCents()).isEqualTo(700);
+        assertThat(resolved(q)).isTrue();
+        assertThat(registeredEventOf(q)).isEqualTo(fixed.id());
+    }
+
+    @Test
+    void annulIsRefusedForNoticesThatAreLinkedClosedOrNotRegistered() {
+        // con pedido: lo vinculó una persona (o la liquidación)
+        UUID linkedRow = paidQuarantine();
+        UUID linked = registerAsNotice(linkedRow);
+        assertThat(events.link(linked, UUID.randomUUID())).isTrue();
+        // cerrado: conserva la nota REGISTRADO: pero ya tiene processed_at
+        UUID closedRow = paidQuarantine();
+        UUID closed = registerAsNotice(closedRow);
+        superuser("UPDATE pagoplux_event SET processed_at = now() WHERE id = '" + closed + "'");
+        // real del webhook: con identificación y sin la nota de un registro a mano (aunque una fila de cuarentena apuntara a él)
+        Event real = event(tx(), "PAGADO");
+        assertThat(events.insertIfAbsent(real)).isTrue();
+        UUID realRow = paidQuarantine();
+        superuser("UPDATE pagoplux_rejected_notice SET resolved_at = now(), registered_event_id = '" + real.id() + "' WHERE id = '" + realRow + "'");
+
+        Object[][] cases = {{linked, linkedRow}, {closed, closedRow}, {real.id(), realRow}};
+        for (Object[] c : cases) {
+            UUID eventId = (UUID) c[0];
+            UUID rowId = (UUID) c[1];
+            Event before = events.byId(eventId).orElseThrow();
+
+            assertThat(events.annulRegistered(eventId)).as("aviso %s", eventId).isEqualTo(new Annulment(AnnulOutcome.NOT_ANNULLABLE, null));
+
+            assertThat(events.byId(eventId)).as("aviso %s", eventId).contains(before);
+            assertThat(resolved(rowId)).as("fila de %s", eventId).isTrue();
+            assertThat(registeredEventOf(rowId)).as("enlace de %s", eventId).isEqualTo(eventId);
+        }
+    }
+
+    @Test
+    void annulOfAnUnknownNoticeIsNotFound() {
+        assertThat(events.annulRegistered(UUID.randomUUID())).isEqualTo(new Annulment(AnnulOutcome.NOT_FOUND, null));
+    }
+
+    @Test
+    void annulWithoutALinkedSourceRowIsRefusedAndKeepsTheNotice() {
+        // un aviso REGISTRADO: sin fila enlazada: el que se registró con la imagen anterior a V63, que no guardaba el enlace
+        Event orphan = new Event(UUID.randomUUID(), tx(), "PAGADO", 700, null, null, null, null, null, null, now, null, null, PagoPluxEventStore.REGISTERED_PREFIX + "sin enlace");
+        assertThat(events.insertIfAbsent(orphan)).isTrue();
+        // y una fila resuelta, pero sin enlace (la de aquella imagen), tampoco cuenta como origen
+        UUID unlinkedRow = paidQuarantine();
+        superuser("UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = '" + unlinkedRow + "'");
+
+        assertThat(events.annulRegistered(orphan.id())).isEqualTo(new Annulment(AnnulOutcome.NO_SOURCE, null));
+
+        assertThat(events.byId(orphan.id())).contains(orphan);
+        assertThat(resolved(unlinkedRow)).isTrue();
+    }
+
+    @Test
+    void annulDoesNotReopenARowResolvedAsAlreadyRecorded() {
+        // R7: la fila B de un reintento de la misma transacción se resolvió como ALREADY_RECORDED; anular el aviso que creó A no la reabre
+        String tx = tx();
+        UUID a = paidQuarantine();
+        UUID b = paidQuarantine();
+        Registration byA = events.registerFromQuarantine(a, tx, 700, "x");
+        Registration byB = events.registerFromQuarantine(b, tx, 700, "x");
+        assertThat(byA.outcome()).isEqualTo(RegisterOutcome.REGISTERED);
+        assertThat(byB).isEqualTo(new Registration(RegisterOutcome.ALREADY_RECORDED, byA.eventId()));
+
+        assertThat(events.annulRegistered(byA.eventId())).isEqualTo(new Annulment(AnnulOutcome.ANNULLED, a));
+
+        assertThat(resolved(a)).isFalse();
+        assertThat(resolved(b)).isTrue();
+        assertThat(registeredEventOf(b)).isNull();
+        assertThat(events.quarantined(1000)).extracting(Quarantined::id).contains(a).doesNotContain(b);
+    }
+
+    /** Sesiones bloqueadas esperando un cerrojo de fila en una sentencia que nombra {@code table}. */
+    private long blockedOn(String table) {
+        return superuserCount("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%" + table + "%'");
+    }
+
+    /** Espera a que {@code n} sesiones estén bloqueadas en una sentencia sobre {@code table} (falla si el plazo vence: así se sabe que la prueba esperó en el cerrojo). */
+    private void awaitBlockedOn(String table, int n) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        long blocked = blockedOn(table);
+        while (blocked < n && System.nanoTime() < deadline) {
+            Thread.sleep(25);
+            blocked = blockedOn(table);
+        }
+        assertThat(blocked).as("sesiones bloqueadas sobre %s", table).isGreaterThanOrEqualTo(n);
+    }
+
+    @Test
+    void annulAndLinkRaceHasASingleWinner() throws Exception {
+        // R6: anular y vincular se serializan en el cerrojo de la fila del aviso. Otra conexión lo sostiene y los dos hilos esperan en él, en
+        // un orden fijado por la prueba (el primero en pedirlo lo obtiene primero): gana la anulación o gana el vínculo, nunca los dos.
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (boolean annulFirst : new boolean[] {true, false}) {
+                UUID q = paidQuarantine();
+                UUID eventId = registerAsNotice(q);
+                UUID intent = UUID.randomUUID();
+                Future<Annulment> annul;
+                Future<Boolean> link;
+                try (Connection holder = superuserConnection()) {
+                    holder.setAutoCommit(false);
+                    holder.createStatement().execute("SELECT 1 FROM pagoplux_event WHERE id = '" + eventId + "' FOR UPDATE");
+                    if (annulFirst) {
+                        annul = pool.submit(() -> events.annulRegistered(eventId));
+                        awaitBlockedOn("pagoplux_event", 1);
+                        link = pool.submit(() -> events.link(eventId, intent));
+                    } else {
+                        link = pool.submit(() -> events.link(eventId, intent));
+                        awaitBlockedOn("pagoplux_event", 1);
+                        annul = pool.submit(() -> events.annulRegistered(eventId));
+                    }
+                    awaitBlockedOn("pagoplux_event", 2);
+                    holder.commit();
+                }
+
+                Annulment annulment = annul.get(30, TimeUnit.SECONDS);
+                boolean linked = link.get(30, TimeUnit.SECONDS);
+
+                if (annulFirst) {
+                    assertThat(annulment).isEqualTo(new Annulment(AnnulOutcome.ANNULLED, q));
+                    assertThat(linked).as("el vínculo sobre un aviso borrado").isFalse();
+                    assertThat(events.byId(eventId)).isEmpty();
+                    assertThat(resolved(q)).isFalse();
+                    assertThat(registeredEventOf(q)).isNull();
+                } else {
+                    assertThat(linked).isTrue();
+                    assertThat(annulment).isEqualTo(new Annulment(AnnulOutcome.NOT_ANNULLABLE, null));
+                    assertThat(events.byId(eventId).orElseThrow().intentId()).isEqualTo(intent);
+                    assertThat(resolved(q)).isTrue();
+                    assertThat(registeredEventOf(q)).isEqualTo(eventId);
+                }
+                // nunca un aviso con pedido y la fila reabierta, ni el aviso borrado y la fila sin reabrir
+                assertThat(events.byId(eventId).isPresent()).as("el aviso sigue ahí (annulFirst=%s)", annulFirst).isNotEqualTo(!resolved(q));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void twoConcurrentAnnulsOfTheSameNoticeAnnulItOnce() throws Exception {
+        // R10: los dos esperan en el cerrojo de la fila de origen (el primero que se pide); al soltarlo, el primero borra el aviso y reabre la
+        // fila, y el segundo ya no encuentra el aviso. Un solo desenlace, sin dejar nada a medias.
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            UUID q = paidQuarantine();
+            UUID eventId = registerAsNotice(q);
+            Future<Annulment> a;
+            Future<Annulment> b;
+            try (Connection holder = superuserConnection()) {
+                holder.setAutoCommit(false);
+                holder.createStatement().execute("SELECT 1 FROM pagoplux_rejected_notice WHERE id = '" + q + "' FOR UPDATE");
+                a = pool.submit(() -> events.annulRegistered(eventId));
+                b = pool.submit(() -> events.annulRegistered(eventId));
+                awaitBlockedOn("pagoplux_rejected_notice", 2);
+                holder.commit();
+            }
+
+            List<Annulment> outcomes = List.of(a.get(30, TimeUnit.SECONDS), b.get(30, TimeUnit.SECONDS));
+
+            assertThat(outcomes).containsExactlyInAnyOrder(new Annulment(AnnulOutcome.ANNULLED, q), new Annulment(AnnulOutcome.NOT_FOUND, null));
+            assertThat(events.byId(eventId)).isEmpty();
+            assertThat(resolved(q)).isFalse();
+            assertThat(registeredEventOf(q)).isNull();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void discardQuarantineClosesAnyUnresolvedRowKeepingTheNote() {
+        UUID paid = paidQuarantine();
+        UUID other = quarantine(Reason.INVALID_FIELDS, List.of("amount"), null, "ANULADO", null, 280);
+        UUID noState = quarantine(Reason.NOT_JSON, List.of(), null, null, null, 11);
+
+        for (UUID q : new UUID[] {paid, other, noState}) {
+            assertThat(events.discardQuarantine(q, "No corresponde a un cobro real")).as("fila %s", q).isEqualTo(QuarantineDiscard.DISCARDED);
+
+            assertThat(discardNoteOf(q)).isEqualTo("No corresponde a un cobro real");
+            assertThat(resolved(q)).isTrue();
+            assertThat(registeredEventOf(q)).as("descartar no crea ni enlaza un aviso").isNull();
+            assertThat(events.quarantined(1000)).extracting(Quarantined::id).doesNotContain(q);
+            // una fila descartada está resuelta: no se registra (R5) ni se descarta otra vez, y la primera nota no se pisa
+            assertThat(events.registerFromQuarantine(q, tx(), 700, "x")).isEqualTo(new Registration(RegisterOutcome.NOT_REGISTRABLE, null));
+            assertThat(events.discardQuarantine(q, "Otra nota")).isEqualTo(QuarantineDiscard.ALREADY_RESOLVED);
+            assertThat(discardNoteOf(q)).isEqualTo("No corresponde a un cobro real");
+            // la tabla la conserva
+            assertThat(superuserCount("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = '" + q + "'")).isEqualTo(1);
+        }
+        assertThat(events.discardQuarantine(UUID.randomUUID(), "x")).isEqualTo(QuarantineDiscard.NOT_FOUND);
+        // sin nota no se descarta (la fila quedaría resuelta sin rastro de por qué): se rechaza antes de ejecutar SQL y la fila sigue abierta
+        UUID open = paidQuarantine();
+        assertThatThrownBy(() -> events.discardQuarantine(open, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> events.discardQuarantine(open, "")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(resolved(open)).isFalse();
+        // nada de esto creó un aviso
+        assertThat(superuserCount("SELECT count(*) FROM pagoplux_event WHERE transaction_id LIKE '" + TX_PREFIX + "%'")).isZero();
+    }
+
+    @Test
+    void twoConcurrentDiscardsOfTheSameRowCloseItOnce() throws Exception {
+        // R4: una sola sentencia condicional. Otra conexión sostiene el cerrojo de la fila y los dos descartes esperan en él; al soltarlo, el
+        // primero la cierra con su nota y el segundo la encuentra ya resuelta (ALREADY_RESOLVED) sin pisarla.
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            UUID q = paidQuarantine();
+            Future<QuarantineDiscard> a;
+            Future<QuarantineDiscard> b;
+            try (Connection holder = superuserConnection()) {
+                holder.setAutoCommit(false);
+                holder.createStatement().execute("SELECT 1 FROM pagoplux_rejected_notice WHERE id = '" + q + "' FOR UPDATE");
+                a = pool.submit(() -> events.discardQuarantine(q, "primero"));
+                awaitBlockedOn("pagoplux_rejected_notice", 1);
+                b = pool.submit(() -> events.discardQuarantine(q, "segundo"));
+                awaitBlockedOn("pagoplux_rejected_notice", 2);
+                holder.commit();
+            }
+
+            QuarantineDiscard outcomeA = a.get(30, TimeUnit.SECONDS);
+            QuarantineDiscard outcomeB = b.get(30, TimeUnit.SECONDS);
+
+            assertThat(List.of(outcomeA, outcomeB)).containsExactlyInAnyOrder(QuarantineDiscard.DISCARDED, QuarantineDiscard.ALREADY_RESOLVED);
+            assertThat(discardNoteOf(q)).isEqualTo(outcomeA == QuarantineDiscard.DISCARDED ? "primero" : "segundo");
+            assertThat(resolved(q)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void discardRefusesAnOpenRegisteredNoticeButStillClosesAnOrdinaryOne() {
+        // R3: un aviso REGISTRADO: abierto no se descarta (se anula): descartarlo cerraba la clave (id_transaccion, PAGADO) sin cobro aplicado
+        UUID q = paidQuarantine();
+        UUID registered = registerAsNotice(q);
+        Event before = events.byId(registered).orElseThrow();
+
+        assertThat(events.discard(registered, "No corresponde")).isFalse();
+
+        assertThat(events.byId(registered)).contains(before);
+        assertThat(before.registeredManually()).isTrue();
+        assertThat(resolved(q)).isTrue();
+        assertThat(registeredEventOf(q)).isEqualTo(registered);
+        // uno corriente de la bandeja se descarta como siempre
+        Event ordinary = event(tx(), "PAGADO");
+        assertThat(events.insertIfAbsent(ordinary)).isTrue();
+        assertThat(events.discard(ordinary.id(), "No corresponde")).isTrue();
+        assertThat(events.byId(ordinary.id()).orElseThrow().note()).isEqualTo(PagoPluxEventStore.DISCARDED_PREFIX + "No corresponde");
+    }
+
+    @Test
+    void linkReturnsFalseForAMissingNotice() {
+        Event e = event(tx(), "PAGADO");
+        assertThat(events.insertIfAbsent(e)).isTrue();
+        UUID intent = UUID.randomUUID();
+
+        assertThat(events.link(e.id(), intent)).isTrue();
+        assertThat(events.byId(e.id()).orElseThrow().intentId()).isEqualTo(intent);
+        // el aviso ya no existe (p. ej. se anuló mientras tanto): el vínculo no afecta ninguna fila
+        assertThat(events.link(UUID.randomUUID(), intent)).isFalse();
     }
 
     private Connection superuserConnection() throws SQLException {

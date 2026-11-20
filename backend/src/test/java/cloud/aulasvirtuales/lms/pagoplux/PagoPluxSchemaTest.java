@@ -315,4 +315,76 @@ class PagoPluxSchemaTest extends AbstractIntegrationTest {
             owner.update("DELETE FROM pagoplux_rejected_notice WHERE id = ?", id);
         }
     }
+
+    @Test
+    void theQuarantineTableHasTheOptionalLinkToItsNoticeAndTheDiscardNote() {
+        // V63 (aditiva): registered_event_id y discard_note, nulas por defecto
+        assertThat(owner.queryForMap("SELECT data_type, is_nullable, column_default FROM information_schema.columns"
+                + " WHERE table_name = 'pagoplux_rejected_notice' AND column_name = 'registered_event_id'"))
+                .containsEntry("data_type", "uuid").containsEntry("is_nullable", "YES").containsEntry("column_default", null);
+        assertThat(owner.queryForMap("SELECT data_type, is_nullable, column_default FROM information_schema.columns"
+                + " WHERE table_name = 'pagoplux_rejected_notice' AND column_name = 'discard_note'"))
+                .containsEntry("data_type", "text").containsEntry("is_nullable", "YES").containsEntry("column_default", null);
+        // una fila escrita como lo hacían V61 y V62 (sin las columnas nuevas) se sigue escribiendo, leyendo por nombre y resolviendo (N-1)
+        JdbcTemplate app = new JdbcTemplate(dataSource);
+        UUID id = UUID.randomUUID();
+        app.update("INSERT INTO pagoplux_rejected_notice (id, reason, failing_fields, transaction_id, state, amount_cents, body_size)"
+                + " VALUES (?, 'INVALID_FIELDS', 'amount', 'tx-v63', 'PAGADO', 700, 120)", id);
+        try {
+            assertThat(app.queryForObject("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = ? AND resolved_at IS NULL"
+                    + " AND registered_event_id IS NULL AND discard_note IS NULL", Integer.class, id)).isEqualTo(1);
+            String read = app.queryForObject("SELECT id, received_at, reason, failing_fields, transaction_id, state, amount_cents, body_size, resolved_at"
+                    + " FROM pagoplux_rejected_notice WHERE id = ?", (rs, n) -> rs.getString("state") + "/" + rs.getInt("amount_cents"), id);
+            assertThat(read).isEqualTo("PAGADO/700");
+            assertThat(app.update("UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = ? AND resolved_at IS NULL", id)).isEqualTo(1);
+            // el rol de la aplicación escribe las dos columnas nuevas (privilegios por defecto de la tabla)
+            assertThat(app.update("UPDATE pagoplux_rejected_notice SET resolved_at = NULL, discard_note = 'No corresponde' WHERE id = ?", id)).isEqualTo(1);
+            assertThat(app.queryForObject("SELECT discard_note FROM pagoplux_rejected_notice WHERE id = ?", String.class, id)).isEqualTo("No corresponde");
+        } finally {
+            owner.update("DELETE FROM pagoplux_rejected_notice WHERE id = ?", id);
+        }
+    }
+
+    @Test
+    void deletingTheLinkedNoticeLeavesTheQuarantineRowWithoutALinkAndTheLinkMustPointToANotice() {
+        String transactionId = tx();
+        insertEvent(transactionId, "PAGADO");
+        UUID eventId = owner.queryForObject("SELECT id FROM pagoplux_event WHERE transaction_id = ?", UUID.class, transactionId);
+        UUID id = UUID.randomUUID();
+        owner.update("INSERT INTO pagoplux_rejected_notice (id, reason, state, amount_cents, body_size, resolved_at, registered_event_id)"
+                + " VALUES (?, 'INVALID_FIELDS', 'PAGADO', 700, 120, now(), ?)", id, eventId);
+        try {
+            assertThat(count("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = ? AND registered_event_id = ?", id, eventId)).isEqualTo(1);
+            // un enlace a un aviso que no existe lo rechaza la clave foránea
+            assertThatThrownBy(() -> owner.update("INSERT INTO pagoplux_rejected_notice (id, reason, body_size, registered_event_id)"
+                    + " VALUES (?, 'NOT_JSON', 1, ?)", UUID.randomUUID(), UUID.randomUUID()))
+                    .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("pagoplux_rejected_notice_registered_event_id_fkey");
+
+            // ON DELETE SET NULL: borrar el aviso no borra ni bloquea la fila; solo se pierde el enlace
+            assertThat(owner.update("DELETE FROM pagoplux_event WHERE id = ?", eventId)).isEqualTo(1);
+
+            assertThat(count("SELECT count(*) FROM pagoplux_rejected_notice WHERE id = ? AND registered_event_id IS NULL AND resolved_at IS NOT NULL", id)).isEqualTo(1);
+        } finally {
+            owner.update("DELETE FROM pagoplux_rejected_notice WHERE id = ?", id);
+        }
+    }
+
+    @Test
+    void theDiscardNoteMustBeBetweenOneAndFiveHundredCharacters() {
+        String insert = "INSERT INTO pagoplux_rejected_notice (id, reason, body_size, resolved_at, discard_note) VALUES (?, 'NOT_JSON', 1, now(), ?)";
+        List<UUID> inserted = new ArrayList<>();
+        try {
+            for (String ok : new String[] {"x", "n".repeat(500), null}) {
+                UUID id = UUID.randomUUID();
+                assertThatCode(() -> owner.update(insert, id, ok)).as("nota de %s caracteres", ok == null ? "nulos" : ok.length()).doesNotThrowAnyException();
+                inserted.add(id);
+            }
+            for (String bad : new String[] {"", "n".repeat(501)}) {
+                assertThatThrownBy(() -> owner.update(insert, UUID.randomUUID(), bad)).as("nota de %s caracteres", bad.length())
+                        .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("pagoplux_rejected_notice_discard_note_check");
+            }
+        } finally {
+            for (UUID id : inserted) owner.update("DELETE FROM pagoplux_rejected_notice WHERE id = ?", id);
+        }
+    }
 }

@@ -84,10 +84,14 @@ public class PagoPluxEventStore {
                 .query(PagoPluxEventStore::map).list();
     }
 
-    /** Casa el aviso con el pedido (queda constancia aunque el pedido no llegue a liquidarse). */
+    /**
+     * Casa el aviso con el pedido (queda constancia aunque el pedido no llegue a liquidarse). {@code true} si el aviso existía y quedó casado;
+     * {@code false} si ya no existe (p. ej. {@link #annulRegistered} lo borró mientras tanto): el llamador no debe seguir adelante con un aviso
+     * que ya no está. Anular y casar se serializan en el bloqueo de la fila del aviso.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void link(UUID eventId, UUID intentId) {
-        jdbc.sql("UPDATE pagoplux_event SET intent_id = :intent WHERE id = :id").param("id", eventId).param("intent", intentId).update();
+    public boolean link(UUID eventId, UUID intentId) {
+        return jdbc.sql("UPDATE pagoplux_event SET intent_id = :intent WHERE id = :id").param("id", eventId).param("intent", intentId).update() == 1;
     }
 
     /** Cierra el aviso: {@code processed_at = now()} y la nota (puede ser nula) con el desenlace. */
@@ -105,15 +109,21 @@ public class PagoPluxEventStore {
     /** Un aviso de la bandeja: sin pedido y sin cerrar. La misma condición para listarla ({@link #unmatched}) y para descartar ({@link #discard}). */
     private static final String IN_INBOX = "intent_id IS NULL AND processed_at IS NULL";
 
+    /** Lo que {@link #discard} añade a {@link #IN_INBOX}: que no sea un aviso registrado a mano ({@value #REGISTERED_PREFIX}); lleva el parámetro {@code registered}. */
+    private static final String NOT_REGISTERED = "(note IS NULL OR NOT starts_with(note, CAST(:registered AS text)))";
+
     /**
      * Descarta desde la bandeja: cierra el aviso con la nota del superadministrador ({@value #DISCARDED_PREFIX} + nota). Solo un aviso de
      * la bandeja (sin pedido y sin cerrar): uno casado o ya cerrado tiene su desenlace (pago, revisión, estado que no liquida o un
-     * descarte anterior) y no se toca. {@code false} si no existe o no está en la bandeja; el llamador distingue con {@link #byId}.
+     * descarte anterior) y no se toca. Tampoco uno registrado a mano y aún abierto ({@value #REGISTERED_PREFIX}, ola 3 R3): descartarlo lo
+     * cerraba con su clave {@code (id_transaccion, PAGADO)} ocupada y sin cobro aplicado, y el aviso real de esa transacción no se guardaba;
+     * lo que corresponde es {@link #annulRegistered}. {@code false} si no existe o no puede descartarse; el llamador distingue con
+     * {@link #byId}.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean discard(UUID eventId, String note) {
-        return jdbc.sql("UPDATE pagoplux_event SET processed_at = now(), note = :note WHERE id = :id AND " + IN_INBOX)
-                .param("id", eventId).param("note", DISCARDED_PREFIX + note).update() == 1;
+        return jdbc.sql("UPDATE pagoplux_event SET processed_at = now(), note = :note WHERE id = :id AND " + IN_INBOX + " AND " + NOT_REGISTERED)
+                .param("id", eventId).param("note", DISCARDED_PREFIX + note).param("registered", REGISTERED_PREFIX).update() == 1;
     }
 
     /** Bandeja de avisos sin casar: sin pedido y sin cerrar, el último recibido primero. */
@@ -230,6 +240,9 @@ public class PagoPluxEventStore {
      * <p>El aviso lleva el id y el importe que tecleó la persona, la nota con {@value #REGISTERED_PREFIX}, {@code paid_at} igual a la
      * recepción de la fila (la mejor aproximación del pago), {@code received_at} ahora y nada más: ni identificación, ni tarjeta, ni
      * comprobante, ni pedido; la liquidación automática lo ignora ({@link Event#registeredManually}). El llamador valida los tres datos.
+     *
+     * <p>Con {@code REGISTERED} la fila guarda además el enlace al aviso que creó ({@code registered_event_id}, V63), que es lo que permite
+     * {@link #annulRegistered}; con {@code ALREADY_RECORDED} no (el aviso es de otra entrega y anularlo no debe reabrir esta fila).
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Registration registerFromQuarantine(UUID quarantineId, String transactionId, int amountCents, String note) {
@@ -250,8 +263,87 @@ public class PagoPluxEventStore {
                     .param("state", SettlementService.PAID_STATE).query(UUID.class).single();
             registration = new Registration(RegisterOutcome.ALREADY_RECORDED, existing);
         }
-        jdbc.sql("UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = :id").param("id", quarantineId).update();
+        // el enlace solo si esta fila CREÓ el aviso: en ALREADY_RECORDED el aviso es de otra entrega y anularlo no debe reabrir esta fila (ola 3, R7)
+        jdbc.sql("UPDATE pagoplux_rejected_notice SET resolved_at = now(), registered_event_id = CAST(:event AS uuid) WHERE id = :id")
+                .param("id", quarantineId).param("event", registration.outcome() == RegisterOutcome.REGISTERED ? registration.eventId() : null).update();
         return registration;
+    }
+
+    /** Desenlace de {@link #annulRegistered}. */
+    public enum AnnulOutcome {
+        /** Se borró el aviso y se reabrió su fila de cuarentena. */
+        ANNULLED,
+        /** El aviso no existe (p. ej. otra persona lo anuló antes). */
+        NOT_FOUND,
+        /** El aviso existe pero no es uno registrado a mano que siga abierto y sin pedido: lo tiene casado, está cerrado o es un aviso real del webhook. */
+        NOT_ANNULLABLE,
+        /** Es un aviso registrado a mano y abierto, pero ninguna fila de cuarentena lo tiene enlazado (se registró con la imagen anterior a V63): no se toca. */
+        NO_SOURCE
+    }
+
+    /** {@code quarantineId}: la fila de cuarentena que se reabrió; nulo salvo con {@link AnnulOutcome#ANNULLED}. */
+    public record Annulment(AnnulOutcome outcome, UUID quarantineId) { }
+
+    /**
+     * «Anular registro» (ola 3, R1, R2, R7 y R10): deshace un aviso que «Registrar aviso» creó, para registrarlo de nuevo con los datos
+     * correctos (corregir es anular y registrar otra vez: el {@code id_transaccion} y el importe son la clave de idempotencia). Borra el
+     * aviso y reabre la fila de cuarentena que lo creó ({@code resolved_at} y {@code registered_event_id} nulos), conservando su fecha de
+     * recepción: vuelve a la bandeja fijada arriba. Todo en una sola transacción.
+     *
+     * <p>Orden de bloqueos (R10), el mismo de {@link #registerFromQuarantine}: primero la fila de cuarentena que lo tiene enlazado
+     * ({@code FOR UPDATE}; puede no haberla) y después el aviso ({@code FOR UPDATE}). Así dos anulaciones a la vez, o una anulación y un
+     * registro, no cruzan bloqueos; y anular y casar ({@link #link}) se serializan en el bloqueo del aviso: o el aviso se borra y el
+     * casado devuelve {@code false}, o el casado gana y aquí se ve {@code intent_id} ({@link AnnulOutcome#NOT_ANNULLABLE}); nunca un aviso
+     * con pedido y la fila reabierta. La fila se reabre ANTES de borrar el aviso: el {@code ON DELETE SET NULL} de la clave foránea
+     * borraría el enlace. El {@code DELETE} repite las condiciones por si el aviso cambiara entre la lectura y el borrado.
+     *
+     * <p>Solo se reabre la fila enlazada: una fila de un reintento de la misma transacción, resuelta como {@code ALREADY_RECORDED}, no
+     * tiene enlace y sigue resuelta (R7). Los desenlaces se comprueban por este orden: aviso inexistente, aviso no anulable, y por último
+     * sin fila de origen (R2).
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Annulment annulRegistered(UUID eventId) {
+        Optional<UUID> source = jdbc.sql("SELECT id FROM pagoplux_rejected_notice WHERE registered_event_id = :event FOR UPDATE").param("event", eventId)
+                .query(UUID.class).optional();
+        Optional<Event> event = jdbc.sql("SELECT " + COLS + " FROM pagoplux_event WHERE id = :id FOR UPDATE").param("id", eventId).query(PagoPluxEventStore::map).optional();
+        if (event.isEmpty()) return new Annulment(AnnulOutcome.NOT_FOUND, null);
+        if (event.get().intentId() != null || !event.get().registeredManually()) return new Annulment(AnnulOutcome.NOT_ANNULLABLE, null);
+        if (source.isEmpty()) return new Annulment(AnnulOutcome.NO_SOURCE, null);
+        UUID quarantineId = source.get();
+        jdbc.sql("UPDATE pagoplux_rejected_notice SET resolved_at = NULL, registered_event_id = NULL WHERE id = :id").param("id", quarantineId).update();
+        int deleted = jdbc.sql("DELETE FROM pagoplux_event WHERE id = :id AND " + IN_INBOX + " AND starts_with(note, CAST(:registered AS text))")
+                .param("id", eventId).param("registered", REGISTERED_PREFIX).update();
+        // con el aviso bloqueado no puede ocurrir; si ocurriera, deshacer la reapertura de la fila antes que dejarla reabierta con su aviso vivo
+        if (deleted != 1) throw new IllegalStateException("No se pudo borrar el aviso registrado " + eventId + " que se había comprobado anulable");
+        return new Annulment(AnnulOutcome.ANNULLED, quarantineId);
+    }
+
+    /** Desenlace de {@link #discardQuarantine}. */
+    public enum QuarantineDiscard {
+        /** La fila quedó resuelta con la nota. */
+        DISCARDED,
+        /** La fila de cuarentena no existe. */
+        NOT_FOUND,
+        /** La fila ya estaba resuelta (registrada, descartada o cerrada a mano): no se toca ni se pisa su nota. */
+        ALREADY_RESOLVED
+    }
+
+    /**
+     * «Descartar fila de cuarentena» (ola 3, R4): cierra con una nota una fila sin resolver que no corresponde a un cobro real. De cualquier
+     * estado ({@code PAGADO}, otro o nulo) y motivo. Una sola sentencia condicional ({@code resolved_at IS NULL}): dos descartes a la vez
+     * cierran la fila una vez y el segundo la encuentra resuelta. Nunca crea un aviso ni toca pedidos. Si no actualizó nada, una lectura
+     * distingue {@code NOT_FOUND} de {@code ALREADY_RESOLVED}. La nota (1 a 500 caracteres, sin control) la valida el llamador; aquí solo se
+     * rechaza la ausente o vacía (si no, la fila quedaría resuelta sin rastro) y el {@code CHECK} de la tabla pone el tope. Es texto libre de una persona: solo se guarda, no se expone.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public QuarantineDiscard discardQuarantine(UUID quarantineId, String note) {
+        // sin nota la fila quedaría resuelta sin dejar rastro de por qué (el CHECK admite nulo): se rechaza antes de ejecutar SQL
+        if (note == null || note.isEmpty()) throw new IllegalArgumentException("El descarte de una fila de cuarentena exige una nota");
+        int updated = jdbc.sql("UPDATE pagoplux_rejected_notice SET resolved_at = now(), discard_note = :note WHERE id = :id AND resolved_at IS NULL")
+                .param("id", quarantineId).param("note", note).update();
+        if (updated == 1) return QuarantineDiscard.DISCARDED;
+        boolean exists = jdbc.sql("SELECT id FROM pagoplux_rejected_notice WHERE id = :id").param("id", quarantineId).query(UUID.class).optional().isPresent();
+        return exists ? QuarantineDiscard.ALREADY_RESOLVED : QuarantineDiscard.NOT_FOUND;
     }
 
     /**
