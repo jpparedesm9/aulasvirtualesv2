@@ -6,6 +6,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import cloud.aulasvirtuales.lms.billing.CancelOrigin;
 import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
 import cloud.aulasvirtuales.lms.billing.SaleRecovery;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
@@ -36,6 +37,9 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
  * ese cobro no puede ser legítimo: se registra como cobro tardío (sin asientos), se reembolsa entero con la clave {@code late-<venta>}
  * y se vuelve a pedir la baja en PayPal. La fila no se reabre. Las pruebas de regresión de abajo fijan lo que NO cambia: la primera
  * venta de una PENDING abierta, la renovación de una ACTIVE y las filas cerradas que sí tuvieron periodo.
+ *
+ * <p>La última sección es la carrera contraria (R6): el cobro legítimo se registra sobre la PENDING antes de que un camino de cierre
+ * (que leyó APPROVAL_PENDING) tome el bloqueo de la fila; {@code closeNow} ya no la cierra y la conciliación posterior la activa.
  */
 class MembershipOrphanChargeTest extends MembershipTestSupport {
 
@@ -544,5 +548,248 @@ class MembershipOrphanChargeTest extends MembershipTestSupport {
         assertThat(entries(grace, LedgerService.SALE, 1500)).isEqualTo(1);
         assertThat(FakePayPal.get().refundRequestIds(graceSale)).isEmpty();
         assertThat(reload(grace).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+    }
+
+    // ------------------------------------------------------------------ la carrera con el cierre (R6): el cobro legítimo gana
+
+    private static final String JOIN = "/api/tenant/membership/join";
+    private static final String ME_CANCEL = "/api/tenant/membership/me/cancel";
+    private static final String ME_KEEP = "/api/tenant/membership/me/keep";
+
+    private record Signed(String token, MemberSub sub) { }
+
+    /** Un miembro con la baja pedida que pulsó «mantener»: su sucesora PENDING ya cobró su primera venta. */
+    private record Kept(Signed member, MemberSub predecessor, MemberSub successor, String saleId) { }
+
+    /** Alta con sesión sin aprobar (la cuenta ya existía). */
+    private Signed signedInPending(String username) {
+        api.createUser(admin, username);
+        String token = api.login(username, "ClaveUser123");
+        return new Signed(token, sub(TenantApi.json(api.post(token, JOIN, "{}"), "$.subscriptionId")));
+    }
+
+    /**
+     * El cobro legítimo gana la carrera: la venta de la primera cuota se registra y se acredita sobre la fila aún PENDING. La conciliación
+     * que sigue a la venta no la activa porque PayPal se sigue leyendo APPROVAL_PENDING, que es justo lo que leyó el camino de cierre
+     * antes de tomar el bloqueo de la fila.
+     */
+    private String chargedWhilePending(MemberSub s) {
+        String saleId = newSale();
+        assertThat(saleWebhook(newEventId(), s, saleId, Instant.now().toString())).isEqualTo(200);
+        assertStillPendingAndCreditedOnce(s, saleId);
+        return saleId;
+    }
+
+    /** La fila sigue PENDING (sin baja ni periodo) y su única venta, legítima, está acreditada una sola vez y sin reembolso. */
+    private void assertStillPendingAndCreditedOnce(MemberSub s, String saleId) {
+        MemberSub row = reload(s);
+        assertThat(row.status()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(row.cancellation()).isNull();
+        assertThat(row.currentPeriodEnd()).isNull();
+        assertThat(paymentsWhere(s, "paypal_sale_id = '" + saleId + "' AND NOT late_charge AND status = 'COMPLETED'")).isEqualTo(1);
+        assertThat(paymentsWhere(s, "true")).isEqualTo(1);
+        assertThat(entries(s, LedgerService.SALE, 1500)).isEqualTo(1);
+        assertThat(entries(s, LedgerService.SALE_COMMISSION, -150)).isEqualTo(1);
+        assertThat(FakePayPal.get().refundRequestIds(saleId)).isEmpty();
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("APPROVAL_PENDING");
+    }
+
+    private long accounts(UUID userId, String status) {
+        return superuserCount("SELECT count(*) FROM app_user WHERE id = '" + userId + "' AND status = '" + status + "'");
+    }
+
+    private long cancelCalls(MemberSub s) { return FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + s.paypalSubscriptionId() + "/cancel"); }
+
+    private long allNotices() { return superuserCount("SELECT count(*) FROM notification WHERE tenant_id = '" + t.tenantId() + "'"); }
+
+    /** Miembro (alta con sesión) aprobado que pidió la baja y pulsó «mantener»; la sucesora PENDING ya tiene su venta registrada. */
+    private Kept keptWithAChargedSuccessor(String username) {
+        Signed m = signedInPending(username);
+        FakePayPal.get().activate(m.sub().paypalSubscriptionId());
+        MemberSub predecessor = lifecycle.reconcile(m.sub());
+        assertThat(predecessor.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(api.post(m.token(), ME_CANCEL, "{}")).hasStatusOk();
+        assertThat(api.post(m.token(), ME_KEEP, "{}")).hasStatusOk();
+        MemberSub successor = memberSubs.successorOf(predecessor.id()).orElseThrow();
+        assertThat(successor.status()).isEqualTo(SubscriptionStatus.PENDING);
+        return new Kept(m, reload(predecessor), successor, chargedWhilePending(successor));
+    }
+
+    /**
+     * El barrido de 24 h lee APPROVAL_PENDING, pero la primera venta ya está registrada: la fila no se cierra, la cuenta del alta no se
+     * borra y la conciliación posterior (PayPal ya aprobó) la activa con esa venta como su primer periodo. Sin duplicar el asiento.
+     */
+    @Test
+    void closeNowDoesNotCloseAPendingRowThatAlreadyHasASale() {
+        MemberSub s = pendingPaid("carrera1");   // alta pública: la cuenta PENDING la creó el alta
+        String saleId = chargedWhilePending(s);
+        ageRow(s.id(), "25 hours");
+
+        List<String> warnings = warnings(reconciler::tick);
+
+        assertStillPendingAndCreditedOnce(s, saleId);
+        assertThat(accounts(s.userId(), "PENDING")).isEqualTo(1);   // la cuenta no se borra
+        assertThat(cancelCalls(s)).isZero();
+        assertThat(notices("membership.welcome")).isZero();
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isFalse();
+        assertThat(warnings).anySatisfy(m -> assertThat(m).contains(s.id().toString()).contains(t.tenantId().toString()));
+        for (String m : warnings) {
+            assertThat(m).doesNotContain("@").doesNotContain("x.test").doesNotContain("Socio").doesNotContain("15.00").doesNotContain("1500");
+        }
+
+        FakePayPal.get().activate(s.paypalSubscriptionId());   // la conciliación del repaso siguiente ve el estado real de PayPal
+        reconciler.tick();
+
+        MemberSub active = reload(s);
+        assertThat(active.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(active.currentPeriodEnd()).isAfter(Instant.now().plus(Duration.ofDays(29)));
+        assertThat(accounts(s.userId(), "ACTIVE")).isEqualTo(1);
+        assertThat(notices("membership.welcome")).isEqualTo(1);
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isTrue();
+        assertThat(entries(s, LedgerService.SALE, 1500)).isEqualTo(1);
+        assertThat(paymentsWhere(s, "true")).isEqualTo(1);
+        assertThat(cancelCalls(s)).isZero();
+    }
+
+    /** Regresión: sin ninguna venta registrada, el cierre funciona como siempre (alta pública borra su cuenta; con sesión la deja). */
+    @Test
+    void closeNowStillClosesAPendingRowWithoutASale() {
+        MemberSub publicSignUp = closedBySweep("carrera2a");
+        assertThat(superuserCount("SELECT count(*) FROM app_user WHERE id = '" + publicSignUp.userId() + "'")).isZero();
+        assertThat(paymentsWhere(publicSignUp, "true")).isZero();
+        assertThat(cancelCalls(publicSignUp)).isZero();
+
+        MemberSub signedIn = signedInClosedBySweep("carrera2b");
+        assertThat(superuserCount("SELECT count(*) FROM app_user WHERE id = '" + signedIn.userId() + "'")).isEqualTo(1);
+        assertThat(paymentsWhere(signedIn, "true")).isZero();
+        assertThat(cancelCalls(signedIn)).isZero();
+    }
+
+    /** Alta pública que vuelve a unirse con una PENDING de más de 20 h que ya cobró: 409, no se cierra ni se borra la cuenta ni se abre otra alta. */
+    @Test
+    void aReturningSignUpDoesNotCloseAPendingRowThatAlreadyHasASale() {
+        String email = "carrera3@x.test";
+        MemberSub s = sub(TenantApi.json(publicJoin(email, null), "$.subscriptionId"));
+        String saleId = chargedWhilePending(s);
+        ageRow(s.id(), "21 hours");   // pasa de RESUME_MAX_AGE: sin la guarda, el retorno la retiraría y empezaría un alta nueva
+
+        MvcTestResult again = publicJoin(email, null);
+
+        assertThat(again).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEMBERSHIP_EXISTS");
+        assertStillPendingAndCreditedOnce(s, saleId);
+        assertThat(accounts(s.userId(), "PENDING")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM member_subscription WHERE user_id = '" + s.userId() + "'")).isEqualTo(1);
+    }
+
+    /** Alta con sesión que cambia a PagoPlux con una PENDING de PayPal (de 15 min o más) que ya cobró: 409, no se retira ni nace la fila de PagoPlux. */
+    @Test
+    void switchingToPagoPluxDoesNotCloseAPendingRowThatAlreadyHasASale() {
+        PagoPluxTestSettings.configure(settings, rootId);
+        try {
+            Signed m = signedInPending("carrera4");
+            String saleId = chargedWhilePending(m.sub());
+            ageRow(m.sub().id(), "16 minutes");
+
+            MvcTestResult switched = api.post(m.token(), JOIN, "{\"provider\":\"PAGOPLUX\"}");
+
+            assertThat(switched).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");
+            assertStillPendingAndCreditedOnce(m.sub(), saleId);
+            assertThat(superuserCount("SELECT count(*) FROM member_subscription WHERE user_id = '" + m.sub().userId() + "'")).isEqualTo(1);
+        } finally {
+            PagoPluxTestSettings.clear(settings, rootId);
+        }
+    }
+
+    /** «Mantener» otra vez retira la sucesora PENDING anterior; si ya cobró, no se retira: 409 y sigue siendo la única sucesora. */
+    @Test
+    void keepingAgainDoesNotCloseAPendingSuccessorThatAlreadyHasASale() {
+        Kept k = keptWithAChargedSuccessor("carrera5");
+
+        MvcTestResult again = api.post(k.member().token(), ME_KEEP, "{}");
+
+        assertThat(again).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");
+        assertStillPendingAndCreditedOnce(k.successor(), k.saleId());
+        assertThat(superuserCount("SELECT count(*) FROM member_subscription WHERE succeeds_id = '" + k.predecessor().id() + "'")).isEqualTo(1);
+        assertThat(memberSubs.successorOf(k.predecessor().id()).orElseThrow().id()).isEqualTo(k.successor().id());
+        FakePayPal.get().activate(k.successor().paypalSubscriptionId());   // y la conciliación la activa
+        assertThat(lifecycle.reconcile(reload(k.successor())).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    /** El miembro cancela con una sucesora PENDING que ya cobró: no se retira ni se avisa de nada (409: aún espera la aprobación de PayPal). */
+    @Test
+    void theMemberCancellingDoesNotCloseAPendingSuccessorThatAlreadyHasASale() {
+        Kept k = keptWithAChargedSuccessor("carrera6");
+        long notices = allNotices();
+
+        MvcTestResult cancelled = api.post(k.member().token(), ME_CANCEL, "{}");
+
+        assertThat(cancelled).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("BILLING_STATE");
+        assertStillPendingAndCreditedOnce(k.successor(), k.saleId());
+        assertThat(allNotices()).isEqualTo(notices);
+        assertThat(reload(k.predecessor()).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    /** La institución cancela al miembro con una sucesora PENDING que ya cobró: la sucesora no se retira y no se da por cancelada. */
+    @Test
+    void theInstitutionCancellingDoesNotCloseAPendingSuccessorThatAlreadyHasASale() {
+        Kept k = keptWithAChargedSuccessor("carrera7");
+
+        MvcTestResult cancelled = api.post(admin, "/api/tenant/membership/members/" + k.predecessor().userId() + "/cancel", "{\"refundLastPayment\":false}");
+
+        assertThat(cancelled).hasStatusOk();
+        assertStillPendingAndCreditedOnce(k.successor(), k.saleId());
+        assertThat(reload(k.predecessor()).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    /** Se suspende al usuario con una PENDING que ya cobró: no se cierra; cuando PayPal la activa, el repaso corta su cobro como el de cualquier suspendido. */
+    @Test
+    void suspendingTheUserDoesNotCloseAPendingRowThatAlreadyHasASale() {
+        MemberSub s = pendingPaid("carrera8");
+        String saleId = chargedWhilePending(s);
+
+        assertThat(api.patch(admin, "/api/tenant/users/" + s.userId(), "{\"status\":\"SUSPENDED\"}")).hasStatusOk();
+
+        assertStillPendingAndCreditedOnce(s, saleId);
+        assertThat(accounts(s.userId(), "SUSPENDED")).isEqualTo(1);
+        assertThat(notices("membership.cancelled-by-suspension")).isZero();
+        FakePayPal.get().activate(s.paypalSubscriptionId());
+        assertThat(lifecycle.reconcile(reload(s)).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        lifecycle.sweep();
+        assertThat(reload(s).cancellation().origin()).isEqualTo(CancelOrigin.USER_SUSPENDED);
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(entries(s, LedgerService.SALE, 1500)).isEqualTo(1);
+    }
+
+    /** El repaso de una institución suspendida no cierra una PENDING que ya cobró; activa, el repaso siguiente le pide la baja de la institución. */
+    @Test
+    void theSuspendedInstitutionSweepDoesNotCloseAPendingRowThatAlreadyHasASale() {
+        MemberSub s = pendingPaid("carrera9");
+        String saleId = chargedWhilePending(s);
+        assertThat(platformPost("/api/platform/tenants/" + t.tenantId() + "/suspend", "{}").getResponse().getStatus()).isEqualTo(200);
+
+        lifecycle.sweep();
+
+        assertStillPendingAndCreditedOnce(s, saleId);
+        assertThat(accounts(s.userId(), "PENDING")).isEqualTo(1);
+        assertThat(notices("membership.cancelled-by-tenant-suspension")).isZero();
+        FakePayPal.get().activate(s.paypalSubscriptionId());
+        assertThat(lifecycle.reconcile(reload(s)).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        lifecycle.sweep();
+        assertThat(reload(s).cancellation().origin()).isEqualTo(CancelOrigin.TENANT_SUSPENDED);
+        assertThat(entries(s, LedgerService.SALE, 1500)).isEqualTo(1);
+    }
+
+    /**
+     * Cuando PayPal ya informa CANCELLED/EXPIRED no va a activar nunca la fila: ese camino ({@code remoteEnded}) no usa la guarda y sigue
+     * cerrándola como hoy; si no, una PENDING con venta se quedaría abierta para siempre y bloquearía una nueva alta.
+     */
+    @Test
+    void aChargedPendingRowThatPayPalAlreadyEndedIsNotLeftPendingForever() {
+        MemberSub s = pendingPaid("carrera10");
+        chargedWhilePending(s);
+        FakePayPal.get().cancel(s.paypalSubscriptionId());
+
+        assertThat(lifecycle.reconcile(reload(s)).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.CANCELLED);
     }
 }

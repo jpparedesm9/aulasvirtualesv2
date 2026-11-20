@@ -347,7 +347,7 @@ public class MemberSubscriptionService implements Memberships {
     private Outcome remoteEnded(MemberSub s) {
         MemberSub fresh = locked(s);
         if (!fresh.status().open()) return new Outcome(fresh, null);
-        if (fresh.status() == SubscriptionStatus.PENDING) return closeNow(fresh);
+        if (fresh.status() == SubscriptionStatus.PENDING) return closePending(fresh);   // PayPal ya terminó: no hay conciliación que la active (sin la guarda de closeNow)
         Instant now = Instant.now();
         boolean first = !cancelRequested(fresh) && subs.requestCancel(fresh.id(), new Cancellation(now, CancelOrigin.PAYPAL, null, null, null, null, now));
         if (!first) subs.confirmCancel(fresh.id(), now);
@@ -415,9 +415,26 @@ public class MemberSubscriptionService implements Memberships {
      * Cierra (CANCELLED) una PENDING que no cobra y borra su cuenta si sigue PENDING (nunca llegó a ser miembro). Bajo el bloqueo de la
      * fila, SOLO sobre una suscripción PENDING abierta de ese mismo usuario y SOLO si esta alta creó la cuenta ({@code created_account}):
      * un admin puede poner cualquier cuenta en PENDING y una cuenta que ya existía (alta con sesión abandonada) nunca se borra (F4).
+     *
+     * <p>Y SOLO si aún no cobró (R6): quien decide cerrar leyó PayPal (APPROVAL_PENDING, o no existe) ANTES de bloquear la fila, y el primer
+     * cobro, legítimo, pudo registrarse entretanto. Con una venta no tardía ({@link #charged}) la fila se devuelve tal cual (PENDING, sin
+     * aviso, con su cuenta): PayPal ya cobra y la conciliación que sigue a esa venta, o el repaso siguiente, la activa. Los llamadores que
+     * reaccionan a la fila devuelta ya contemplan una PENDING que no se pudo cerrar (la aprobada por PayPal que se concilia).
      */
     private Outcome closeNow(MemberSub fresh) {
         if (fresh.status() != SubscriptionStatus.PENDING) throw new IllegalStateException("closeNow sobre una suscripción no PENDING");
+        if (charged(fresh)) {
+            log.warn("La membresía {} de la institución {} ya tiene una venta registrada: no se cierra, la concilia PayPal", fresh.id(), fresh.tenantId());
+            return new Outcome(fresh, null);
+        }
+        return closePending(fresh);
+    }
+
+    /**
+     * El cierre en sí, sin la guarda de {@link #closeNow}: para quien ya sabe por PayPal que la suscripción terminó ({@link #remoteEnded}:
+     * CANCELLED o EXPIRED) y que por tanto nunca la va a activar; dejarla PENDING la bloquearía para siempre.
+     */
+    private Outcome closePending(MemberSub fresh) {
         MemberSub u = fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), false);
         subs.update(u);
         if (subs.createdAccount(fresh.id())) accounts.deleteIfPending(fresh.userId());
@@ -843,8 +860,9 @@ public class MemberSubscriptionService implements Memberships {
     /**
      * Cuenta suspendida (spec §4.4): corta el cobro de cada suscripción abierta de PayPal del usuario en esa institución (puede haber
      * una sucesora). Las que ya tienen la baja pedida se dejan como están; una PENDING (checkout sin aprobar) no cobra y se cierra en
-     * local como hace el repaso con las abandonadas: si PayPal la aprueba tarde, la conciliación la da de baja allí. Un fallo en una
-     * fila se registra y sigue con las demás; nunca lanza (no deshace la suspensión).
+     * local como hace el repaso con las abandonadas: si PayPal la aprueba tarde, la conciliación la da de baja allí. Si ya cobró su primer
+     * cobro, {@link #closeNow} no la cierra (R6): la conciliación la activa y el repaso siguiente le pide la baja como a las demás. Un
+     * fallo en una fila se registra y sigue con las demás; nunca lanza (no deshace la suspensión).
      */
     public void cancelForSuspendedUser(UUID tenantId, UUID userId) {
         for (MemberSub s : subs.openAllOf(tenantId, userId)) {
@@ -1127,6 +1145,7 @@ public class MemberSubscriptionService implements Memberships {
     /**
      * PENDING abandonada (de más de 24 h; 48 h la de PagoPlux, {@link #pendingMaxAge}): si PayPal ya la aprobó o cerró, se concilia; si
      * sigue APPROVAL_PENDING o no existe, se cierra aquí sin baja (R12). Una de PagoPlux no tiene nada en PayPal: se cierra directamente.
+     * Si entretanto se registró su primer cobro, {@link #closeNow} no la cierra y se devuelve PENDING (R6): la activa la conciliación.
      */
     public MemberSub abandonPending(MemberSub s) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
@@ -1155,7 +1174,8 @@ public class MemberSubscriptionService implements Memberships {
      * Institución suspendida (F2, spec §4.5), fila a fila desde el repaso: sus miembros no llegan al sitio, así que PayPal no debe
      * seguir cobrándoles. Una ACTIVE o PAST_DUE sin baja registra la misma baja que el oyente ({@link #requestCancel} con origen
      * TENANT_SUSPENDED, aviso incluido) y conserva su periodo. Una PENDING se cierra como en el repaso, tras pedir la baja en PayPal
-     * fuera de toda transacción (si PayPal no la confirma sigue PENDING y el repaso reintenta).
+     * fuera de toda transacción (si PayPal no la confirma sigue PENDING y el repaso reintenta). Si ya cobró su primer cobro, {@link #closeNow}
+     * no la cierra (R6) y sigue PENDING hasta que la concilie PayPal.
      */
     public MemberSub cancelForSuspendedTenant(MemberSub s) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
