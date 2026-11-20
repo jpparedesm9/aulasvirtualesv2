@@ -2254,7 +2254,7 @@
       "ready": "Tu membresía está activa. Inicia sesión para entrar a tus cursos.",
       "signIn": "Iniciar sesión",
       "pending": "PayPal aún no confirma el pago. Suele tardar unos segundos.",
-      "failed": "La suscripción no se completó en PayPal.",
+      "failed": "La suscripción no se completó en PayPal. Si PayPal llegó a cobrarte algo, el importe se te reembolsará automáticamente; revisa el estado en tu cuenta de PayPal antes de intentarlo de nuevo.",
       "again": "Intentarlo de nuevo",
       "error": "No pudimos comprobar el pago."
     },

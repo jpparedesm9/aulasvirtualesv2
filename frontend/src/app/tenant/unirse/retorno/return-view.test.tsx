@@ -1,3 +1,4 @@
+import en from '../../../../../messages/en.json';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen } from '@/test/render';
 import { ReturnView } from './return-view';
@@ -29,6 +30,24 @@ describe('ReturnView', () => {
     render(<ReturnView subscriptionId="s1" pollMs={1} pollMaxMs={3} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('La suscripción no se completó en PayPal.');
     expect(screen.getByRole('link', { name: 'Intentarlo de nuevo' })).toHaveAttribute('href', '/unirse');
+  });
+
+  it('a cancelled PayPal subscription says an eventual charge is refunded automatically, promises no deadline and still offers to try again', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply('CANCELLED', false, 'PAYPAL'));
+    render(<ReturnView subscriptionId="s1" pollMs={1} pollMaxMs={3} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'La suscripción no se completó en PayPal. Si PayPal llegó a cobrarte algo, el importe se te reembolsará automáticamente; revisa el estado en tu cuenta de PayPal antes de intentarlo de nuevo.',
+    );
+    expect(alert.textContent).not.toMatch(/\d|hora|día|minuto|plazo|inmediat/i);
+    expect(screen.getByRole('link', { name: 'Intentarlo de nuevo' })).toHaveAttribute('href', '/unirse');
+  });
+
+  it('the English wording says the same thing (a charge is refunded automatically, no deadline)', () => {
+    expect(en.membership.return.failed).toBe(
+      'The subscription was not completed in PayPal. If PayPal did charge you anything, the amount will be refunded automatically; check the status in your PayPal account before trying again.',
+    );
+    expect(en.membership.return.failed).not.toMatch(/\d|hour|day|minute|deadline|immediate/i);
   });
 
   describe('fila PagoPlux (la activa el aviso del pagador de forma asíncrona)', () => {

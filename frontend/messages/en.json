@@ -2254,7 +2254,7 @@
       "ready": "Your membership is active. Sign in to reach your courses.",
       "signIn": "Sign in",
       "pending": "PayPal has not confirmed the payment yet. It usually takes a few seconds.",
-      "failed": "The subscription was not completed in PayPal.",
+      "failed": "The subscription was not completed in PayPal. If PayPal did charge you anything, the amount will be refunded automatically; check the status in your PayPal account before trying again.",
       "again": "Try again",
       "error": "We could not check the payment."
     },
