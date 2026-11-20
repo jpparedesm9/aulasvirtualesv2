@@ -38,7 +38,7 @@
 
 ## Review Focus
 
-- Dos operadores (o un doble clic): anular el mismo aviso, o descartar la misma fila ⇒ exactamente un desenlace, el segundo 409. Anular y vincular a la vez ⇒ o el aviso se borra y el vínculo da 409, o el vínculo gana y la anulación da 409; nunca una liquidación desde un aviso borrado.
+- Dos operadores (o un doble clic): anular el mismo aviso ⇒ exactamente una anulación y el segundo recibe 404 (el aviso ya no existe, L5); descartar la misma fila ⇒ exactamente un descarte y el segundo 409 (ya resuelta). Anular y vincular a la vez ⇒ o el aviso se borra y el vínculo da 409, o el vínculo gana y la anulación da 409; nunca una liquidación desde un aviso borrado.
 - Registrar con un id equivocado, anular y volver a registrar con el correcto: el aviso viejo no existe, el nuevo sí, la fila queda resuelta una sola vez y la clave `(id_transaccion, PAGADO)` equivocada queda libre (un aviso real posterior de esa transacción se guarda y se casa con normalidad).
 - «Descartar» sobre un aviso registrado: 409 y el aviso queda intacto y abierto. «Anular» sobre un aviso vinculado, cerrado, real (del webhook, con `client_id_hash`) o sin fila de origen: 409 y el aviso sigue intacto.
 - Una fila de cuarentena descartada sale de la lista y de su conteo, no se puede registrar ni descartar de nuevo, y su nota no aparece en la API, la auditoría ni los logs. Una fila con estado nulo y una con motivo `UNKNOWN` se pueden descartar.
