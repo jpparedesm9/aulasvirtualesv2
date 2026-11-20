@@ -29,6 +29,14 @@ export function useRegisterQuarantineNotice() {
     return platformPagoPluxApi.registerNotice(noticeId, body);
   }, [pagoPluxInboxKey]);
 }
+/** «Descartar» una fila de cuarentena: la fila sale de «Avisos con otro estado» al releer la bandeja. */
+export function useDiscardQuarantineNotice() {
+  return useApiMutation((v: { noticeId: string; note: string }) => platformPagoPluxApi.discardQuarantineNotice(v.noticeId, v.note), [pagoPluxInboxKey]);
+}
+/** «Anular registro»: el aviso sale de «Avisos sin casar» y su fila vuelve a «Avisos con otro estado» al releer la bandeja. */
+export function useAnnulRegisteredNotice() {
+  return useApiMutation((eventId: string) => platformPagoPluxApi.annulRegisteredNotice(eventId), [pagoPluxInboxKey]);
+}
 /** «Enviar a revisión»: el pedido sale de «atascados» y entra en «Pedidos en revisión» al releer la bandeja. */
 export function useSendIntentToReview() {
   return useApiMutation((v: { intentId: string; note: string }) => platformPagoPluxApi.sendToReview(v.intentId, v.note), [pagoPluxInboxKey]);

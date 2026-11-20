@@ -1,6 +1,6 @@
 import type { PaymentPurpose } from '@/lib/pagoplux/types';
 
-/** Largo máximo de la nota de «Descartar», «Registrar aviso» y «Enviar a revisión» (backend `PlatformPagoPluxInboxController.NOTE_MAX`). */
+/** Largo máximo de la nota de «Descartar» (un aviso o una fila de cuarentena), «Registrar aviso» y «Enviar a revisión» (backend `PlatformPagoPluxInboxController.NOTE_MAX`). */
 export const NOTE_MAX = 500;
 
 /** Largo máximo del `id_transaccion` que se teclea en «Registrar aviso» (backend `TransactionIds.MAX`). */
@@ -15,11 +15,12 @@ export const PAGOPLUX_PAID_STATE = 'PAGADO';
 /**
  * Contrato de `/api/platform/pagoplux/inbox` (backend `PagoPluxInboxDtos`): solo campos seguros, nunca el nombre ni la identificación del
  * pagador ni sus hashes. `note` es el desenlace anotado por el sistema (un código) o, en un aviso creado con «Registrar aviso», la nota de la
- * persona con el prefijo `REGISTRADO: `.
+ * persona con el prefijo `REGISTRADO: `. `registered`: el aviso lo creó una persona con «Registrar aviso» y sigue abierto; se puede «Anular
+ * registro» (y volver a registrarlo con los datos correctos) y ya no se puede «Descartar» (el backend responde 409).
  */
 export interface InboxEvent {
   id: string; transactionId: string; state: string; amountCents: number; cardIssuer: string | null; cardType: string | null; tipoPago: string | null;
-  voucher: string | null; paidAt: string | null; receivedAt: string; note: string | null;
+  voucher: string | null; paidAt: string | null; receivedAt: string; note: string | null; registered: boolean;
   /** Pedidos con que se puede vincular (backend `PaymentIntentStore.inboxCandidates`): mismo importe, abiertos, sin otra transacción, hasta 20. */
   candidates: InboxCandidate[];
 }
@@ -57,12 +58,13 @@ export type QuarantineReason = 'EMPTY_BODY' | 'BODY_TOO_LARGE' | 'NOT_JSON' | 'N
 
 /**
  * Fila de «Avisos con otro estado»: un aviso guardado con estado distinto de `PAGADO` (`EVENT`, solo de los últimos 14 días) o un aviso
- * autenticado e ilegible en cuarentena (`QUARANTINE`, de cualquier fecha: no se puede descartar y es el único rastro de un aviso que no se
- * aplicó). El backend recorta el conjunto a las 100 más recientes y fija arriba las `PAGADO` de cuarentena. Una fila de cuarentena puede llegar
- * sin `transactionId`, `state` ni `amountCents` (no se pudieron leer) y lleva `reason` y `failingFields` (nombres de campo); un aviso guardado
- * lleva `intentStatus`, el estado del pedido con que se casó (nulo si no se casó). `intentPaid`: ese pedido ya está `PAID` o `SETTLING`, hay
- * dinero recibido y el procesador avisó otro estado después. Nunca datos del pagador. Solo una fila `QUARANTINE` con `state = PAGADO` admite
- * acción («Registrar aviso»).
+ * autenticado e ilegible en cuarentena (`QUARANTINE`, de cualquier fecha: es el único rastro de un aviso que no se aplicó). El backend recorta
+ * el conjunto a las 100 más recientes y fija arriba las `PAGADO` de cuarentena. Una fila de cuarentena puede llegar sin `transactionId`,
+ * `state` ni `amountCents` (no se pudieron leer) y lleva `reason` y `failingFields` (nombres de campo); un aviso guardado lleva
+ * `intentStatus`, el estado del pedido con que se casó (nulo si no se casó). `intentPaid`: ese pedido ya está `PAID` o `SETTLING`, hay dinero
+ * recibido y el procesador avisó otro estado después. Nunca datos del pagador. Acciones: toda fila `QUARANTINE`, sea cual sea su estado o su
+ * motivo, se puede «Descartar» con una nota (cierra la fila sin crear un aviso); solo la que tiene `state = PAGADO` admite además «Registrar
+ * aviso». Un aviso guardado (`EVENT`) no tiene acción aquí.
  */
 export interface OtherStateNotice {
   kind: 'EVENT' | 'QUARANTINE'; id: string; receivedAt: string; transactionId: string | null; state: string | null; amountCents: number | null;
@@ -70,8 +72,9 @@ export interface OtherStateNotice {
 }
 
 /**
- * Cada lista llega acotada a 100 filas: es una cola de trabajo, no un historial. Las acciones por lista: vincular o descartar un aviso sin
- * casar, liberar un pedido en revisión, enviar a revisión un pedido `CLAIMED` atascado y registrar un aviso `PAGADO` de cuarentena.
+ * Cada lista llega acotada a 100 filas: es una cola de trabajo, no un historial. Las acciones por lista: vincular un aviso sin casar y
+ * descartarlo (o anular su registro si lo creó «Registrar aviso»), liberar un pedido en revisión, enviar a revisión un pedido `CLAIMED`
+ * atascado, y descartar o registrar (si es `PAGADO`) una fila de cuarentena.
  */
 export interface PagoPluxInbox { events: InboxEvent[]; intents: InboxIntent[]; stuck: StuckIntent[]; otherStates: OtherStateNotice[] }
 

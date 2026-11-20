@@ -10,7 +10,7 @@ const T2 = '00000000-0000-4000-8000-0000000000b2';
 
 const event = (over: Partial<InboxEvent>): InboxEvent => ({
   id: 'ev-1', transactionId: 'TX-1001', state: 'PAGADO', amountCents: 2_500, cardIssuer: 'VISA', cardType: 'CREDITO', tipoPago: 'TC', voucher: 'V-1',
-  paidAt: '2026-11-10T15:00:00Z', receivedAt: '2026-11-10T15:00:05Z', note: null, candidates: [], ...over,
+  paidAt: '2026-11-10T15:00:00Z', receivedAt: '2026-11-10T15:00:05Z', note: null, registered: false, candidates: [], ...over,
 });
 const intent = (over: Partial<InboxIntent>): InboxIntent => ({
   id: 'in-1', tenantId: T1, tenantSlug: 'instituto-a', purpose: 'PLAN', purposeRef: 'PRO_50', amountCents: 2_500, status: 'REVIEW', transactionId: 'TX-2002',
@@ -425,9 +425,12 @@ describe('InboxView', () => {
     expect(within(table).getAllByText(unapplied)).toHaveLength(1);
     for (const stored of [paid, settling, review, noOrder]) expect(within(stored).queryByText(unapplied)).toBeNull();
 
-    // la única acción es «Registrar aviso» y solo en la fila PAGADO de cuarentena; el orden es el del backend y las otras listas siguen a la vista
-    expect(within(table).getAllByRole('button')).toHaveLength(1);
+    // «Registrar aviso» solo en la fila PAGADO de cuarentena y «Descartar» en cada fila de cuarentena (3), nunca en un aviso guardado; el orden es el del backend y las otras listas siguen a la vista
+    expect(within(table).getAllByRole('button')).toHaveLength(4);
+    expect(within(table).getAllByRole('button', { name: /Registrar aviso/ })).toHaveLength(1);
     expect(within(quarantined).getByRole('button', { name: /Registrar aviso/ })).toBeInTheDocument();
+    expect(within(table).getAllByRole('button', { name: /Descartar/ })).toHaveLength(3);
+    for (const stored of [paid, settling, review, noOrder]) expect(within(stored).queryByRole('button')).toBeNull();
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(OTHER_STATES.length);
     expect(rows[0]).toHaveTextContent('TX-5001');
@@ -521,13 +524,16 @@ describe('InboxView', () => {
       const { container } = render(<InboxView initial={{ ...INBOX, otherStates: rows }} />);
       const table = screen.getByRole('table', { name: 'Avisos con otro estado' });
       expect(within(table).getByRole('columnheader', { name: 'Acciones' })).toBeInTheDocument();
-      const buttons = within(table).getAllByRole('button');
-      expect(buttons).toHaveLength(1);
-      expect(within(row(/TX-5005/)).getByRole('button', { name: /^Registrar aviso\s*TX-5005$/ })).toBe(buttons[0]);
+      const registerButtons = within(table).getAllByRole('button', { name: /Registrar aviso/ });
+      expect(registerButtons).toHaveLength(1);
+      expect(within(row(/TX-5005/)).getByRole('button', { name: /^Registrar aviso\s*TX-5005$/ })).toBe(registerButtons[0]);
       // cuarentena de otro estado, cuarentena sin nada legible, avisos guardados (también uno PAGADO): ninguno lo ofrece
-      for (const tx of [/TX-5001/, /TX-5002/, /TX-5003/, /TX-5004/, /TX-5007/, /TX-5008/]) expect(within(row(tx)).queryByRole('button')).toBeNull();
+      for (const tx of [/TX-5001/, /TX-5002/, /TX-5003/, /TX-5004/, /TX-5007/, /TX-5008/]) expect(within(row(tx)).queryByRole('button', { name: /Registrar aviso/ })).toBeNull();
       const unreadable = within(table).getAllByRole('row').find((r) => within(r).queryByText('El cuerpo no es JSON'))!;
-      expect(within(unreadable).queryByRole('button')).toBeNull();
+      expect(within(unreadable).queryByRole('button', { name: /Registrar aviso/ })).toBeNull();
+      // un aviso guardado no tiene ninguna acción; las filas de cuarentena solo «Descartar» (y la PAGADO, además, «Registrar aviso»)
+      for (const tx of [/TX-5001/, /TX-5002/, /TX-5003/, /TX-5004/, /TX-5008/]) expect(within(row(tx)).queryByRole('button')).toBeNull();
+      expect(within(unreadable).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual([expect.stringMatching(/^Descartar/)]);
       await expectNoA11yViolations(container);
     });
 
@@ -538,8 +544,9 @@ describe('InboxView', () => {
         mockBackend(() => Response.json({ eventId: 'ev-9', created: true }));
         const { unmount } = render(<InboxView initial={WITH_OTHER} />);
         const { dialog, transaction, amount, note, submit } = await openRegister();
-        // avisa de que el id y el importe no se corrigen después desde el portal
-        expect(dialog).toHaveAccessibleDescription(/no se pueden corregir después desde el portal: compruébalos dos veces contra el panel de PagoPlux/);
+        // avisa de que hay que comprobar el id y el importe dos veces contra el panel y de que un registro equivocado se deshace con «Anular registro»
+        expect(dialog).toHaveAccessibleDescription(/Comprueba dos veces el id de la transacción y el importe contra el panel de PagoPlux antes de registrar/);
+        expect(dialog).toHaveAccessibleDescription(/lo deshaces con «Anular registro»/);
         // se abre con lo que se pudo leer de la fila: el id y el importe (7,00)
         expect(transaction).toHaveValue('TX-5005');
         expect(amount).toHaveValue('7.00');
@@ -721,7 +728,7 @@ describe('InboxView', () => {
 
     it('showsTheNoteOfARegisteredNoticeWhereItIsLinked', () => {
       // el aviso creado por «Registrar aviso» sale en «Avisos sin casar» con su nota: «Vincular a pedido» lo liquida como a cualquier otro
-      render(<InboxView initial={{ ...INBOX, events: [event({ note: 'REGISTRADO: Confirmado en el panel de PagoPlux' })] }} />);
+      render(<InboxView initial={{ ...INBOX, events: [event({ note: 'REGISTRADO: Confirmado en el panel de PagoPlux', registered: true })] }} />);
       const registeredRow = row(/TX-1001/);
       expect(within(registeredRow).getByText('REGISTRADO: Confirmado en el panel de PagoPlux')).toBeInTheDocument();
       expect(within(registeredRow).getByRole('button', { name: /Vincular/ })).toBeInTheDocument();
@@ -734,7 +741,9 @@ describe('InboxView', () => {
       const table = screen.getByRole('table', { name: 'Avisos con otro estado' });
       expect(within(table).getByText('Motivo no reconocido')).toBeInTheDocument();
       expect(within(table).queryByText(/UNKNOWN/)).toBeNull();
-      expect(within(table).queryByRole('button')).toBeNull();
+      // sin estado no se puede registrar, pero la fila se puede descartar
+      expect(within(table).queryByRole('button', { name: /Registrar aviso/ })).toBeNull();
+      expect(within(table).getByRole('button', { name: /Descartar/ })).toBeInTheDocument();
     });
   });
 
@@ -837,6 +846,287 @@ describe('InboxView', () => {
       const { note } = await openReview();
       expect(note).toHaveValue('');
       expect(writes()).toHaveLength(0);
+    });
+  });
+
+  describe('«Descartar» una fila de cuarentena', () => {
+    /** os-5 PAGADO, os-6 sin nada legible, os-7 ANULADO y os-8 sin estado con un motivo que el backend ya no reconoce: todas de cuarentena. */
+    const QUARANTINE_ROWS: OtherStateNotice[] = [
+      ...OTHER_STATES,
+      other({ kind: 'QUARANTINE', id: 'os-8', transactionId: null, state: null, amountCents: null, reason: 'UNKNOWN', failingFields: [], receivedAt: '2026-11-07T09:00:00Z' }),
+    ];
+    const WITH_QUARANTINE: PagoPluxInbox = { ...INBOX, otherStates: QUARANTINE_ROWS };
+    const discardUrl = '/bff/platform/pagoplux/inbox/quarantine/os-5/discard';
+    const row = (name: RegExp) => screen.getByRole('row', { name });
+    const discarded = 'Fila de cuarentena descartada';
+    const strongWarning = /Descártala solo si el panel de PagoPlux confirma que no hubo ningún cobro/;
+    /** Abre el diálogo desde la fila indicada (por defecto la `TX-5005`, PAGADO) y devuelve el diálogo, su nota y su botón. */
+    async function openDiscard(from: HTMLElement = row(/TX-5005/)) {
+      await userEvent.click(within(from).getByRole('button', { name: /Descartar/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Descartar la fila de cuarentena' });
+      return { dialog, note: within(dialog).getByRole('textbox', { name: /Nota/ }), submit: within(dialog).getByRole('button', { name: 'Descartar' }) };
+    }
+    const rowWith = (text: string) => within(screen.getByRole('table', { name: 'Avisos con otro estado' })).getAllByRole('row').find((r) => within(r).queryByText(text))!;
+
+    it('showsDiscardOnEveryQuarantineRowButNotOnStoredNotices', async () => {
+      const { container } = render(<InboxView initial={WITH_QUARANTINE} />);
+      const table = screen.getByRole('table', { name: 'Avisos con otro estado' });
+      const rows = within(table).getAllByRole('row').slice(1);
+      expect(rows).toHaveLength(QUARANTINE_ROWS.length);
+      // cada fila de cuarentena, sea cual sea su estado (PAGADO, otro, ninguno) o su motivo (también UNKNOWN), se puede descartar
+      const quarantined = rows.filter((r) => within(r).queryByText('Cuarentena'));
+      expect(quarantined).toHaveLength(4);
+      for (const r of quarantined) expect(within(r).getAllByRole('button', { name: /^Descartar/ })).toHaveLength(1);
+      expect(within(row(/TX-5005/)).getByRole('button', { name: /^Descartar\s*TX-5005$/ })).toBeInTheDocument();
+      expect(within(rowWith('El cuerpo no es JSON')).getByRole('button', { name: /^Descartar/ })).toBeInTheDocument();
+      expect(within(rowWith('Motivo no reconocido')).getByRole('button', { name: /^Descartar/ })).toBeInTheDocument();
+      expect(within(row(/TX-5007/)).getByRole('button', { name: /^Descartar\s*TX-5007$/ })).toBeInTheDocument();
+      // un aviso guardado (otro estado, con o sin pedido) ya está en «Avisos sin casar» o casado: no tiene acción aquí
+      for (const tx of [/TX-5001/, /TX-5002/, /TX-5003/, /TX-5004/]) expect(within(row(tx)).queryByRole('button')).toBeNull();
+      // «Registrar aviso» sigue solo en la PAGADO; en total: 4 «Descartar» y 1 «Registrar aviso»
+      expect(within(table).getAllByRole('button', { name: /^Descartar/ })).toHaveLength(4);
+      expect(within(table).getAllByRole('button', { name: /Registrar aviso/ })).toHaveLength(1);
+      expect(within(table).getAllByRole('button')).toHaveLength(5);
+      await expectNoA11yViolations(container);
+    });
+
+    it('discardQuarantineDialogPostsTheTrimmedNoteAndRefreshes', async () => {
+      mockBackend(() => new Response(null, { status: 200 }), { ...INBOX, otherStates: QUARANTINE_ROWS.filter((n) => n.id !== 'os-5') });
+      render(<InboxView initial={WITH_QUARANTINE} />);
+      const { note, submit } = await openDiscard();
+      // la nota es obligatoria: el botón espera a que haya texto y no envía nada con espacios
+      expect(submit).toBeDisabled();
+      await userEvent.type(note, '   ');
+      expect(submit).toBeDisabled();
+      expect(writes()).toHaveLength(0);
+      await userEvent.type(note, '  Sin cobro en el panel de PagoPlux  ');
+      expect(submit).toBeEnabled();
+      await userEvent.click(submit);
+      await waitFor(() => expect(writes()).toEqual([{ url: discardUrl, method: 'POST', body: { note: 'Sin cobro en el panel de PagoPlux' } }]));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(await screen.findByText(discarded)).toBeInTheDocument();
+      // la bandeja se relee: la fila ya no está y las demás siguen
+      await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+      await waitFor(() => expect(screen.queryByRole('row', { name: /TX-5005/ })).toBeNull());
+      expect(row(/TX-5007/)).toBeInTheDocument();
+    });
+
+    it('discardQuarantineValidatesTheNoteBeforeCalling', async () => {
+      render(<InboxView initial={WITH_QUARANTINE} />);
+      const { dialog, note, submit } = await openDiscard();
+      // vacía (el botón la frena; el formulario enviado de otra forma, también)
+      expect(submit).toBeDisabled();
+      fireEvent.submit(note.closest('form')!);
+      expect(await within(dialog).findByText('Escribe una nota.')).toBeInTheDocument();
+      expect(note).toHaveAttribute('aria-invalid', 'true');
+      // de más de 500 caracteres (la pegó algo que ignora `maxLength`)
+      fireEvent.change(note, { target: { value: 'x'.repeat(501) } });
+      expect(within(dialog).queryByText('Escribe una nota.')).toBeNull();   // teclear quita el mensaje
+      await userEvent.click(submit);
+      expect(await within(dialog).findByText('Hasta 500 caracteres.')).toBeInTheDocument();
+      // con un salto de línea
+      fireEvent.change(note, { target: { value: '' } });
+      await userEvent.type(note, 'uno{Enter}dos');
+      await userEvent.click(submit);
+      expect(await within(dialog).findByText('La nota no puede llevar saltos de línea ni caracteres de control.')).toBeInTheDocument();
+      expect(writes()).toHaveLength(0);
+      // el límite exacto sí se envía
+      fireEvent.change(note, { target: { value: 'x'.repeat(500) } });
+      await userEvent.click(submit);
+      await waitFor(() => expect(writes()).toEqual([{ url: discardUrl, method: 'POST', body: { note: 'x'.repeat(500) } }]));
+    });
+
+    it('discardOfAPaidQuarantineRowShowsTheStrongWarning', async () => {
+      render(<InboxView initial={WITH_QUARANTINE} />);
+      const shortText = /sin crear ningún aviso ni tocar ningún pedido/;
+      // PAGADO: el aviso fuerte (solo si el panel confirma que NO hubo cobro; si lo hubo, «Registrar aviso») y que el dinero queda sin traza
+      const { dialog } = await openDiscard();
+      const warning = within(dialog).getByText(strongWarning);
+      expect(warning).toHaveTextContent(/Si hubo un cobro, no la descartes: usa «Registrar aviso»/);
+      expect(warning).toHaveTextContent(/sin ninguna traza en el portal/);
+      expect(warning.closest('[data-tone]')).toHaveAttribute('data-tone', 'warning');
+      expect(dialog).toHaveAccessibleDescription(shortText);
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      // otro estado legible, sin estado y con un motivo desconocido: solo el texto corto
+      for (const from of [() => row(/TX-5007/), () => rowWith('El cuerpo no es JSON'), () => rowWith('Motivo no reconocido')]) {
+        const { dialog: short } = await openDiscard(from());
+        expect(within(short).queryByText(strongWarning)).toBeNull();
+        expect(within(short).queryByText(/Registrar aviso/)).toBeNull();
+        expect(short).toHaveAccessibleDescription(shortText);
+        await userEvent.keyboard('{Escape}');
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      }
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('discardQuarantineConflictAndNotFoundCloseAndRefresh', async () => {
+      for (const status of [409, 404]) {
+        calls = [];
+        mockBackend(() => Response.json({ status, code: status === 409 ? 'CONFLICT' : 'NOT_FOUND', title: 'x' }, { status }));
+        const { unmount } = render(<InboxView initial={WITH_QUARANTINE} />);
+        const { dialog, note, submit } = await openDiscard();
+        await userEvent.type(note, 'No era un cobro');
+        await userEvent.click(submit);
+        // otra persona ya la resolvió (o no existe): mensaje en el propio diálogo, ningún aviso de éxito y la bandeja se relee
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(/La fila ya no se puede descartar: ya se resolvió o ya no existe/);
+        expect(screen.queryByText(discarded)).toBeNull();
+        await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+        unmount();
+      }
+    });
+
+    it('discardQuarantineShowsAGenericMessageForOtherFailures', async () => {
+      mockBackend(() => Response.json({ status: 500, code: 'INTERNAL' }, { status: 500 }));
+      render(<InboxView initial={WITH_QUARANTINE} />);
+      const { dialog, note, submit } = await openDiscard();
+      await userEvent.type(note, 'No era un cobro');
+      await userEvent.click(submit);
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Algo ha fallado. Inténtalo de nuevo.');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.queryByText(discarded)).toBeNull();
+    });
+
+    it('discardQuarantineDialogStaysOpenWhileTheRequestIsPending', async () => {
+      let answer!: () => void;
+      mockBackend(() => new Promise<Response>((resolve) => { answer = () => resolve(new Response(null, { status: 200 })); }));
+      render(<InboxView initial={WITH_QUARANTINE} />);
+      const { dialog, note, submit } = await openDiscard();
+      await userEvent.type(note, 'No era un cobro');
+      await userEvent.click(submit);
+      await waitFor(() => expect(writes()).toHaveLength(1));
+      // mientras envía: Escape no lo cierra y la nota no se puede editar
+      await userEvent.keyboard('{Escape}');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(note).toBeDisabled();
+      answer();
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(await screen.findByText(discarded)).toBeInTheDocument();
+    });
+
+    it('discardQuarantineDialogResetsOnEveryOpeningAndGivesTheFocusBack', async () => {
+      render(<InboxView initial={WITH_QUARANTINE} />);
+      const opener = within(row(/TX-5005/)).getByRole('button', { name: /Descartar/ });
+      const { dialog, note } = await openDiscard();
+      await expectNoA11yViolations(dialog);
+      await userEvent.type(note, 'algo');
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(opener).toHaveFocus());
+      // la siguiente vez la nota vuelve vacía
+      expect((await openDiscard()).note).toHaveValue('');
+      expect(writes()).toHaveLength(0);
+    });
+  });
+
+  describe('«Anular registro» de un aviso registrado', () => {
+    const REGISTERED = event({ registered: true, note: 'REGISTRADO: Confirmado en el panel de PagoPlux' });
+    const WITH_REGISTERED: PagoPluxInbox = { ...INBOX, events: [REGISTERED, event({ id: 'ev-2', transactionId: 'TX-1002' })], otherStates: [] };
+    /** Tras anular: el aviso ya no existe y su fila de cuarentena vuelve a «Avisos con otro estado». */
+    const BACK: PagoPluxInbox = {
+      ...INBOX, events: [WITH_REGISTERED.events[1]!],
+      otherStates: [other({ kind: 'QUARANTINE', id: 'os-5', transactionId: 'TX-5005', state: 'PAGADO', amountCents: 700, reason: 'INVALID_FIELDS', failingFields: ['amount'] })],
+    };
+    const annulUrl = '/bff/platform/pagoplux/inbox/events/ev-1/annul';
+    const annulled = 'Registro anulado: la fila volvió a «Avisos con otro estado» y se puede registrar de nuevo.';
+    const row = (name: RegExp) => screen.getByRole('row', { name });
+    async function openAnnul() {
+      await userEvent.click(within(row(/TX-1001/)).getByRole('button', { name: /Anular registro/ }));
+      const dialog = await screen.findByRole('alertdialog', { name: '¿Anular el registro del aviso?' });
+      return { dialog, confirm: within(dialog).getByRole('button', { name: 'Anular registro' }) };
+    }
+
+    it('registeredUnmatchedNoticesOfferAnnulInsteadOfDiscard', async () => {
+      const { container } = render(<InboxView initial={WITH_REGISTERED} />);
+      const registered = row(/TX-1001/);
+      // un aviso registrado a mano: «Vincular» y «Anular registro»; «Descartar» ya no (el backend lo rechaza con 409)
+      expect(within(registered).getByRole('button', { name: /^Vincular\s*TX-1001$/ })).toBeInTheDocument();
+      expect(within(registered).getByRole('button', { name: /^Anular registro\s*TX-1001$/ })).toBeInTheDocument();
+      expect(within(registered).queryByRole('button', { name: /Descartar/ })).toBeNull();
+      expect(within(registered).getAllByRole('button')).toHaveLength(2);
+      // uno que no se registró a mano (el del webhook) conserva «Descartar» y no se puede anular
+      const plain = row(/TX-1002/);
+      expect(within(plain).getByRole('button', { name: /^Vincular\s*TX-1002$/ })).toBeInTheDocument();
+      expect(within(plain).getByRole('button', { name: /^Descartar\s*TX-1002$/ })).toBeInTheDocument();
+      expect(within(plain).queryByRole('button', { name: /Anular registro/ })).toBeNull();
+      await expectNoA11yViolations(container);
+    });
+
+    it('aNoticeFromABackendThatDoesNotSendRegisteredKeepsDiscard', () => {
+      // el frontend puede desplegarse antes que el backend: sin `registered` el aviso se trata como no registrado
+      const old = { ...event({}), registered: undefined } as unknown as InboxEvent;
+      render(<InboxView initial={{ ...INBOX, events: [old] }} />);
+      expect(within(row(/TX-1001/)).getByRole('button', { name: /Descartar/ })).toBeInTheDocument();
+      expect(within(row(/TX-1001/)).queryByRole('button', { name: /Anular registro/ })).toBeNull();
+    });
+
+    it('annulConfirmsThenCallsTheApiAndRefreshes', async () => {
+      mockBackend(() => new Response(null, { status: 200 }), BACK);
+      render(<InboxView initial={WITH_REGISTERED} />);
+      const { dialog, confirm } = await openAnnul();
+      // confirmación sin campo de nota: el aviso se borra, su fila vuelve a «Avisos con otro estado» y se registra de nuevo con los datos correctos
+      expect(within(dialog).queryByRole('textbox')).toBeNull();
+      expect(dialog).toHaveAccessibleDescription(/El aviso TX-1001 por/);
+      expect(dialog).toHaveAccessibleDescription(/se borra de «Avisos sin casar»/);
+      expect(dialog).toHaveAccessibleDescription(/su fila de cuarentena vuelve a «Avisos con otro estado»/);
+      expect(dialog).toHaveAccessibleDescription(/registrarla de nuevo con los datos correctos/);
+      expect(dialog).toHaveAccessibleDescription(/No liquida nada ni toca ningún pedido/);
+      expect(writes()).toHaveLength(0);
+      await userEvent.click(confirm);
+      await waitFor(() => expect(writes()).toEqual([{ url: annulUrl, method: 'POST', body: undefined }]));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(await screen.findByText(annulled)).toBeInTheDocument();
+      // la bandeja se relee: el aviso ya no está y su fila vuelve, lista para «Registrar aviso»
+      await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+      await waitFor(() => expect(screen.queryByRole('row', { name: /TX-1001/ })).toBeNull());
+      expect(within(await screen.findByRole('row', { name: /TX-5005/ })).getByRole('button', { name: /Registrar aviso/ })).toBeInTheDocument();
+    });
+
+    it('annulCancelCallsNothingAndGivesTheFocusBack', async () => {
+      render(<InboxView initial={WITH_REGISTERED} />);
+      const opener = within(row(/TX-1001/)).getByRole('button', { name: /Anular registro/ });
+      const { dialog } = await openAnnul();
+      await expectNoA11yViolations(dialog);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      await waitFor(() => expect(opener).toHaveFocus());
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('annulConflictClosesAndRefreshes', async () => {
+      // 409: ya no se puede anular (vinculado, cerrado, real o sin fila de origen); 404: ya no existe (otra persona lo anuló)
+      for (const status of [409, 404]) {
+        calls = [];
+        mockBackend(() => Response.json({ status, code: status === 409 ? 'CONFLICT' : 'NOT_FOUND', title: 'x' }, { status }));
+        const { unmount } = render(<InboxView initial={WITH_REGISTERED} />);
+        const { confirm } = await openAnnul();
+        await userEvent.click(confirm);
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+        expect(await screen.findByText(/El aviso ya no se puede anular/)).toBeInTheDocument();
+        expect(screen.queryByText(annulled)).toBeNull();
+        await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+        unmount();
+      }
+    });
+
+    it('annulKeepsTheDialogOpenWithAMessageOnOtherFailures', async () => {
+      mockBackend(() => Response.json({ status: 500, code: 'INTERNAL' }, { status: 500 }));
+      render(<InboxView initial={WITH_REGISTERED} />);
+      const { confirm } = await openAnnul();
+      await userEvent.click(confirm);
+      expect(await screen.findByText('Algo ha fallado. Inténtalo de nuevo.')).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+      expect(screen.queryByText(annulled)).toBeNull();
+    });
+
+    it('theRegisterDialogNoLongerSaysNoticesCannotBeCorrected', async () => {
+      render(<InboxView initial={{ ...INBOX, otherStates: OTHER_STATES }} />);
+      await userEvent.click(within(row(/TX-5005/)).getByRole('button', { name: /Registrar aviso/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Registrar el aviso de pago' });
+      // ya no es verdad que no se pueda corregir: se comprueba dos veces y un registro equivocado se deshace con «Anular registro»
+      expect(dialog).not.toHaveAccessibleDescription(/no se pueden corregir/);
+      expect(dialog).toHaveAccessibleDescription(/Comprueba dos veces el id de la transacción y el importe contra el panel de PagoPlux/);
+      expect(dialog).toHaveAccessibleDescription(/lo deshaces con «Anular registro» en «Avisos sin casar» y vuelves a registrar la fila con los datos correctos/);
     });
   });
 });

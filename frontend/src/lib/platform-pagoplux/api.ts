@@ -19,6 +19,17 @@ export const platformPagoPluxApi = {
   registerNotice: (noticeId: string, body: RegisterNoticeBody) =>
     api.post<RegisterResult>(`platform/pagoplux/inbox/quarantine/${enc(noticeId)}/register`, body),
   /**
+   * «Descartar» una fila de cuarentena (cualquier estado o motivo): la cierra con una nota sin crear ningún aviso ni tocar pedidos. La nota es
+   * obligatoria (1..500 caracteres, sin caracteres de control; 422 con `field = note`). 404 si la fila no existe; 409 si ya se resolvió.
+   */
+  discardQuarantineNotice: (noticeId: string, note: string) => api.post<void>(`platform/pagoplux/inbox/quarantine/${enc(noticeId)}/discard`, { note }),
+  /**
+   * «Anular registro»: borra un aviso creado con «Registrar aviso» y devuelve su fila a «Avisos con otro estado» para registrarla de nuevo con
+   * los datos correctos. Sin cuerpo. 404 si el aviso ya no existe (otra persona lo anuló); 409 si no se puede anular (ya vinculado o cerrado,
+   * un aviso real del webhook o uno sin fila de origen).
+   */
+  annulRegisteredNotice: (eventId: string) => api.post<void>(`platform/pagoplux/inbox/events/${enc(eventId)}/annul`),
+  /**
    * «Enviar a revisión»: un pedido `CLAIMED` atascado pasa a `REVIEW` conservando su transacción. La nota es obligatoria (como la de descartar).
    * 404 si el pedido no existe; 409 si ya no es un reclamado atascado (un `SETTLING` o un `PAID` nunca retroceden).
    */

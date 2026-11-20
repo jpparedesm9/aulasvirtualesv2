@@ -10,7 +10,8 @@ import { isApiError } from '@/lib/api/problem';
 import { formatUsd, parseUsdToCents } from '@/lib/billing/money';
 import { centsToUsd } from '@/lib/platform-billing/format';
 import {
-  useDiscardInboxEvent, useLinkInboxEvent, usePagoPluxInbox, useRegisterQuarantineNotice, useReleaseInboxIntent, useSendIntentToReview,
+  useAnnulRegisteredNotice, useDiscardInboxEvent, useDiscardQuarantineNotice, useLinkInboxEvent, usePagoPluxInbox, useRegisterQuarantineNotice,
+  useReleaseInboxIntent, useSendIntentToReview,
 } from '@/lib/platform-pagoplux/hooks';
 import { pagoPluxInboxKey } from '@/lib/platform-pagoplux/keys';
 import {
@@ -27,10 +28,11 @@ const SEPARATOR = ' · ';
  * o liquidándose sin terminar) y avisos con un estado distinto de PAGADO, más los que llegaron con credenciales válidas pero ilegibles
  * (cuarentena), con resalte si su pedido ya está cobrado. Una persona decide cada caso: vincular el aviso a su pedido (el backend revalida el
  * importe y liquida), descartarlo con una nota, liberar la transacción de un pedido que tomó la de otro pagador, registrar como aviso sin
- * casar un PAGADO de cuarentena (con el id y el importe que ella confirma en el panel de PagoPlux; no liquida nada) o mandar a revisión un
- * pedido reclamado que se quedó sin aviso (deja de bloquear pagos nuevos, conserva su transacción). Ninguna de esas acciones da acceso por sí
- * sola: solo «Vincular» liquida. Solo muestra los campos que devuelve el API (nunca datos del pagador). Un fallo de carga muestra el error
- * con reintento, nunca el texto de «bandeja vacía».
+ * casar un PAGADO de cuarentena (con el id y el importe que ella confirma en el panel de PagoPlux; no liquida nada), deshacer ese registro con
+ * «Anular registro» si se tecleó mal (borra el aviso y devuelve su fila a «Avisos con otro estado»), descartar con una nota cualquier fila de
+ * cuarentena que no corresponde a un cobro real o mandar a revisión un pedido reclamado que se quedó sin aviso (deja de bloquear pagos nuevos,
+ * conserva su transacción). Ninguna de esas acciones da acceso por sí sola: solo «Vincular» liquida. Solo muestra los campos que devuelve el
+ * API (nunca datos del pagador). Un fallo de carga muestra el error con reintento, nunca el texto de «bandeja vacía».
  */
 export function InboxView({ initial }: { initial: PagoPluxInbox }) {
   const t = useTranslations('platformPagoPluxInbox');
@@ -46,14 +48,20 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
   const release = useReleaseInboxIntent();
   const register = useRegisterQuarantineNotice();
   const review = useSendIntentToReview();
+  const discardQuarantine = useDiscardQuarantineNotice();
+  const annul = useAnnulRegisteredNotice();
   const [linking, setLinking] = useState<InboxEvent | null>(null);
   const [discarding, setDiscarding] = useState<InboxEvent | null>(null);
   const [releasing, setReleasing] = useState<InboxIntent | null>(null);
   const [registering, setRegistering] = useState<OtherStateNotice | null>(null);
   const [reviewing, setReviewing] = useState<StuckIntent | null>(null);
+  const [discardingQuarantine, setDiscardingQuarantine] = useState<OtherStateNotice | null>(null);
+  const [annulling, setAnnulling] = useState<InboxEvent | null>(null);
   const data = query.data;
   const usd = (cents: number) => formatUsd(cents, locale);
   const when = (iso: string) => f.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' });
+  /** Cómo se nombra una fila de «Avisos con otro estado» en el texto oculto de sus botones: su transacción o, si no se pudo leer, «Sin transacción». */
+  const noticeName = (n: OtherStateNotice) => n.transactionId ?? t('noTransaction');
   /** Un 409 (o un fallo a medias) significa que la bandeja ya cambió: se vuelve a leer para que no muestre lo ya tratado. */
   const refresh = () => { void qc.invalidateQueries({ queryKey: pagoPluxInboxKey }); };
   /** Un 422 (un dato mal tecleado) no cambia la bandeja: se corrige en el diálogo sin releerla; cualquier otro fallo sí puede haberla cambiado. */
@@ -90,6 +98,17 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
       throw e;
     }
   };
+  const submitDiscardQuarantine = async (notice: OtherStateNotice, note: string) => {
+    try {
+      await discardQuarantine.mutateAsync({ noticeId: notice.id, note });
+      toast({ title: t('discardQuarantined'), tone: 'success' });
+      setDiscardingQuarantine(null);
+    } catch (e) {
+      // 409 (ya resuelta) y 404 (ya no existe) llegan al diálogo como mensaje: la bandeja ya cambió y se relee
+      refreshUnlessRejected(e);
+      throw e;
+    }
+  };
   const submitReview = async (intent: StuckIntent, note: string) => {
     try {
       await review.mutateAsync({ intentId: intent.id, note });
@@ -113,16 +132,25 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
     toast({ title: t('released'), tone: 'success' });
     setReleasing(null);
   };
-  const onReleaseError = (e: unknown) => {
+  const confirmAnnul = async () => {
+    if (!annulling) return;
+    await annul.mutateAsync(annulling.id);
+    toast({ title: t('annulled'), tone: 'success' });
+    setAnnulling(null);
+  };
+  /** Fallo de una confirmación sin campos (liberar, anular): un 409/404 significa que la acción ya no aplica, se cierra, se avisa y la bandeja se corrige sola; el resto deja el diálogo abierto con un aviso. */
+  const onConfirmError = (e: unknown, close: () => void, conflict: string) => {
     if (isApiError(e) && (e.status === 409 || e.status === 404)) {
-      // el pedido ya no está en revisión o ya no tiene transacción: la acción no aplica, se cierra y la bandeja se corrige sola
-      setReleasing(null);
+      close();
       refresh();
-      toast({ title: t('errReleaseConflict'), tone: 'danger' });
+      toast({ title: conflict, tone: 'danger' });
       return;
     }
     toast({ title: isApiError(e) && e.status === 429 ? te('rateLimited') : te('generic'), tone: 'danger' });
   };
+  // liberar: el pedido ya no está en revisión o ya no tiene transacción; anular: el aviso ya no existe (otra persona lo anuló) o no se puede anular (vinculado, cerrado, real o sin fila de origen)
+  const onReleaseError = (e: unknown) => onConfirmError(e, () => setReleasing(null), t('errReleaseConflict'));
+  const onAnnulError = (e: unknown) => onConfirmError(e, () => setAnnulling(null), t('errAnnulConflict'));
 
   if (query.isError) {
     return (
@@ -177,7 +205,12 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
                       {e.state === PAGOPLUX_PAID_STATE ? (
                         <Button variant="secondary" size="sm" onClick={() => setLinking(e)}>{t('link')}<span className="sr-only"> {e.transactionId}</span></Button>
                       ) : null}
-                      <Button variant="secondary" size="sm" onClick={() => setDiscarding(e)}>{t('discard')}<span className="sr-only"> {e.transactionId}</span></Button>
+                      {e.registered ? (
+                        // un aviso registrado a mano no se descarta (el backend responde 409): se anula y la fila se registra de nuevo con los datos correctos
+                        <Button variant="secondary" size="sm" onClick={() => setAnnulling(e)}>{t('annul')}<span className="sr-only"> {e.transactionId}</span></Button>
+                      ) : (
+                        <Button variant="secondary" size="sm" onClick={() => setDiscarding(e)}>{t('discard')}<span className="sr-only"> {e.transactionId}</span></Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -306,10 +339,14 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
                   </TableCell>
                   <TableCell>{when(n.receivedAt)}</TableCell>
                   <TableCell>
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap justify-end gap-3">
                       {/* solo el PAGADO de cuarentena: el único rastro de un cobro que no se aplicó; un aviso guardado ya está en «Avisos sin casar» o casado */}
                       {n.kind === 'QUARANTINE' && n.state === PAGOPLUX_PAID_STATE ? (
-                        <Button variant="secondary" size="sm" onClick={() => setRegistering(n)}>{t('register')}<span className="sr-only"> {n.transactionId ?? t('noTransaction')}</span></Button>
+                        <Button variant="secondary" size="sm" onClick={() => setRegistering(n)}>{t('register')}<span className="sr-only"> {noticeName(n)}</span></Button>
+                      ) : null}
+                      {/* toda fila de cuarentena, sea cual sea su estado o su motivo, se puede cerrar con una nota; un aviso guardado no tiene acción aquí */}
+                      {n.kind === 'QUARANTINE' ? (
+                        <Button variant="secondary" size="sm" onClick={() => setDiscardingQuarantine(n)}>{t('discard')}<span className="sr-only"> {noticeName(n)}</span></Button>
                       ) : null}
                     </div>
                   </TableCell>
@@ -338,12 +375,24 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
             onSubmit={(body) => submitRegister(registering, body)} onCancel={() => setRegistering(null)} />
         ) : null}
       </Dialog>
+      <Dialog open={discardingQuarantine !== null} onOpenChange={(o) => { if (!o && !discardQuarantine.isPending) setDiscardingQuarantine(null); }}>
+        {discardingQuarantine ? (
+          <DiscardQuarantineDialogContent notice={discardingQuarantine} pending={discardQuarantine.isPending}
+            onSubmit={(note) => submitDiscardQuarantine(discardingQuarantine, note)} onCancel={() => setDiscardingQuarantine(null)} />
+        ) : null}
+      </Dialog>
       <Dialog open={reviewing !== null} onOpenChange={(o) => { if (!o && !review.isPending) setReviewing(null); }}>
         {reviewing ? (
           <ReviewDialogContent intent={reviewing} amount={usd(reviewing.amountCents)} pending={review.isPending}
             onSubmit={(note) => submitReview(reviewing, note)} onCancel={() => setReviewing(null)} />
         ) : null}
       </Dialog>
+      <AlertDialog open={annulling !== null} onOpenChange={(o) => { if (!o) setAnnulling(null); }}>
+        {annulling ? (
+          <AlertDialogContent title={t('annulTitle')} description={t('annulBody', { transaction: annulling.transactionId, amount: usd(annulling.amountCents) })}
+            confirmLabel={t('annul')} cancelLabel={tc('cancel')} onConfirm={confirmAnnul} onError={onAnnulError} />
+        ) : null}
+      </AlertDialog>
       <AlertDialog open={releasing !== null} onOpenChange={(o) => { if (!o) setReleasing(null); }}>
         {releasing ? (
           <AlertDialogContent title={t('releaseTitle')} description={t('releaseBody', { transaction: releasing.transactionId ?? '', reference: releasing.purposeRef ?? releasing.id })}
@@ -354,7 +403,7 @@ export function InboxView({ initial }: { initial: PagoPluxInbox }) {
   );
 }
 
-/** Mensaje en el propio diálogo de lo que falló al llamar al backend (vincular, descartar, registrar, enviar a revisión); `conflict` es el texto del 409 (o del 404: ya no existe). */
+/** Mensaje en el propio diálogo de lo que falló al llamar al backend (vincular, descartar un aviso o una fila de cuarentena, registrar, enviar a revisión); `conflict` es el texto del 409 (o del 404: ya no existe). */
 function failureMessage(e: unknown, te: Translate, conflict: string): string {
   if (!isApiError(e)) return te('network');
   if (e.status === 409 || e.status === 404) return conflict;
@@ -420,17 +469,17 @@ interface NoteDialogProps {
   idPrefix: string; title: string; description: string; label: string; help: string; submitLabel: string;
   /** Texto del 409/404 que se muestra en el propio diálogo. */
   conflict: string;
-  /** Aviso adicional sobre el formulario (cuándo usar la acción). */
-  hint?: ReactNode;
+  /** Aviso adicional sobre el formulario (cuándo usar la acción) y su tono (`warning` para lo que puede dejar un cobro sin traza). */
+  hint?: ReactNode; hintTone?: 'info' | 'warning';
   pending: boolean; onSubmit: (note: string) => Promise<void>; onCancel: () => void;
 }
 
 /**
- * Diálogo de una acción que pide solo una nota («Descartar» y «Enviar a revisión»): la nota es obligatoria (el botón queda apagado mientras
- * esté vacía) y se valida con las reglas del servidor antes de enviar. El estado se reinicia en cada apertura porque el contenido se monta al
- * abrir; Escape y el clic fuera no lo cierran mientras envía.
+ * Diálogo de una acción que pide solo una nota («Descartar» un aviso o una fila de cuarentena y «Enviar a revisión»): la nota es obligatoria
+ * (el botón queda apagado mientras esté vacía) y se valida con las reglas del servidor antes de enviar. El estado se reinicia en cada apertura
+ * porque el contenido se monta al abrir; Escape y el clic fuera no lo cierran mientras envía.
  */
-function NoteDialogContent({ idPrefix, title, description, label, help, submitLabel, conflict, hint, pending, onSubmit, onCancel }: NoteDialogProps) {
+function NoteDialogContent({ idPrefix, title, description, label, help, submitLabel, conflict, hint, hintTone = 'info', pending, onSubmit, onCancel }: NoteDialogProps) {
   const t = useTranslations('platformPagoPluxInbox');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
@@ -453,7 +502,7 @@ function NoteDialogContent({ idPrefix, title, description, label, help, submitLa
     <DialogContent title={title} description={description}
       onEscapeKeyDown={(e) => { if (pending) e.preventDefault(); }} onInteractOutside={(e) => { if (pending) e.preventDefault(); }}>
       <form noValidate onSubmit={(e) => { void submit(e); }} className="grid gap-6">
-        {hint ? <Alert tone="info">{hint}</Alert> : null}
+        {hint ? <Alert tone={hintTone}>{hint}</Alert> : null}
         <Field htmlFor={`${idPrefix}-note`} label={label} help={help} error={fieldError ?? undefined}>
           <Textarea id={`${idPrefix}-note`} maxLength={NOTE_MAX} value={note} disabled={pending} onChange={(ev) => { setNote(ev.target.value); setFieldError(null); }} />
         </Field>
@@ -475,6 +524,24 @@ function DiscardDialogContent({ event, amount, pending, onSubmit, onCancel }: Di
   return (
     <NoteDialogContent idPrefix="pp-discard" title={t('discardTitle')} description={t('discardBody', { transaction: event.transactionId, amount })}
       label={t('discardNote')} help={t('discardNoteHelp', { max: NOTE_MAX })} submitLabel={t('discardSubmit')} conflict={t('errDiscardConflict')}
+      pending={pending} onSubmit={onSubmit} onCancel={onCancel} />
+  );
+}
+
+interface DiscardQuarantineDialogProps { notice: OtherStateNotice; pending: boolean; onSubmit: (note: string) => Promise<void>; onCancel: () => void }
+
+/**
+ * «Descartar» una fila de cuarentena: la cierra con una nota sin crear ningún aviso ni tocar pedidos. Una fila PAGADO es el rastro de un posible
+ * cobro, y descartarla por error deja ese dinero sin traza: lleva un aviso fuerte (descartar solo si el panel de PagoPlux confirma que NO hubo
+ * cobro; si lo hubo, «Registrar aviso»). Una fila de otro estado o sin estado legible muestra solo el texto corto. El 409/404 llega como
+ * mensaje en este diálogo (la fila ya se resolvió o ya no existe) y quien lo abre relee la bandeja.
+ */
+function DiscardQuarantineDialogContent({ notice, pending, onSubmit, onCancel }: DiscardQuarantineDialogProps) {
+  const t = useTranslations('platformPagoPluxInbox');
+  return (
+    <NoteDialogContent idPrefix="pp-discard-quarantine" title={t('discardQuarantineTitle')} description={t('discardQuarantineBody', { row: notice.transactionId ?? t('noTransaction') })}
+      hint={notice.state === PAGOPLUX_PAID_STATE ? t('discardQuarantinePaidHint') : undefined} hintTone="warning"
+      label={t('discardNote')} help={t('discardQuarantineNoteHelp', { max: NOTE_MAX })} submitLabel={t('discardSubmit')} conflict={t('errDiscardQuarantineConflict')}
       pending={pending} onSubmit={onSubmit} onCancel={onCancel} />
   );
 }
