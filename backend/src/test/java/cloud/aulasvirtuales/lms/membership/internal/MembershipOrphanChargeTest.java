@@ -760,7 +760,12 @@ class MembershipOrphanChargeTest extends MembershipTestSupport {
         assertThat(entries(s, LedgerService.SALE, 1500)).isEqualTo(1);
     }
 
-    /** El repaso de una institución suspendida no cierra una PENDING que ya cobró; activa, el repaso siguiente le pide la baja de la institución. */
+    /**
+     * Lo que prueba: la guarda de {@code closeNow} desde el repaso de una institución suspendida cuando PayPal AÚN lee APPROVAL_PENDING
+     * (la lectura va por detrás de la venta, el mismo supuesto de {@link #chargedWhilePending}): la fila no se cierra y, activa, el repaso
+     * siguiente le pide la baja de la institución. NO es el orden habitual en producción (una venta implica PayPal ACTIVE): ese es el de
+     * {@link #theSuspendedInstitutionSweepOverAChargedPendingRowEndsClosedWithTheSaleCreditedAndNoRefund}.
+     */
     @Test
     void theSuspendedInstitutionSweepDoesNotCloseAPendingRowThatAlreadyHasASale() {
         MemberSub s = pendingPaid("carrera9");
@@ -780,16 +785,83 @@ class MembershipOrphanChargeTest extends MembershipTestSupport {
     }
 
     /**
+     * El orden REAL de una venta con la institución suspendida (S1): la venta se asentó sobre la PENDING cuando PayPal aún leía
+     * APPROVAL_PENDING y la persona aprobó después (PayPal ACTIVE). El repaso de la institución suspendida pide la baja en PayPal (que
+     * ahora sí la acepta) y {@code closeNow} no cierra la fila (la venta ya está registrada); mientras la institución siga suspendida cada
+     * repaso repite la baja, la lectura y el aviso. La fila acaba cuando llega el aviso de PayPal de que ya está CANCELLED: {@code remoteEnded}
+     * la cierra con la venta acreditada, sin periodo y sin reembolso (el mismo final que antes de la guarda), y ahora lo deja en el registro.
+     */
+    @Test
+    void theSuspendedInstitutionSweepOverAChargedPendingRowEndsClosedWithTheSaleCreditedAndNoRefund() {
+        MemberSub s = pendingPaid("carrera11");
+        String saleId = chargedWhilePending(s);
+        FakePayPal.get().activate(s.paypalSubscriptionId());   // la persona aprobó: PayPal ya cobra
+        assertThat(platformPost("/api/platform/tenants/" + t.tenantId() + "/suspend", "{}").getResponse().getStatus()).isEqualTo(200);
+
+        lifecycle.sweep();
+
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");   // la baja sí prosperó
+        assertThat(FakePayPal.get().cancelReasons(s.paypalSubscriptionId())).contains("Institución suspendida");
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.PENDING);   // closeNow la rechazó: la venta ya está registrada
+        assertThat(accounts(s.userId(), "PENDING")).isEqualTo(1);
+        lifecycle.sweep();   // sigue suspendida: el repaso siguiente repite la baja y la lectura, y la fila sigue igual
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.PENDING);
+
+        List<String> warnings = warnings(() -> assertThat(webhook("BILLING.SUBSCRIPTION.CANCELLED", "{\"id\":\"" + s.paypalSubscriptionId() + "\"}")
+                .getResponse().getStatus()).isEqualTo(200));
+
+        assertClosedWithTheSaleCreditedAndNoRefund(s, saleId);
+        assertEndedWithASaleWarning(warnings, s);
+        assertThat(notices("membership.cancelled-by-tenant-suspension")).isZero();
+    }
+
+    /**
      * Cuando PayPal ya informa CANCELLED/EXPIRED no va a activar nunca la fila: ese camino ({@code remoteEnded}) no usa la guarda y sigue
-     * cerrándola como hoy; si no, una PENDING con venta se quedaría abierta para siempre y bloquearía una nueva alta.
+     * cerrándola como hoy; si no, una PENDING con venta se quedaría abierta para siempre y bloquearía una nueva alta. Y como la cierra
+     * con la venta acreditada y sin reembolso (límite 5 del ADR 0135), lo dice en el registro con solo ids (I1) y deja la traza de dinero fijada.
      */
     @Test
     void aChargedPendingRowThatPayPalAlreadyEndedIsNotLeftPendingForever() {
         MemberSub s = pendingPaid("carrera10");
-        chargedWhilePending(s);
+        String saleId = chargedWhilePending(s);
         FakePayPal.get().cancel(s.paypalSubscriptionId());
 
-        assertThat(lifecycle.reconcile(reload(s)).status()).isEqualTo(SubscriptionStatus.CANCELLED);
-        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        List<String> warnings = warnings(() -> assertThat(lifecycle.reconcile(reload(s)).status()).isEqualTo(SubscriptionStatus.CANCELLED));
+
+        assertClosedWithTheSaleCreditedAndNoRefund(s, saleId);
+        assertEndedWithASaleWarning(warnings, s);
+    }
+
+    /**
+     * Una PENDING con una venta acreditada que PayPal ya terminó acaba CANCELLED sin periodo ni baja, con la venta acreditada una sola vez
+     * (un asiento {@code SALE}, saldo intacto), sin pedir ningún reembolso y con la cuenta que creó el alta ya borrada: un huérfano ya
+     * acreditado que solo el aviso y la consulta de {@code docs/deploy.md} §56 sacan a la luz.
+     */
+    private void assertClosedWithTheSaleCreditedAndNoRefund(MemberSub s, String saleId) {
+        MemberSub closed = reload(s);
+        assertThat(closed.status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(closed.currentPeriodStart()).isNull();
+        assertThat(closed.currentPeriodEnd()).isNull();
+        assertThat(closed.cancellation()).isNull();
+        assertThat(paymentsWhere(s, "true")).isEqualTo(1);
+        assertThat(paymentsWhere(s, "paypal_sale_id = '" + saleId + "' AND NOT late_charge AND status = 'COMPLETED' AND refunded_at IS NULL")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE tenant_id = '" + t.tenantId() + "' AND kind = 'SALE'")).isEqualTo(1);
+        assertThat(entries(s, LedgerService.SALE, 1500)).isEqualTo(1);
+        assertThat(entries(s, LedgerService.SALE_COMMISSION, -150)).isEqualTo(1);
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 1266));
+        assertThat(FakePayPal.get().refundRequestIds(saleId)).isEmpty();
+        assertThat(FakePayPal.get().refundIds(saleId)).isEmpty();
+        assertThat(superuserCount("SELECT count(*) FROM app_user WHERE id = '" + s.userId() + "'")).isZero();   // la cuenta del alta se borró
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isFalse();
+    }
+
+    /** Exactamente un aviso de «venta acreditada que PayPal terminó» (id de la membresía y de la institución), y ningún aviso con datos personales ni importes. */
+    private void assertEndedWithASaleWarning(List<String> warnings, MemberSub s) {
+        assertThat(warnings.stream().filter(m -> m.contains("sin reembolso")).toList()).singleElement()
+                .satisfies(m -> assertThat(m).contains(s.id().toString()).contains(t.tenantId().toString()).contains("§56"));
+        for (String m : warnings) {
+            String withoutIds = m.replaceAll("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "");
+            assertThat(withoutIds).doesNotContain("@").doesNotContain("x.test").doesNotContain("Socio").doesNotContain("15.00").doesNotContain("1500").doesNotContain("0.84");
+        }
     }
 }

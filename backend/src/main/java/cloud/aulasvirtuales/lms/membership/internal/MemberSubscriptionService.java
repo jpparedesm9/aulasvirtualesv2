@@ -343,11 +343,21 @@ public class MemberSubscriptionService implements Memberships {
      * PayPal canceló o venció: la baja consta en PayPal. Sin baja pedida se registra con origen PAYPAL ya confirmada (y se avisa al
      * miembro); con la baja pendiente, se confirma. Con periodo pagado por delante conserva el acceso hasta su fin; si no, vence.
      * Dentro de una transacción.
+     *
+     * <p>Una PENDING con una venta acreditada que PayPal ya terminó se cierra como siempre (con la venta acreditada, sin periodo y SIN
+     * reembolso: comportamiento previo, a propósito), pero ya no en silencio: es un huérfano ya acreditado (límite 5 del ADR 0135) que
+     * nada más reembolsa, y el aviso, con solo ids, es lo que lo deja a la vista (la consulta de {@code docs/deploy.md} §56 lo lista).
      */
     private Outcome remoteEnded(MemberSub s) {
         MemberSub fresh = locked(s);
         if (!fresh.status().open()) return new Outcome(fresh, null);
-        if (fresh.status() == SubscriptionStatus.PENDING) return closePending(fresh);   // PayPal ya terminó: no hay conciliación que la active (sin la guarda de closeNow)
+        if (fresh.status() == SubscriptionStatus.PENDING) {   // PayPal ya terminó: no hay conciliación que la active (sin la guarda de closeNow)
+            if (charged(fresh)) {
+                log.warn("La membresía {} de la institución {} tiene una venta acreditada y PayPal terminó su suscripción: se cierra sin periodo y sin reembolso, "
+                        + "revisar y reembolsar a mano (docs/deploy.md §56)", fresh.id(), fresh.tenantId());
+            }
+            return closePending(fresh);
+        }
         Instant now = Instant.now();
         boolean first = !cancelRequested(fresh) && subs.requestCancel(fresh.id(), new Cancellation(now, CancelOrigin.PAYPAL, null, null, null, null, now));
         if (!first) subs.confirmCancel(fresh.id(), now);
@@ -1175,7 +1185,14 @@ public class MemberSubscriptionService implements Memberships {
      * seguir cobrándoles. Una ACTIVE o PAST_DUE sin baja registra la misma baja que el oyente ({@link #requestCancel} con origen
      * TENANT_SUSPENDED, aviso incluido) y conserva su periodo. Una PENDING se cierra como en el repaso, tras pedir la baja en PayPal
      * fuera de toda transacción (si PayPal no la confirma sigue PENDING y el repaso reintenta). Si ya cobró su primer cobro, {@link #closeNow}
-     * no la cierra (R6) y sigue PENDING hasta que la concilie PayPal.
+     * no la cierra (R6) y la fila sigue PENDING; pero la baja en PayPal ya se pidió ANTES de esa comprobación y no se deshace.
+     *
+     * <p>En producción una venta implica que PayPal está ACTIVE: la baja prospera, {@code closeNow} se niega y, mientras la institución
+     * siga suspendida, cada repaso repite la baja, la lectura de PayPal y el aviso. La fila acaba cuando una conciliación lee CANCELLED (el
+     * aviso {@code BILLING.SUBSCRIPTION.CANCELLED} de esa baja, o el repaso si se reactiva la institución): {@link #remoteEnded} la cierra
+     * con la venta acreditada, sin periodo y sin reembolso (el mismo final que antes de la guarda de R6) y deja un aviso con ids para
+     * revisarla (límite 5 del ADR 0135). Comprobar {@link #charged} antes de pedir la baja evitaría la repetición, pero cambiaría el
+     * comportamiento: queda en el backlog.
      */
     public MemberSub cancelForSuspendedTenant(MemberSub s) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
