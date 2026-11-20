@@ -10,10 +10,19 @@ export interface CspOrigins {
   /** Fuentes de red de RealtimeKit (REALTIMEKIT_ORIGINS, p. ej. `https://*.host`): solo la página de la reunión (`/meet/*`) las pasa. Con ellas la política añade `connect-src` (cada una y su gemela `wss://`), `blob:` en `media-src` y `worker-src 'self' blob:`; sin ellas, nada de eso existe. */
   realtimeOrigins?: string[];
   /** Orígenes del Paybox de PagoPlux y de jQuery (DEFAULT_PAGOPLUX_ORIGINS + PAGOPLUX_ORIGINS): solo la página de pago (`/pagar`) los pasa. Con ellos la
-   *  política los añade a `script-src`, `style-src`, `font-src`, `img-src`, `connect-src`, `frame-src` y `form-action`; vacío o ausente, la
-   *  política es idéntica a la de siempre. Nunca añade `'unsafe-eval'`. */
+   *  política los añade a `script-src`, `style-src`, `font-src`, `img-src`, `connect-src`, `frame-src` y `form-action`, y agrega `script-src-attr`
+   *  con el hash del único manejador en línea del Paybox; vacío o ausente, la política es idéntica a la de siempre. Nunca añade `'unsafe-eval'`
+   *  ni `'unsafe-inline'`. */
   paymentOrigins?: string[];
 }
+
+/**
+ * Manejadores de evento en línea que el script del Paybox escribe en la página de pago: el botón de cerrar del modal lleva
+ * `onclick="Data.closeModal()"` (observado en el sandbox el 2026-11-20; sin permiso, la CSP lo bloquea y la «X» no cierra el modal).
+ * Se admiten por hash con `'unsafe-hashes'` en `script-src-attr`, no con `'unsafe-inline'`: el hash es el SHA-256 en base64 del texto exacto del
+ * atributo, así que solo ese manejador corre. Si PagoPlux cambia el texto, la «X» deja de funcionar y se añade el hash nuevo aquí.
+ */
+export const PAYBOX_INLINE_HANDLER_HASHES = ["'sha256-TkxbG2MFB2GW2QBUmlyYvNXBLchfUSJQx/NFyEDeoQc='"] as const;
 
 /** Reproductores admitidos (spec de material §9): YouTube sin cookies y el reproductor de Bunny Stream. */
 export const MEDIA_FRAME_ORIGINS = ['https://www.youtube-nocookie.com', 'https://player.mediadelivery.net'] as const;
@@ -44,6 +53,8 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${pay}${opts.dev ? " 'unsafe-eval'" : ''}`,
+    // Solo en la página de pago: el manejador `onclick` del botón de cerrar del Paybox, por hash (ver PAYBOX_INLINE_HANDLER_HASHES).
+    ...(payment.length > 0 ? [`script-src-attr 'unsafe-hashes' ${PAYBOX_INLINE_HANDLER_HASHES.join(' ')}`] : []),
     `style-src 'self' 'nonce-${nonce}'${pay}`,
     // Atributos style="…" (React `style={{}}`, p. ej. anchos de ProgressBar): sin esto el HTML renderizado en servidor los pierde.
     "style-src-attr 'unsafe-inline'",

@@ -1,4 +1,5 @@
-import { buildCsp } from './csp';
+import { createHash } from 'node:crypto';
+import { buildCsp, PAYBOX_INLINE_HANDLER_HASHES } from './csp';
 
 describe('buildCsp', () => {
   const csp = buildCsp('abc123', { imgOrigins: ['https://s3.aulasvirtuales.cloud'], connectOrigins: ['https://s3.aulasvirtuales.cloud'] });
@@ -102,6 +103,24 @@ describe('buildCsp', () => {
         for (const o of PAY) expect(directive(c, name)).not.toContain(o);
       }
       expect(c).toContain("frame-ancestors 'none'");
+    });
+
+    it('paymentPageAllowsOnlyTheHashedCloseHandlerOfThePaybox', () => {
+      const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], paymentOrigins: PAY });
+      // `<button onclick="Data.closeModal()">`: el hash es el del texto exacto del atributo, con 'unsafe-hashes'; nunca 'unsafe-inline'
+      const hash = `'sha256-${createHash('sha256').update('Data.closeModal()').digest('base64')}'`;
+      expect(PAYBOX_INLINE_HANDLER_HASHES).toEqual([hash]);
+      expect(directive(c, 'script-src-attr')).toBe(`script-src-attr 'unsafe-hashes' ${hash}`);
+      expect(directive(c, 'script-src')).not.toContain('unsafe-inline');
+      expect(directive(c, 'script-src-attr')).not.toContain('unsafe-inline');
+    });
+
+    it('onlyThePaymentPageGetsScriptSrcAttr', () => {
+      const base = { imgOrigins: ['https://s3.example'], connectOrigins: ['https://s3.example'] };
+      for (const opts of [{}, { dev: true }, { blobMedia: true, blobFrames: true }, { selfFraming: true }]) {
+        expect(buildCsp('n', { ...base, paymentOrigins: [] }, opts)).not.toContain('script-src-attr');
+        expect(buildCsp('n', base, opts)).not.toContain('script-src-attr');
+      }
     });
 
     it('drops empty and duplicate payment origins', () => {
