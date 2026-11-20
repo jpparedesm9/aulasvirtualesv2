@@ -3725,9 +3725,9 @@ SELECT provider, count(*) FROM billing_payment GROUP BY provider;               
 SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('payment_intent','pagoplux_event','pagoplux_rejected_notice');   -- sin RLS a propósito (registro de dinero y cuarentena que lista el portal)
 SELECT column_name, is_nullable FROM information_schema.columns WHERE table_name = 'pagoplux_rejected_notice' AND column_name = 'resolved_at';   -- una fila, nullable (V62)
 SELECT count(*) FROM pagoplux_rejected_notice WHERE resolved_at IS NOT NULL;                     -- 0 al desplegar: nada está resuelto hasta que alguien registre un aviso
-SELECT column_name, is_nullable FROM information_schema.columns WHERE table_name = 'pagoplux_rejected_notice' AND column_name IN ('registered_event_id', 'discard_note');   -- dos filas, ambas nullable (V63)
-SELECT count(*) FROM pagoplux_rejected_notice WHERE registered_event_id IS NOT NULL OR discard_note IS NOT NULL;   -- 0 al desplegar: nada se registra ni se descarta hasta que alguien lo haga con la ola 3
-SELECT confdeltype FROM pg_constraint WHERE conrelid = 'pagoplux_rejected_notice'::regclass AND contype = 'f';   -- una fila: n (ON DELETE SET NULL, V63)
+SELECT column_name, is_nullable FROM information_schema.columns WHERE table_name = 'pagoplux_rejected_notice' AND column_name IN ('registered_event_id', 'discard_note');   -- dos filas, ambas nullable (V63; con solo V62 devuelve 0 filas)
+SELECT count(*) FROM pagoplux_rejected_notice WHERE registered_event_id IS NOT NULL OR discard_note IS NOT NULL;   -- necesita V63 (con solo V62 falla con «column … does not exist», sin efecto): 0 al desplegar, nada se registra ni se descarta hasta que alguien lo haga con la ola 3
+SELECT confdeltype FROM pg_constraint WHERE conrelid = 'pagoplux_rejected_notice'::regclass AND contype = 'f';   -- una fila: n (ON DELETE SET NULL, V63; con solo V62 devuelve 0 filas)
 ```
 
 ### 54.1 Variables y propiedades
@@ -3831,10 +3831,10 @@ Un pedido `SETTLING` con más de 2 minutos sin movimiento lo reintenta el job en
   - (a) **Los avisos registrados que sigan abiertos pierden su guarda:** N-1 no conoce el prefijo `REGISTRADO:` y su reintento (o un reclamo posterior) los trata como un aviso normal, sin hash de identificación. **Lo que ocurre depende de `app.pagoplux.require-identification-match`:** con `true` (el valor por defecto) el pedido que reclamó la transacción pasa a `REVIEW` (el hash nulo no coincide), el aviso se cierra con esa nota y no se liquida nada; **con `false` N-1 liquida automáticamente al pedido que reclamó la transacción, sin que una persona decida**; y si ningún pedido la reclamó, N-1 deja el aviso sin casar en «Avisos sin casar». Con `false`, no retroceder con avisos registrados abiertos.
   - (b) **`rollback.sh` solo revierte el backend:** el Worker `aulasvirtuales-admin` conserva los botones nuevos («Registrar aviso», «Enviar a revisión») y contra N-1 darían **404**. Hay que redesplegar los Workers desde la etiqueta `v2.14.0` (`make deploy-workers YES=1` desde el árbol de esa etiqueta) o aceptar los 404 mientras dure el retroceso.
   - (c) **No «vincular o descartar antes de retroceder»:** vincular y liquidar crea filas `PAGOPLUX`, que prohíben `rollback.sh`. Con avisos registrados abiertos las salidas son **descartar** (solo si el panel de PagoPlux confirma que **no** hubo cobro; con la imagen de la ola 2, «Descartar» un aviso registrado es **definitivo**, §54.9; desde la ola 3 el backend lo rechaza y la salida equivalente es «Anular registro» y después «Descartar» la fila, aunque N-1 sigue listando esa fila resuelta, punto (d)) o **quedarse en la imagen nueva** con PagoPlux apagado.
-  - (d) Las filas de cuarentena **ya resueltas siguen apareciendo** en la lista de N-1 (`v2.14.0`, que no conoce `resolved_at`), resaltadas como «Posible pago sin aplicar», **y N-1 no dice qué se hizo con ellas**: una fila resuelta solo dice que **se registró un aviso** de esa transacción (que puede seguir abierto, estar vinculado y liquidado o haberse descartado) o, desde la ola 3, que **se descartó la fila** (§54.10). **Un operador podría reaplicar a mano un cobro que el registro ya liquidó** (doble concesión). **En N-1, antes de actuar sobre una fila `PAGADO` de cuarentena, comprobar su `resolved_at`; si no es nulo, ya se registró o se descartó: mirar el aviso y el pedido de esa transacción antes de actuar** (consultas de §54.9: la de la fila resuelta y las del paso 6 del Procedimiento A).
+  - (d) Las filas de cuarentena **ya resueltas siguen apareciendo** en la lista de N-1 (`v2.14.0`, que no conoce `resolved_at`), resaltadas como «Posible pago sin aplicar», **y N-1 no dice qué se hizo con ellas**: una fila resuelta solo dice que **se registró un aviso** de esa transacción (que puede seguir abierto, estar vinculado y liquidado o haberse descartado) o, desde la ola 3, que **se descartó la fila** (§54.10). **Un operador podría reaplicar a mano un cobro que el registro ya liquidó** (doble concesión). **En N-1, antes de actuar sobre una fila `PAGADO` de cuarentena, comprobar su `resolved_at`; si no es nulo, ya se registró o se descartó: mirar el aviso y el pedido de esa transacción antes de actuar** (consultas de §54.9 **válidas en V62 y en V63**: «¿Ya se resolvió una transacción?» y «El aviso de esa transacción», y las del paso 6 del Procedimiento A para el pedido; no usar aquí las variantes marcadas «necesita V63»).
   - (e) N-1 no tiene los endpoints «Registrar aviso» ni «Enviar a revisión».
 - **V63 y el retroceso de imagen (ola 3).** `registered_event_id` y `discard_note` son columnas nulas que el backend anterior (N-1 = `v2.15.0`) no conoce ni lee ni escribe: arranca y funciona. **`rollback.sh` sigue admitido solo mientras no exista ninguna fila `PAGOPLUX`** (las cinco cifras de abajo no cambian: «Anular registro» y «Descartar» una fila no crean filas `PAGOPLUX` ni tocan pedidos). Lo que cambia con la imagen anterior:
-  - (a) **Un aviso registrado mientras corre N-1 no guarda el enlace a su fila** (N-1 no escribe `registered_event_id`): al volver a la imagen nueva, «Anular registro» lo rechaza con 409 y se corrige o se anula **por SQL** (recetas de §54.9; consulta «Avisos registrados abiertos sin fila de origen»). Los registrados antes de V63 están igual.
+  - (a) **Un aviso registrado mientras corre N-1 no guarda el enlace a su fila** (N-1 no escribe `registered_event_id`): al volver a la imagen nueva, «Anular registro» lo rechaza con 409 y se corrige o se anula **por SQL** (recetas de §54.9; consulta «Avisos registrados a mano abiertos sin fila de origen», que necesita V63). Los registrados antes de V63 están igual.
   - (b) **Las filas descartadas con la imagen nueva ya están resueltas**, así que N-1 (`v2.15.0`, que conoce `resolved_at`) no las lista; su `discard_note` queda en la tabla. Las filas reabiertas por «Anular registro» reaparecen en N-1, fijadas arriba como «Posible pago sin aplicar».
   - (c) **`rollback.sh` solo revierte el backend:** el Worker `aulasvirtuales-admin` conserva «Anular registro» y «Descartar» (fila) y contra N-1 darían **404**. Peor: ese Worker decide qué botón ofrece por el campo `registered` del aviso, que N-1 no manda, así que **ofrece «Descartar» sobre un aviso registrado, que N-1 acepta y es definitivo** (envenena la transacción, §54.9). Tras un retroceso hay que redesplegar los Workers desde la etiqueta `v2.15.0` (`make deploy-workers YES=1` desde el árbol de esa etiqueta) o **no usar «Descartar» sobre un aviso con la nota `REGISTRADO:`**.
   - (d) N-1 no tiene los endpoints «Anular registro» ni «Descartar» una fila de cuarentena.
@@ -3880,7 +3880,7 @@ Sin `E2E_PLATFORM_*` la spec se omite; **sin `APP_PAGOPLUX_HASH_PEPPER` en el ba
 
 ADR [[0132-pagoplux-reconciliacion-desde-la-bandeja]]. **Desplegada en producción el 2026-11-19 como `v2.15.0`** (rama `claude/pagoplux-ola2-bandeja`, PagoPlux apagado). **Sin variables nuevas.**
 
-**Qué vale hoy y qué vale desde la ola 3.** Los procedimientos A y C de abajo, y los textos marcados «ola 3», describen las acciones «**Anular registro**» y «**Descartar**» una fila de cuarentena, que **solo existen desde `v2.16.0`** (§54.10, pendiente de desplegar). **Mientras el backend siga en `v2.15.0` (sin V63) esos botones no existen:** un aviso registrado con datos equivocados se corrige con la receta SQL de abajo y una fila sin cobro real se cierra con `UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = '<id>' AND resolved_at IS NULL;` (sin `discard_note`, columna que no existe antes de V63), anotando quién y por qué.
+**Qué vale hoy y qué vale desde la ola 3.** Los procedimientos A y C de abajo, y los textos marcados «ola 3», describen las acciones «**Anular registro**» y «**Descartar**» una fila de cuarentena, que **solo existen desde `v2.16.0`** (§54.10, pendiente de desplegar). **Mientras el backend siga en `v2.15.0` (sin V63) esos botones no existen:** un aviso registrado con datos equivocados se corrige con la receta SQL de abajo (su `id` sale de la consulta «Avisos registrados a mano que siguen abiertos», válida en V62: en V62 **ningún** aviso registrado tiene fila de origen enlazada) y una fila sin cobro real se cierra con `UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = '<id>' AND resolved_at IS NULL;` (sin `discard_note`, columna que no existe antes de V63), anotando quién y por qué. **Cada consulta y receta de abajo dice si corre en V62 (la base de producción hoy, `v2.15.0`) o si «necesita V63»** (las columnas `registered_event_id` y `discard_note`; sobre V62 fallan con «column … does not exist» y no cambian nada).
 
 **Despliegue.**
 
@@ -3929,7 +3929,7 @@ UPDATE pagoplux_event SET amount_cents = <centavos> [, transaction_id = '<id>']
  WHERE id = '<id del aviso>' AND processed_at IS NULL AND intent_id IS NULL AND note LIKE 'REGISTRADO: %';   -- 1 fila
 ```
 
-El `id` del aviso lo da la consulta «Avisos registrados a mano que siguen abiertos sin fila de origen» de «Consultas útiles» (abajo); `<centavos>` va en centavos (12,50 USD = `1250`). Es una **corrección manual fuera de la aplicación**: no deja rastro en la auditoría del portal, así que **anotar quién la hizo y por qué** (una nota operativa con fecha, id del aviso y valores anterior y nuevo). Si el nuevo `transaction_id` ya tiene un aviso `PAGADO`, la sentencia falla por la clave única `(transaction_id, state)`: no se fuerza. Comprobar después que afectó **una** fila y que el aviso sale en «Avisos sin casar» con los datos corregidos **antes** de vincularlo. Si el aviso ya se cerró (vinculado, liquidado o descartado) esta sentencia no lo toca (0 filas) y no hay receta: consultar con el responsable de la plataforma.
+El `id` del aviso lo da la consulta «Avisos registrados a mano que siguen abiertos» de «Consultas útiles» (abajo; válida en V62, donde ninguno tiene fila de origen) o, con V63, «…sin fila de origen» (necesita V63; lista solo los que «Anular registro» rechazaría); `<centavos>` va en centavos (12,50 USD = `1250`). Es una **corrección manual fuera de la aplicación**: no deja rastro en la auditoría del portal, así que **anotar quién la hizo y por qué** (una nota operativa con fecha, id del aviso y valores anterior y nuevo). Si el nuevo `transaction_id` ya tiene un aviso `PAGADO`, la sentencia falla por la clave única `(transaction_id, state)`: no se fuerza. Comprobar después que afectó **una** fila y que el aviso sale en «Avisos sin casar» con los datos corregidos **antes** de vincularlo. Si el aviso ya se cerró (vinculado, liquidado o descartado) esta sentencia no lo toca (0 filas) y no hay receta: consultar con el responsable de la plataforma.
 
 **Procedimiento B: un pedido `CLAIMED` atascado** (en **«Pedidos atascados»**, más de 15 min sin aviso; bloquea su referencia con el 409 `PAYMENT_IN_PROGRESS`):
 
@@ -3951,7 +3951,7 @@ El `id` del aviso lo da la consulta «Avisos registrados a mano que siguen abier
 
 1. En el **panel de PagoPlux**, comprobar que **no existe** ese cobro (por `id_transaccion` si se pudo leer, importe y hora de recepción). **Si el cobro existe, no se descarta:** Procedimiento A. Descartar una `PAGADO` cuyo cobro sí existe deja ese dinero sin ninguna traza en el portal.
 2. En **«Avisos con otro estado»**, **«Descartar»** en la fila (aparece en **toda** fila de cuarentena, sea cual sea su estado o su motivo; un aviso guardado no la tiene). El diálogo pide una **nota obligatoria** (qué se comprobó en el panel; 1 a 500 caracteres, sin saltos de línea ni caracteres de control) y, si la fila es `PAGADO`, avisa con fuerza: solo si el panel confirma que **no** hubo cobro; si lo hubo, «Registrar aviso».
-3. Qué hace: `POST /api/platform/pagoplux/inbox/quarantine/{id}/discard` con `{note}`; **cierra la fila** (`resolved_at = now()`) y guarda la nota en `discard_note`. **No crea ningún aviso ni toca pedidos.** La fila sale de la lista y de su conteo; la tabla la conserva. Auditoría `pagoplux.inbox.discard-quarantine` con `quarantine=<id>`: **solo el id, nunca la nota**; la nota **solo se lee por SQL** (consulta de abajo).
+3. Qué hace: `POST /api/platform/pagoplux/inbox/quarantine/{id}/discard` con `{note}`; **cierra la fila** (`resolved_at = now()`) y guarda la nota en `discard_note`. **No crea ningún aviso ni toca pedidos.** La fila sale de la lista y de su conteo; la tabla la conserva. Auditoría `pagoplux.inbox.discard-quarantine` con `quarantine=<id>`: **solo el id, nunca la nota**; la nota **solo se lee por SQL** (consulta «necesita V63» de abajo).
 4. Errores: **422** `note` si está vacía, pasa de 500 caracteres o lleva caracteres de control (se valida **antes** de buscar la fila, también si no existe); **404** si la fila no existe; **409** si ya estaba resuelta (registrada, descartada o cerrada a mano: con dos operadores a la vez o un doble clic, el segundo recibe 409 y no se pisa la nota del primero). Una fila descartada **no se puede registrar** (409) ni descartar otra vez.
 5. Cada reintento de PagoPlux es otra fila: descartar cada una.
 6. **Si ya se había registrado por error** (se creó un aviso `PAGADO` sin cobro real): **«Anular registro»** (arriba) y después «Descartar» la fila. «Descartar» el aviso registrado no vale: el backend lo rechaza.
@@ -3960,39 +3960,45 @@ El `id` del aviso lo da la consulta «Avisos registrados a mano que siguen abier
 **Respaldo por SQL** (solo si el portal no está disponible; rol dueño `aulas`, CT 103, `psql`). La bandeja no muestra el id de la fila: se busca así.
 
 ```sql
--- localizar la fila: las PAGADO sin resolver
+-- [V62 y V63] localizar la fila: las PAGADO sin resolver
 SELECT id, received_at, transaction_id, state, amount_cents FROM pagoplux_rejected_notice WHERE upper(state) = 'PAGADO' AND resolved_at IS NULL ORDER BY received_at DESC;
--- descartarla (con V63; la nota, de 1 a 500 caracteres: fecha, quién y por qué no hubo cobro, así queda leída como una fila descartada. Sin V63, `v2.15.0`: sin `discard_note`)
+-- [V62 y V63] descartarla sin dejar la nota en la tabla (es la única forma con V62, la base de producción hoy; anotar en la nota operativa la fecha, quién y por qué no hubo cobro)
+UPDATE pagoplux_rejected_notice SET resolved_at = now() WHERE id = '<id>' AND resolved_at IS NULL;   -- 1 fila
+-- [necesita V63] descartarla dejando la nota en la tabla (de 1 a 500 caracteres: fecha, quién y por qué no hubo cobro); así queda leída como una fila descartada
 UPDATE pagoplux_rejected_notice SET resolved_at = now(), discard_note = '<nota>' WHERE id = '<id>' AND resolved_at IS NULL;   -- 1 fila
 ```
 
-**Reabrir una fila descartada** (o resuelta sin aviso, p. ej. por registrar con el id de un aviso que ya existía, o cerrada por el SQL de la ola 2): vuelve a la bandeja con su fecha de recepción original, fijada arriba si es `PAGADO`. Solo vale para una fila **sin enlace** (`registered_event_id` nulo): una fila con aviso se reabre con «Anular registro», no por SQL.
+**Reabrir una fila descartada** (o resuelta sin aviso, p. ej. por registrar con el id de un aviso que ya existía, o cerrada por el SQL de la ola 2): vuelve a la bandeja con su fecha de recepción original, fijada arriba si es `PAGADO`. **Necesita V63** (las dos sentencias de abajo fallan sobre V62 con «column … does not exist» y no cambian nada; a esta receta solo se llega tras descartar con la ola 3). Con solo V62 no se publica una receta de reapertura: una fila que creó un aviso no se distingue de una cerrada a mano, y reabrirla sin mirar dejaría un aviso vivo con su fila otra vez registrable; consultar con el responsable de la plataforma. Solo vale para una fila **sin enlace** (`registered_event_id` nulo): una fila con aviso se reabre con «Anular registro», no por SQL.
 
 ```sql
--- las filas descartadas con su nota (la única forma de leerla)
+-- [necesita V63] las filas descartadas con su nota (la única forma de leerla)
 SELECT id, received_at, resolved_at, transaction_id, state, amount_cents, discard_note FROM pagoplux_rejected_notice WHERE discard_note IS NOT NULL ORDER BY resolved_at DESC;
--- reabrir una
+-- [necesita V63] reabrir una
 UPDATE pagoplux_rejected_notice SET resolved_at = NULL, discard_note = NULL WHERE id = '<id>' AND resolved_at IS NOT NULL AND registered_event_id IS NULL;   -- 1 fila
 ```
 
 Ambas son **correcciones manuales fuera de la aplicación** y no dejan rastro en la auditoría del portal: **anotar el motivo** (una nota operativa con fecha, id de la fila y por qué). Reabrir una fila resuelta con `created=false` no toca el aviso que ya existía.
 
-**Consultas útiles:**
+**Consultas útiles** (cada una dice si corre en **V62**, la base de producción hoy, y en V63, o si **necesita V63**: las columnas `registered_event_id` y `discard_note` no existen antes y la consulta falla con «column … does not exist» sin cambiar nada):
 
 ```sql
--- Filas de cuarentena ya resueltas (salen de la lista; la tabla las conserva), con cómo se resolvieron (V63): registered_event_id = la registró «Registrar aviso»; discard_note = se descartó; ninguna = ya existía el aviso de esa transacción o la cerró el SQL de la ola 2
+-- [V62 y V63] Filas de cuarentena ya resueltas (salen de la lista; la tabla las conserva)
+SELECT received_at, resolved_at, transaction_id, state, amount_cents FROM pagoplux_rejected_notice WHERE resolved_at IS NOT NULL ORDER BY resolved_at DESC;
+-- [necesita V63] las mismas, con cómo se resolvió cada una: registered_event_id = la registró «Registrar aviso»; discard_note = se descartó; ninguna = ya existía el aviso de esa transacción o la cerró el SQL de la ola 2
 SELECT received_at, resolved_at, transaction_id, state, amount_cents, registered_event_id, discard_note FROM pagoplux_rejected_notice WHERE resolved_at IS NOT NULL ORDER BY resolved_at DESC;
--- ¿Ya se resolvió una transacción? (en N-1, antes de actuar sobre una fila PAGADO: una fila con resolved_at no nulo NO dice que el cobro ya se aplicó, solo que se registró un aviso de esa transacción (que puede seguir abierto, vinculado y liquidado o descartado) o, desde la ola 3, que la fila se descartó: ver el aviso y el pedido de abajo antes de actuar)
+-- [V62 y V63] ¿Ya se resolvió una transacción? (en N-1, antes de actuar sobre una fila PAGADO: una fila con resolved_at no nulo NO dice que el cobro ya se aplicó, solo que se registró un aviso de esa transacción (que puede seguir abierto, vinculado y liquidado o descartado) o, desde la ola 3, que la fila se descartó: ver el aviso y el pedido de abajo antes de actuar)
+SELECT id, received_at, resolved_at FROM pagoplux_rejected_notice WHERE transaction_id = '<id_transaccion>' ORDER BY received_at;
+-- [necesita V63] lo mismo, con cómo se resolvió cada fila (enlace al aviso que creó, o descartada)
 SELECT id, received_at, resolved_at, registered_event_id, discard_note IS NOT NULL AS descartada FROM pagoplux_rejected_notice WHERE transaction_id = '<id_transaccion>' ORDER BY received_at;
--- El aviso de esa transacción (abierto, vinculado, cerrado o descartado) y su pedido: el pedido, también con la consulta del paso 6 del Procedimiento A
+-- [V62 y V63] El aviso de esa transacción (abierto, vinculado, cerrado o descartado); su pedido, con la consulta del paso 6 del Procedimiento A
 SELECT id, state, amount_cents, intent_id, processed_at, note FROM pagoplux_event WHERE transaction_id = '<id_transaccion>';
--- Avisos registrados a mano que siguen abiertos (el prefijo de la nota desaparece al cerrarse el aviso)
+-- [V62 y V63] Avisos registrados a mano que siguen abiertos (el prefijo de la nota desaparece al cerrarse el aviso). En V62 ninguno tiene fila de origen: son los que «Anular registro» no podría anular y los que corrige la receta SQL de arriba
 SELECT id, transaction_id, amount_cents, paid_at, received_at FROM pagoplux_event WHERE processed_at IS NULL AND intent_id IS NULL AND note LIKE 'REGISTRADO: %' ORDER BY received_at;
--- Los registrados a mano abiertos SIN fila de origen (V63): «Anular registro» los rechaza con 409; se corrigen con la receta SQL de arriba
+-- [necesita V63] Los registrados a mano abiertos SIN fila de origen: «Anular registro» los rechaza con 409; se corrigen con la receta SQL de arriba
 SELECT e.id, e.transaction_id, e.amount_cents, e.paid_at, e.received_at FROM pagoplux_event e
  WHERE e.processed_at IS NULL AND e.intent_id IS NULL AND e.note LIKE 'REGISTRADO: %'
    AND NOT EXISTS (SELECT 1 FROM pagoplux_rejected_notice q WHERE q.registered_event_id = e.id) ORDER BY e.received_at;
--- Las filas descartadas con su nota (la única forma de leerla; ver también el Procedimiento C)
+-- [necesita V63] Las filas descartadas con su nota (la única forma de leerla; ver también el Procedimiento C)
 SELECT id, received_at, resolved_at, transaction_id, state, amount_cents, discard_note FROM pagoplux_rejected_notice WHERE discard_note IS NOT NULL ORDER BY resolved_at DESC;
 ```
 
@@ -4044,7 +4050,7 @@ ADR [[0134-pagoplux-anular-registro-y-descartar-cuarentena]]. **Pendiente de des
 
 - **Registrar con un `id_transaccion` que ya tiene un aviso `PAGADO` resuelve la fila como `created=false` y no se deshace en la aplicación:** la fila queda resuelta sin enlace ni nota y el cobro de esa fila no tiene aviso propio. El diálogo avisa («Esa transacción ya tenía un aviso de pago registrado…»); se repara reabriendo la fila por SQL (§54.9, Procedimiento C) y registrándola con el id correcto.
 - **Un aviso registrado sin fila de origen no se anula en la aplicación** (registrado con la imagen anterior a V63): 409 y receta SQL (§54.9).
-- **La nota de un descarte solo se ve por SQL** (consulta de §54.9): ni la API, ni la bandeja, ni la auditoría, ni los logs.
+- **La nota de un descarte solo se ve por SQL** (consulta «necesita V63» de §54.9): ni la API, ni la bandeja, ni la auditoría, ni los logs.
 - **Una fila reabierta conserva su fecha de recepción original:** vuelve arriba con la fecha vieja, no «ahora»; el aviso que se registre de nuevo toma otra vez esa fecha como `paid_at`.
 - **La segunda de dos anulaciones simultáneas recibe 404** (el aviso ya no existe), no 409.
 - **Descartar una `PAGADO` cuyo cobro sí existe deja ese dinero sin traza en el portal:** el diálogo lo advierte; se recupera reabriendo la fila por SQL y aplicando el Procedimiento A.
