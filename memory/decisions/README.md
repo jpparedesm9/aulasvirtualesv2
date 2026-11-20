@@ -1,6 +1,6 @@
 ---
 tipo: guia
-actualizado: 2026-11-11
+actualizado: 2026-11-20
 tags: [decision, guia]
 ---
 
@@ -117,3 +117,4 @@ Volver a [[00-index]].
 - [[0132-pagoplux-reconciliacion-desde-la-bandeja]] — ola 2 de PagoPlux: «Registrar aviso» sobre un `PAGADO` en cuarentena (V62 `resolved_at`; el aviso registrado no se auto-liquida, solo «Vincular a pedido») y «Enviar a revisión» para un `CLAIMED` atascado, los `PAGADO` en cuarentena fijados arriba, el correo del pagador nunca se altera en silencio y `Reason.UNKNOWN` de solo lectura (aceptada, 2026-11-19, desplegada como `v2.15.0`, PagoPlux apagado)
 - [[0133-la-guardia-primero-sin-rondas-en-serie]] — streaming con `<Suspense>` medido y descartado por ahora; en su lugar la guardia va antes de cualquier espera que dependa de `/me` y lleva la carga de la página (`load`), 27 archivos aplanados y guarda automática `no-serial-rounds.test.ts` (aceptada, 2026-11-19, desplegada como `v2.15.1`, solo Workers)
 - [[0134-pagoplux-anular-registro-y-descartar-cuarentena]] — ola 3 de PagoPlux: «Anular registro» (borra un aviso registrado abierto y sin casar y reabre su fila de cuarentena; corregir es anular y registrar de nuevo) y «Descartar» una fila de cuarentena con nota (V63 `registered_event_id` y `discard_note`; «Descartar» un aviso registrado pasa a 409 y «Vincular» comprueba que el aviso siga existiendo); auditoría solo con ids (aceptada, 2026-11-19, rama `claude/pagoplux-ola3-bandeja` sin fusionar ni desplegar; el 0133 es otro ADR de `main`)
+- [[0135-paypal-cobro-huerfano-sobre-membresia-cerrada]] — el primer cobro de PayPal sobre una membresía cerrada que nunca tuvo periodo ni baja (la `PENDING` aprobada tarde tras el cierre) se registra como cobro tardío (sin asientos), se reembolsa entero (`late-<saleId>`) y la suscripción se cancela con «Membresía no vigente»; la fila no se reabre; `closeNow` no cierra una `PENDING` con venta; texto de la página de retorno; sin migración; los huérfanos ya acreditados se reembolsan a mano con la consulta de `docs/deploy.md` §56 (aceptada, 2026-11-20, rama `claude/paypal-cobro-tardio-huerfano` apilada sobre la de la ola 3, sin fusionar ni desplegar)
