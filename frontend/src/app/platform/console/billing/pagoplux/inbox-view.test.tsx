@@ -948,7 +948,7 @@ describe('InboxView', () => {
       expect(dialog).toHaveAccessibleDescription(shortText);
       await userEvent.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      // otro estado legible, sin estado y con un motivo desconocido: solo el texto corto
+      // otro estado legible, sin estado y con un motivo desconocido: sin el aviso fuerte (las dos últimas llevan el intermedio, ver abajo)
       for (const from of [() => row(/TX-5007/), () => rowWith('El cuerpo no es JSON'), () => rowWith('Motivo no reconocido')]) {
         const { dialog: short } = await openDiscard(from());
         expect(within(short).queryByText(strongWarning)).toBeNull();
@@ -957,6 +957,32 @@ describe('InboxView', () => {
         await userEvent.keyboard('{Escape}');
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       }
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('discardOfAQuarantineRowWithoutAStateShowsTheIntermediateHint', async () => {
+      render(<InboxView initial={WITH_QUARANTINE} />);
+      const unreadableHint = /El aviso no se pudo leer: podría corresponder a un cobro\. Comprueba el panel de PagoPlux antes de descartarlo\./;
+      // sin estado legible (cuerpo que no es JSON, motivo desconocido): puede ser un cobro, así que lleva el aviso intermedio y no el fuerte
+      for (const from of [() => rowWith('El cuerpo no es JSON'), () => rowWith('Motivo no reconocido')]) {
+        const { dialog } = await openDiscard(from());
+        const hint = within(dialog).getByText(unreadableHint);
+        expect(hint.closest('[data-tone]')).toHaveAttribute('data-tone', 'info');
+        expect(within(dialog).queryByText(strongWarning)).toBeNull();
+        expect(within(dialog).queryByText(/Registrar aviso/)).toBeNull();
+        await userEvent.keyboard('{Escape}');
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      }
+      // PAGADO: sigue con el aviso fuerte (R4) y sin el intermedio
+      const { dialog: paid } = await openDiscard();
+      expect(within(paid).getByText(strongWarning).closest('[data-tone]')).toHaveAttribute('data-tone', 'warning');
+      expect(within(paid).queryByText(unreadableHint)).toBeNull();
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      // estado legible que no es PAGADO (ANULADO): ninguno de los dos
+      const { dialog: readable } = await openDiscard(row(/TX-5007/));
+      expect(within(readable).queryByText(unreadableHint)).toBeNull();
+      expect(within(readable).queryByText(strongWarning)).toBeNull();
       expect(writes()).toHaveLength(0);
     });
 
@@ -1102,9 +1128,16 @@ describe('InboxView', () => {
         const { confirm } = await openAnnul();
         await userEvent.click(confirm);
         await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-        expect(await screen.findByText(/El aviso ya no se puede anular/)).toBeInTheDocument();
+        const toast = await screen.findByText(/El aviso ya no se puede anular/);
+        expect(toast).toBeInTheDocument();
         expect(screen.queryByText(annulled)).toBeNull();
         await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+        // el único 409 realista es NO_SOURCE (registrado antes de v2.16.0 o con la versión anterior): el texto lo dice y manda a la receta SQL del runbook
+        expect(toast).toHaveTextContent(/ya se vinculó a un pedido o se cerró/);
+        expect(toast).toHaveTextContent(/no tiene fila de origen \(se registró antes de v2\.16\.0 o con la versión anterior\)/);
+        expect(toast).toHaveTextContent(/receta SQL de docs\/deploy\.md §54\.9/);
+        // y ya no culpa a «Registrar aviso»: es falso para un aviso que sí creó
+        expect(toast).not.toHaveTextContent(/no lo creó «Registrar aviso»/);
         unmount();
       }
     });
@@ -1127,6 +1160,8 @@ describe('InboxView', () => {
       expect(dialog).not.toHaveAccessibleDescription(/no se pueden corregir/);
       expect(dialog).toHaveAccessibleDescription(/Comprueba dos veces el id de la transacción y el importe contra el panel de PagoPlux/);
       expect(dialog).toHaveAccessibleDescription(/lo deshaces con «Anular registro» en «Avisos sin casar» y vuelves a registrar la fila con los datos correctos/);
+      // y solo mientras el aviso siga sin vincular: vinculado a un pedido ya no se anula (409)
+      expect(dialog).toHaveAccessibleDescription(/si te equivocas, mientras no se haya vinculado a un pedido, lo deshaces con «Anular registro»/);
     });
   });
 });

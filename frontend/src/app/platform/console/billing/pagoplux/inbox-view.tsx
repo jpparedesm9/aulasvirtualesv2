@@ -533,14 +533,18 @@ interface DiscardQuarantineDialogProps { notice: OtherStateNotice; pending: bool
 /**
  * «Descartar» una fila de cuarentena: la cierra con una nota sin crear ningún aviso ni tocar pedidos. Una fila PAGADO es el rastro de un posible
  * cobro, y descartarla por error deja ese dinero sin traza: lleva un aviso fuerte (descartar solo si el panel de PagoPlux confirma que NO hubo
- * cobro; si lo hubo, «Registrar aviso»). Una fila de otro estado o sin estado legible muestra solo el texto corto. El 409/404 llega como
- * mensaje en este diálogo (la fila ya se resolvió o ya no existe) y quien lo abre relee la bandeja.
+ * cobro; si lo hubo, «Registrar aviso»). Una fila sin estado legible (cuerpo ilegible o sin `state`) también puede ser un cobro: lleva un aviso
+ * intermedio (comprobar el panel antes de descartar), sin la advertencia fuerte, que sigue siendo solo de las PAGADO. Una fila con otro estado
+ * legible muestra solo el texto corto. El 409/404 llega como mensaje en este diálogo (la fila ya se resolvió o ya no existe) y quien lo abre
+ * relee la bandeja.
  */
 function DiscardQuarantineDialogContent({ notice, pending, onSubmit, onCancel }: DiscardQuarantineDialogProps) {
   const t = useTranslations('platformPagoPluxInbox');
+  const paid = notice.state === PAGOPLUX_PAID_STATE;
+  const unreadable = !notice.state;
   return (
     <NoteDialogContent idPrefix="pp-discard-quarantine" title={t('discardQuarantineTitle')} description={t('discardQuarantineBody', { row: notice.transactionId ?? t('noTransaction') })}
-      hint={notice.state === PAGOPLUX_PAID_STATE ? t('discardQuarantinePaidHint') : undefined} hintTone="warning"
+      hint={paid ? t('discardQuarantinePaidHint') : unreadable ? t('discardQuarantineUnreadableHint') : undefined} hintTone={paid ? 'warning' : 'info'}
       label={t('discardNote')} help={t('discardQuarantineNoteHelp', { max: NOTE_MAX })} submitLabel={t('discardSubmit')} conflict={t('errDiscardQuarantineConflict')}
       pending={pending} onSubmit={onSubmit} onCancel={onCancel} />
   );

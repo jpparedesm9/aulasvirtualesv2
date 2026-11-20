@@ -77,8 +77,9 @@ public class PlatformPagoPluxInboxController {
     static final int NOTE_MAX = 500;
     /**
      * Antigüedad máxima, en días, de los AVISOS GUARDADOS que lista «Avisos con otro estado» (cola de trabajo, no historial). No rige para
-     * la cuarentena: PagoPlux recibió un 200 y no reintenta, y esa fila no se puede descartar, así que es el único rastro de un aviso que
-     * no se aplicó y no debe desaparecer de la bandeja por el paso del tiempo.
+     * la cuarentena: PagoPlux recibió un 200 y no reintenta, así que esa fila es el único rastro de un aviso que no se aplicó y no caduca
+     * con la edad (no se corta a los 14 días). Desde la ola 3 una fila se puede descartar con una nota: entonces sale de la lista, pero
+     * solo por una decisión de una persona de la plataforma, auditada y con la nota guardada en la fila; nunca se pierde en silencio.
      */
     static final int OTHER_STATES_DAYS = 14;
 

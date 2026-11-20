@@ -1302,7 +1302,7 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
                 assertThat(TenantApi.body(r)).as(as).doesNotContain("x".repeat(50)).doesNotContain("control");
             }
         }
-        // {"note":null} (distinto de omitir el campo) también es 422 con field=note; y un cuerpo ausente tampoco es un 500
+        // {"note":null} (distinto de omitir el campo) también es 422 con field=note (el cuerpo ausente es otro caso: ver discardQuarantineWithoutABodyIs400NotA500)
         for (UUID q : List.of(missing, open)) {
             MvcTestResult r = platformPost(URI + "/quarantine/" + q + "/discard", "{\"note\":null}");
             assertThat(r.getResponse().getStatus()).isEqualTo(422);
@@ -1316,6 +1316,25 @@ class PlatformPagoPluxInboxControllerTest extends BillingTestSupport {
         // el tope son 500 caracteres exactos
         assertThat(discardQuarantine(open, "x".repeat(500)).getResponse().getStatus()).isEqualTo(200);
         assertThat(discardNoteIs(open, "x".repeat(500))).isTrue();
+    }
+
+    @Test
+    void discardQuarantineWithoutABodyIs400NotA500() {
+        UUID open = paidQuarantineRow();
+        UUID missing = UUID.randomUUID();
+
+        // sin cuerpo (ni tipo de contenido): el @RequestBody obligatorio lo rechaza Spring con un 400, antes de llegar al controlador
+        // (no es el 422 de la nota, que exige un cuerpo JSON bien formado), y sea cual sea la fila: ni existe ni se mira
+        for (UUID q : List.of(missing, open)) {
+            MvcTestResult r = mvc.post().uri(URI + "/quarantine/" + q + "/discard").header("Host", PLATFORM_HOST).header("Authorization", "Bearer " + root).exchange();
+            assertThat(r.getResponse().getStatus()).as(q.equals(missing) ? "fila inexistente" : "fila abierta").isEqualTo(400);
+        }
+
+        // un 400 no deja nada hecho: ni la fila se resuelve ni queda nota ni auditoría
+        assertThat(resolved(open)).isFalse();
+        assertThat(hasNoDiscardNote(open)).isTrue();
+        assertThat(audits("pagoplux.inbox.discard-quarantine", open)).isEmpty();
+        assertThat(audits("pagoplux.inbox.discard-quarantine", missing)).isEmpty();
     }
 
     @Test
