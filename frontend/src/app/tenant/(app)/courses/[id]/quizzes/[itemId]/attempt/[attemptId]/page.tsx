@@ -10,8 +10,7 @@ import { LazyAttemptView } from './lazy';
  */
 export default async function QuizAttemptPage({ params }: { params: Promise<{ id: string; itemId: string; attemptId: string }> }) {
   const { id, itemId, attemptId } = await params;
-  const { access } = await requireSession(`/courses/${id}/quizzes/${itemId}/attempt/${attemptId}`);
-  const course = await loadCourse(id, access);
+  const { data: course } = await requireSession(`/courses/${id}/quizzes/${itemId}/attempt/${attemptId}`, (access) => loadCourse(id, access));
   if (!course) notFound();
   return (
     <div className="mx-auto w-full max-w-5xl px-5 py-8">

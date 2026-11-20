@@ -16,13 +16,13 @@ const course = { id: 'c1', fullName: 'Redacción' };
 const params = { params: Promise.resolve({ id: 'c1', itemId: 'i1' }) };
 const respond = (a: unknown, c: unknown) => m.serverApiOrNull.mockImplementation(async (path: string) => (path.includes('/assignments/') ? a : c));
 
-beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockResolvedValue({ access: 'tok' }); });
+beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockImplementation(async (_path: string, load: (access: string) => Promise<unknown>) => ({ access: 'tok', data: await load('tok') })); });
 
 describe('assignment submissions page', () => {
   it('requiere sesión (con retorno aquí) y pasa la tarea a la vista', async () => {
     respond(assignment, course);
     render(await AssignmentSubmissionsPage(params));
-    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/assignments/i1');
+    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/assignments/i1', expect.any(Function));
     expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/assignments/i1', 'tok');
     expect(screen.getByText('entregas:i1:Redacción')).toBeInTheDocument();
   });

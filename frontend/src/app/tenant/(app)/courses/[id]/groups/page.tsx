@@ -6,12 +6,11 @@ import { LazyGroupsView } from './lazy';
 
 export default async function GroupsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { access } = await requireSession(`/courses/${id}/groups`);
   const enc = encodeURIComponent(id);
-  const [caps, course] = await Promise.all([
+  const { data: [caps, course] } = await requireSession(`/courses/${id}/groups`, (access) => Promise.all([
     serverApiOrNull<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
     serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access),
-  ]);
+  ]));
   // Quien no puede ver las matrículas no tiene esta pantalla (no se le confirma que existe). Qué puede hacer en ella lo dice `useGroupAccess` en el cliente.
   if (!caps?.canViewEnrolments || !course) notFound();
   return (

@@ -6,12 +6,11 @@ import { LazySubmissionsPanel } from './lazy';
 
 export default async function AssignmentSubmissionsPage({ params }: { params: Promise<{ id: string; itemId: string }> }) {
   const { id, itemId } = await params;
-  const { access } = await requireSession(`/courses/${id}/assignments/${itemId}`);
   const enc = encodeURIComponent;
-  const [assignment, course] = await Promise.all([
+  const { data: [assignment, course] } = await requireSession(`/courses/${id}/assignments/${itemId}`, (access) => Promise.all([
     serverApiOrNull<AssignmentDto>(`/api/tenant/courses/${enc(id)}/assignments/${enc(itemId)}`, access),
     serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc(id)}`, access),
-  ]);
+  ]));
   // El servidor devuelve 404 si la tarea o el curso no existen o no son visibles para quien pregunta.
   if (!assignment || !course) notFound();
   // Solo quien puede calificar ve entregas: un estudiante (que sí ve la tarea) recibe la pantalla de acceso denegado, como en las páginas de administración.

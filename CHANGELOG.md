@@ -7,6 +7,11 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v2.15.1 (2026-11-19)
+
+- frontend: una ida y vuelta menos al backend al abrir el panel, once páginas de administración (`settings`, `theme`, `site`, `roles`, `billing`, `income`, `membership`, `grading`, `maintenance`, `sign-in`, `withdrawals`), el detalle de un usuario, `/profile/membership` y, del curso, calificaciones, paralelos, banco de preguntas, certificados, entregas de una tarea, intento de cuestionario y las páginas de la comunidad; «Mis notas» del estudiante pasa de tres a dos (ADR-0133). La guardia de sesión va antes de las traducciones y lleva la carga de la página; sin cambios de comportamiento. Guarda automática `src/app/no-serial-rounds.test.ts`.
+- infra / despliegue: **solo Workers** (`make deploy-workers YES=1`), sin migración ni variables nuevas; el backend sigue en la imagen `v2.15.0` y no se redespliega. Vuelta atrás: `wrangler rollback` de los dos Workers a su versión anterior.
+
 ## v2.15.0 (2026-11-19)
 
 - backend: PagoPlux, ola 2 de correcciones (ADR-0132; `docs/deploy.md` §54 y §54.9; **V62 `pagoplux_rejected_notice.resolved_at`, additive**): acción de bandeja «Registrar aviso» (`POST /api/platform/pagoplux/inbox/quarantine/{id}/register`) que convierte una fila de cuarentena `PAGADO` en un aviso sin casar (nota `REGISTRADO:`, sin hash de identificación: **nunca se liquida solo**, solo «Vincular»; si el aviso ya existía no se duplica y la fila se resuelve igual) y «Enviar a revisión» (`POST /api/platform/pagoplux/inbox/intents/{id}/review`) para un pedido `CLAIMED` atascado, que conserva su transacción y deja de dar el 409 `PAYMENT_IN_PROGRESS`; auditoría solo con ids. Las filas `PAGADO` de cuarentena van **fijadas arriba** de «Avisos con otro estado» y las resueltas salen de la lista; un motivo de cuarentena desconocido se lee como `UNKNOWN` en vez de romper la lista.

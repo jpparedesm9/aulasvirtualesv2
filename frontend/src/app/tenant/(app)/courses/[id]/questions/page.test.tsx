@@ -18,13 +18,13 @@ const params = { params: Promise.resolve({ id: 'c1' }) };
 const respond = (access: Partial<CourseAccess> | null, c: unknown = course()) =>
   m.serverApiOrNull.mockImplementation(async (path: string) => (path.endsWith('/access') ? access : c));
 
-beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockResolvedValue({ access: 'tok', me: { capabilities: [] } }); });
+beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockImplementation(async (_path: string, load: (access: string) => Promise<unknown>) => ({ access: 'tok', me: { capabilities: [] }, data: await load('tok') })); });
 
 describe('question bank page', () => {
   it('requiere sesión con retorno aquí y abre el banco a quien edita el curso', async () => {
     respond({ canUpdate: true, canViewAsEditor: true });
     render(await QuestionBankPage(params));
-    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/questions');
+    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/questions', expect.any(Function));
     expect(screen.getByText('banco:c1:true:false')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Ruta de navegación' })).toHaveTextContent('Banco de preguntas');
   });

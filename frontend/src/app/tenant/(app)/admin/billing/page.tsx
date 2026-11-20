@@ -13,9 +13,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const order = first(sp.order) ?? '';
   // Retorno de un paquete (ADR-0101): `?pack=return&order=<uuid>` captura y acredita; `?pack=cancel` solo avisa.
   const packReturn = pack === 'return' && /^[0-9a-f-]{36}$/i.test(order) ? { kind: 'return' as const, orderId: order } : pack === 'cancel' ? { kind: 'cancel' as const } : null;
+  const { data } = await requireCapability('/admin/billing', 'billing:manage', (access) => serverApi<BillingOverview>('/api/tenant/billing', access));
   const t = await getTranslations('admin.billing');
   const locale = await getLocale();
-  const { data } = await requireCapability('/admin/billing', 'billing:manage', (access) => serverApi<BillingOverview>('/api/tenant/billing', access));
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} />

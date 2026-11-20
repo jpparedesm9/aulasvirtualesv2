@@ -11,7 +11,6 @@ import { getTenant, getTheme } from '@/lib/tenant/server';
 import { LazySiteEditor } from './lazy';
 
 export default async function SiteEditorPage() {
-  const t = await getTranslations('admin.site');
   const { data: [initial, tenant, themeCode] } = await requireCapability('/admin/site', 'tenant:site:manage', (access) => {
     const host = tenantRequest().then((r) => r.host);
     return Promise.all([
@@ -21,6 +20,7 @@ export default async function SiteEditorPage() {
       host.then(getTheme).then((theme) => theme.themeCode, () => null),
     ]);
   });
+  const t = await getTranslations('admin.site');
   if (!tenant) notFound();
   // Institución nueva: el editor parte de la portada completa de ejemplo de su tema (se arma aquí: las plantillas no viajan al editor).
   const startContent = isBrandNew(initial)

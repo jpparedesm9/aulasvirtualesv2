@@ -10,12 +10,11 @@ import { LazyBankView } from './lazy';
  */
 export default async function QuestionBankPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { access } = await requireSession(`/courses/${id}/questions`);
   const enc = encodeURIComponent(id);
-  const [caps, course] = await Promise.all([
+  const { data: [caps, course] } = await requireSession(`/courses/${id}/questions`, (access) => Promise.all([
     serverApiOrNull<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
     serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access),
-  ]);
+  ]));
   if (!course || !caps) notFound();
   if (!(caps.canViewAsEditor || caps.canUpdate)) redirect('/forbidden');
   return (

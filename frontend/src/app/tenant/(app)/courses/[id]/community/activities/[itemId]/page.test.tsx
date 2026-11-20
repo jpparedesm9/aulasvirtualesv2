@@ -8,7 +8,7 @@ vi.mock('server-only', () => ({}));
 const m = vi.hoisted(() => ({ result: null as unknown, serverApiOrNull: vi.fn() }));
 vi.mock('next/navigation', () => ({ redirect: (u: string) => { throw new Error(`NEXT_REDIRECT:${u}`); }, notFound: () => { throw new Error('NEXT_NOT_FOUND'); } }));
 vi.mock('@/lib/auth/server', () => ({
-  requireSession: async () => ({ access: 'tok' }),
+  requireSession: async (_path: string, load: (access: string) => Promise<unknown>) => ({ access: 'tok', data: await load('tok') }),
   serverApiOrNull: (...a: unknown[]) => m.serverApiOrNull(...a),
 }));
 vi.mock('./lazy', () => ({ LazyActivity: ({ initialActivity, canEdit, viewAsEditor }: { initialActivity: ActivityDto; canEdit: boolean; viewAsEditor: boolean }) => <p>vista:{initialActivity.title}:{String(canEdit)}:{String(viewAsEditor)}</p> }));

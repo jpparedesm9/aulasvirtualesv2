@@ -6,8 +6,8 @@ import { tenantRequest } from '@/lib/tenant/request';
 import { LazyOfferForm } from './lazy-offer-form';
 
 export default async function MembershipAdminPage() {
-  const t = await getTranslations('admin.membership');
   const { data } = await requireCapability('/admin/membership', 'membership:manage', (access) => serverApi<OfferView>('/api/tenant/membership/offer', access));
+  const t = await getTranslations('admin.membership');
   const { host } = await tenantRequest();
   return (
     <>

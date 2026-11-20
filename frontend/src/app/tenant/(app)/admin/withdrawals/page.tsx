@@ -6,7 +6,6 @@ import type { WithdrawalSummary, WithdrawalView } from '@/lib/withdrawals/types'
 import { LazyWithdrawalsView } from './lazy-withdrawals-view';
 
 export default async function WithdrawalsPage() {
-  const t = await getTranslations('admin.withdrawals');
   const { data } = await requireCapability('/admin/withdrawals', 'withdrawal:manage', async (access) => {
     const [summary, history] = await Promise.all([
       serverApi<WithdrawalSummary>('/api/tenant/withdrawals/summary', access),
@@ -14,6 +13,7 @@ export default async function WithdrawalsPage() {
     ]);
     return { summary, history };
   });
+  const t = await getTranslations('admin.withdrawals');
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} />

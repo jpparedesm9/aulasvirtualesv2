@@ -7,10 +7,11 @@ import { hasCapability, requireSession, serverApi } from '@/lib/auth/server';
 import { FirstSteps } from './first-steps';
 
 export async function Dashboard() {
+  // «Mis cursos» se pide a la vez que /me; los dominios (solo administradores) los pide el navegador en FirstSteps: un viaje menos en serie.
+  // Va antes que las traducciones: `getTranslations` espera a /me (zona horaria del perfil) y la carga saldría cuando /me ya volvió.
+  const { me, data: mine } = await requireSession('/', (token) => serverApi<MyCourse[]>('/api/tenant/me/courses', token).catch(() => [] as MyCourse[]));
   const t = await getTranslations('home');
   const tn = await getTranslations('nav');
-  // «Mis cursos» se pide a la vez que /me; los dominios (solo administradores) los pide el navegador en FirstSteps: un viaje menos en serie.
-  const { me, data: mine } = await requireSession('/', (token) => serverApi<MyCourse[]>('/api/tenant/me/courses', token).catch(() => [] as MyCourse[]));
   // Los cursos de un periodo cerrado (solo lectura) van en «Anteriores», debajo de los demás.
   const current = mine.filter((m) => !m.course.readOnly);
   const previous = mine.filter((m) => m.course.readOnly);

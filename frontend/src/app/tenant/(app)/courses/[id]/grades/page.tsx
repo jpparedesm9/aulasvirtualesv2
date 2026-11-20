@@ -17,15 +17,15 @@ import { LazyGradebookView, LazyMyGradesView, LazyStructurePanel } from './lazy'
 export default async function GradesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {
   const { id } = await params;
   const { tab } = await searchParams;
-  const { access } = await requireSession(`/courses/${id}/grades`);
   const enc = encodeURIComponent(id);
-  const [caps, course] = await Promise.all([
-    serverApiOrNull<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
-    serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access),
-  ]);
+  const { access, data: [caps, course] } = await requireSession(`/courses/${id}/grades`, (token) => Promise.all([
+    serverApiOrNull<CourseAccess>(`/api/tenant/courses/${enc}/access`, token),
+    serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, token),
+  ]));
   if (!course || !caps) notFound();
   const editor = caps.canViewAsEditor || caps.canUpdate;
   if (!(caps.canGrade || caps.canViewAllGrades || editor)) {
+    // Esta lectura sí depende de la anterior: solo se pide «Mis notas» a quien no califica ni administra el libro.
     const mine = await serverApiOrNull<MyGrades>(`/api/tenant/courses/${enc}/gradebook/me`, access);
     if (!mine) redirect('/forbidden');
     return (

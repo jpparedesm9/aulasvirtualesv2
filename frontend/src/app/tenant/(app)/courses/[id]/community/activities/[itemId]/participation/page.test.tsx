@@ -12,13 +12,13 @@ vi.mock('@/lib/auth/server', () => ({
 }));
 vi.mock('./lazy', () => ({ LazyParticipation: ({ activity: a }: { activity: ActivityDto }) => <p>participacion:{a.spaceId}</p> }));
 
-beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockResolvedValue({ access: 'tok' }); });
+beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockImplementation(async (_path: string, load: (access: string) => Promise<unknown>) => ({ access: 'tok', data: await load('tok') })); });
 
 describe('participation page', () => {
   it('resolves the item on the server, requiring a session that returns here after login', async () => {
     m.serverApiOrNull.mockResolvedValue(activity());
     render(await ParticipationPage({ params: Promise.resolve({ id: 'c1', itemId: 'i1' }) }));
-    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/community/activities/i1/participation');
+    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/community/activities/i1/participation', expect.any(Function));
     expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/forum/activities/by-item/i1', 'tok');
     expect(screen.getByText('participacion:s9')).toBeInTheDocument();
   });

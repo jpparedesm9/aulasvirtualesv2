@@ -8,8 +8,7 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
   const t = await getTranslations('platform');
   const raw = Number((await searchParams).page);
   const page = Number.isInteger(raw) && raw > 0 ? raw : 0;
-  const { access } = await requireSession(`/console/tenants${page ? `?page=${page}` : ''}`);
-  const data = await serverApi<PageResponse<TenantInfo>>(`/api/platform/tenants?page=${page}&size=50`, access);
+  const { data } = await requireSession(`/console/tenants${page ? `?page=${page}` : ''}`, (access) => serverApi<PageResponse<TenantInfo>>(`/api/platform/tenants?page=${page}&size=50`, access));
   return (
     <>
       <PageHeader title={t('tenants')} />

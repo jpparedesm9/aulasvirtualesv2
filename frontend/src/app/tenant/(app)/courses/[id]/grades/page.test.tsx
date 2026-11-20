@@ -22,13 +22,13 @@ const params = { params: Promise.resolve({ id: 'c1' }), searchParams: Promise.re
 const respond = (access: Partial<CourseAccess> | null, c: unknown = course(), mine: unknown = null) =>
   m.serverApiOrNull.mockImplementation(async (path: string) => (path.endsWith('/access') ? access : path.endsWith('/gradebook/me') ? mine : c));
 
-beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockResolvedValue({ access: 'tok', me: { capabilities: [] } }); });
+beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockImplementation(async (_path: string, load: (access: string) => Promise<unknown>) => ({ access: 'tok', me: { capabilities: [] }, data: await load('tok') })); });
 
 describe('grades page', () => {
   it('requiere sesión con retorno aquí y abre el libro a quien califica', async () => {
     respond({ canGrade: true, canViewAllGrades: false, canUpdate: true });
     render(await GradesPage(params));
-    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/grades');
+    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/grades', expect.any(Function));
     expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/access', 'tok');
     expect(screen.getByText('libro:c1:true:false:true')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Ruta de navegación' })).toHaveTextContent('Calificaciones');

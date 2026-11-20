@@ -6,12 +6,11 @@ import { LazyCertificatesView } from './lazy';
 
 export default async function CertificatesPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { access, me } = await requireSession(`/courses/${id}/certificates`);
   const enc = encodeURIComponent(id);
-  const [caps, course] = await Promise.all([
+  const { me, data: [caps, course] } = await requireSession(`/courses/${id}/certificates`, (access) => Promise.all([
     serverApiOrNull<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
     serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access),
-  ]);
+  ]));
   // Ver la lista exige emitir; configurar, editar el curso. Quien no puede ninguna de las dos no tiene esta pantalla (no se le confirma que existe).
   if (!course || !(caps?.canIssueCertificates || caps?.canUpdate)) notFound();
   return (

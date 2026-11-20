@@ -11,12 +11,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function UserDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const t = await getTranslations('admin.users');
-  const tc = await getTranslations('common');
   const { me, data: [detail, roles] } = await requireCapability(`/admin/users/${id}`, 'users:view', (access) => Promise.all([
     serverApi<UserWithRoles>(`/api/tenant/users/${id}`, access),
     serverApi<RoleView[]>('/api/tenant/roles', access),
   ]));
+  const t = await getTranslations('admin.users');
+  const tc = await getTranslations('common');
   return (
     <>
       <PageHeader title={detail.user.displayName} description={t('detail')}

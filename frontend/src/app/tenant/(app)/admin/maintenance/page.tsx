@@ -8,11 +8,11 @@ import { getTenant } from '@/lib/tenant/server';
 import { MaintenanceForm } from './maintenance-form';
 
 export default async function MaintenancePage() {
-  const t = await getTranslations('admin.maintenance');
   const { me, data: [initial, tenant] } = await requireCapability('/admin/maintenance', 'tenant:maintenance:manage', (access) => Promise.all([
     serverApi<MaintenanceView>('/api/tenant/site/maintenance', access),
     tenantRequest().then(({ host }) => getTenant(host)),
   ]));
+  const t = await getTranslations('admin.maintenance');
   if (!tenant) notFound();
   return (
     <>

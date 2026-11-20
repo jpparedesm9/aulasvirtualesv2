@@ -15,13 +15,13 @@ const course = { id: 'c1', shortName: 'MAT', fullName: 'Matemática', groupMode:
 const params = { params: Promise.resolve({ id: 'c1' }) };
 const respond = (access: Partial<CourseAccess> | null, c: unknown = course) => m.serverApiOrNull.mockImplementation(async (path: string) => (path.endsWith('/access') ? access : c));
 
-beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockResolvedValue({ access: 'tok' }); });
+beforeEach(() => { m.serverApiOrNull.mockReset(); m.requireSession.mockReset(); m.requireSession.mockImplementation(async (_path: string, load: (access: string) => Promise<unknown>) => ({ access: 'tok', data: await load('tok') })); });
 
 describe('groups page', () => {
   it('requiere sesión (con retorno aquí) y pasa el curso a la vista', async () => {
     respond({ canViewEnrolments: true });
     render(await GroupsPage(params));
-    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/groups');
+    expect(m.requireSession).toHaveBeenCalledWith('/courses/c1/groups', expect.any(Function));
     expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/access', 'tok');
     expect(screen.getByText('paralelos:c1:SEPARATE')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Ruta de navegación' })).toBeInTheDocument();
