@@ -9,6 +9,9 @@ tags: [decision, cobros, pagoplux, bandeja, cuarentena, conciliacion, migracion,
 
 Segunda ola de correcciones de PagoPlux. Continúa [[0131-pagoplux-cuarentena-y-pago-en-curso]] (que a su vez parte de [[0125-pagoplux-procesador-principal-junto-a-paypal]], todavía «propuesta» hasta el sandbox, y de [[0009-integracion-pagoplux]]; el contrato del proveedor está en [[pagoplux-estudio-de-integracion]]). Rama `claude/pagoplux-ola2-bandeja` (desde `main` `e770e49f`; **sin fusionar ni desplegar: producción sigue en `v2.14.0`**), plan `docs/superpowers/plans/2026-11-19-pagoplux-ola2.md`, despliegue en `docs/deploy.md` §54 (**V62**, §54.9), próxima etiqueta **`v2.15.0`** (Y: funciones nuevas y migración aditiva, `CONTRIBUTING.md`). Las decisiones R1 a R10 las fijó el controlador del plan antes de empezar y P1 a P8 durante la ola y tras su revisión final; **no se reabren sin evidencia nueva del sandbox**.
 
+> [!note] Ola 3 (2026-11-19, rama `claude/pagoplux-ola3-bandeja`, sin fusionar ni desplegar)
+> [[0134-pagoplux-anular-registro-y-descartar-cuarentena]] cierra, cuando se despliegue como `v2.16.0`, el Ruling P6 y los límites 8 y 10 de este ADR (las acciones «Anular registro» y «Descartar» una fila de cuarentena, con V63) y el camino que envenenaba la transacción del límite 9 (el backend rechaza «Descartar» sobre un aviso registrado). Lo que sigue describe la ola 2 tal como está desplegada en `v2.15.0`.
+
 ## Contexto
 
 La revisión final de la ola 1 dejó en [[backlog]] («PagoPlux, ola 1: seguimientos») dos acciones de **prioridad alta antes de habilitar PagoPlux en producción**, más M6 y cuatro menores baratos de los datos del pagador. Ninguno depende de las llaves del sandbox:
