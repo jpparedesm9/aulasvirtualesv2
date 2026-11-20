@@ -7,6 +7,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 - (nada)
 
+## v2.16.1 (2026-11-20)
+
+- frontend / infra: PagoPlux, certificación en el sandbox (tarea 17, paso 3): `PAGOPLUX_ORIGINS` del Worker `aulasvirtuales-frontend` pasa de vacío a `https://apipre.pagoplux.com`, el origen al que llama el script del Paybox para abrir la sesión de pago y consultar el establecimiento; sin él la CSP de `/pagar` bloqueaba la conexión y «Pagar» no hacía nada. Solo cambia la CSP de `/pagar`; sin cambios de backend ni de esquema. Despliegue: solo el Worker público (`make deploy-workers YES=1`); el backend sigue en `v2.16.0`. `docs/deploy.md` §54.1.
+
 ## v2.16.0 (2026-11-20)
 
 - backend: PagoPlux, ola 3 de correcciones (ADR-0134; `docs/deploy.md` §54, §54.9 y §54.10; **V63 `pagoplux_rejected_notice.registered_event_id` y `discard_note`, additive**): acción de bandeja «Anular registro» (`POST /api/platform/pagoplux/inbox/events/{id}/annul`) que borra un aviso registrado con «Registrar aviso» que sigue abierto y sin casar y **reabre su fila de cuarentena** (vuelve fijada arriba con su fecha original) para registrarla de nuevo con los datos correctos (corregir es anular y registrar otra vez), y «Descartar» una fila de cuarentena (`POST /api/platform/pagoplux/inbox/quarantine/{id}/discard`, nota obligatoria, cualquier fila sin resolver) que la cierra sin crear aviso ni tocar pedidos; auditoría `pagoplux.inbox.annul` y `pagoplux.inbox.discard-quarantine` solo con ids (la nota solo se lee por SQL). «Descartar» un aviso registrado a mano y abierto responde 409 (cerrarlo dejaba su `(id_transaccion, PAGADO)` ocupada sin cobro aplicado) y «Vincular» responde 409, sin liquidar, si el aviso se anuló mientras tanto.
