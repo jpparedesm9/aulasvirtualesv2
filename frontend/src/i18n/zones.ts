@@ -25,7 +25,7 @@ export const ZONES = {
       'platformSso', 'platformStorage', 'platformVideo', 'platformVideoService', 'platformWithdrawals',
     ],
   },
-  tenant: { dir: 'app/tenant', namespaces: ['auth', 'meet', 'pagar', 'site'] },
+  tenant: { dir: 'app/tenant', namespaces: ['auth', 'billingProfiles', 'meet', 'pagar', 'site'] },
   verify: { dir: 'app/tenant/verificar', namespaces: ['certificates'] },
   join: { dir: 'app/tenant/unirse', namespaces: ['membership'] },
   home: { dir: 'app/tenant/(home)', namespaces: ['home', 'nav', 'notifications'] },

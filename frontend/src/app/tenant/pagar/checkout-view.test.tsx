@@ -1,6 +1,8 @@
 import { expectNoA11yViolations } from '@/test/a11y';
-import { act, renderWithProviders as render, screen, userEvent } from '@/test/render';
+import { act, fireEvent, renderWithProviders as render, screen, userEvent, within } from '@/test/render';
 import { loadPaybox, PayboxLoadError } from '@/lib/pagoplux/paybox-loader';
+import type { BillingProfile, ProfileListing } from '@/lib/billing-profiles/types';
+import type { CheckoutMethod, CheckoutSummary } from '@/lib/billing/checkout-options';
 import type { PayboxResponse } from '@/lib/pagoplux/types';
 import { CheckoutView } from './checkout-view';
 
@@ -18,19 +20,24 @@ const problem = (status: number, code: string, headers: Record<string, string> =
 const view = (id: string, status: string, purpose = 'PLAN') => Response.json({ id, status, purpose });
 
 interface Call { url: string; method: string; body: unknown }
+type Handler = (url: string, body: unknown) => Response | Promise<Response>;
 /**
  * Responde por «MÉTODO ruta»; `statuses` es la secuencia de GET del estado de `i1` (el último se repite) y `others` la de otros pedidos
  * por id (un pedido que no está ahí es 404, como uno de otra institución), con el propósito `othersPurpose`. Registra las llamadas.
  */
-function mockApi({ create = () => Response.json(CREATED), claim = () => view('i1', 'CLAIMED'), statuses = ['CLAIMED'], others = {}, othersPurpose = 'PLAN' }:
-  { create?: () => Response; claim?: () => Response; statuses?: string[]; others?: Record<string, string[]>; othersPurpose?: string } = {}) {
+function mockApi({ create = () => Response.json(CREATED), claim = () => view('i1', 'CLAIMED'), statuses = ['CLAIMED'], others = {}, othersPurpose = 'PLAN', extra = {} }:
+  { create?: () => Response; claim?: () => Response; statuses?: string[]; others?: Record<string, string[]>; othersPurpose?: string; extra?: Record<string, Handler> } = {}) {
   const calls: Call[] = [];
   let polled = 0;
   const polledOthers: Record<string, number> = {};
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const method = init?.method ?? 'GET';
     const url = String(input);
-    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ url, method, body });
+    // «MÉTODO ruta» exacta, o «MÉTODO ruta*» por prefijo (perfiles, checkout de PayPal, previsualización)
+    const handler = extra[`${method} ${url}`] ?? Object.entries(extra).find(([k]) => k.endsWith('*') && `${method} ${url}`.startsWith(k.slice(0, -1)))?.[1];
+    if (handler) return handler(url, body);
     if (method === 'POST' && url.endsWith('/pagoplux/intents')) return create();
     if (method === 'POST' && url === '/bff/public/pagoplux/claim') return claim();
     if (method === 'GET' && url === '/bff/public/pagoplux/intents/i1') return view('i1', statuses[Math.min(polled++, statuses.length - 1)]!);
@@ -69,8 +76,24 @@ const search = () => new URLSearchParams(window.location.search);
 const fakeData = () => ({ init: vi.fn(), reload: vi.fn() });
 const PREFILL = { identification: '1710034065', name: 'Ana Pérez', email: 'ana@x.test' };
 
+const PAGOPLUX: CheckoutMethod = { provider: 'PAGOPLUX', available: true, reason: null, periodEnd: null };
+const PAYPAL: CheckoutMethod = { provider: 'PAYPAL', available: true, reason: null, periodEnd: null };
+const SUMMARY: CheckoutSummary = { title: 'Plan Básico', lines: ['Hasta 50 usuarios activos al mes'], amountCents: 2000, taxIncluded: false, recurrence: 'PREPAID_MONTH' };
+const PACK_SUMMARY: CheckoutSummary = { title: 'Paquete de IA', lines: ['1000 consultas de IA'], amountCents: 700, taxIncluded: true, recurrence: 'ONE_TIME' };
+const NO_PROFILES: ProfileListing = { profiles: [], canSave: true, max: 5 };
+const SAVED: BillingProfile = {
+  id: 'p1', label: 'Institución', isDefault: true, updatedAt: '2026-11-20T10:00:00Z',
+  data: { idType: 'RUC', identification: '1791234561001', name: 'Unidad Educativa Demo', address: 'Av. Siempre Viva 742', phone: '022345678', email: 'facturacion@demo.edu.ec' },
+};
+const withSaved = (...profiles: BillingProfile[]): ProfileListing => ({ profiles, canSave: true, max: 5 });
+const SAVED_PAYER = { identification: '1791234561001', name: 'Unidad Educativa Demo', phone: '022345678', address: 'Av. Siempre Viva 742', email: 'facturacion@demo.edu.ec' };
+
+/** El botón principal con PagoPlux: «Pagar 20,00 US$ con PagoPlux» (el importe con el formato del idioma). */
+const PAY = /^Pagar .+ con PagoPlux$/;
+
 function renderView(props: Partial<Parameters<typeof CheckoutView>[0]> = {}) {
-  return render(<CheckoutView purpose="PLAN" purposeRef="BASIC:MONTHLY" returnTo="/admin/billing" nonce="n0nce" signedIn prefill={PREFILL} pollMs={5} pollTimeoutMs={400} {...props} />);
+  return render(<CheckoutView purpose="PLAN" purposeRef="BASIC:MONTHLY" returnTo="/admin/billing" nonce="n0nce" signedIn locale="es" tenantName="Unidad Educativa Demo"
+    summary={SUMMARY} methods={[PAGOPLUX]} profiles={NO_PROFILES} scope="INSTITUTION" prefill={PREFILL} pollMs={5} pollTimeoutMs={400} {...props} />);
 }
 
 async function fillRest() {
@@ -81,7 +104,7 @@ async function fillRest() {
 /** Envía el formulario y espera a que el Paybox quede iniciado; devuelve el objeto que recibió `Data.init`. */
 async function startPaybox() {
   await fillRest();
-  await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+  await userEvent.click(screen.getByRole('button', { name: PAY }));
   const init = window.Data!.init as ReturnType<typeof vi.fn>;
   await vi.waitFor(() => expect(init).toHaveBeenCalledTimes(1));
   return init.mock.calls[0]![0] as Record<string, unknown> & { onAuthorize: (r: PayboxResponse) => void };
@@ -98,7 +121,7 @@ describe('CheckoutView', () => {
     window.sessionStorage.clear();
     window.localStorage.clear();
   });
-  afterEach(() => { delete window.Data; window.history.replaceState(null, '', '/'); });
+  afterEach(() => { delete window.Data; vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
 
   it('noPayerDataIsPutInTheUrl', async () => {
     mockApi({ create: () => Response.json({ ...CREATED, intentId: INTENT_A }) });
@@ -131,7 +154,7 @@ describe('CheckoutView', () => {
     const calls = mockApi({ others: { [INTENT_A]: ['CLAIMED', 'SETTLING', 'PAID'] } });
     renderView({ resumeIntent: INTENT_A });
     // sin formulario mientras el servidor responde: el pedido ya está en curso
-    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+    expect(screen.queryByRole('button', { name: PAY })).toBeNull();
     expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
     // solo consultó el estado: ni un pedido nuevo, ni un reclamo, ni el Paybox
     expect(calls.every((c) => c.method === 'GET' && c.url === `/bff/public/pagoplux/intents/${INTENT_A}`)).toBe(true);
@@ -149,7 +172,7 @@ describe('CheckoutView', () => {
     expect(screen.queryByText('Pago confirmado')).toBeNull();
     // tras el tiempo de espera el pedido sigue en la URL: recargar lo vuelve a consultar en lugar de ofrecer otro cobro
     expect(search().get('intent')).toBe(INTENT_A);
-    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+    expect(screen.queryByRole('button', { name: PAY })).toBeNull();
   });
 
   it('a409ResumesTheReportedIntent', async () => {
@@ -162,7 +185,7 @@ describe('CheckoutView', () => {
     const release = holdStatusOf(INTENT_A);
     renderView();
     await fillRest();
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     expect(await screen.findByText('Ya hay un pago en curso para este concepto: te mostramos su estado en lugar de cobrarte otra vez.')).toBeInTheDocument();
     release();
     expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
@@ -177,7 +200,7 @@ describe('CheckoutView', () => {
       { status: 409, headers: { 'content-type': 'application/problem+json' } }) });
     renderView();
     await fillRest();
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No se puede iniciar este pago: hay una suscripción o un pago en curso que lo impide.');
     expect(search().has('intent')).toBe(false);
   });
@@ -187,7 +210,7 @@ describe('CheckoutView', () => {
     window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_B}`);
     const calls = mockApi();
     renderView({ resumeIntent: INTENT_B });
-    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: PAY })).toBeEnabled();
     expect(search().has('intent')).toBe(false);
     expect(search().get('purpose')).toBe('PLAN');
     expect(calls).toEqual([{ url: `/bff/public/pagoplux/intents/${INTENT_B}`, method: 'GET', body: undefined }]);
@@ -202,20 +225,21 @@ describe('CheckoutView', () => {
       window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_A}`);
       const calls = mockApi({ others: { [INTENT_A]: [status] } });
       const r = renderView({ resumeIntent: INTENT_A });
-      expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+      expect(await screen.findByRole('button', { name: PAY })).toBeEnabled();
       expect(screen.getByText(/Tu pedido anterior no se completó/)).toBeInTheDocument();
       expect(calls).toHaveLength(1);
       r.unmount();
     }
   });
 
-  it('renders the billing form prefilled, the hidden Paybox anchors and the Spanish-only notice', async () => {
+  it('renders the billing form prefilled and the hidden Paybox anchors', async () => {
     mockApi();
     const { container } = renderView();
-    expect(screen.getByLabelText(/Cédula o RUC/)).toHaveValue('1710034065');
+    expect(screen.getByLabelText(/^Identificación/)).toHaveValue('1710034065');
     expect(screen.getByLabelText(/Nombre completo/)).toHaveValue('Ana Pérez');
     expect(screen.getByLabelText(/Correo electrónico/)).toHaveValue('ana@x.test');
-    expect(screen.getByText('La ventana de pago de PagoPlux solo está disponible en español.')).toBeInTheDocument();
+    // con la interfaz en español no hace falta avisar de que la ventana de PagoPlux solo está en español
+    expect(screen.queryByText('La ventana de pago de PagoPlux solo está disponible en español.')).toBeNull();
     expect(container.querySelector('#modalPaybox')).not.toBeNull();
     const pay = container.querySelector('button#pay')!;
     expect(pay).toHaveAttribute('type', 'submit');
@@ -239,8 +263,8 @@ describe('CheckoutView', () => {
     expect(typeof data.onAuthorize).toBe('function');
     // el mismo clic abre el modal: la página pulsa el botón #pay que vigila el Paybox, sin una pantalla intermedia con «Pagar»
     await vi.waitFor(() => expect(clicked).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: 'Pagar' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Abrir la ventana de pago' })).toBeNull();
+    expect(screen.getByRole('button', { name: PAY })).toBeEnabled();
     await expectNoA11yViolations(container);
   });
 
@@ -250,8 +274,8 @@ describe('CheckoutView', () => {
     const clicked = vi.fn();
     container.querySelector('button#pay')!.addEventListener('click', clicked);
     await startPaybox();
-    // #modalPaybox sigue vacío (el Paybox no pintó su ventana): pasado el tiempo, «Pagar» la abre con un clic de la persona
-    const pay = await screen.findByRole('button', { name: 'Pagar' });
+    // #modalPaybox sigue vacío (el Paybox no pintó su ventana): pasado el tiempo, el mismo botón pasa a «Abrir la ventana de pago»
+    const pay = await screen.findByRole('button', { name: 'Abrir la ventana de pago' });
     const before = clicked.mock.calls.length;
     await userEvent.click(pay);
     await vi.waitFor(() => expect(clicked.mock.calls.length).toBeGreaterThan(before));
@@ -268,7 +292,13 @@ describe('CheckoutView', () => {
 
   it('uses the public endpoint for an anonymous membership sign-up', async () => {
     const calls = mockApi();
-    renderView({ purpose: 'MEMBERSHIP', purposeRef: 'sub-1', signedIn: false, returnTo: '/unirse/retorno?sub=0b6f4d1e-2c3a-4b5d-8e9f-a1b2c3d4e5f6' });
+    renderView({ purpose: 'MEMBERSHIP', purposeRef: 'sub-1', signedIn: false, scope: null, profiles: null, prefill: undefined, returnTo: '/unirse/retorno?sub=0b6f4d1e-2c3a-4b5d-8e9f-a1b2c3d4e5f6' });
+    await userEvent.type(screen.getByLabelText(/^Identificación/), '1710034065');
+    await userEvent.type(screen.getByLabelText(/Nombre completo/), 'Ana Pérez');
+    await userEvent.type(screen.getByLabelText(/Correo electrónico/), 'ana@x.test');
+    // sin sesión no hay perfiles ni casilla de guardar: los datos solo se usan para este pago
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByText('Solo se usan para este pago.')).toBeInTheDocument();
     await startPaybox();
     expect(calls[0]!.url).toBe('/bff/public/pagoplux/intents');
     expect(calls[0]!.body).toMatchObject({ purpose: 'MEMBERSHIP', ref: 'sub-1' });
@@ -277,7 +307,7 @@ describe('CheckoutView', () => {
 
   it('a signed-in membership renewal uses the tenant endpoint', async () => {
     const calls = mockApi();
-    renderView({ purpose: 'MEMBERSHIP', purposeRef: 'sub-1', signedIn: true, returnTo: '/profile/membership' });
+    renderView({ purpose: 'MEMBERSHIP', purposeRef: 'sub-1', signedIn: true, scope: 'PERSONAL', returnTo: '/profile/membership' });
     await startPaybox();
     expect(calls[0]!.url).toBe('/bff/tenant/pagoplux/intents');
   });
@@ -303,7 +333,7 @@ describe('CheckoutView', () => {
     await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
     expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
     expect(calls.filter((c) => c.url === '/bff/public/pagoplux/intents/i1')).toHaveLength(3);
-    expect(screen.getByRole('link', { name: 'Volver' })).toHaveAttribute('href', '/admin/billing');
+    expect(screen.getByRole('link', { name: 'Volver a Cobros' })).toHaveAttribute('href', '/admin/billing');
   });
 
   it('neverShowsPaidFromCallbackAlone', async () => {
@@ -394,7 +424,7 @@ describe('CheckoutView', () => {
       expect(calls.some((c) => c.url.includes('claim'))).toBe(false);
       expect(screen.queryByText(/Procesando el pago/)).toBeNull();
       // el pedido sigue listo: el formulario, con sus datos, vuelve a abrir la ventana
-      expect(screen.getByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: PAY })).toBeEnabled();
       expect(screen.getByLabelText(/Teléfono/)).toHaveValue('0991234567');
       r.unmount();
     }
@@ -413,9 +443,9 @@ describe('CheckoutView', () => {
     const calls = mockApi();
     renderView({ prefill: { ...PREFILL, identification: '1710034066' } });
     await fillRest();
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     expect(await screen.findByText('La cédula o el RUC no es válido.')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Cédula o RUC/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/^Identificación/)).toHaveAttribute('aria-invalid', 'true');
     expect(calls).toHaveLength(0);
     expect(loadPaybox).not.toHaveBeenCalled();
   });
@@ -423,10 +453,10 @@ describe('CheckoutView', () => {
   it('requires every field and a valid email before calling the backend', async () => {
     const calls = mockApi();
     renderView({ prefill: {} });
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     expect(await screen.findAllByText('Este campo es obligatorio.')).toHaveLength(5);
     await userEvent.type(screen.getByLabelText(/Correo electrónico/), 'no-es-correo');
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     expect(await screen.findByText('Introduce un correo válido.')).toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
@@ -442,12 +472,12 @@ describe('CheckoutView', () => {
     mockApi({ create });
     renderView();
     await fillRest();
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(loadPaybox).not.toHaveBeenCalled();
     expect(window.Data!.init).not.toHaveBeenCalled();
     // el formulario sigue disponible para reintentar
-    expect(screen.getByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: PAY })).toBeEnabled();
   });
 
   it('a script that fails to load shows an error and lets the user retry', async () => {
@@ -455,9 +485,9 @@ describe('CheckoutView', () => {
     vi.mocked(loadPaybox).mockRejectedValueOnce(new PayboxLoadError('script'));
     renderView();
     await fillRest();
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar la ventana de pago de PagoPlux.');
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
   });
 
@@ -490,7 +520,7 @@ describe('CheckoutView', () => {
     expect(screen.queryByText('El pedido caducó')).toBeNull();
     expect(screen.queryByText(/inícialo de nuevo/)).toBeNull();
     expect(screen.queryByText('Pago confirmado')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+    expect(screen.queryByRole('button', { name: PAY })).toBeNull();
     // el reclamo nunca se aceptó: el id_transaccion sigue en la pestaña y recargar vuelve a reclamarlo (el servidor admite reclamar un caducado)
     expect(window.sessionStorage.getItem('pagoplux:claim:i1')).toBe('tx-5');
   });
@@ -500,7 +530,7 @@ describe('CheckoutView', () => {
     renderView({ pollMs: 40, pollTimeoutMs: 2_000 });
     const data = await startPaybox();
     // con el pedido listo el formulario sigue en pantalla: el botón que se pulsó conserva el foco
-    expect(screen.getByRole('button', { name: 'Continuar al pago' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: PAY })).toHaveFocus();
     // al pasar a procesar el formulario se desmonta: el foco pasa al resultado, no se pierde en <body>
     await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
     await vi.waitFor(() => expect(document.activeElement).toHaveTextContent(/Procesando el pago/));
@@ -543,7 +573,7 @@ describe('CheckoutView', () => {
     window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_A}`);
     const calls = mockApi({ others: { [INTENT_A]: ['PAID'] }, othersPurpose: 'PACK' });
     renderView({ resumeIntent: INTENT_A });
-    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: PAY })).toBeEnabled();
     expect(search().has('intent')).toBe(false);
     expect(search().get('purpose')).toBe('PLAN');
     expect(screen.queryByText('Pago confirmado')).toBeNull();
@@ -555,7 +585,7 @@ describe('CheckoutView', () => {
     window.sessionStorage.setItem(`pagoplux:claim:${INTENT_A}`, 'tx-55');
     const calls = mockApi({ others: { [INTENT_A]: ['PENDING'] }, othersPurpose: 'PACK' });
     renderView({ resumeIntent: INTENT_A });
-    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: PAY })).toBeEnabled();
     expect(calls.some((c) => c.url.includes('claim'))).toBe(false);
   });
 
@@ -571,7 +601,7 @@ describe('CheckoutView', () => {
       const release = holdStatusOf(INTENT_A);
       const r = renderView();
       await fillRest();
-      await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
       expect(await screen.findByText(/Ya hay un pago en curso para este concepto/)).toBeInTheDocument();
       release();
       expect(await screen.findByText(final)).toBeInTheDocument();
@@ -586,14 +616,14 @@ describe('CheckoutView', () => {
     renderView({ resumeIntent: INTENT_A, pollTimeoutMs: 80 });
     expect(await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/)).toBeInTheDocument();
     expect(search().get('intent')).toBe(INTENT_A);
-    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+    expect(screen.queryByRole('button', { name: PAY })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Empezar de nuevo' }));
-    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: PAY })).toBeEnabled();
     expect(search().has('intent')).toBe(false);
     expect(search().get('purpose')).toBe('PLAN');
     expect(screen.queryByRole('alert')).toBeNull();
     // el foco no se pierde con el botón que desaparece: va al primer campo del formulario
-    expect(screen.getByLabelText(/Cédula o RUC/)).toHaveFocus();
+    expect(screen.getByLabelText(/Tipo de identificación/)).toHaveFocus();
     expect(calls.every((c) => c.method === 'GET')).toBe(true);
     // y se puede pagar normalmente
     await startPaybox();
@@ -609,10 +639,10 @@ describe('CheckoutView', () => {
     });
     renderView({ pollTimeoutMs: 60 });
     await fillRest();
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     expect(await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Continuar al pago' })).toBeNull();
+    expect(screen.queryByRole('button', { name: PAY })).toBeNull();
   });
 
   it('a 422 naming a payer field shows its own message and marks and focuses the field', async () => {
@@ -629,7 +659,7 @@ describe('CheckoutView', () => {
       mockApi({ create: invalid(body) });
       const r = renderView();
       await fillRest();
-      await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
       // el aviso de arriba y el error del propio campo (también role=alert), con el mismo texto
       const alerts = await screen.findAllByRole('alert');
       expect(alerts).toHaveLength(2);
@@ -646,12 +676,12 @@ describe('CheckoutView', () => {
       { status: 422, headers: { 'content-type': 'application/problem+json' } }) });
     renderView();
     await fillRest();
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
+    await userEvent.click(screen.getByRole('button', { name: PAY }));
     const alerts = await screen.findAllByRole('alert');
     expect(alerts).toHaveLength(2);
     for (const alert of alerts) expect(alert).toHaveTextContent('La cédula o el RUC no es válido.');
-    expect(screen.getByLabelText(/Cédula o RUC/)).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText(/Cédula o RUC/)).toHaveFocus();
+    expect(screen.getByLabelText(/^Identificación/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/^Identificación/)).toHaveFocus();
   });
 
   it('a timeout after paying in this page never offers starting again', async () => {
@@ -725,7 +755,7 @@ describe('CheckoutView', () => {
     window.sessionStorage.setItem(`pagoplux:claim:${INTENT_B}`, 'tx-58');
     const calls = mockApi({ others: { [INTENT_A]: ['PENDING'] } });
     renderView({ resumeIntent: INTENT_A });
-    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: PAY })).toBeEnabled();
     expect(screen.getByText(/Tu pedido anterior no se completó/)).toBeInTheDocument();
     expect(calls.some((c) => c.url.includes('claim'))).toBe(false);
   });
@@ -741,7 +771,7 @@ describe('CheckoutView', () => {
     window.history.replaceState(null, '', `${PAGAR_URL}&intent=${INTENT_A}`);
     mockApi({ others: { [INTENT_A]: ['PENDING'] } });
     renderView({ resumeIntent: INTENT_A });
-    expect(await screen.findByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: PAY })).toBeEnabled();
     expect(screen.getByText(/Tu pedido anterior no se completó/)).toBeInTheDocument();
   });
 
@@ -749,5 +779,331 @@ describe('CheckoutView', () => {
     mockApi();
     renderView({ returnTo: '//evil.example' });
     expect(screen.getByRole('link', { name: 'Volver' })).toHaveAttribute('href', '/');
+  });
+  describe('checkout único', () => {
+    const CREATED_PROFILE: BillingProfile = {
+      id: 'p9', label: null, isDefault: true, updatedAt: '2026-11-21T10:00:00Z',
+      data: { idType: 'CEDULA', identification: '1710034065', name: 'Ana Pérez', address: 'Av. Amazonas N34', phone: '0991234567', email: 'ana@x.test' },
+    };
+    const TYPED_PAYER = { identification: '1710034065', name: 'Ana Pérez', phone: '0991234567', address: 'Av. Amazonas N34', email: 'ana@x.test' };
+    const writes = (calls: Call[]) => calls.filter((c) => c.method !== 'GET');
+    const intentsPosted = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/pagoplux/intents'));
+    const relist = (profile: BillingProfile) => ({ 'GET /bff/tenant/billing-profiles*': () => Response.json(withSaved(profile)) });
+
+    it('firstPurchaseShowsSummaryMethodsAndForm', async () => {
+      mockApi();
+      const { container } = renderView({ purpose: 'PACK', purposeRef: 'AI_1000', summary: PACK_SUMMARY, methods: [PAGOPLUX, PAYPAL] });
+      const summary = screen.getByRole('region', { name: 'Resumen' });
+      expect(within(summary).getByText('Paquete de IA')).toBeInTheDocument();
+      expect(within(summary).getByText('1000 consultas de IA')).toBeInTheDocument();
+      expect(within(summary).getByText('Pago único')).toBeInTheDocument();
+      expect(within(summary).getByText(/^7,00\sUS\$$/)).toBeInTheDocument();
+      expect(within(summary).getByText('IVA incluido')).toBeInTheDocument();
+      // los dos medios como radios, PagoPlux por delante y elegido
+      expect(screen.getAllByRole('radio')).toHaveLength(2);
+      expect(screen.getByRole('radio', { name: /PagoPlux/ })).toBeChecked();
+      expect(screen.getByRole('radio', { name: /PayPal/ })).not.toBeChecked();
+      // formulario prellenado y la casilla de guardar SIN marcar, con el texto del consentimiento
+      expect(screen.getByLabelText(/^Identificación/)).toHaveValue('1710034065');
+      expect(screen.getByRole('checkbox', { name: 'Guardar estos datos para futuras compras' })).not.toBeChecked();
+      expect(screen.getByText(/Los verán quienes administran los cobros de Unidad Educativa Demo/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Pagar 7,00\sUS\$ con PagoPlux$/ })).toBeEnabled();
+      await expectNoA11yViolations(container);
+    });
+
+    it('savedProfilePaysWithOneClickAndNoTyping', async () => {
+      const calls = mockApi();
+      const { container } = renderView({ profiles: withSaved(SAVED) });
+      const clicked = vi.fn();
+      container.querySelector('button#pay')!.addEventListener('click', clicked);
+      // la tarjeta del predeterminado, con la identificación enmascarada: ningún campo que teclear
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.getByText('Unidad Educativa Demo')).toBeInTheDocument();
+      expect(screen.getByText(/^RUC •+1001$/)).toBeInTheDocument();
+      await expectNoA11yViolations(container);
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
+      expect(writes(calls)).toEqual([{ url: '/bff/tenant/pagoplux/intents', method: 'POST', body: { purpose: 'PLAN', ref: 'BASIC:MONTHLY', payer: SAVED_PAYER } }]);
+      await vi.waitFor(() => expect(clicked).toHaveBeenCalled());
+    });
+
+    it('savingProfileSendsConsentThenCreatesIntent', async () => {
+      const calls = mockApi({ extra: { 'POST /bff/tenant/billing-profiles': () => Response.json(CREATED_PROFILE), ...relist(CREATED_PROFILE) } });
+      renderView();
+      await fillRest();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Guardar estos datos para futuras compras' }));
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
+      const posts = calls.filter((c) => c.method === 'POST');
+      expect(posts.map((c) => c.url)).toEqual(['/bff/tenant/billing-profiles', '/bff/tenant/pagoplux/intents']);
+      expect(posts[0]!.body).toEqual({ scope: 'INSTITUTION', consent: true, idType: 'CEDULA', ...TYPED_PAYER });
+      expect((posts[1]!.body as { payer: unknown }).payer).toEqual(TYPED_PAYER);
+      // ya guardado: se muestra como tarjeta y otro clic (ventana cerrada) no lo vuelve a crear
+      expect(await screen.findByRole('button', { name: 'Editar' })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      expect(calls.filter((c) => c.method === 'POST' && c.url === '/bff/tenant/billing-profiles')).toHaveLength(1);
+      expect(intentsPosted(calls)).toHaveLength(1);
+    });
+
+    it('profileSaveFailureStillPays', async () => {
+      const calls = mockApi({ extra: { 'POST /bff/tenant/billing-profiles': () => problem(500, 'INTERNAL') } });
+      renderView();
+      await fillRest();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Guardar estos datos para futuras compras' }));
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
+      expect(screen.getByText('No pudimos guardar tus datos de facturación. El pago sigue con los datos de la pantalla.')).toBeInTheDocument();
+      expect(intentsPosted(calls)).toHaveLength(1);
+      expect((intentsPosted(calls)[0]!.body as { payer: unknown }).payer).toEqual(TYPED_PAYER);
+    });
+
+    it('editedProfileIsUpdatedBeforePaying', async () => {
+      const updated = { ...SAVED, data: { ...SAVED.data, phone: '0987654321' } };
+      const calls = mockApi({ extra: { 'PUT /bff/tenant/billing-profiles/p1': () => Response.json(updated), ...relist(updated) } });
+      const first = renderView({ profiles: withSaved(SAVED) });
+      await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+      expect(screen.getByText('Los cambios se guardan al pagar.')).toBeInTheDocument();
+      await userEvent.clear(screen.getByLabelText(/Teléfono/));
+      await userEvent.type(screen.getByLabelText(/Teléfono/), '0987654321');
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
+      expect(writes(calls).map((c) => `${c.method} ${c.url}`)).toEqual(['PUT /bff/tenant/billing-profiles/p1', 'POST /bff/tenant/pagoplux/intents']);
+      // la etiqueta se conserva y el predeterminado no se toca (sin isDefault)
+      expect(writes(calls)[0]!.body).toEqual({ ...SAVED.data, phone: '0987654321', label: 'Institución' });
+      expect((writes(calls)[1]!.body as { payer: unknown }).payer).toEqual({ ...SAVED_PAYER, phone: '0987654321' });
+      first.unmount();
+
+      // otra persona borró el perfil con el checkout abierto (404): se paga igual con los datos de la pantalla, solo esta vez
+      vi.restoreAllMocks();
+      window.Data = fakeData();
+      const again = mockApi({ extra: { 'PUT /bff/tenant/billing-profiles/p1': () => problem(404, 'NOT_FOUND') } });
+      renderView({ profiles: withSaved(SAVED) });
+      await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+      await userEvent.clear(screen.getByLabelText(/Teléfono/));
+      await userEvent.type(screen.getByLabelText(/Teléfono/), '0987654321');
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
+      expect(screen.getByText('Esos datos guardados ya no existen. Pagamos con los datos de la pantalla solo esta vez.')).toBeInTheDocument();
+      expect((intentsPosted(again)[0]!.body as { payer: unknown }).payer).toEqual({ ...SAVED_PAYER, phone: '0987654321' });
+      expect(screen.getByLabelText(/Teléfono/)).toHaveValue('0987654321');
+    });
+
+    it('invalidSavedProfileOpensInEditWithFieldError', async () => {
+      // un perfil guardado que ya no pasa la validación: se abre en edición con el error en su campo, sin llamar al servidor
+      const broken = { ...SAVED, data: { ...SAVED.data, idType: 'CEDULA' as const, identification: '1710034066' } };
+      const calls = mockApi();
+      const first = renderView({ profiles: withSaved(broken) });
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      const id = await screen.findByLabelText(/^Identificación/);
+      expect(id).toHaveValue('1710034066');
+      expect(id).toHaveAttribute('aria-invalid', 'true');
+      await vi.waitFor(() => expect(id).toHaveFocus());
+      expect(screen.getByText('La cédula o el RUC no es válido.')).toBeInTheDocument();
+      expect(screen.getByText('Revisa estos datos guardados: ya no son válidos para pagar.')).toBeInTheDocument();
+      expect(calls).toHaveLength(0);
+      first.unmount();
+
+      // el pedido rechaza un dato de un perfil guardado (422 payer.name): el perfil se abre en edición con ese error
+      vi.restoreAllMocks();
+      window.Data = fakeData();
+      mockApi({ create: () => new Response(JSON.stringify({ status: 422, code: 'VALIDATION', detail: 'x', field: 'payer.name' }),
+        { status: 422, headers: { 'content-type': 'application/problem+json' } }) });
+      renderView({ profiles: withSaved(SAVED) });
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      const name = await screen.findByLabelText(/Razón social|Nombre completo/);
+      expect(name).toHaveValue('Unidad Educativa Demo');
+      expect(name).toHaveAttribute('aria-invalid', 'true');
+      await vi.waitFor(() => expect(name).toHaveFocus());
+      expect(screen.getAllByText('Revisa tu nombre: no es válido para PagoPlux.')).toHaveLength(2);
+    });
+
+    it('doubleClickCreatesOneProfileAndOneIntent', async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const calls = mockApi({ extra: { 'POST /bff/tenant/billing-profiles': async () => { await gate; return Response.json(CREATED_PROFILE); }, ...relist(CREATED_PROFILE) } });
+      renderView();
+      await fillRest();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Guardar estos datos para futuras compras' }));
+      await userEvent.dblClick(screen.getByRole('button', { name: PAY }));
+      // Enter repetido: el formulario se envía otra vez aunque el botón ya esté ocupado
+      const form = screen.getByRole('form', { name: 'Finalizar compra' });
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+      release();
+      await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
+      await screen.findByRole('button', { name: 'Editar' });
+      expect(calls.filter((c) => c.method === 'POST' && c.url === '/bff/tenant/billing-profiles')).toHaveLength(1);
+      expect(intentsPosted(calls)).toHaveLength(1);
+    });
+
+    it('paypalCallsCheckoutAndNavigates', async () => {
+      for (const [purpose, purposeRef, url, body] of [
+        ['PACK', 'AI_1000', '/bff/tenant/billing/packs/AI_1000/checkout', {}],
+        ['PLAN', 'PRO:ANNUAL', '/bff/tenant/billing/checkout', { planCode: 'PRO', period: 'ANNUAL' }],
+      ] as const) {
+        vi.restoreAllMocks();
+        window.sessionStorage.clear();
+        window.localStorage.clear();
+        const assign = vi.fn();
+        vi.stubGlobal('location', { ...window.location, assign });
+        const calls = mockApi({ extra: { [`POST ${url}`]: () => Response.json({ orderId: 'o1', subscriptionId: 's1', approveUrl: 'https://www.paypal.com/approve/1' }) } });
+        const r = renderView({ purpose, purposeRef, summary: purpose === 'PACK' ? PACK_SUMMARY : SUMMARY, methods: [PAGOPLUX, PAYPAL] });
+        await userEvent.click(screen.getByRole('radio', { name: /PayPal/ }));
+        // PayPal pide sus propios datos: sin formulario de facturación
+        expect(screen.queryByRole('region', { name: 'Datos de facturación' })).toBeNull();
+        expect(screen.queryByLabelText(/^Identificación/)).toBeNull();
+        await userEvent.click(screen.getByRole('button', { name: 'Continuar con PayPal' }));
+        await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://www.paypal.com/approve/1'));
+        expect(calls).toEqual([{ url, method: 'POST', body }]);
+        expect(JSON.parse(window.sessionStorage.getItem('checkout:last')!)).toEqual({ purpose, ref: purposeRef });
+        expect(window.localStorage.getItem('checkout:provider')).toBe('PAYPAL');
+        // ocupado mientras el navegador sale hacia PayPal: un segundo clic no repite el checkout
+        expect(screen.getByRole('button', { name: 'Continuar con PayPal' })).toBeDisabled();
+        r.unmount();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('a PayPal checkout that fails shows why and lets the person try again', async () => {
+      mockApi({ extra: { 'POST /bff/tenant/billing/packs/AI_1000/checkout': () => problem(429, 'RATE_LIMITED') } });
+      renderView({ purpose: 'PACK', purposeRef: 'AI_1000', summary: PACK_SUMMARY, methods: [PAGOPLUX, PAYPAL] });
+      await userEvent.click(screen.getByRole('radio', { name: /PayPal/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Continuar con PayPal' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera un momento e inténtalo de nuevo.');
+      expect(screen.getByRole('button', { name: 'Continuar con PayPal' })).toBeEnabled();
+      expect(window.sessionStorage.getItem('checkout:last')).toBeNull();
+    });
+
+    it('planChangeWithPayPalExplainsTheCredit', async () => {
+      mockApi({ extra: { 'GET /bff/tenant/billing/checkout/preview*': () => Response.json({ upgrade: true, creditCents: 1250, firstChargeAt: '2026-12-21T12:00:00Z' }) } });
+      renderView({ methods: [PAGOPLUX, PAYPAL], currentPlanSource: 'PAYPAL' });
+      expect(screen.queryByText(/se descuenta en días/)).toBeNull();
+      await userEvent.click(screen.getByRole('radio', { name: /PayPal/ }));
+      expect(await screen.findByText(/Lo que queda de tu plan actual \(12,50\sUS\$\) se descuenta en días: el primer cobro será el 21 dic 2026\./)).toBeInTheDocument();
+      // con PayPal un plan es una suscripción que se renueva
+      expect(screen.getByText('Suscripción mensual, se renueva hasta que la canceles')).toBeInTheDocument();
+    });
+
+    it('unavailableMethodIsDisabledWithReason', async () => {
+      mockApi();
+      const { container } = renderView({ methods: [PAGOPLUX, { provider: 'PAYPAL', available: false, reason: 'PAGOPLUX_PREPAID', periodEnd: '2026-12-03T12:00:00Z' }] });
+      expect(screen.getByRole('radio', { name: /PayPal/ })).toBeDisabled();
+      expect(screen.getByRole('radio', { name: /PagoPlux/ })).toBeChecked();
+      expect(screen.getByText('No disponible: tu plan prepago sigue vigente hasta el 3 dic 2026.')).toBeInTheDocument();
+      // sin PayPal disponible no se le ofrece a quien no tiene cédula ni RUC
+      expect(screen.queryByText(/No tienes cédula ni RUC/)).toBeNull();
+      await expectNoA11yViolations(container);
+    });
+
+    it('noMethodAvailableShowsReasonAndBack', async () => {
+      const calls = mockApi();
+      renderView({ methods: [{ ...PAGOPLUX, available: false, reason: 'PAYPAL_ACTIVE' }, { ...PAYPAL, available: false, reason: 'SCHEDULED_CHANGE' }] });
+      expect(screen.getByText('Ahora no puedes pagar esta compra')).toBeInTheDocument();
+      expect(screen.getByText(/cancela antes tu suscripción de PayPal/)).toBeInTheDocument();
+      expect(screen.getByText(/ya tienes un cambio programado/)).toBeInTheDocument();
+      expect(screen.getByText('Plan Básico')).toBeInTheDocument();
+      expect(screen.queryByRole('radio')).toBeNull();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Continuar con PayPal' })).toBeNull();
+      expect(screen.getByRole('link', { name: 'Volver' })).toHaveAttribute('href', '/admin/billing');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('lastProviderIsPreselectedWhenAvailable', async () => {
+      mockApi();
+      window.localStorage.setItem('checkout:provider', 'PAYPAL');
+      const first = renderView({ methods: [PAGOPLUX, PAYPAL] });
+      await vi.waitFor(() => expect(screen.getByRole('radio', { name: /PayPal/ })).toBeChecked());
+      expect(screen.getByRole('button', { name: 'Continuar con PayPal' })).toBeInTheDocument();
+      first.unmount();
+      // el último usado no está disponible para esta compra: el primero disponible
+      renderView({ methods: [PAGOPLUX, { ...PAYPAL, available: false, reason: 'SCHEDULED_CHANGE' }] });
+      expect(screen.getByRole('radio', { name: /PagoPlux/ })).toBeChecked();
+      expect(screen.getByRole('button', { name: PAY })).toBeInTheDocument();
+    });
+
+    it('blockedStorageFallsBackToDefault', async () => {
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
+      const calls = mockApi();
+      renderView({ methods: [PAGOPLUX, PAYPAL] });
+      expect(screen.getByRole('radio', { name: /PagoPlux/ })).toBeChecked();
+      // y se paga normalmente: recordar el medio falla en silencio
+      await startPaybox();
+      expect(intentsPosted(calls)).toHaveLength(1);
+    });
+
+    it('closedPayboxKeepsDataAndRetries', async () => {
+      const calls = mockApi();
+      const { container } = renderView();
+      const clicked = vi.fn();
+      container.querySelector('button#pay')!.addEventListener('click', clicked);
+      const data = await startPaybox();
+      await vi.waitFor(() => expect(clicked).toHaveBeenCalled());
+      await authorize(data, { status: 'failed' });
+      expect(await screen.findByText('PagoPlux no confirmó el pago. Puedes intentarlo de nuevo.')).toBeInTheDocument();
+      expect(screen.getByLabelText(/Teléfono/)).toHaveValue('0991234567');
+      expect(screen.getByLabelText(/Dirección/)).toHaveValue('Av. Amazonas N34');
+      const pay = screen.getByRole('button', { name: PAY });
+      expect(pay).toBeEnabled();
+      const before = clicked.mock.calls.length;
+      await userEvent.click(pay);
+      // mismo pagador: reabre el mismo pedido, sin crear otro
+      await vi.waitFor(() => expect(clicked.mock.calls.length).toBeGreaterThan(before));
+      expect(intentsPosted(calls)).toHaveLength(1);
+    });
+
+    it('expiredOffersStartAgain', async () => {
+      mockApi({ statuses: ['EXPIRED'] });
+      renderView();
+      await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-2' });
+      expect(await screen.findByText('El pedido caducó')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Empezar de nuevo' }));
+      expect(await screen.findByRole('button', { name: PAY })).toBeEnabled();
+      expect(screen.getByLabelText(/Tipo de identificación/)).toHaveFocus();
+      expect(search().has('intent')).toBe(false);
+    });
+
+    it('paidLinksBackAndToHistory', async () => {
+      mockApi({ statuses: ['PAID'] });
+      const first = renderView({ purpose: 'PACK', purposeRef: 'AI_1000', summary: PACK_SUMMARY });
+      await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-1' });
+      expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
+      expect(screen.getByText('PagoPlux confirmó el pago de Paquete de IA.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Volver a Cobros' })).toHaveAttribute('href', '/admin/billing');
+      expect(screen.getByRole('link', { name: 'Ver historial de pagos' })).toHaveAttribute('href', '/admin/billing#billing-payments-title');
+      expect(screen.queryByRole('link', { name: 'Volver' })).toBeNull();
+      await expectNoA11yViolations(first.container);
+      first.unmount();
+
+      // la membresía vuelve a su pantalla y no tiene historial de cobros de la institución
+      vi.restoreAllMocks();
+      window.Data = fakeData();
+      mockApi({ statuses: ['PAID'] });
+      renderView({ purpose: 'MEMBERSHIP', purposeRef: 'sub-1', scope: 'PERSONAL', returnTo: '/profile/membership',
+        summary: { title: 'Club', lines: [], amountCents: 1500, taxIncluded: false, recurrence: 'MEMBERSHIP' } });
+      expect(screen.queryByRole('radio')).toBeNull();
+      await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-2' });
+      expect(await screen.findByRole('link', { name: 'Continuar' })).toHaveAttribute('href', '/profile/membership');
+      expect(screen.queryByRole('link', { name: 'Ver historial de pagos' })).toBeNull();
+    });
+
+    it('foreignPayerHintSelectsPayPal', async () => {
+      mockApi();
+      renderView({ methods: [PAGOPLUX, PAYPAL] });
+      expect(screen.getByText(/No tienes cédula ni RUC/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Paga con PayPal' }));
+      expect(screen.getByRole('radio', { name: /PayPal/ })).toBeChecked();
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Continuar con PayPal' })).toHaveFocus());
+    });
+
+    it('the Spanish-only line appears under the button only with PagoPlux and another interface language', async () => {
+      mockApi();
+      renderView({ locale: 'en', methods: [PAGOPLUX, PAYPAL] });
+      expect(screen.getByText('La ventana de pago de PagoPlux solo está disponible en español.')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('radio', { name: /PayPal/ }));
+      expect(screen.queryByText('La ventana de pago de PagoPlux solo está disponible en español.')).toBeNull();
+    });
   });
 });

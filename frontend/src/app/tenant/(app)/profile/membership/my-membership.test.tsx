@@ -6,7 +6,7 @@ import { MyMembershipView } from './my-membership';
 
 vi.mock('@/lib/membership/approval', () => ({ goToPayPal: vi.fn() }));
 
-const offer = { enabled: true, priceCents: 1500, title: 'Comunidad', benefits: null, courses: [], pagoPluxEnabled: false, paypalConfigured: true };
+const offer = { enabled: true, priceCents: 1500, title: 'Comunidad', benefits: null, courses: [], pagoPluxEnabled: false, paypalConfigured: true, pagoPluxTaxIncluded: false };
 const sub = (over: Partial<MemberView> = {}): MemberView => ({ id: 's1', status: 'ACTIVE', source: 'PAYPAL', priceCents: 1500, currentPeriodEnd: '2099-11-14T00:00:00Z', cancelAtPeriodEnd: false,
   cancelRequestedAt: null, cancelOrigin: null, cancelReasonCode: null, cancelReasonText: null, keepAvailable: false, keepPriceCents: null, successor: null, ...over });
 const mine = (subscription: MemberView | null, enabled = true): MyMembership => ({ offer: { ...offer, enabled }, subscription });

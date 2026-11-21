@@ -6,7 +6,7 @@ import { useCancelMembership, useMyMembership, useUpdateOffer } from './hooks';
 import type { MyMembership } from './types';
 
 const mine: MyMembership = {
-  offer: { enabled: true, priceCents: 1500, title: 'Comunidad', benefits: null, courses: [], pagoPluxEnabled: false, paypalConfigured: true },
+  offer: { enabled: true, priceCents: 1500, title: 'Comunidad', benefits: null, courses: [], pagoPluxEnabled: false, paypalConfigured: true, pagoPluxTaxIncluded: false },
   subscription: { id: 's1', status: 'ACTIVE', source: 'PAYPAL', priceCents: 1500, currentPeriodEnd: '2026-11-14T00:00:00Z', cancelAtPeriodEnd: false,
     cancelRequestedAt: null, cancelOrigin: null, cancelReasonCode: null, cancelReasonText: null, keepAvailable: false, keepPriceCents: null, successor: null },
 };

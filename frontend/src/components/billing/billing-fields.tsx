@@ -47,17 +47,19 @@ export interface BillingFieldsProps {
   idPrefix: string;
   values: ProfileData;
   errors: ProfileErrors;
+  /** Textos de error ya traducidos que sustituyen al de `errors` (p. ej. el campo que rechazó el servidor al crear el pedido). */
+  messages?: Partial<Record<keyof ProfileData, string>>;
   disabled?: boolean;
   onChange: (values: ProfileData) => void;
 }
 
 /** Formulario compacto de facturación, totalmente controlado y sin botón propio: quien lo usa decide cuándo enviar. */
-export function BillingFields({ idPrefix, values, errors, disabled, onChange }: BillingFieldsProps) {
+export function BillingFields({ idPrefix, values, errors, messages, disabled, onChange }: BillingFieldsProps) {
   const t = useTranslations('billingProfiles');
   const tc = useTranslations('common');
   const kind = ecuadorIdKind(values.identification);
   const company = kind === 'RUC_COMPANY' || kind === 'RUC_PUBLIC';
-  const error = (f: keyof ProfileData) => (errors[f] ? t(`errors.${errors[f]}`) : undefined);
+  const error = (f: keyof ProfileData) => messages?.[f] ?? (errors[f] ? t(`errors.${errors[f]}`) : undefined);
   const set = (f: TextField, value: string) => onChange({ ...values, [f]: value });
   const text = (f: TextField, type: 'text' | 'email' | 'tel' = 'text') => (
     <Input id={`${idPrefix}-${f}`} type={type} inputMode={f === 'identification' ? 'numeric' : undefined} autoComplete={AUTOCOMPLETE[f]}

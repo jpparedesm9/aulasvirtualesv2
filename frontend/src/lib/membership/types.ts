@@ -5,8 +5,11 @@ export type MemberSource = 'PAYPAL' | 'FREE' | 'MANUAL' | 'PAGOPLUX';
 /** Medio de pago de un alta (`JoinRequest.provider` del backend). Sin él decide el servidor: PayPal si está configurado, si no PagoPlux si está activo. */
 export type JoinProvider = 'PAYPAL' | 'PAGOPLUX';
 export interface PublicCourse { id: string; fullName: string; summary: string | null }
-/** `pagoPluxEnabled`: PagoPlux activo en la plataforma; `paypalConfigured`: PayPal configurado. Con ambos, la página de alta ofrece solo los medios que hay. */
-export interface PublicMembership { enabled: boolean; priceCents: number; title: string | null; benefits: string | null; courses: PublicCourse[]; pagoPluxEnabled: boolean; paypalConfigured: boolean }
+/**
+ * `pagoPluxEnabled`: PagoPlux activo en la plataforma; `paypalConfigured`: PayPal configurado. Con ambos, la página de alta ofrece solo los
+ * medios que hay. `pagoPluxTaxIncluded`: modo de impuesto `BASE12` de PagoPlux (el resumen de `/pagar` dice «IVA incluido»).
+ */
+export interface PublicMembership { enabled: boolean; priceCents: number; title: string | null; benefits: string | null; courses: PublicCourse[]; pagoPluxEnabled: boolean; paypalConfigured: boolean; pagoPluxTaxIncluded: boolean }
 export interface JoinBody { displayName: string; email: string; password: string; locale: string; provider?: JoinProvider }
 /** `approvalUrl`: aprobación de PayPal (https); `payUrl`: ruta relativa a `/pagar` de PagoPlux. Nulos los dos en un alta gratuita; una alta retomada puede traer solo `payUrl` aunque se eligiera PayPal. */
 export interface JoinResponse { subscriptionId: string; approvalUrl: string | null; confirmationSent: boolean; payUrl: string | null }

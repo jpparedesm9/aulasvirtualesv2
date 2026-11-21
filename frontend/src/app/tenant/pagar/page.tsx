@@ -1,11 +1,15 @@
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound, redirect } from 'next/navigation';
 import { Brand } from '@/components/app/brand';
-import { getMe, requireCapability } from '@/lib/auth/server';
+import { getMe, getSession, requireCapability } from '@/lib/auth/server';
+import type { ProfileData, ProfileListing, ProfileScope } from '@/lib/billing-profiles/types';
+import { checkoutOptionsPath, type CheckoutMethod, type CheckoutOptions, type CheckoutSummary } from '@/lib/billing/checkout-options';
+import type { BillingOverview, CreditKind, SubscriptionSource } from '@/lib/billing/types';
+import { getPublicMembership } from '@/lib/membership/server';
 import { checkoutUrl, safeReturn } from '@/lib/pagoplux/checkout-url';
-import { PAYMENT_PURPOSES, type Payer, type PaymentPurpose } from '@/lib/pagoplux/types';
+import { PAYMENT_PURPOSES, type PaymentPurpose } from '@/lib/pagoplux/types';
 import { tenantRequest } from '@/lib/tenant/request';
-import { getTenant, getTheme } from '@/lib/tenant/server';
+import { fetchBackend, getTenant, getTheme } from '@/lib/tenant/server';
 import type { MeResponse } from '@/lib/tenant/types';
 import { LazyCheckoutView } from './lazy-checkout-view';
 
@@ -17,14 +21,68 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE_REF = /^[A-Za-z0-9_.:-]{1,200}$/;
 /** Regreso por defecto si la URL no trae `return` (las URL que arma la aplicación siempre lo traen). */
 const DEFAULT_RETURN: Record<PaymentPurpose, string> = { PLAN: '/admin/billing', PACK: '/admin/billing', MEMBERSHIP: '/profile/membership' };
+/** La membresía solo se paga con PagoPlux en `/pagar` (el medio quedó fijado al crear la suscripción). */
+const MEMBERSHIP_METHODS: CheckoutMethod[] = [{ provider: 'PAGOPLUX', available: true, reason: null, periodEnd: null }];
 
 type Params = { purpose?: string | string[]; ref?: string | string[]; return?: string | string[]; intent?: string | string[] };
+type T = Awaited<ReturnType<typeof getTranslations<'pagar'>>>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const isPurpose = (v: string | undefined): v is PaymentPurpose => (PAYMENT_PURPOSES as readonly (string | undefined)[]).includes(v);
 
+/** Opciones del checkout: cualquier 4xx (producto desconocido, no a la venta, `ref` mal formada) ⇒ 404; un 5xx cae en error.tsx. */
+async function loadOptions(host: string, access: string, purpose: 'PLAN' | 'PACK', ref: string): Promise<CheckoutOptions> {
+  const res = await fetchBackend(checkoutOptionsPath(purpose, ref), { host, accessToken: access, cache: 'no-store' });
+  if (res.status >= 400 && res.status < 500) notFound();
+  if (!res.ok) throw new Error(`checkout options → ${res.status}`);
+  return (await res.json()) as CheckoutOptions;
+}
+
+/** Perfiles guardados del ámbito; si la lectura falla, el checkout sigue sin perfiles (nunca es un error de la página). */
+async function loadProfiles(host: string, access: string, scope: ProfileScope): Promise<ProfileListing | null> {
+  try {
+    const res = await fetchBackend(`/api/tenant/billing-profiles?scope=${scope}`, { host, accessToken: access, cache: 'no-store' });
+    return res.ok ? ((await res.json()) as ProfileListing) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Fuente del plan de pago vigente (solo para explicar un cambio de plan con PayPal); sin él o si falla, `null` (texto neutro). */
+async function loadCurrentPlanSource(host: string, access: string): Promise<SubscriptionSource | null> {
+  try {
+    const res = await fetchBackend('/api/tenant/billing', { host, accessToken: access, cache: 'no-store' });
+    if (!res.ok) return null;
+    const ov = (await res.json()) as BillingOverview;
+    return ov.entitlement.planCode !== 'FREE' && ov.current ? ov.current.source : null;
+  } catch {
+    return null;
+  }
+}
+
+function units(t: T, kind: CreditKind, n: number): string {
+  return t(`summary.lines.${kind}`, { n });
+}
+
+/** Resumen de un plan o paquete con lo que incluye (spec §5.2), ya en el idioma de la persona. */
+function summaryOf(t: T, o: CheckoutOptions): CheckoutSummary {
+  const lines: string[] = [];
+  if (o.pack) {
+    lines.push(units(t, o.pack.kind, o.pack.units));
+    if (o.pack.bonusKind && o.pack.bonusUnits) lines.push(t('summary.lines.bonus', { units: units(t, o.pack.bonusKind, o.pack.bonusUnits) }));
+  }
+  if (o.plan) {
+    lines.push(o.plan.maxUsers === null ? t('summary.lines.usersUnlimited') : t('summary.lines.users', { n: o.plan.maxUsers }));
+    if (o.plan.aiCallsMonth) lines.push(t('summary.lines.aiMonth', { n: o.plan.aiCallsMonth }));
+    if (o.plan.meetingMinutesMonth) lines.push(t('summary.lines.meetingMonth', { n: o.plan.meetingMinutesMonth }));
+  }
+  const recurrence = o.purpose === 'PACK' ? 'ONE_TIME' : o.period === 'ANNUAL' ? 'PREPAID_YEAR' : 'PREPAID_MONTH';
+  return { title: o.title, lines, amountCents: o.amountCents, taxIncluded: o.taxIncluded, recurrence };
+}
+
 /**
- * Página de pago con PagoPlux (spec §4.4, §5 y §7). Se llega con navegación completa (`goToCheckout`): solo este documento lleva la CSP que
- * admite el Paybox. `PLAN`/`PACK` exigen `billing:manage`; `MEMBERSHIP` admite el alta pública sin sesión y, con sesión, prellena los datos.
+ * Checkout único (spec §5.2): resumen, medio de pago, datos de facturación y un botón. Se llega con navegación completa (`goToCheckout`):
+ * solo este documento lleva la CSP que admite el Paybox. `PLAN`/`PACK` exigen `billing:manage`; `MEMBERSHIP` admite el alta pública sin
+ * sesión y, con sesión, prellena los datos y ofrece los perfiles personales.
  */
 export default async function PagarPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
@@ -36,33 +94,53 @@ export default async function PagarPage({ searchParams }: { searchParams: Promis
   const intent = first(sp.intent);
   const resumeIntent = intent && UUID.test(intent) ? intent : undefined;
 
-  let me: MeResponse | null;
-  if (purpose === 'MEMBERSHIP') {
-    me = await getMe().catch(() => null);
-  } else {
-    ({ me } = await requireCapability(checkoutUrl(purpose, ref, returnTo), 'billing:manage'));
-    // paga un usuario de la institución: una sesión de plataforma no cobra aquí (el backend respondería 403)
-    if (me.kind !== 'USER') redirect('/forbidden');
-  }
-
   const { host, nonce } = await tenantRequest();
-  const [tenant, theme, t] = await Promise.all([getTenant(host), getTheme(host), getTranslations('pagar')]);
+  const [tenant, theme, t, locale] = await Promise.all([getTenant(host), getTheme(host), getTranslations('pagar'), getLocale()]);
   if (!tenant) notFound();
+
+  let me: MeResponse | null;
+  let summary: CheckoutSummary;
+  let methods: CheckoutMethod[];
+  let profiles: ProfileListing | null = null;
+  let scope: ProfileScope | null = null;
+  let currentPlanSource: SubscriptionSource | null = null;
+  if (purpose === 'MEMBERSHIP') {
+    const [user, session] = await Promise.all([getMe().catch(() => null), getSession()]);
+    me = user;
+    // con sesión de usuario: sus perfiles personales en esta institución (sin sesión, formulario sin casilla de guardar)
+    const access = me?.kind === 'USER' ? session?.access ?? null : null;
+    if (access) scope = 'PERSONAL';
+    const [offer, listing] = await Promise.all([getPublicMembership(host), access ? loadProfiles(host, access, 'PERSONAL') : null]);
+    if (!offer) throw new Error('membership offer unavailable');
+    profiles = listing;
+    summary = { title: offer.title ?? t('purpose.MEMBERSHIP'), lines: [], amountCents: offer.priceCents, taxIncluded: offer.pagoPluxTaxIncluded, recurrence: 'MEMBERSHIP' };
+    methods = MEMBERSHIP_METHODS;
+  } else {
+    // las tres lecturas salen a la vez que /me; el permiso se sigue comprobando con /me
+    const { me: user, data } = await requireCapability(checkoutUrl(purpose, ref, returnTo), 'billing:manage', (access) => Promise.all([
+      loadOptions(host, access, purpose, ref), loadProfiles(host, access, 'INSTITUTION'), purpose === 'PLAN' ? loadCurrentPlanSource(host, access) : null,
+    ]));
+    // paga un usuario de la institución: una sesión de plataforma no cobra aquí (el backend respondería 403)
+    if (user.kind !== 'USER') redirect('/forbidden');
+    me = user;
+    const [options, listing, source] = data;
+    summary = summaryOf(t, options);
+    methods = options.methods;
+    profiles = listing;
+    scope = 'INSTITUTION';
+    currentPlanSource = source;
+  }
   const signedIn = me?.kind === 'USER';
-  const prefill: Partial<Payer> | undefined = signedIn && me ? { identification: me.nationalId ?? '', name: me.displayName, email: me.email } : undefined;
+  const prefill: Partial<ProfileData> | undefined = signedIn && me ? { identification: me.nationalId ?? '', name: me.displayName, email: me.email } : undefined;
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-bg-app p-6">
-      <div className="w-full max-w-xl">
+    <main className="min-h-dvh bg-bg-app px-6 py-9 sm:px-9 sm:py-11">
+      <div className="mx-auto grid w-full max-w-4xl gap-9">
         {/* Sin enlace: salir de /pagar es siempre una navegación completa (el «Volver» de la vista), así la CSP de pago no se queda en la app. */}
-        <div className="mb-8 flex justify-center"><Brand name={tenant.name} logoUrl={theme.logoUrl} size={40} /></div>
-        <section className="rounded-2xl bg-bg-surface p-9 shadow-sm ring-1 ring-inset ring-border-subtle">
-          <h1 className="text-xl font-semibold tracking-tight text-fg-primary">{t('title')}</h1>
-          <p className="mt-2 text-sm text-fg-muted">{t(`purpose.${purpose}`)}</p>
-          <div className="mt-8">
-            <LazyCheckoutView purpose={purpose} purposeRef={ref} returnTo={returnTo} nonce={nonce} signedIn={signedIn} prefill={prefill} resumeIntent={resumeIntent} />
-          </div>
-        </section>
+        <Brand name={tenant.name} logoUrl={theme.logoUrl} size={36} />
+        <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('title')}</h1>
+        <LazyCheckoutView purpose={purpose} purposeRef={ref} returnTo={returnTo} nonce={nonce} signedIn={signedIn} locale={locale} tenantName={tenant.name}
+          summary={summary} methods={methods} profiles={profiles} scope={scope} prefill={prefill} resumeIntent={resumeIntent} currentPlanSource={currentPlanSource} />
       </div>
     </main>
   );
