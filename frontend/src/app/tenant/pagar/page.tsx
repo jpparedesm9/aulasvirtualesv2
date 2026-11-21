@@ -6,6 +6,7 @@ import type { ProfileData, ProfileListing, ProfileScope } from '@/lib/billing-pr
 import { checkoutOptionsPath, type CheckoutMethod, type CheckoutOptions, type CheckoutSummary } from '@/lib/billing/checkout-options';
 import type { BillingOverview, CreditKind, SubscriptionSource } from '@/lib/billing/types';
 import { getPublicMembership } from '@/lib/membership/server';
+import type { PublicMembership } from '@/lib/membership/types';
 import { checkoutUrl, safeReturn } from '@/lib/pagoplux/checkout-url';
 import { PAYMENT_PURPOSES, type PaymentPurpose } from '@/lib/pagoplux/types';
 import { tenantRequest } from '@/lib/tenant/request';
@@ -21,8 +22,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE_REF = /^[A-Za-z0-9_.:-]{1,200}$/;
 /** Regreso por defecto si la URL no trae `return` (las URL que arma la aplicación siempre lo traen). */
 const DEFAULT_RETURN: Record<PaymentPurpose, string> = { PLAN: '/admin/billing', PACK: '/admin/billing', MEMBERSHIP: '/profile/membership' };
-/** La membresía solo se paga con PagoPlux en `/pagar` (el medio quedó fijado al crear la suscripción). */
-const MEMBERSHIP_METHODS: CheckoutMethod[] = [{ provider: 'PAGOPLUX', available: true, reason: null, periodEnd: null }];
+/**
+ * La membresía solo se paga con PagoPlux en `/pagar` (el medio quedó fijado al crear la suscripción); disponible si la oferta está activa y
+ * PagoPlux también: si no, la página lo dice antes de pedir los datos (el pedido lo rechazaría igual).
+ */
+function membershipMethods(offer: PublicMembership): CheckoutMethod[] {
+  return [{ provider: 'PAGOPLUX', available: offer.enabled && offer.pagoPluxEnabled, reason: null, periodEnd: null }];
+}
 
 type Params = { purpose?: string | string[]; ref?: string | string[]; return?: string | string[]; intent?: string | string[] };
 type T = Awaited<ReturnType<typeof getTranslations<'pagar'>>>;
@@ -104,17 +110,22 @@ export default async function PagarPage({ searchParams }: { searchParams: Promis
   let profiles: ProfileListing | null = null;
   let scope: ProfileScope | null = null;
   let currentPlanSource: SubscriptionSource | null = null;
+  /** La referencia que viaja al pedido y se recuerda: la canónica del servidor para `PLAN`/`PACK` (no la de la URL tal cual). */
+  let purposeRef = ref;
+  let membershipPayPal = false;
   if (purpose === 'MEMBERSHIP') {
     const [user, session] = await Promise.all([getMe().catch(() => null), getSession()]);
     me = user;
     // con sesión de usuario: sus perfiles personales en esta institución (sin sesión, formulario sin casilla de guardar)
     const access = me?.kind === 'USER' ? session?.access ?? null : null;
     if (access) scope = 'PERSONAL';
-    const [offer, listing] = await Promise.all([getPublicMembership(host), access ? loadProfiles(host, access, 'PERSONAL') : null]);
+    // sin caché: el precio del resumen y si se puede pagar no pueden ir atrasados respecto de lo que cobrará el pedido
+    const [offer, listing] = await Promise.all([getPublicMembership(host, { fresh: true }), access ? loadProfiles(host, access, 'PERSONAL') : null]);
     if (!offer) throw new Error('membership offer unavailable');
     profiles = listing;
     summary = { title: offer.title ?? t('purpose.MEMBERSHIP'), lines: [], amountCents: offer.priceCents, taxIncluded: offer.pagoPluxTaxIncluded, recurrence: 'MEMBERSHIP' };
-    methods = MEMBERSHIP_METHODS;
+    methods = membershipMethods(offer);
+    membershipPayPal = offer.paypalConfigured;
   } else {
     // las tres lecturas salen a la vez que /me; el permiso se sigue comprobando con /me
     const { me: user, data } = await requireCapability(checkoutUrl(purpose, ref, returnTo), 'billing:manage', (access) => Promise.all([
@@ -126,6 +137,7 @@ export default async function PagarPage({ searchParams }: { searchParams: Promis
     const [options, listing, source] = data;
     summary = summaryOf(t, options);
     methods = options.methods;
+    purposeRef = options.ref;
     profiles = listing;
     scope = 'INSTITUTION';
     currentPlanSource = source;
@@ -139,8 +151,9 @@ export default async function PagarPage({ searchParams }: { searchParams: Promis
         {/* Sin enlace: salir de /pagar es siempre una navegación completa (el «Volver» de la vista), así la CSP de pago no se queda en la app. */}
         <Brand name={tenant.name} logoUrl={theme.logoUrl} size={36} />
         <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('title')}</h1>
-        <LazyCheckoutView purpose={purpose} purposeRef={ref} returnTo={returnTo} nonce={nonce} signedIn={signedIn} locale={locale} tenantName={tenant.name}
-          summary={summary} methods={methods} profiles={profiles} scope={scope} prefill={prefill} resumeIntent={resumeIntent} currentPlanSource={currentPlanSource} />
+        <LazyCheckoutView purpose={purpose} purposeRef={purposeRef} returnTo={returnTo} nonce={nonce} signedIn={signedIn} locale={locale} tenantName={tenant.name}
+          summary={summary} methods={methods} profiles={profiles} scope={scope} prefill={prefill} resumeIntent={resumeIntent} currentPlanSource={currentPlanSource}
+          membershipPayPal={membershipPayPal} />
       </div>
     </main>
   );

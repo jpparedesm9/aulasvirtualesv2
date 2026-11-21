@@ -7,7 +7,7 @@ import { Alert, Button, Checkbox, RadioGroup } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { billingProfilesApi } from '@/lib/billing-profiles/api';
 import { billingProfilesKey, billingProfilesScopeKey } from '@/lib/billing-profiles/keys';
-import type { BillingProfile, ProfileData, ProfileListing, ProfileScope } from '@/lib/billing-profiles/types';
+import { isReadable, type ProfileData, type ProfileListing, type ProfileScope, type ReadableProfile } from '@/lib/billing-profiles/types';
 import { ecuadorIdKind } from '@/lib/pagoplux/ecuador-id';
 import type { CheckoutError } from '@/lib/pagoplux/hooks';
 import type { Payer } from '@/lib/pagoplux/types';
@@ -73,16 +73,21 @@ export function useBillingDetails({ scope, profiles: initial, prefill, payReject
     initialData: initial ?? undefined, enabled: withProfiles, staleTime: 10_000,
   });
   const data = withProfiles ? listing.data ?? initial : null;
-  const profiles = data?.profiles ?? [];
-  const canSaveNew = !!data?.canSave && profiles.length < (data?.max ?? 0);
+  // los que el servidor ya no puede leer no se eligen ni se editan aquí (se borran desde «Gestionar»), pero cuentan para el tope: con ellos
+  // el servidor rechazaría guardar otro
+  const profiles = (data?.profiles ?? []).filter(isReadable);
+  const underLimit = !!data?.canSave && (data?.profiles.length ?? 0) < (data?.max ?? 0);
+  /** Guardar ya falló en este checkout: no se reintenta en cada clic; se paga con lo tecleado, solo esta vez. */
+  const [saveFailed, setSaveFailed] = useState(false);
+  const canSaveNew = underLimit && !saveFailed;
   /** Se podría guardar, pero ya hay el máximo de perfiles en el ámbito: sin casilla, con una nota. */
-  const atLimit = !!data?.canSave && !canSaveNew;
+  const atLimit = !!data?.canSave && !underLimit;
   const first = profiles.find((p) => p.isDefault) ?? profiles[0] ?? null;
 
   const [mode, setMode] = useState<Mode>(first ? 'saved' : 'new');
   const [selectedId, setSelectedId] = useState<string | null>(first?.id ?? null);
   /** El último perfil guardado aquí, hasta que la lista releída lo incluya. */
-  const [known, setKnown] = useState<BillingProfile | null>(null);
+  const [known, setKnown] = useState<ReadableProfile | null>(null);
   const [values, setValues] = useState<ProfileData>(() => fromPrefill(prefill));
   const [save, setSave] = useState(false);
   const [errors, setErrors] = useState<ProfileErrors>({});
@@ -140,7 +145,7 @@ export function useBillingDetails({ scope, profiles: initial, prefill, payReject
     setRejected(r.rejected);
     setFocus(r.rejected ?? firstError(r.errors));
   };
-  const remember = (p: BillingProfile) => {
+  const remember = (p: ReadableProfile) => {
     setKnown(p);
     setSelectedId(p.id);
     setSave(false);
@@ -151,8 +156,10 @@ export function useBillingDetails({ scope, profiles: initial, prefill, payReject
 
   /**
    * Valida y, si procede, guarda o actualiza el perfil antes de pagar (spec §5.3). `null` = no se paga (datos que no pasan la validación,
-   * del cliente o del servidor, con el error en su campo). Si guardar falla por otra cosa el pago sigue y se avisa; si el perfil editado
-   * ya no existe (404), se paga con los datos de la pantalla solo esta vez.
+   * del cliente o del servidor, con el error en su campo). Si guardar falla por otra cosa el pago sigue y se avisa, y en este checkout ya
+   * no se reintenta (los clics siguientes pagan con lo tecleado, solo esta vez); si el perfil editado ya no existe (404), se paga con los
+   * datos de la pantalla solo esta vez. Tras guardar se paga con los datos tal como los guardó el servidor (normalizados): son los mismos
+   * que mandará el clic siguiente desde la tarjeta, así cerrar y reabrir el Paybox reabre el mismo pedido en lugar de crear otro.
    */
   const prepare = async (): Promise<PreparedPayment | null> => {
     setErrors({});
@@ -173,25 +180,30 @@ export function useBillingDetails({ scope, profiles: initial, prefill, payReject
     const found = validateProfileData(typed);
     if (firstError(found)) { apply({ errors: found, rejected: null }); return null; }
     const payer = toPayer(typed);
-    if (current === 'edit' && selected) {
+    if (current === 'edit' && selected && !saveFailed) {
       try {
         // la etiqueta se conserva; sin `isDefault` el predeterminado no se toca
-        remember(await billingProfilesApi.update(selected.id, { ...typed, label: selected.label }));
-        return { payer, notice: null };
+        const saved = await billingProfilesApi.update(selected.id, { ...typed, label: selected.label });
+        remember(saved);
+        return { payer: toPayer(saved.data), notice: null };
       } catch (e) {
         if (isApiError(e) && e.status === 404) { reset('once'); return { payer, notice: 'profileGone' }; }
         const r = profileRejection(e);
         if (r) { apply(r); return null; }
+        setSaveFailed(true);
+        reset('once');
         return { payer, notice: 'profileNotSaved' };
       }
     }
     if (current === 'new' && save && canSaveNew && scope) {
       try {
-        remember(await billingProfilesApi.create({ ...typed, scope, consent: true }));
-        return { payer, notice: null };
+        const saved = await billingProfilesApi.create({ ...typed, scope, consent: true });
+        remember(saved);
+        return { payer: toPayer(saved.data), notice: null };
       } catch (e) {
         const r = profileRejection(e);
         if (r) { apply(r); return null; }
+        setSaveFailed(true);
         return { payer, notice: 'profileNotSaved' };
       }
     }
@@ -201,7 +213,7 @@ export function useBillingDetails({ scope, profiles: initial, prefill, payReject
   // lo que rechazó el pedido manda mientras dure ese error (el hook lo quita al volver a enviar)
   const shownErrors: ProfileErrors = payField === 'identification' ? { ...errors, identification: 'identification' } : errors;
   const shownRejected = payField && payField !== 'identification' ? payField : rejected;
-  return { scope, mode: current, profiles, selected, values, save, canSaveNew, atLimit, errors: shownErrors, rejected: shownRejected, savedInvalid, listOpen, focus, actions, prepare };
+  return { scope, mode: current, profiles, selected, values, save, canSaveNew, atLimit, saveFailed, errors: shownErrors, rejected: shownRejected, savedInvalid, listOpen, focus, actions, prepare };
 }
 
 export type BillingDetails = ReturnType<typeof useBillingDetails>;
@@ -212,15 +224,20 @@ export interface BillingSectionProps {
   disabled: boolean;
   /** Con PayPal disponible para este producto: la pista para quien no tiene cédula ni RUC lo elige. */
   onPayWithPayPal: (() => void) | null;
+  /**
+   * Membresía con PayPal configurado (aquí solo se paga con PagoPlux): la pista enlaza al regreso, donde se elige PayPal al unirse.
+   * Navegación completa (`<a href>`): la CSP de pago no sale de `/pagar`.
+   */
+  payPalAtJoinHref?: string | null;
 }
 
 /** «Datos de facturación» del checkout con PagoPlux. Sin botón propio: el botón de pago de la vista llama a `billing.prepare()`. */
-export function BillingSection({ billing, tenantName, disabled, onPayWithPayPal }: BillingSectionProps) {
+export function BillingSection({ billing, tenantName, disabled, onPayWithPayPal, payPalAtJoinHref = null }: BillingSectionProps) {
   const t = useTranslations('pagar');
   const tp = useTranslations('billingProfiles');
   const { mode, selected, profiles, actions } = billing;
   const messages: Partial<Record<keyof ProfileData, string>> = billing.rejected ? { [billing.rejected]: t(`errors.payerField.${billing.rejected}`) } : {};
-  const profileName = (p: BillingProfile) => p.label ?? p.data.name;
+  const profileName = (p: ReadableProfile) => p.label ?? p.data.name;
   const hasSaved = profiles.length > 0 || selected !== null;
 
   // el foco va al campo pendiente cuando ya está en pantalla y habilitado (abrir un perfil en edición lo monta; guardar lo deshabilita)
@@ -271,13 +288,20 @@ export function BillingSection({ billing, tenantName, disabled, onPayWithPayPal 
               {t('billing.foreign')}{' '}
               <button type="button" disabled={disabled} onClick={onPayWithPayPal} className="font-medium text-fg-link underline-offset-2 hover:underline focus-visible:focus-ring rounded-xs">{t('billing.foreignAction')}</button>
             </p>
+          ) : payPalAtJoinHref ? (
+            <p className="text-xs text-fg-muted">
+              {t('billing.foreign')}{' '}
+              <a href={payPalAtJoinHref} className="font-medium text-fg-link underline-offset-2 hover:underline focus-visible:focus-ring rounded-xs">{t('billing.foreignMembershipAction')}</a>
+            </p>
           ) : null}
           {mode === 'new' && billing.canSaveNew ? (
             <Checkbox id="pagar-save" checked={billing.save} onCheckedChange={actions.setSave} disabled={disabled} label={t('billing.save')}
               description={billing.scope === 'PERSONAL' ? t('billing.consentPersonal') : t('billing.consentInstitution', { tenant: tenantName })} />
           ) : null}
-          {mode === 'new' && billing.atLimit ? <p className="text-xs text-fg-muted">{t('billing.limitReached')}</p> : null}
-          {mode === 'edit' ? <p className="text-xs text-fg-muted">{t('billing.editingHelp')}</p> : null}
+          {mode === 'new' && billing.atLimit ? (
+            <p className="text-xs text-fg-muted">{t(billing.scope === 'PERSONAL' ? 'billing.limitReachedPersonal' : 'billing.limitReachedInstitution')}</p>
+          ) : null}
+          {mode === 'edit' && !billing.saveFailed ? <p className="text-xs text-fg-muted">{t('billing.editingHelp')}</p> : null}
           {(mode === 'edit' || (mode !== 'saved' && hasSaved)) ? (
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {mode === 'edit' ? (

@@ -43,6 +43,8 @@ export interface CheckoutViewProps {
   resumeIntent?: string;
   /** Solo `PLAN`: fuente del plan de pago vigente; con PayPal se explica el cambio (crédito y primer cobro). `null`/ausente: sin plan de pago. */
   currentPlanSource?: SubscriptionSource | null;
+  /** Solo `MEMBERSHIP`: PayPal está configurado para la membresía (se elige al unirse): la pista para quien no tiene cédula ni RUC lo dice. */
+  membershipPayPal?: boolean;
   pollMs?: number;
   pollTimeoutMs?: number;
   openTimeoutMs?: number;
@@ -71,7 +73,7 @@ export function CheckoutView(props: CheckoutViewProps) {
   const t = useTranslations('pagar');
   const format = useFormatter();
   const back = safeReturn(returnTo);
-  const { phase, error, notice, manualOpen, submit, restart } = usePagoPluxCheckout({
+  const { phase, error, notice, manualOpen, opening: payboxOpening, submit, restart } = usePagoPluxCheckout({
     purpose, ref: purposeRef, nonce, signedIn, resumeIntent, pollMs: props.pollMs, pollTimeoutMs: props.pollTimeoutMs, openTimeoutMs: props.openTimeoutMs,
   });
   const available = methods.filter((m) => m.available);
@@ -153,10 +155,12 @@ export function CheckoutView(props: CheckoutViewProps) {
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // doble clic o Enter repetido mientras se guarda el perfil o se crea el pedido: un solo perfil y un solo pedido
-    if (busyRef.current || !provider) return;
+    // doble clic o Enter repetido mientras se guarda el perfil, se crea el pedido o se abre la ventana del Paybox: un solo perfil, un solo
+    // pedido y un solo clic en #pay
+    if (busyRef.current || !provider || payboxOpening) return;
     busyRef.current = true;
     setProfileNotice(null);
+    setPayPalError(null);
     try {
       await (provider === 'PAYPAL' ? payWithPayPal() : payWithPagoPlux());
     } finally {
@@ -165,12 +169,18 @@ export function CheckoutView(props: CheckoutViewProps) {
     }
   };
 
-  const choosePayPal = () => {
-    focusAfter.current = 'pay';
-    setProvider('PAYPAL');
+  /** Otro medio: el error de un intento con PayPal ya no habla de lo que hay en pantalla. */
+  const chooseProvider = (next: CheckoutProvider) => {
+    setPayPalError(null);
+    setProvider(next);
   };
 
-  const working = busy !== null || phase === 'loading';
+  const choosePayPal = () => {
+    focusAfter.current = 'pay';
+    chooseProvider('PAYPAL');
+  };
+
+  const working = busy !== null || phase === 'loading' || payboxOpening;
   const errorAlert = (phase === 'error' || phase === 'ready') && error ? (
     <Alert tone="danger" action={error.restartable ? (
       <div className="grid gap-4">
@@ -179,8 +189,8 @@ export function CheckoutView(props: CheckoutViewProps) {
       </div>
     ) : undefined}>{errorMessage(t, error)}</Alert>
   ) : null;
-  const opening = phase === 'ready' && manualOpen && provider === 'PAGOPLUX';
-  const payLabel = provider === 'PAYPAL' ? t('pay.paypal') : opening ? t('pay.open') : t('pay.pagoPlux', { amount: formatUsd(summary.amountCents, locale) });
+  const openByHand = phase === 'ready' && manualOpen && provider === 'PAGOPLUX';
+  const payLabel = provider === 'PAYPAL' ? t('pay.paypal') : openByHand ? t('pay.open') : t('pay.pagoPlux', { amount: formatUsd(summary.amountCents, locale) });
   const change = changeText();
 
   function changeText(): string | null {
@@ -210,15 +220,16 @@ export function CheckoutView(props: CheckoutViewProps) {
             {profileNotice ? <Alert tone="warning">{t(`billing.${profileNotice}`)}</Alert> : null}
             {payPalError ? <Alert tone="danger">{payPalError}</Alert> : null}
             <div className="grid gap-5">
-              <MethodPicker methods={methods} value={provider} onChange={setProvider} disabled={working} />
+              <MethodPicker methods={methods} value={provider} onChange={chooseProvider} disabled={working} />
               {change ? <p className="text-sm text-fg-muted">{change}</p> : null}
             </div>
             {provider === 'PAGOPLUX' ? (
               <BillingSection billing={billing} tenantName={tenantName} disabled={working}
-                onPayWithPayPal={methods.some((m) => m.provider === 'PAYPAL' && m.available) ? choosePayPal : null} />
+                onPayWithPayPal={methods.some((m) => m.provider === 'PAYPAL' && m.available) ? choosePayPal : null}
+                payPalAtJoinHref={purpose === 'MEMBERSHIP' && props.membershipPayPal ? back : null} />
             ) : null}
             <div className="grid gap-4">
-              {opening ? <p className="text-sm text-fg-default">{t('pay.openHelp')}</p> : null}
+              {openByHand ? <p className="text-sm text-fg-default">{t('pay.openHelp')}</p> : null}
               <Button id="pagar-submit" type="submit" size="lg" loading={working} leading={<Lock className="size-icon" strokeWidth={1.75} aria-hidden />} className="w-full">{payLabel}</Button>
               <p className="text-center text-xs text-pretty text-fg-muted">{provider === 'PAGOPLUX' ? t('pay.secure') : t('pay.paypalNote')}</p>
               {provider === 'PAGOPLUX' && locale !== 'es' ? <p className="text-center text-xs text-fg-muted">{t('pay.spanishOnly')}</p> : null}

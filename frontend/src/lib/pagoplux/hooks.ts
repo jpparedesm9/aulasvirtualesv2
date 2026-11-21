@@ -141,7 +141,8 @@ export interface CheckoutOptions {
  * pestaña guardó antes de un reclamo que no llegó a aceptarse). Mientras se espera el resultado (`processing`), salir pide confirmación.
  *
  * Un solo clic (spec §5.2): `submit` crea el pedido, inicia el Paybox y lo abre él mismo (clic programado en `#pay`), sin pantalla
- * intermedia. Si a los `openTimeoutMs` la ventana no se pintó, `manualOpen` pide a la vista un botón para abrirla a mano (`open`). La fase
+ * intermedia. Mientras se espera la ventana, `opening` es verdadero (la vista mantiene el botón ocupado: otro clic volvería a pulsar `#pay`).
+ * Si a los `openTimeoutMs` la ventana no se pintó, `manualOpen` pide a la vista un botón para abrirla a mano (`open`). La fase
  * sigue en `ready` mientras haya un pedido listo: una ventana cerrada o un `onAuthorize` sin `succeeded` (que deja `error.kind ===
  * 'callback'`) no pierde nada, y otro `submit` con el mismo pagador reabre ese pedido; con otro pagador crea uno nuevo (`Data.reload`).
  */
@@ -151,6 +152,8 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
   const [notice, setNotice] = useState<CheckoutNotice | null>(null);
   const [intentId, setIntentId] = useState<string | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
+  /** Desde `launch` hasta ver la ventana del Paybox o pasar al botón manual: la vista mantiene ocupado el botón de pago. */
+  const [windowOpening, setWindowOpening] = useState(false);
   const alive = useRef(true);
   const currentIntent = useRef<string | null>(null);
   const claimed = useRef(false);
@@ -168,6 +171,7 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     if (o.timer !== null) clearTimeout(o.timer);
     o.frame = null;
     o.timer = null;
+    setWindowOpening(false);
   }, []);
 
   /** El pedido listo deja de serlo (pago en curso, reanudación, error, otro pedido): ni apertura pendiente ni botón manual. */
@@ -203,15 +207,16 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
   const launch = useCallback(() => {
     stopOpening();
     setError(null);
+    setWindowOpening(true);
     const started = Date.now();
     let retried = false;
     const click = () => document.getElementById('pay')?.click();
     const watch = () => {
       opening.current.timer = null;
       if (!alive.current) return;
-      if (payboxOpened()) { setManualOpen(false); return; }
+      if (payboxOpened()) { setManualOpen(false); setWindowOpening(false); return; }
       const elapsed = Date.now() - started;
-      if (elapsed >= openTimeoutMs) { setManualOpen(true); return; }
+      if (elapsed >= openTimeoutMs) { setManualOpen(true); setWindowOpening(false); return; }
       if (!retried && elapsed >= OPEN_RETRY_MS) {
         retried = true;
         click();
@@ -444,5 +449,5 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     if (readyPayer.current) launch();
   }, [launch]);
 
-  return { phase, error, notice, intentId, manualOpen, submit, open, restart };
+  return { phase, error, notice, intentId, manualOpen, opening: windowOpening, submit, open, restart };
 }

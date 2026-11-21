@@ -104,6 +104,39 @@ describe('usePagoPluxCheckout', () => {
     expect(intentPosts(calls)).toHaveLength(1);
   });
 
+  it('opening is true from the launch until the window shows up or the manual fallback takes over', async () => {
+    mockApi();
+    const { modal, clicks } = anchors({ paints: false });
+    const { result } = renderCheckout({ openTimeoutMs: 200 });
+    expect(result.current.opening).toBe(false);
+    await act(() => result.current.submit(PAYER));
+    // abriéndose: la vista mantiene el botón ocupado para que otro clic no vuelva a pulsar #pay
+    expect(result.current.opening).toBe(true);
+    await waitFor(() => expect(clicks).toHaveBeenCalled());
+    expect(result.current.opening).toBe(true);
+    // sin ventana al agotar la espera: deja de estar abriéndose y pasa al botón manual
+    await waitFor(() => expect(result.current.manualOpen).toBe(true));
+    expect(result.current.opening).toBe(false);
+    // abrir a mano vuelve a estar abriéndose hasta que la ventana aparece
+    clicks.mockImplementation(() => { modal.appendChild(document.createElement('div')); });
+    act(() => result.current.open());
+    expect(result.current.opening).toBe(true);
+    await waitFor(() => expect(result.current.opening).toBe(false));
+    expect(result.current.manualOpen).toBe(false);
+  });
+
+  it('a payment that starts while opening is no longer opening', async () => {
+    mockApi();
+    anchors({ paints: false });
+    const { result } = renderCheckout({ openTimeoutMs: 400 });
+    await act(() => result.current.submit(PAYER));
+    expect(result.current.opening).toBe(true);
+    const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
+    act(() => data.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-1' }));
+    expect(result.current.opening).toBe(false);
+    expect(result.current.phase).toBe('processing');
+  });
+
   it('samePayerReopensWithoutNewIntent', async () => {
     const calls = mockApi();
     const { modal, clicks } = anchors();
