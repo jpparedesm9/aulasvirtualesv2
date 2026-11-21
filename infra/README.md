@@ -92,8 +92,9 @@ nada se revierte solo ni se imprime ayuda**.
 
 | Comando | Qué hace |
 | --- | --- |
-| `infra/bin/deploy.sh <etiqueta> [--image FILE] [--yes] [--dry-run]` | `git fetch --tags` + `git checkout -f <etiqueta>`, respaldo `pre-deploy-<etiqueta>`, aviso de migraciones *breaking*, build de la imagen `aulasvirtuales/backend:<etiqueta>` en el servidor (o `docker load -i FILE`), una réplica para migrar, escalado a `APP_REPLICAS`, humo de **solo lectura** y Caddy si cambió. `--dry-run` imprime los pasos sin tocar nada |
-| `infra/bin/rollback.sh [etiqueta]` | vuelve a la etiqueta indicada o a la de `/opt/aulasvirtuales-env/.previous`, **sin reconstruir** (usa la imagen local); se niega si el esquema ya aplicado no es compatible |
+| `infra/bin/deploy.sh <etiqueta> [--build \| --image FILE] [--yes] [--dry-run]` | `git fetch --tags` + `git checkout -f <etiqueta>`, respaldo `pre-deploy-<etiqueta>`, aviso de migraciones *breaking*, descarga y comprobación de la imagen `<IMAGE_REGISTRY_REPO>:<etiqueta>` (publicada antes con `make release`) y reetiquetado como `aulasvirtuales/backend:<etiqueta>`; en emergencia `--build` compila en el servidor y `--image FILE` hace `docker load -i`; una réplica para migrar, escalado a `APP_REPLICAS`, humo de **solo lectura** y Caddy si cambió. `--dry-run` imprime los pasos sin tocar nada |
+| `infra/bin/release.sh <etiqueta> [--force] [--dry-run]` (`make release TAG=vX.Y.Z`) | **en tu máquina, no en el servidor**: comprueba que la etiqueta es el mismo commit en el clon y en `origin`, construye el backend para `linux/amd64` desde una copia limpia de la etiqueta y lo sube a `IMAGE_REGISTRY_REPO:<etiqueta>`; no pisa una etiqueta ya publicada salvo `--force` (`FORCE=1`). No ejecuta `docker login` ni crea credenciales. `docs/deploy.md` §6.5.1 y §6.5.5 |
+| `infra/bin/rollback.sh [etiqueta]` | vuelve a la etiqueta indicada o a la de `/opt/aulasvirtuales-env/.previous`, **sin reconstruir**: usa la imagen local (la comprueba) o, si falta y hay `IMAGE_REGISTRY_REPO`, la descarga del registro; se niega si el esquema ya aplicado no es compatible |
 | `infra/bin/status.sh` | versiones, salud, disco, edad del último respaldo; sale con 1 y avisa a Healthchecks si algo está mal |
 | `infra/bin/backup.sh <etiqueta>` · `restore.sh` · `restore-check.sh` · `install-cron.sh` | respaldos y restauración: ver `infra/bin/README.md` |
 
@@ -127,4 +128,5 @@ tmux new -A -s deploy
 bash infra/bin/test/in-docker.sh        # todo, en un alpine desechable con age, rclone y psql (necesita Docker)
 bash infra/bin/test/migrations_test.sh  # solo detección de migraciones (bash + git)
 bash infra/bin/test/deploy_test.sh      # solo deploy.sh y rollback.sh con docker falso (bash + git)
+bash infra/bin/test/release_test.sh     # solo release.sh con docker y git falsos (bash + git)
 ```

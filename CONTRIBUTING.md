@@ -70,6 +70,14 @@ git tag -a v1.4.0 -m "v1.4.0: reuniones, ..."   # etiqueta anotada sobre el comm
 git push origin v1.4.0                          # el servidor hace git fetch --tags (clon con deploy key de solo lectura)
 ```
 
+Después de subir la etiqueta y **antes de desplegar**, publica la imagen del backend en el registro (desde tu máquina, con sesión iniciada en `ghcr.io`):
+
+```bash
+make release TAG=v1.4.0
+```
+
+El servidor descarga esa imagen en lugar de compilarla; si no está publicada, `deploy.sh` se detiene antes de tocar nada.
+
 Cada etiqueta lleva su entrada en `CHANGELOG.md`: **una línea por módulo**. Despliegue: backend primero
-(`infra/bin/deploy.sh vX.Y.Z` en el servidor, `docs/deploy.md` §6.5) y los Workers de Cloudflare después
+(`make release TAG=vX.Y.Z` en tu máquina y `infra/bin/deploy.sh vX.Y.Z` en el servidor, `docs/deploy.md` §6.5) y los Workers de Cloudflare después
 (`make deploy-workers` desde tu máquina; `WORKERS=media` añade el Worker de vídeo).

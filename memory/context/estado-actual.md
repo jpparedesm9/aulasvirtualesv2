@@ -8,6 +8,29 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
+## Imagen del backend en un registro — CONSTRUIDA EN LA RAMA, SIN FUSIONAR NI DESPLEGAR (2026-11-21)
+
+**Rama:** `worktree-registro-imagenes` (worktree `.claude/worktrees/registro-imagenes`; commits locales, sin push). Decisión: [[0139-imagen-del-backend-en-un-registro]]; spec `docs/superpowers/specs/2026-11-21-registro-de-imagenes-diseno.md`; plan `docs/superpowers/plans/2026-11-21-registro-de-imagenes.md`.
+
+**Hecho (Tareas 1 a 5 del plan):** `infra/bin/release.sh` y `make release TAG=vX.Y.Z` (publica la imagen de una etiqueta en `IMAGE_REGISTRY_REPO`); `deploy.sh <etiqueta>` descarga, comprueba (arquitectura y commit) y reetiqueta la imagen, con `--build` e `--image <tar>` de emergencia y la comprobación previa del registro antes del respaldo; `rollback.sh` descarga la imagen si falta y comprueba la local; `backend/Dockerfile` con `FROM --platform=$BUILDPLATFORM`; pruebas `deploy_test.sh` y `release_test.sh`; runbook (`docs/deploy.md` §6.5, §6.5.1, §6.5.3 y la subsección nueva §6.5.5), `infra/README.md`, `CONTRIBUTING.md`, `infra/.env.example` y `CHANGELOG.md`.
+
+**No verificado:** **nada se ha ejecutado contra GHCR ni contra el servidor** (las pruebas usan un `docker` falso). **El ensayo real de compilación no se pudo hacer el 2026-11-21:** el Docker Desktop de la máquina del operador no resolvía imágenes de Docker Hub (`resolve image config for docker.io/docker/dockerfile:1` colgado, aunque el equipo sí llegaba al registro), así que `FROM --platform=$BUILDPLATFORM` y `--provenance=false --sbom=false --load` no han corrido nunca de verdad. Tampoco se sabe aún qué tipo de token admite GHCR (se cree que solo los «clásicos»).
+
+**Falta del usuario, en este orden (`docs/deploy.md` §6.5.5):**
+1. Ensayo real de compilación (`docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load …`, comprobar `amd64` y `java -version` 21).
+2. Crear dos tokens de GitHub: escritura para su máquina, solo lectura para el servidor.
+3. `docker login ghcr.io --password-stdin` en su máquina y en el servidor.
+4. Añadir `IMAGE_REGISTRY_REPO` al `.env` de producción.
+5. Ensayo sin riesgo: `make release` de la versión en marcha y, en el servidor, `docker manifest inspect` y `docker pull` a mano, sin desplegar.
+6. Publicar también la versión de `.previous`.
+Además: el primer despliegue de la versión que trae este cambio (y el siguiente a un rollback a una versión anterior) todavía compila en el servidor, porque corre el `deploy.sh` de la etiqueta anterior. Después hay que fusionar la rama, etiquetar y publicar.
+
+### Revisión de despliegue del 2026-11-21 (solo lectura; las notas se escribieron en otra copia del repositorio, un `main` local atrasado, y se recogen aquí)
+- **Veredicto:** la aplicación ya corre con varias réplicas y está bien preparada; la infraestructura es de un solo servidor (imagen construida en el servidor, scripts atados a `docker compose`, Postgres y Caddy únicos). La instalación de desarrollo es un comando (`make up`); la primera instalación de producción es larga y manual, y una segunda instalación con otro dominio exige editar archivos versionados.
+- **Orden acordado con el usuario:** (1) imagen en un registro (este trabajo), (2) instalador de primera vez y configuración de los Workers por variables, (3) Postgres fuera del compose, (4) orquestador.
+- Kubernetes se valoró como hipótesis: adaptar la aplicación es un salto pequeño; Postgres, los respaldos y operar el clúster son el salto grande, y sobre un solo servidor físico no da alta disponibilidad. **Sin decisión.**
+- Hallazgos de detalle (pooler, techo de conexiones, límites por réplica, archivos con el dominio escrito): [[aprendizajes]].
+
 ## PagoPlux: la página no reconocía el pago aprobado del Paybox — `v2.17.2` DESPLEGADA EN PRODUCCIÓN (2026-11-21)
 
 **Pedido del usuario:** tras la prueba con captura, «Sí, publica y despliega». **Qué se vio** (institución `testing`, Visa de éxito `…8783`, el usuario tecleó la tarjeta y yo pulsé «Completar Pago» y «SUBMIT» con el OTP 1234 que muestra el propio desafío): con `v2.17.1` aparece el 3DS de AnyBank y **el sandbox aprueba** («PAGO REALIZADO CORRECTAMENTE», 7,00 US$) y el aviso `PAGADO` llega al webhook; **pero la página decía «PagoPlux no confirmó el pago»**, no reclamaba y el pedido seguía `PENDING` con el aviso sin casar. La captura del mensaje real en el navegador (mensajes del iframe y argumento de `onAuthorize`, solo forma y longitudes) dio `{ code, description: «Transacción procesada correctamente.», status: 'succeeded', detail: { id_transaccion (UUID de 36), state: 'PAGADO', token, clientID, … } }`: **el `id_transaccion` va dentro de `detail`** y el hook lo buscaba en el nivel superior. Es el UUID del aviso (`2cab8bb5…` en el mensaje y `2cab8bb5-1094-…` en el aviso de la base), así que el reclamo casa por ese id. Tras el éxito el Paybox manda además `{ modal: 'modalclose', process: … }` (sin `status`) y `{ status_payment: 'paid', detail }` un instante antes (solo lo atiende `onCatchResponse`, que no se pasa).
