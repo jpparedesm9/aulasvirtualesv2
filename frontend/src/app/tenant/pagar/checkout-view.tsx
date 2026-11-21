@@ -43,7 +43,7 @@ export interface CheckoutViewProps {
   resumeIntent?: string;
   /** Solo `PLAN`: fuente del plan de pago vigente; con PayPal se explica el cambio (crédito y primer cobro). `null`/ausente: sin plan de pago. */
   currentPlanSource?: SubscriptionSource | null;
-  /** Solo `MEMBERSHIP`: PayPal está configurado para la membresía (se elige al unirse): la pista para quien no tiene cédula ni RUC lo dice. */
+  /** Solo `MEMBERSHIP` sin sesión: PayPal está configurado (se elige en `/unirse`): la pista para quien no tiene cédula ni RUC enlaza allí. */
   membershipPayPal?: boolean;
   pollMs?: number;
   pollTimeoutMs?: number;
@@ -52,6 +52,11 @@ export interface CheckoutViewProps {
 
 /** Tras `location.assign` el navegador aún tarda en salir: el botón sigue ocupado ese rato para que un segundo clic no repita el checkout. */
 const NAVIGATION_HOLD_MS = 5000;
+/**
+ * Alta pública: quien no tiene cédula ni RUC vuelve aquí a elegir PayPal. Con sesión (renovación o alta con sesión) el medio ya quedó
+ * fijado en la suscripción y no hay pista.
+ */
+const JOIN_PATH = '/unirse';
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** El medio recordado no cambia mientras la página está abierta: no hay a qué suscribirse. */
 const noSubscription = () => () => {};
@@ -226,7 +231,7 @@ export function CheckoutView(props: CheckoutViewProps) {
             {provider === 'PAGOPLUX' ? (
               <BillingSection billing={billing} tenantName={tenantName} disabled={working}
                 onPayWithPayPal={methods.some((m) => m.provider === 'PAYPAL' && m.available) ? choosePayPal : null}
-                payPalAtJoinHref={purpose === 'MEMBERSHIP' && props.membershipPayPal ? back : null} />
+                payPalAtJoinHref={purpose === 'MEMBERSHIP' && !signedIn && props.membershipPayPal ? JOIN_PATH : null} />
             ) : null}
             <div className="grid gap-4">
               {openByHand ? <p className="text-sm text-fg-default">{t('pay.openHelp')}</p> : null}

@@ -1184,20 +1184,31 @@ describe('CheckoutView', () => {
       expect(window.sessionStorage.getItem('checkout:last')).toBeNull();
     });
 
-    it('membership with PayPal configured tells whoever has no cédula or RUC to go back and choose it when joining', async () => {
+    const MEMBERSHIP_SUMMARY: CheckoutSummary = { title: 'Club', lines: [], amountCents: 1500, taxIncluded: false, recurrence: 'MEMBERSHIP' };
+
+    it('a public membership sign-up with PayPal configured links back to /unirse for whoever has no cédula or RUC', async () => {
       mockApi();
-      const membership = { purpose: 'MEMBERSHIP' as const, purposeRef: 'sub-1', scope: 'PERSONAL' as const, returnTo: '/profile/membership',
-        summary: { title: 'Club', lines: [], amountCents: 1500, taxIncluded: false, recurrence: 'MEMBERSHIP' as const } };
-      const first = renderView({ ...membership, membershipPayPal: true });
+      const anonymous = { purpose: 'MEMBERSHIP' as const, purposeRef: 'sub-1', signedIn: false, scope: null, profiles: null, prefill: undefined,
+        returnTo: '/unirse/retorno?sub=3f0c9a52-7d1e-4b6a-9c2f-0e8d7b6a5c4d', summary: MEMBERSHIP_SUMMARY };
+      const first = renderView({ ...anonymous, membershipPayPal: true });
       expect(screen.getByText(/No tienes cédula ni RUC/)).toBeInTheDocument();
-      // navegación completa al regreso (la CSP de pago no sale de /pagar): un enlace, no un botón
-      expect(screen.getByRole('link', { name: 'Vuelve y elige PayPal al unirte.' })).toHaveAttribute('href', '/profile/membership');
+      // a la página de alta, donde se elige PayPal (no al regreso del pago); navegación completa: la CSP de pago no sale de /pagar
+      expect(screen.getByRole('link', { name: 'Vuelve y elige PayPal al unirte.' })).toHaveAttribute('href', '/unirse');
       expect(screen.queryByRole('button', { name: 'Paga con PayPal' })).toBeNull();
       await expectNoA11yViolations(first.container);
       first.unmount();
 
-      renderView(membership);
+      // sin PayPal configurado, nada
+      renderView(anonymous);
       expect(screen.queryByText(/No tienes cédula ni RUC/)).toBeNull();
+    });
+
+    it('a signed-in membership checkout never shows the PayPal hint (its method is already fixed)', () => {
+      mockApi();
+      renderView({ purpose: 'MEMBERSHIP', purposeRef: 'sub-1', scope: 'PERSONAL', returnTo: '/profile/membership', summary: MEMBERSHIP_SUMMARY, membershipPayPal: true });
+      expect(screen.getByLabelText(/^Identificación/)).toBeInTheDocument();
+      expect(screen.queryByText(/No tienes cédula ni RUC/)).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Vuelve y elige PayPal al unirte.' })).toBeNull();
     });
 
     it('planChangeWithPayPalExplainsTheCredit', async () => {

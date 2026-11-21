@@ -225,7 +225,7 @@ export interface BillingSectionProps {
   /** Con PayPal disponible para este producto: la pista para quien no tiene cédula ni RUC lo elige. */
   onPayWithPayPal: (() => void) | null;
   /**
-   * Membresía con PayPal configurado (aquí solo se paga con PagoPlux): la pista enlaza al regreso, donde se elige PayPal al unirse.
+   * Alta pública de membresía con PayPal configurado (aquí solo se paga con PagoPlux): la pista enlaza a `/unirse`, donde se elige PayPal.
    * Navegación completa (`<a href>`): la CSP de pago no sale de `/pagar`.
    */
   payPalAtJoinHref?: string | null;
