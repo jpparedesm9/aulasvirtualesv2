@@ -68,6 +68,9 @@ Estado (2026-11-19): **Plan 1 construido en la rama (tareas 1–16), sin integra
 
 ## Borrador de respuesta a PagoPlux (NO enviado)
 
+> [!warning] Primero el bloqueo del sandbox
+> Las tarjetas de «Éxito» de la guía son rechazadas («Transacción no permitida», 2026-11-21): el correo corto para PagoPlux está en [[0009-correo-pagoplux-rechazo-sandbox]]. Este borrador general va aparte o después.
+
 > [!example] Para revisar y completar antes de enviar
 > **Asunto:** Integración Botón de pagos — modalidad y consultas técnicas
 >
