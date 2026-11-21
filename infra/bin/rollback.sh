@@ -122,7 +122,7 @@ main() {
       manual_way_back "$TARGET"
       die "no hay etiqueta destino utilizable; si fue un primer despliegue, sigue docs/deploy.md §6.12, paso 5"
     fi
-    die "la etiqueta $TARGET no existe en el clon local (rollback.sh no usa la red; haz git fetch --tags si hace falta)"
+    die "la etiqueta $TARGET no existe en el clon local (rollback.sh no trae etiquetas del remoto; ejecuta antes la orden fetch --tags del control de versiones)"
   fi
   REPLICAS="$(app_replicas)"
   WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/av-rollback.XXXXXX")" || die "no se pudo crear un directorio temporal"

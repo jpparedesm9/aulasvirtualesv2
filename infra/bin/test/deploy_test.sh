@@ -499,6 +499,13 @@ run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
 t "[tar-sin-marca] despliega con 0" rc_is 0
 t "[tar-sin-marca] avisa de la marca de commit que falta" out_has 'aviso: la imagen .* no trae la marca org\.opencontainers\.image\.revision'
 t "[tar-sin-marca] APP_VERSION=v0.0.2" env_is v0.0.2
+scenario tar-con-marca
+: > "$S/imagen.tar"
+EXTRA_ENV=(FAKE_LOADED_REF=aulasvirtuales/backend:v0.0.2)
+run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
+t "[tar-con-marca] despliega con 0" rc_is 0
+t "[tar-con-marca] APP_VERSION=v0.0.2" env_is v0.0.2
+t "[tar-con-marca] la marca coincide: sin aviso" out_hasnt 'no trae la marca'
 scenario tar-pisa-restaura
 : > "$S/imagen.tar"
 EXTRA_ENV=(FAKE_LOADED_REF=aulasvirtuales/backend:v0.0.2 FAKE_ARCH=arm64 FAKE_IMAGE_ID=sha256:antes)
@@ -745,6 +752,7 @@ t "[rb-sin-registro] se niega" rc_not0
 t "[rb-sin-registro] no descarga" nolines 'docker pull'
 t "[rb-sin-registro] dice que no existe la imagen local" out_has 'no existe la imagen local'
 t "[rb-sin-registro] ofrece --build" out_has -- '--build'
+t "[rb-sin-registro] sugiere deploy.sh con --build" out_has 'deploy\.sh .*--build'
 t "[rb-sin-registro] antes del checkout" nolines 'checkout'
 t "[rb-sin-registro] el .env no cambia" env_is v0.0.2
 # Imagen local presente: se comprueba (arquitectura siempre; commit solo si trae la marca).
@@ -768,6 +776,7 @@ run rollback.sh v0.0.1
 t "[rb-local-commit] se niega" rc_not0
 t "[rb-local-commit] explica el commit" out_has 'commit'
 t "[rb-local-commit] el .env no cambia" env_is v0.0.2
+t "[rb-local-commit] el árbol sigue en v0.0.2" head_is v0.0.2
 scenario rb-unknown "v0.0.2"; with_tags
 FLYWAY=40
 run rollback.sh v9.9.9
