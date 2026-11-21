@@ -1,6 +1,6 @@
 # Checkout único y perfiles de facturación — diseño
 
-Fecha: 2026-11-21 · Estado: **aprobado por el dueño el 2026-11-21 (con perfiles personales incluidos)** · Rama: `claude/checkout-unico-perfiles-facturacion` (sale de `origin/main` `ed384286`, v2.16.3)
+Fecha: 2026-11-21 · Estado: **aprobado por el dueño el 2026-11-21 (con perfiles personales incluidos) e implementado en la rama** (commits `ad2919d8..1c683479`, sin fusionar ni desplegar; ADR-0136 y ADR-0137; enmiendas al final) · Rama: `claude/checkout-unico-perfiles-facturacion` (sale de `origin/main` `ed384286`, v2.16.3)
 
 Sigue a `2026-11-18-pagoplux-diseno.md` (pedidos, Paybox, liquidación por aviso) y **enmienda su §4.2** («los datos personales del pagador no se guardan»).
 
@@ -227,3 +227,23 @@ Además: accesibilidad con teclado y lector (radios, foco al cambiar de estado, 
 ## 8. Queda a criterio de quien lo construye
 
 Nombres de componentes y de claves de traducción; forma exacta del JSON cifrado; si el diálogo de gestión de `/admin/billing` reutiliza el formulario del checkout tal cual; el arte de los logotipos; el orden de las tareas del plan.
+
+## 9. Enmiendas durante la implementación
+
+Decisiones del controlador durante la ejecución que cambian lo escrito arriba (una línea cada una):
+
+- §5.3: la API de perfiles nombra los campos rechazados `payer.<campo>` (también `payer.identification` si el tipo no coincide), `label` y `consent`.
+- §5.3: la casilla «Guardar estos datos para futuras compras» **nunca** nace marcada, en ningún flujo; «Añadir otro» y «Usar otros datos solo esta vez» se funden en «Usar otros datos», con la casilla sin marcar.
+- §5.3: la edición en línea del checkout no tiene «Guardar cambios» ni «Borrar»: se guarda con el clic de pagar (la pantalla lo dice), se puede usar lo editado solo esa vez y borrar vive en el gestor de perfiles.
+- §5.3: los perfiles que ya no se descifran (p. ej. tras rotar la clave maestra) se listan como `readable: false`, se pueden borrar y cuentan para el tope de 5.
+- §5.3: las reglas de forma del pagador salen de una sola fuente: las anotaciones de Bean Validation de `PayerData` (las mismas que el cuerpo del pago) más `PayerRules`.
+- §5.3: tras guardar, el checkout paga con los datos que devuelve el servidor (ya normalizados), y un guardado que falló no se reintenta en ese checkout.
+- §5.3: el diálogo de gestión no recibe el nombre de la institución (texto «esta institución»).
+- §5.2: un plan que no se vende responde lo que ya lanza `SubscriptionService.purchasable` (422 o 404), no siempre 404; el frontend trata todo 4xx de `checkout/options` como «no encontrado».
+- §5.2: los motivos de un medio no disponible reflejan la función que de verdad rechaza: PayPal ⇒ `SCHEDULED_CHANGE` o `PAGOPLUX_PREPAID`; PagoPlux ⇒ `PAYPAL_ACTIVE` o `PAGOPLUX_OTHER_PLAN`.
+- §5.2: el motivo de un medio deshabilitado se lee con contraste normal (no atenuado con la tarjeta).
+- §5.2: el botón de pago queda ocupado mientras se abre el Paybox (hasta 2 s); se mantiene el segundo clic automático a los 300 ms.
+- §5.2 y §5.6: pagador extranjero sin tipo «Pasaporte»: en `PLAN`/`PACK`, «¿No tienes cédula ni RUC? Paga con PayPal» si PayPal está disponible; en el alta pública de membresía, un enlace a `/unirse` para elegir PayPal; con sesión en membresía, sin pista.
+- §5.6: el resumen de membresía lee la oferta sin caché y respeta `enabled` y `pagoPluxEnabled`.
+- §5.4: el RUC de persona natural admite cualquier establecimiento distinto de `000` (las pruebas que codificaban «solo 001» se actualizaron).
+- §7: el crecimiento de `/admin/billing` (+0,47 KB gzip) se acepta.

@@ -63,6 +63,8 @@ Tabla **global sin RLS ni GRANT** (dinero; fuera del respaldo de la institución
 
 **Los datos personales del pagador (nombre, teléfono, dirección, correo) no se guardan.** Se piden en la propia página de pago (§7), viajan en la respuesta de creación del pedido y el navegador los pasa al Paybox. Solo se guarda el HMAC de la identificación.
 
+> **Enmienda 2026-11-21 ([[0137-perfiles-de-facturacion-guardados-con-consentimiento]]):** el pedido sigue sin guardarlos, pero con consentimiento expreso se pueden guardar cifrados como perfiles de facturación (`billing_profile`, V64; spec `2026-11-21-checkout-unico-y-perfiles-de-facturacion-diseno.md` §5.3).
+
 ### 4.3 Aviso recibido `pagoplux_event`
 
 Tabla global sin `tenant_id`. `id` uuid, `transaction_id` text, `state` text, `amount_cents` int, `client_id_hash` text, `card_issuer`, `card_type`, `tipo_pago`, `voucher` (`token`), `paid_at` timestamptz (de `fecha`, zona `America/Guayaquil`), `received_at`, `intent_id` uuid null, `processed_at` null, `note` null. **UNIQUE `(transaction_id, state)`** = idempotencia (el aviso no trae id de evento). No se guarda el cuerpo crudo ni nombre/identificación en claro.

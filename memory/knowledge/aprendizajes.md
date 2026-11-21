@@ -1,12 +1,24 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-20
+actualizado: 2026-11-21
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## Checkout único y perfiles de facturación: lo que enseñó unir el pago en una página (2026-11-21) — ver [[0136-checkout-unico-en-pagar]] y [[0137-perfiles-de-facturacion-guardados-con-consentimiento]]
+- **La CSP es por documento: un checkout que necesita una CSP relajada tiene que ser una página, no un modal.** El Paybox necesita scripts de PagoPlux, jQuery y marcos de 3DS; un diálogo sobre `/admin/billing` obligaría a relajar la CSP de toda la aplicación o a meter el pago en un iframe. Antes de proponer «más inmediato en un panel», mirar qué cabeceras exige el proveedor y en qué documento quedarían.
+- **Una tabla con RLS forzada dentro de un módulo cuyas otras tablas son globales es correcto si el dato lo pide; dejarlo escrito en la cabecera de la migración.** `billing_profile` es dato personal de una institución (RLS `ENABLE` + `FORCE`) mientras `payment_intent` o `billing_payment` son globales sin RLS; la cabecera de V64 lo explica y `RlsInvariantTest` y `BackupFlowTest` obligan a clasificar la tabla nueva (aislada y excluida del respaldo). Ojo al copiar el patrón del vecino.
+- **Una casilla de consentimiento nunca nace marcada, y hay que revisarlo en cada flujo, no en uno.** El implementador la dejó marcada en «Añadir otro» y la revisión lo cazó. Regla escrita en las restricciones globales del plan («en ningún flujo») y una prueba por flujo; e2e que comprueba que la casilla llega sin marcar.
+- **El motivo de una opción deshabilitada se pinta fuera del elemento atenuado.** Con la tarjeta del medio al 50 % de opacidad, el motivo («Cancela antes tu suscripción de PayPal») también quedaba ilegible: lo que explica por qué no se puede usar debe leerse con contraste normal.
+- **Un reenvío mientras se reclama un pago no debe pisarlo.** Si la persona vuelve a pulsar con otro pagador mientras el Paybox ya entregó un pago del pedido anterior, crear el pedido nuevo no puede tapar el que está en curso: manda el pago que ya empezó (arreglo de la tarea 5).
+- **Lo que el servidor normaliza al guardar es lo que hay que reenviar después, o las comprobaciones de «mismo pagador» fallan.** El primer clic mandaba lo tecleado (`17-1003406 5`), el perfil guardado volvía saneado (`1710034065`), el segundo clic ya no era «el mismo pagador» y cerrar y reabrir el Paybox creaba un pedido nuevo (gastando el tope por hora). Tras guardar, se paga con los datos devueltos por el servidor; y un guardado que falló no se reintenta en cada clic.
+- **Las filas cifradas deben seguir listándose y borrándose cuando ya no se descifran.** Saltarlas tras rotar la clave las volvía invisibles, imborrables y contando para el tope de 5 (409 para siempre). Marcador `readable: false` con id y etiqueta, borrar sin descifrar y reescribir con la clave actual al editar. Toda tabla con `SecretBox` debería decir qué pasa con sus filas al rotar `SETTINGS_MASTER_KEY`.
+- **Una carpeta nueva en `public/` hay que excluirla del `matcher` del proxy.** `public/payments/*.svg` pasaba por `src/proxy.ts`, se reescribía a la aplicación de la institución y daba 404 en todos los entornos con proxy; las pruebas unitarias no lo veían, el e2e sí (`naturalWidth > 0`). Al añadir activos estáticos, añadir la carpeta al `matcher` con su prueba en `proxy.test.ts`.
+- **En una rejilla de dos columnas, `items-start` cuando un campo de la fila lleva línea de ayuda o error.** El `grid` estira los dos `Field` al alto de la fila y empuja el control del más corto (~12 px). Se arregla en la rejilla, no cambiando `Field` en toda la aplicación; jsdom no mide, así que la prueba afirma la clase.
+- **Dos reglas de forma «iguales» divergen si viven en dos sitios: una sola fuente y una prueba de paridad.** El pago validaba el correo con `@Email` y el perfil solo con `PayerRules`: `juan..perez@empresa.com` se guardaba y fallaba al pagar. Las mismas anotaciones en `PayerData` y `PayerBody` (con las constantes de `PayerRules`) y `PayerConstraintsParityTest` las comparan campo a campo.
 
 ## PayPal, el cobro huérfano: lo que enseñó cerrar una fila que el otro lado aún puede cobrar (2026-11-20) — ver [[0135-paypal-cobro-huerfano-sobre-membresia-cerrada]] y [[backlog]]
 - **Un «ruling» citado en el backlog no es el código: leer el mecanismo antes de justificar la urgencia.** El ítem decía que «el cierre a los 15 min de las `PENDING` de PayPal (Ruling 14)» hacía el huérfano más alcanzable; no existe tal cierre: los 15 min son `MembershipJoinService.PAYPAL_SWITCH_MIN_AGE`, una guarda que **se niega** a cerrar una `PENDING` joven. Los cierres reales (barrido de 24 h, `RESUME_MAX_AGE` de 20 h, cambio a PagoPlux, suspensiones) se enumeraron con `git grep` de los llamadores de `closeNow`. Cuando una nota diga «el ruling N hace X», buscar la constante que lo implementa antes de copiar la frase.

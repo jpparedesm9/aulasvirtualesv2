@@ -490,7 +490,7 @@ Después redesplegar el Worker público con `APP_MODE` quitado de `vars` (modo `
 
 ### 6.10 Rotación de la clave maestra
 
-Cambiar `SETTINGS_MASTER_KEY` en el `.env` (y actualizar su copia en el gestor de contraseñas), recrear `app` (`--scale app=2`, §6.5.4) y `platform-app` y **re-introducir `access_key` y `secret_key` en el portal** (Almacenamiento). Mientras no se reintroduzcan, los secretos indescifrables se omiten (se usa el entorno) y las páginas de los tenants no se caen. No hay re-cifrado automático ni UI de rotación todavía.
+Cambiar `SETTINGS_MASTER_KEY` en el `.env` (y actualizar su copia en el gestor de contraseñas), recrear `app` (`--scale app=2`, §6.5.4) y `platform-app` y **re-introducir `access_key` y `secret_key` en el portal** (Almacenamiento). Mientras no se reintroduzcan, los secretos indescifrables se omiten (se usa el entorno) y las páginas de los tenants no se caen. No hay re-cifrado automático ni UI de rotación todavía. **Los perfiles de facturación guardados** (`billing_profile`, §57) también quedan ilegibles: aparecen como «No se pueden leer» y se pueden borrar, o se borran sus filas como parte de la rotación (§57.4).
 
 ### 6.11 Recursos del CT 103
 
@@ -4190,3 +4190,52 @@ Sin filas: no hay nada que hacer. Con filas, para cada una:
 **Vuelta atrás.** Este cambio no añade migración, pero **sale dentro de `v2.16.0` y el retroceso de imagen sigue sujeto a la condición de §54.7 (ninguna fila `PAGOPLUX`: las cinco cifras de «Comprobar antes de retroceder la imagen» en 0)**; `rollback.sh` no comprueba esa condición (solo mira la compatibilidad del esquema), así que esa consulta se ejecuta **antes**. Cumplida la condición, `rollback.sh` a la etiqueta anterior (`v2.15.0`) devuelve el comportamiento previo de este cambio. El efecto es solo sobre los huérfanos **nuevos**: la imagen anterior vuelve a acreditarlos (y a cerrar una `PENDING` que ya cobró), así que tras un retroceso hay que ejecutar la consulta de arriba cada semana mientras la imagen anterior siga en marcha; los cobros que el código nuevo ya registró como tardíos (`late_charge`) los conoce la imagen anterior desde V45. **El texto de la página de retorno es cosmético, pero la imagen anterior no reembolsa lo que el texto promete:** si se retrocede el backend, devolver también `aulasvirtuales-frontend` a `v2.15.1` (`wrangler rollback` o redesplegarlo desde esa etiqueta).
 
 **Límites conocidos** (ADR [[0135-paypal-cobro-huerfano-sobre-membresia-cerrada]]): la tarifa de PayPal de cada huérfano nuevo la absorbe la plataforma; PayPal no deja invalidar una suscripción sin aprobar, así que detectar y reembolsar es la única defensa completa; si la baja en PayPal sigue fallando nada la reintenta por calendario y cada ciclo se reembolsa; una `PENDING` con venta acreditada que PayPal cancela se sigue cerrando con la venta acreditada y sin reembolso (deja un `WARN` con ids y entra en la consulta de arriba, que por eso se repite cada semana el primer mes); la baja de la institución de una sucesora `PENDING` ya cobrada no queda aplicada hasta repetirla; el estado «no se completó» de la página de retorno se deriva solo del estado de la fila.
+
+## 57. Checkout único y perfiles de facturación (**V64 aditiva**, sin variables nuevas)
+
+ADR [[0136-checkout-unico-en-pagar]] y [[0137-perfiles-de-facturacion-guardados-con-consentimiento]] · spec `docs/superpowers/specs/2026-11-21-checkout-unico-y-perfiles-de-facturacion-diseno.md` · plan `docs/superpowers/plans/2026-11-21-checkout-unico-y-perfiles-de-facturacion.md`. Rama `claude/checkout-unico-perfiles-facturacion` (desde `main` `ed384286`, `v2.16.3`). **Sin empujar, fusionar, etiquetar ni desplegar**; la etiqueta la fija quien publique (`CONTRIBUTING.md`).
+
+**Qué cambia:** «Comprar» y «Elegir plan» de `/admin/billing` llevan directo a `/pagar`, que pasa a ser el único checkout de PayPal y PagoPlux (resumen, medio, facturación y un botón; el Paybox se abre en el mismo clic). Perfiles de facturación guardados con consentimiento (institución y personales), cifrados. `EcuadorId` admite el RUC de sociedades y de entidades públicas. Sin cambios en liquidación, webhooks, PayPal, tarifas ni planes.
+
+**Migración V64** (`V64__billing_profile.sql`, `-- compat: additive`): tabla nueva `billing_profile` (datos del pagador en `data_enc`, cifrados con `SecretBox` y la clave maestra; `consent_at`, `consent_by`; un predeterminado por ámbito con dos índices únicos parciales), **con RLS forzada** (a diferencia de las demás tablas de cobros) y **fuera del respaldo nativo**. El backend anterior no la conoce ni la lee.
+
+**Variables:** ninguna nueva. Los perfiles usan `SETTINGS_MASTER_KEY`, ya obligatoria; sin ella guardar responde 503 `BILLING_PROFILE_UNAVAILABLE`, la lista responde `canSave: false` y se compra igual, sin la casilla.
+
+**Endpoints nuevos** (instituciones): `GET /api/tenant/billing/checkout/options?purpose=PLAN|PACK&ref=` (`billing:manage`, solo lectura) y `GET|POST /api/tenant/billing-profiles`, `PUT|DELETE /api/tenant/billing-profiles/{id}`.
+
+### 57.1 Orden de despliegue: backend ANTES que frontend
+
+1. **Backend** (`deploy.sh <etiqueta> --yes`): Flyway V63 → V64; trae `checkout/options` y la API de perfiles.
+2. **Después, los Workers** (`make deploy-workers YES=1`).
+
+**Por qué:** la página `/pagar` nueva pide `checkout/options` en el servidor y trata cualquier 4xx como «no encontrado». Un frontend nuevo contra un backend viejo manda **cada «Comprar» a una página no encontrada (404)**. En el orden correcto no hay ventana rota: el frontend viejo no llama a nada nuevo.
+
+### 57.2 Humo
+
+1. `flyway_schema_history`: `max(version)` = 64, sin fallidas; `billing_profile` existe con `relrowsecurity` y `relforcerowsecurity` a `true`.
+2. En una institución de pruebas, `/admin/billing` → «Comprar» un paquete: va directo a `/pagar?purpose=PACK&ref=…&return=%2Fadmin%2Fbilling`, sin diálogo, con el nombre, lo que incluye y el total del paquete.
+3. Los logotipos de los medios cargan (`/payments/pagoplux.svg` y `/payments/paypal.svg` responden 200 `image/svg+xml` en el host de la institución, no 404).
+4. La casilla «Guardar estos datos para futuras compras» llega **sin marcar**.
+5. «Datos de facturación guardados: N · Gestionar» aparece en Cobros y el gestor abre.
+6. Con PayPal configurado, elegir PayPal y «Continuar con PayPal» lleva a PayPal; cancelar allí vuelve a `/admin/billing` con «Volver al checkout».
+7. Logs de `app` sin `ERROR`; ningún log con datos del pagador (solo ids y nombres de campo).
+
+### 57.3 Vuelta atrás
+
+- **Migración aditiva:** la imagen anterior del backend arranca con V64 y no toca `billing_profile`; no hay nada que deshacer. El retroceso de imagen sigue sujeto a la condición de §54.7.
+- **El frontend viejo funciona contra el backend nuevo** (usa los endpoints de siempre; el contrato de creación del pedido no cambió). Si hay que volver atrás, primero los Workers y, si hace falta, después el backend: el orden inverso de §57.1.
+- Los perfiles guardados mientras tanto siguen en la tabla, cifrados; vuelven a verse al redesplegar.
+
+### 57.4 Rotar `SETTINGS_MASTER_KEY` con perfiles guardados
+
+Rotar la clave (§6.10; §25.3 para los retiros) deja **ilegibles** los perfiles de facturación guardados: no hay re-cifrado. No se pierden en silencio: aparecen en el gestor como **«No se pueden leer»**, solo con «Borrar», y siguen contando para el tope de 5; el checkout no los ofrece. Editar uno lo reescribe con la clave nueva. Alternativa como parte de la rotación: borrar las filas de `billing_profile` (cada institución o persona puede volver a guardarlos al pagar) y avisar a las instituciones.
+
+### 57.5 Pendiente antes de activar PagoPlux en producción (sandbox)
+
+El sandbox de PagoPlux rechaza hoy las transacciones (§54, caso abierto con su soporte). Cuando cobre, comprobar:
+
+1. **Apertura del Paybox:** que tras `Data.init` el clic programado en `#pay` abre la ventana, que `#modalPaybox` está vacío hasta abrir y se vacía al cerrar (la página lo usa para saber si abrió), que el segundo clic automático a los 300 ms no abre dos ventanas y que, si no abre en 2 s, el botón pasa a «Abrir la ventana de pago». Hoy solo está probado con el Paybox falso del e2e.
+2. **Coincidencia de identificación en la liquidación** (`require-identification-match`): pagar con cédula y con **RUC de sociedad** y comprobar que el aviso devuelve una identificación que coincide con la del pedido; si no, el pago cae en «en revisión» (no se pierde, se concilia en la bandeja).
+3. Si aparece un RUC real que no cumple el dígito verificador (aviso del SRI), la validación de sociedades se relaja con un cambio de código.
+
+Tampoco probados: el sandbox de PayPal desde el checkout nuevo y el checkout de membresía con perfiles personales en un navegador.
