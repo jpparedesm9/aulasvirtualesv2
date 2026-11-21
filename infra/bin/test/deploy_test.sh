@@ -93,7 +93,7 @@ case "$sub" in
       *Architecture*) echo "${FAKE_ARCH:-amd64}" ;;
       *image.revision*)
         if [ "${FAKE_REVISION+set}" = set ]; then echo "$FAKE_REVISION"
-        else "$REAL_GIT" -C "$APP_DIR" rev-parse "${ref##*:}^{commit}"; fi ;;
+        else "$REAL_GIT" -C "$APP_DIR" rev-parse --verify -q "${ref##*:}^{commit}" || true; fi ;;
       *.Id*) echo "${FAKE_IMAGE_ID:-sha256:fake}" ;;
     esac ;;
 esac
@@ -466,8 +466,6 @@ t "[healthy] imprime el comando de rollback" out_has 'rollback\.sh'
 # === 6. --image, etiquetas y errores de uso =====================================================================================
 scenario image
 : > "$S/imagen.tar"
-# la imagen cargada declara el commit de la etiqueta (si no, la comprobación de commit la rechazaría)
-EXTRA_ENV=(FAKE_REVISION="$("$REAL_GIT" -C "$ORIGIN" rev-parse 'v0.0.2^{commit}')")
 run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
 t "[--image] despliega con 0" rc_is 0
 t "[--image] docker load -i del archivo" has "docker load -i $S/imagen\\.tar"
@@ -499,7 +497,7 @@ scenario tar-sin-marca
 EXTRA_ENV=(FAKE_REVISION=)
 run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
 t "[tar-sin-marca] despliega con 0" rc_is 0
-t "[tar-sin-marca] avisa" out_has -i 'aviso'
+t "[tar-sin-marca] avisa de la marca de commit que falta" out_has 'aviso: la imagen .* no trae la marca org\.opencontainers\.image\.revision'
 t "[tar-sin-marca] APP_VERSION=v0.0.2" env_is v0.0.2
 scenario tar-pisa-restaura
 : > "$S/imagen.tar"
@@ -723,12 +721,53 @@ scenario rb-noprev "v0.0.2"; with_tags
 run rollback.sh
 t "[rollback sin destino] sin argumento ni .previous falla" rc_not0
 t "[rollback sin destino] no ejecuta nada" nolines 'checkout|docker compose'
-scenario rb-noimage "v0.0.2"; with_tags
+# Imagen local ausente: se descarga del registro (antes del checkout) y se comprueba.
+scenario rb-descarga "v0.0.2"; with_tags
 EXTRA_ENV=(FAKE_IMAGE_MISSING=1); FLYWAY=40
 run rollback.sh v0.0.1
-t "[rollback sin imagen local] se niega" rc_not0
-t "[rollback sin imagen local] antes del checkout" nolines 'checkout'
-t "[rollback sin imagen local] sugiere deploy.sh" out_has 'deploy\.sh'
+t "[rb-descarga] sale con 0" rc_is 0
+t "[rb-descarga] descarga antes del checkout" before "docker pull $REG:v0\\.0\\.1" 'git .*checkout .*v0\.0\.1'
+t "[rb-descarga] reetiqueta con el nombre local" has "docker tag $REG:v0\\.0\\.1 aulasvirtuales/backend:v0\\.0\\.1$"
+t "[rb-descarga] APP_VERSION=v0.0.1" env_is v0.0.1
+scenario rb-descarga-falla "v0.0.2"; with_tags
+EXTRA_ENV=(FAKE_IMAGE_MISSING=1 FAKE_PULL_FAIL=1); FLYWAY=40
+run rollback.sh v0.0.1
+t "[rb-descarga-falla] se niega" rc_not0
+t "[rb-descarga-falla] el .env no cambia" env_is v0.0.2
+t "[rb-descarga-falla] el árbol sigue en v0.0.2" head_is v0.0.2
+t "[rb-descarga-falla] no hay up" nolines 'docker compose .* up '
+t "[rb-descarga-falla] ofrece --build" out_has -- '--build'
+scenario rb-sin-registro "v0.0.2"; with_tags
+set_registry
+EXTRA_ENV=(FAKE_IMAGE_MISSING=1); FLYWAY=40
+run rollback.sh v0.0.1
+t "[rb-sin-registro] se niega" rc_not0
+t "[rb-sin-registro] no descarga" nolines 'docker pull'
+t "[rb-sin-registro] dice que no existe la imagen local" out_has 'no existe la imagen local'
+t "[rb-sin-registro] ofrece --build" out_has -- '--build'
+t "[rb-sin-registro] antes del checkout" nolines 'checkout'
+t "[rb-sin-registro] el .env no cambia" env_is v0.0.2
+# Imagen local presente: se comprueba (arquitectura siempre; commit solo si trae la marca).
+scenario rb-local-arquitectura "v0.0.2"; with_tags
+EXTRA_ENV=(FAKE_ARCH=arm64); FLYWAY=40
+run rollback.sh v0.0.1
+t "[rb-local-arquitectura] se niega" rc_not0
+t "[rb-local-arquitectura] explica la arquitectura" out_has 'arquitectura'
+t "[rb-local-arquitectura] el .env no cambia" env_is v0.0.2
+t "[rb-local-arquitectura] el árbol sigue en v0.0.2" head_is v0.0.2
+t "[rb-local-arquitectura] no descarga" nolines 'docker pull'
+scenario rb-local-sin-marca "v0.0.2"; with_tags
+EXTRA_ENV=(FAKE_REVISION=); FLYWAY=40
+run rollback.sh v0.0.1
+t "[rb-local-sin-marca] vuelve con 0 (avisa)" rc_is 0
+t "[rb-local-sin-marca] no descarga" nolines 'docker pull'
+t "[rb-local-sin-marca] APP_VERSION=v0.0.1" env_is v0.0.1
+scenario rb-local-commit "v0.0.2"; with_tags
+EXTRA_ENV=(FAKE_REVISION=deadbeef); FLYWAY=40
+run rollback.sh v0.0.1
+t "[rb-local-commit] se niega" rc_not0
+t "[rb-local-commit] explica el commit" out_has 'commit'
+t "[rb-local-commit] el .env no cambia" env_is v0.0.2
 scenario rb-unknown "v0.0.2"; with_tags
 FLYWAY=40
 run rollback.sh v9.9.9

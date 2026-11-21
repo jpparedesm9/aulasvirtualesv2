@@ -16,8 +16,8 @@
 #
 # Orden (cada paso aborta con mensaje y no toca lo siguiente): fetch, etiqueta y (modo registro) que la
 # imagen exista en el registro -> respaldo pre-deploy-<etiqueta> -> checkout -> migraciones breaking +
-# confirmación -> obtener la imagen -> APP_VERSION en
-# el .env y .previous -> up app=1 y readiness -> up app=N y healthy -> humo -> Caddy si cambió.
+# confirmación -> obtener la imagen -> APP_VERSION en el .env y .previous -> up app=1 y readiness ->
+# up app=N y healthy -> humo -> Caddy si cambió.
 # El respaldo va ANTES del checkout: se hace con el backup.sh y el compose de la versión en marcha
 # (los que corresponden a la base que se vuelca) y su manifest anota esa versión, no la nueva.
 # .previous (destino de rollback.sh) solo se escribe al activar la versión, y solo si la que estaba

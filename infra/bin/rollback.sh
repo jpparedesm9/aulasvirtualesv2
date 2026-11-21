@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # rollback.sh [etiqueta]
 #
-# Vuelve a una versión anterior SIN reconstruir (usa la imagen local aulasvirtuales/backend:<etiqueta>
-# que dejó un despliegue anterior). La etiqueta destino es el argumento o, si falta, la que guarda
-# deploy.sh en $ENV_DIR/.previous.
+# Vuelve a una versión anterior SIN reconstruir. Usa la imagen local aulasvirtuales/backend:<etiqueta>
+# (la comprueba: arquitectura y, si trae la marca, commit); si falta, la descarga de IMAGE_REGISTRY_REPO
+# (y entonces SÍ usa la red). Todo eso ocurre antes del checkout y de escribir APP_VERSION.
+# La etiqueta destino es el argumento o, si falta, la que guarda deploy.sh en $ENV_DIR/.previous.
 #
 # Decide con el árbol de la propia etiqueta destino, no con un manifest: el esquema que entiende el
 # destino llega hasta su migración más alta (la «versión destino»). Las migraciones de la versión
@@ -128,8 +129,17 @@ main() {
 
   log "rollback: $CURRENT -> $TARGET"
   check_schema
-  docker image inspect "$IMAGE_REPO:$TARGET" >/dev/null 2>&1 \
-    || die "no existe la imagen local $IMAGE_REPO:$TARGET (se pudo borrar en la limpieza semanal): usa 'bash $BIN_DIR/deploy.sh $TARGET' (reconstruye) o --image <tar>"
+  # La imagen se resuelve ANTES del checkout y de escribir APP_VERSION: si no sirve, nada cambia.
+  if docker image inspect "$IMAGE_REPO:$TARGET" >/dev/null 2>&1; then
+    verify_image "$IMAGE_REPO:$TARGET" "$TARGET" lenient \
+      || die "la imagen local $IMAGE_REPO:$TARGET no sirve para volver a $TARGET (arquitectura o commit): bórrala (docker rmi $IMAGE_REPO:$TARGET) y repite, o usa 'bash $BIN_DIR/deploy.sh $TARGET --build' o --image <tar>"
+  elif [ -n "$(registry_repo)" ]; then
+    log "no existe la imagen local $IMAGE_REPO:$TARGET (se pudo borrar en la limpieza semanal): se descarga del registro"
+    fetch_image "$TARGET" \
+      || die "no se pudo descargar $(registry_repo):$TARGET: usa 'bash $BIN_DIR/deploy.sh $TARGET --build' o --image <tar>"
+  else
+    die "no existe la imagen local $IMAGE_REPO:$TARGET (se pudo borrar en la limpieza semanal) y no hay IMAGE_REGISTRY_REPO para descargarla: usa 'bash $BIN_DIR/deploy.sh $TARGET --build' o --image <tar>"
+  fi
 
   COMPOSE_APP_VERSION="$TARGET"
   log "git checkout -f $TARGET"
