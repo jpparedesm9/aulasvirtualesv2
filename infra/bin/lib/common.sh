@@ -54,3 +54,24 @@ bytes_of() {
 json_str() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
+
+# valid_tag <etiqueta>: sirve a la vez de etiqueta git, de etiqueta de imagen y de etiqueta de respaldo.
+valid_tag() {
+  case "$1" in
+    ''|[.-]*|*[!A-Za-z0-9._-]*) return 1 ;;
+  esac
+  return 0
+}
+
+# valid_registry_repo <repo>: nombre de imagen de registro SIN etiqueta (p. ej. ghcr.io/cuenta/nombre):
+# minúsculas, dígitos y . _ - / ; el `:` solo vale como puerto del host (antes de la última `/`);
+# no vacío, no acaba en `/` y no lleva `:etiqueta` al final.
+valid_registry_repo() {
+  local last
+  case "$1" in
+    ''|*/|*[!a-z0-9._/:-]*) return 1 ;;
+  esac
+  last="${1##*/}"
+  case "$last" in *:*) return 1 ;; esac
+  return 0
+}

@@ -58,7 +58,7 @@ cat > "$FAKE/docker" <<'STUB'
 echo "docker $*" >> "$CALLS_LOG"
 sub=""; prev=""; svc=""
 for a in "$@"; do
-  case "$a" in build|up|exec|ps|logs|load|tag|image|inspect|images|rm) [ -n "$sub" ] || sub="$a" ;; esac
+  case "$a" in build|up|exec|ps|logs|load|tag|image|inspect|images|rm|pull|push|manifest|rmi) [ -n "$sub" ] || sub="$a" ;; esac
   [ "$prev" = "-T" ] && svc="$a"
   prev="$a"
 done
@@ -80,8 +80,22 @@ case "$sub" in
     if [ "$last" = app ]; then n="${APP_REPLICAS:-$(grep '^APP_REPLICAS=' "$ENV_DIR/.env" | cut -d= -f2)}"; n="${n:-2}"; fi
     i=1; while [ "$i" -le "$n" ]; do echo "$last-$i"; i=$((i + 1)); done ;;
   inspect) echo "${FAKE_HEALTH:-healthy}" ;;
-  load) echo "Loaded image: aulasvirtuales/backend:fake-loaded" ;;
-  image) [ -z "${FAKE_IMAGE_MISSING:-}" ] || exit 1 ;;
+  manifest) [ -z "${FAKE_MANIFEST_MISSING:-}" ] || exit 1 ;;
+  pull) [ -z "${FAKE_PULL_FAIL:-}" ] || exit 1 ;;
+  rmi) exit "${FAKE_RMI_RC:-0}" ;;
+  load) echo "Loaded image: ${FAKE_LOADED_REF:-aulasvirtuales/backend:fake-loaded}" ;;
+  image)
+    ref="${!#}"
+    # La imagen local no existe mientras no se la reetiquete (docker tag ... aulasvirtuales/backend:...).
+    if [ -n "${FAKE_IMAGE_MISSING:-}" ] && [[ "$ref" == aulasvirtuales/backend:* ]] \
+        && ! grep -qE 'docker tag .* aulasvirtuales/backend:' "$CALLS_LOG"; then exit 1; fi
+    case "$*" in
+      *Architecture*) echo "${FAKE_ARCH:-amd64}" ;;
+      *image.revision*)
+        if [ "${FAKE_REVISION+set}" = set ]; then echo "$FAKE_REVISION"
+        else "$REAL_GIT" -C "$APP_DIR" rev-parse "${ref##*:}^{commit}"; fi ;;
+      *.Id*) echo "${FAKE_IMAGE_ID:-sha256:fake}" ;;
+    esac ;;
 esac
 exit 0
 STUB
@@ -113,6 +127,11 @@ echo "mv \$*" >> "\$CALLS_LOG"
 [ -z "\${FAKE_MV_FAIL:-}" ] || { echo "mv: simulado: no queda espacio en el dispositivo" >&2; exit 1; }
 exec "$REAL_MV" "\$@"
 STUB
+cat > "$FAKE/uname" <<STUB
+#!/usr/bin/env bash
+if [ "\${1:-}" = "-m" ]; then echo "\${FAKE_UNAME_M:-x86_64}"; exit 0; fi
+exec "$(command -v uname)" "\$@"
+STUB
 chmod +x "$FAKE"/*
 
 # --- escenarios ----------------------------------------------------------------------------------
@@ -124,9 +143,16 @@ scenario() {
   S="$TMP/s-$name"; rm -rf "$S"; mkdir -p "$S/env" "$S/backups"
   "$REAL_GIT" clone -q --no-tags "$ORIGIN" "$S/app"
   "$REAL_GIT" -C "$S/app" checkout -q --detach "$("$REAL_GIT" -C "$ORIGIN" rev-parse "$running")"
-  printf 'APP_VERSION=%s\nPROXY_TOKEN=secreto\n' "$running" > "$S/env/.env"
+  printf 'APP_VERSION=%s\nPROXY_TOKEN=secreto\nIMAGE_REGISTRY_REPO=ghcr.io/test/backend\n' "$running" > "$S/env/.env"
   : > "$S/calls.log"
   FLYWAY=39; STDIN_TEXT=""; EXTRA_ENV=()
+}
+
+# set_registry <valor>: cambia IMAGE_REGISTRY_REPO del .env; sin valor, quita la línea.
+set_registry() {
+  if [ $# -eq 0 ]; then sed -i.bak '/^IMAGE_REGISTRY_REPO=/d' "$S/env/.env"
+  else sed -i.bak "s|^IMAGE_REGISTRY_REPO=.*|IMAGE_REGISTRY_REPO=$1|" "$S/env/.env"; fi
+  rm -f "$S/env/.env.bak"
 }
 
 # with_tags: el clon ya conoce las etiquetas (rollback.sh no usa la red; un despliegue anterior las trajo).
@@ -136,8 +162,8 @@ with_tags() { "$REAL_GIT" -C "$S/app" fetch -q --tags; }
 run() {
   local script="$1"; shift
   LAST_RC=0
-  LAST_OUT="$(printf '%s' "$STDIN_TEXT" | env \
-    APP_DIR="$S/app" ENV_DIR="$S/env" LOCK_DIR="$S/lock" BACKUP_SH="$FAKE/backup.sh" BACKUP_DIR="$S/backups" \
+  LAST_OUT="$(printf '%s' "$STDIN_TEXT" | env -u IMAGE_REGISTRY_REPO \
+    REAL_GIT="$REAL_GIT" APP_DIR="$S/app" ENV_DIR="$S/env" LOCK_DIR="$S/lock" BACKUP_SH="$FAKE/backup.sh" BACKUP_DIR="$S/backups" \
     BACKUP_ENV_FILE="$S/no-existe" CALLS_LOG="$S/calls.log" FLYWAY_VERSION_OVERRIDE="$FLYWAY" \
     WAIT_TIMEOUT=2 WAIT_INTERVAL=1 PATH="$FAKE:$PATH" \
     ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
@@ -181,11 +207,15 @@ t "[ok] .previous existe ya cuando arranca el primer up (se escribe al activar l
 t "[ok] el checkout deja HEAD en v0.0.2" head_is v0.0.2
 t "[ok] backup.sh recibe pre-deploy-v0.0.2" has '^backup\.sh pre-deploy-v0\.0\.2$'
 t "[ok] el backup va antes del checkout (versión en marcha)" before '^backup\.sh' 'checkout .*v0\.0\.2'
-t "[ok] backup ANTES de build" before '^backup\.sh' 'docker compose .* build'
+REG='ghcr\.io/test/backend'
+t "[ok] comprueba el registro ANTES del respaldo" before "docker manifest inspect $REG:v0\\.0\\.2" '^backup\.sh'
+t "[ok] respaldo ANTES de descargar" before '^backup\.sh' "docker pull $REG:v0\\.0\\.2"
 t "[ok] al hacer el backup APP_VERSION del .env sigue siendo la anterior" has '^#state backup: env=v0\.0\.1$'
-t "[ok] build ANTES del primer up" before 'docker compose .* build' 'docker compose .* up '
-t "[ok] build solo del servicio app" has 'docker compose .* build app$'
-t "[ok] el build recibe APP_VERSION=v0.0.2" has '^#state build: env=v0\.0\.1 proc=v0\.0\.2$'
+t "[ok] descarga ANTES del primer up" before "docker pull $REG:v0\\.0\\.2" 'docker compose .* up '
+t "[ok] reetiqueta con el nombre local" has "docker tag $REG:v0\\.0\\.2 aulasvirtuales/backend:v0\\.0\\.2$"
+t "[ok] al reetiquetar el .env sigue en la versión anterior" before "docker tag $REG" '^#state up: env=v0\.0\.2'
+t "[ok] quita el alias del registro" has "docker rmi $REG:v0\\.0\\.2$"
+t "[ok] no compila en el servidor" nolines 'docker compose .* build'
 t "[ok] primer up: --no-deps --scale app=1 app" has 'docker compose .* up -d --no-deps --scale app=1 app$'
 t "[ok] up con app=1 ANTES del up con app=3 (APP_REPLICAS del .env)" before 'up -d --no-deps --scale app=1 app' 'up -d --scale app=3$'
 t "[ok] APP_VERSION=v0.0.2 escrita en el .env" env_is v0.0.2
@@ -227,7 +257,7 @@ EXTRA_ENV=(FAKE_BACKUP_FAIL=1)
 run deploy.sh v0.0.2 --yes
 t "[backup-falla] sale distinto de 0" rc_not0
 t "[backup-falla] se intentó el respaldo" has '^backup\.sh pre-deploy-v0\.0\.2$'
-t "[backup-falla] no hay build" nolines 'docker compose .* build'
+t "[backup-falla] no hay build" nolines 'docker (compose .* build|pull)'
 t "[backup-falla] no hay up" nolines 'docker compose .* up '
 t "[backup-falla] no se crea ni carga ninguna imagen" nolines 'docker (load|tag)'
 t "[backup-falla] el .env conserva APP_VERSION=v0.0.1" env_is v0.0.1
@@ -255,7 +285,7 @@ run deploy.sh v0.0.0-test --dry-run
 t "[dry-run] sale con 0 aunque la etiqueta no exista (sin red)" rc_is 0
 t "[dry-run] imprime git fetch --tags" out_has 'git .*fetch --tags'
 t "[dry-run] imprime el respaldo pre-deploy-v0.0.0-test" out_has 'backup\.sh pre-deploy-v0\.0\.0-test'
-t "[dry-run] imprime build" out_has 'build app'
+t "[dry-run] imprime la descarga del registro" out_has 'docker pull'
 t "[dry-run] imprime up con app=1" out_has 'scale app=1'
 t "[dry-run] imprime APP_VERSION=v0.0.0-test" out_has 'APP_VERSION=v0\.0\.0-test'
 t "[dry-run] imprime la espera de readiness" out_has -i 'readiness'
@@ -268,25 +298,122 @@ run deploy.sh v0.0.0-test --dry-run --image /no/existe.tar
 t "[dry-run --image] sale con 0 aunque el archivo no exista" rc_is 0
 t "[dry-run --image] imprime docker load -i" out_has 'docker load -i /no/existe\.tar'
 
+# === 3b. la imagen viene del registro (defecto), de --build o de --image ========================================
+scenario sin-registro
+set_registry
+run deploy.sh v0.0.2 --yes
+t "[sin-registro] falla" rc_not0
+t "[sin-registro] nombra IMAGE_REGISTRY_REPO" out_has 'IMAGE_REGISTRY_REPO'
+t "[sin-registro] ofrece --build" out_has -- '--build'
+t "[sin-registro] antes de respaldo, checkout y registro" nolines '^backup|checkout|docker (pull|manifest)'
+t "[sin-registro] el .env no cambia" env_is v0.0.1
+scenario registro-mal-escrito
+for bad in 'ghcr.io/Test/Backend' 'ghcr.io/test/backend:v1' 'ghcr.io/test/backend/'; do
+  set_registry "$bad"
+  run deploy.sh v0.0.2 --yes
+  t "[registro mal escrito: $bad] falla" rc_not0
+  t "[registro mal escrito: $bad] sin respaldo ni docker" nolines '^backup|^docker'
+done
+scenario sin-publicar
+EXTRA_ENV=(FAKE_MANIFEST_MISSING=1)
+run deploy.sh v0.0.2 --yes
+t "[sin-publicar] falla" rc_not0
+t "[sin-publicar] dice cómo publicar" out_has 'make release TAG=v0\.0\.2'
+t "[sin-publicar] sin respaldo, checkout ni descarga" nolines '^backup|checkout|docker pull'
+t "[sin-publicar] el árbol sigue en v0.0.1" head_is v0.0.1
+scenario descarga-falla
+EXTRA_ENV=(FAKE_PULL_FAIL=1)
+run deploy.sh v0.0.2 --yes
+t "[descarga-falla] falla" rc_not0
+t "[descarga-falla] el .env sigue en v0.0.1" env_is v0.0.1
+t "[descarga-falla] el árbol vuelve a v0.0.1" head_is v0.0.1
+t "[descarga-falla] no hay up" nolines 'docker compose .* up '
+t "[descarga-falla] no se reetiqueta" nolines 'docker tag'
+scenario commit-distinto
+EXTRA_ENV=(FAKE_REVISION=deadbeef)
+run deploy.sh v0.0.2 --yes
+t "[commit-distinto] falla" rc_not0
+t "[commit-distinto] el mensaje habla del commit" out_has 'commit'
+t "[commit-distinto] el .env sigue en v0.0.1" env_is v0.0.1
+t "[commit-distinto] el árbol vuelve a v0.0.1" head_is v0.0.1
+t "[commit-distinto] no se reetiqueta" nolines 'docker tag'
+t "[commit-distinto] quita el alias descargado" has "docker rmi $REG:v0\\.0\\.2"
+scenario sin-marca
+EXTRA_ENV=(FAKE_REVISION=)
+run deploy.sh v0.0.2 --yes
+t "[sin-marca] falla" rc_not0
+t "[sin-marca] el mensaje habla del commit" out_has 'commit'
+t "[sin-marca] el .env sigue en v0.0.1" env_is v0.0.1
+scenario arquitectura
+EXTRA_ENV=(FAKE_ARCH=arm64)
+run deploy.sh v0.0.2 --yes
+t "[arquitectura] falla" rc_not0
+t "[arquitectura] el mensaje habla de la arquitectura" out_has 'arquitectura'
+t "[arquitectura] el .env sigue en v0.0.1" env_is v0.0.1
+t "[arquitectura] no hay up" nolines 'docker compose .* up '
+scenario servidor-raro
+EXTRA_ENV=(FAKE_UNAME_M=riscv64)
+run deploy.sh v0.0.2 --yes
+t "[servidor-raro] falla" rc_not0
+t "[servidor-raro] sin respaldo" nolines '^backup'
+scenario rmi-falla
+EXTRA_ENV=(FAKE_RMI_RC=1)
+run deploy.sh v0.0.2 --yes
+t "[rmi-falla] despliega igual" rc_is 0
+t "[rmi-falla] APP_VERSION=v0.0.2" env_is v0.0.2
+t "[rmi-falla] avisa" out_has -i 'aviso'
+scenario misma-etiqueta v0.0.2; with_tags
+FLYWAY=40
+EXTRA_ENV=(FAKE_REVISION=deadbeef)
+run deploy.sh v0.0.2 --yes
+t "[misma-etiqueta] la comprobación de commit falla" rc_not0
+t "[misma-etiqueta] no se pisa el nombre local" nolines 'docker tag'
+t "[misma-etiqueta] solo se quita el alias del registro" nolines 'docker rmi aulasvirtuales/backend'
+scenario build
+run deploy.sh v0.0.2 --yes --build
+t "[--build] sale con 0" rc_is 0
+t "[--build] backup ANTES de build" before '^backup\.sh' 'docker compose .* build'
+t "[--build] build ANTES del primer up" before 'docker compose .* build' 'docker compose .* up '
+t "[--build] build solo del servicio app" has 'docker compose .* build app$'
+t "[--build] el build recibe APP_VERSION=v0.0.2" has '^#state build: env=v0\.0\.1 proc=v0\.0\.2$'
+t "[--build] no usa el registro" nolines 'docker (pull|manifest)'
+t "[--build] comprueba la arquitectura de la imagen" has 'docker image inspect .*Architecture'
+scenario build-e-image
+: > "$S/x.tar"
+run deploy.sh v0.0.2 --yes --build --image "$S/x.tar"
+t "[--build con --image] es un error de uso" rc_not0
+t "[--build con --image] explica el uso" out_has 'uso:'
+t "[--build con --image] no ejecuta nada" empty_log
+scenario dry-registro
+run deploy.sh v0.0.2 --dry-run
+t "[dry-run registro] sale con 0" rc_is 0
+t "[dry-run registro] imprime la descarga" out_has 'docker pull'
+t "[dry-run registro] no imprime el build" out_hasnt 'build app'
+t "[dry-run registro] no ejecuta nada" empty_log
+scenario dry-build
+run deploy.sh v0.0.2 --dry-run --build
+t "[dry-run --build] imprime el build" out_has 'build app'
+t "[dry-run --build] no imprime la descarga" out_hasnt 'docker pull'
+
 # === 4. migraciones breaking y confirmación ===========================================================================
 scenario brk-noyes; FLYWAY=40; STDIN_TEXT=""
 run deploy.sh v0.0.3
 t "[breaking sin --yes ni respuesta] aborta" rc_not0
 t "[breaking sin --yes ni respuesta] lista V41__rompe.sql" out_has 'V41__rompe\.sql'
 t "[breaking sin --yes ni respuesta] el respaldo SÍ se hizo (va antes)" has '^backup\.sh pre-deploy-v0\.0\.3$'
-t "[breaking sin --yes ni respuesta] no hay build ni up" nolines 'docker compose .* (build|up) '
+t "[breaking sin --yes ni respuesta] no hay build ni up" nolines 'docker (compose .* (build|up) |pull)'
 t "[breaking sin --yes ni respuesta] el .env sigue en v0.0.1" env_is v0.0.1
 t "[breaking sin --yes ni respuesta] el árbol vuelve a v0.0.1" head_is v0.0.1
 
 scenario brk-no; FLYWAY=40; STDIN_TEXT=$'no\n'
 run deploy.sh v0.0.3
 t "[breaking, responde no] aborta" rc_not0
-t "[breaking, responde no] no hay build" nolines 'docker compose .* build'
+t "[breaking, responde no] no hay build" nolines 'docker (compose .* build|pull)'
 
 scenario brk-yes-noanswer; FLYWAY=40; STDIN_TEXT=""
 run deploy.sh v0.0.3 --yes
 t "[breaking con --yes] --yes NO omite la confirmación cuando hay pendientes: aborta" rc_not0
-t "[breaking con --yes] no hay build" nolines 'docker compose .* build'
+t "[breaking con --yes] no hay build" nolines 'docker (compose .* build|pull)'
 t "[breaking con --yes] el .env sigue en v0.0.1" env_is v0.0.1
 
 scenario brk-confirmed; FLYWAY=40; STDIN_TEXT=$'si\n'
@@ -299,12 +426,12 @@ scenario brk-headerless; FLYWAY=41; STDIN_TEXT=""
 run deploy.sh v0.0.4 --yes
 t "[V42 sin cabecera] cuenta como breaking: aborta" rc_not0
 t "[V42 sin cabecera] lo lista" out_has 'V42__sin_cabecera\.sql'
-t "[V42 sin cabecera] no hay build" nolines 'docker compose .* build'
+t "[V42 sin cabecera] no hay build" nolines 'docker (compose .* build|pull)'
 
 scenario noyes-empty-noanswer; FLYWAY=39; STDIN_TEXT=""
 run deploy.sh v0.0.2
 t "[sin --yes, lista vacía, sin respuesta] pide confirmación y aborta" rc_not0
-t "[sin --yes, lista vacía, sin respuesta] no hay build" nolines 'docker compose .* build'
+t "[sin --yes, lista vacía, sin respuesta] no hay build" nolines 'docker (compose .* build|pull)'
 scenario noyes-empty-yes; FLYWAY=39; STDIN_TEXT=$'si\n'
 run deploy.sh v0.0.2
 t "[sin --yes, lista vacía, responde si] despliega" rc_is 0
@@ -344,6 +471,7 @@ t "[--image] despliega con 0" rc_is 0
 t "[--image] docker load -i del archivo" has "docker load -i $S/imagen\\.tar"
 t "[--image] etiqueta lo cargado como aulasvirtuales/backend:v0.0.2" has 'docker tag aulasvirtuales/backend:fake-loaded aulasvirtuales/backend:v0\.0\.2$'
 t "[--image] no construye" nolines 'docker compose .* build'
+t "[--image] no descarga ni consulta el registro" nolines 'docker (pull|manifest)'
 scenario image-missing
 run deploy.sh v0.0.2 --yes --image "$S/no-existe.tar"
 t "[--image inexistente] falla" rc_not0
@@ -367,7 +495,7 @@ EXTRA_ENV=(PG_EXEC=false FLYWAY_VERSION_OVERRIDE=)
 run deploy.sh v0.0.2 --yes
 t "[Flyway ilegible] no se despliega a ciegas" rc_not0
 t "[Flyway ilegible] el .env no cambia" env_is v0.0.1
-t "[Flyway ilegible] no hay build ni backup" nolines '^backup|docker compose .* build'
+t "[Flyway ilegible] no hay build ni backup" nolines '^backup|docker (compose .* build|pull)'
 
 scenario redeploy-same "v0.0.2"
 printf 'v0.0.1\n' > "$S/env/.previous"
@@ -375,12 +503,13 @@ run deploy.sh v0.0.2 --yes
 t "[misma versión] .previous no se pisa con la versión actual" file_is "$S/env/.previous" v0.0.1
 
 # Un despliegue abortado ANTES del punto de no retorno no pierde el destino de rollback (.previous).
-for ab in backup-fail build-fail brk-no env-fail; do
+for ab in backup-fail build-fail pull-fail brk-no env-fail; do
   scenario "prev-$ab" v0.0.1
   printf 'v0.0.0-vieja\n' > "$S/env/.previous"; cp -p "$S/env/.previous" "$S/previous.orig"
   case "$ab" in
     backup-fail) EXTRA_ENV=(FAKE_BACKUP_FAIL=1); run deploy.sh v0.0.2 --yes ;;
-    build-fail)  EXTRA_ENV=(FAKE_BUILD_FAIL=1); run deploy.sh v0.0.2 --yes ;;
+    build-fail)  EXTRA_ENV=(FAKE_BUILD_FAIL=1); run deploy.sh v0.0.2 --yes --build ;;
+    pull-fail)   EXTRA_ENV=(FAKE_PULL_FAIL=1); run deploy.sh v0.0.2 --yes ;;
     brk-no)      FLYWAY=40; STDIN_TEXT=$'no\n'; run deploy.sh v0.0.3 ;;
     env-fail)    EXTRA_ENV=(FAKE_MV_FAIL=1); run deploy.sh v0.0.2 --yes ;;
   esac
@@ -469,7 +598,7 @@ FLYWAY=40; STDIN_TEXT=""
 run deploy.sh v0.0.2-nonint --yes
 t "[V41_1 sin cabecera] --yes no lo deja pasar: aborta pidiendo confirmación" rc_not0
 t "[V41_1 sin cabecera] lo lista" out_has 'V41_1__x\.sql'
-t "[V41_1 sin cabecera] no hay build" nolines 'docker compose .* build'
+t "[V41_1 sin cabecera] no hay build" nolines 'docker (compose .* build|pull)'
 
 # === 7. el bloqueo ================================================================================================================
 scenario lock
@@ -488,7 +617,7 @@ t "[bloqueo] rollback.sh no ejecuta nada" empty_log
 # Segundo proceso concurrente de verdad: un `docker up` lento mantiene el primer despliegue dentro.
 scenario concurrent
 (
-  env APP_DIR="$S/app" ENV_DIR="$S/env" LOCK_DIR="$S/lock" BACKUP_SH="$FAKE/backup.sh" BACKUP_DIR="$S/backups" \
+  env -u IMAGE_REGISTRY_REPO REAL_GIT="$REAL_GIT" APP_DIR="$S/app" ENV_DIR="$S/env" LOCK_DIR="$S/lock" BACKUP_SH="$FAKE/backup.sh" BACKUP_DIR="$S/backups" \
     BACKUP_ENV_FILE="$S/no-existe" CALLS_LOG="$S/calls.log" FLYWAY_VERSION_OVERRIDE=39 FAKE_UP_SLEEP=3 \
     WAIT_TIMEOUT=10 WAIT_INTERVAL=1 PATH="$FAKE:$PATH" bash "$BIN/deploy.sh" v0.0.2 --yes >"$S/first.out" 2>&1
 ) &

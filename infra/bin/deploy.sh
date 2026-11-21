@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# deploy.sh <etiqueta> [--image <archivo.tar>] [--yes] [--dry-run]
+# deploy.sh <etiqueta> [--build | --image <archivo.tar>] [--yes] [--dry-run]
 #
-# Despliega una versión en el servidor: respaldo previo, git checkout de la etiqueta, build de la
-# imagen aulasvirtuales/backend:<etiqueta> (o `docker load` con --image), escalado por etapas y humo.
-#
-#   --image <tar>  carga la imagen con `docker load -i` en vez de construirla en el servidor
+# Despliega una versión en el servidor: respaldo previo, git checkout de la etiqueta, obtención de la
+# imagen aulasvirtuales/backend:<etiqueta>, escalado por etapas y humo. De dónde sale la imagen:
+#   (por defecto)  se descarga de IMAGE_REGISTRY_REPO:<etiqueta> (publicada antes con release.sh), se
+#                  comprueba (arquitectura y commit) y se reetiqueta con el nombre local
+#   --build        emergencia (registro caído): se compila en el servidor con docker compose build
+#   --image <tar>  emergencia (sin red al registro): se carga con `docker load -i`
 #   --yes          omite la confirmación SOLO si no hay migraciones breaking pendientes
 #   --dry-run      imprime los pasos sin ejecutar nada (ni red, ni docker, ni bloqueo)
 #
@@ -12,8 +14,9 @@
 # directorio) y BACKUP_ENV_FILE (defecto /etc/default/aulasvirtuales-backup: AGE_RECIPIENT,
 # BACKUP_REMOTE... que backup.sh necesita, igual que en cron).
 #
-# Orden (cada paso aborta con mensaje y no toca lo siguiente): fetch y etiqueta -> respaldo
-# pre-deploy-<etiqueta> -> checkout -> migraciones breaking + confirmación -> build -> APP_VERSION en
+# Orden (cada paso aborta con mensaje y no toca lo siguiente): fetch, etiqueta y (modo registro) que la
+# imagen exista en el registro -> respaldo pre-deploy-<etiqueta> -> checkout -> migraciones breaking +
+# confirmación -> obtener la imagen -> APP_VERSION en
 # el .env y .previous -> up app=1 y readiness -> up app=N y healthy -> humo -> Caddy si cambió.
 # El respaldo va ANTES del checkout: se hace con el backup.sh y el compose de la versión en marcha
 # (los que corresponden a la base que se vuelca) y su manifest anota esa versión, no la nueva.
@@ -34,6 +37,7 @@ BACKUP_SH="${BACKUP_SH:-$BIN_DIR/backup.sh}"
 BACKUP_ENV_FILE="${BACKUP_ENV_FILE:-/etc/default/aulasvirtuales-backup}"
 
 TAG=""
+IMAGE_MODE=registry   # de dónde sale la imagen: registry (defecto), build (--build) o tar (--image)
 IMAGE_TAR=""
 ASSUME_YES=0
 DRY_RUN=0
@@ -44,7 +48,7 @@ CHECKED_OUT=0      # el árbol de trabajo ya está en la etiqueta nueva
 COMMITTED=0        # APP_VERSION ya apunta a la etiqueta nueva: de aquí en adelante no se deshace el checkout
 
 usage() {
-  die "uso: deploy.sh <etiqueta> [--image <archivo.tar>] [--yes] [--dry-run]"
+  die "uso: deploy.sh <etiqueta> [--build | --image <archivo.tar>] [--yes] [--dry-run]"
 }
 
 # Cualquier salida distinta de 0 antes de cambiar APP_VERSION devuelve el árbol de trabajo a la
@@ -72,7 +76,8 @@ trap 'exit 143' TERM HUP
 parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
-      --image) [ $# -ge 2 ] || usage; IMAGE_TAR="$2"; shift 2 ;;
+      --image) [ $# -ge 2 ] || usage; [ "$IMAGE_MODE" != build ] || usage; IMAGE_MODE=tar; IMAGE_TAR="$2"; shift 2 ;;
+      --build) [ "$IMAGE_MODE" != tar ] || usage; IMAGE_MODE=build; shift ;;
       --yes) ASSUME_YES=1; shift ;;
       --dry-run) DRY_RUN=1; shift ;;
       -*) usage ;;
@@ -85,16 +90,22 @@ parse_args() {
 }
 
 print_plan() {
-  local build_step="docker compose -f $COMPOSE_FILE --env-file $ENV_FILE build app   (la imagen queda como $IMAGE_REPO:$TAG)"
-  [ -z "$IMAGE_TAR" ] || build_step="docker load -i $IMAGE_TAR   y   docker tag <imagen cargada> $IMAGE_REPO:$TAG"
+  local image_step registry_note=""
+  case "$IMAGE_MODE" in
+    registry)
+      image_step="docker pull <registro>:$TAG, comprobar arquitectura y commit, docker tag <registro>:$TAG $IMAGE_REPO:$TAG y docker rmi <registro>:$TAG   (<registro> = IMAGE_REGISTRY_REPO del .env)"
+      registry_note="; comprobar que la imagen <registro>:$TAG existe en el registro (docker manifest inspect)" ;;
+    build) image_step="docker compose -f $COMPOSE_FILE --env-file $ENV_FILE build app   (la imagen queda como $IMAGE_REPO:$TAG; se comprueba su arquitectura)" ;;
+    tar) image_step="docker load -i $IMAGE_TAR   y   docker tag <imagen cargada> $IMAGE_REPO:$TAG" ;;
+  esac
   cat <<PLAN
 deploy.sh $TAG --dry-run: se muestran los pasos; no se ejecuta nada.
- 1. git -C $APP_DIR fetch --tags; comprobar que la etiqueta $TAG existe; leer la versión de Flyway aplicada
+ 1. git -C $APP_DIR fetch --tags; comprobar que la etiqueta $TAG existe; leer la versión de Flyway aplicada$registry_note
  2. leer la versión en marcha (APP_VERSION del .env); .previous se escribirá en el paso 7
  3. $BACKUP_SH pre-deploy-$TAG   (con el árbol de la versión en marcha; si falla, se detiene todo)
  4. git -C $APP_DIR checkout -f $TAG
  5. listar las migraciones breaking o sin cabecera pendientes y pedir confirmación (--yes solo la omite si no hay ninguna)
- 6. $build_step
+ 6. $image_step
  7. escribir APP_VERSION=$TAG en $ENV_FILE y la versión anterior en $ENV_DIR/.previous (solo si es una etiqueta git)
  8. docker compose up -d --no-deps --scale app=1 app; esperar readiness (tope ${WAIT_TIMEOUT}s)
     (la API no responde hasta que la JVM nueva esté lista: ~1-2 min; no interrumpir)
@@ -118,7 +129,7 @@ preflight() {
   [ -f "$COMPOSE_FILE" ] || log "aviso: aún no existe $COMPOSE_FILE (aparecerá con el checkout)"
   check_wait_settings
   REPLICAS="$(app_replicas)"
-  if [ -n "$IMAGE_TAR" ]; then [ -f "$IMAGE_TAR" ] || die "no existe el archivo de imagen $IMAGE_TAR"; fi
+  if [ "$IMAGE_MODE" = tar ]; then [ -f "$IMAGE_TAR" ] || die "no existe el archivo de imagen $IMAGE_TAR"; fi
   log "git fetch --tags"
   git -C "$APP_DIR" fetch --tags --quiet || die "git fetch --tags falló"
   git -C "$APP_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
@@ -134,6 +145,21 @@ preflight() {
   if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$TAG" ] && ! is_git_tag "$PREVIOUS"; then
     log "aviso: $PREVIOUS no es una etiqueta git (primer despliegue): rollback.sh no podrá volver a ella; la vuelta atrás será manual (docs/deploy.md §6.12, paso 5)"
   fi
+  preflight_image
+}
+
+# Comprobaciones de la imagen, todavía sin tocar nada: la arquitectura del servidor se necesita en los
+# tres modos; solo en modo registro hace falta además que IMAGE_REGISTRY_REPO esté bien y la etiqueta publicada.
+preflight_image() {
+  local repo
+  server_arch >/dev/null || exit 1
+  [ "$IMAGE_MODE" = registry ] || return 0
+  repo="$(registry_repo)"
+  [ -n "$repo" ] || die "falta IMAGE_REGISTRY_REPO en $ENV_FILE: defínela (p. ej. ghcr.io/<cuenta>/<nombre>) o usa --build / --image <tar>"
+  valid_registry_repo "$repo" || die "IMAGE_REGISTRY_REPO no es válida: '$repo' (esperada: nombre sin etiqueta, en minúsculas, p. ej. ghcr.io/<cuenta>/<nombre>)"
+  log "comprobando que $repo:$TAG está en el registro"
+  registry_has "$TAG" \
+    || die "la imagen $repo:$TAG no está en el registro o este servidor no tiene sesión (docker login): publícala con 'make release TAG=$TAG' en tu máquina, o usa --build / --image <tar>"
 }
 
 checkout_tag() {
@@ -175,25 +201,32 @@ confirm_migrations() {
   read -r answer || true
   case "$answer" in
     si|sí|SI|Si|s|S|yes|YES|y|Y) ;;
-    *) die "despliegue cancelado (nada se ha construido ni arrancado)" ;;
+    *) die "despliegue cancelado (nada se ha descargado, construido ni arrancado)" ;;
   esac
 }
 
-build_image() {
+obtain_image() {
   local out ref
-  if [ -n "$IMAGE_TAR" ]; then
-    log "docker load -i $IMAGE_TAR"
-    out="$(docker load -i "$IMAGE_TAR")" || die "docker load falló"
-    ref="$(printf '%s\n' "$out" | sed -n -e 's/^Loaded image: //p' -e 's/^Loaded image ID: //p' | tail -n 1)"
-    [ -n "$ref" ] || die "no se pudo saber qué imagen cargó docker load"
-    if [ "$ref" != "$IMAGE_REPO:$TAG" ]; then
-      docker tag "$ref" "$IMAGE_REPO:$TAG" || die "docker tag $ref $IMAGE_REPO:$TAG falló"
-    fi
-  else
-    log "docker compose build app (puede tardar varios minutos)"
-    compose build app || die "el build falló; el .env sigue en ${PREVIOUS:-la versión anterior}"
-  fi
-  docker image inspect "$IMAGE_REPO:$TAG" >/dev/null 2>&1 || die "no existe la imagen $IMAGE_REPO:$TAG tras el build"
+  case "$IMAGE_MODE" in
+    registry)
+      fetch_image "$TAG" || die "no se pudo obtener una imagen válida de $(registry_repo):$TAG; el .env sigue en ${PREVIOUS:-la versión anterior}"
+      ;;
+    build)
+      log "docker compose build app (puede tardar varios minutos)"
+      compose build app || die "el build falló; el .env sigue en ${PREVIOUS:-la versión anterior}"
+      verify_image "$IMAGE_REPO:$TAG" "$TAG" arch || die "la imagen compilada no sirve en este servidor; el .env sigue en ${PREVIOUS:-la versión anterior}"
+      ;;
+    tar)
+      log "docker load -i $IMAGE_TAR"
+      out="$(docker load -i "$IMAGE_TAR")" || die "docker load falló"
+      ref="$(printf '%s\n' "$out" | sed -n -e 's/^Loaded image: //p' -e 's/^Loaded image ID: //p' | tail -n 1)"
+      [ -n "$ref" ] || die "no se pudo saber qué imagen cargó docker load"
+      if [ "$ref" != "$IMAGE_REPO:$TAG" ]; then
+        docker tag "$ref" "$IMAGE_REPO:$TAG" || die "docker tag $ref $IMAGE_REPO:$TAG falló"
+      fi
+      ;;
+  esac
+  docker image inspect "$IMAGE_REPO:$TAG" >/dev/null 2>&1 || die "no existe la imagen $IMAGE_REPO:$TAG tras obtenerla"
 }
 
 # Desde aquí el .env apunta a la versión nueva: si algo falla se informa, nunca se vuelve atrás solo.
@@ -291,7 +324,7 @@ main() {
   take_backup
   checkout_tag
   confirm_migrations
-  build_image
+  obtain_image
   activate_version
   start_canary
   scale_up

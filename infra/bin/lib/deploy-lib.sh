@@ -11,6 +11,8 @@
 #   APP_REPLICAS    réplicas de `app` (defecto: la del .env, o 2)
 #   WAIT_TIMEOUT / WAIT_INTERVAL   tope y periodo, en segundos, de las esperas (300 / 5)
 #   FLYWAY_VERSION_OVERRIDE        versión de Flyway aplicada, sin consultar la base (pruebas)
+#   IMAGE_REGISTRY_REPO  imagen del backend en el registro, sin etiqueta (p. ej. ghcr.io/<cuenta>/<nombre>);
+#                   si no está en el entorno se lee del .env. Solo la usa deploy.sh en su modo por defecto.
 #   BACKUP_DIR      dónde buscar los dumps pre-deploy-* al sugerir un restore (rollback.sh)
 
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,17 +33,116 @@ source "$LIB_DIR/common.sh"
 source "$LIB_DIR/migrations.sh"
 
 IMAGE_REPO="aulasvirtuales/backend"
+REVISION_LABEL="org.opencontainers.image.revision"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-300}"
 WAIT_INTERVAL="${WAIT_INTERVAL:-5}"
 LOCK_HELD=0
 COMPOSE_APP_VERSION=""   # versión con la que se interpola el compose (defecto: la del .env)
 
 # --- validaciones ---------------------------------------------------------------------------
-# valid_tag <etiqueta>: sirve a la vez de etiqueta git, de etiqueta de imagen y de etiqueta de respaldo.
-valid_tag() {
-  case "$1" in
-    ''|[.-]*|*[!A-Za-z0-9._-]*) return 1 ;;
+# --- imagen: registro y comprobación ----------------------------------------------------------------
+# registry_repo: IMAGE_REGISTRY_REPO del entorno del proceso o, si no, del .env; vacío si no hay.
+registry_repo() {
+  local r="${IMAGE_REGISTRY_REPO:-}"
+  [ -n "$r" ] || r="$(env_value IMAGE_REGISTRY_REPO)"
+  printf '%s\n' "$r"
+}
+
+# server_arch: arquitectura de este servidor en la notación de Docker (amd64|arm64); otra: aborta.
+server_arch() {
+  local m
+  m="$(uname -m)"
+  case "$m" in
+    x86_64|amd64) echo amd64 ;;
+    aarch64|arm64) echo arm64 ;;
+    *) die "arquitectura del servidor no soportada: $m (solo amd64 y arm64)" ;;
   esac
+}
+
+# image_field <ref> <plantilla>: valor de la plantilla; vacío si la imagen no existe o no hay valor.
+image_field() {
+  local v
+  v="$(docker image inspect --format "$2" "$1" 2>/dev/null)" || v=""
+  [ "$v" != "<no value>" ] || v=""
+  printf '%s\n' "$v"
+}
+image_id() { image_field "$1" '{{.Id}}'; }
+image_arch() { image_field "$1" '{{.Architecture}}'; }
+image_revision() { image_field "$1" "{{index .Config.Labels \"$REVISION_LABEL\"}}"; }
+
+# verify_image <ref> <etiqueta> <strict|lenient|arch>: 0 si la imagen sirve para desplegar <etiqueta>.
+# No llama a die: el motivo del fallo va por log y el que llama decide qué hacer.
+#   Arquitectura (siempre): la de la imagen debe ser la de este servidor (evita el `exec format error`).
+#   Commit: la marca $REVISION_LABEL contra el commit de la etiqueta en APP_DIR.
+#     strict  exige la marca e igualdad; lenient falla solo si la marca existe y difiere (si falta, avisa);
+#     arch    no mira el commit (la imagen se acaba de compilar desde el árbol de la etiqueta).
+verify_image() {
+  local ref="$1" tag="$2" mode="$3" want have expected rev
+  want="$(server_arch)" || return 1
+  have="$(image_arch "$ref")"
+  if [ -z "$have" ]; then
+    log "no se pudo leer la arquitectura de la imagen $ref"
+    return 1
+  fi
+  if [ "$have" != "$want" ]; then
+    log "la arquitectura de la imagen $ref es $have y la de este servidor es $want: no arrancaría"
+    return 1
+  fi
+  if [ "$mode" = arch ]; then return 0; fi
+  expected="$(git -C "$APP_DIR" rev-parse "$tag^{commit}" 2>/dev/null)" || expected=""
+  if [ -z "$expected" ]; then
+    log "no se pudo resolver el commit de la etiqueta $tag para comprobar la imagen $ref"
+    return 1
+  fi
+  rev="$(image_revision "$ref")"
+  case "$mode" in
+    strict)
+      if [ -z "$rev" ]; then
+        log "la imagen $ref no trae la marca $REVISION_LABEL: no se puede comprobar de qué commit sale"
+        return 1
+      fi ;;
+    lenient)
+      if [ -z "$rev" ]; then
+        log "aviso: la imagen $ref no trae la marca $REVISION_LABEL: no se puede comprobar de qué commit sale"
+        return 0
+      fi ;;
+    *) log "modo de comprobación desconocido: $mode"; return 1 ;;
+  esac
+  if [ "$rev" != "$expected" ]; then
+    log "el commit de la imagen $ref ($rev) no es el de la etiqueta $tag ($expected)"
+    return 1
+  fi
+  return 0
+}
+
+# registry_has <etiqueta>: la etiqueta existe en el registro (y este servidor puede leerlo). Sin salida.
+registry_has() {
+  docker manifest inspect "$(registry_repo):$1" >/dev/null 2>&1
+}
+
+# fetch_image <etiqueta>: descarga <registro>:<etiqueta>, la comprueba y la reetiqueta como
+# $IMAGE_REPO:<etiqueta>; después quita el alias del registro (si no se puede, solo avisa). Si algo
+# falla devuelve 1 y NO toca $IMAGE_REPO:<etiqueta> (el alias descargado sí se quita).
+fetch_image() {
+  local tag="$1" remote local_ref
+  remote="$(registry_repo):$tag"
+  local_ref="$IMAGE_REPO:$tag"
+  log "docker pull $remote"
+  if ! docker pull "$remote"; then
+    log "docker pull $remote falló"
+    return 1
+  fi
+  if ! verify_image "$remote" "$tag" strict; then
+    log "la imagen $remote no pasó la comprobación; no se usa"
+    docker rmi "$remote" >/dev/null 2>&1 || log "aviso: no se pudo quitar el alias $remote; quítalo a mano: docker rmi $remote"
+    return 1
+  fi
+  if ! docker tag "$remote" "$local_ref"; then
+    log "docker tag $remote $local_ref falló"
+    docker rmi "$remote" >/dev/null 2>&1 || log "aviso: no se pudo quitar el alias $remote; quítalo a mano: docker rmi $remote"
+    return 1
+  fi
+  docker rmi "$remote" >/dev/null 2>&1 || log "aviso: no se pudo quitar el alias $remote; quítalo a mano: docker rmi $remote"
   return 0
 }
 
