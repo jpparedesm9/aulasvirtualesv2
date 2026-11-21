@@ -7,7 +7,7 @@ tags: [decision, cobros, checkout, pagoplux, facturacion, datos-personales, cons
 
 # ADR-0137: perfiles de facturación guardados, con consentimiento y cifrados (V64)
 
-**Enmienda la decisión «los datos personales del pagador no se guardan»** de la spec de PagoPlux (`docs/superpowers/specs/2026-11-18-pagoplux-diseno.md` §4.2, [[0125-pagoplux-procesador-principal-junto-a-paypal]]). El pedido (`payment_intent`) sigue sin guardarlos: solo el HMAC de la identificación. Lo nuevo es una tabla aparte, opcional y con consentimiento expreso. Spec `docs/superpowers/specs/2026-11-21-checkout-unico-y-perfiles-de-facturacion-diseno.md` §5.3 y §5.4; plan `docs/superpowers/plans/2026-11-21-checkout-unico-y-perfiles-de-facturacion.md`. Va con [[0136-checkout-unico-en-pagar]]. Rama `claude/checkout-unico-perfiles-facturacion`, commits `ad2919d8..1c683479`, **sin empujar, fusionar ni desplegar**. Migración **V64 aditiva**; ninguna variable nueva; despliegue en `docs/deploy.md` §57.
+**Enmienda la decisión «los datos personales del pagador no se guardan»** de la spec de PagoPlux (`docs/superpowers/specs/2026-11-18-pagoplux-diseno.md` §4.2, [[0125-pagoplux-procesador-principal-junto-a-paypal]]). El pedido (`payment_intent`) sigue sin guardarlos: solo el HMAC de la identificación. Lo nuevo es una tabla aparte, opcional y con consentimiento expreso. Spec `docs/superpowers/specs/2026-11-21-checkout-unico-y-perfiles-de-facturacion-diseno.md` §5.3 y §5.4; plan `docs/superpowers/plans/2026-11-21-checkout-unico-y-perfiles-de-facturacion.md`. Va con [[0136-checkout-unico-en-pagar]]. Rama `claude/checkout-unico-perfiles-facturacion`, commits `ad2919d8..e84cc00b`, **sin empujar, fusionar ni desplegar**. Migración **V64 aditiva**; ninguna variable nueva; despliegue en `docs/deploy.md` §57.
 
 ## Contexto
 
@@ -27,7 +27,7 @@ Cada compra con PagoPlux pedía los cinco datos del pagador (identificación, no
 | `INSTITUTION` (`owner_user_id` nulo) | `PLAN`, `PACK` | quien tenga `billing:manage` en esa institución |
 | `PERSONAL` (`owner_user_id` = el usuario) | `MEMBERSHIP` con sesión | solo ese usuario, en esa institución |
 
-Un perfil de otra institución, o personal de otro usuario, responde **404** igual que uno inexistente. API en `billing` (`/api/tenant/billing-profiles`: `GET ?scope=`, `POST`, `PUT /{id}`, `DELETE /{id}`); al borrar el predeterminado lo hereda el más reciente. Se gestionan sin comprar nada desde «Datos de facturación guardados: N · Gestionar» en Cobros (`INSTITUTION`) y en «Mi membresía» (`PERSONAL`, solo si hay alguno).
+Un perfil de otra institución, o personal de otro usuario, responde **404** igual que uno inexistente. API en `billing` (`/api/tenant/billing-profiles`: `GET ?scope=`, `POST`, `PUT /{id}`, `DELETE /{id}`); al borrar el predeterminado lo hereda el más reciente. Se gestionan sin comprar nada desde «Datos de facturación guardados: N · Gestionar» en «Plan y pagos» (`INSTITUTION`) y en «Mi membresía» (`PERSONAL`, solo si hay alguno).
 
 ### Persistencia: `V64__billing_profile.sql` (`-- compat: additive`)
 

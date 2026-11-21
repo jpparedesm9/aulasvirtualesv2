@@ -1,6 +1,6 @@
 # Checkout único y perfiles de facturación — diseño
 
-Fecha: 2026-11-21 · Estado: **aprobado por el dueño el 2026-11-21 (con perfiles personales incluidos) e implementado en la rama** (commits `ad2919d8..1c683479`, sin fusionar ni desplegar; ADR-0136 y ADR-0137; enmiendas al final) · Rama: `claude/checkout-unico-perfiles-facturacion` (sale de `origin/main` `ed384286`, v2.16.3)
+Fecha: 2026-11-21 · Estado: **aprobado por el dueño el 2026-11-21 (con perfiles personales incluidos) e implementado en la rama** (commits `ad2919d8..e84cc00b`, sin fusionar ni desplegar; ADR-0136 y ADR-0137; enmiendas al final) · Rama: `claude/checkout-unico-perfiles-facturacion` (sale de `origin/main` `ed384286`, v2.16.3)
 
 Sigue a `2026-11-18-pagoplux-diseno.md` (pedidos, Paybox, liquidación por aviso) y **enmienda su §4.2** («los datos personales del pagador no se guardan»).
 
@@ -247,3 +247,4 @@ Decisiones del controlador durante la ejecución que cambian lo escrito arriba (
 - §5.6: el resumen de membresía lee la oferta sin caché y respeta `enabled` y `pagoPluxEnabled`.
 - §5.4: el RUC de persona natural admite cualquier establecimiento distinto de `000` (las pruebas que codificaban «solo 001» se actualizaron).
 - §7: el crecimiento de `/admin/billing` (+0,47 KB gzip) se acepta.
+- §5.2 y §5.5: la pantalla de cobros de la institución se nombra como en su menú, «Plan y pagos» / "Plan and billing": «Volver a Plan y pagos» tras el pago (no «Volver a Cobros») y la nota del tope de perfiles remite a «Plan y pagos».

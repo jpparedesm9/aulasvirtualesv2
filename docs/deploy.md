@@ -4212,18 +4212,18 @@ ADR [[0136-checkout-unico-en-pagar]] y [[0137-perfiles-de-facturacion-guardados-
 
 ### 57.2 Humo
 
-1. `flyway_schema_history`: `max(version)` = 64, sin fallidas; `billing_profile` existe con `relrowsecurity` y `relforcerowsecurity` a `true`.
+1. `flyway_schema_history`: `max(version)` = 64, sin fallidas; y `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'billing_profile';` devuelve una fila con **las dos a `true`**.
 2. En una institución de pruebas, `/admin/billing` → «Comprar» un paquete: va directo a `/pagar?purpose=PACK&ref=…&return=%2Fadmin%2Fbilling`, sin diálogo, con el nombre, lo que incluye y el total del paquete.
 3. Los logotipos de los medios cargan (`/payments/pagoplux.svg` y `/payments/paypal.svg` responden 200 `image/svg+xml` en el host de la institución, no 404).
 4. La casilla «Guardar estos datos para futuras compras» llega **sin marcar**.
-5. «Datos de facturación guardados: N · Gestionar» aparece en Cobros y el gestor abre.
+5. «Datos de facturación guardados: N · Gestionar» aparece en «Plan y pagos» y el gestor abre.
 6. Con PayPal configurado, elegir PayPal y «Continuar con PayPal» lleva a PayPal; cancelar allí vuelve a `/admin/billing` con «Volver al checkout».
 7. Logs de `app` sin `ERROR`; ningún log con datos del pagador (solo ids y nombres de campo).
 
 ### 57.3 Vuelta atrás
 
 - **Migración aditiva:** la imagen anterior del backend arranca con V64 y no toca `billing_profile`; no hay nada que deshacer. El retroceso de imagen sigue sujeto a la condición de §54.7.
-- **El frontend viejo funciona contra el backend nuevo** (usa los endpoints de siempre; el contrato de creación del pedido no cambió). Si hay que volver atrás, primero los Workers y, si hace falta, después el backend: el orden inverso de §57.1.
+- **Si hay que volver atrás el backend**, como en las demás secciones: `rollback.sh` y **volver atrás también los Workers del frontend** (un frontend nuevo contra un backend anterior pediría rutas que no existen: cada «Comprar» acabaría en una página no encontrada por `checkout/options`). El frontend viejo sí funciona contra el backend nuevo (usa los endpoints de siempre; el contrato de creación del pedido no cambió), así que se puede volver atrás solo los Workers sin tocar el backend.
 - Los perfiles guardados mientras tanto siguen en la tabla, cifrados; vuelven a verse al redesplegar.
 
 ### 57.4 Rotar `SETTINGS_MASTER_KEY` con perfiles guardados
