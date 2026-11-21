@@ -1,6 +1,7 @@
 import { expectNoA11yViolations } from '@/test/a11y';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, within } from '@/test/render';
 import { loadPaybox, PayboxLoadError } from '@/lib/pagoplux/paybox-loader';
+import { payboxSucceeded } from '@/test/paybox';
 import type { BillingProfile, ProfileListing, ReadableProfile } from '@/lib/billing-profiles/types';
 import type { CheckoutMethod, CheckoutSummary } from '@/lib/billing/checkout-options';
 import type { PayboxResponse } from '@/lib/pagoplux/types';
@@ -349,12 +350,12 @@ describe('CheckoutView', () => {
     const calls = mockApi({ statuses: ['PAID'] });
     renderView();
     const data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-123', amount: 20 });
+    await authorize(data, payboxSucceeded('tx-123'));
     await vi.waitFor(() => expect(calls.some((c) => c.url === '/bff/public/pagoplux/claim')).toBe(true));
     const claim = calls.find((c) => c.url === '/bff/public/pagoplux/claim')!;
     expect(claim).toEqual({ url: '/bff/public/pagoplux/claim', method: 'POST', body: { intentId: 'i1', transactionId: 'tx-123' } });
     // un segundo onAuthorize no reclama otra vez
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-999' });
+    await authorize(data, payboxSucceeded('tx-999'));
     await screen.findByText('Pago confirmado');
     expect(calls.filter((c) => c.url === '/bff/public/pagoplux/claim')).toHaveLength(1);
   });
@@ -363,7 +364,7 @@ describe('CheckoutView', () => {
     const calls = mockApi({ statuses: ['CLAIMED', 'SETTLING', 'PAID'] });
     renderView();
     const data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
+    await authorize(data, payboxSucceeded('tx-1'));
     expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
     expect(calls.filter((c) => c.url === '/bff/public/pagoplux/intents/i1')).toHaveLength(3);
     expect(screen.getByRole('link', { name: 'Volver a Plan y pagos' })).toHaveAttribute('href', '/admin/billing');
@@ -373,7 +374,7 @@ describe('CheckoutView', () => {
     const calls = mockApi({ claim: () => view('i1', 'CLAIMED'), statuses: ['CLAIMED'] });
     renderView({ pollTimeoutMs: 10_000 });
     const data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
+    await authorize(data, payboxSucceeded('tx-1'));
     expect(await screen.findByText(/Procesando el pago/)).toBeInTheDocument();
     await vi.waitFor(() => expect(calls.filter((c) => c.method === 'GET').length).toBeGreaterThanOrEqual(3));
     expect(screen.queryByText('Pago confirmado')).toBeNull();
@@ -384,7 +385,7 @@ describe('CheckoutView', () => {
     mockApi({ claim: () => problem(409, 'CONFLICT'), statuses: ['REVIEW'] });
     renderView();
     const data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaction: 'x', id_transaccion: 'tx-1' });
+    await authorize(data, payboxSucceeded('tx-1', { id_transaction: 'x' }));
     expect(await screen.findByText('Pago en revisión')).toBeInTheDocument();
   });
 
@@ -395,7 +396,7 @@ describe('CheckoutView', () => {
     const calls = mockApi({ claim: () => claims[Math.min(claimed++, claims.length - 1)]!(), statuses: ['PENDING', 'CLAIMED', 'PAID'] });
     renderView();
     const data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-7' });
+    await authorize(data, payboxSucceeded('tx-7'));
     expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
     const sent = calls.filter((c) => c.url === '/bff/public/pagoplux/claim');
     expect(sent).toHaveLength(2);
@@ -410,7 +411,7 @@ describe('CheckoutView', () => {
     });
     renderView();
     const data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-8' });
+    await authorize(data, payboxSucceeded('tx-8'));
     expect(await screen.findByText('Pago en revisión')).toBeInTheDocument();
     expect(calls.filter((c) => c.url === '/bff/public/pagoplux/claim')).toHaveLength(2);
   });
@@ -419,7 +420,7 @@ describe('CheckoutView', () => {
     const calls = mockApi({ claim: () => problem(503, 'UNAVAILABLE'), statuses: ['SETTLING', 'PAID'] });
     renderView();
     const data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-9' });
+    await authorize(data, payboxSucceeded('tx-9'));
     expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
     // el primero falló sin estado conocido: se repite una vez en el siguiente tic; tras ver SETTLING ya no
     expect(calls.filter((c) => c.url === '/bff/public/pagoplux/claim')).toHaveLength(2);
@@ -429,7 +430,7 @@ describe('CheckoutView', () => {
     mockApi({ statuses: ['CLAIMED', 'REVIEW'] });
     const first = renderView();
     let data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
+    await authorize(data, payboxSucceeded('tx-1'));
     expect(await screen.findByText('Pago en revisión')).toBeInTheDocument();
     expect(screen.queryByText('Pago confirmado')).toBeNull();
     first.unmount();
@@ -439,14 +440,17 @@ describe('CheckoutView', () => {
     mockApi({ statuses: ['EXPIRED'] });
     renderView();
     data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-2' });
+    await authorize(data, payboxSucceeded('tx-2'));
     expect(await screen.findByText('El pedido caducó')).toBeInTheDocument();
     expect(screen.queryByText('Pago confirmado')).toBeNull();
   });
 
   it('a callback with an odd shape does not claim and shows an error', async () => {
     for (const odd of [{ status: 'succeeded' }, { status: 'succeeded', id_transaccion: '' }, { status: 'succeeded', id_transaccion: '   ' }, { status: 'succeeded', id_transaccion: 42 },
-      { status: 'succeeded', id_transaccion: 'x'.repeat(129) }, { status: 'failed', id_transaccion: 'tx-1' }, null, 'succeeded']) {
+      { status: 'succeeded', id_transaccion: 'x'.repeat(129) }, { status: 'failed', id_transaccion: 'tx-1' }, null, 'succeeded',
+      // la forma real (el id dentro de `detail`) con un id inválido, sin id, o de un cobro que no se aprobó
+      { status: 'succeeded', detail: {} }, { status: 'succeeded', detail: { id_transaccion: '' } }, { status: 'succeeded', detail: { id_transaccion: 42 } },
+      { status: 'succeeded', detail: { id_transaccion: 'x'.repeat(129) } }, { status: 'Failed', detail: { id_transaccion: 'tx-1' } }, { modal: 'modalclose', process: 'success' }]) {
       vi.restoreAllMocks();
       window.Data = fakeData();
       const calls = mockApi();
@@ -467,7 +471,7 @@ describe('CheckoutView', () => {
     mockApi({ statuses: ['CLAIMED'] });
     renderView({ pollTimeoutMs: 60 });
     const data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
+    await authorize(data, payboxSucceeded('tx-1'));
     expect(await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/)).toBeInTheDocument();
     expect(screen.queryByText('Pago confirmado')).toBeNull();
   });
@@ -531,7 +535,7 @@ describe('CheckoutView', () => {
     const data = await startPaybox();
     // nada antes del onAuthorize: los datos del pagador solo viven en memoria
     expect(setItem).not.toHaveBeenCalled();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
+    await authorize(data, payboxSucceeded('tx-1'));
     await screen.findByText('Pago confirmado');
     // lo único que se guarda (y solo en sessionStorage) es el id_transaccion, bajo una clave del id del pedido
     expect(setItem.mock.calls).toEqual([['pagoplux:claim:i1', 'tx-1']]);
@@ -546,7 +550,7 @@ describe('CheckoutView', () => {
     const calls = mockApi({ claim: () => problem(503, 'UNAVAILABLE'), statuses: ['EXPIRED'] });
     renderView();
     const data = await startPaybox();
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-5' });
+    await authorize(data, payboxSucceeded('tx-5'));
     expect(await screen.findByText('Estamos verificando tu pago')).toBeInTheDocument();
     expect(screen.getByText(/No vuelvas a pagar/)).toHaveTextContent(/soporte/);
     expect(calls.filter((c) => c.url === '/bff/public/pagoplux/claim')).toHaveLength(2);
@@ -565,7 +569,7 @@ describe('CheckoutView', () => {
     // con el pedido listo el formulario sigue en pantalla: el botón que se pulsó conserva el foco
     expect(screen.getByRole('button', { name: PAY })).toHaveFocus();
     // al pasar a procesar el formulario se desmonta: el foco pasa al resultado, no se pierde en <body>
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
+    await authorize(data, payboxSucceeded('tx-1'));
     await vi.waitFor(() => expect(document.activeElement).toHaveTextContent(/Procesando el pago/));
     await screen.findByText('Pago confirmado');
     await vi.waitFor(() => expect(document.activeElement).toHaveTextContent('Pago confirmado'));
@@ -583,7 +587,7 @@ describe('CheckoutView', () => {
     expect(unloadBlocked()).toBe(false);   // formulario
     const data = await startPaybox();
     expect(unloadBlocked()).toBe(false);   // Paybox listo, sin pago reclamado
-    await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
+    await authorize(data, payboxSucceeded('tx-1'));
     await screen.findByText(/Procesando el pago/);
     expect(unloadBlocked()).toBe(true);    // reclamado y sin resultado final
     await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/);
@@ -594,7 +598,7 @@ describe('CheckoutView', () => {
     window.Data = fakeData();
     mockApi({ statuses: ['CLAIMED', 'PAID'] });
     const second = renderView();
-    await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-2' });
+    await authorize(await startPaybox(), payboxSucceeded('tx-2'));
     await screen.findByText('Pago confirmado');
     expect(unloadBlocked()).toBe(false);   // resultado final
     second.unmount();
@@ -720,7 +724,7 @@ describe('CheckoutView', () => {
   it('a timeout after paying in this page never offers starting again', async () => {
     mockApi({ statuses: ['CLAIMED'] });
     renderView({ pollTimeoutMs: 60 });
-    await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-1' });
+    await authorize(await startPaybox(), payboxSucceeded('tx-1'));
     expect(await screen.findByText(/Aún no recibimos la confirmación de PagoPlux/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Empezar de nuevo' })).toBeNull();
   });
@@ -729,7 +733,7 @@ describe('CheckoutView', () => {
     let storedAtClaim: string | null = 'unset';
     mockApi({ claim: () => { storedAtClaim = window.sessionStorage.getItem('pagoplux:claim:i1'); return view('i1', 'CLAIMED'); }, statuses: ['CLAIMED'] });
     renderView({ pollTimeoutMs: 10_000 });
-    await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-3' });
+    await authorize(await startPaybox(), payboxSucceeded('tx-3'));
     await vi.waitFor(() => expect(storedAtClaim).toBe('tx-3'));
     await vi.waitFor(() => expect(window.sessionStorage.getItem('pagoplux:claim:i1')).toBeNull());
   });
@@ -742,7 +746,7 @@ describe('CheckoutView', () => {
       // el reclamo nunca se acepta: solo el estado final del servidor quita la clave
       mockApi({ claim: () => problem(409, 'CONFLICT'), statuses: ['PENDING', status] });
       const r = renderView();
-      await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-4' });
+      await authorize(await startPaybox(), payboxSucceeded('tx-4'));
       await screen.findByText(status === 'PAID' ? 'Pago confirmado' : 'Pago en revisión');
       expect(window.sessionStorage.getItem('pagoplux:claim:i1')).toBeNull();
       r.unmount();
@@ -797,7 +801,7 @@ describe('CheckoutView', () => {
     vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
     mockApi({ statuses: ['CLAIMED', 'PAID'] });
     const first = renderView();
-    await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-6' });
+    await authorize(await startPaybox(), payboxSucceeded('tx-6'));
     expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
     first.unmount();
 
@@ -1304,7 +1308,7 @@ describe('CheckoutView', () => {
     it('expiredOffersStartAgain', async () => {
       mockApi({ statuses: ['EXPIRED'] });
       renderView();
-      await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-2' });
+      await authorize(await startPaybox(), payboxSucceeded('tx-2'));
       expect(await screen.findByText('El pedido caducó')).toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Empezar de nuevo' }));
       expect(await screen.findByRole('button', { name: PAY })).toBeEnabled();
@@ -1315,7 +1319,7 @@ describe('CheckoutView', () => {
     it('paidLinksBackAndToHistory', async () => {
       mockApi({ statuses: ['PAID'] });
       const first = renderView({ purpose: 'PACK', purposeRef: 'AI_1000', summary: PACK_SUMMARY });
-      await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-1' });
+      await authorize(await startPaybox(), payboxSucceeded('tx-1'));
       expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
       expect(screen.getByText('PagoPlux confirmó el pago de Paquete de IA.')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Volver a Plan y pagos' })).toHaveAttribute('href', '/admin/billing');
@@ -1331,7 +1335,7 @@ describe('CheckoutView', () => {
       renderView({ purpose: 'MEMBERSHIP', purposeRef: 'sub-1', scope: 'PERSONAL', returnTo: '/profile/membership',
         summary: { title: 'Club', lines: [], amountCents: 1500, taxIncluded: false, recurrence: 'MEMBERSHIP' } });
       expect(screen.queryByRole('radio')).toBeNull();
-      await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-2' });
+      await authorize(await startPaybox(), payboxSucceeded('tx-2'));
       expect(await screen.findByRole('link', { name: 'Continuar' })).toHaveAttribute('href', '/profile/membership');
       expect(screen.queryByRole('link', { name: 'Ver historial de pagos' })).toBeNull();
     });

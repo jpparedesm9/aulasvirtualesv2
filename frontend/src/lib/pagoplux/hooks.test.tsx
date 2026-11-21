@@ -1,7 +1,8 @@
 import { act, renderHook, waitFor } from '@/test/render';
+import { payboxSucceeded } from '@/test/paybox';
 import { loadPaybox } from './paybox-loader';
 import type { Payer, PayboxResponse } from './types';
-import { usePagoPluxCheckout, type CheckoutOptions } from './hooks';
+import { transactionIdOf, usePagoPluxCheckout, type CheckoutOptions } from './hooks';
 
 vi.mock('./paybox-loader', async (original) => ({
   ...(await original<typeof import('./paybox-loader')>()), loadPaybox: vi.fn(async () => undefined), removePaybox: vi.fn(),
@@ -198,7 +199,7 @@ describe('usePagoPluxCheckout', () => {
     await act(() => result.current.submit(PAYER));
     expect(result.current.opening).toBe(true);
     const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
-    act(() => data.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-1' }));
+    act(() => data.onAuthorize(payboxSucceeded('tx-1')));
     expect(result.current.opening).toBe(false);
     expect(result.current.phase).toBe('processing');
   });
@@ -258,7 +259,7 @@ describe('usePagoPluxCheckout', () => {
     await waitFor(() => expect(clicks).toHaveBeenCalledTimes(2));
     expect(intentPosts(calls)).toHaveLength(1);
     // un pago aceptado en el reintento sí se reclama sobre ese mismo pedido
-    act(() => data.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-2' }));
+    act(() => data.onAuthorize(payboxSucceeded('tx-2')));
     expect(result.current.phase).toBe('processing');
     await waitFor(() => expect(calls.some((c) => c.url === '/bff/public/pagoplux/claim')).toBe(true));
   });
@@ -269,7 +270,7 @@ describe('usePagoPluxCheckout', () => {
     const { result } = renderCheckout();
     await act(() => result.current.submit(PAYER));
     const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
-    act(() => data.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-1' }));
+    act(() => data.onAuthorize(payboxSucceeded('tx-1')));
     await waitFor(() => expect(result.current.phase).toBe('expired'));
     act(() => result.current.restart());
     expect(result.current.phase).toBe('form');
@@ -310,6 +311,63 @@ describe('usePagoPluxCheckout', () => {
     expect(clicks).not.toHaveBeenCalled();
   });
 
+  describe('the success response of the real Paybox (captured in the sandbox, 2026-11-21)', () => {
+    const REAL_ID = '2cab8bb5-6f0e-4a8e-9c53-1d2f3a4b5c6d';
+    const claimBody = () => {
+      const call = vi.mocked(globalThis.fetch).mock.calls.find(([url, init]) => String(url) === '/bff/public/pagoplux/claim' && init?.method === 'POST');
+      return call ? JSON.parse(String(call[1]!.body)) : null;
+    };
+
+    it('claimsTheIdTransaccionThatComesInsideDetail', async () => {
+      mockApi({ status: 'CLAIMED' });
+      anchors();
+      const { result } = renderCheckout();
+      await act(() => result.current.submit(PAYER));
+      const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
+      // `{ code, description, status: 'succeeded', detail: { id_transaccion, … } }`: sin id en el nivel superior
+      act(() => data.onAuthorize(payboxSucceeded(REAL_ID)));
+      // antes: «PagoPlux no confirmó el pago» con un pago aprobado, sin reclamo, y la página invitaba a pagar otra vez
+      expect(result.current.phase).toBe('processing');
+      expect(result.current.error).toBeNull();
+      await waitFor(() => expect(claimBody()).toEqual({ intentId: INTENT_A, transactionId: REAL_ID }));
+    });
+
+    it('the modalclose the Paybox sends right after a success changes nothing', async () => {
+      mockApi({ status: 'CLAIMED' });
+      anchors();
+      const { result } = renderCheckout();
+      await act(() => result.current.submit(PAYER));
+      const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
+      act(() => data.onAuthorize(payboxSucceeded(REAL_ID)));
+      act(() => data.onAuthorize({ modal: 'modalclose', process: 'success' }));
+      expect(result.current.phase).toBe('processing');
+      expect(result.current.error).toBeNull();
+    });
+
+    it('a top-level id_transaccion, as the guide lists the fields, still claims', async () => {
+      mockApi({ status: 'CLAIMED' });
+      anchors();
+      const { result } = renderCheckout();
+      await act(() => result.current.submit(PAYER));
+      const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
+      act(() => data.onAuthorize({ status: 'succeeded', id_transaccion: REAL_ID }));
+      expect(result.current.phase).toBe('processing');
+      await waitFor(() => expect(claimBody()).toEqual({ intentId: INTENT_A, transactionId: REAL_ID }));
+    });
+
+    it('transactionIdOf takes the id from detail, trims it and rejects everything else', () => {
+      expect(transactionIdOf(payboxSucceeded(REAL_ID))).toBe(REAL_ID);
+      expect(transactionIdOf(payboxSucceeded(`  ${REAL_ID} `))).toBe(REAL_ID);
+      // `detail` manda sobre el nivel superior
+      expect(transactionIdOf({ status: 'succeeded', id_transaccion: 'top', detail: { id_transaccion: 'inner' } })).toBe('inner');
+      for (const odd of [null, undefined, 'succeeded', 42, {}, { status: 'succeeded' }, { status: 'succeeded', detail: null }, { status: 'succeeded', detail: 'x' }, { status: 'succeeded', detail: {} },
+        { status: 'succeeded', detail: { id_transaccion: 7 } }, { status: 'succeeded', detail: { id_transaccion: '  ' } }, { status: 'succeeded', detail: { id_transaccion: 'x'.repeat(129) } },
+        { status: 'Failed', detail: { id_transaccion: REAL_ID } }, { modal: 'modalclose', process: 'success' }]) {
+        expect(transactionIdOf(odd)).toBeNull();
+      }
+    });
+  });
+
   it('a payment in progress stops watching the opening', async () => {
     mockApi();
     const { clicks } = anchors({ paints: false });
@@ -317,7 +375,7 @@ describe('usePagoPluxCheckout', () => {
     await act(() => result.current.submit(PAYER));
     await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
     const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
-    act(() => data.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-1' }));
+    act(() => data.onAuthorize(payboxSucceeded('tx-1')));
     // ni el clic de reintento ni el respaldo manual llegan una vez que hay un pago que esperar
     await act(() => new Promise((r) => setTimeout(r, 500)));
     expect(clicks).toHaveBeenCalledTimes(1);
@@ -349,7 +407,7 @@ describe('usePagoPluxCheckout', () => {
       let pending!: Promise<void>;
       act(() => { pending = result.current.submit({ ...PAYER, phone: '0987654321' }); });
       expect(result.current.phase).toBe('loading');
-      act(() => dataA.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-A' }));
+      act(() => dataA.onAuthorize(payboxSucceeded('tx-A')));
       expect(result.current.phase).toBe('processing');
       await act(async () => { release(); await pending; });
       return { calls, clicks, result };

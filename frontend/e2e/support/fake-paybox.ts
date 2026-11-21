@@ -78,7 +78,8 @@ export function fakePayboxScript(): string {
     state.amountCents = cents;
     state.transactionId = transactionId;
     hide();
-    d.onAuthorize({ status: 'succeeded', id_transaccion: transactionId, amount: cents / 100 });
+    // la forma que entrega el Paybox real (capturada en el sandbox el 2026-11-21): el id va dentro de detail, no en el nivel superior
+    d.onAuthorize({ code: 0, description: 'Transacción procesada correctamente.', status: 'succeeded', detail: { id_transaccion: transactionId, state: 'PAGADO', tipoPago: 'TARJETA', amount: cents / 100 } });
   };
   state.close = hide;
   window.Data = {

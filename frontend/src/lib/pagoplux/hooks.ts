@@ -61,12 +61,20 @@ function payboxOpened(): boolean {
   return style.display !== 'none' && style.visibility !== 'hidden';
 }
 
-/** El `id_transaccion` de un `onAuthorize` con `status === 'succeeded'`, o `null` si la respuesta no tiene esa forma exacta. */
+/**
+ * El `id_transaccion` de un `onAuthorize` con `status === 'succeeded'`, o `null` si la respuesta no tiene esa forma exacta. El Paybox
+ * entrega `{ code, description, status: 'succeeded', detail: { id_transaccion, state, token, … } }` (capturado en el sandbox el 2026-11-21: el
+ * id es el UUID de 36 caracteres del aviso y NO viene en el nivel superior); la guía de PagoPlux lista los campos de `detail` como si fueran
+ * planos, así que un `id_transaccion` en el nivel superior también vale si `detail` no lo trae.
+ */
 export function transactionIdOf(response: unknown): string | null {
   if (!response || typeof response !== 'object') return null;
   const r = response as PayboxResponse;
-  if (r.status !== 'succeeded' || typeof r.id_transaccion !== 'string') return null;
-  const id = r.id_transaccion.trim();
+  if (r.status !== 'succeeded') return null;
+  const nested = r.detail && typeof r.detail === 'object' ? (r.detail as { id_transaccion?: unknown }).id_transaccion : undefined;
+  const raw = typeof nested === 'string' ? nested : r.id_transaccion;
+  if (typeof raw !== 'string') return null;
+  const id = raw.trim();
   return id.length > 0 && id.length <= MAX_TRANSACTION_ID ? id : null;
 }
 

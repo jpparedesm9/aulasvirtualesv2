@@ -20,8 +20,11 @@ export interface IntentStatusView { id: string; status: IntentStatus; purpose: P
 
 export interface ClaimBody { intentId: string; transactionId: string }
 
-/** Lo que el Paybox entrega a `onAuthorize`. Viene del navegador: NUNCA prueba un pago; solo aporta el `id_transaccion` a reclamar. */
-export interface PayboxResponse { status?: unknown; id_transaccion?: unknown; [key: string]: unknown }
+/**
+ * Lo que el Paybox entrega a `onAuthorize`. Viene del navegador: NUNCA prueba un pago; solo aporta el `id_transaccion` a reclamar, que en
+ * un cobro aprobado va dentro de `detail` (`{ status: 'succeeded', detail: { id_transaccion, … } }`).
+ */
+export interface PayboxResponse { status?: unknown; detail?: unknown; id_transaccion?: unknown; [key: string]: unknown }
 
 /** Global `Data` que expone el script del Paybox. */
 export interface PayboxGlobal {
