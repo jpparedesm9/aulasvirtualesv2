@@ -30,7 +30,7 @@ export function OrderSummary({ purpose, summary, provider, locale }: OrderSummar
       <section aria-labelledby="pagar-summary-title" className="grid gap-6">
         <h2 id="pagar-summary-title" className="text-sm font-medium text-fg-muted">{t('summary.title')}</h2>
         <div className="grid gap-2">
-          <p className="text-2xs font-medium text-fg-subtle">{t(`purpose.${purpose}`)}</p>
+          <p className="text-2xs font-medium text-fg-muted">{t(`purpose.${purpose}`)}</p>
           <p className="text-base font-semibold tracking-tight text-pretty text-fg-primary">{summary.title}</p>
           {summary.lines.length > 0 ? (
             <ul className="grid gap-1 text-sm text-fg-muted">

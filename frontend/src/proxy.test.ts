@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { NextRequest } from 'next/server';
-import { proxy } from './proxy';
+import { config, proxy } from './proxy';
 
 const b64url = (s: string) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const jwt = (exp: number) => `${b64url('{"alg":"RS256"}')}.${b64url(JSON.stringify({ exp }))}.sig`;
@@ -644,5 +644,15 @@ describe('proxy app modes', () => {
       expect(rewrittenTo(res)).toBe('');
       expect(redirectedTo(res)).toBe('https://admin.aulasvirtuales.cloud/login');
     });
+  });
+
+  it('leaves the static files of public/ to the server: the payment logos of /pagar are not rewritten to the institution', () => {
+    // la sintaxis del matcher de Next es la de una expresión regular anclada para este patrón
+    const matched = (path: string) => new RegExp(`^${config.matcher[0]}$`).test(path);
+    expect(matched('/payments/pagoplux.svg')).toBe(false);
+    expect(matched('/payments/paypal.svg')).toBe(false);
+    expect(matched('/brand/logo.svg')).toBe(false);
+    expect(matched('/pagar')).toBe(true);
+    expect(matched('/admin/billing')).toBe(true);
   });
 });
