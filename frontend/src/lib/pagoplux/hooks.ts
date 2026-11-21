@@ -392,6 +392,10 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
   /**
    * Con un pedido listo y el mismo pagador solo reabre la ventana (ni otro pedido ni otra consulta al servidor). Si no, crea el pedido,
    * inicia el Paybox (o lo recarga con `Data.reload` si ya estaba iniciado) y lo abre.
+   *
+   * Mientras se crea un pedido nuevo (otro pagador), el anterior sigue siendo el vigente (`currentIntent`): un `succeeded` tardío de su
+   * Paybox se reclama igual. Si eso pasa durante las esperas, el pedido nuevo se abandona sin tocar nada (ni la URL, ni `intentId`, ni el
+   * Paybox, ni la fase): la página sigue con el pago del anterior y no ofrece pagar otra vez. El pedido abandonado caduca en el servidor.
    */
   const submit = useCallback(async (payer: Payer) => {
     if (readyPayer.current && currentIntent.current && samePayer(payer, readyPayer.current)) {
@@ -403,11 +407,15 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     setError(null);
     setNotice(null);
     setPhase('loading');
+    // un pago del pedido anterior empezó durante las esperas (onAuthorize con succeeded): ese pago manda
+    const wasClaimed = claimed.current;
+    const paidMeanwhile = () => !wasClaimed && claimed.current;
     try {
       const created = await pagoPluxApi.createIntent({ purpose, ref, payer }, { signedIn });
+      if (!alive.current || paidMeanwhile()) return;
       if (!created || typeof created.intentId !== 'string' || !created.data || typeof created.data !== 'object' || !created.scripts) throw new Error('intent');
       await loadPaybox(created.scripts, nonce);
-      if (!alive.current) return;
+      if (!alive.current || paidMeanwhile()) return;
       const box = window.Data;
       if (!box) throw new PayboxLoadError('Data');
       currentIntent.current = created.intentId;
@@ -424,7 +432,7 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
       setPhase('ready');
       launch();
     } catch (e) {
-      if (!alive.current) return;
+      if (!alive.current || paidMeanwhile()) return;
       const existing = inProgressIntent(e);
       if (existing) { void resume(existing, 'inProgress'); return; }
       fail(toCheckoutError(e));

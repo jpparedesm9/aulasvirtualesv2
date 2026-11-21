@@ -193,9 +193,18 @@ describe('usePagoPluxCheckout', () => {
   it('unmounting cancels a pending opening', async () => {
     mockApi();
     const { clicks } = anchors({ paints: false });
+    // los cuadros quedan en cola hasta vaciarla a mano: así se ve que el desmontaje cancela el que iba a pulsar #pay
+    const frames = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.set(++next, cb); return next; });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => { frames.delete(id); });
     const { result, unmount } = renderCheckout();
     await act(() => result.current.submit(PAYER));
+    expect(frames.size).toBe(1);
+    const [pending] = [...frames.keys()];
     unmount();
+    expect(cancel).toHaveBeenCalledWith(pending);
+    for (const cb of frames.values()) cb(performance.now());
     await new Promise((r) => setTimeout(r, 120));
     expect(clicks).not.toHaveBeenCalled();
   });
@@ -212,5 +221,57 @@ describe('usePagoPluxCheckout', () => {
     await act(() => new Promise((r) => setTimeout(r, 500)));
     expect(clicks).toHaveBeenCalledTimes(1);
     expect(result.current.manualOpen).toBe(false);
+  });
+
+  describe('a payment of the ready order that starts while a changed payer creates a new order wins', () => {
+    /** Pedido A listo; otro pagador envía y la espera indicada queda retenida; llega el succeeded de A; se suelta la espera. */
+    async function raceWith(hold: 'createIntent' | 'loadPaybox' | 'createIntentFails') {
+      const calls = mockApi({ status: 'CLAIMED' });
+      const { clicks } = anchors();
+      const { result } = renderCheckout({ pollTimeoutMs: 10_000 });
+      await act(() => result.current.submit(PAYER));
+      await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+      const dataA = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      if (hold === 'loadPaybox') vi.mocked(loadPaybox).mockImplementationOnce(() => gate);
+      else {
+        const base = vi.mocked(globalThis.fetch).getMockImplementation()!;
+        vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+          if (init?.method === 'POST' && String(input).endsWith('/pagoplux/intents')) {
+            await gate;
+            if (hold === 'createIntentFails') return new Response(JSON.stringify({ status: 500, code: 'X', detail: 'x' }), { status: 500, headers: { 'content-type': 'application/problem+json' } });
+          }
+          return base(input, init);
+        });
+      }
+      let pending!: Promise<void>;
+      act(() => { pending = result.current.submit({ ...PAYER, phone: '0987654321' }); });
+      expect(result.current.phase).toBe('loading');
+      act(() => dataA.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-A' }));
+      expect(result.current.phase).toBe('processing');
+      await act(async () => { release(); await pending; });
+      return { calls, clicks, result };
+    }
+
+    for (const hold of ['createIntent', 'loadPaybox', 'createIntentFails'] as const) {
+      it(`while waiting for ${hold}`, async () => {
+        const { calls, clicks, result } = await raceWith(hold);
+        // la página sigue con el pago de A: ni el Paybox de B, ni su id en la URL o en el estado, ni un error encima
+        expect(result.current.phase).toBe('processing');
+        expect(result.current.error).toBeNull();
+        expect(result.current.intentId).toBe(INTENT_A);
+        expect(new URLSearchParams(window.location.search).get('intent')).toBe(INTENT_A);
+        expect(window.Data!.reload).not.toHaveBeenCalled();
+        await act(() => new Promise((r) => setTimeout(r, 120)));
+        expect(clicks).toHaveBeenCalledTimes(1);
+        expect(result.current.manualOpen).toBe(false);
+        // y el pago de A se reclama y se sigue consultando
+        const claims = calls.filter((c) => c.url === '/bff/public/pagoplux/claim');
+        expect(claims).toHaveLength(1);
+        expect(calls.some((c) => c.url === `/bff/public/pagoplux/intents/${INTENT_A}`)).toBe(true);
+        expect(window.sessionStorage.getItem(`pagoplux:claim:${INTENT_A}`)).toBeNull();
+      });
+    }
   });
 });
