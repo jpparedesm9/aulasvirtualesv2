@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal;
 
+import cloud.aulasvirtuales.lms.pagoplux.PayerData;
 import cloud.aulasvirtuales.lms.pagoplux.PayerRules;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Scripts;
@@ -31,12 +32,13 @@ final class PayboxDataBuilder {
     private PayboxDataBuilder() { }
 
     /**
-     * El pagador con su nombre, dirección, teléfono y correo saneados a los topes de {@code PayerBody}: el único lugar donde se limpian,
-     * para que lo que se valida y lo que viaja al Paybox sea lo mismo. Es idempotente; no valida nada (un dato puede quedar vacío).
+     * El pagador con su nombre, dirección, teléfono y correo saneados a los topes de {@code PayerBody}: delega en
+     * {@link PayerRules#sanitized}, el mismo saneado con el que se validó el pedido, para que lo que se valida y lo que viaja al Paybox sea lo
+     * mismo. Es idempotente; no valida nada (un dato puede quedar vacío).
      */
     static Payer sanitize(Payer payer) {
-        return new Payer(payer.identification(), ParamSanitizer.clean(payer.name(), NAME_MAX), ParamSanitizer.clean(payer.phone(), PHONE_MAX),
-                ParamSanitizer.clean(payer.address(), ADDRESS_MAX), ParamSanitizer.clean(payer.email(), EMAIL_MAX));
+        PayerData clean = PayerRules.sanitized(new PayerData(payer.identification(), payer.name(), payer.phone(), payer.address(), payer.email()));
+        return new Payer(clean.identification(), clean.name(), clean.phone(), clean.address(), clean.email());
     }
 
     /**

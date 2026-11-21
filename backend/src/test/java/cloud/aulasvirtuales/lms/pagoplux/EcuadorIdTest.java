@@ -51,6 +51,14 @@ class EcuadorIdTest {
     }
 
     @Test
+    void checkValueTenIsNeverValid() {
+        // sociedad: 1·4 + 7·3 + 9·2 + 0 + 0 + 0 + 0 + 0 + 1·2 = 45; 45 mod 11 = 1 → 11 − 1 = 10, que no cabe en el décimo dígito
+        for (char tenth = '0'; tenth <= '9'; tenth++) assertThat(EcuadorId.kind("179000001" + tenth + "001")).isEmpty();
+        // pública: 1·3 + 7·2 + 6·7 + 0 + 0 + 0 + 0 + 4·2 = 67; 67 mod 11 = 1 → 10, que no cabe en el noveno dígito
+        for (char ninth = '0'; ninth <= '9'; ninth++) assertThat(EcuadorId.kind("17600004" + ninth + "0001")).isEmpty();
+    }
+
+    @Test
     void matchesRequiresTheChosenTypeToMatchTheRecognizedOne() {
         assertThat(EcuadorId.matches("CEDULA", "1710034065")).isTrue();
         assertThat(EcuadorId.matches("CEDULA", "1791234561001")).isFalse();

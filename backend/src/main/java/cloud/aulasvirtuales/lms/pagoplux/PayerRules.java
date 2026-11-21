@@ -34,7 +34,7 @@ public final class PayerRules {
     public static PayerData validated(PayerData raw) {
         String identification = EcuadorId.normalize(raw.identification());
         if (!EcuadorId.isValid(identification)) throw invalid("identification", "payer.identification");
-        PayerData payer = sanitize(raw, identification);
+        PayerData payer = sanitized(new PayerData(identification, raw.name(), raw.phone(), raw.address(), raw.email()));
         if (payer.name().isEmpty()) throw invalid("payer.name", "payer.name");
         if (payer.address().isEmpty()) throw invalid("payer.address", "payer.address");
         if (payer.phone().isEmpty()) throw invalid("payer.phone", "payer.phone");
@@ -45,8 +45,12 @@ public final class PayerRules {
         return payer;
     }
 
-    private static PayerData sanitize(PayerData raw, String identification) {
-        return new PayerData(identification, ParamSanitizer.clean(raw.name(), NAME_MAX), ParamSanitizer.clean(raw.phone(), PHONE_MAX),
+    /**
+     * El nombre, el teléfono, la dirección y el correo saneados a sus topes ({@link ParamSanitizer}); la identificación pasa tal cual. Es
+     * idempotente y no valida nada (un dato puede quedar vacío): es el saneado que aplica {@link #validated} y el que reaplica el Paybox.
+     */
+    public static PayerData sanitized(PayerData raw) {
+        return new PayerData(raw.identification(), ParamSanitizer.clean(raw.name(), NAME_MAX), ParamSanitizer.clean(raw.phone(), PHONE_MAX),
                 ParamSanitizer.clean(raw.address(), ADDRESS_MAX), ParamSanitizer.clean(raw.email(), EMAIL_MAX));
     }
 
