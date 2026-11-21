@@ -6258,5 +6258,59 @@
         "email": "Revisa tu correo: no es válido para PagoPlux."
       }
     }
+  },
+  "billingProfiles": {
+    "fields": {
+      "idType": "Tipo de identificación",
+      "identification": "Identificación",
+      "name": "Nombre completo",
+      "nameCompany": "Razón social",
+      "phone": "Teléfono",
+      "address": "Dirección",
+      "email": "Correo electrónico",
+      "label": "Etiqueta"
+    },
+    "idTypes": {
+      "CEDULA": "Cédula",
+      "RUC": "RUC"
+    },
+    "identificationHelp": "Cédula de 10 dígitos o RUC de 13 dígitos.",
+    "labelHelp": "Opcional, hasta 40 caracteres. Por ejemplo «Institución».",
+    "errors": {
+      "required": "Este campo es obligatorio.",
+      "tooLong": "Es demasiado largo.",
+      "emailInvalid": "Introduce un correo válido.",
+      "identification": "La cédula o el RUC no es válido.",
+      "idTypeMismatch": "La identificación no corresponde al tipo elegido.",
+      "labelTooLong": "La etiqueta admite hasta 40 caracteres."
+    },
+    "dialog": {
+      "title": "Datos de facturación guardados",
+      "descriptionInstitution": "Se guardan cifrados para rellenar el pago la próxima vez. Los ven quienes administran los cobros de esta institución.",
+      "descriptionPersonal": "Se guardan cifrados para rellenar el pago la próxima vez. Solo tú los ves.",
+      "loading": "Cargando datos de facturación…",
+      "loadError": "No pudimos cargar los datos guardados.",
+      "retry": "Reintentar",
+      "emptyTitle": "No hay datos guardados",
+      "emptyDescription": "Al pagar puedes marcar «Guardar estos datos para futuras compras» y aparecerán aquí.",
+      "default": "Predeterminado",
+      "makeDefault": "Usar como predeterminado",
+      "edit": "Editar",
+      "delete": "Borrar",
+      "profileLabel": "Perfil de facturación {name}",
+      "unlabeled": "Sin etiqueta",
+      "editTitle": "Editar datos de facturación",
+      "saveChanges": "Guardar cambios",
+      "cancel": "Cancelar",
+      "saved": "Cambios guardados.",
+      "defaultSet": "Datos predeterminados actualizados.",
+      "deleted": "Datos borrados.",
+      "deleteTitle": "¿Borrar estos datos?",
+      "deleteDescription": "Se borran de verdad y no se pueden recuperar. No afecta a pagos ya hechos.",
+      "deleteConfirm": "Borrar",
+      "failed": "No pudimos completar la acción. Inténtalo de nuevo.",
+      "unavailable": "Guardar datos de facturación no está disponible en este momento.",
+      "close": "Cerrar"
+    }
   }
 }

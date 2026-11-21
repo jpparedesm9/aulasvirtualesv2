@@ -6258,5 +6258,59 @@
         "email": "Check your email: PagoPlux cannot accept it."
       }
     }
+  },
+  "billingProfiles": {
+    "fields": {
+      "idType": "ID type",
+      "identification": "ID number",
+      "name": "Full name",
+      "nameCompany": "Company name",
+      "phone": "Phone",
+      "address": "Address",
+      "email": "Email",
+      "label": "Label"
+    },
+    "idTypes": {
+      "CEDULA": "National ID (cédula)",
+      "RUC": "RUC (tax ID)"
+    },
+    "identificationHelp": "10-digit cédula or 13-digit RUC.",
+    "labelHelp": "Optional, up to 40 characters. For example \"Institution\".",
+    "errors": {
+      "required": "This field is required.",
+      "tooLong": "It is too long.",
+      "emailInvalid": "Enter a valid email.",
+      "identification": "The cédula or RUC is not valid.",
+      "idTypeMismatch": "The ID number does not match the chosen type.",
+      "labelTooLong": "The label allows up to 40 characters."
+    },
+    "dialog": {
+      "title": "Saved billing details",
+      "descriptionInstitution": "They are stored encrypted to prefill the payment next time. Those who manage payments for this institution can see them.",
+      "descriptionPersonal": "They are stored encrypted to prefill the payment next time. Only you can see them.",
+      "loading": "Loading billing details…",
+      "loadError": "We could not load the saved details.",
+      "retry": "Retry",
+      "emptyTitle": "No saved details",
+      "emptyDescription": "When paying you can tick \"Save these details for future purchases\" and they will appear here.",
+      "default": "Default",
+      "makeDefault": "Use as default",
+      "edit": "Edit",
+      "delete": "Delete",
+      "profileLabel": "Billing profile {name}",
+      "unlabeled": "No label",
+      "editTitle": "Edit billing details",
+      "saveChanges": "Save changes",
+      "cancel": "Cancel",
+      "saved": "Changes saved.",
+      "defaultSet": "Default details updated.",
+      "deleted": "Details deleted.",
+      "deleteTitle": "Delete these details?",
+      "deleteDescription": "They are permanently deleted and cannot be recovered. Payments already made are not affected.",
+      "deleteConfirm": "Delete",
+      "failed": "We could not complete the action. Try again.",
+      "unavailable": "Saving billing details is not available right now.",
+      "close": "Close"
+    }
   }
 }

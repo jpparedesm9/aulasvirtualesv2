@@ -1,4 +1,4 @@
-import { isValidEcuadorId, normalizeEcuadorId } from './ecuador-id';
+import { ecuadorIdKind, isValidEcuadorId, matchesIdType, normalizeEcuadorId } from './ecuador-id';
 
 /** Los mismos casos que EcuadorIdTest del backend: el algoritmo debe coincidir (el servidor vuelve a validar). */
 describe('isValidEcuadorId', () => {
@@ -25,8 +25,9 @@ describe('isValidEcuadorId', () => {
     expect(isValidEcuadorId('1760000008')).toBe(false);
   });
 
-  it('only accepts 10 digits or 13 ending in 001', () => {
-    expect(isValidEcuadorId('1710034065002')).toBe(false);
+  it('only accepts 10 or 13 digits', () => {
+    expect(isValidEcuadorId('1710034065002')).toBe(true);
+    expect(isValidEcuadorId('1710034065000')).toBe(false);
     expect(isValidEcuadorId('171003406')).toBe(false);
     expect(isValidEcuadorId('17100340650')).toBe(false);
     expect(isValidEcuadorId('17100340a5')).toBe(false);
@@ -38,5 +39,40 @@ describe('isValidEcuadorId', () => {
     expect(normalizeEcuadorId(' 171003406-5 ')).toBe('1710034065');
     expect(isValidEcuadorId(' 171003406-5 ')).toBe(true);
     expect(isValidEcuadorId('1710034065 001')).toBe(true);
+  });
+});
+
+describe('ecuadorIdKind', () => {
+  it('tells the recognized type (same vectors as EcuadorIdTest)', () => {
+    expect(ecuadorIdKind('1710034065')).toBe('CEDULA');
+    expect(ecuadorIdKind('1710034065001')).toBe('RUC_NATURAL');
+    expect(ecuadorIdKind('1710034065002')).toBe('RUC_NATURAL');
+    expect(ecuadorIdKind('1710034065000')).toBeNull();
+    expect(ecuadorIdKind('1791234561001')).toBe('RUC_COMPANY');
+    expect(ecuadorIdKind('1791234562001')).toBeNull();
+    expect(ecuadorIdKind('1791234561000')).toBeNull();
+    expect(ecuadorIdKind('1760001200001')).toBe('RUC_PUBLIC');
+    expect(ecuadorIdKind('1760001200000')).toBeNull();
+    expect(ecuadorIdKind(' 179-1234561 001 ')).toBe('RUC_COMPANY');
+  });
+
+  it('company and public RUC need a valid province, check digit and length', () => {
+    expect(ecuadorIdKind('9991234561001')).toBeNull();
+    expect(ecuadorIdKind('1760001210001')).toBeNull();
+    expect(ecuadorIdKind('179123456100')).toBeNull();
+    expect(ecuadorIdKind('17912345610010')).toBeNull();
+    expect(ecuadorIdKind('')).toBeNull();
+  });
+});
+
+describe('matchesIdType', () => {
+  it('requires the chosen type to match the recognized one', () => {
+    expect(matchesIdType('CEDULA', '1710034065')).toBe(true);
+    expect(matchesIdType('CEDULA', '1791234561001')).toBe(false);
+    expect(matchesIdType('CEDULA', '1710034065001')).toBe(false);
+    expect(matchesIdType('RUC', '1791234561001')).toBe(true);
+    expect(matchesIdType('RUC', '1710034065001')).toBe(true);
+    expect(matchesIdType('RUC', '1760001200001')).toBe(true);
+    expect(matchesIdType('RUC', '1710034065')).toBe(false);
   });
 });
