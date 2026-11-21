@@ -10,6 +10,9 @@ const offer = { enabled: true, priceCents: 1500, title: 'Comunidad', benefits: n
 const sub = (over: Partial<MemberView> = {}): MemberView => ({ id: 's1', status: 'ACTIVE', source: 'PAYPAL', priceCents: 1500, currentPeriodEnd: '2099-11-14T00:00:00Z', cancelAtPeriodEnd: false,
   cancelRequestedAt: null, cancelOrigin: null, cancelReasonCode: null, cancelReasonText: null, keepAvailable: false, keepPriceCents: null, successor: null, ...over });
 const mine = (subscription: MemberView | null, enabled = true): MyMembership => ({ offer: { ...offer, enabled }, subscription });
+/** La línea de datos de facturación lee sus perfiles por su cuenta: estas pruebas miran solo lo que toca a la membresía. */
+const isProfilesRead = (url: unknown) => String(url).includes('billing-profiles');
+const membershipCalls = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([u]) => !isProfilesRead(u));
 
 describe('MyMembershipView', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.mocked(goToPayPal).mockClear(); window.history.replaceState(null, '', '/'); });
@@ -42,7 +45,7 @@ describe('MyMembershipView', () => {
     await screen.findByRole('alertdialog');
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(spy).not.toHaveBeenCalled();
+    expect(membershipCalls(spy)).toHaveLength(0);
   });
 
   it('a free membership leaves right away and says so', async () => {
@@ -87,6 +90,7 @@ describe('MyMembershipView', () => {
   it('a stale cancel (409) closes the dialog and a failed refresh offers retry', async () => {
     let reads = 0;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (isProfilesRead(url)) return Response.json({ profiles: [], canSave: true, max: 5 });
       if (String(url).endsWith('/me/cancel')) return Response.json({ status: 409, code: 'BILLING_STATE', detail: 'x' }, { status: 409 });
       reads += 1;
       return reads === 1 ? Response.json({ status: 500, code: 'INTERNAL', detail: 'boom' }, { status: 500 }) : Response.json(mine(sub({ cancelAtPeriodEnd: true })));
@@ -215,7 +219,7 @@ describe('MyMembershipView', () => {
   it('without a return parameter does not call the public return endpoint', () => {
     const spy = vi.spyOn(globalThis, 'fetch');
     render(<MyMembershipView initial={mine(sub())} locale="es" />);
-    expect(spy).not.toHaveBeenCalled();
+    expect(membershipCalls(spy)).toHaveLength(0);
   });
 });
 
@@ -227,12 +231,12 @@ describe('MyMembershipView · filas PagoPlux (prepago)', () => {
   it('renewButtonForPagoPluxRows: POSTs the renewal and goes to the payment route with a full navigation', async () => {
     const assign = vi.fn();
     vi.stubGlobal('location', { ...window.location, assign });
-    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ subscriptionId: 's1', payUrl: PAY_URL }));
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ subscriptionId: 's1', payUrl: PAY_URL }));   // una respuesta nueva por llamada: la lectura de perfiles también pasa por aquí
     const { container } = render(<MyMembershipView initial={mine(prepaid())} locale="es" />);
     await expectNoA11yViolations(container);
     await userEvent.click(screen.getByRole('button', { name: 'Renovar' }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith(PAY_URL));
-    const [url, init] = spy.mock.calls[0]!;
+    const [url, init] = membershipCalls(spy)[0] as [string, RequestInit];
     expect(url).toBe('/bff/tenant/membership/me/renew');
     expect(init?.method).toBe('POST');
     expect(goToPayPal).not.toHaveBeenCalled();
@@ -291,5 +295,37 @@ describe('MyMembershipView · filas PagoPlux (prepago)', () => {
     expect(screen.queryByText(/PayPal/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Retomar mi alta' })).toHaveAttribute('href', '/unirse');
     expect(screen.queryByRole('button', { name: 'Renovar' })).toBeNull();
+  });
+});
+
+describe('MyMembershipView · datos de facturación guardados', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const profile = { id: 'p1', label: null, isDefault: true, data: { idType: 'CEDULA', identification: '1710034065', name: 'Ana Pérez', address: 'Av. Siempre Viva 1', phone: '0999999999', email: 'ana@example.com' }, updatedAt: '2026-11-01T00:00:00Z' };
+  const reading = (body: () => Response) => vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (isProfilesRead(url) ? body() : Response.json(mine(sub()))));
+
+  it('profilesLineOnlyWithSavedProfiles: it shows with a PERSONAL profile and «Gestionar» opens the manager', async () => {
+    const spy = reading(() => Response.json({ profiles: [profile], canSave: true, max: 5 }));
+    render(<MyMembershipView initial={mine(sub())} locale="es" />);
+    expect(await screen.findByText(/Datos de facturación guardados: 1/)).toBeInTheDocument();
+    expect(spy.mock.calls.some(([u]) => String(u) === '/bff/tenant/billing-profiles?scope=PERSONAL')).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
+    expect(await screen.findByRole('dialog', { name: 'Datos de facturación guardados' })).toBeInTheDocument();
+  });
+
+  it('profilesLineOnlyWithSavedProfiles: with no profile there is no line', async () => {
+    const spy = reading(() => Response.json({ profiles: [], canSave: true, max: 5 }));
+    render(<MyMembershipView initial={mine(sub())} locale="es" />);
+    await waitFor(() => expect(spy.mock.calls.some(([u]) => isProfilesRead(u))).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Datos de facturación guardados/)).toBeNull();
+  });
+
+  it.each([[403], [500]])('no line and no error when the read fails with %i', async (status) => {
+    const spy = reading(() => Response.json({ status, code: 'X', detail: 'x' }, { status }));
+    render(<MyMembershipView initial={mine(sub())} locale="es" />);
+    await waitFor(() => expect(spy.mock.calls.some(([u]) => isProfilesRead(u))).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Datos de facturación guardados/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

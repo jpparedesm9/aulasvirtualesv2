@@ -12,6 +12,7 @@ import { useCancelMembership, useKeepMembership, useMyMembership, useRenewMember
 import { myMembershipKey } from '@/lib/membership/keys';
 import type { CancelBody, CancelReasonCode, MemberStatus, MyMembership } from '@/lib/membership/types';
 import { goToCheckout } from '@/lib/pagoplux/checkout-url';
+import { ProfilesLine } from '@/components/billing/profiles-line';
 
 const REASONS: CancelReasonCode[] = ['PRICE', 'NOT_USING', 'CONTENT', 'TECHNICAL', 'OTHER'];
 const MAX_REASON_TEXT = 500;
@@ -158,6 +159,7 @@ export function MyMembershipView({ initial, locale, returnSubscriptionId = null,
           </div>
         ) : null}
       </Card>
+      <ProfilesLine scope="PERSONAL" onlyWithProfiles />
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         {confirming ? (
           <AlertDialogContent tone="danger" title={t('cancelTitle')} confirmLabel={t('cancelConfirm')} cancelLabel={tc('cancel')} onConfirm={confirm} onError={onError}

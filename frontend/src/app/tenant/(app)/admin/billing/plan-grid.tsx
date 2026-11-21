@@ -20,7 +20,7 @@ export interface PlanGridProps {
   period: SubscriptionPeriod;
   onPeriod: (p: SubscriptionPeriod) => void;
   onChoose: (code: string) => void;
-  /** Plan cuyo checkout está en curso. */
+  /** Plan cuyo «Elegir» acaba de llevar al checkout: queda ocupado mientras el navegador sale de la página. */
   busyCode: string | null;
   paypalConfigured: boolean;
   /** PagoPlux activo: con él (o con PayPal) los botones se habilitan; el aviso de «cobros sin configurar» solo sale sin ninguno de los dos. */

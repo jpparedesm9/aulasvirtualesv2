@@ -2,15 +2,17 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Card, EmptyState, Field, Input, QuotaBar, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useToast } from '@/components/ui';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { Alert, AlertDialog, AlertDialogContent, Badge, Button, buttonVariants, Card, EmptyState, Field, Input, QuotaBar, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { billingApi } from '@/lib/billing/api';
-import { billingOverviewKey, useAfterReturn, useBillingOverview, useCancelPlan, useChangePreview, useCheckout, useKeepPlan, usePackCheckout, usePackReturn, useRedeemCoupon } from '@/lib/billing/hooks';
+import { billingOverviewKey, useAfterReturn, useBillingOverview, useCancelPlan, useKeepPlan, usePackReturn, useRedeemCoupon } from '@/lib/billing/hooks';
 import { formatUsd } from '@/lib/billing/money';
 import { goToPayPal } from '@/lib/membership/approval';
+import { forgetCheckout, lastCheckout } from '@/lib/billing/checkout-memory';
 import { checkoutUrl, goToCheckout } from '@/lib/pagoplux/checkout-url';
-import { PLAN_CANCEL_REASONS, quotaExhausted, type BillingOverview, type PlanCancelBody, type PlanCancelReasonCode, type CreditKind, type PackView, type PriceView, type Quota, type SubscriptionPeriod, type SubscriptionStatus, type SubscriptionView } from '@/lib/billing/types';
+import { ProfilesLine } from '@/components/billing/profiles-line';
+import { PLAN_CANCEL_REASONS, quotaExhausted, type BillingOverview, type PlanCancelBody, type PlanCancelReasonCode, type CreditKind, type PackView, type Quota, type SubscriptionPeriod, type SubscriptionStatus, type SubscriptionView } from '@/lib/billing/types';
 import { PlanGrid } from './plan-grid';
 
 export interface BillingViewProps {
@@ -31,10 +33,12 @@ const STATUS_TONE: Record<SubscriptionStatus, 'success' | 'warning' | 'neutral'>
 const MAX_REASON_TEXT = 500;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /**
- * Tras `location.assign` el navegador aún tarda en abandonar la página: la acción de PagoPlux (síncrona) sigue «en curso» ese rato para que
- * el diálogo no se rehabilite y un segundo clic no repita la navegación. Si la navegación no llega a ocurrir, el diálogo vuelve a quedar libre.
+ * Tras `location.assign` el navegador aún tarda en abandonar la página: el botón pulsado sigue «en curso» ese rato para que un segundo clic
+ * no repita la navegación. Si la navegación no llega a ocurrir, los botones vuelven a quedar libres.
  */
 const NAVIGATION_HOLD_MS = 5000;
+/** `sessionStorage` no avisa de cambios dentro de la misma pestaña: la instantánea se relee en cada render. */
+const noSubscription = () => () => {};
 
 /** Unidades de un paquete o crédito en texto: «1 000 consultas de IA», «1 000 minutos de reunión»… */
 function unitsLabel(t: ReturnType<typeof useTranslations<'admin.billing'>>, kind: CreditKind, n: number): string {
@@ -51,34 +55,27 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
   const { toast } = useToast();
   const { data = initial } = useBillingOverview(initial);
 
-  const checkout = useCheckout();
   const afterReturn = useAfterReturn();
   const cancelPlan = useCancelPlan();
   const keepPlan = useKeepPlan();
   const redeem = useRedeemCoupon();
-  const packCheckout = usePackCheckout();
   const packReturnMutation = usePackReturn();
-  const [buying, setBuying] = useState<PackView | null>(null);
+  // Botón que acaba de navegar a `/pagar` (`plan:<código>` o `pack:<código>`); ver NAVIGATION_HOLD_MS.
+  const [navigating, setNavigating] = useState<string | null>(null);
+  // La compra que salió hacia PayPal desde esta pestaña, para ofrecer «Volver al checkout» si se cancela allí. El servidor no tiene `sessionStorage`:
+  // su instantánea es «nada» y el navegador la relee al hidratar. Solo PLAN y PACK vuelven a `/pagar` desde aquí (una membresía no se paga en esta pantalla).
+  const remembered = JSON.parse(useSyncExternalStore(noSubscription, () => JSON.stringify(lastCheckout()), () => 'null')) as ReturnType<typeof lastCheckout>;
+  const backTo = remembered && (remembered.purpose === 'PLAN' || remembered.purpose === 'PACK') ? remembered : null;
   const [packState, setPackState] = useState<'idle' | 'activating' | 'pending' | 'cancelled'>(packReturn?.kind === 'cancel' ? 'cancelled' : 'idle');
 
   const { entitlement, current, scheduled } = data;
-  // Medios de pago: con PagoPlux activo se paga en `/pagar` (navegación completa) y, si PayPal también está configurado, se ofrece además PayPal
-  // (su camino de siempre). Sin PagoPlux los diálogos son los de PayPal de antes.
-  const pagoPlux = data.pagoPluxEnabled;
-  const canCharge = data.paypalConfigured || pagoPlux;
-  // Con un plan de PayPal vigente el backend rechaza el plan de PagoPlux (409) y su texto de cambio/crédito es el de PayPal: el diálogo del plan
-  // deja solo PayPal (los paquetes no tienen esa regla). Si PayPal no está configurado no queda otra acción y PagoPlux se mantiene.
-  const planPagoPlux = pagoPlux && !(current?.source === 'PAYPAL' && data.paypalConfigured);
-  const planBoth = planPagoPlux && data.paypalConfigured;
-  const packBoth = pagoPlux && data.paypalConfigured;
+  const canCharge = data.paypalConfigured || data.pagoPluxEnabled;
   // El checkout abierto (aprobación iniciada y no terminada) llega aparte en `pending`: no es un plan vigente ni un cambio programado.
   const pendingSub = data.pending;
   const active = current;
   const scheduledActive = scheduled?.status === 'ACTIVE' ? scheduled : null;
 
   const [period, setPeriod] = useState<SubscriptionPeriod>(active?.period ?? 'MONTHLY');
-  const [choosing, setChoosing] = useState<PriceView | null>(null);
-  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<'plan' | 'scheduled' | null>(null);
   const [keeping, setKeeping] = useState(false);
   const [reason, setReason] = useState<PlanCancelReasonCode | 'NONE'>('NONE');
@@ -90,11 +87,6 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
   const date = (iso: string) => format.dateTime(new Date(iso), { dateStyle: 'medium' });
   const periodLabel = (p: SubscriptionPeriod) => (p === 'ANNUAL' ? t('periodAnnual') : t('periodMonthly'));
   const periodEnd = active?.currentPeriodEnd ?? entitlement.periodEnd;
-  // Todo cambio desde un plan vigente que no sea el gratuito se explica con la previsualización del backend: decide si es subida
-  // (`upgrade`) con el mismo cálculo que el checkout y da el crédito y la fecha del primer cobro. Se consulta al abrir el diálogo.
-  const changing = choosing !== null && active !== null && entitlement.planCode !== 'FREE';
-  const preview = useChangePreview(changing && choosing ? { planCode: choosing.code, period } : null);
-
   // Retorno de PayPal: una sola vez al montar. `mounted` evita actualizar estado tras desmontar (y sobrevive al doble efecto de StrictMode).
   const started = useRef(false);
   const mounted = useRef(true);
@@ -126,7 +118,7 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
         }
         if (!mounted.current) return;
         const status = statusOf(ov);
-        if (status === 'ACTIVE' || status === 'PAST_DUE') { setReturnState('idle'); toast({ title: t('activated'), tone: 'success' }); }
+        if (status === 'ACTIVE' || status === 'PAST_DUE') { forgetCheckout(); setReturnState('idle'); toast({ title: t('activated'), tone: 'success' }); }
         // PENDING o ya no está en el resumen (retirada, sustituida…): no se sabe si el pago falló, se pide recargar.
         else setReturnState('pending');
       } catch {
@@ -145,53 +137,18 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
     packStarted.current = true;
     setPackState('activating');
     packReturnMutation.mutateAsync(packReturn.orderId)
-      .then((ov) => { qc.setQueryData(billingOverviewKey, ov); if (mounted.current) { setPackState('idle'); toast({ title: t('packActivated'), tone: 'success' }); } })
+      .then((ov) => { qc.setQueryData(billingOverviewKey, ov); forgetCheckout(); if (mounted.current) { setPackState('idle'); toast({ title: t('packActivated'), tone: 'success' }); } })
       .catch((e: unknown) => { if (mounted.current) setPackState(isApiError(e) && e.status === 409 ? 'pending' : 'idle'); if (!(isApiError(e) && e.status === 409)) toast({ title: te('generic'), tone: 'danger' }); })
       .finally(() => { if (mounted.current) router.replace('/admin/billing'); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const confirmBuy = async () => {
-    if (!buying) return;
-    try {
-      const res = await packCheckout.mutateAsync(buying.code);
-      if (!/^https:\/\//i.test(res.approveUrl)) throw new Error('approveUrl');
-      window.location.assign(res.approveUrl);
-    } catch (e) {
-      setCheckoutError(checkoutMessage(e));
-      setBuying(null);
-    }
-  };
-
-  // PagoPlux no llama a la API desde aquí: `/pagar` crea el pedido, cobra y vuelve a esta pantalla.
-  const payPlanWithPagoPlux = async () => { if (!choosing) return; goToCheckout(checkoutUrl('PLAN', `${choosing.code}:${period}`, '/admin/billing')); await sleep(NAVIGATION_HOLD_MS); };
-  const payPackWithPagoPlux = async () => { if (!buying) return; goToCheckout(checkoutUrl('PACK', buying.code, '/admin/billing')); await sleep(NAVIGATION_HOLD_MS); };
-
-  const checkoutMessage = (e: unknown): string => {
-    if (isApiError(e)) {
-      // plan PagoPlux prepago con periodo por delante: PayPal lo retiraría y se perdería lo pagado (el backend lo rechaza)
-      const prepaidEnd = e.status === 409 && e.problem?.reason === 'PAGOPLUX_PREPAID' ? e.problem.periodEnd ?? periodEnd : null;
-      if (prepaidEnd) return t('pagoPluxPrepaidBlocked', { date: date(prepaidEnd) });
-      if (e.code === 'BILLING_STATE' || e.status === 409) return t('scheduledBlocked');
-      if (e.code === 'RATE_LIMITED' || e.status === 429) return t('checkoutTooMany');
-      // 503 SERVICE_BUSY es el servidor saturado (ADR-0129), no la configuración de cobros: cae al mensaje genérico.
-      if (e.code === 'PAYPAL_NOT_CONFIGURED' || (e.status === 503 && e.code !== 'SERVICE_BUSY')) return t('paypalNotConfigured');
-      if (e.code === 'PAYPAL_ERROR' || e.status === 502) return t('paypalError');
-    }
-    return te('generic');
-  };
-
-  const confirmChoose = async () => {
-    if (!choosing) return;
-    try {
-      const res = await checkout.mutateAsync({ planCode: choosing.code, period });
-      // La aprobación solo puede ir a una URL https (PayPal); cualquier otra cosa es una respuesta inesperada.
-      if (!/^https:\/\//i.test(res.approveUrl)) throw new Error('approveUrl');
-      window.location.assign(res.approveUrl);
-    } catch (e) {
-      setCheckoutError(checkoutMessage(e));
-      setChoosing(null);
-    }
+  // «Comprar» y «Elegir» no abren diálogo: `/pagar` (navegación completa) decide el medio, pide los datos y cobra.
+  const goPay = (key: string, purpose: 'PLAN' | 'PACK', ref: string) => {
+    if (navigating !== null) return;
+    goToCheckout(checkoutUrl(purpose, ref, '/admin/billing'));
+    setNavigating(key);
+    setTimeout(() => { if (mounted.current) setNavigating(null); }, NAVIGATION_HOLD_MS);
   };
 
   const openCancel = (what: 'plan' | 'scheduled') => { setReason('NONE'); setReasonText(''); setCancelling(what); };
@@ -237,29 +194,6 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
     }
   };
 
-  const confirmBody = (plan: PriceView): string => {
-    if (entitlement.planCode === 'FREE' || !active) return t('firstBody');
-    if (preview.isPending) return tc('loading');
-    // Sin previsualización no se sabe si es subida ni se promete crédito o fecha: texto neutro, sin bloquear la compra (PayPal muestra
-    // el cobro antes de aprobarlo).
-    if (preview.isError || !preview.data) return t('firstBody');
-    const p = preview.data;
-    if (p.upgrade) return p.creditCents > 0 ? t('upgradeBody', { credit: formatUsd(p.creditCents, locale), date: date(p.firstChargeAt) }) : t('upgradeBodyNow');
-    // Sin subida, el plan nuevo empieza a cobrarse en `firstChargeAt` (el fin del periodo vigente). Cupón o asignación manual: no hay
-    // periodo pagado, el cobro empieza al terminar el regalo (también al continuar el mismo plan).
-    if (active.source === 'PAGOPLUX') return t('afterPagoPluxBody', { date: date(p.firstChargeAt) });
-    if (active.source !== 'PAYPAL') return t(active.source === 'COUPON' ? 'afterCouponBody' : 'afterManualBody', { date: date(p.firstChargeAt) });
-    return t('downgradeBody', { date: date(p.firstChargeAt), plan: plan.name });
-  };
-
-  // Con PagoPlux activo el diálogo del plan explica el prepago y, si PayPal también se ofrece, añade lo de PayPal (el texto de siempre).
-  const planBody = (plan: PriceView) => (planPagoPlux ? (
-    <div className="grid gap-4">
-      <p>{t('pagoPluxBody', { period })}</p>
-      {planBoth ? <p>{confirmBody(plan)}</p> : null}
-    </div>
-  ) : confirmBody(plan));
-
   const maxUsers = entitlement.maxUsers;
   const planName = active?.planName ?? (entitlement.planCode === 'FREE' ? t('free') : entitlement.planCode);
   const quotas = entitlement.quotas;
@@ -275,6 +209,7 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
   };
   const canCancelPlan = active !== null && !active.cancelAtPeriodEnd;
   const cancelBody = periodEnd ? t('cancelBody', { date: date(periodEnd) }) : t('cancelBodyNoDate');
+  const backAction = backTo ? <a className={buttonVariants({ variant: 'secondary', size: 'sm' })} href={checkoutUrl(backTo.purpose, backTo.ref, '/admin/billing')}>{t('backToCheckout')}</a> : null;
   const payments = data.payments;
   const planNames = new Map(data.plans.map((p) => [p.code, p.name]));
 
@@ -283,13 +218,12 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
       {returnState === 'activating' ? <Alert tone="info">{t('activating')}</Alert> : null}
       {returnState === 'pending' ? <Alert tone="warning">{t('returnPending')}</Alert> : null}
       {returnState === 'nothing' ? <Alert tone="info">{t('returnNothingPending')}</Alert> : null}
-      {returnState === 'cancelled' ? <Alert tone="warning">{t('returnCancelled')}</Alert> : null}
-      {checkoutError ? <Alert tone="danger" onDismiss={() => setCheckoutError(null)} dismissLabel={tc('close')}>{checkoutError}</Alert> : null}
+      {returnState === 'cancelled' ? <Alert tone="warning" action={backAction}>{t('returnCancelled')}</Alert> : null}
 
       {entitlement.exempt ? <Alert tone="success" title={t('exemptTitle')}>{t('exemptBody')}</Alert> : null}
       {packState === 'activating' ? <Alert tone="info">{t('packActivating')}</Alert> : null}
       {packState === 'pending' ? <Alert tone="warning">{t('packPending')}</Alert> : null}
-      {packState === 'cancelled' ? <Alert tone="warning">{t('packCancelled')}</Alert> : null}
+      {packState === 'cancelled' ? <Alert tone="warning" action={backAction}>{t('packCancelled')}</Alert> : null}
 
       <section aria-labelledby="billing-current-title">
         <Card>
@@ -371,7 +305,7 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
                   <h3 className="font-semibold text-fg-primary">{p.name}</h3>
                   <p className="text-sm text-fg-default">{unitsLabel(t, p.kind, p.units)}{p.bonusKind && p.bonusUnits ? ` ${t('packBonus', { bonus: unitsLabel(t, p.bonusKind, p.bonusUnits) })}` : ''}</p>
                   <p className="ds-numeral text-2xl text-fg-primary">{formatUsd(p.priceCents, locale)}</p>
-                  <div><Button variant="secondary" disabled={!canCharge || packCheckout.isPending} loading={packCheckout.isPending && packCheckout.variables === p.code} onClick={() => setBuying(p)}>{t('packBuy')}</Button></div>
+                  <div><Button variant="secondary" disabled={!canCharge || navigating !== null} loading={navigating === `pack:${p.code}`} onClick={() => goPay(`pack:${p.code}`, 'PACK', p.code)}>{t('packBuy')}</Button></div>
                 </div>
               </Card>
             ))}
@@ -394,8 +328,8 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
       ) : null}
 
       {entitlement.exempt ? null : <PlanGrid plans={data.plans} annualDiscountPct={data.annualDiscountPct} annualFreeMonths={data.annualFreeMonths} currentCode={entitlement.planCode} currentPeriod={active?.period ?? null} currentSource={active?.source ?? null}
-        period={period} onPeriod={setPeriod} onChoose={(code) => setChoosing(data.plans.find((p) => p.code === code) ?? null)}
-        busyCode={checkout.isPending ? checkout.variables?.planCode ?? null : null} paypalConfigured={data.paypalConfigured} pagoPluxEnabled={data.pagoPluxEnabled}
+        period={period} onPeriod={setPeriod} onChoose={(code) => goPay(`plan:${code}`, 'PLAN', `${code}:${period}`)}
+        busyCode={navigating?.startsWith('plan:') ? navigating.slice(5) : null} paypalConfigured={data.paypalConfigured} pagoPluxEnabled={data.pagoPluxEnabled}
         salesContactUrl={data.salesContactUrl} blockedReason={scheduledActive ? t('scheduledBlocked') : null} />}
 
       {entitlement.exempt ? null : <section aria-labelledby="billing-coupon-title">
@@ -432,21 +366,7 @@ export function BillingView({ initial, locale, paypalReturn, packReturn = null, 
         )}
       </section>
 
-      <AlertDialog open={choosing !== null} onOpenChange={(o) => { if (!o) setChoosing(null); }}>
-        {choosing ? (
-          <AlertDialogContent title={t('chooseConfirmTitle', { plan: choosing.name })} description={planBody(choosing)}
-            confirmLabel={planPagoPlux ? t('payWithPagoPlux') : t('goToPaypal')} cancelLabel={tc('cancel')} onConfirm={planPagoPlux ? payPlanWithPagoPlux : confirmChoose}
-            secondaryLabel={planBoth ? t('payWithPaypal') : undefined} onSecondary={planBoth ? confirmChoose : undefined} className={planBoth ? 'max-w-lg' : undefined} />
-        ) : null}
-      </AlertDialog>
-
-      <AlertDialog open={buying !== null} onOpenChange={(o) => { if (!o) setBuying(null); }}>
-        {buying ? (
-          <AlertDialogContent title={t('packBuyTitle', { plan: buying.name, name: buying.name })} description={t(pagoPlux ? 'packBuyBodyChoice' : 'packBuyBody', { price: formatUsd(buying.priceCents, locale) })}
-            confirmLabel={pagoPlux ? t('payWithPagoPlux') : t('goToPaypal')} cancelLabel={tc('cancel')} onConfirm={pagoPlux ? payPackWithPagoPlux : confirmBuy}
-            secondaryLabel={packBoth ? t('payWithPaypal') : undefined} onSecondary={packBoth ? confirmBuy : undefined} className={packBoth ? 'max-w-lg' : undefined} />
-        ) : null}
-      </AlertDialog>
+      <ProfilesLine scope="INSTITUTION" />
 
       <AlertDialog open={cancelling !== null} onOpenChange={(o) => { if (!o) setCancelling(null); }}>
         {cancelling ? (
