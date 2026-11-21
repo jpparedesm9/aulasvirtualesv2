@@ -362,7 +362,7 @@ describe('CheckoutView', () => {
     await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
     expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
     expect(calls.filter((c) => c.url === '/bff/public/pagoplux/intents/i1')).toHaveLength(3);
-    expect(screen.getByRole('link', { name: 'Volver a Cobros' })).toHaveAttribute('href', '/admin/billing');
+    expect(screen.getByRole('link', { name: 'Volver a Plan y pagos' })).toHaveAttribute('href', '/admin/billing');
   });
 
   it('neverShowsPaidFromCallbackAlone', async () => {
@@ -1076,8 +1076,8 @@ describe('CheckoutView', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Cambiar' }));
       await userEvent.click(screen.getByRole('button', { name: 'Usar otros datos' }));
       expect(screen.queryByRole('checkbox')).toBeNull();
-      // la nota dice dónde se gestionan: en Cobros (institución) o en Mi membresía (personales)
-      expect(screen.getByText('Ya guardaste el máximo de datos de facturación. Puedes editarlos o borrarlos en Cobros.')).toBeInTheDocument();
+      // la nota dice dónde se gestionan: en Plan y pagos (institución) o en Mi membresía (personales)
+      expect(screen.getByText('Ya guardaste el máximo de datos de facturación. Puedes editarlos o borrarlos en Plan y pagos.')).toBeInTheDocument();
     });
 
     it('at the personal profile limit the note points to Mi membresía', async () => {
@@ -1314,7 +1314,7 @@ describe('CheckoutView', () => {
       await authorize(await startPaybox(), { status: 'succeeded', id_transaccion: 'tx-1' });
       expect(await screen.findByText('Pago confirmado')).toBeInTheDocument();
       expect(screen.getByText('PagoPlux confirmó el pago de Paquete de IA.')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Volver a Cobros' })).toHaveAttribute('href', '/admin/billing');
+      expect(screen.getByRole('link', { name: 'Volver a Plan y pagos' })).toHaveAttribute('href', '/admin/billing');
       expect(screen.getByRole('link', { name: 'Ver historial de pagos' })).toHaveAttribute('href', '/admin/billing#billing-payments-title');
       expect(screen.queryByRole('link', { name: 'Volver' })).toBeNull();
       await expectNoA11yViolations(first.container);

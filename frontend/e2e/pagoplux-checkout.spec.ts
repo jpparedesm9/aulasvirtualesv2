@@ -225,8 +225,8 @@ test.describe('PagoPlux: compra de un paquete en /pagar', () => {
     expect(again.credits).toHaveLength(before.credits.length + 1);
     expect(again.entitlement.quotas.aiCalls.credits).toBe(before.entitlement.quotas.aiCalls.credits + PACK.units);
 
-    // 9. «Volver a Cobros» (navegación completa): el paquete comprado sale en el historial y los datos guardados cuentan uno.
-    await page.getByRole('link', { name: 'Volver a Cobros' }).click();
+    // 9. «Volver a Plan y pagos» (navegación completa): el paquete comprado sale en el historial y los datos guardados cuentan uno.
+    await page.getByRole('link', { name: 'Volver a Plan y pagos' }).click();
     await page.waitForURL(`http://${tenant.host}/admin/billing`);
     await expect(page.getByRole('cell', { name: 'PagoPlux' }).first()).toBeVisible();
     await expect(page.getByText('Datos de facturación guardados: 1')).toBeVisible();
