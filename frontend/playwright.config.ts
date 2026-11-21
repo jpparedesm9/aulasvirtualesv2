@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 // URL del backend real (perfil dev). Configurable para máquinas con el 8080 ocupado.
 const apiBaseUrl = process.env.E2E_API_BASE_URL ?? 'http://localhost:8080';
+// Puerto del servidor de desarrollo del frontend (y de los tenants `<slug>.localhost:<puerto>`): para máquinas con el 3000 ocupado.
+const frontendPort = process.env.E2E_FRONTEND_PORT ?? '3000';
 // Sin S3 externo no hay valor por defecto: las pruebas que suben archivos se omiten (ver `hasStorage` en e2e/fixtures.ts).
 const storageOrigins = process.env.E2E_STORAGE_ORIGINS ?? '';
 // Servicio de vídeo simulado (material-video-service.spec.ts): «bucket» del PUT en el fake (connect-src) y entrega https servida con
@@ -25,10 +27,10 @@ export default defineConfig({
   globalSetup: './e2e/global-setup.ts',
   retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
-  use: { baseURL: 'http://localhost:3000', trace: 'retain-on-failure', locale: 'es-ES' },
+  use: { baseURL: `http://localhost:${frontendPort}`, trace: 'retain-on-failure', locale: 'es-ES' },
   webServer: {
-    command: process.env.E2E_DEV_COMMAND ?? 'pnpm dev',
-    url: 'http://localhost:3000/api/health',
+    command: process.env.E2E_DEV_COMMAND ?? (frontendPort === '3000' ? 'pnpm dev' : `pnpm exec next dev --port ${frontendPort}`),
+    url: `http://localhost:${frontendPort}/api/health`,
     reuseExistingServer: true,
     timeout: 120_000,
     env: {

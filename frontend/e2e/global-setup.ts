@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { request } from '@playwright/test';
-import { apiBaseUrl } from './fixtures';
+import { apiBaseUrl, frontendPort } from './fixtures';
 
 /**
  * Calienta el servidor de desarrollo (Turbopack compila cada ruta en su primera visita y puede recargar durante axe: los primeros tests
@@ -8,9 +8,9 @@ import { apiBaseUrl } from './fixtures';
  * algo falla no se interrumpe la suite (con `next start` ya compilado no hace falta, y tarda poco).
  */
 export default async function globalSetup() {
-  const base = 'http://localhost:3000';
+  const base = `http://localhost:${frontendPort}`;
   const slug = `warm-${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
-  const host = `${slug}.localhost:3000`;
+  const host = `${slug}.localhost:${frontendPort}`;
   const ctx = await request.newContext({ baseURL: base });
   try {
     await ctx.get('/', { timeout: 120_000 });

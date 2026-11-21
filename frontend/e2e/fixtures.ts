@@ -10,12 +10,14 @@ export interface Tenant { slug: string; host: string; adminEmail: string; adminP
 // Backend real (perfil dev). El Host debe ser uno de `app.tenancy.platform-hosts` (localhost).
 export const apiBaseUrl = process.env.E2E_API_BASE_URL ?? 'http://localhost:8080';
 const apiHost = new URL(apiBaseUrl).host;
+/** Puerto del servidor de desarrollo del frontend (`<slug>.localhost:<puerto>`); configurable para máquinas con el 3000 ocupado. */
+export const frontendPort = process.env.E2E_FRONTEND_PORT ?? '3000';
 
 /** Registra una institución nueva por la API pública (con reintento si la ventana de 1 minuto del límite por IP está llena). */
 export async function registerTenant(playwright: PlaywrightWorkerArgs['playwright']): Promise<Tenant> {
   // Sufijo aleatorio: dos workers que arrancan en el mismo ms no deben colisionar (SLUG_TAKEN). Subdominio válido: [a-z0-9-], ≤ 63.
   const slug = `e2e-${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
-  const t: Tenant = { slug, host: `${slug}.localhost:3000`, adminEmail: `admin@${slug}.test`, adminPassword: 'AdminClave123!', name: `Instituto ${slug}` };
+  const t: Tenant = { slug, host: `${slug}.localhost:${frontendPort}`, adminEmail: `admin@${slug}.test`, adminPassword: 'AdminClave123!', name: `Instituto ${slug}` };
   const request = await playwright.request.newContext();
   await expect(async () => {
     const res = await request.post(`${apiBaseUrl}/api/public/registrations`, {
