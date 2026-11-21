@@ -802,7 +802,7 @@ run rollback.sh v0.0.1
 t "[rollback, Flyway ilegible, solo aditivas] procede" rc_is 0
 
 # === 9. sintaxis ============================================================================================================================
-for f in deploy.sh rollback.sh lib/deploy-lib.sh lib/migrations.sh; do
+for f in deploy.sh rollback.sh release.sh lib/deploy-lib.sh lib/migrations.sh; do
   t "bash -n $f" bash -n "$BIN/$f"
 done
 

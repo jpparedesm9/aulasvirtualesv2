@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ejecuta el arnés (run.sh) y las pruebas migrations_test.sh y deploy_test.sh dentro de un
+# Ejecuta el arnés (run.sh) y las pruebas migrations_test.sh, deploy_test.sh y release_test.sh dentro de un
 # contenedor alpine desechable, para no instalar age/rclone en la máquina del programador.
 # util-linux aporta el flock con -w que tiene el servidor (el de BusyBox no lo admite).
 # El repositorio va montado de solo lectura en /w y el socket de Docker se comparte: los `docker run`/`docker exec`
@@ -20,7 +20,7 @@ exec docker run --rm \
     out="$(apk add --no-cache -q bash coreutils util-linux age rclone docker-cli postgresql17-client python3 curl git 2>&1)" ||
       { echo "$out" >&2; exit 1; }
     rc=0
-    for t in run.sh migrations_test.sh deploy_test.sh; do
+    for t in run.sh migrations_test.sh deploy_test.sh release_test.sh; do
       bash "/w/infra/bin/test/$t" || rc=1
     done
     exit "$rc"

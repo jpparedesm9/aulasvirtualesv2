@@ -12,6 +12,8 @@ NODE24    = { [ "$$(node -v 2>/dev/null | cut -d. -f1)" = v24 ] || { . "$${NVM_D
 # Argumentos extra para acotar las pruebas (test y test-docker), p. ej. BACKEND_ARGS=-Dtest=S3ClientsTest FRONTEND_ARGS=src/lib/site
 BACKEND_ARGS  ?=
 FRONTEND_ARGS ?=
+# Imagen del backend en el registro (sin etiqueta); otra instalación o registro: REGISTRY_IMAGE=ghcr.io/cuenta/nombre
+REGISTRY_IMAGE ?= ghcr.io/jpparedesm9/aulasvirtualesv2-backend
 # WORKERS=media, WORKERS=scorm o WORKERS="media scorm" añaden los Workers del borde (cada uno desde su carpeta hermana).
 ifneq ($(filter media,$(WORKERS)),)
 MEDIA_DEPLOY = && cd ../media-worker && pnpm install --frozen-lockfile && pnpm run deploy
@@ -20,10 +22,10 @@ ifneq ($(filter scorm,$(WORKERS)),)
 SCORM_DEPLOY = && cd ../scorm-worker && pnpm install --frozen-lockfile && pnpm run deploy
 endif
 
-.PHONY: help up infra down reset logs ps seed test test-docker check e2e-mobile deploy-workers
+.PHONY: help up infra down reset logs ps seed test test-docker check e2e-mobile deploy-workers release
 
 help: ## Muestra esta ayuda
-	@echo 'Uso: make <objetivo> [YES=1] [WORKERS="media scorm"] [BACKEND_ARGS=...] [FRONTEND_ARGS=...]'; echo
+	@echo 'Uso: make <objetivo> [YES=1] [WORKERS="media scorm"] [BACKEND_ARGS=...] [FRONTEND_ARGS=...]'; echo 'Publicar imagen: make release TAG=vX.Y.Z [FORCE=1] [REGISTRY_IMAGE=...]'; echo
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z0-9-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 up: ## Levanta la plataforma completa (Postgres, backend y frontend) y carga los datos de ejemplo
@@ -71,3 +73,7 @@ deploy-workers: ## Despliega los Workers de Cloudflare (WORKERS=media el de víd
 	@echo 'backend primero, Workers después'
 	$(call CONFIRM,¿Desplegar los Workers a Cloudflare?)
 	$(NODE24) && cd frontend && export CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 && pnpm install --frozen-lockfile && pnpm cf:build && pnpm cf:deploy:public && pnpm cf:deploy:admin $(MEDIA_DEPLOY) $(SCORM_DEPLOY)
+
+release: ## Construye (linux/amd64) y sube al registro la imagen de una etiqueta: make release TAG=vX.Y.Z [FORCE=1] [REGISTRY_IMAGE=...]
+	@[ -n "$(TAG)" ] || { echo 'Uso: make release TAG=vX.Y.Z'; exit 1; }
+	IMAGE_REGISTRY_REPO=$(REGISTRY_IMAGE) infra/bin/release.sh $(TAG)$(if $(filter 1,$(FORCE)), --force)
