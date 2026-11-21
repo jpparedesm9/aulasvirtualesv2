@@ -7,8 +7,10 @@ import cloud.aulasvirtuales.lms.settings.SecretBox;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import jakarta.validation.Validator;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -29,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
  * Quién puede qué lo decide la capa web: este servicio solo garantiza que un perfil personal es de {@code userId} y que nada sale de
  * {@code tenantId} (404 igual que uno inexistente). El permiso {@code billing:manage} de los de la institución lo comprueba el
  * controlador, con {@link #scopeOf} antes de editar o borrar. Los datos se validan con las mismas reglas que el pago
- * ({@link PayerRules}): un perfil guardado no puede fallar luego al pagar por su forma. Ningún error ni registro lleva los datos.
+ * (las restricciones de {@link PayerData} y {@link PayerRules}): un perfil guardado no puede fallar luego al pagar por su forma. Ningún error ni registro lleva los datos.
  */
 @Service
 public class BillingProfileService {
@@ -40,6 +42,8 @@ public class BillingProfileService {
     public static final int MAX = 5;
     static final int LABEL_MAX = 40;
     private static final Set<String> ID_TYPES = Set.of("CEDULA", "RUC");
+    /** El orden en que {@link PayerRules#validated} comprueba los campos: con varios rechazos se nombra el primero, siempre el mismo. */
+    private static final List<String> FIELD_ORDER = List.of("identification", "name", "address", "phone", "email");
 
     /** {@code INSTITUTION}: de la institución, para sus planes y paquetes; {@code PERSONAL}: del usuario, para su membresía. */
     public enum Scope { INSTITUTION, PERSONAL }
@@ -47,7 +51,11 @@ public class BillingProfileService {
     /** Los seis datos del pagador; {@code idType} es {@code CEDULA} o {@code RUC}. Es lo único que va cifrado. */
     public record ProfileData(String idType, String identification, String name, String address, String phone, String email) { }
 
-    public record Profile(UUID id, String label, boolean isDefault, ProfileData data, Instant updatedAt) { }
+    /**
+     * {@code readable=false}: la fila existe pero ya no se descifra (otra clave maestra, valor alterado); {@code data} va nulo y quedan
+     * {@code id}, etiqueta, si es el predeterminado y la fecha, para poder borrarla o reescribirla. Cuenta para el tope igual que las demás.
+     */
+    public record Profile(UUID id, String label, boolean isDefault, boolean readable, ProfileData data, Instant updatedAt) { }
 
     /** {@code canSave} es {@code false} sin clave maestra: la lista va vacía y el checkout no ofrece guardar. */
     public record Listing(List<Profile> profiles, boolean canSave, int max) { }
@@ -56,26 +64,36 @@ public class BillingProfileService {
     private final SecretBox box;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
+    private final Validator validator;
 
-    public BillingProfileService(BillingProfileStore store, SecretBox box, ObjectMapper json, PlatformTransactionManager txManager) {
+    public BillingProfileService(BillingProfileStore store, SecretBox box, ObjectMapper json, PlatformTransactionManager txManager, Validator validator) {
         this.store = store;
         this.box = box;
         this.json = json;
         this.tx = new TransactionTemplate(txManager);
+        this.validator = validator;
     }
 
-    /** Los perfiles del ámbito con sus datos en claro. Uno que no se descifra (otra clave, valor alterado) se omite y se registra su id. */
+    /**
+     * Los perfiles del ámbito con sus datos en claro. Uno que no se descifra (otra clave, valor alterado) va como ilegible
+     * ({@code readable=false}, sin datos): sigue contando para el tope y se puede borrar o reescribir. Un solo aviso por llamada, con los ids.
+     */
     public Listing list(UUID tenantId, UUID userId, Scope scope) {
         if (!box.available()) return new Listing(List.of(), false, MAX);
         List<BillingProfileStore.Row> rows = inTenant(tenantId, () -> store.list(tenantId, owner(scope, userId)));
         List<Profile> profiles = new ArrayList<>(rows.size());
+        List<UUID> unreadable = new ArrayList<>();
+        String cause = null;
         for (BillingProfileStore.Row row : rows) {
             try {
                 profiles.add(profile(row, json.readValue(box.open(context(tenantId, row.id()), row.dataEnc()), ProfileData.class)));
             } catch (RuntimeException e) {   // GCM: IllegalStateException; un JSON inesperado: excepción de Jackson. Nunca el texto ni el dato
-                log.warn("Billing profile not readable (profile={}, cause={})", row.id(), e.getClass().getSimpleName());
+                profiles.add(new Profile(row.id(), row.label(), row.isDefault(), false, null, row.updatedAt()));
+                unreadable.add(row.id());
+                if (cause == null) cause = e.getClass().getSimpleName();
             }
         }
+        if (!unreadable.isEmpty()) log.warn("Billing profiles not readable (profiles={}, cause={})", unreadable, cause);
         return new Listing(List.copyOf(profiles), true, MAX);
     }
 
@@ -104,7 +122,8 @@ public class BillingProfileService {
 
     /**
      * Cambia etiqueta y datos; el consentimiento original se conserva. {@code makeDefault} marca este como predeterminado (desmarcando el
-     * anterior); {@code false} lo deja como estaba: el predeterminado solo cambia marcando otro o borrándolo.
+     * anterior); {@code false} lo deja como estaba: el predeterminado solo cambia marcando otro o borrándolo. No lee los datos anteriores: uno
+     * ilegible se reescribe con la clave vigente y vuelve a leerse.
      */
     public Profile update(UUID tenantId, UUID userId, UUID id, String label, ProfileData data, boolean makeDefault) {
         if (!box.available()) throw new DomainException(ErrorCode.BILLING_PROFILE_UNAVAILABLE);
@@ -120,7 +139,10 @@ public class BillingProfileService {
         });
     }
 
-    /** Lo borra de verdad; si era el predeterminado, lo hereda el de {@code updated_at} más reciente del ámbito. */
+    /**
+     * Lo borra de verdad; si era el predeterminado, lo hereda el de {@code updated_at} más reciente del ámbito. No descifra nada: también
+     * borra uno ilegible.
+     */
     public void delete(UUID tenantId, UUID userId, UUID id) {
         inTenant(tenantId, () -> {
             BillingProfileStore.Row seen = visible(tenantId, userId, id);
@@ -157,7 +179,7 @@ public class BillingProfileService {
     private static UUID owner(Scope scope, UUID userId) { return scope == Scope.PERSONAL ? userId : null; }
 
     private static Profile profile(BillingProfileStore.Row row, ProfileData data) {
-        return new Profile(row.id(), row.label(), row.isDefault(), data, row.updatedAt());
+        return new Profile(row.id(), row.label(), row.isDefault(), true, data, row.updatedAt());
     }
 
     /** Sin espacios en los extremos; en blanco es «sin etiqueta». 422 {@code field=label} pasada de {@link #LABEL_MAX} caracteres. */
@@ -169,24 +191,19 @@ public class BillingProfileService {
     }
 
     /**
-     * Las reglas del pago: los topes del cuerpo del pedido, {@link PayerRules#validated} (identificación normalizada y el resto saneado) y
-     * que la identificación sea del tipo elegido. Se guarda lo validado, no lo recibido. Los errores nombran {@code payer.<campo>}.
+     * Las reglas del pago: las restricciones del cuerpo del pedido ({@link PayerData}, las mismas que {@code PayerBody}: obligatorio, topes y
+     * forma del correo), {@link PayerRules#validated} (identificación normalizada y el resto saneado) y que la identificación sea del tipo
+     * elegido. Se guarda lo validado, no lo recibido. Los errores nombran {@code payer.<campo>}, nunca el valor.
      */
-    private static ProfileData validated(ProfileData raw) {
+    private ProfileData validated(ProfileData raw) {
         if (raw.idType() == null || !ID_TYPES.contains(raw.idType())) throw invalid("idType", "payer.idType");
-        tooLong(raw.identification(), PayerRules.IDENTIFICATION_MAX, "identification");
-        tooLong(raw.name(), PayerRules.NAME_MAX, "name");
-        tooLong(raw.address(), PayerRules.ADDRESS_MAX, "address");
-        tooLong(raw.phone(), PayerRules.PHONE_MAX, "phone");
-        tooLong(raw.email(), PayerRules.EMAIL_MAX, "email");
-        PayerData payer = PayerRules.validated(new PayerData(raw.identification(), raw.name(), raw.phone(), raw.address(), raw.email()));
+        PayerData received = new PayerData(raw.identification(), raw.name(), raw.phone(), raw.address(), raw.email());
+        validator.validate(received).stream().map(v -> v.getPropertyPath().toString())
+                .min(Comparator.comparingInt(FIELD_ORDER::indexOf))
+                .ifPresent(field -> { throw invalid(field, "payer." + field); });
+        PayerData payer = PayerRules.validated(received);
         if (!EcuadorId.matches(raw.idType(), payer.identification())) throw invalid("identification", "payer.identification");
         return new ProfileData(raw.idType(), payer.identification(), payer.name(), payer.address(), payer.phone(), payer.email());
-    }
-
-    /** El mismo tope que {@code @Size} en el cuerpo del pedido de pago: sin él, el saneado cortaría en silencio lo que el pago rechaza. */
-    private static void tooLong(String value, int max, String field) {
-        if (value != null && value.length() > max) throw invalid(field, "payer." + field);
     }
 
     private static DomainException invalid(String arg, String field) {

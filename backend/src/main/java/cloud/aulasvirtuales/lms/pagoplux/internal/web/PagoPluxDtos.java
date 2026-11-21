@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal.web;
 
+import cloud.aulasvirtuales.lms.pagoplux.PayerRules;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.CreateIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentView;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
@@ -52,10 +53,12 @@ public final class PagoPluxDtos {
 
     /**
      * Datos de facturación del pagador (spec §4.2): sirven para el Paybox y no se guardan. La validez de la identificación (cédula o RUC de
-     * persona natural) la comprueba {@code IntentService}.
+     * persona natural) la comprueba {@code IntentService}. Las mismas restricciones que {@code PayerData}, con las que se validan los perfiles
+     * de facturación ({@code PayerConstraintsParityTest}).
      */
-    public record PayerBody(@NotBlank @Size(max = 20) String identification, @NotBlank @Size(max = 100) String name, @NotBlank @Size(max = 20) String phone,
-                            @NotBlank @Size(max = 200) String address, @NotBlank @Email @Size(max = 254) String email) {
+    public record PayerBody(@NotBlank @Size(max = PayerRules.IDENTIFICATION_MAX) String identification, @NotBlank @Size(max = PayerRules.NAME_MAX) String name,
+                            @NotBlank @Size(max = PayerRules.PHONE_MAX) String phone, @NotBlank @Size(max = PayerRules.ADDRESS_MAX) String address,
+                            @NotBlank @Email @Size(max = PayerRules.EMAIL_MAX) String email) {
         Payer toPayer() { return new Payer(identification.trim(), name.trim(), phone.trim(), address.trim(), email.trim()); }
     }
 

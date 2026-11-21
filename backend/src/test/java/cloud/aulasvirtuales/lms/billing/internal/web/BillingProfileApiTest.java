@@ -79,7 +79,9 @@ class BillingProfileApiTest extends BillingTestSupport {
         assertThat((Boolean) TenantApi.json(r, "$.isDefault")).isTrue();
         assertThat((String) TenantApi.json(r, "$.data.identification")).isEqualTo("1710034065");   // normalizada
         assertThat((String) TenantApi.json(r, "$.updatedAt")).isNotBlank();
+        assertThat((Boolean) TenantApi.json(r, "$.readable")).isTrue();
         MvcTestResult list = api.get(admin, URI + "?scope=INSTITUTION");
+        assertThat((Boolean) TenantApi.json(list, "$.profiles[0].readable")).isTrue();
         Map<String, Object> data = TenantApi.json(list, "$.profiles[0].data");
         assertThat(data).containsExactlyInAnyOrderEntriesOf(Map.of("idType", "CEDULA", "identification", "1710034065", "name", "Maria Zambrano",
                 "address", "Av. Siempre Viva 742", "phone", "0991234567", "email", "maria@pagador.test"));
@@ -141,6 +143,28 @@ class BillingProfileApiTest extends BillingTestSupport {
         assertThat(status(api.get(admin, URI + "?scope=OTRO"))).isEqualTo(422);
         MvcTestResult emptyName = api.post(admin, URI, create("INSTITUTION").replace("Maria Zambrano", "&="));
         assertThat((String) TenantApi.json(emptyName, "$.field")).isEqualTo("payer.name");
+        assertThat(rows()).isEqualTo(1);
+    }
+
+    @Test
+    void emailFollowsTheSameRuleAsThePayment() {
+        // el saneado lo deja pasar, pero @Email del cuerpo del pago lo rechaza: el perfil no puede aceptarlo y fallar luego al pagar
+        MvcTestResult badEmail = api.post(admin, URI, body("INSTITUTION", "CEDULA", "1710034065", "juan..perez@empresa.com", null, true));
+        assertThat(status(badEmail)).isEqualTo(422);
+        assertThat((String) TenantApi.json(badEmail, "$.field")).isEqualTo("payer.email");
+        assertThat(TenantApi.body(badEmail)).doesNotContain("juan..perez");
+        // los topes del cuerpo del pago, con el mismo campo
+        MvcTestResult longName = api.post(admin, URI, create("INSTITUTION").replace("Maria Zambrano", "x".repeat(101)));
+        assertThat(status(longName)).isEqualTo(422);
+        assertThat((String) TenantApi.json(longName, "$.field")).isEqualTo("payer.name");
+        MvcTestResult noPhone = api.post(admin, URI, create("INSTITUTION").replace("\"0991234567\"", "null"));
+        assertThat(status(noPhone)).isEqualTo(422);
+        assertThat((String) TenantApi.json(noPhone, "$.field")).isEqualTo("payer.phone");
+        // y también al editar
+        String id = createdId(admin, "INSTITUTION");
+        MvcTestResult put = api.put(admin, URI + "/" + id, body(null, "CEDULA", "1710034065", "juan..perez@empresa.com", null, null));
+        assertThat(status(put)).isEqualTo(422);
+        assertThat((String) TenantApi.json(put, "$.field")).isEqualTo("payer.email");
         assertThat(rows()).isEqualTo(1);
     }
 

@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.billing.internal.BillingProfileService.Scope;
 import cloud.aulasvirtuales.lms.settings.SecretBox;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -24,9 +25,10 @@ class BillingProfileServiceTest extends BillingTestSupport {
     @Autowired BillingProfileStore store;
     @Autowired ObjectMapper json;
     @Autowired PlatformTransactionManager txManager;
+    @Autowired Validator validator;
 
     @Test
-    void unreadableRowIsSkipped() {
+    void unreadableRowIsListedAsUnreadableDeletableAndCountsTowardTheLimit() {
         Profile broken = service.create(t.tenantId(), t.adminUserId(), Scope.INSTITUTION, "Rota", DATA, false, true);
         Profile kept = service.create(t.tenantId(), t.adminUserId(), Scope.INSTITUTION, "Buena", DATA, false, true);
         superuser("UPDATE billing_profile SET data_enc = overlay(data_enc placing '\\x00'::bytea from 20 for 1) WHERE id = '" + broken.id() + "'");
@@ -36,9 +38,34 @@ class BillingProfileServiceTest extends BillingTestSupport {
 
         Listing listing = service.list(t.tenantId(), t.adminUserId(), Scope.INSTITUTION);
 
-        assertThat(listing.profiles()).extracting(Profile::id).containsExactly(kept.id());
-        assertThat(listing.profiles().get(0).data()).isEqualTo(DATA);
+        // se listan todos: los que no se leen sin datos, pero con su id, etiqueta y si son el predeterminado
+        assertThat(listing.profiles()).extracting(Profile::id).containsExactlyInAnyOrder(broken.id(), kept.id(), copied.id());
+        Profile readable = listing.profiles().stream().filter(p -> p.id().equals(kept.id())).findFirst().orElseThrow();
+        assertThat(readable.readable()).isTrue();
+        assertThat(readable.data()).isEqualTo(DATA);
+        Profile ghost = listing.profiles().stream().filter(p -> p.id().equals(broken.id())).findFirst().orElseThrow();
+        assertThat(ghost.readable()).isFalse();
+        assertThat(ghost.data()).isNull();
+        assertThat(ghost.label()).isEqualTo("Rota");
+        assertThat(ghost.isDefault()).isTrue();   // el primero nació predeterminado
+        assertThat(ghost.updatedAt()).isNotNull();
+        assertThat(listing.profiles().stream().filter(p -> p.id().equals(copied.id())).findFirst().orElseThrow().readable()).isFalse();
         assertThat(listing.canSave()).isTrue();
+
+        // cuentan para el tope: con dos más son cinco y el sexto es 409
+        service.create(t.tenantId(), t.adminUserId(), Scope.INSTITUTION, null, DATA, false, true);
+        service.create(t.tenantId(), t.adminUserId(), Scope.INSTITUTION, null, DATA, false, true);
+        assertThatThrownBy(() -> service.create(t.tenantId(), t.adminUserId(), Scope.INSTITUTION, null, DATA, false, true))
+                .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.BILLING_PROFILE_LIMIT));
+
+        // se puede reescribir con la clave vigente (vuelve a leerse) y se puede borrar sin descifrarlo
+        Profile rewritten = service.update(t.tenantId(), t.adminUserId(), copied.id(), "Copiada", DATA, false);
+        assertThat(rewritten.readable()).isTrue();
+        service.delete(t.tenantId(), t.adminUserId(), broken.id());
+        Listing after = service.list(t.tenantId(), t.adminUserId(), Scope.INSTITUTION);
+        assertThat(after.profiles()).extracting(Profile::id).doesNotContain(broken.id());
+        assertThat(after.profiles()).allMatch(Profile::readable);
+        assertThat(after.profiles()).filteredOn(Profile::isDefault).hasSize(1);   // el predeterminado borrado pasó a otro
     }
 
     @Test
@@ -49,7 +76,7 @@ class BillingProfileServiceTest extends BillingTestSupport {
             @Override public byte[] seal(String context, String plaintext) { throw new IllegalStateException("sin clave"); }
             @Override public String open(String context, byte[] sealed) { throw new IllegalStateException("sin clave"); }
         };
-        BillingProfileService noKey = new BillingProfileService(store, keyless, json, txManager);
+        BillingProfileService noKey = new BillingProfileService(store, keyless, json, txManager, validator);
 
         Listing listing = noKey.list(t.tenantId(), t.adminUserId(), Scope.INSTITUTION);
         assertThat(listing.canSave()).isFalse();
