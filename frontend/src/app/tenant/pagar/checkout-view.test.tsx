@@ -936,6 +936,54 @@ describe('CheckoutView', () => {
       expect(intentsPosted(calls)).toHaveLength(1);
     });
 
+    it('otherDetailsNeverPreCheckTheSaveBox', async () => {
+      const calls = mockApi();
+      renderView({ profiles: withSaved(SAVED) });
+      await userEvent.click(screen.getByRole('button', { name: 'Cambiar' }));
+      // una sola acción: «Añadir otro» y «solo esta vez» eran lo mismo con la casilla sin marcar
+      expect(screen.queryByRole('button', { name: /Añadir otro|solo esta vez/ })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Usar otros datos' }));
+      const save = screen.getByRole('checkbox', { name: 'Guardar estos datos para futuras compras' });
+      expect(save).not.toBeChecked();
+      expect(screen.getByLabelText(/^Identificación/)).toHaveValue('');
+      await userEvent.type(screen.getByLabelText(/^Identificación/), '1710034065');
+      await userEvent.type(screen.getByLabelText(/Nombre completo/), 'Ana Pérez');
+      await userEvent.type(screen.getByLabelText(/Correo electrónico/), 'ana@x.test');
+      await fillRest();
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
+      // sin marcar la casilla no se guarda nada
+      expect(calls.some((c) => c.url.includes('billing-profiles'))).toBe(false);
+      expect((intentsPosted(calls)[0]!.body as { payer: unknown }).payer).toEqual(TYPED_PAYER);
+    });
+
+    it('at the profile limit there is no save box, only a note', async () => {
+      mockApi();
+      const five = Array.from({ length: 5 }, (_, i) => ({ ...SAVED, id: `p${i}`, isDefault: i === 0 }));
+      renderView({ profiles: { profiles: five, canSave: true, max: 5 } });
+      await userEvent.click(screen.getByRole('button', { name: 'Cambiar' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Usar otros datos' }));
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(screen.getByText(/Ya guardaste el máximo de datos de facturación/)).toBeInTheDocument();
+    });
+
+    it('anEditedProfileCanBeUsedJustOnceWithoutSavingIt', async () => {
+      const calls = mockApi();
+      renderView({ profiles: withSaved(SAVED) });
+      await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+      await userEvent.clear(screen.getByLabelText(/Teléfono/));
+      await userEvent.type(screen.getByLabelText(/Teléfono/), '0987654321');
+      await userEvent.click(screen.getByRole('button', { name: 'Usar estos datos solo esta vez' }));
+      // lo tecleado se conserva y ya no se dice que se guardará
+      expect(screen.getByLabelText(/Teléfono/)).toHaveValue('0987654321');
+      expect(screen.queryByText('Los cambios se guardan al pagar.')).toBeNull();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: PAY }));
+      await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
+      expect(calls.some((c) => c.url.includes('billing-profiles'))).toBe(false);
+      expect((intentsPosted(calls)[0]!.body as { payer: unknown }).payer).toEqual({ ...SAVED_PAYER, phone: '0987654321' });
+    });
+
     it('paypalCallsCheckoutAndNavigates', async () => {
       for (const [purpose, purposeRef, url, body] of [
         ['PACK', 'AI_1000', '/bff/tenant/billing/packs/AI_1000/checkout', {}],
@@ -987,9 +1035,15 @@ describe('CheckoutView', () => {
     it('unavailableMethodIsDisabledWithReason', async () => {
       mockApi();
       const { container } = renderView({ methods: [PAGOPLUX, { provider: 'PAYPAL', available: false, reason: 'PAGOPLUX_PREPAID', periodEnd: '2026-12-03T12:00:00Z' }] });
-      expect(screen.getByRole('radio', { name: /PayPal/ })).toBeDisabled();
+      const paypal = screen.getByRole('radio', { name: /PayPal/ });
+      expect(paypal).toBeDisabled();
       expect(screen.getByRole('radio', { name: /PagoPlux/ })).toBeChecked();
-      expect(screen.getByText('No disponible: tu plan prepago sigue vigente hasta el 3 dic 2026.')).toBeInTheDocument();
+      // el motivo es la descripción accesible del radio y está FUERA de la tarjeta deshabilitada (que se atenúa): se lee con todo el contraste
+      const reason = screen.getByText('PayPal: No disponible: tu plan prepago sigue vigente hasta el 3 dic 2026.');
+      expect(paypal).toHaveAccessibleDescription('PayPal: No disponible: tu plan prepago sigue vigente hasta el 3 dic 2026.');
+      expect(reason.closest('label')).toBeNull();
+      expect(paypal.closest('label')).toHaveClass('opacity-50');
+      expect(reason.closest('.opacity-50')).toBeNull();
       // sin PayPal disponible no se le ofrece a quien no tiene cédula ni RUC
       expect(screen.queryByText(/No tienes cédula ni RUC/)).toBeNull();
       await expectNoA11yViolations(container);

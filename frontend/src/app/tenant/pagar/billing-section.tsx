@@ -12,7 +12,10 @@ import { ecuadorIdKind } from '@/lib/pagoplux/ecuador-id';
 import type { CheckoutError } from '@/lib/pagoplux/hooks';
 import type { Payer } from '@/lib/pagoplux/types';
 
-/** `saved`: tarjeta del perfil elegido; `edit`: ese perfil en el formulario; `new`: formulario (con la casilla de guardar si se puede); `once`: otros datos solo esta vez. */
+/**
+ * `saved`: tarjeta del perfil elegido; `edit`: ese perfil en el formulario (se guarda al pagar); `new`: formulario en blanco o prellenado,
+ * con la casilla de guardar (siempre sin marcar) si se puede; `once`: los datos editados de un perfil, solo para este pago (sin `PUT`).
+ */
 type Mode = 'saved' | 'edit' | 'new' | 'once';
 type TextField = Exclude<keyof ProfileData, 'idType'>;
 const FIELD_ORDER: readonly (keyof ProfileData)[] = ['idType', 'identification', 'name', 'phone', 'email', 'address'];
@@ -72,6 +75,8 @@ export function useBillingDetails({ scope, profiles: initial, prefill, payReject
   const data = withProfiles ? listing.data ?? initial : null;
   const profiles = data?.profiles ?? [];
   const canSaveNew = !!data?.canSave && profiles.length < (data?.max ?? 0);
+  /** Se podría guardar, pero ya hay el máximo de perfiles en el ámbito: sin casilla, con una nota. */
+  const atLimit = !!data?.canSave && !canSaveNew;
   const first = profiles.find((p) => p.isDefault) ?? profiles[0] ?? null;
 
   const [mode, setMode] = useState<Mode>(first ? 'saved' : 'new');
@@ -114,8 +119,10 @@ export function useBillingDetails({ scope, profiles: initial, prefill, payReject
     choose: (id: string) => { setSelectedId(id); reset('saved'); },
     edit: () => { if (selected) { setValues(selected.data); reset('edit'); setFocus('idType'); } },
     cancelEdit: () => reset('saved'),
-    addAnother: () => { setValues(fromPrefill(undefined)); setSave(true); reset('new'); setFocus('idType'); },
-    useOnce: () => { setValues(fromPrefill(selected ? undefined : prefill)); reset('once'); setFocus('idType'); },
+    // «Usar otros datos»: formulario en blanco con la casilla SIN marcar (guardar exige marcarla: consentimiento explícito)
+    useOther: () => { setValues(fromPrefill(undefined)); setSave(false); reset('new'); setFocus('idType'); },
+    // desde la edición: pagar con lo tecleado sin tocar el perfil guardado
+    useEditedOnce: () => reset('once'),
     useSaved: () => { if (!selected && first) setSelectedId(first.id); reset('saved'); },
     toggleList: () => setListOpen((v) => !v),
     focused: () => setFocus(null),
@@ -194,7 +201,7 @@ export function useBillingDetails({ scope, profiles: initial, prefill, payReject
   // lo que rechazó el pedido manda mientras dure ese error (el hook lo quita al volver a enviar)
   const shownErrors: ProfileErrors = payField === 'identification' ? { ...errors, identification: 'identification' } : errors;
   const shownRejected = payField && payField !== 'identification' ? payField : rejected;
-  return { scope, mode: current, profiles, selected, values, save, canSaveNew, errors: shownErrors, rejected: shownRejected, savedInvalid, listOpen, focus, actions, prepare };
+  return { scope, mode: current, profiles, selected, values, save, canSaveNew, atLimit, errors: shownErrors, rejected: shownRejected, savedInvalid, listOpen, focus, actions, prepare };
 }
 
 export type BillingDetails = ReturnType<typeof useBillingDetails>;
@@ -250,8 +257,7 @@ export function BillingSection({ billing, tenantName, disabled, onPayWithPayPal 
                   options={profiles.map((p) => ({ value: p.id, label: profileName(p), description: `${maskIdentification(p.data.identification)} · ${p.data.email}${p.isDefault ? ` · ${t('billing.default')}` : ''}` }))} />
               ) : null}
               <div className="flex flex-wrap gap-x-4 gap-y-2">
-                {billing.canSaveNew ? <Button variant="secondary" size="sm" disabled={disabled} onClick={actions.addAnother}>{t('billing.addAnother')}</Button> : null}
-                <Button variant="secondary" size="sm" disabled={disabled} onClick={actions.useOnce}>{t('billing.useOnce')}</Button>
+                <Button variant="secondary" size="sm" disabled={disabled} onClick={actions.useOther}>{t('billing.useOther')}</Button>
               </div>
             </div>
           ) : null}
@@ -270,12 +276,16 @@ export function BillingSection({ billing, tenantName, disabled, onPayWithPayPal 
             <Checkbox id="pagar-save" checked={billing.save} onCheckedChange={actions.setSave} disabled={disabled} label={t('billing.save')}
               description={billing.scope === 'PERSONAL' ? t('billing.consentPersonal') : t('billing.consentInstitution', { tenant: tenantName })} />
           ) : null}
+          {mode === 'new' && billing.atLimit ? <p className="text-xs text-fg-muted">{t('billing.limitReached')}</p> : null}
           {mode === 'edit' ? <p className="text-xs text-fg-muted">{t('billing.editingHelp')}</p> : null}
           {(mode === 'edit' || (mode !== 'saved' && hasSaved)) ? (
             <div className="flex flex-wrap gap-x-4 gap-y-2">
-              {mode === 'edit'
-                ? <Button variant="secondary" size="sm" disabled={disabled} onClick={actions.cancelEdit}>{t('billing.cancelEdit')}</Button>
-                : <Button variant="secondary" size="sm" disabled={disabled} onClick={actions.useSaved}>{t('billing.useSaved')}</Button>}
+              {mode === 'edit' ? (
+                <>
+                  <Button variant="secondary" size="sm" disabled={disabled} onClick={actions.useEditedOnce}>{t('billing.useEditedOnce')}</Button>
+                  <Button variant="ghost" size="sm" disabled={disabled} onClick={actions.cancelEdit}>{t('billing.cancelEdit')}</Button>
+                </>
+              ) : <Button variant="secondary" size="sm" disabled={disabled} onClick={actions.useSaved}>{t('billing.useSaved')}</Button>}
             </div>
           ) : null}
         </div>

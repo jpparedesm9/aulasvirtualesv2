@@ -33,6 +33,7 @@ export function MethodPicker({ methods, value, onChange, disabled }: MethodPicke
     </span>
   );
   const available = methods.filter((m) => m.available);
+  const reasonId = (m: CheckoutMethod) => `pagar-method-reason-${m.provider}`;
 
   if (available.length === 0) {
     return (
@@ -50,8 +51,14 @@ export function MethodPicker({ methods, value, onChange, disabled }: MethodPicke
       {methods.length === 1 ? (
         <div className="rounded-lg border border-accent bg-accent-soft p-6 text-sm font-medium text-fg-primary">{brand(methods[0]!.provider)}</div>
       ) : (
-        <RadioGroup aria-labelledby="pagar-methods-title" value={value ?? ''} onValueChange={(v) => onChange(v as CheckoutProvider)}
-          options={methods.map((m) => ({ value: m.provider, label: brand(m.provider), disabled: disabled || !m.available, description: m.available ? undefined : reason(m) }))} />
+        <>
+          <RadioGroup aria-labelledby="pagar-methods-title" value={value ?? ''} onValueChange={(v) => onChange(v as CheckoutProvider)}
+            options={methods.map((m) => ({ value: m.provider, label: brand(m.provider), disabled: disabled || !m.available, describedBy: m.available ? undefined : reasonId(m) }))} />
+          {/* el motivo va fuera de la tarjeta deshabilitada (que se atenúa) para que se lea con todo el contraste; es la descripción del radio */}
+          {methods.filter((m) => !m.available).map((m) => (
+            <p key={m.provider} id={reasonId(m)} className="text-xs text-fg-muted">{t(`methods.${m.provider}.name`)}: {reason(m)}</p>
+          ))}
+        </>
       )}
     </section>
   );
