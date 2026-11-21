@@ -6249,13 +6249,15 @@
       "cancelEdit": "Cancelar",
       "useOther": "Usar otros datos",
       "useEditedOnce": "Usar estos datos solo esta vez",
-      "limitReached": "Ya guardaste el máximo de datos de facturación. Puedes gestionarlos desde «Gestionar».",
+      "limitReachedInstitution": "Ya guardaste el máximo de datos de facturación. Puedes editarlos o borrarlos en Cobros.",
+      "limitReachedPersonal": "Ya guardaste el máximo de datos de facturación. Puedes editarlos o borrarlos en Mi membresía.",
       "useSaved": "Usar datos guardados",
       "savedList": "Datos de facturación guardados",
       "editingHelp": "Los cambios se guardan al pagar.",
       "default": "Predeterminado",
       "foreign": "¿No tienes cédula ni RUC?",
       "foreignAction": "Paga con PayPal",
+      "foreignMembershipAction": "Vuelve y elige PayPal al unirte.",
       "profileNotSaved": "No pudimos guardar tus datos de facturación. El pago sigue con los datos de la pantalla.",
       "profileGone": "Esos datos guardados ya no existen. Pagamos con los datos de la pantalla solo esta vez.",
       "savedInvalid": "Revisa estos datos guardados: ya no son válidos para pagar."
@@ -6353,7 +6355,8 @@
       "emailInvalid": "Introduce un correo válido.",
       "identification": "La cédula o el RUC no es válido.",
       "idTypeMismatch": "La identificación no corresponde al tipo elegido.",
-      "labelTooLong": "La etiqueta admite hasta 40 caracteres."
+      "labelTooLong": "La etiqueta admite hasta 40 caracteres.",
+      "invalid": "Este dato no es válido."
     },
     "dialog": {
       "title": "Datos de facturación guardados",
@@ -6368,8 +6371,9 @@
       "makeDefault": "Usar como predeterminado",
       "edit": "Editar",
       "delete": "Borrar",
-      "profileLabel": "Perfil de facturación {name}",
       "unlabeled": "Sin etiqueta",
+      "unreadable": "No se pueden leer",
+      "unreadableHelp": "Estos datos ya no se pueden abrir. Bórralos y vuelve a guardarlos al pagar.",
       "editTitle": "Editar datos de facturación",
       "saveChanges": "Guardar cambios",
       "cancel": "Cancelar",

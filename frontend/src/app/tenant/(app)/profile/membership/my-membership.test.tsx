@@ -300,7 +300,7 @@ describe('MyMembershipView · filas PagoPlux (prepago)', () => {
 
 describe('MyMembershipView · datos de facturación guardados', () => {
   afterEach(() => vi.restoreAllMocks());
-  const profile = { id: 'p1', label: null, isDefault: true, data: { idType: 'CEDULA', identification: '1710034065', name: 'Ana Pérez', address: 'Av. Siempre Viva 1', phone: '0999999999', email: 'ana@example.com' }, updatedAt: '2026-11-01T00:00:00Z' };
+  const profile = { id: 'p1', label: null, isDefault: true, readable: true, data: { idType: 'CEDULA', identification: '1710034065', name: 'Ana Pérez', address: 'Av. Siempre Viva 1', phone: '0999999999', email: 'ana@example.com' }, updatedAt: '2026-11-01T00:00:00Z' };
   const reading = (body: () => Response) => vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (isProfilesRead(url) ? body() : Response.json(mine(sub()))));
 
   it('profilesLineOnlyWithSavedProfiles: it shows with a PERSONAL profile and «Gestionar» opens the manager', async () => {

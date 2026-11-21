@@ -87,6 +87,12 @@ describe('BillingFields', () => {
     expect(screen.getByLabelText(/Nombre completo/)).toBeInTheDocument();
   });
 
+  it('aligns the two-column rows to the top (a help line or an error in one field does not push down its neighbour)', () => {
+    const { container } = render(<Harness errors={{ phone: 'required' }} />);
+    // jsdom no mide el diseño: se comprueba la clase que evita que la rejilla estire cada campo a la altura de la fila
+    expect(container.firstElementChild).toHaveClass('grid', 'sm:grid-cols-2', 'items-start');
+  });
+
   it('disables every control', () => {
     render(<Harness disabled />);
     expect(screen.getByLabelText(/Nombre completo/)).toBeDisabled();

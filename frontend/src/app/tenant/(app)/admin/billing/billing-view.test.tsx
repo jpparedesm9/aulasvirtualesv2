@@ -459,7 +459,7 @@ describe('BillingView · compra directa al checkout', () => {
   });
 
   describe('línea de datos de facturación guardados', () => {
-    const listing = (n: number) => ({ profiles: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, label: `Perfil ${i}`, isDefault: i === 0, data: { idType: 'CEDULA', identification: '1710034065', name: 'Ana Pérez', address: 'Av. Siempre Viva 1', phone: '0999999999', email: 'ana@example.com' }, updatedAt: '2026-11-01T00:00:00Z' })), canSave: true, max: 5 });
+    const listing = (n: number) => ({ profiles: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, label: `Perfil ${i}`, isDefault: i === 0, readable: true, data: { idType: 'CEDULA', identification: '1710034065', name: 'Ana Pérez', address: 'Av. Siempre Viva 1', phone: '0999999999', email: 'ana@example.com' }, updatedAt: '2026-11-01T00:00:00Z' })), canSave: true, max: 5 });
 
     it('profilesLineOpensManager: shows the count and «Gestionar» opens the institution profiles', async () => {
       const calls = mockApi({ 'GET tenant/billing-profiles?scope=INSTITUTION': () => Response.json(listing(2)) });

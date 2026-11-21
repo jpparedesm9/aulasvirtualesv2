@@ -5,7 +5,8 @@ import { Field, Input, Select } from '@/components/ui';
 import type { IdType, ProfileData } from '@/lib/billing-profiles/types';
 import { ecuadorIdKind, matchesIdType } from '@/lib/pagoplux/ecuador-id';
 
-export type ProfileErrorKey = 'required' | 'tooLong' | 'emailInvalid' | 'identification' | 'idTypeMismatch';
+/** `invalid`: el servidor rechazó el dato (no vale para el pago) sin que el cliente pueda decir por qué. */
+export type ProfileErrorKey = 'required' | 'tooLong' | 'emailInvalid' | 'identification' | 'idTypeMismatch' | 'invalid';
 export type ProfileErrors = Partial<Record<keyof ProfileData, ProfileErrorKey>>;
 
 type TextField = Exclude<keyof ProfileData, 'idType'>;
@@ -68,8 +69,10 @@ export function BillingFields({ idPrefix, values, errors, messages, disabled, on
   const field = (f: TextField, label: string, input: ReactNode, className?: string, help?: string) => (
     <Field htmlFor={`${idPrefix}-${f}`} label={label} error={error(f)} help={help} required requiredLabel={tc('required')} className={className}>{input}</Field>
   );
+  // items-start: sin él la rejilla estira cada campo a la altura de la fila y la ayuda o el error de un campo empuja hacia abajo el control
+  // del de al lado
   return (
-    <div className="grid gap-x-6 gap-y-6 sm:grid-cols-2">
+    <div className="grid items-start gap-x-6 gap-y-6 sm:grid-cols-2">
       <Field htmlFor={`${idPrefix}-idType`} label={t('fields.idType')} error={error('idType')} required requiredLabel={tc('required')}>
         <Select id={`${idPrefix}-idType`} value={values.idType} disabled={disabled} onValueChange={(v) => onChange({ ...values, idType: v as IdType })}
           options={ID_TYPES.map((type) => ({ value: type, label: t(`idTypes.${type}`) }))} />

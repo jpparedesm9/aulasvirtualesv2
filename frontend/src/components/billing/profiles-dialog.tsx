@@ -4,14 +4,17 @@ import { useState, type FormEvent } from 'react';
 import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Dialog, DialogContent, DialogFooter, EmptyState, Field, Input, Skeleton, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { useBillingProfiles, useDeleteBillingProfile, useUpdateBillingProfile } from '@/lib/billing-profiles/hooks';
-import type { BillingProfile, ProfileData, ProfileScope } from '@/lib/billing-profiles/types';
+import { isReadable, type BillingProfile, type ProfileData, type ProfileScope, type ReadableProfile } from '@/lib/billing-profiles/types';
 import { BillingFields, maskIdentification, trimProfileData, validateProfileData, type ProfileErrors } from './billing-fields';
 
 const LABEL_MAX = 40;
 
 export interface ProfilesDialogProps { scope: ProfileScope; open: boolean; onOpenChange: (open: boolean) => void }
 
-/** Lo que el servidor rechazó, como errores de campo (`payer.<campo>`, `label`); `null` si no es un 422 de un campo conocido. */
+/**
+ * Lo que el servidor rechazó, como errores de campo (`payer.<campo>`, `label`); `null` si no es un 422 de un campo conocido. El nombre, la
+ * dirección y el teléfono que llegan al servidor ya pasaron la validación del cliente: su rechazo es «no es válido», no «obligatorio».
+ */
 function serverErrors(error: unknown): { fields: ProfileErrors; label: boolean } | null {
   if (!isApiError(error) || error.status !== 422) return null;
   const field = error.problem?.field ?? Object.keys(error.fieldErrors)[0] ?? '';
@@ -21,14 +24,15 @@ function serverErrors(error: unknown): { fields: ProfileErrors; label: boolean }
     case 'identification': return { fields: { identification: 'identification' }, label: false };
     case 'idType': return { fields: { identification: 'idTypeMismatch' }, label: false };
     case 'email': return { fields: { email: 'emailInvalid' }, label: false };
-    case 'name': case 'address': case 'phone': return { fields: { [name]: 'required' }, label: false };
+    case 'name': case 'address': case 'phone': return { fields: { [name]: 'invalid' }, label: false };
     default: return null;
   }
 }
 
 /**
  * Perfiles de facturación guardados de un ámbito: consultar, editar, marcar como predeterminado y borrar, sin comprar nada (spec §5.3).
- * Crear perfiles ocurre en el checkout, junto con el consentimiento.
+ * Crear perfiles ocurre en el checkout, junto con el consentimiento. Uno que el servidor ya no puede leer (`readable: false`) se lista como
+ * «No se pueden leer» y solo se puede borrar.
  */
 export function ProfilesDialog({ scope, open, onOpenChange }: ProfilesDialogProps) {
   const t = useTranslations('billingProfiles');
@@ -36,14 +40,14 @@ export function ProfilesDialog({ scope, open, onOpenChange }: ProfilesDialogProp
   const listing = useBillingProfiles(scope);
   const update = useUpdateBillingProfile();
   const remove = useDeleteBillingProfile();
-  const [editing, setEditing] = useState<BillingProfile | null>(null);
+  const [editing, setEditing] = useState<ReadableProfile | null>(null);
   const [toDelete, setToDelete] = useState<BillingProfile | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   const failed = (error: unknown) => {
     setFailure(isApiErrorUnavailable(error) ? t('dialog.unavailable') : t('dialog.failed'));
   };
-  const makeDefault = async (p: BillingProfile) => {
+  const makeDefault = async (p: ReadableProfile) => {
     setFailure(null);
     try {
       await update.mutateAsync({ id: p.id, body: { ...p.data, label: p.label, isDefault: true } });
@@ -83,7 +87,7 @@ export function ProfilesDialog({ scope, open, onOpenChange }: ProfilesDialogProp
                 <EmptyState title={t('dialog.emptyTitle')} description={t('dialog.emptyDescription')} />
               ) : (
                 <ul className="grid gap-4">
-                  {profiles.map((p) => (
+                  {profiles.map((p) => isReadable(p) ? (
                     <li key={p.id} className="grid gap-4 rounded-lg border border-border-subtle p-6 sm:grid-cols-[1fr_auto] sm:items-center">
                       <div className="grid min-w-0 gap-1">
                         <div className="flex flex-wrap items-center gap-3">
@@ -99,6 +103,19 @@ export function ProfilesDialog({ scope, open, onOpenChange }: ProfilesDialogProp
                         <Button type="button" variant="danger" size="sm" aria-label={`${t('dialog.delete')}: ${p.label ?? p.data.name}`} onClick={() => { setFailure(null); setToDelete(p); }}>{t('dialog.delete')}</Button>
                       </div>
                     </li>
+                  ) : (
+                    <li key={p.id} className="grid gap-4 rounded-lg border border-border-subtle p-6 sm:grid-cols-[1fr_auto] sm:items-center">
+                      <div className="grid min-w-0 gap-1">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <p className="truncate text-sm font-semibold text-fg-primary">{p.label ?? t('dialog.unlabeled')}</p>
+                          <Badge tone="warning">{t('dialog.unreadable')}</Badge>
+                        </div>
+                        <p className="text-xs text-fg-muted">{t('dialog.unreadableHelp')}</p>
+                      </div>
+                      <div className="flex flex-wrap gap-3 sm:justify-end">
+                        <Button type="button" variant="danger" size="sm" aria-label={`${t('dialog.delete')}: ${p.label ?? t('dialog.unreadable')}`} onClick={() => { setFailure(null); setToDelete(p); }}>{t('dialog.delete')}</Button>
+                      </div>
+                    </li>
                   ))}
                 </ul>
               )}
@@ -106,16 +123,17 @@ export function ProfilesDialog({ scope, open, onOpenChange }: ProfilesDialogProp
           )}
         </DialogContent>
       </Dialog>
+      {/* un borrado que falla cierra la confirmación: el aviso queda en el diálogo de debajo, que es el que se ve */}
       <AlertDialog open={toDelete !== null} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
         <AlertDialogContent title={t('dialog.deleteTitle')} description={t('dialog.deleteDescription')} tone="danger" confirmLabel={t('dialog.deleteConfirm')}
-          cancelLabel={t('dialog.cancel')} onConfirm={confirmDelete} onError={failed} />
+          cancelLabel={t('dialog.cancel')} onConfirm={confirmDelete} onError={(e) => { setToDelete(null); failed(e); }} />
       </AlertDialog>
     </>
   );
 }
 
 interface EditFormProps {
-  profile: BillingProfile;
+  profile: ReadableProfile;
   saving: boolean;
   onCancel: () => void;
   /** Devuelve los errores que el servidor rechazó, o `null` si se guardó. Un fallo de otro tipo se propaga. */

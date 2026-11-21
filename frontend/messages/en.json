@@ -6249,13 +6249,15 @@
       "cancelEdit": "Cancel",
       "useOther": "Use other details",
       "useEditedOnce": "Use these details just this once",
-      "limitReached": "You already saved the maximum number of billing details. You can manage them from “Manage”.",
+      "limitReachedInstitution": "You already saved the maximum number of billing details. You can edit or delete them in Billing.",
+      "limitReachedPersonal": "You already saved the maximum number of billing details. You can edit or delete them in My membership.",
       "useSaved": "Use saved details",
       "savedList": "Saved billing details",
       "editingHelp": "Changes are saved when you pay.",
       "default": "Default",
       "foreign": "No cédula or RUC?",
       "foreignAction": "Pay with PayPal",
+      "foreignMembershipAction": "Go back and choose PayPal when joining.",
       "profileNotSaved": "We could not save your billing details. The payment continues with the details on screen.",
       "profileGone": "Those saved details no longer exist. We pay with the details on screen just this once.",
       "savedInvalid": "Check these saved details: they are no longer valid for paying."
@@ -6353,7 +6355,8 @@
       "emailInvalid": "Enter a valid email.",
       "identification": "The cédula or RUC is not valid.",
       "idTypeMismatch": "The ID number does not match the chosen type.",
-      "labelTooLong": "The label allows up to 40 characters."
+      "labelTooLong": "The label allows up to 40 characters.",
+      "invalid": "This value is not valid."
     },
     "dialog": {
       "title": "Saved billing details",
@@ -6368,8 +6371,9 @@
       "makeDefault": "Use as default",
       "edit": "Edit",
       "delete": "Delete",
-      "profileLabel": "Billing profile {name}",
       "unlabeled": "No label",
+      "unreadable": "Cannot be read",
+      "unreadableHelp": "These details can no longer be opened. Delete them and save them again when paying.",
       "editTitle": "Edit billing details",
       "saveChanges": "Save changes",
       "cancel": "Cancel",

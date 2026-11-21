@@ -4,19 +4,21 @@ import type { BillingProfile, ProfileListing } from '@/lib/billing-profiles/type
 import { ProfilesDialog } from './profiles-dialog';
 
 const ANA: BillingProfile = {
-  id: 'p1', label: 'Institución', isDefault: true, updatedAt: '2026-11-21T10:00:00Z',
+  id: 'p1', label: 'Institución', isDefault: true, readable: true, updatedAt: '2026-11-21T10:00:00Z',
   data: { idType: 'CEDULA', identification: '1710034065', name: 'Ana Pérez', address: 'Av. Siempre Viva 742', phone: '0991234567', email: 'ana@x.test' },
 };
 const EMPRESA: BillingProfile = {
-  id: 'p2', label: null, isDefault: false, updatedAt: '2026-11-20T10:00:00Z',
+  id: 'p2', label: null, isDefault: false, readable: true, updatedAt: '2026-11-20T10:00:00Z',
   data: { idType: 'RUC', identification: '1791234561001', name: 'Empresa S.A.', address: 'Av. Amazonas 100', phone: '022345678', email: 'facturas@empresa.test' },
 };
+/** Uno que el servidor ya no descifra (otra clave maestra): sin datos, solo con id, etiqueta y si es el predeterminado. */
+const GHOST: BillingProfile = { id: 'p3', label: 'Antigua', isDefault: false, readable: false, data: null, updatedAt: '2026-11-19T10:00:00Z' };
 
 interface Call { url: string; method: string; body: unknown }
 const problem = (status: number, body: object) => new Response(JSON.stringify({ status, ...body }), { status, headers: { 'content-type': 'application/problem+json' } });
 
 /** Responde la lista (mutable: PUT y DELETE la cambian como el servidor) y registra las llamadas. */
-function mockApi(initial: BillingProfile[], opts: { put?: () => Response } = {}) {
+function mockApi(initial: BillingProfile[], opts: { put?: () => Response; remove?: () => Response } = {}) {
   let profiles = [...initial];
   const calls: Call[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -31,6 +33,7 @@ function mockApi(initial: BillingProfile[], opts: { put?: () => Response } = {})
       profiles = profiles.map((p) => (p.id === id ? { ...p, ...body, data: { ...p.data, ...body }, isDefault: body.isDefault || p.isDefault } : (body.isDefault ? { ...p, isDefault: false } : p)));
       return Response.json(profiles.find((p) => p.id === id));
     }
+    if (method === 'DELETE' && opts.remove) return opts.remove();
     if (method === 'DELETE') { profiles = profiles.filter((p) => p.id !== id); return new Response(null, { status: 204 }); }
     return problem(404, { code: 'NOT_FOUND' });
   });
@@ -113,6 +116,20 @@ describe('ProfilesDialog', () => {
     expect(screen.getByLabelText(/Correo electrónico/)).toBeInvalid();
   });
 
+  it('a server rejection of the name, address or phone says the value is not valid (not that it is required)', async () => {
+    for (const field of ['name', 'address', 'phone'] as const) {
+      const r = (mockApi([ANA], { put: () => problem(422, { code: 'VALIDATION', field: `payer.${field}` }) }), open());
+      await userEvent.click(await screen.findByRole('button', { name: 'Editar: Institución' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+      const input = screen.getByLabelText({ name: /Nombre completo/, address: /Dirección/, phone: /Teléfono/ }[field]);
+      await waitFor(() => expect(input).toHaveAccessibleDescription('Este dato no es válido.'));
+      expect(input).toBeInvalid();
+      expect(screen.queryByText('Este campo es obligatorio.')).not.toBeInTheDocument();
+      r.unmount();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('can cancel editing without sending anything', async () => {
     const calls = mockApi([ANA]);
     open();
@@ -140,6 +157,30 @@ describe('ProfilesDialog', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Borrar: Institución' }));
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }));
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(screen.getByText('Ana Pérez')).toBeInTheDocument();
+  });
+
+  it('a failed delete closes the confirmation so its error can be read', async () => {
+    mockApi([ANA], { remove: () => problem(500, { code: 'INTERNAL' }) });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Borrar: Institución' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Borrar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(screen.getByText('No pudimos completar la acción. Inténtalo de nuevo.')).toBeInTheDocument();
+    expect(screen.getByText('Ana Pérez')).toBeInTheDocument();
+  });
+
+  it('lists a profile that can no longer be read with only «Borrar», and deletes it', async () => {
+    const calls = mockApi([ANA, GHOST]);
+    open();
+    const row = (await screen.findByText('No se pueden leer')).closest('li')!;
+    expect(within(row).getByText('Antigua')).toBeInTheDocument();
+    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Borrar']);
+    await expectNoA11yViolations(document.body);
+    await userEvent.click(within(row).getByRole('button', { name: 'Borrar: Antigua' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Borrar' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')).toMatchObject({ url: '/bff/tenant/billing-profiles/p3' }));
+    await waitFor(() => expect(screen.queryByText('No se pueden leer')).not.toBeInTheDocument());
     expect(screen.getByText('Ana Pérez')).toBeInTheDocument();
   });
 
