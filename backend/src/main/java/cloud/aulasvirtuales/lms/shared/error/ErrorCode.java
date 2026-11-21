@@ -73,6 +73,10 @@ public enum ErrorCode {
      * id de ese pedido va en la propiedad {@code intentId} para que la página de pago lo reanude en lugar de cobrar otra vez.
      */
     PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "error.pagoplux.payment-in-progress"),
+    /** Guardar un perfil de facturación más allá del tope por ámbito (spec checkout único §5.3); el tope va en el argumento. */
+    BILLING_PROFILE_LIMIT(HttpStatus.CONFLICT, "error.billing.profile-limit"),
+    /** Guardar o editar un perfil de facturación sin {@code SETTINGS_MASTER_KEY}: no hay con qué cifrarlo. */
+    BILLING_PROFILE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "error.billing.profile-unavailable"),
     /** Reembolso del último pago de un miembro no permitido; el motivo va en la propiedad {@code reason} (spec cancelación §4.4). */
     MEMBERSHIP_REFUND_NOT_ALLOWED(HttpStatus.CONFLICT, "error.membership.refund-not-allowed"),
     MAIL_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "error.mail.failed"),

@@ -36,7 +36,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "quiz_question_category", "quiz_question", "quiz_import", "quiz_activity", "quiz_slot", "quiz_override", "quiz_attempt", "quiz_attempt_question", "quiz_grade_history",
             "scorm_activity", "scorm_package", "scorm_sco", "scorm_attempt", "scorm_track",
             "user_import_job", "user_import_row", "welcome_queue",
-            "user_external_identity"));
+            "user_external_identity", "billing_profile"));
 
     @Autowired Environment env;
 
