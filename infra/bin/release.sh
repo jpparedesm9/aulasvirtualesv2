@@ -130,8 +130,10 @@ main() {
   # 2. La etiqueta local y la del remoto son el mismo commit.
   local err
   log "trayendo las etiquetas de $REMOTE"
+  # Un fallo de fetch no es fatal (git se niega a pisar CUALQUIER etiqueta local que difiera de la remota,
+  # aunque no sea la que se publica): la autoridad es la comparación de commits de abajo.
   err="$(git -C "$REPO_DIR" fetch -q --tags "$REMOTE" 2>&1)" ||
-    die "git fetch --tags $REMOTE falló (si una etiqueta local difiere de la de $REMOTE, git se niega a pisarla): $(printf '%s' "$err" | scrub)"
+    log "aviso: git fetch --tags $REMOTE falló (se sigue y se compara la etiqueta con $REMOTE): $(printf '%s' "$err" | scrub)"
   local COMMIT
   COMMIT="$(git -C "$REPO_DIR" rev-parse --verify -q "$TAG^{commit}")" ||
     die "la etiqueta $TAG no existe en el clon local (ni en $REMOTE)"
@@ -143,7 +145,7 @@ main() {
     '$2 == peeled { p = $1 } $2 == plain { q = $1 } END { print (p != "" ? p : q) }')"
   [ -n "$remote_commit" ] || die "la etiqueta $TAG no existe en $REMOTE: súbela antes (git push $REMOTE $TAG)"
   [ "$remote_commit" = "$COMMIT" ] ||
-    die "la etiqueta $TAG apunta a otro commit en $REMOTE (local ${COMMIT}, $REMOTE ${remote_commit}): no se publica nada"
+    die "la etiqueta $TAG no coincide: en el clon es $(printf '%.10s' "$COMMIT") y en $REMOTE es $(printf '%.10s' "$remote_commit"); si la buena es la de $REMOTE, borra la local (git tag -d $TAG) y repite"
   log "etiqueta $TAG = commit $COMMIT (igual en el clon y en $REMOTE)"
 
   # 3. No se pisa una etiqueta ya publicada.

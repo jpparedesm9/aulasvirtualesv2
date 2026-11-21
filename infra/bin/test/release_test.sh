@@ -144,7 +144,8 @@ scenario distinta
 EXTRA_ENV+=(FAKE_MANIFEST_MISSING=1)
 run v1.0.0
 t "[distinta en origen] se niega" rc_not0
-t "[distinta en origen] nombra origin" out_has 'origin'
+t "[distinta en origen] dice que no coincide" out_has 'no coincide'
+t "[distinta en origen] da el remedio (tag -d)" out_has 'tag -d v1\.0\.0'
 t "[distinta en origen] no compila" nolines 'buildx build'
 t "[distinta en origen] no sube" nolines 'docker push'
 t "[distinta en origen] no deja árboles ni temporales" one_worktree
@@ -153,9 +154,23 @@ scenario solo-local
 EXTRA_ENV+=(FAKE_MANIFEST_MISSING=1)
 run v9.9.9
 t "[solo local] se niega" rc_not0
-t "[solo local] nombra origin" out_has 'origin'
+t "[solo local] dice que no existe en origin" out_has 'no existe en origin'
 t "[solo local] no compila" nolines 'buildx build'
 t "[solo local] no sube" nolines 'docker push'
+scenario ajena
+"$REAL_GIT" -C "$S/repo" tag -f v1.1.0 "$SHA100" >/dev/null
+EXTRA_ENV+=(FAKE_MANIFEST_MISSING=1)
+run v1.0.0
+t "[etiqueta ajena distinta] publica igualmente (sale con 0)" rc_is 0
+t "[etiqueta ajena distinta] sube" has 'docker push ghcr\.io/test/backend:v1\.0\.0$'
+t "[etiqueta ajena distinta] avisa del fetch" out_has 'aviso: git fetch'
+scenario remoto-inalcanzable
+EXTRA_ENV+=(FAKE_MANIFEST_MISSING=1 RELEASE_REMOTE=no-existe)
+run v1.0.0
+t "[remoto inalcanzable] se niega" rc_not0
+t "[remoto inalcanzable] dice que no se pudo consultar" out_has 'no se pudo consultar no-existe'
+t "[remoto inalcanzable] no compila" nolines 'buildx build'
+t "[remoto inalcanzable] no consulta el registro ni sube" nolines 'docker (manifest|push)'
 scenario inexistente
 EXTRA_ENV+=(FAKE_MANIFEST_MISSING=1)
 run v7.7.7
