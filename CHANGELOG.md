@@ -5,6 +5,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- (nada)
+
+## v2.17.0 (2026-11-21)
+
 - backend: checkout único y perfiles de facturación (ADR-0136 y ADR-0137; `docs/deploy.md` §57; **V64 `billing_profile`, additive**; sin variables nuevas): `GET /api/tenant/billing/checkout/options` (solo lectura: producto, importe del catálogo, `taxIncluded` y medios con su disponibilidad, calculada con las mismas funciones que rechazan al pagar); perfiles de facturación `INSTITUTION`/`PERSONAL` en `/api/tenant/billing-profiles` (cifrados con `SecretBox` y contexto por fila, RLS forzada, consentimiento obligatorio con `consent_at`/`consent_by`, máximo 5 por ámbito, fuera del respaldo nativo, filas ilegibles listadas como `readable: false` y borrables, mismas reglas de forma que el pago con `PayerRules` y Bean Validation); `EcuadorId` público con RUC de sociedad y de entidad pública y RUC natural con cualquier establecimiento distinto de `000`; `pagoPluxTaxIncluded` en la oferta pública de membresía. Sin cambios en liquidación, webhooks ni PayPal. **Desplegar antes que el frontend.**
 - frontend: «Comprar» y «Elegir plan» de «Plan y pagos» llevan directo a `/pagar` sin diálogo; `/pagar` une resumen del producto, selector de medio (PayPal y PagoPlux, con el motivo de un medio no disponible), datos de facturación compactos con perfiles guardados (casilla de consentimiento nunca marcada) y un solo botón; el Paybox se abre en el mismo clic (respaldo «Abrir la ventana de pago» a los 2 s) y se reintenta sin pedido nuevo; «Volver al checkout» tras cancelar en PayPal; «Datos de facturación guardados: N · Gestionar» en «Plan y pagos» y en «Mi membresía»; logotipos provisionales en `public/payments/` (excluidos del `matcher` del proxy) (es/en).
 
