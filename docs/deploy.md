@@ -4199,7 +4199,7 @@ ADR [[0136-checkout-unico-en-pagar]] y [[0137-perfiles-de-facturacion-guardados-
 
 **Migración V64** (`V64__billing_profile.sql`, `-- compat: additive`): tabla nueva `billing_profile` (datos del pagador en `data_enc`, cifrados con `SecretBox` y la clave maestra; `consent_at`, `consent_by`; un predeterminado por ámbito con dos índices únicos parciales), **con RLS forzada** (a diferencia de las demás tablas de cobros) y **fuera del respaldo nativo**. El backend anterior no la conoce ni la lee.
 
-**Variables:** ninguna nueva. Los perfiles usan `SETTINGS_MASTER_KEY`, ya obligatoria; sin ella guardar responde 503 `BILLING_PROFILE_UNAVAILABLE`, la lista responde `canSave: false` y se compra igual, sin la casilla.
+**Variables:** ninguna nueva. Los perfiles usan `SETTINGS_MASTER_KEY`, ya obligatoria; sin ella guardar y editar responden 503 `BILLING_PROFILE_UNAVAILABLE` y **la lista vuelve vacía** con `canSave: false`: los perfiles existentes **no se muestran, pero no se borran** (reaparecen al volver la clave), así que una lista vacía no significa que no haya perfiles. Se compra igual, sin la casilla.
 
 **Endpoints nuevos** (instituciones): `GET /api/tenant/billing/checkout/options?purpose=PLAN|PACK&ref=` (`billing:manage`, solo lectura) y `GET|POST /api/tenant/billing-profiles`, `PUT|DELETE /api/tenant/billing-profiles/{id}`.
 
@@ -4212,7 +4212,7 @@ ADR [[0136-checkout-unico-en-pagar]] y [[0137-perfiles-de-facturacion-guardados-
 
 ### 57.2 Humo
 
-1. `flyway_schema_history`: `max(version)` = 64, sin fallidas; y `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'billing_profile';` devuelve una fila con **las dos a `true`**.
+1. `SELECT max(version::int) FROM flyway_schema_history WHERE success;` devuelve 64; y `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'billing_profile';` devuelve una fila con **las dos a `true`**.
 2. En una institución de pruebas, `/admin/billing` → «Comprar» un paquete: va directo a `/pagar?purpose=PACK&ref=…&return=%2Fadmin%2Fbilling`, sin diálogo, con el nombre, lo que incluye y el total del paquete.
 3. Los logotipos de los medios cargan (`/payments/pagoplux.svg` y `/payments/paypal.svg` responden 200 `image/svg+xml` en el host de la institución, no 404).
 4. La casilla «Guardar estos datos para futuras compras» llega **sin marcar**.

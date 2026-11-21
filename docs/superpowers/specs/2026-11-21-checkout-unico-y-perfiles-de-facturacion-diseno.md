@@ -1,6 +1,6 @@
 # Checkout único y perfiles de facturación — diseño
 
-Fecha: 2026-11-21 · Estado: **aprobado por el dueño el 2026-11-21 (con perfiles personales incluidos) e implementado en la rama** (commits `ad2919d8..e84cc00b`, sin fusionar ni desplegar; ADR-0136 y ADR-0137; enmiendas al final) · Rama: `claude/checkout-unico-perfiles-facturacion` (sale de `origin/main` `ed384286`, v2.16.3)
+Fecha: 2026-11-21 · Estado: **aprobado por el dueño el 2026-11-21 (con perfiles personales incluidos) e implementado en la rama** (`ed384286..e84cc00b`, 20 commits, sin fusionar ni desplegar; ADR-0136 y ADR-0137; enmiendas al final) · Rama: `claude/checkout-unico-perfiles-facturacion` (sale de `origin/main` `ed384286`, v2.16.3)
 
 Sigue a `2026-11-18-pagoplux-diseno.md` (pedidos, Paybox, liquidación por aviso) y **enmienda su §4.2** («los datos personales del pagador no se guardan»).
 
