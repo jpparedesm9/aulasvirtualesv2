@@ -73,9 +73,11 @@ public class MembershipJoinService {
     /**
      * {@code pagoPluxEnabled}: PagoPlux activo en la plataforma ({@link PagoPluxStatus#enabled()}); {@code paypalConfigured}: PayPal
      * configurado ({@code PayPalGateway.configured()}, el mismo valor que la oferta). Con ambos, la página de alta ofrece solo los medios que hay.
+     * {@code pagoPluxTaxIncluded}: el precio cobrado con PagoPlux lleva el IVA incluido ({@link PagoPluxStatus#taxIncluded()}); la página
+     * de pago lo anuncia.
      */
     public record PublicView(boolean enabled, int priceCents, String title, String benefits, List<PublicCourse> courses, boolean pagoPluxEnabled,
-                             boolean paypalConfigured) { }
+                             boolean paypalConfigured, boolean pagoPluxTaxIncluded) { }
     /** {@code approvalUrl}: enlace de PayPal; {@code payUrl}: ruta relativa a {@code /pagar} de PagoPlux; nulos los dos en un alta gratuita. */
     public record JoinResult(UUID subscriptionId, String approvalUrl, boolean confirmationSent, String payUrl) {
         static JoinResult paypal(UUID id, String approvalUrl) { return new JoinResult(id, approvalUrl, false, null); }
@@ -130,7 +132,7 @@ public class MembershipJoinService {
                 ? courses.visibleCourses().stream().filter(c -> !c.readOnly()).limit(MAX_PUBLIC_COURSES)
                         .map(c -> new PublicCourse(c.id(), c.fullName(), c.summary())).toList()
                 : List.of();
-        return new PublicView(open, o.priceCents(), o.title(), o.benefits(), list, pagoPlux.enabled(), paypal.configured());
+        return new PublicView(open, o.priceCents(), o.title(), o.benefits(), list, pagoPlux.enabled(), paypal.configured(), pagoPlux.taxIncluded());
     }
 
     /**

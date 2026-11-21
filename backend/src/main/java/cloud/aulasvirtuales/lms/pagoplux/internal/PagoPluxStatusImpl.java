@@ -15,7 +15,14 @@ class PagoPluxStatusImpl implements PagoPluxStatus {
 
     @Override
     public boolean enabled() {
-        PagoPluxConfig c = provider.current();
-        return c.enabled() && c.ready() && props.hasPepper();
+        return enabled(provider.current());
     }
+
+    @Override
+    public boolean taxIncluded() {
+        PagoPluxConfig c = provider.current();
+        return enabled(c) && "BASE12".equals(c.taxMode());
+    }
+
+    private boolean enabled(PagoPluxConfig c) { return c.enabled() && c.ready() && props.hasPepper(); }
 }

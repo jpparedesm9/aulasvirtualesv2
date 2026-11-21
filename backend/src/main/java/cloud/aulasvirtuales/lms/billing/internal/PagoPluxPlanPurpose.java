@@ -19,7 +19,10 @@ class PagoPluxPlanPurpose implements PaymentPurposeHandler {
 
     static final String PURPOSE = "PLAN";
 
-    private record Ref(String planCode, SubscriptionPeriod period) { }
+    /** Referencia ya interpretada: el código del plan tal cual y el periodo. {@link #canonical()} es la forma con que se guarda el pedido. */
+    record Ref(String planCode, SubscriptionPeriod period) {
+        String canonical() { return planCode + ":" + period.name(); }
+    }
 
     private final SubscriptionService subscriptions;
     private final PlanCatalogService catalog;
@@ -34,10 +37,10 @@ class PagoPluxPlanPurpose implements PaymentPurposeHandler {
 
     /** {@code <código>:<periodo>} sin espacios alrededor; mal formada, el mismo 422 que la cotización. El código no se normaliza: la cotización lo busca tal cual. */
     @Override
-    public String canonicalRef(String ref) {
-        Ref r = parse(ref == null ? null : ref.strip());
-        return r.planCode() + ":" + r.period().name();
-    }
+    public String canonicalRef(String ref) { return parseCanonical(ref).canonical(); }
+
+    /** La referencia como la interpreta {@link #canonicalRef}: sin espacios alrededor; mal formada, 422. */
+    static Ref parseCanonical(String ref) { return parse(ref == null ? null : ref.strip()); }
 
     @Override
     public Quote quote(QuoteRequest request) {

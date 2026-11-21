@@ -112,6 +112,14 @@ public final class BillingDtos {
     /** Previsualización del cambio: si es subida, el crédito que se descuenta en días (0 si se cobra ahora) y la fecha del primer cobro. */
     public record ChangePreviewView(boolean upgrade, long creditCents, Instant firstChargeAt) { }
     public record ReturnRequest(@NotNull UUID subscriptionId) { }
+    /**
+     * Medio de pago del checkout único (spec 2026-11-21 §5.2): {@code provider} {@code PAGOPLUX|PAYPAL}; si no está disponible, {@code reason}
+     * ({@code PAYPAL_ACTIVE}, {@code PAGOPLUX_OTHER_PLAN}, {@code PAGOPLUX_PREPAID} con {@code periodEnd} o {@code SCHEDULED_CHANGE}).
+     */
+    public record CheckoutMethod(String provider, boolean available, String reason, Instant periodEnd) { }
+    /** Lo que se compra (referencia canónica, nombre, precio del catálogo en USD) y los medios configurados, PagoPlux primero. */
+    public record CheckoutOptions(String purpose, String ref, String title, int amountCents, String currency, boolean taxIncluded,
+                                  PackView pack, PlanCatalogService.PriceView plan, SubscriptionPeriod period, List<CheckoutMethod> methods) { }
 
     // ---- cupones (spec §9)
     /** {@code grantDays} opcional: el cupón regala ese número de días en lugar de un periodo del plan (ADR-0102). */

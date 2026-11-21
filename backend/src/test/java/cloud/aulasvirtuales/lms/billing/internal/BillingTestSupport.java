@@ -116,6 +116,31 @@ public abstract class BillingTestSupport extends AbstractIntegrationTest {
         entitlementService.invalidate(tenantId);
     }
 
+    /**
+     * Suscripción PAYPAL ACTIVE de la institución {@link #t} insertada a mano (sin llamar a PayPal), con el periodo {@code [effectiveFrom,
+     * periodEnd)}: con {@code effectiveFrom} en el pasado es la vigente; en el futuro, un cambio ya aprobado (programado).
+     */
+    protected SubscriptionStore.Sub activePayPal(String code, Instant effectiveFrom, Instant periodEnd) {
+        Instant now = Instant.now();
+        SubscriptionStore.Sub s = new SubscriptionStore.Sub(UUID.randomUUID(), t.tenantId(), plans.byCode(code).orElseThrow().id(), SubscriptionPeriod.MONTHLY,
+                SubscriptionSource.PAYPAL, SubscriptionStatus.ACTIVE, "I-TEST-" + UUID.randomUUID(), effectiveFrom, effectiveFrom, periodEnd,
+                false, null, null, null, null, null, now, now);
+        subs.insert(s);
+        entitlementService.invalidate(t.tenantId());
+        return s;
+    }
+
+    /** Prepago PAGOPLUX ACTIVE de la institución {@link #t} insertado a mano, vigente hasta {@code periodEnd}. */
+    protected SubscriptionStore.Sub activePrepaid(String code, Instant periodEnd) {
+        Instant now = Instant.now();
+        SubscriptionStore.Sub s = new SubscriptionStore.Sub(UUID.randomUUID(), t.tenantId(), plans.byCode(code).orElseThrow().id(), SubscriptionPeriod.MONTHLY,
+                SubscriptionSource.PAGOPLUX, SubscriptionStatus.ACTIVE, null, now.minus(Duration.ofDays(1)), now.minus(Duration.ofDays(1)), periodEnd,
+                false, null, null, null, "PagoPlux prueba", null, now, now);
+        subs.insert(s);
+        entitlementService.invalidate(t.tenantId());
+        return s;
+    }
+
     /** Vence al instante las suscripciones abiertas de la institución: vuelve al plan FREE (sin venta). */
     protected void revokePlans(UUID tenantId) {
         superuser("UPDATE tenant_subscription SET status = 'EXPIRED' WHERE tenant_id = '" + tenantId + "' AND status IN ('PENDING','ACTIVE','PAST_DUE')");

@@ -172,8 +172,7 @@ public class SubscriptionService {
 
         Instant now = Instant.now();
         List<Sub> open = subs.openOf(tenantId);
-        // Un cambio programado vivo (ya aprobado en PayPal) se cancela primero con /cancel: dos suscripciones de PayPal con inicio igual cobrarían a la vez.
-        if (open.stream().anyMatch(o -> o.status() == SubscriptionStatus.ACTIVE && o.effectiveFrom().isAfter(now))) throw new DomainException(ErrorCode.BILLING_STATE);
+        if (hasScheduledChange(open, now)) throw new DomainException(ErrorCode.BILLING_STATE);
         checkPayPalAllowed(open, now);
         Optional<Sub> reusable = open.stream().filter(s -> s.status() == SubscriptionStatus.PENDING && s.planId().equals(plan.id())
                 && s.period() == period && s.createdAt().isAfter(now.minus(PENDING_REUSE))).findFirst();
@@ -709,15 +708,46 @@ public class SubscriptionService {
      * checkout de PayPal aún PENDING no cobra y no bloquea: se cierra al asentar el pago. Sin efectos.
      */
     static void checkPrepaidAllowed(List<Sub> open, Plan plan) {
+        if (prepaidBlock(open, plan).isPresent()) throw new DomainException(ErrorCode.BILLING_STATE);
+    }
+
+    /** Motivos de {@link #prepaidBlock}: una de PayPal vigente o aprobada, o un prepago de PagoPlux de otro plan. */
+    static final String PAYPAL_ACTIVE = "PAYPAL_ACTIVE";
+    static final String PAGOPLUX_OTHER_PLAN = "PAGOPLUX_OTHER_PLAN";
+
+    /** Por qué {@link #checkPrepaidAllowed} rechazaría el prepago de {@code plan} ({@value #PAYPAL_ACTIVE} o {@value #PAGOPLUX_OTHER_PLAN}); vacío si no. Sin efectos. */
+    static Optional<String> prepaidBlock(List<Sub> open, Plan plan) {
         for (Sub s : open) {
             if (!s.status().open()) continue;
-            if (s.source() == SubscriptionSource.PAYPAL && s.status() != SubscriptionStatus.PENDING) throw new DomainException(ErrorCode.BILLING_STATE);
-            if (s.source() == SubscriptionSource.PAGOPLUX && !s.planId().equals(plan.id())) throw new DomainException(ErrorCode.BILLING_STATE);
+            if (s.source() == SubscriptionSource.PAYPAL && s.status() != SubscriptionStatus.PENDING) return Optional.of(PAYPAL_ACTIVE);
+            if (s.source() == SubscriptionSource.PAGOPLUX && !s.planId().equals(plan.id())) return Optional.of(PAGOPLUX_OTHER_PLAN);
         }
+        return Optional.empty();
     }
 
     /** Motivo del 409 de {@link #checkPayPalAllowed}: la interfaz lo distingue del resto de {@code BILLING_STATE}. */
     static final String PAGOPLUX_PREPAID = "PAGOPLUX_PREPAID";
+    /** Motivo de {@link #hasScheduledChange} en las opciones del checkout (el 409 del checkout de PayPal no lo lleva). */
+    static final String SCHEDULED_CHANGE = "SCHEDULED_CHANGE";
+
+    /**
+     * Un cambio programado vivo (ya aprobado en PayPal): el checkout de PayPal lo rechaza, se cancela primero con /cancel, porque dos
+     * suscripciones de PayPal con inicio igual cobrarían a la vez. Sin efectos.
+     */
+    static boolean hasScheduledChange(List<Sub> open, Instant now) {
+        return open.stream().anyMatch(o -> o.status() == SubscriptionStatus.ACTIVE && o.effectiveFrom().isAfter(now));
+    }
+
+    /** Fin del periodo del prepago de PagoPlux por el que {@link #checkPayPalAllowed} rechazaría un checkout de PayPal; vacío si no. Sin efectos. */
+    static Optional<Instant> prepaidPeriodAhead(List<Sub> open, Instant now) {
+        for (Sub s : open) {
+            if (s.source() == SubscriptionSource.PAGOPLUX && s.status() == SubscriptionStatus.ACTIVE && s.currentPeriodEnd() != null
+                    && s.currentPeriodEnd().isAfter(now)) {
+                return Optional.of(s.currentPeriodEnd());
+            }
+        }
+        return Optional.empty();
+    }
 
     /**
      * La regla simétrica para un checkout de PayPal: con una {@code PAGOPLUX} vigente y con periodo por delante ⇒ 409 BILLING_STATE (motivo
@@ -726,16 +756,28 @@ public class SubscriptionService {
      * efectos.
      */
     static void checkPayPalAllowed(List<Sub> open, Instant now) {
-        for (Sub s : open) {
-            if (s.source() == SubscriptionSource.PAGOPLUX && s.status() == SubscriptionStatus.ACTIVE && s.currentPeriodEnd() != null
-                    && s.currentPeriodEnd().isAfter(now)) {
-                throw new DomainException(ErrorCode.BILLING_STATE).withProperty("reason", PAGOPLUX_PREPAID).withProperty("periodEnd", s.currentPeriodEnd().toString());
-            }
-        }
+        Optional<Instant> end = prepaidPeriodAhead(open, now);
+        if (end.isPresent()) throw new DomainException(ErrorCode.BILLING_STATE).withProperty("reason", PAGOPLUX_PREPAID).withProperty("periodEnd", end.get().toString());
     }
 
     /** {@link #checkPrepaidAllowed} con lo abierto ahora (lectura sin bloqueo, para la cotización). */
     void checkPrepaidAllowed(UUID tenantId, Plan plan) { checkPrepaidAllowed(subs.openOf(tenantId), plan); }
+
+    /**
+     * Por qué no se podría pagar ahora {@code plan} con cada medio (nulo = se puede), con las mismas reglas que rechazan al pagar: el
+     * prepago de PagoPlux ({@link #prepaidBlock}) y el checkout de PayPal (primero {@link #hasScheduledChange}, después
+     * {@link #checkPayPalAllowed}, con el fin del periodo prepago en {@code payPalPeriodEnd}). Lectura sin bloqueo, sin efectos.
+     */
+    public record PlanBlocks(String pagoPlux, String payPal, Instant payPalPeriodEnd) { }
+
+    PlanBlocks planBlocks(UUID tenantId, Plan plan) {
+        Instant now = Instant.now();
+        List<Sub> open = subs.openOf(tenantId);
+        String pagoPlux = prepaidBlock(open, plan).orElse(null);
+        if (hasScheduledChange(open, now)) return new PlanBlocks(pagoPlux, SCHEDULED_CHANGE, null);
+        Instant end = prepaidPeriodAhead(open, now).orElse(null);
+        return new PlanBlocks(pagoPlux, end != null ? PAGOPLUX_PREPAID : null, end);
+    }
 
     private record Prepaid(UUID paymentId, Sub created) { }
 

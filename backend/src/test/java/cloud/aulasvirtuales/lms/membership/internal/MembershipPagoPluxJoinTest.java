@@ -14,6 +14,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -483,6 +484,22 @@ class MembershipPagoPluxJoinTest extends MembershipTestSupport {
         assertThat(TenantApi.<Boolean>json(pagoPluxOnly, "$.paypalConfigured")).isFalse();
         assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/tenant/membership/offer"), "$.paypalConfigured")).isFalse();
         assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/tenant/membership/offer"), "$.pagoPluxEnabled")).isTrue();
+    }
+
+    @Test
+    void publicViewTellsWhetherTaxIsIncluded() {
+        paidOffer();
+        MvcTestResult base0 = mvc.get().uri("/api/public/membership").header("Host", t.host()).exchange();
+        assertThat(TenantApi.<Boolean>json(base0, "$.pagoPluxTaxIncluded")).isFalse();
+
+        settings.update(rootId, Map.of(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "BASE12"));
+        MvcTestResult base12 = mvc.get().uri("/api/public/membership").header("Host", t.host()).exchange();
+        assertThat(TenantApi.<Boolean>json(base12, "$.pagoPluxTaxIncluded")).isTrue();
+
+        // sin PagoPlux no se anuncia el IVA aunque el modo siga en BASE12
+        settings.update(rootId, Map.of(SettingKeys.PAGOPLUX_ENABLED, "false"));
+        MvcTestResult disabled = mvc.get().uri("/api/public/membership").header("Host", t.host()).exchange();
+        assertThat(TenantApi.<Boolean>json(disabled, "$.pagoPluxTaxIncluded")).isFalse();
     }
 
     // ------------------------------------------------------------------ fuente en el retorno (Task 10d)

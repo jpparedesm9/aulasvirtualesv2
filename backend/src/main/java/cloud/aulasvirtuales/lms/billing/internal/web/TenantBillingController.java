@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.billing.internal.web;
 import cloud.aulasvirtuales.lms.billing.internal.BillingPlanStore;
 import cloud.aulasvirtuales.lms.billing.internal.BillingSettings;
 import cloud.aulasvirtuales.lms.billing.internal.AddonPackStore;
+import cloud.aulasvirtuales.lms.billing.internal.CheckoutOptionsService;
 import cloud.aulasvirtuales.lms.billing.internal.CouponService;
 import cloud.aulasvirtuales.lms.billing.internal.CreditStore;
 import cloud.aulasvirtuales.lms.billing.internal.PackService;
@@ -17,6 +18,8 @@ import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
 import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingOverview;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.ChangePreviewView;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutMethod;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutOptions;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutRequest;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutResponse;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponRedeemRequest;
@@ -60,10 +63,12 @@ public class TenantBillingController {
     private final CreditStore credits;
     private final PackService packService;
     private final PagoPluxStatus pagoPlux;
+    private final CheckoutOptionsService checkoutOptions;
 
     public TenantBillingController(SubscriptionService service, PlanCatalogService catalog, BillingPlanStore plans, SubscriptionStore subs, BillingSettings settings,
                                    CouponService couponService, AddonPackStore packs, CreditStore credits, PackService packService,
-                                   PagoPluxStatus pagoPlux) {
+                                   PagoPluxStatus pagoPlux, CheckoutOptionsService checkoutOptions) {
+        this.checkoutOptions = checkoutOptions;
         this.packService = packService;
         this.pagoPlux = pagoPlux;
         this.couponService = couponService;
@@ -109,6 +114,18 @@ public class TenantBillingController {
         if (planCode.isBlank() || planCode.length() > 32) throw new DomainException(ErrorCode.VALIDATION, "planCode");
         SubscriptionService.ChangePreview p = service.previewChange(TenantContext.require(), planCode.trim().toUpperCase(Locale.ROOT), period);
         return new ChangePreviewView(p.upgrade(), p.creditCents(), p.firstChargeAt());
+    }
+
+    /**
+     * Qué se compra y con qué medios en el checkout único (spec 2026-11-21 §5.2), con las mismas reglas que rechazan al pagar. Solo lectura:
+     * ni pedidos ni topes ni PayPal. 422 con {@code purpose} o {@code ref} mal formados; 404 {@code PACK_NOT_FOUND}; el error del checkout si el plan no se vende.
+     */
+    @GetMapping("/checkout/options")
+    public CheckoutOptions checkoutOptions(@RequestParam(required = false) String purpose, @RequestParam(required = false) String ref) {
+        CheckoutOptionsService.Options o = checkoutOptions.options(TenantContext.require(), purpose, ref);
+        List<CheckoutMethod> methods = o.methods().stream().map(m -> new CheckoutMethod(m.provider(), m.available(), m.reason(), m.periodEnd())).toList();
+        return new CheckoutOptions(o.purpose(), o.ref(), o.title(), o.amountCents(), "USD", o.taxIncluded(),
+                o.pack() == null ? null : PlatformBillingController.packView(o.pack()), o.plan(), o.period(), methods);
     }
 
     @PostMapping("/return")
