@@ -8,6 +8,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
+import cloud.aulasvirtuales.lms.pagoplux.EcuadorId;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.IntentView;

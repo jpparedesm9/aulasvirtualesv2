@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.PaidIntent;
-import cloud.aulasvirtuales.lms.pagoplux.internal.EcuadorId;
+import cloud.aulasvirtuales.lms.pagoplux.EcuadorId;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IdentificationHasher;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;

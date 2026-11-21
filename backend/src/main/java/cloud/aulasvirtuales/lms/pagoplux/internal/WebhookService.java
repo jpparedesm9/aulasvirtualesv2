@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal;
 
+import cloud.aulasvirtuales.lms.pagoplux.EcuadorId;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Event;
 import cloud.aulasvirtuales.lms.pagoplux.internal.PagoPluxEventStore.Reason;
 import java.math.BigDecimal;

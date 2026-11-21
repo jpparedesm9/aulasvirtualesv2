@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal;
 
+import cloud.aulasvirtuales.lms.pagoplux.PayerRules;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Payer;
 import cloud.aulasvirtuales.lms.pagoplux.internal.IntentService.Scripts;
 import java.util.LinkedHashMap;
@@ -19,11 +20,11 @@ final class PayboxDataBuilder {
     static final String PAYBOX_SANDBOX = "https://sandbox-paybox.pagoplux.com/paybox/index_angular.js";
     static final String PAYBOX_PRODUCTION = "https://paybox.pagoplux.com/paybox/index_angular.js";
 
-    /** Los topes de {@code PagoPluxDtos.PayerBody}: el saneador corta donde la validación del cuerpo ya rechaza, nunca antes. */
-    static final int NAME_MAX = 100;
-    static final int PHONE_MAX = 20;
-    static final int ADDRESS_MAX = 200;
-    static final int EMAIL_MAX = 254;
+    /** Los topes de {@code PagoPluxDtos.PayerBody}, que viven en {@link PayerRules}: el saneador corta donde la validación del cuerpo ya rechaza. */
+    static final int NAME_MAX = PayerRules.NAME_MAX;
+    static final int PHONE_MAX = PayerRules.PHONE_MAX;
+    static final int ADDRESS_MAX = PayerRules.ADDRESS_MAX;
+    static final int EMAIL_MAX = PayerRules.EMAIL_MAX;
     /** El tope del ajuste del nombre del establecimiento (el validador de {@code SettingRegistry}, que además le exige una letra o un dígito). */
     static final int ESTABLISHMENT_NAME_MAX = 80;
 
@@ -39,7 +40,7 @@ final class PayboxDataBuilder {
     }
 
     /**
-     * {@code identification} ya normalizada ({@link EcuadorId#normalize}); {@code description} ya saneada ({@link DescriptionSanitizer}). El
+     * {@code identification} ya normalizada ({@link cloud.aulasvirtuales.lms.pagoplux.EcuadorId#normalize}); {@code description} ya saneada ({@link DescriptionSanitizer}). El
      * pagador se sanea aquí ({@link #sanitize}) y el nombre del establecimiento, a su tope; el correo del establecimiento no: su validador
      * solo admite {@code [A-Za-z0-9._%+-]} y {@code @}.
      */

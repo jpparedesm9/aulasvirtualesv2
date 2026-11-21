@@ -13,7 +13,7 @@ package cloud.aulasvirtuales.lms.pagoplux.internal;
  * no-unidor de ancho cero (ZWJ y ZWNJ) que también se usan en escrituras como la persa o las índicas: quitarlos las altera, pero es
  * inocuo para el público de Ecuador.
  */
-final class ParamSanitizer {
+public final class ParamSanitizer {
 
     private ParamSanitizer() { }
 
@@ -23,7 +23,7 @@ final class ParamSanitizer {
      *
      * @throws IllegalArgumentException si {@code maxLength} no es positivo
      */
-    static String clean(String raw, int maxLength) {
+    public static String clean(String raw, int maxLength) {
         if (maxLength < 1) throw new IllegalArgumentException("El tope debe ser positivo: " + maxLength);
         if (raw == null) return "";
         StringBuilder out = new StringBuilder(Math.min(raw.length(), maxLength) + 2);

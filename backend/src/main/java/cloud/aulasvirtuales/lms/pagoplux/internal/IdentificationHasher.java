@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * HMAC-SHA256 en hexadecimal de la identificación del pagador, con la pimienta {@code app.pagoplux.hash-pepper} (spec §4.2): de la
- * identificación solo se guarda este resumen, nunca el número. Recibe la identificación ya normalizada ({@link EcuadorId#normalize}).
+ * identificación solo se guarda este resumen, nunca el número. Recibe la identificación ya normalizada ({@link cloud.aulasvirtuales.lms.pagoplux.EcuadorId#normalize}).
  */
 @Component
 public class IdentificationHasher {

@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.pagoplux.internal;
 
 import cloud.aulasvirtuales.lms.pagoplux.PagoPluxStatus;
+import cloud.aulasvirtuales.lms.pagoplux.PayerData;
+import cloud.aulasvirtuales.lms.pagoplux.PayerRules;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.Quote;
 import cloud.aulasvirtuales.lms.pagoplux.PaymentPurposeHandler.QuoteRequest;
@@ -12,7 +14,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -30,9 +31,6 @@ public class IntentService {
 
     /** Descripción de respaldo: la columna no admite vacío y el Paybox necesita una. */
     static final String FALLBACK_DESCRIPTION = "Aulas Virtuales";
-
-    /** Lo mínimo de un correo que sobrevive al saneado: algo antes y algo después de la única arroba, sin espacios. */
-    private static final Pattern SANITIZED_EMAIL = Pattern.compile("[^@\\s]+@[^@\\s]+");
 
     /** {@code userId} es nulo en el alta pública de membresía (no hay sesión). */
     public record CreateIntent(UUID tenantId, UUID userId, String purpose, String ref, Payer payer) { }
@@ -83,20 +81,12 @@ public class IntentService {
         PagoPluxConfig cfg = config.current();
         // la configuración pudo cambiar entre las dos lecturas: sin ella completa no hay correo ni nombre del establecimiento para el Paybox
         if (!cfg.ready()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
-        String identification = EcuadorId.normalize(cmd.payer().identification());
-        if (!EcuadorId.isValid(identification)) throw invalidPayer("identification", "payer.identification");
-        // el Paybox exige los cuatro datos libres del pagador: se valida lo que quedará tras el saneado (el mismo que aplica el constructor de
-        // data), no lo que llegó, y antes de contar tope o escribir nada
-        Payer payer = PayboxDataBuilder.sanitize(cmd.payer());
-        if (payer.name().isEmpty()) throw invalidPayer("payer.name", "payer.name");
-        if (payer.address().isEmpty()) throw invalidPayer("payer.address", "payer.address");
-        if (payer.phone().isEmpty()) throw invalidPayer("payer.phone", "payer.phone");
-        // el nombre, la dirección y el teléfono se sanean en silencio (solo un resultado vacío se rechaza); el correo no: quitarle un carácter
-        // puede dejar la dirección de otra persona. Si el saneado cambió algo respecto a lo recibido (sin contar los espacios de los extremos),
-        // se rechaza entero. Un correo nulo o en blanco ya falla por la forma
-        if (!SANITIZED_EMAIL.matcher(payer.email()).matches() || !payer.email().equals(cmd.payer().email().strip())) {
-            throw invalidPayer("payer.email", "payer.email");
-        }
+        // el Paybox exige los datos libres del pagador: se valida lo que quedará tras el saneado (el mismo que aplica el constructor de data),
+        // no lo que llegó, y antes de contar tope o escribir nada
+        PayerData valid = PayerRules.validated(new PayerData(cmd.payer().identification(), cmd.payer().name(), cmd.payer().phone(),
+                cmd.payer().address(), cmd.payer().email()));
+        String identification = valid.identification();
+        Payer payer = new Payer(identification, valid.name(), valid.phone(), valid.address(), valid.email());
 
         PaymentPurposeHandler handler = handlerFor(cmd.purpose());
         // la forma canónica antes de nada: la clave del tope, lo que se cotiza y lo que se guarda son la misma cadena, así dos grafías del
@@ -156,14 +146,6 @@ public class IntentService {
         long retry = Math.max(1, Duration.between(Instant.now(), window.get(0).plus(Duration.ofHours(1))).toSeconds());
         log.warn("Tope de pedidos PagoPlux por hora alcanzado ({}): institución {}, propósito {}", which, tenantId, purpose);
         return new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", retry);
-    }
-
-    /**
-     * 422 {@code VALIDATION} de un dato del pagador: {@code arg} es el argumento de siempre, y la propiedad {@code field} del problema
-     * ({@code payer.<campo>}, como la de los ajustes) deja a la página marcar el campo. Nunca lleva el valor.
-     */
-    private static DomainException invalidPayer(String arg, String field) {
-        return new DomainException(ErrorCode.VALIDATION, arg).withProperty("field", field);
     }
 
     /** El primero por orden de Spring cuyo {@code supports} sea verdadero. */
