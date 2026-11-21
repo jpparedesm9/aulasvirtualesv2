@@ -178,7 +178,8 @@ test.describe('PagoPlux: compra de un paquete en /pagar', () => {
 
     // 4. Cerrar el Paybox sin pagar deja la página como estaba; el mismo botón lo reabre con el MISMO pedido (sin pedido ni perfil nuevos).
     await closeFakePaybox(page);
-    await expect(page.locator('[data-fake-paybox]')).toHaveCount(0);
+    // como el real, la ventana queda pintada pero oculta
+    await expect(page.locator('[data-fake-paybox]')).toBeHidden();
     await expect(page.getByText(PAYER.name)).toBeVisible();
     await expect(payButton).toBeEnabled();
     await payButton.click();

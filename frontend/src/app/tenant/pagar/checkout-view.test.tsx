@@ -113,14 +113,20 @@ async function startPaybox() {
 const authorize = (data: { onAuthorize: (r: PayboxResponse) => void }, r: unknown) => act(() => { data.onAuthorize(r as PayboxResponse); });
 
 /**
- * Como el script real: cada clic en `#pay` pinta la ventana en `#modalPaybox` (la vista deja de estar «abriéndose»). Devuelve los clics y
- * `close`, que vacía la ventana como cuando la persona la cierra sin pagar.
+ * Como el script real (medido en el sandbox el 2026-11-21): el Paybox pinta su ventana OCULTA dentro de `#modalPaybox` al terminar de
+ * cargar y un clic en `#pay` con la ventana pintada acaba mostrándola (la vista deja de estar «abriéndose»). Con `shows: false` el intercambio
+ * con PagoPlux sigue en camino y la ventana no llega a mostrarse. Devuelve los clics y `close`, que la oculta como cuando la persona la
+ * cierra sin pagar.
  */
-function paintsOnPay(container: HTMLElement) {
-  const modal = container.querySelector('#modalPaybox')!;
-  const clicked = vi.fn(() => { modal.appendChild(document.createElement('div')); });
+function payboxWindow(container: HTMLElement, { shows = true }: { shows?: boolean } = {}) {
+  const box = document.createElement('div');
+  box.id = 'paybox_modal';
+  const hide = () => { box.style.display = 'none'; box.style.visibility = 'hidden'; };
+  hide();
+  container.querySelector('#modalPaybox')!.appendChild(box);
+  const clicked = vi.fn(() => { if (shows) { box.style.display = ''; box.style.visibility = ''; } });
   container.querySelector('button#pay')!.addEventListener('click', clicked);
-  return { clicked, close: () => act(() => { modal.replaceChildren(); }) };
+  return { clicked, close: () => act(() => { hide(); }) };
 }
 
 describe('CheckoutView', () => {
@@ -262,7 +268,7 @@ describe('CheckoutView', () => {
   it('submitsBillingDataAndInitsPaybox', async () => {
     const calls = mockApi();
     const { container } = renderView();
-    const { clicked } = paintsOnPay(container);
+    const { clicked } = payboxWindow(container);
     const data = await startPaybox();
     expect(calls[0]).toEqual({
       url: '/bff/tenant/pagoplux/intents', method: 'POST',
@@ -282,8 +288,7 @@ describe('CheckoutView', () => {
   it('the pay button stays busy while the Paybox window is opening, so another click does not press #pay again', async () => {
     mockApi();
     const { container } = renderView({ openTimeoutMs: 300 });
-    const clicked = vi.fn();
-    container.querySelector('button#pay')!.addEventListener('click', clicked);
+    const { clicked } = payboxWindow(container, { shows: false });
     await startPaybox();
     await vi.waitFor(() => expect(clicked).toHaveBeenCalledTimes(1));
     // el Paybox aún no pinta su ventana: el botón sigue ocupado y ni un clic ni un Enter vuelven a pulsar #pay
@@ -300,10 +305,9 @@ describe('CheckoutView', () => {
   it('offers opening the Paybox by hand when its window does not show up', async () => {
     mockApi();
     const { container } = renderView({ openTimeoutMs: 60 });
-    const clicked = vi.fn();
-    container.querySelector('button#pay')!.addEventListener('click', clicked);
+    const { clicked } = payboxWindow(container, { shows: false });
     await startPaybox();
-    // #modalPaybox sigue vacío (el Paybox no pintó su ventana): pasado el tiempo, el mismo botón pasa a «Abrir la ventana de pago»
+    // la ventana pintada sigue oculta (el Paybox no la muestra): pasado el tiempo, el mismo botón pasa a «Abrir la ventana de pago»
     const pay = await screen.findByRole('button', { name: 'Abrir la ventana de pago' });
     const before = clicked.mock.calls.length;
     await userEvent.click(pay);
@@ -843,8 +847,7 @@ describe('CheckoutView', () => {
     it('savedProfilePaysWithOneClickAndNoTyping', async () => {
       const calls = mockApi();
       const { container } = renderView({ profiles: withSaved(SAVED) });
-      const clicked = vi.fn();
-      container.querySelector('button#pay')!.addEventListener('click', clicked);
+      const { clicked } = payboxWindow(container);
       // la tarjeta del predeterminado, con la identificación enmascarada: ningún campo que teclear
       expect(screen.queryByRole('textbox')).toBeNull();
       expect(screen.getByText('Unidad Educativa Demo')).toBeInTheDocument();
@@ -859,7 +862,7 @@ describe('CheckoutView', () => {
     it('savingProfileSendsConsentThenCreatesIntent', async () => {
       const calls = mockApi({ extra: { 'POST /bff/tenant/billing-profiles': () => Response.json(CREATED_PROFILE), ...relist(CREATED_PROFILE) } });
       const { container } = renderView();
-      const { clicked, close } = paintsOnPay(container);
+      const { clicked, close } = payboxWindow(container);
       await fillRest();
       await userEvent.click(screen.getByRole('checkbox', { name: 'Guardar estos datos para futuras compras' }));
       await userEvent.click(screen.getByRole('button', { name: PAY }));
@@ -882,7 +885,7 @@ describe('CheckoutView', () => {
       // el servidor normaliza la identificación (quita guiones y espacios): el primer pedido ya lleva lo guardado, igual que los siguientes
       const calls = mockApi({ extra: { 'POST /bff/tenant/billing-profiles': () => Response.json(CREATED_PROFILE), ...relist(CREATED_PROFILE) } });
       const { container } = renderView({ prefill: { ...PREFILL, identification: '17-1003406 5' } });
-      const { clicked, close } = paintsOnPay(container);
+      const { clicked, close } = payboxWindow(container);
       await fillRest();
       await userEvent.click(screen.getByRole('checkbox', { name: 'Guardar estos datos para futuras compras' }));
       await userEvent.click(screen.getByRole('button', { name: PAY }));
@@ -901,7 +904,7 @@ describe('CheckoutView', () => {
     it('a failed save is not retried on later clicks: they pay with the typed data, just this once', async () => {
       const calls = mockApi({ extra: { 'POST /bff/tenant/billing-profiles': () => problem(500, 'INTERNAL') } });
       const first = renderView();
-      const painted = paintsOnPay(first.container);
+      const painted = payboxWindow(first.container);
       await fillRest();
       await userEvent.click(screen.getByRole('checkbox', { name: 'Guardar estos datos para futuras compras' }));
       await userEvent.click(screen.getByRole('button', { name: PAY }));
@@ -921,7 +924,7 @@ describe('CheckoutView', () => {
       window.Data = fakeData();
       const again = mockApi({ extra: { 'PUT /bff/tenant/billing-profiles/p1': () => problem(500, 'INTERNAL') } });
       const second = renderView({ profiles: withSaved(SAVED) });
-      const painted2 = paintsOnPay(second.container);
+      const painted2 = payboxWindow(second.container);
       await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
       await userEvent.clear(screen.getByLabelText(/Teléfono/));
       await userEvent.type(screen.getByLabelText(/Teléfono/), '0987654321');
@@ -1280,11 +1283,12 @@ describe('CheckoutView', () => {
     it('closedPayboxKeepsDataAndRetries', async () => {
       const calls = mockApi();
       const { container } = renderView();
-      const clicked = vi.fn();
-      container.querySelector('button#pay')!.addEventListener('click', clicked);
+      const { clicked, close } = payboxWindow(container);
       const data = await startPaybox();
       await vi.waitFor(() => expect(clicked).toHaveBeenCalled());
       await authorize(data, { status: 'failed' });
+      // la persona cierra la ventana para volver a intentarlo (abierta, tapa la página y no puede pulsar «Pagar»)
+      close();
       expect(await screen.findByText('PagoPlux no confirmó el pago. Puedes intentarlo de nuevo.')).toBeInTheDocument();
       expect(screen.getByLabelText(/Teléfono/)).toHaveValue('0991234567');
       expect(screen.getByLabelText(/Dirección/)).toHaveValue('Av. Amazonas N34');

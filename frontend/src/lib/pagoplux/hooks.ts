@@ -29,18 +29,36 @@ export type CheckoutNotice = 'inProgress' | 'pendingResumed';
 /** Estados en los que el SERVIDOR ya decidió: la página deja de consultar. */
 const FINAL: Partial<Record<IntentStatus, 'paid' | 'review' | 'expired'>> = { PAID: 'paid', REVIEW: 'review', EXPIRED: 'expired' };
 const MAX_TRANSACTION_ID = 128;
-/** Cada cuánto se mira si el Paybox pintó su ventana, y cuándo se repite una vez el clic en `#pay` si aún no lo hizo. */
+/** Cada cuánto se mira si el Paybox pintó su ventana y si ya la muestra. */
 const OPEN_CHECK_MS = 100;
-const OPEN_RETRY_MS = 300;
+/**
+ * Espera máxima, desde el clic en `#pay`, a que el Paybox MUESTRE su ventana antes de ofrecer abrirla a mano. Medido en el sandbox
+ * (2026-11-21): el clic lanza `execute`, que pide el token de sesión (6 s) y los datos del establecimiento (1 a 11 s) y espera 1 s más antes
+ * de entregarlos al iframe, que es quien pide mostrar la ventana: de 7 a 20 s. Con menos, la página ofrecería abrirla a mano (y un segundo
+ * `execute` en paralelo) mientras la primera sigue en camino.
+ */
+const OPEN_TIMEOUT_MS = 45_000;
 
 /** Mismo pagador: los cinco datos iguales tras recortar los espacios (la vista ya los recorta; aquí no se depende de ello). */
 function samePayer(a: Payer, b: Payer): boolean {
   return (['identification', 'name', 'phone', 'address', 'email'] as const).every((f) => a[f].trim() === b[f].trim());
 }
 
-/** El Paybox pinta su ventana dentro de `#modalPaybox`: con contenido, se da por abierta. Sin el ancla, nunca. */
-function payboxOpened(): boolean {
+/**
+ * El Paybox pinta su ventana dentro de `#modalPaybox` en cuanto termina de cargar su entorno (unos cientos de milisegundos tras `Data.init`),
+ * pero la deja OCULTA, con el iframe de pago dentro. Hasta entonces un clic en `#pay` falla dentro del script (no hay iframe al que hablar) y
+ * no abre nada. Sin el ancla, nunca.
+ */
+function payboxMounted(): boolean {
   return (document.getElementById('modalPaybox')?.childElementCount ?? 0) > 0;
+}
+
+/** La ventana del Paybox ya se ve: el script le quita el `display:none` y el `visibility:hidden` con los que la pintó cuando el iframe pide mostrarla. */
+function payboxOpened(): boolean {
+  const box = document.getElementById('modalPaybox')?.firstElementChild;
+  if (!box) return false;
+  const style = getComputedStyle(box);
+  return style.display !== 'none' && style.visibility !== 'hidden';
 }
 
 /** El `id_transaccion` de un `onAuthorize` con `status === 'succeeded'`, o `null` si la respuesta no tiene esa forma exacta. */
@@ -128,7 +146,7 @@ export interface CheckoutOptions {
   /** Intervalo y tope de la consulta del estado tras el reclamo (2 s y 60 s; las pruebas los acortan). */
   pollMs?: number;
   pollTimeoutMs?: number;
-  /** Tiempo sin que el Paybox pinte su ventana tras el clic programado en `#pay` hasta ofrecer abrirla a mano (`manualOpen`; 2 s). */
+  /** Tiempo sin que el Paybox MUESTRE su ventana tras lanzar la apertura hasta ofrecer abrirla a mano (`manualOpen`; 45 s: el sandbox tarda de 7 a 20 s). */
   openTimeoutMs?: number;
 }
 
@@ -140,13 +158,14 @@ export interface CheckoutOptions {
  * servidor, reanuda la consulta del estado de ese pedido (sin cargar el Paybox; solo reclama de nuevo un `id_transaccion` que la
  * pestaña guardó antes de un reclamo que no llegó a aceptarse). Mientras se espera el resultado (`processing`), salir pide confirmación.
  *
- * Un solo clic (spec §5.2): `submit` crea el pedido, inicia el Paybox y lo abre él mismo (clic programado en `#pay`), sin pantalla
- * intermedia. Mientras se espera la ventana, `opening` es verdadero (la vista mantiene el botón ocupado: otro clic volvería a pulsar `#pay`).
- * Si a los `openTimeoutMs` la ventana no se pintó, `manualOpen` pide a la vista un botón para abrirla a mano (`open`). La fase
+ * Un solo clic (spec §5.2): `submit` crea el pedido, inicia el Paybox y lo abre él mismo (clic programado en `#pay` cuando el Paybox ya
+ * pintó su ventana), sin pantalla intermedia. Mientras se espera que la ventana se vea (de 7 a 20 s en el sandbox), `opening` es verdadero
+ * (la vista mantiene el botón ocupado: otro clic volvería a pulsar `#pay`). Si a los `openTimeoutMs` la ventana no se mostró, `manualOpen`
+ * pide a la vista un botón para abrirla a mano (`open`). La fase
  * sigue en `ready` mientras haya un pedido listo: una ventana cerrada o un `onAuthorize` sin `succeeded` (que deja `error.kind ===
  * 'callback'`) no pierde nada, y otro `submit` con el mismo pagador reabre ese pedido; con otro pagador crea uno nuevo (`Data.reload`).
  */
-export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeIntent = null, pollMs = 2_000, pollTimeoutMs = 60_000, openTimeoutMs = 2_000 }: CheckoutOptions) {
+export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeIntent = null, pollMs = 2_000, pollTimeoutMs = 60_000, openTimeoutMs = OPEN_TIMEOUT_MS }: CheckoutOptions) {
   const [phase, setPhase] = useState<CheckoutPhase>(() => (isIntentId(resumeIntent) ? 'resuming' : 'form'));
   const [error, setError] = useState<CheckoutError | null>(null);
   const [notice, setNotice] = useState<CheckoutNotice | null>(null);
@@ -199,34 +218,35 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
   }, [leaveReady]);
 
   /**
-   * Abre la ventana del pedido listo: clic en `#pay` (que el Paybox vigila) en el siguiente cuadro, y se mira si pintó su ventana en
-   * `#modalPaybox`. No está documentado que el Paybox enganche `#pay` en el mismo `Data.init`, así que el clic se repite una vez a los
-   * `OPEN_RETRY_MS` si aún no hay ventana, y a los `openTimeoutMs` sin ella se pasa al botón manual. Sin anclas no falla: acaba igual
-   * en `manualOpen`. Abrir la ventana no decide nada del pago.
+   * Abre la ventana del pedido listo: UN clic en `#pay` (que el Paybox vigila) en cuanto el Paybox pintó su ventana en `#modalPaybox`, y
+   * se espera a que la MUESTRE. El orden real del script (medido en el sandbox) es: `Data.init` engancha `#pay` al instante, a los pocos
+   * cientos de milisegundos pinta la ventana oculta con su iframe y solo entonces el clic sirve (antes falla dentro del script y no abre
+   * nada); el clic empieza un intercambio con la API de PagoPlux y es el iframe quien, de 7 a 20 s después, pide mostrarla. Por eso no se
+   * hace clic a ciegas ni se reintenta (cada clic lanza otro intercambio en paralelo) y «abierta» es «visible», no «pintada». A los
+   * `openTimeoutMs` sin ventana visible se pasa al botón manual. Sin anclas no falla: acaba igual en `manualOpen`. Abrir la ventana no
+   * decide nada del pago.
    */
   const launch = useCallback(() => {
     stopOpening();
     setError(null);
     setWindowOpening(true);
     const started = Date.now();
-    let retried = false;
-    const click = () => document.getElementById('pay')?.click();
+    let clicked = false;
     const watch = () => {
       opening.current.timer = null;
       if (!alive.current) return;
       if (payboxOpened()) { setManualOpen(false); setWindowOpening(false); return; }
       const elapsed = Date.now() - started;
       if (elapsed >= openTimeoutMs) { setManualOpen(true); setWindowOpening(false); return; }
-      if (!retried && elapsed >= OPEN_RETRY_MS) {
-        retried = true;
-        click();
+      if (!clicked && payboxMounted()) {
+        clicked = true;
+        document.getElementById('pay')?.click();
       }
       opening.current.timer = setTimeout(watch, Math.min(OPEN_CHECK_MS, openTimeoutMs - elapsed));
     };
     opening.current.frame = requestAnimationFrame(() => {
       opening.current.frame = null;
       if (!alive.current) return;
-      click();
       watch();
     });
   }, [openTimeoutMs, stopOpening]);

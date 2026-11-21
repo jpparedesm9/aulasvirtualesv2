@@ -34,19 +34,36 @@ function mockApi({ ids = [INTENT_A, INTENT_B], status = 'CLAIMED' }: { ids?: str
 const intentPosts = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/pagoplux/intents'));
 
 /**
- * Las anclas que pinta la vista: `#pay` (el Paybox lo vigila) y `#modalPaybox` (donde pinta su ventana). Con `paints`, cada clic en
- * `#pay` pinta la ventana, como el script real; sin él, el clic no abre nada (el Paybox aún no enganchó el botón).
+ * Las anclas que pinta la vista y el Paybox real (medido en el sandbox el 2026-11-21): `#pay` lo vigila el script, y `#modalPaybox` es donde,
+ * a los pocos cientos de milisegundos de `Data.init`, pinta su ventana OCULTA (`#paybox_modal`, `visibility:hidden`, con su iframe). Un clic en
+ * `#pay` antes de eso no abre nada; después solo empieza un intercambio con la API de PagoPlux y la ventana se muestra de 7 a 20 s más tarde.
+ * Aquí la ventana se pinta a los `mountMs` (0: ya pintada). Con `paints`, un clic en `#pay` con la ventana pintada la muestra (el intercambio
+ * terminó); sin él la deja oculta (aún en camino). `show` y `close` hacen lo que el Paybox cuando el iframe pide mostrarla y cuando la persona
+ * la cierra: la ventana sigue pintada, pero oculta.
  */
-function anchors({ paints = true }: { paints?: boolean } = {}) {
+function anchors({ paints = true, mountMs = 0 }: { paints?: boolean; mountMs?: number } = {}) {
   const modal = document.createElement('div');
   modal.id = 'modalPaybox';
   const pay = document.createElement('button');
   pay.id = 'pay';
   pay.type = 'button';
-  const clicks = vi.fn(() => { if (paints) modal.appendChild(document.createElement('div')); });
+  const window_ = () => modal.firstElementChild as HTMLElement | null;
+  const hide = (box: HTMLElement | null) => { if (box) { box.style.display = 'none'; box.style.visibility = 'hidden'; } };
+  const show = () => { const box = window_(); if (box) { box.style.display = ''; box.style.visibility = ''; } };
+  const close = () => hide(window_());
+  const mount = () => {
+    const box = document.createElement('div');
+    box.id = 'paybox_modal';
+    box.appendChild(document.createElement('iframe')).id = 'iframePaybox';
+    hide(box);
+    modal.appendChild(box);
+  };
+  const clicks = vi.fn(() => { if (paints && window_()) show(); });
   pay.addEventListener('click', clicks);
   document.body.append(modal, pay);
-  return { modal, pay, clicks };
+  if (mountMs > 0) setTimeout(mount, mountMs);
+  else mount();
+  return { modal, pay, clicks, show, close };
 }
 
 const fakeData = () => ({ init: vi.fn(), reload: vi.fn() });
@@ -79,16 +96,54 @@ describe('usePagoPluxCheckout', () => {
     expect(window.Data!.init).toHaveBeenCalledTimes(1);
     // el clic en #pay llega solo, en el siguiente cuadro: sin pantalla intermedia ni un segundo clic de la persona
     await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
-    // la ventana se pintó: no hay respaldo manual ni un clic de más, ni siquiera pasado el tiempo de espera
+    // la ventana se mostró: no hay respaldo manual ni un clic de más, ni siquiera pasado el tiempo de espera
     await act(() => new Promise((r) => setTimeout(r, 120)));
     expect(clicks).toHaveBeenCalledTimes(1);
     expect(result.current.manualOpen).toBe(false);
     expect(result.current.phase).toBe('ready');
   });
 
+  it('waits for the Paybox to paint its window before pressing #pay, and presses it only once', async () => {
+    mockApi();
+    // el Paybox real engancha #pay al instante pero pinta su ventana (y el iframe al que habla) unos cientos de ms después de Data.init: un clic
+    // antes de eso falla dentro del script y no abre nada (con el clic a ciegas, la página daba por hecha una ventana que nunca llegaba)
+    const { clicks } = anchors({ mountMs: 150 });
+    const { result } = renderCheckout({ openTimeoutMs: 1_000 });
+    await act(() => result.current.submit(PAYER));
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(clicks).not.toHaveBeenCalled();
+    expect(result.current.opening).toBe(true);
+    expect(result.current.manualOpen).toBe(false);
+    // pintada la ventana: un solo clic, y ni uno más después (cada clic lanza otro intercambio con la API de PagoPlux)
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.opening).toBe(false));
+    await act(() => new Promise((r) => setTimeout(r, 250)));
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect(result.current.manualOpen).toBe(false);
+  });
+
+  it('keeps the button busy while the Paybox has painted its window but is not showing it yet', async () => {
+    mockApi();
+    // el Paybox pinta la ventana oculta y tarda de 7 a 20 s en mostrarla: «pintada» no es «abierta»; sin la ventana visible la página sigue
+    // abriéndose (antes daba por abierta cualquier ventana pintada y volvía a dejar pulsar «Pagar» sin que se viera nada)
+    const { clicks, show } = anchors({ paints: false });
+    const { result } = renderCheckout({ openTimeoutMs: 1_000 });
+    await act(() => result.current.submit(PAYER));
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+    expect(result.current.opening).toBe(true);
+    expect(result.current.manualOpen).toBe(false);
+    expect(clicks).toHaveBeenCalledTimes(1);
+    // el iframe pide mostrarla: termina la espera sin respaldo manual ni otro clic
+    act(() => show());
+    await waitFor(() => expect(result.current.opening).toBe(false));
+    expect(result.current.manualOpen).toBe(false);
+    expect(clicks).toHaveBeenCalledTimes(1);
+  });
+
   it('fallsBackToManualOpenAfterTimeout', async () => {
     const calls = mockApi();
-    const { modal, clicks } = anchors({ paints: false });
+    const { show, clicks } = anchors({ paints: false });
     const { result } = renderCheckout();
     await act(() => result.current.submit(PAYER));
     expect(result.current.manualOpen).toBe(false);
@@ -98,15 +153,26 @@ describe('usePagoPluxCheckout', () => {
     expect(result.current.error).toBeNull();
     expect(clicks).toHaveBeenCalled();
     // el clic manual abre la ventana: el respaldo deja de hacer falta
-    clicks.mockImplementation(() => { modal.appendChild(document.createElement('div')); });
+    clicks.mockImplementation(show);
     act(() => result.current.open());
     await waitFor(() => expect(result.current.manualOpen).toBe(false));
     expect(intentPosts(calls)).toHaveLength(1);
   });
 
+  it('falls back to the manual button, without any click, when the Paybox never paints its window', async () => {
+    mockApi();
+    const { clicks } = anchors({ mountMs: 10_000 });
+    const { result } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    await waitFor(() => expect(result.current.manualOpen).toBe(true));
+    expect(result.current.opening).toBe(false);
+    expect(clicks).not.toHaveBeenCalled();
+    expect(result.current.phase).toBe('ready');
+  });
+
   it('opening is true from the launch until the window shows up or the manual fallback takes over', async () => {
     mockApi();
-    const { modal, clicks } = anchors({ paints: false });
+    const { show, clicks } = anchors({ paints: false });
     const { result } = renderCheckout({ openTimeoutMs: 200 });
     expect(result.current.opening).toBe(false);
     await act(() => result.current.submit(PAYER));
@@ -118,7 +184,7 @@ describe('usePagoPluxCheckout', () => {
     await waitFor(() => expect(result.current.manualOpen).toBe(true));
     expect(result.current.opening).toBe(false);
     // abrir a mano vuelve a estar abriéndose hasta que la ventana aparece
-    clicks.mockImplementation(() => { modal.appendChild(document.createElement('div')); });
+    clicks.mockImplementation(show);
     act(() => result.current.open());
     expect(result.current.opening).toBe(true);
     await waitFor(() => expect(result.current.opening).toBe(false));
@@ -139,12 +205,12 @@ describe('usePagoPluxCheckout', () => {
 
   it('samePayerReopensWithoutNewIntent', async () => {
     const calls = mockApi();
-    const { modal, clicks } = anchors();
+    const { close, clicks } = anchors();
     const { result } = renderCheckout();
     await act(() => result.current.submit(PAYER));
     await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
-    // la persona cerró la ventana sin pagar (el Paybox la vacía) y vuelve a pulsar con los mismos datos, aunque con espacios de más
-    modal.replaceChildren();
+    // la persona cerró la ventana sin pagar (el Paybox la oculta) y vuelve a pulsar con los mismos datos, aunque con espacios de más
+    close();
     await act(() => result.current.submit({ ...PAYER, name: ' Ana Pérez ', email: 'ana@x.test  ' }));
     await waitFor(() => expect(clicks).toHaveBeenCalledTimes(2));
     expect(intentPosts(calls)).toHaveLength(1);
@@ -156,10 +222,12 @@ describe('usePagoPluxCheckout', () => {
 
   it('changedPayerCreatesNewIntentAndReloads', async () => {
     const calls = mockApi();
-    const { clicks } = anchors();
+    const { close, clicks } = anchors();
     const { result } = renderCheckout();
     await act(() => result.current.submit(PAYER));
     await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    // la persona cierra la ventana para corregir un dato y vuelve a pulsar «Pagar» (con la ventana abierta no podría)
+    close();
     await act(() => result.current.submit({ ...PAYER, phone: '0987654321' }));
     expect(intentPosts(calls)).toHaveLength(2);
     expect(window.Data!.init).toHaveBeenCalledTimes(1);
@@ -173,7 +241,7 @@ describe('usePagoPluxCheckout', () => {
 
   it('rejectedCallbackKeepsReady', async () => {
     const calls = mockApi();
-    const { modal, clicks } = anchors();
+    const { close, clicks } = anchors();
     const { result } = renderCheckout();
     await act(() => result.current.submit(PAYER));
     const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
@@ -184,7 +252,7 @@ describe('usePagoPluxCheckout', () => {
     expect(result.current.error).toEqual({ kind: 'callback' });
     expect(calls.some((c) => c.url.includes('claim'))).toBe(false);
     // reintentar con los mismos datos reabre el mismo pedido y quita el aviso
-    modal.replaceChildren();
+    close();
     await act(() => result.current.submit(PAYER));
     expect(result.current.error).toBeNull();
     await waitFor(() => expect(clicks).toHaveBeenCalledTimes(2));

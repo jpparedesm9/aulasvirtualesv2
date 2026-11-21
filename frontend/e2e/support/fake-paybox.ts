@@ -24,36 +24,52 @@ export interface FakePayboxState {
 }
 
 /**
- * Cuerpo del script del Paybox simulado. Hace lo mínimo que usa la página: `window.Data.init(d)` engancha el botón `#pay` (el que la página
- * pulsa sola tras iniciar el Paybox) y `Data.reload(d)` cambia los datos del pedido. Un clic en `#pay` «abre la ventana»: pinta un diálogo
- * dentro de `#modalPaybox`, que es lo que la página mira para saber que se abrió. Desde la prueba, `__fakePaybox.pay(id)` cobra en esa
- * ventana (entrega a `d.onAuthorize` un cobro «aprobado» con ese `id_transaccion` y la cierra) y `__fakePaybox.close()` la cierra sin
- * pagar. No habla con nadie y no prueba nada por sí mismo: igual que el real, su `onAuthorize` solo aporta el id que la página reclama;
- * que el pago ocurrió lo dice únicamente el aviso autenticado al backend.
+ * Cuerpo del script del Paybox simulado. Sigue el orden del real (medido en el sandbox el 2026-11-21): `window.Data.init(d)` engancha el
+ * botón `#pay` al instante, a los 60 ms pinta dentro de `#modalPaybox` su ventana OCULTA (`#paybox_modal`, `display:none`) y un clic en
+ * `#pay` con la ventana pintada empieza un intercambio tras el cual, a los 250 ms, la MUESTRA (el real tarda de 7 a 20 s); un clic antes de
+ * pintarla no abre nada. `Data.reload(d)` cambia los datos del pedido. Desde la prueba, `__fakePaybox.pay(id)` cobra en la ventana abierta
+ * (entrega a `d.onAuthorize` un cobro «aprobado» con ese `id_transaccion` y la oculta) y `__fakePaybox.close()` la oculta sin pagar (el real
+ * la deja pintada). No habla con nadie y no prueba nada por sí mismo: igual que el real, su `onAuthorize` solo aporta el id que la página
+ * reclama; que el pago ocurrió lo dice únicamente el aviso autenticado al backend.
  */
 export function fakePayboxScript(): string {
   return `(function () {
+  var PAINT_MS = 60;
+  var SHOW_MS = 250;
   var state = window.__fakePaybox;
   var current = null;
   var copy = function (d) { var out = {}; Object.keys(d).forEach(function (k) { if (typeof d[k] !== 'function') out[k] = d[k]; }); return out; };
-  var modal = function () { return document.getElementById('modalPaybox'); };
-  var close = function () { var m = modal(); if (m) m.replaceChildren(); state.open = false; };
-  var openWindow = function () {
-    state.clicks += 1;
-    var m = modal();
-    if (!m) throw new Error('fake paybox: no hay #modalPaybox');
-    if (state.open) return;
+  var windowEl = function () { return document.getElementById('paybox_modal'); };
+  var hide = function () { var w = windowEl(); if (w) { w.style.display = 'none'; w.style.visibility = 'hidden'; } state.open = false; };
+  var paint = function () {
+    var m = document.getElementById('modalPaybox');
+    if (!m || windowEl()) return;
+    var w = document.createElement('div');
+    w.id = 'paybox_modal';
     var box = document.createElement('div');
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'PagoPlux (simulado)');
     box.setAttribute('data-fake-paybox', '');
     box.className = 'rounded-lg border border-border-subtle p-6 text-sm text-fg-primary';
-    var p = document.createElement('p');
-    p.textContent = 'Ventana de pago de PagoPlux (simulada): ' + current.PayboxBase0 + ' USD';
-    box.appendChild(p);
-    m.appendChild(box);
+    box.appendChild(document.createElement('p'));
+    w.appendChild(box);
+    m.appendChild(w);
+    hide();
+  };
+  var show = function () {
+    var w = windowEl();
+    if (!w || state.open) return;
+    w.querySelector('p').textContent = 'Ventana de pago de PagoPlux (simulada): ' + current.PayboxBase0 + ' USD';
+    w.style.display = '';
+    w.style.visibility = '';
     state.open = true;
     state.opens += 1;
+  };
+  var onPay = function () {
+    state.clicks += 1;
+    // sin la ventana pintada el clic no abre nada (el real falla dentro del script, sin iframe al que hablar)
+    if (!windowEl() || state.open) return;
+    setTimeout(show, SHOW_MS);
   };
   state.pay = function (transactionId) {
     if (!state.open || !current) throw new Error('fake paybox: la ventana no está abierta');
@@ -61,10 +77,10 @@ export function fakePayboxScript(): string {
     var cents = Math.round(parseFloat(d.PayboxBase0 || '0') * 100) + Math.round(parseFloat(d.PayboxBase12 || '0') * 100);
     state.amountCents = cents;
     state.transactionId = transactionId;
-    close();
+    hide();
     d.onAuthorize({ status: 'succeeded', id_transaccion: transactionId, amount: cents / 100 });
   };
-  state.close = close;
+  state.close = hide;
   window.Data = {
     init: function (d) {
       state.inits += 1;
@@ -72,7 +88,8 @@ export function fakePayboxScript(): string {
       current = d;
       var pay = document.getElementById('pay');
       if (!pay) throw new Error('fake paybox: no hay #pay');
-      pay.addEventListener('click', openWindow);
+      pay.addEventListener('click', onPay);
+      setTimeout(paint, PAINT_MS);
     },
     reload: function (d) { state.reloads += 1; state.data = copy(d); current = d; },
   };
