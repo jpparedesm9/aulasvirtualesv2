@@ -26,10 +26,8 @@ export function useChangePreview(target: { planCode: string; period: Subscriptio
 /** El plan cambia el derecho que expone `/me`: toda mutación refresca también la sesión. */
 const invalidate = [billingOverviewKey, ['me'] as const];
 
-export function useCheckout() { return useApiMutation((v: { planCode: string; period: SubscriptionPeriod }) => billingApi.checkout(v.planCode, v.period), invalidate); }
 export function useAfterReturn() { return useApiMutation((subscriptionId: string) => billingApi.afterReturn(subscriptionId), invalidate); }
 export function useCancelPlan() { return useApiMutation((body: PlanCancelBody = {}) => billingApi.cancel(body), invalidate); }
 export function useKeepPlan() { return useApiMutation(() => billingApi.keep(), invalidate); }
 export function useRedeemCoupon() { return useApiMutation((code: string) => billingApi.redeem(code), invalidate); }
-export function usePackCheckout() { return useApiMutation((code: string) => billingApi.packCheckout(code), invalidate); }
 export function usePackReturn() { return useApiMutation((orderId: string) => billingApi.packReturn(orderId), invalidate); }

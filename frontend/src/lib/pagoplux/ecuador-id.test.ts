@@ -63,6 +63,13 @@ describe('ecuadorIdKind', () => {
     expect(ecuadorIdKind('17912345610010')).toBeNull();
     expect(ecuadorIdKind('')).toBeNull();
   });
+
+  it('a check value of 10 is never valid (same vectors as EcuadorIdTest)', () => {
+    // sociedad: 1·4 + 7·3 + 9·2 + 1·2 = 45; 45 mod 11 = 1 → 10, que no cabe en el décimo dígito
+    for (let tenth = 0; tenth <= 9; tenth++) expect(ecuadorIdKind(`179000001${tenth}001`)).toBeNull();
+    // pública: 1·3 + 7·2 + 6·7 + 4·2 = 67; 67 mod 11 = 1 → 10, que no cabe en el noveno dígito
+    for (let ninth = 0; ninth <= 9; ninth++) expect(ecuadorIdKind(`17600004${ninth}0001`)).toBeNull();
+  });
 });
 
 describe('matchesIdType', () => {
