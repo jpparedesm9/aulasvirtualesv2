@@ -320,7 +320,7 @@ tmux new -A -s deploy
 | `--build` | emergencia: el registro no responde | compila en el servidor con `docker compose build app` |
 | `--image ARCHIVO.tar` | emergencia: el servidor no llega al registro | `docker load -i` (§6.5.1) |
 
-1. `git fetch --tags`, comprueba que la etiqueta existe y que sus migraciones están planas, y lee la versión de Flyway aplicada (si aún no hay tabla de Flyway, §6.12). **Solo en modo registro**, comprueba además, **antes del respaldo y sin tocar nada**, que `IMAGE_REGISTRY_REPO` está en el `.env` y que `<registro>:<etiqueta>` existe (`docker manifest inspect`). Si falta la variable, o la imagen no está publicada, o el servidor no ha iniciado sesión en el registro, aborta y dice que hay que ejecutar `make release TAG=<etiqueta>` en tu máquina o usar `--build` / `--image`. En los tres modos comprueba la arquitectura del servidor.
+1. `git fetch --tags`, comprueba que la etiqueta existe y que sus migraciones están planas, y lee la versión de Flyway aplicada (si aún no hay tabla de Flyway, §6.12). **Solo en modo registro**, comprueba además, **antes del respaldo y sin tocar nada**, que `IMAGE_REGISTRY_REPO` está en el `.env` y que `<registro>:<etiqueta>` existe (`docker manifest inspect`). Si falta la variable (o no es válida), aborta y dice que se defina `IMAGE_REGISTRY_REPO` o se use `--build` / `--image`. Si la imagen no está publicada, o el servidor no ha iniciado sesión en el registro, aborta y dice que se publique con `make release TAG=<etiqueta>` en tu máquina o se use `--build` / `--image`. En los tres modos comprueba la arquitectura del servidor.
 2. Lee la versión en marcha (`APP_VERSION` del `.env`) y toma el **respaldo `pre-deploy-<etiqueta>`** con `backup.sh` (cifrado y subido a R2), todavía con el árbol y el compose de la versión en marcha: el manifest anota esa versión, que es la de la base volcada. Si falla, **no se despliega nada** y el árbol no se ha tocado. `backup.sh` espera (hasta `BACKUP_LOCK_WAIT`, 3600 s) si hay un respaldo de cron en curso.
 3. `git checkout -f <etiqueta>` (con `umask 022`: el `umask 077` del script no debe llegar a los archivos del clon).
 4. Lista las migraciones pendientes que sean `-- compat: breaking`, no traigan cabecera o tengan un número no entero, y **pide confirmación** (`si`/`no`). `--yes` solo omite la pregunta si **no** hay ninguna de esas.
@@ -348,8 +348,10 @@ make release TAG=vX.Y.Z
 Sin `TAG`, `make` imprime el uso y termina con código 2. `make release` llama a `infra/bin/release.sh` con `IMAGE_REGISTRY_REPO=$(REGISTRY_IMAGE)`; el `Makefile` trae por defecto `ghcr.io/jpparedesm9/aulasvirtualesv2-backend`, y otra instalación o registro se indica con `REGISTRY_IMAGE=ghcr.io/cuenta/nombre`. Para leer los pasos sin ejecutar nada (ni `git fetch`, ni Docker):
 
 ```bash
-infra/bin/release.sh vX.Y.Z --dry-run
+IMAGE_REGISTRY_REPO=ghcr.io/jpparedesm9/aulasvirtualesv2-backend infra/bin/release.sh vX.Y.Z --dry-run
 ```
+
+`make release` pone `IMAGE_REGISTRY_REPO` solo (desde `REGISTRY_IMAGE`) y no tiene opción de `--dry-run`; la llamada directa a `release.sh` necesita la variable definida, también con `--dry-run`: sin ella dice «falta IMAGE_REGISTRY_REPO».
 
 Qué hace, en orden (cada paso aborta sin tocar el siguiente):
 
@@ -357,7 +359,7 @@ Qué hace, en orden (cada paso aborta sin tocar el siguiente):
 2. Hace `git fetch --tags origin` y exige que la etiqueta del clon y la de `origin` apunten **al mismo commit**. Si el `fetch` falla solo avisa; la comparación con el commit que devuelve `origin` es la que manda. Si no coinciden, se niega e indica cómo resolverlo.
 3. Si `docker manifest inspect <registro>:<etiqueta>` responde, la etiqueta ya está publicada y **se niega a pisarla**. Si falla (no existe, no hay sesión o no hay red) sigue adelante: desde fuera no se distinguen, y en los dos últimos casos el `push` fallará por sí solo.
 4. Crea una copia limpia y desechable de la etiqueta (`git worktree add --detach`), que se borra al salir pase lo que pase: la imagen contiene exactamente ese árbol, no tu directorio de trabajo.
-5. Construye con `docker buildx build --platform linux/amd64 --provenance=false --sbom=false` y las marcas `org.opencontainers.image.revision` (el commit), `org.opencontainers.image.version` (la etiqueta) y `org.opencontainers.image.source` (la URL https del repositorio, derivada de `origin`). El CT 103 es x86_64 y una Mac con Apple Silicon construye `arm64` por defecto: por eso se fuerza la plataforma. En `backend/Dockerfile` la etapa de compilación usa `FROM --platform=$BUILDPLATFORM`, así Maven corre nativo y solo la etapa final es `amd64`. `--provenance=false --sbom=false` dejan un manifiesto simple, que cualquier versión de Docker del servidor sabe leer.
+5. Construye con `docker buildx build --platform linux/amd64 --provenance=false --sbom=false` y las marcas `org.opencontainers.image.revision` (el commit), `org.opencontainers.image.version` (la etiqueta) y, si el remoto `origin` es de GitHub, `org.opencontainers.image.source` (la URL https del repositorio, derivada de `origin`; con otro remoto la marca se omite). El CT 103 es x86_64 y una Mac con Apple Silicon construye `arm64` por defecto: por eso se fuerza la plataforma. En `backend/Dockerfile` la etapa de compilación usa `FROM --platform=$BUILDPLATFORM`, así Maven corre nativo y solo la etapa final es `amd64`. `--provenance=false --sbom=false` dejan un manifiesto simple, que cualquier versión de Docker del servidor sabe leer.
 6. Comprueba que la imagen construida es `amd64`.
 7. `docker push` e imprime el resumen (*digest*) y el comando de despliegue.
 
@@ -483,7 +485,7 @@ docker rmi av-release-ensayo:local
 - Para tu máquina: permiso de **escribir** paquetes (`write:packages`; implica leer).
 - Para el servidor: solo **lectura** de paquetes (`read:packages`).
 
-El paquete queda **privado** (valor por defecto en una cuenta personal). La primera subida lo crea y lo enlaza con el repositorio gracias a la marca `org.opencontainers.image.source`.
+El paquete queda **privado** (valor por defecto en una cuenta personal). La primera subida lo crea; si el remoto `origin` es de GitHub, la marca `org.opencontainers.image.source` lo enlaza con el repositorio (con otro remoto la marca no se pone y el paquete no queda enlazado).
 
 **3. Iniciar sesión en el registro**, en tu máquina y en el servidor. El token se lee de la entrada estándar, nunca se escribe en la línea de comandos. En tu máquina (pega el token de escritura y termina con Ctrl-D):
 
@@ -504,6 +506,14 @@ La sesión del servidor queda en `/root/.docker/config.json` (modo 600). **No** 
 ```bash
 ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales-env && grep -q ^IMAGE_REGISTRY_REPO= .env || echo IMAGE_REGISTRY_REPO=ghcr.io/jpparedesm9/aulasvirtualesv2-backend >> .env"'
 ```
+
+El `grep -q` da por buena una línea `IMAGE_REGISTRY_REPO=` que ya existiera vacía y entonces no añade nada. Comprueba que quedó con valor (la variable no es secreta, se puede mostrar):
+
+```bash
+ssh root@94.130.223.29 'pct exec 103 -- grep ^IMAGE_REGISTRY_REPO= /opt/aulasvirtuales-env/.env'
+```
+
+Si imprime `IMAGE_REGISTRY_REPO=` sin valor, edita esa línea a mano en `/opt/aulasvirtuales-env/.env` y pon el nombre del paquete.
 
 **5. Ensayo sin riesgo, antes de depender del registro.** Publica la versión que está en marcha (la de `APP_VERSION` en el `.env` del servidor):
 
@@ -527,7 +537,7 @@ Esto confirma que las dos versiones de Docker se entienden y que los tokens sirv
 docker rmi ghcr.io/jpparedesm9/aulasvirtualesv2-backend:vX.Y.Z
 ```
 
-**6. Publicar también la versión anterior** (la de `/opt/aulasvirtuales-env/.previous`), con otro `make release TAG=<esa versión>`. Así `rollback.sh` podrá descargar la versión en marcha y la anterior cuando la limpieza semanal borre las locales. Con el `Dockerfile` antiguo esas dos compilaciones van bajo emulación (lentas, pero funcionan).
+**6. Publicar también la versión anterior** (la de `/opt/aulasvirtuales-env/.previous`), con otro `make release TAG=<esa versión>`. Así `rollback.sh` podrá descargar la versión en marcha y la anterior cuando la limpieza semanal borre las locales. Con el `Dockerfile` antiguo esas dos compilaciones van bajo emulación (lentas; se espera que funcionen, pero no se ha probado).
 
 **7. Qué esperar en los primeros despliegues.** `deploy.sh` se ejecuta desde el clon del servidor, que en ese momento está en la etiqueta **anterior**: corre el script antiguo, que compila en el servidor. Por tanto, **el primer despliegue de la versión que trae este cambio todavía compila en el servidor**; el registro se usa a partir del despliegue siguiente. Lo mismo pasa **tras un `rollback.sh` a una versión anterior a este cambio**: el árbol vuelve a tener los scripts antiguos y el despliegue siguiente vuelve a compilar. No es un fallo.
 
