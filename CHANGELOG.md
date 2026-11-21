@@ -5,6 +5,10 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- (nada)
+
+## v2.16.3 (2026-11-21)
+
 - frontend: PagoPlux, certificación en el sandbox (tarea 17, paso 3, tercera violación de CSP): tras «Completar Pago» con una tarjeta que pide 3DS (la Visa de prueba), el iframe del Paybox se navega a sí mismo (`<form id="step_up_form" method="POST" target="_self">` de `PaymentCard.js`) al desafío de Cardinal y la `frame-src` de `/pagar` lo bloqueaba («This content is blocked. Contact the site owner to fix the issue.»). La CSP de `/pagar` añade `https://*.cardinalcommerce.com` **solo a `frame-src`** (`PAYBOX_FRAME_ORIGINS` en `frontend/src/lib/security/csp.ts`); el resto de directivas y de páginas no cambia. Sin cambios de backend ni de esquema. Despliegue: solo Workers. `docs/deploy.md` §54.1.
 
 ## v2.16.2 (2026-11-20)
