@@ -39,7 +39,6 @@ WAIT_INTERVAL="${WAIT_INTERVAL:-5}"
 LOCK_HELD=0
 COMPOSE_APP_VERSION=""   # versión con la que se interpola el compose (defecto: la del .env)
 
-# --- validaciones ---------------------------------------------------------------------------
 # --- imagen: registro y comprobación ----------------------------------------------------------------
 # registry_repo: IMAGE_REGISTRY_REPO del entorno del proceso o, si no, del .env; vacío si no hay.
 registry_repo() {

@@ -152,7 +152,7 @@ preflight() {
 # tres modos; solo en modo registro hace falta además que IMAGE_REGISTRY_REPO esté bien y la etiqueta publicada.
 preflight_image() {
   local repo
-  server_arch >/dev/null || exit 1
+  server_arch >/dev/null
   [ "$IMAGE_MODE" = registry ] || return 0
   repo="$(registry_repo)"
   [ -n "$repo" ] || die "falta IMAGE_REGISTRY_REPO en $ENV_FILE: defínela (p. ej. ghcr.io/<cuenta>/<nombre>) o usa --build / --image <tar>"
@@ -206,7 +206,7 @@ confirm_migrations() {
 }
 
 obtain_image() {
-  local out ref
+  local out ref before_id
   case "$IMAGE_MODE" in
     registry)
       fetch_image "$TAG" || die "no se pudo obtener una imagen válida de $(registry_repo):$TAG; el .env sigue en ${PREVIOUS:-la versión anterior}"
@@ -217,10 +217,23 @@ obtain_image() {
       verify_image "$IMAGE_REPO:$TAG" "$TAG" arch || die "la imagen compilada no sirve en este servidor; el .env sigue en ${PREVIOUS:-la versión anterior}"
       ;;
     tar)
+      # Si el tar trae justo $IMAGE_REPO:$TAG, docker load pisa el nombre local: se anota qué había para
+      # poder devolverlo si la imagen cargada no sirve.
+      before_id="$(image_id "$IMAGE_REPO:$TAG")"
       log "docker load -i $IMAGE_TAR"
       out="$(docker load -i "$IMAGE_TAR")" || die "docker load falló"
       ref="$(printf '%s\n' "$out" | sed -n -e 's/^Loaded image: //p' -e 's/^Loaded image ID: //p' | tail -n 1)"
       [ -n "$ref" ] || die "no se pudo saber qué imagen cargó docker load"
+      if ! verify_image "$ref" "$TAG" lenient; then
+        if [ "$ref" != "$IMAGE_REPO:$TAG" ]; then
+          docker rmi "$ref" >/dev/null 2>&1 || log "aviso: no se pudo quitar la imagen cargada $ref; quítala a mano: docker rmi $ref"
+        elif [ -n "$before_id" ]; then
+          docker tag "$before_id" "$IMAGE_REPO:$TAG" || log "aviso: no se pudo restaurar $IMAGE_REPO:$TAG; restáurala a mano: docker tag $before_id $IMAGE_REPO:$TAG"
+        else
+          docker rmi "$IMAGE_REPO:$TAG" >/dev/null 2>&1 || log "aviso: no se pudo quitar $IMAGE_REPO:$TAG; quítala a mano: docker rmi $IMAGE_REPO:$TAG"
+        fi
+        die "la imagen de $IMAGE_TAR no sirve para desplegar $TAG; el .env sigue en ${PREVIOUS:-la versión anterior}"
+      fi
       if [ "$ref" != "$IMAGE_REPO:$TAG" ]; then
         docker tag "$ref" "$IMAGE_REPO:$TAG" || die "docker tag $ref $IMAGE_REPO:$TAG falló"
       fi

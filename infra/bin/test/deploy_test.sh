@@ -361,7 +361,7 @@ EXTRA_ENV=(FAKE_RMI_RC=1)
 run deploy.sh v0.0.2 --yes
 t "[rmi-falla] despliega igual" rc_is 0
 t "[rmi-falla] APP_VERSION=v0.0.2" env_is v0.0.2
-t "[rmi-falla] avisa" out_has -i 'aviso'
+t "[rmi-falla] avisa del alias que no se pudo quitar" out_has 'aviso: no se pudo quitar el alias'
 scenario misma-etiqueta v0.0.2; with_tags
 FLYWAY=40
 EXTRA_ENV=(FAKE_REVISION=deadbeef)
@@ -466,6 +466,8 @@ t "[healthy] imprime el comando de rollback" out_has 'rollback\.sh'
 # === 6. --image, etiquetas y errores de uso =====================================================================================
 scenario image
 : > "$S/imagen.tar"
+# la imagen cargada declara el commit de la etiqueta (si no, la comprobación de commit la rechazaría)
+EXTRA_ENV=(FAKE_REVISION="$("$REAL_GIT" -C "$ORIGIN" rev-parse 'v0.0.2^{commit}')")
 run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
 t "[--image] despliega con 0" rc_is 0
 t "[--image] docker load -i del archivo" has "docker load -i $S/imagen\\.tar"
@@ -476,6 +478,43 @@ scenario image-missing
 run deploy.sh v0.0.2 --yes --image "$S/no-existe.tar"
 t "[--image inexistente] falla" rc_not0
 t "[--image inexistente] antes de tocar nada: sin respaldo ni docker" nolines '^backup|^docker'
+scenario tar-arquitectura
+: > "$S/imagen.tar"
+EXTRA_ENV=(FAKE_ARCH=arm64)
+run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
+t "[tar-arquitectura] falla" rc_not0
+t "[tar-arquitectura] explica la arquitectura" out_has 'arquitectura'
+t "[tar-arquitectura] el .env no cambia" env_is v0.0.1
+t "[tar-arquitectura] no reetiqueta con el nombre local" nolines 'docker tag aulasvirtuales/backend:fake-loaded'
+t "[tar-arquitectura] quita la imagen cargada" has 'docker rmi aulasvirtuales/backend:fake-loaded$'
+scenario tar-commit
+: > "$S/imagen.tar"
+EXTRA_ENV=(FAKE_REVISION=deadbeef)
+run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
+t "[tar-commit] falla" rc_not0
+t "[tar-commit] explica el commit" out_has 'commit'
+t "[tar-commit] el .env no cambia" env_is v0.0.1
+scenario tar-sin-marca
+: > "$S/imagen.tar"
+EXTRA_ENV=(FAKE_REVISION=)
+run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
+t "[tar-sin-marca] despliega con 0" rc_is 0
+t "[tar-sin-marca] avisa" out_has -i 'aviso'
+t "[tar-sin-marca] APP_VERSION=v0.0.2" env_is v0.0.2
+scenario tar-pisa-restaura
+: > "$S/imagen.tar"
+EXTRA_ENV=(FAKE_LOADED_REF=aulasvirtuales/backend:v0.0.2 FAKE_ARCH=arm64 FAKE_IMAGE_ID=sha256:antes)
+run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
+t "[tar-pisa-restaura] falla" rc_not0
+t "[tar-pisa-restaura] anota el id previo ANTES de docker load" before 'docker image inspect .*\.Id.* aulasvirtuales/backend:v0\.0\.2' 'docker load'
+t "[tar-pisa-restaura] restaura la etiqueta local con el id previo" has 'docker tag sha256:antes aulasvirtuales/backend:v0\.0\.2$'
+scenario tar-pisa-sin-previa
+: > "$S/imagen.tar"
+EXTRA_ENV=(FAKE_LOADED_REF=aulasvirtuales/backend:v0.0.2 FAKE_ARCH=arm64 FAKE_IMAGE_ID=sha256:antes FAKE_IMAGE_MISSING=1)
+run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
+t "[tar-pisa-sin-previa] falla" rc_not0
+t "[tar-pisa-sin-previa] quita la etiqueta que trajo el tar" has 'docker rmi aulasvirtuales/backend:v0\.0\.2$'
+t "[tar-pisa-sin-previa] no restaura ningún id" nolines 'docker tag sha256'
 
 scenario unknown-tag
 run deploy.sh v9.9.9 --yes
