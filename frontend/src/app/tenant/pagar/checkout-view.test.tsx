@@ -82,9 +82,8 @@ async function fillRest() {
 async function startPaybox() {
   await fillRest();
   await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
-  await screen.findByRole('button', { name: 'Pagar' });
   const init = window.Data!.init as ReturnType<typeof vi.fn>;
-  expect(init).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(init).toHaveBeenCalledTimes(1));
   return init.mock.calls[0]![0] as Record<string, unknown> & { onAuthorize: (r: PayboxResponse) => void };
 }
 
@@ -228,6 +227,8 @@ describe('CheckoutView', () => {
   it('submitsBillingDataAndInitsPaybox', async () => {
     const calls = mockApi();
     const { container } = renderView();
+    const clicked = vi.fn();
+    container.querySelector('button#pay')!.addEventListener('click', clicked);
     const data = await startPaybox();
     expect(calls[0]).toEqual({
       url: '/bff/tenant/pagoplux/intents', method: 'POST',
@@ -236,11 +237,25 @@ describe('CheckoutView', () => {
     expect(loadPaybox).toHaveBeenCalledWith(SCRIPTS, 'n0nce');
     expect(data).toMatchObject(CREATED.data);
     expect(typeof data.onAuthorize).toBe('function');
-    // «Pagar» abre el modal pulsando el botón #pay que vigila el Paybox
+    // el mismo clic abre el modal: la página pulsa el botón #pay que vigila el Paybox, sin una pantalla intermedia con «Pagar»
+    await vi.waitFor(() => expect(clicked).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Pagar' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+    await expectNoA11yViolations(container);
+  });
+
+  it('offers opening the Paybox by hand when its window does not show up', async () => {
+    mockApi();
+    const { container } = renderView({ openTimeoutMs: 60 });
     const clicked = vi.fn();
     container.querySelector('button#pay')!.addEventListener('click', clicked);
-    await userEvent.click(screen.getByRole('button', { name: 'Pagar' }));
-    expect(clicked).toHaveBeenCalledTimes(1);
+    await startPaybox();
+    // #modalPaybox sigue vacío (el Paybox no pintó su ventana): pasado el tiempo, «Pagar» la abre con un clic de la persona
+    const pay = await screen.findByRole('button', { name: 'Pagar' });
+    const before = clicked.mock.calls.length;
+    await userEvent.click(pay);
+    await vi.waitFor(() => expect(clicked.mock.calls.length).toBeGreaterThan(before));
+    expect(window.Data!.init).toHaveBeenCalledTimes(1);
     await expectNoA11yViolations(container);
   });
 
@@ -378,6 +393,9 @@ describe('CheckoutView', () => {
       expect(await screen.findByText('PagoPlux no confirmó el pago. Puedes intentarlo de nuevo.')).toBeInTheDocument();
       expect(calls.some((c) => c.url.includes('claim'))).toBe(false);
       expect(screen.queryByText(/Procesando el pago/)).toBeNull();
+      // el pedido sigue listo: el formulario, con sus datos, vuelve a abrir la ventana
+      expect(screen.getByRole('button', { name: 'Continuar al pago' })).toBeEnabled();
+      expect(screen.getByLabelText(/Teléfono/)).toHaveValue('0991234567');
       r.unmount();
     }
   });
@@ -440,8 +458,7 @@ describe('CheckoutView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar la ventana de pago de PagoPlux.');
     await userEvent.click(screen.getByRole('button', { name: 'Continuar al pago' }));
-    await screen.findByRole('button', { name: 'Pagar' });
-    expect(window.Data!.init).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(window.Data!.init).toHaveBeenCalledTimes(1));
   });
 
   it('never stores billing data in web storage', async () => {
@@ -482,8 +499,9 @@ describe('CheckoutView', () => {
     mockApi({ statuses: ['CLAIMED', 'CLAIMED', 'CLAIMED', 'CLAIMED', 'CLAIMED', 'PAID'] });
     renderView({ pollMs: 40, pollTimeoutMs: 2_000 });
     const data = await startPaybox();
-    // el formulario (con el botón que tenía el foco) se desmonta: el foco pasa a «Pagar», no se pierde en <body>
-    expect(screen.getByRole('button', { name: 'Pagar' })).toHaveFocus();
+    // con el pedido listo el formulario sigue en pantalla: el botón que se pulsó conserva el foco
+    expect(screen.getByRole('button', { name: 'Continuar al pago' })).toHaveFocus();
+    // al pasar a procesar el formulario se desmonta: el foco pasa al resultado, no se pierde en <body>
     await authorize(data, { status: 'succeeded', id_transaccion: 'tx-1' });
     await vi.waitFor(() => expect(document.activeElement).toHaveTextContent(/Procesando el pago/));
     await screen.findByText('Pago confirmado');

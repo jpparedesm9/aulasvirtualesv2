@@ -29,6 +29,19 @@ export type CheckoutNotice = 'inProgress' | 'pendingResumed';
 /** Estados en los que el SERVIDOR ya decidió: la página deja de consultar. */
 const FINAL: Partial<Record<IntentStatus, 'paid' | 'review' | 'expired'>> = { PAID: 'paid', REVIEW: 'review', EXPIRED: 'expired' };
 const MAX_TRANSACTION_ID = 128;
+/** Cada cuánto se mira si el Paybox pintó su ventana, y cuándo se repite una vez el clic en `#pay` si aún no lo hizo. */
+const OPEN_CHECK_MS = 100;
+const OPEN_RETRY_MS = 300;
+
+/** Mismo pagador: los cinco datos iguales tras recortar los espacios (la vista ya los recorta; aquí no se depende de ello). */
+function samePayer(a: Payer, b: Payer): boolean {
+  return (['identification', 'name', 'phone', 'address', 'email'] as const).every((f) => a[f].trim() === b[f].trim());
+}
+
+/** El Paybox pinta su ventana dentro de `#modalPaybox`: con contenido, se da por abierta. Sin el ancla, nunca. */
+function payboxOpened(): boolean {
+  return (document.getElementById('modalPaybox')?.childElementCount ?? 0) > 0;
+}
 
 /** El `id_transaccion` de un `onAuthorize` con `status === 'succeeded'`, o `null` si la respuesta no tiene esa forma exacta. */
 export function transactionIdOf(response: unknown): string | null {
@@ -115,6 +128,8 @@ export interface CheckoutOptions {
   /** Intervalo y tope de la consulta del estado tras el reclamo (2 s y 60 s; las pruebas los acortan). */
   pollMs?: number;
   pollTimeoutMs?: number;
+  /** Tiempo sin que el Paybox pinte su ventana tras el clic programado en `#pay` hasta ofrecer abrirla a mano (`manualOpen`; 2 s). */
+  openTimeoutMs?: number;
 }
 
 /**
@@ -124,33 +139,92 @@ export interface CheckoutOptions {
  * memoria de este componente; la URL lleva solo el id del pedido (`intent`), con el que una recarga, o el 409 `PAYMENT_IN_PROGRESS` del
  * servidor, reanuda la consulta del estado de ese pedido (sin cargar el Paybox; solo reclama de nuevo un `id_transaccion` que la
  * pestaña guardó antes de un reclamo que no llegó a aceptarse). Mientras se espera el resultado (`processing`), salir pide confirmación.
+ *
+ * Un solo clic (spec §5.2): `submit` crea el pedido, inicia el Paybox y lo abre él mismo (clic programado en `#pay`), sin pantalla
+ * intermedia. Si a los `openTimeoutMs` la ventana no se pintó, `manualOpen` pide a la vista un botón para abrirla a mano (`open`). La fase
+ * sigue en `ready` mientras haya un pedido listo: una ventana cerrada o un `onAuthorize` sin `succeeded` (que deja `error.kind ===
+ * 'callback'`) no pierde nada, y otro `submit` con el mismo pagador reabre ese pedido; con otro pagador crea uno nuevo (`Data.reload`).
  */
-export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeIntent = null, pollMs = 2_000, pollTimeoutMs = 60_000 }: CheckoutOptions) {
+export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeIntent = null, pollMs = 2_000, pollTimeoutMs = 60_000, openTimeoutMs = 2_000 }: CheckoutOptions) {
   const [phase, setPhase] = useState<CheckoutPhase>(() => (isIntentId(resumeIntent) ? 'resuming' : 'form'));
   const [error, setError] = useState<CheckoutError | null>(null);
   const [notice, setNotice] = useState<CheckoutNotice | null>(null);
   const [intentId, setIntentId] = useState<string | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
   const alive = useRef(true);
   const currentIntent = useRef<string | null>(null);
   const claimed = useRef(false);
   const initialized = useRef(false);
   const resumed = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Pagador del pedido listo (`ready`) en el Paybox; `null` en cualquier otra fase. Solo en memoria, como el resto de sus datos. */
+  const readyPayer = useRef<Payer | null>(null);
+  /** Cuadro y temporizador de la apertura en curso: se cancelan al desmontar y siempre que el pedido listo deja de serlo. */
+  const opening = useRef<{ frame: number | null; timer: ReturnType<typeof setTimeout> | null }>({ frame: null, timer: null });
+
+  const stopOpening = useCallback(() => {
+    const o = opening.current;
+    if (o.frame !== null) cancelAnimationFrame(o.frame);
+    if (o.timer !== null) clearTimeout(o.timer);
+    o.frame = null;
+    o.timer = null;
+  }, []);
+
+  /** El pedido listo deja de serlo (pago en curso, reanudación, error, otro pedido): ni apertura pendiente ni botón manual. */
+  const leaveReady = useCallback(() => {
+    readyPayer.current = null;
+    stopOpening();
+    setManualOpen(false);
+  }, [stopOpening]);
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
       if (timer.current) clearTimeout(timer.current);
+      stopOpening();
       removePaybox();
     };
-  }, []);
+  }, [stopOpening]);
 
   const fail = useCallback((e: CheckoutError) => {
     if (!alive.current) return;
+    leaveReady();
     setError(e);
     setPhase('error');
-  }, []);
+  }, [leaveReady]);
+
+  /**
+   * Abre la ventana del pedido listo: clic en `#pay` (que el Paybox vigila) en el siguiente cuadro, y se mira si pintó su ventana en
+   * `#modalPaybox`. No está documentado que el Paybox enganche `#pay` en el mismo `Data.init`, así que el clic se repite una vez a los
+   * `OPEN_RETRY_MS` si aún no hay ventana, y a los `openTimeoutMs` sin ella se pasa al botón manual. Sin anclas no falla: acaba igual
+   * en `manualOpen`. Abrir la ventana no decide nada del pago.
+   */
+  const launch = useCallback(() => {
+    stopOpening();
+    setError(null);
+    const started = Date.now();
+    let retried = false;
+    const click = () => document.getElementById('pay')?.click();
+    const watch = () => {
+      opening.current.timer = null;
+      if (!alive.current) return;
+      if (payboxOpened()) { setManualOpen(false); return; }
+      const elapsed = Date.now() - started;
+      if (elapsed >= openTimeoutMs) { setManualOpen(true); return; }
+      if (!retried && elapsed >= OPEN_RETRY_MS) {
+        retried = true;
+        click();
+      }
+      opening.current.timer = setTimeout(watch, Math.min(OPEN_CHECK_MS, openTimeoutMs - elapsed));
+    };
+    opening.current.frame = requestAnimationFrame(() => {
+      opening.current.frame = null;
+      if (!alive.current) return;
+      click();
+      watch();
+    });
+  }, [openTimeoutMs, stopOpening]);
 
   /**
    * Reclamo (si hay `transactionId`) y consulta: termina solo con un estado final del servidor o al agotar el tiempo (sin dar el pago por
@@ -219,6 +293,7 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
    * estado ⇒ se sigue como tras el reclamo, sin reclamar nada: el navegador nunca es prueba de pago.
    */
   const resume = useCallback(async (id: string, reason: CheckoutNotice | null) => {
+    leaveReady();
     currentIntent.current = id;
     claimed.current = true;   // un onAuthorize tardío de un Paybox anterior no reclama sobre el pedido reanudado
     setIntentId(id);
@@ -255,10 +330,14 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     }
     setPhase('processing');
     void settle(id, null, status);
-  }, [purpose, settle]);
+  }, [purpose, settle, leaveReady]);
 
-  /** «Empezar de nuevo» tras agotar el tiempo con un pedido reanudado: quita el pedido de la URL y vuelve el formulario. */
+  /**
+   * «Empezar de nuevo» tras agotar el tiempo con un pedido reanudado, o tras un pedido caducado (`expired`): quita el pedido de la URL y
+   * vuelve el formulario.
+   */
   const restart = useCallback(() => {
+    leaveReady();
     currentIntent.current = null;
     claimed.current = false;
     setIntentId(null);
@@ -266,7 +345,7 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     setNotice(null);
     rememberIntent(null);
     setPhase('form');
-  }, []);
+  }, [leaveReady]);
 
   // salir o recargar mientras se espera el resultado de un pago: el navegador pide confirmación (el texto lo pone él)
   useEffect(() => {
@@ -285,21 +364,42 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
     void resume(resumeIntent, null);
   }, [resumeIntent, resume]);
 
-  /** `onAuthorize` del Paybox: estable y sin estado propio (lee las refs), así sirve aunque el pedido cambie tras un `reload`. */
+  /**
+   * `onAuthorize` del Paybox: estable y sin estado propio (lee las refs), así sirve aunque el pedido cambie tras un `reload`. Sin
+   * `succeeded` (rechazo, respuesta rara) el pedido sigue listo con `error.kind === 'callback'`: el mismo botón lo vuelve a abrir.
+   */
   const onAuthorize = useCallback((response: PayboxResponse) => {
     const id = currentIntent.current;
     if (!id || claimed.current || !alive.current) return;
+    stopOpening();
     const transactionId = transactionIdOf(response);
-    if (!transactionId) { fail({ kind: 'callback' }); return; }
+    if (!transactionId) {
+      if (readyPayer.current) {
+        setManualOpen(false);
+        setError({ kind: 'callback' });
+      } else fail({ kind: 'callback' });
+      return;
+    }
+    leaveReady();
     claimed.current = true;
     // antes del reclamo: si la página se recarga ahora, la reanudación aún puede reclamarlo
     storeTransaction(id, transactionId);
     setError(null);
     setPhase('processing');
     void settle(id, transactionId);
-  }, [fail, settle]);
+  }, [fail, settle, stopOpening, leaveReady]);
 
+  /**
+   * Con un pedido listo y el mismo pagador solo reabre la ventana (ni otro pedido ni otra consulta al servidor). Si no, crea el pedido,
+   * inicia el Paybox (o lo recarga con `Data.reload` si ya estaba iniciado) y lo abre.
+   */
   const submit = useCallback(async (payer: Payer) => {
+    if (readyPayer.current && currentIntent.current && samePayer(payer, readyPayer.current)) {
+      setNotice(null);
+      launch();
+      return;
+    }
+    leaveReady();
     setError(null);
     setNotice(null);
     setPhase('loading');
@@ -320,20 +420,21 @@ export function usePagoPluxCheckout({ purpose, ref, nonce, signedIn, resumeInten
         box.init(data);
         initialized.current = true;
       }
+      readyPayer.current = { ...payer };
       setPhase('ready');
+      launch();
     } catch (e) {
       if (!alive.current) return;
       const existing = inProgressIntent(e);
       if (existing) { void resume(existing, 'inProgress'); return; }
       fail(toCheckoutError(e));
     }
-  }, [purpose, ref, signedIn, nonce, onAuthorize, fail, resume]);
+  }, [purpose, ref, signedIn, nonce, onAuthorize, fail, resume, launch, leaveReady]);
 
-  /** Abre el modal: el Paybox vigila el botón oculto `#pay`. */
+  /** Abre a mano la ventana del pedido listo (el botón de respaldo de `manualOpen`): el Paybox vigila el botón oculto `#pay`. */
   const open = useCallback(() => {
-    if (phase !== 'ready') return;
-    document.getElementById('pay')?.click();
-  }, [phase]);
+    if (readyPayer.current) launch();
+  }, [launch]);
 
-  return { phase, error, notice, intentId, submit, open, restart };
+  return { phase, error, notice, intentId, manualOpen, submit, open, restart };
 }

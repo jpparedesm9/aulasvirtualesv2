@@ -1,0 +1,216 @@
+import { act, renderHook, waitFor } from '@/test/render';
+import { loadPaybox } from './paybox-loader';
+import type { Payer, PayboxResponse } from './types';
+import { usePagoPluxCheckout, type CheckoutOptions } from './hooks';
+
+vi.mock('./paybox-loader', async (original) => ({
+  ...(await original<typeof import('./paybox-loader')>()), loadPaybox: vi.fn(async () => undefined), removePaybox: vi.fn(),
+}));
+
+const SCRIPTS = { jquery: 'https://code.jquery.com/jquery-3.4.1.min.js', paybox: 'https://sandbox-paybox.pagoplux.com/paybox/index_angular.js' };
+const INTENT_A = '3f0c9a52-7d1e-4b6a-9c2f-0e8d7b6a5c4d';
+const INTENT_B = '8a7b6c5d-4e3f-4a1b-8c9d-0e1f2a3b4c5d';
+const PAYER: Payer = { identification: '1710034065', name: 'Ana Pérez', phone: '0991234567', address: 'Av. Amazonas N34', email: 'ana@x.test' };
+const PAGAR_URL = '/pagar?purpose=PLAN&ref=BASIC%3AMONTHLY&return=%2Fadmin%2Fbilling';
+
+interface Call { url: string; method: string }
+/** Cada POST de pedido devuelve el siguiente id de `ids` (el último se repite); el reclamo y el estado responden `status` del pedido. */
+function mockApi({ ids = [INTENT_A, INTENT_B], status = 'CLAIMED' }: { ids?: string[]; status?: string } = {}) {
+  const calls: Call[] = [];
+  let created = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const method = init?.method ?? 'GET';
+    const url = String(input);
+    calls.push({ url, method });
+    if (method === 'POST' && url.endsWith('/pagoplux/intents')) {
+      const intentId = ids[Math.min(created++, ids.length - 1)]!;
+      return Response.json({ intentId, environment: 'sandbox', scripts: SCRIPTS, data: { PayboxDescription: 'Plan Básico' } });
+    }
+    const id = method === 'POST' && url === '/bff/public/pagoplux/claim' ? JSON.parse(String(init!.body)).intentId : url.split('/').pop();
+    return Response.json({ id, status, purpose: 'PLAN' });
+  });
+  return calls;
+}
+const intentPosts = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/pagoplux/intents'));
+
+/**
+ * Las anclas que pinta la vista: `#pay` (el Paybox lo vigila) y `#modalPaybox` (donde pinta su ventana). Con `paints`, cada clic en
+ * `#pay` pinta la ventana, como el script real; sin él, el clic no abre nada (el Paybox aún no enganchó el botón).
+ */
+function anchors({ paints = true }: { paints?: boolean } = {}) {
+  const modal = document.createElement('div');
+  modal.id = 'modalPaybox';
+  const pay = document.createElement('button');
+  pay.id = 'pay';
+  pay.type = 'button';
+  const clicks = vi.fn(() => { if (paints) modal.appendChild(document.createElement('div')); });
+  pay.addEventListener('click', clicks);
+  document.body.append(modal, pay);
+  return { modal, pay, clicks };
+}
+
+const fakeData = () => ({ init: vi.fn(), reload: vi.fn() });
+type Init = { onAuthorize: (r: PayboxResponse) => void };
+
+function renderCheckout(options: Partial<CheckoutOptions> = {}) {
+  return renderHook(() => usePagoPluxCheckout({ purpose: 'PLAN', ref: 'BASIC:MONTHLY', nonce: 'n0nce', signedIn: true, pollMs: 5, pollTimeoutMs: 400, openTimeoutMs: 60, ...options }));
+}
+
+describe('usePagoPluxCheckout', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(loadPaybox).mockReset().mockResolvedValue(undefined);
+    window.Data = fakeData();
+    window.history.replaceState(null, '', PAGAR_URL);
+    window.sessionStorage.clear();
+  });
+  afterEach(() => {
+    delete window.Data;
+    document.body.innerHTML = '';
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('opensThePayboxWithoutASecondClick', async () => {
+    mockApi();
+    const { clicks } = anchors();
+    const { result } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    expect(result.current.phase).toBe('ready');
+    expect(window.Data!.init).toHaveBeenCalledTimes(1);
+    // el clic en #pay llega solo, en el siguiente cuadro: sin pantalla intermedia ni un segundo clic de la persona
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    // la ventana se pintó: no hay respaldo manual ni un clic de más, ni siquiera pasado el tiempo de espera
+    await act(() => new Promise((r) => setTimeout(r, 120)));
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect(result.current.manualOpen).toBe(false);
+    expect(result.current.phase).toBe('ready');
+  });
+
+  it('fallsBackToManualOpenAfterTimeout', async () => {
+    const calls = mockApi();
+    const { modal, clicks } = anchors({ paints: false });
+    const { result } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    expect(result.current.manualOpen).toBe(false);
+    await waitFor(() => expect(result.current.manualOpen).toBe(true));
+    // la fase no cambia: sigue habiendo un pedido listo y la vista ofrece abrir la ventana a mano
+    expect(result.current.phase).toBe('ready');
+    expect(result.current.error).toBeNull();
+    expect(clicks).toHaveBeenCalled();
+    // el clic manual abre la ventana: el respaldo deja de hacer falta
+    clicks.mockImplementation(() => { modal.appendChild(document.createElement('div')); });
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.manualOpen).toBe(false));
+    expect(intentPosts(calls)).toHaveLength(1);
+  });
+
+  it('samePayerReopensWithoutNewIntent', async () => {
+    const calls = mockApi();
+    const { modal, clicks } = anchors();
+    const { result } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    // la persona cerró la ventana sin pagar (el Paybox la vacía) y vuelve a pulsar con los mismos datos, aunque con espacios de más
+    modal.replaceChildren();
+    await act(() => result.current.submit({ ...PAYER, name: ' Ana Pérez ', email: 'ana@x.test  ' }));
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(2));
+    expect(intentPosts(calls)).toHaveLength(1);
+    expect(window.Data!.init).toHaveBeenCalledTimes(1);
+    expect(window.Data!.reload).not.toHaveBeenCalled();
+    expect(result.current.intentId).toBe(INTENT_A);
+    expect(result.current.phase).toBe('ready');
+  });
+
+  it('changedPayerCreatesNewIntentAndReloads', async () => {
+    const calls = mockApi();
+    const { clicks } = anchors();
+    const { result } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    await act(() => result.current.submit({ ...PAYER, phone: '0987654321' }));
+    expect(intentPosts(calls)).toHaveLength(2);
+    expect(window.Data!.init).toHaveBeenCalledTimes(1);
+    expect(window.Data!.reload).toHaveBeenCalledTimes(1);
+    expect(typeof (vi.mocked(window.Data!.reload).mock.calls[0]![0] as unknown as Init).onAuthorize).toBe('function');
+    expect(result.current.intentId).toBe(INTENT_B);
+    expect(new URLSearchParams(window.location.search).get('intent')).toBe(INTENT_B);
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(2));
+    expect(result.current.phase).toBe('ready');
+  });
+
+  it('rejectedCallbackKeepsReady', async () => {
+    const calls = mockApi();
+    const { modal, clicks } = anchors();
+    const { result } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    act(() => data.onAuthorize({ status: 'failed', id_transaccion: 'tx-1' }));
+    // el pedido sigue listo y la vista muestra el aviso con el mismo botón: nada se reclama
+    expect(result.current.phase).toBe('ready');
+    expect(result.current.error).toEqual({ kind: 'callback' });
+    expect(calls.some((c) => c.url.includes('claim'))).toBe(false);
+    // reintentar con los mismos datos reabre el mismo pedido y quita el aviso
+    modal.replaceChildren();
+    await act(() => result.current.submit(PAYER));
+    expect(result.current.error).toBeNull();
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(2));
+    expect(intentPosts(calls)).toHaveLength(1);
+    // un pago aceptado en el reintento sí se reclama sobre ese mismo pedido
+    act(() => data.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-2' }));
+    expect(result.current.phase).toBe('processing');
+    await waitFor(() => expect(calls.some((c) => c.url === '/bff/public/pagoplux/claim')).toBe(true));
+  });
+
+  it('restartFromExpired', async () => {
+    mockApi({ status: 'EXPIRED' });
+    anchors();
+    const { result } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
+    act(() => data.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-1' }));
+    await waitFor(() => expect(result.current.phase).toBe('expired'));
+    act(() => result.current.restart());
+    expect(result.current.phase).toBe('form');
+    expect(result.current.intentId).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(new URLSearchParams(window.location.search).has('intent')).toBe(false);
+    // el pedido nuevo usa el Paybox ya iniciado
+    await act(() => result.current.submit(PAYER));
+    expect(window.Data!.reload).toHaveBeenCalledTimes(1);
+    expect(result.current.phase).toBe('ready');
+  });
+
+  it('opening never throws without the anchors and still falls back to the manual button', async () => {
+    mockApi();
+    const { result } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    await waitFor(() => expect(result.current.manualOpen).toBe(true));
+    expect(() => act(() => result.current.open())).not.toThrow();
+    expect(result.current.phase).toBe('ready');
+  });
+
+  it('unmounting cancels a pending opening', async () => {
+    mockApi();
+    const { clicks } = anchors({ paints: false });
+    const { result, unmount } = renderCheckout();
+    await act(() => result.current.submit(PAYER));
+    unmount();
+    await new Promise((r) => setTimeout(r, 120));
+    expect(clicks).not.toHaveBeenCalled();
+  });
+
+  it('a payment in progress stops watching the opening', async () => {
+    mockApi();
+    const { clicks } = anchors({ paints: false });
+    const { result } = renderCheckout({ openTimeoutMs: 400 });
+    await act(() => result.current.submit(PAYER));
+    await waitFor(() => expect(clicks).toHaveBeenCalledTimes(1));
+    const data = vi.mocked(window.Data!.init).mock.calls[0]![0] as unknown as Init;
+    act(() => data.onAuthorize({ status: 'succeeded', id_transaccion: 'tx-1' }));
+    // ni el clic de reintento ni el respaldo manual llegan una vez que hay un pago que esperar
+    await act(() => new Promise((r) => setTimeout(r, 500)));
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect(result.current.manualOpen).toBe(false);
+  });
+});

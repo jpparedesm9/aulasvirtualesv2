@@ -23,6 +23,7 @@ export interface CheckoutViewProps {
   resumeIntent?: string;
   pollMs?: number;
   pollTimeoutMs?: number;
+  openTimeoutMs?: number;
 }
 
 type PayerField = keyof Payer;
@@ -55,22 +56,22 @@ function validate(v: Payer): Partial<Record<PayerField, ErrorKey>> {
  * pestaña solo el `id_transaccion` aún sin reclamar (ver el hook). Éxito, revisión o caducidad los decide el servidor, nunca el callback
  * del Paybox.
  */
-export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, prefill, resumeIntent, pollMs, pollTimeoutMs }: CheckoutViewProps) {
+export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, prefill, resumeIntent, pollMs, pollTimeoutMs, openTimeoutMs }: CheckoutViewProps) {
   const t = useTranslations('pagar');
   const tc = useTranslations('common');
   const back = safeReturn(returnTo);
-  const { phase, error, notice, submit, open, restart } = usePagoPluxCheckout({ purpose, ref: purposeRef, nonce, signedIn, resumeIntent, pollMs, pollTimeoutMs });
+  const { phase, error, notice, manualOpen, submit, open, restart } = usePagoPluxCheckout({ purpose, ref: purposeRef, nonce, signedIn, resumeIntent, pollMs, pollTimeoutMs, openTimeoutMs });
   const [values, setValues] = useState<Payer>({
     identification: prefill?.identification ?? '', name: prefill?.name ?? '', phone: prefill?.phone ?? '', address: prefill?.address ?? '', email: prefill?.email ?? '',
   });
   const [errors, setErrors] = useState<Partial<Record<PayerField, ErrorKey>>>({});
   const resultRef = useRef<HTMLDivElement>(null);
-  const payRef = useRef<HTMLButtonElement>(null);
   const focusForm = useRef(false);
-  const showForm = phase === 'form' || phase === 'loading' || (phase === 'error' && error?.kind !== 'timeout');
+  // con el pedido listo (`ready`) el formulario sigue visible: el Paybox se abre solo y el mismo botón lo reabre si se cierra
+  const showForm = phase === 'form' || phase === 'loading' || phase === 'ready' || (phase === 'error' && error?.kind !== 'timeout');
 
-  // Al cambiar de fase se desmonta lo que tenía el foco (el formulario, «Pagar», «Empezar de nuevo»): el foco pasa al resultado, a
-  // «Pagar» o al primer campo, en lugar de perderse en <body>. Si sigue en un elemento vivo (p. ej. el modal del Paybox) no se toca.
+  // Al cambiar de fase se desmonta lo que tenía el foco (el formulario, «Empezar de nuevo»): el foco pasa al resultado o al primer campo,
+  // en lugar de perderse en <body>. Si sigue en un elemento vivo (p. ej. el modal del Paybox) no se toca.
   useEffect(() => {
     if (showForm) {
       if (focusForm.current) {
@@ -81,7 +82,7 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
     }
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
-    (phase === 'ready' ? payRef.current : resultRef.current)?.focus();
+    resultRef.current?.focus();
   }, [phase, showForm]);
 
   // un 422 que nombra un dato del pagador: el foco va a ese campo, que la vista marca como inválido
@@ -113,7 +114,8 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
     if (key) return t(`errors.${key}`);
     return error?.kind === 'invalid' && error.field === f ? t(`errors.payerField.${error.field}`) : undefined;
   };
-  const errorAlert = phase === 'error' && error ? (
+  // con el pedido listo, el único error posible es un `onAuthorize` sin `succeeded` (`callback`): se avisa y el formulario sigue igual
+  const errorAlert = (phase === 'error' || phase === 'ready') && error ? (
     <Alert tone="danger" action={error.restartable ? (
       <div className="grid gap-4">
         <p>{t('restartHelp')}</p>
@@ -144,6 +146,13 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
           <Button type="submit" size="lg" loading={phase === 'loading'} className="w-full">{t('continue')}</Button>
         </form>
       ) : null}
+      {/* respaldo: el Paybox no pintó su ventana tras el clic programado; se abre con un clic de la persona */}
+      {phase === 'ready' && manualOpen ? (
+        <div className="grid gap-5">
+          <p className="text-sm text-fg-default">{t('ready')}</p>
+          <Button type="button" size="lg" onClick={open} className="w-full">{t('pay')}</Button>
+        </div>
+      ) : null}
 
       {phase === 'loading' ? <p className="sr-only" role="status">{t('loading')}</p> : null}
       {showForm ? null : (
@@ -154,12 +163,6 @@ export function CheckoutView({ purpose, purposeRef, returnTo, nonce, signedIn, p
             <div role="status" className="flex items-start gap-4 text-sm text-fg-default">
               <Spinner className="mt-0.5" />
               <p>{t('resuming')}</p>
-            </div>
-          ) : null}
-          {phase === 'ready' ? (
-            <div className="grid gap-5">
-              <p className="text-sm text-fg-default">{t('ready')}</p>
-              <Button ref={payRef} type="button" size="lg" onClick={open} className="w-full">{t('pay')}</Button>
             </div>
           ) : null}
           {phase === 'processing' ? (
