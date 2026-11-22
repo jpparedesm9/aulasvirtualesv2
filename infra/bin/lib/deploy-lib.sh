@@ -12,7 +12,8 @@
 #   WAIT_TIMEOUT / WAIT_INTERVAL   tope y periodo, en segundos, de las esperas (300 / 5)
 #   FLYWAY_VERSION_OVERRIDE        versión de Flyway aplicada, sin consultar la base (pruebas)
 #   IMAGE_REGISTRY_REPO  imagen del backend en el registro, sin etiqueta (p. ej. ghcr.io/<cuenta>/<nombre>);
-#                   si no está en el entorno se lee del .env. Solo la usa deploy.sh en su modo por defecto.
+#                   si no está en el entorno se lee del .env. La usan deploy.sh en su modo por defecto y
+#                   rollback.sh cuando le falta la imagen local y la descarga.
 #   BACKUP_DIR      dónde buscar los dumps pre-deploy-* al sugerir un restore (rollback.sh)
 
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,7 +34,9 @@ source "$LIB_DIR/common.sh"
 source "$LIB_DIR/migrations.sh"
 
 IMAGE_REPO="aulasvirtuales/backend"
-REVISION_LABEL="org.opencontainers.image.revision"
+# Marca de commit que se comprueba. Es propia del proyecto (la pone release.sh): una marca OCI como
+# org.opencontainers.image.revision la puede heredar la imagen base y haría fallar las imágenes locales.
+REVISION_LABEL="cloud.aulasvirtuales.revision"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-300}"
 WAIT_INTERVAL="${WAIT_INTERVAL:-5}"
 LOCK_HELD=0
@@ -88,7 +91,7 @@ verify_image() {
     return 1
   fi
   if [ "$mode" = arch ]; then return 0; fi
-  expected="$(git -C "$APP_DIR" rev-parse "$tag^{commit}" 2>/dev/null)" || expected=""
+  expected="$(git -C "$APP_DIR" rev-parse --verify -q "refs/tags/$tag^{commit}" 2>/dev/null)" || expected=""
   if [ -z "$expected" ]; then
     log "no se pudo resolver el commit de la etiqueta $tag para comprobar la imagen $ref"
     return 1
@@ -115,8 +118,17 @@ verify_image() {
 }
 
 # registry_has <etiqueta>: la etiqueta existe en el registro (y este servidor puede leerlo). Sin salida.
+# Si no, deja en REGISTRY_ERR la última línea no vacía del stderr de docker (vacía si no dijo nada): es
+# lo que distingue «no publicada» de una sesión caducada, un fallo de DNS o de proxy.
+REGISTRY_ERR=""
 registry_has() {
-  docker manifest inspect "$(registry_repo):$1" >/dev/null 2>&1
+  local err
+  if err="$(docker manifest inspect "$(registry_repo):$1" 2>&1 >/dev/null)"; then
+    REGISTRY_ERR=""
+    return 0
+  fi
+  REGISTRY_ERR="$(printf '%s\n' "$err" | sed '/^[[:space:]]*$/d' | tail -n 1)"
+  return 1
 }
 
 # fetch_image <etiqueta>: descarga <registro>:<etiqueta>, la comprueba y la reetiqueta como

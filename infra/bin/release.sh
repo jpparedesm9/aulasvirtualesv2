@@ -11,7 +11,8 @@
 #   2. git fetch --tags del remoto y la etiqueta local apunta al mismo commit que la del remoto
 #   3. si la etiqueta ya está en el registro, se niega (--force la pisa)
 #   4. copia limpia y desechable de la etiqueta (git worktree), que se borra al salir pase lo que pase
-#   5. docker buildx build de backend/ con las marcas de revisión, versión y origen
+#   5. docker buildx build de backend/ con la marca propia de commit (cloud.aulasvirtuales.revision, la que
+#      comprueba el servidor) y las marcas OCI de revisión, versión y origen
 #   6. la imagen construida tiene la arquitectura pedida
 #   7. docker push y resumen
 #   --force    permite publicar una etiqueta que ya existe en el registro
@@ -111,8 +112,8 @@ main() {
     log "1. comprueba git, docker y docker buildx"
     log "2. git fetch --tags $REMOTE y comprueba que $TAG apunta al mismo commit en el clon y en $REMOTE"
     log "3. docker manifest inspect $REF (si responde, se niega salvo --force)"
-    log "4. copia desechable: git worktree add --detach <temporal>/src $TAG"
-    log "5. docker buildx build --platform $PLATFORM --provenance=false --sbom=false --label org.opencontainers.image.revision=<commit> --label org.opencontainers.image.version=$TAG [--label org.opencontainers.image.source=<url>] --load -t $REF <temporal>/src/backend"
+    log "4. copia desechable: git worktree add --detach <temporal>/src refs/tags/$TAG^{commit}"
+    log "5. docker buildx build --platform $PLATFORM --provenance=false --sbom=false --label cloud.aulasvirtuales.revision=<commit> --label org.opencontainers.image.revision=<commit> --label org.opencontainers.image.version=$TAG [--label org.opencontainers.image.source=<url>] --load -t $REF <temporal>/src/backend"
     log "6. docker image inspect: la arquitectura de la imagen es $ARCH"
     log "7. docker push $REF"
     return 0
@@ -135,8 +136,8 @@ main() {
   err="$(git -C "$REPO_DIR" fetch -q --tags "$REMOTE" 2>&1)" ||
     log "aviso: git fetch --tags $REMOTE falló (se sigue y se compara la etiqueta con $REMOTE): $(printf '%s' "$err" | scrub)"
   local COMMIT
-  COMMIT="$(git -C "$REPO_DIR" rev-parse --verify -q "$TAG^{commit}")" ||
-    die "la etiqueta $TAG no existe en el clon local (ni en $REMOTE)"
+  COMMIT="$(git -C "$REPO_DIR" rev-parse --verify -q "refs/tags/$TAG^{commit}")" ||
+    die "la etiqueta $TAG no existe en el clon local"
   local listing remote_commit
   listing="$(git -C "$REPO_DIR" ls-remote "$REMOTE" "refs/tags/$TAG" "refs/tags/$TAG^{}" 2>"$WORK/ls-remote.err")" ||
     die "no se pudo consultar $REMOTE: $(scrub < "$WORK/ls-remote.err")"
@@ -158,14 +159,18 @@ main() {
 
   # 4. Copia limpia y desechable de la etiqueta.
   WT_ADDED=1
-  git -C "$REPO_DIR" worktree add -q --detach "$WORK/src" "$TAG" || die "no se pudo crear la copia desechable de $TAG"
+  git -C "$REPO_DIR" worktree add -q --detach "$WORK/src" "refs/tags/$TAG^{commit}" || die "no se pudo crear la copia desechable de $TAG"
   [ -f "$WORK/src/backend/Dockerfile" ] || die "$TAG no tiene backend/Dockerfile"
 
   # 5. Compilación.
   local remote_url source_url
   remote_url="$(git -C "$REPO_DIR" config --get "remote.$REMOTE.url" 2>/dev/null || true)"
   source_url="$(repo_https_url "$remote_url")"
+  # cloud.aulasvirtuales.revision es la marca que comprueban deploy.sh y rollback.sh: es propia del
+  # proyecto porque las OCI (org.opencontainers.image.*) las puede heredar la imagen base. Las OCI se
+  # ponen igual (GHCR enlaza el paquete con el repositorio por image.source).
   local build=(buildx build --platform "$PLATFORM" --provenance=false --sbom=false
+    --label "cloud.aulasvirtuales.revision=$COMMIT"
     --label "org.opencontainers.image.revision=$COMMIT"
     --label "org.opencontainers.image.version=$TAG")
   [ -z "$source_url" ] || build+=(--label "org.opencontainers.image.source=$source_url")

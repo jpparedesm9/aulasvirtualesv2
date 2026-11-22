@@ -16,6 +16,26 @@ trap 'rm -rf "$TMP"' EXIT
 command -v git >/dev/null 2>&1 || { echo "Falta git" >&2; exit 1; }
 REAL_GIT="$(command -v git)"
 
+# Todos los escenarios corren con un locale UTF-8 (el de una terminal normal de Mac): con él, en bash 3.2,
+# los rangos como [a-z] siguen el orden del locale y un validador sin LC_ALL=C aceptaría mayúsculas o
+# letras acentuadas. Se usa el primero que exista; el alpine de in-docker.sh (musl) no trae `locale`
+# y acepta C.UTF-8.
+TEST_LOCALE=""
+if command -v locale >/dev/null 2>&1; then
+  # En una variable y con case: `locale -a | grep -q` falla con pipefail cuando grep corta la tubería.
+  LOCALES="$(locale -a 2>/dev/null || true)"
+  for l in en_US.UTF-8 en_US.utf8 C.UTF-8 C.utf8; do
+    case "
+$LOCALES
+" in *"
+$l
+"*) TEST_LOCALE="$l"; break ;; esac
+  done
+else
+  TEST_LOCALE=C.UTF-8
+fi
+[ -n "$TEST_LOCALE" ] || echo "aviso: no hay ningún locale UTF-8 instalado; los escenarios corren con el locale del entorno" >&2
+
 PASS=0
 FAILS=0
 t() { # t "descripción" comando...
@@ -82,7 +102,7 @@ scenario() {
 # run <argumentos de release.sh>: deja LAST_OUT (stdout+stderr) y LAST_RC.
 run() {
   LAST_RC=0
-  LAST_OUT="$(env -u IMAGE_REGISTRY_REPO \
+  LAST_OUT="$(env -u IMAGE_REGISTRY_REPO LC_ALL="$TEST_LOCALE" \
     REPO_DIR="$S/repo" CALLS_LOG="$S/calls.log" TMPDIR="$S/tmp" PATH="$FAKE:$PATH" \
     ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
     bash "$BIN/release.sh" "$@" 2>&1)" || LAST_RC=$?
@@ -114,6 +134,7 @@ t "[ok] compila para --platform linux/amd64" has 'docker buildx build .*--platfo
 t "[ok] sin procedencia (--provenance=false)" has 'docker buildx build .*--provenance=false'
 t "[ok] sin SBOM (--sbom=false)" has 'docker buildx build .*--sbom=false'
 t "[ok] marca revision = commit de la etiqueta" has "docker buildx build .*--label org\\.opencontainers\\.image\\.revision=$SHA100( |\$)"
+t "[ok] marca propia cloud.aulasvirtuales.revision = commit de la etiqueta (la que comprueba el servidor)" has "docker buildx build .*--label cloud\\.aulasvirtuales\\.revision=$SHA100( |\$)"
 t "[ok] marca version = etiqueta" has 'docker buildx build .*--label org\.opencontainers\.image\.version=v1\.0\.0( |$)'
 t "[ok] -t registro:etiqueta" has 'docker buildx build .*-t ghcr\.io/test/backend:v1\.0\.0 '
 t "[ok] --load (la imagen se comprueba antes de subirla)" has 'docker buildx build .*--load'
@@ -123,7 +144,7 @@ t "[ok] comprueba la arquitectura ANTES de subir" before 'docker image inspect .
 t "[ok] compila ANTES de comprobar la arquitectura" before 'docker buildx build' 'docker image inspect .*Architecture'
 t "[ok] sube registro:etiqueta" has 'docker push ghcr\.io/test/backend:v1\.0\.0$'
 t "[ok] trae las etiquetas del origen antes de compilar" before 'git .*fetch .*--tags origin' 'docker buildx build'
-t "[ok] la copia desechable se crea de la etiqueta" has 'git .*worktree add .*--detach .* v1\.0\.0$'
+t "[ok] la copia desechable se crea de la etiqueta (refs/tags/)" has 'git .*worktree add .*--detach .* refs/tags/v1\.0\.0\^\{commit\}$'
 t "[ok] no queda ningún árbol de trabajo extra" one_worktree
 t "[ok] no quedan temporales" no_temps
 t "[ok] imprime el digest" out_has 'sha256:0123456789abcdef'
@@ -136,7 +157,17 @@ EXTRA_ENV+=(FAKE_MANIFEST_MISSING=1)
 run v1.1.0
 t "[anotada] sale con 0" rc_is 0
 t "[anotada] la marca revision es el commit" has "--label org\\.opencontainers\\.image\\.revision=$SHA110( |\$)"
+t "[anotada] la marca propia es el commit" has "--label cloud\\.aulasvirtuales\\.revision=$SHA110( |\$)"
 t "[anotada] no es el objeto de la etiqueta" nolines "$OBJ110"
+
+# Una referencia refs/v1.0.0 (no una etiqueta) gana a la etiqueta si se resuelve «v1.0.0^{commit}» a secas.
+scenario ref-ambigua
+"$REAL_GIT" -C "$S/repo" update-ref refs/v1.0.0 "$SHA110"
+EXTRA_ENV+=(FAKE_MANIFEST_MISSING=1)
+run v1.0.0
+t "[ref ambigua] publica la etiqueta (sale con 0)" rc_is 0
+t "[ref ambigua] la marca es el commit de refs/tags/v1.0.0" has "--label cloud\\.aulasvirtuales\\.revision=$SHA100( |\$)"
+t "[ref ambigua] nunca usa el commit de refs/v1.0.0" nolines "revision=$SHA110"
 
 # === 3. la etiqueta no es la misma en origen ===============================================================
 scenario distinta
@@ -220,7 +251,7 @@ t "[subida falla] un solo árbol de trabajo" one_worktree
 # === 6. interrupción: la copia desechable se borra y el código de salida no se pierde ====================
 scenario interrumpida
 EXTRA_ENV+=(FAKE_MANIFEST_MISSING=1 FAKE_BUILD_SLEEP=2)
-env -u IMAGE_REGISTRY_REPO REPO_DIR="$S/repo" CALLS_LOG="$S/calls.log" TMPDIR="$S/tmp" PATH="$FAKE:$PATH" \
+env -u IMAGE_REGISTRY_REPO LC_ALL="$TEST_LOCALE" REPO_DIR="$S/repo" CALLS_LOG="$S/calls.log" TMPDIR="$S/tmp" PATH="$FAKE:$PATH" \
   "${EXTRA_ENV[@]}" bash "$BIN/release.sh" v1.0.0 >"$S/out.txt" 2>&1 &
 RPID=$!
 i=0; while ! grep -q 'buildx build' "$S/calls.log" && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
@@ -243,14 +274,29 @@ EXTRA_ENV=(IMAGE_REGISTRY_REPO=ghcr.io/Test/Backend)
 run v1.0.0
 t "[registro con mayúsculas] se niega" rc_not0
 t "[registro con mayúsculas] no ejecuta nada" empty_log
+: > "$S/calls.log"
 EXTRA_ENV=(IMAGE_REGISTRY_REPO=ghcr.io/test/backend:v1)
 run v1.0.0
 t "[registro con etiqueta] se niega" rc_not0
 t "[registro con etiqueta] no ejecuta nada" empty_log
+for bad in 'ghcr.io/test/backend/' 'ghcr.io/test/back end' 'ghcr.io/tést/x' '-x/y' '/x/y' '.x/y' 'ghcr.io//x'; do
+  : > "$S/calls.log"
+  EXTRA_ENV=(IMAGE_REGISTRY_REPO="$bad")
+  run v1.0.0
+  t "[registro mal escrito: $bad] se niega" rc_not0
+  t "[registro mal escrito: $bad] no ejecuta nada" empty_log
+done
 scenario tag-mala
 run '../x'
 t "[etiqueta inválida] se niega" rc_not0
 t "[etiqueta inválida] no ejecuta nada" empty_log
+for bad in 'v1 0' 'vñ1'; do
+  scenario tag-rara
+  run "$bad"
+  t "[etiqueta no válida: $bad] se niega" rc_not0
+  t "[etiqueta no válida: $bad] no ejecuta nada" empty_log
+done
+scenario tag-mala2
 run
 t "[sin etiqueta] se niega" rc_not0
 t "[sin etiqueta] no ejecuta nada" empty_log
@@ -268,14 +314,17 @@ t "[dry-run] sale con 0" rc_is 0
 t "[dry-run] no ejecuta nada (ni git fetch ni docker)" empty_log
 t "[dry-run] imprime docker push" out_has 'docker push ghcr\.io/test/backend:v1\.0\.0'
 t "[dry-run] imprime la compilación" out_has 'buildx build'
+t "[dry-run] imprime la marca propia de commit" out_has 'cloud\.aulasvirtuales\.revision=<commit>'
 t "[dry-run] no crea árboles ni temporales" no_temps
 # Desde otro directorio y por ruta relativa: REPO_DIR por defecto es la raíz git del propio script.
 LAST_RC=0
-LAST_OUT="$(cd "$BIN/.." && env -u IMAGE_REGISTRY_REPO -u REPO_DIR CALLS_LOG="$S/calls.log" PATH="$FAKE:$PATH" \
+LAST_OUT="$(cd "$BIN/.." && env -u IMAGE_REGISTRY_REPO -u REPO_DIR LC_ALL="$TEST_LOCALE" CALLS_LOG="$S/calls.log" PATH="$FAKE:$PATH" \
   IMAGE_REGISTRY_REPO=ghcr.io/test/backend bash bin/release.sh v1.0.0 --dry-run 2>&1)" || LAST_RC=$?
-EXPECT_ROOT="$("$REAL_GIT" -C "$BIN" rev-parse --show-toplevel)"
+# Si git falla aquí, que fallen las aserciones (no que set -e corte la suite sin resumen).
+EXPECT_ROOT="$("$REAL_GIT" -C "$BIN" rev-parse --show-toplevel 2>/dev/null)" || EXPECT_ROOT=""
 t "[dry-run, ruta relativa] sale con 0" rc_is 0
-t "[dry-run, ruta relativa] REPO_DIR es la raíz del repositorio del script" out_has "$EXPECT_ROOT"
+t "[dry-run, ruta relativa] se pudo calcular la raíz esperada" test -n "$EXPECT_ROOT"
+t "[dry-run, ruta relativa] REPO_DIR es la raíz del repositorio del script" out_has "${EXPECT_ROOT:-(sin raíz esperada)}"
 
 # === 9. marca source y credenciales ========================================================================
 # El remoto «es» GitHub (con credenciales dentro de la URL) y git lo redirige al origen local con insteadOf.
@@ -310,6 +359,18 @@ t "[github, remoto inalcanzable] no filtra la clave" out_hasnt 'secreto'
   t "[repo_https_url] ruta local: vacío" check '/ruta/local' ''
   t "[repo_https_url] otro anfitrión: vacío" check 'https://gitlab.com/c/r.git' ''
   t "[repo_https_url] sin cuenta: vacío" check 'https://github.com/r.git' ''
+  # scrub: quita usuario y clave de las URL que git escribe en sus errores.
+  scrubbed() { [ "$(printf '%s\n' "$1" | scrub)" = "$2" ]; }
+  t "[scrub] quita usuario y clave de la URL" scrubbed 'fatal: https://u:secreto@host/x no responde' 'fatal: https://host/x no responde'
+  # Validadores, directamente y con el locale UTF-8 de los escenarios.
+  export LC_ALL="$TEST_LOCALE"
+  t "[valid_tag, UTF-8] rechaza vñ1" eval '! valid_tag vñ1'
+  t "[valid_tag, UTF-8] rechaza mayúsculas acentuadas (vÁ1)" eval '! valid_tag vÁ1'
+  t "[valid_tag, UTF-8] acepta v1.2.3-rc_1" valid_tag v1.2.3-rc_1
+  t "[valid_registry_repo, UTF-8] rechaza ghcr.io/tést/x" eval '! valid_registry_repo ghcr.io/tést/x'
+  t "[valid_registry_repo, UTF-8] rechaza ghcr.io/Test/Backend" eval '! valid_registry_repo ghcr.io/Test/Backend'
+  t "[valid_registry_repo, UTF-8] acepta ghcr.io/cuenta/nombre" valid_registry_repo ghcr.io/cuenta/nombre
+  t "[valid_registry_repo, UTF-8] acepta un host con puerto" valid_registry_repo localhost:5000/x/y
   echo "$PASS $FAILS" > "$TMP/counts"
 )
 read -r PASS FAILS < "$TMP/counts"

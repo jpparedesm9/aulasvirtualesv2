@@ -159,7 +159,7 @@ preflight_image() {
   valid_registry_repo "$repo" || die "IMAGE_REGISTRY_REPO no es válida: '$repo' (esperada: nombre sin etiqueta, en minúsculas, p. ej. ghcr.io/<cuenta>/<nombre>)"
   log "comprobando que $repo:$TAG está en el registro"
   registry_has "$TAG" \
-    || die "la imagen $repo:$TAG no está en el registro o este servidor no tiene sesión (docker login): publícala con 'make release TAG=$TAG' en tu máquina, o usa --build / --image <tar>"
+    || die "la imagen $repo:$TAG no está en el registro o este servidor no tiene sesión (docker login): publícala con 'make release TAG=$TAG' en tu máquina, o usa --build / --image <tar>${REGISTRY_ERR:+ (docker dijo: $REGISTRY_ERR)}"
 }
 
 checkout_tag() {

@@ -17,6 +17,26 @@ trap 'rm -rf "$TMP"' EXIT
 command -v git >/dev/null 2>&1 || { echo "Falta git" >&2; exit 1; }
 REAL_GIT="$(command -v git)"
 
+# Todos los escenarios corren con un locale UTF-8 (el de una terminal normal de Mac): con él, en bash 3.2,
+# los rangos como [a-z] siguen el orden del locale y un validador sin LC_ALL=C aceptaría mayúsculas o
+# letras acentuadas. Se usa el primero que exista; el alpine de in-docker.sh (musl) no trae `locale`
+# y acepta C.UTF-8.
+TEST_LOCALE=""
+if command -v locale >/dev/null 2>&1; then
+  # En una variable y con case: `locale -a | grep -q` falla con pipefail cuando grep corta la tubería.
+  LOCALES="$(locale -a 2>/dev/null || true)"
+  for l in en_US.UTF-8 en_US.utf8 C.UTF-8 C.utf8; do
+    case "
+$LOCALES
+" in *"
+$l
+"*) TEST_LOCALE="$l"; break ;; esac
+  done
+else
+  TEST_LOCALE=C.UTF-8
+fi
+[ -n "$TEST_LOCALE" ] || echo "aviso: no hay ningún locale UTF-8 instalado; los escenarios corren con el locale del entorno" >&2
+
 PASS=0
 FAILS=0
 t() { # t "descripción" comando...
@@ -67,6 +87,7 @@ case "$sub" in
   build|up)
     echo "#state $sub: env=$cur_env proc=${APP_VERSION:-}" >> "$CALLS_LOG"
     echo "#prev $sub: $(cat "$ENV_DIR/.previous" 2>/dev/null || echo none)" >> "$CALLS_LOG" ;;
+  tag) echo "#state tag: env=$cur_env" >> "$CALLS_LOG" ;;
 esac
 [ "$sub" != up ] || [ -z "${FAKE_UP_SLEEP:-}" ] || sleep "$FAKE_UP_SLEEP"
 case "$sub" in
@@ -80,7 +101,8 @@ case "$sub" in
     if [ "$last" = app ]; then n="${APP_REPLICAS:-$(grep '^APP_REPLICAS=' "$ENV_DIR/.env" | cut -d= -f2)}"; n="${n:-2}"; fi
     i=1; while [ "$i" -le "$n" ]; do echo "$last-$i"; i=$((i + 1)); done ;;
   inspect) echo "${FAKE_HEALTH:-healthy}" ;;
-  manifest) [ -z "${FAKE_MANIFEST_MISSING:-}" ] || exit 1 ;;
+  manifest)
+    [ -z "${FAKE_MANIFEST_MISSING:-}" ] || { [ -z "${FAKE_MANIFEST_ERR:-}" ] || echo "$FAKE_MANIFEST_ERR" >&2; exit 1; } ;;
   pull) [ -z "${FAKE_PULL_FAIL:-}" ] || exit 1 ;;
   rmi) exit "${FAKE_RMI_RC:-0}" ;;
   load) echo "Loaded image: ${FAKE_LOADED_REF:-aulasvirtuales/backend:fake-loaded}" ;;
@@ -91,10 +113,12 @@ case "$sub" in
         && ! grep -qE 'docker tag .* aulasvirtuales/backend:' "$CALLS_LOG"; then exit 1; fi
     case "$*" in
       *Architecture*) echo "${FAKE_ARCH:-amd64}" ;;
-      *image.revision*)
+      *cloud.aulasvirtuales.revision*)
         if [ "${FAKE_REVISION+set}" = set ]; then echo "$FAKE_REVISION"
-        else "$REAL_GIT" -C "$APP_DIR" rev-parse --verify -q "${ref##*:}^{commit}" || true; fi ;;
+        else "$REAL_GIT" -C "$APP_DIR" rev-parse --verify -q "refs/tags/${ref##*:}^{commit}" || true; fi ;;
       *.Id*) echo "${FAKE_IMAGE_ID:-sha256:fake}" ;;
+      # La marca OCI la puede heredar la imagen base: los scripts no deben mirarla.
+      *org.opencontainers.image.revision*) echo "${FAKE_OCI_REVISION:-}" ;;
     esac ;;
 esac
 exit 0
@@ -162,7 +186,7 @@ with_tags() { "$REAL_GIT" -C "$S/app" fetch -q --tags; }
 run() {
   local script="$1"; shift
   LAST_RC=0
-  LAST_OUT="$(printf '%s' "$STDIN_TEXT" | env -u IMAGE_REGISTRY_REPO \
+  LAST_OUT="$(printf '%s' "$STDIN_TEXT" | env -u IMAGE_REGISTRY_REPO LC_ALL="$TEST_LOCALE" \
     REAL_GIT="$REAL_GIT" APP_DIR="$S/app" ENV_DIR="$S/env" LOCK_DIR="$S/lock" BACKUP_SH="$FAKE/backup.sh" BACKUP_DIR="$S/backups" \
     BACKUP_ENV_FILE="$S/no-existe" CALLS_LOG="$S/calls.log" FLYWAY_VERSION_OVERRIDE="$FLYWAY" \
     WAIT_TIMEOUT=2 WAIT_INTERVAL=1 PATH="$FAKE:$PATH" \
@@ -214,6 +238,8 @@ t "[ok] al hacer el backup APP_VERSION del .env sigue siendo la anterior" has '^
 t "[ok] descarga ANTES del primer up" before "docker pull $REG:v0\\.0\\.2" 'docker compose .* up '
 t "[ok] reetiqueta con el nombre local" has "docker tag $REG:v0\\.0\\.2 aulasvirtuales/backend:v0\\.0\\.2$"
 t "[ok] al reetiquetar el .env sigue en la versión anterior" before "docker tag $REG" '^#state up: env=v0\.0\.2'
+t "[ok] al reetiquetar el .env vale exactamente la versión anterior" has '^#state tag: env=v0\.0\.1$'
+t "[ok] ningún reetiquetado ve ya la versión nueva en el .env" nolines '^#state tag: env=v0\.0\.2'
 t "[ok] quita el alias del registro" has "docker rmi $REG:v0\\.0\\.2$"
 t "[ok] no compila en el servidor" nolines 'docker compose .* build'
 t "[ok] primer up: --no-deps --scale app=1 app" has 'docker compose .* up -d --no-deps --scale app=1 app$'
@@ -308,17 +334,22 @@ t "[sin-registro] ofrece --build" out_has -- '--build'
 t "[sin-registro] antes de respaldo, checkout y registro" nolines '^backup|checkout|docker (pull|manifest)'
 t "[sin-registro] el .env no cambia" env_is v0.0.1
 scenario registro-mal-escrito
-for bad in 'ghcr.io/Test/Backend' 'ghcr.io/test/backend:v1' 'ghcr.io/test/backend/'; do
+for bad in 'ghcr.io/Test/Backend' 'ghcr.io/test/backend:v1' 'ghcr.io/test/backend/' 'ghcr.io/test/back end' \
+    'ghcr.io/tést/x' '-x/y' '/x/y' '.x/y' 'ghcr.io//x'; do
+  : > "$S/calls.log"
   set_registry "$bad"
   run deploy.sh v0.0.2 --yes
   t "[registro mal escrito: $bad] falla" rc_not0
   t "[registro mal escrito: $bad] sin respaldo ni docker" nolines '^backup|^docker'
 done
 scenario sin-publicar
-EXTRA_ENV=(FAKE_MANIFEST_MISSING=1)
+EXTRA_ENV=(FAKE_MANIFEST_MISSING=1 FAKE_MANIFEST_ERR='primera linea de ruido
+unauthorized: token de prueba caducado')
 run deploy.sh v0.0.2 --yes
 t "[sin-publicar] falla" rc_not0
 t "[sin-publicar] dice cómo publicar" out_has 'make release TAG=v0\.0\.2'
+t "[sin-publicar] incluye la última línea del stderr de docker manifest inspect" out_has 'unauthorized: token de prueba caducado'
+t "[sin-publicar] solo la última línea" out_hasnt 'primera linea de ruido'
 t "[sin-publicar] sin respaldo, checkout ni descarga" nolines '^backup|checkout|docker pull'
 t "[sin-publicar] el árbol sigue en v0.0.1" head_is v0.0.1
 scenario descarga-falla
@@ -497,7 +528,7 @@ scenario tar-sin-marca
 EXTRA_ENV=(FAKE_REVISION=)
 run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
 t "[tar-sin-marca] despliega con 0" rc_is 0
-t "[tar-sin-marca] avisa de la marca de commit que falta" out_has 'aviso: la imagen .* no trae la marca org\.opencontainers\.image\.revision'
+t "[tar-sin-marca] avisa de la marca de commit que falta" out_has 'aviso: la imagen .* no trae la marca cloud\.aulasvirtuales\.revision'
 t "[tar-sin-marca] APP_VERSION=v0.0.2" env_is v0.0.2
 scenario tar-con-marca
 : > "$S/imagen.tar"
@@ -520,6 +551,14 @@ run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
 t "[tar-pisa-sin-previa] falla" rc_not0
 t "[tar-pisa-sin-previa] quita la etiqueta que trajo el tar" has 'docker rmi aulasvirtuales/backend:v0\.0\.2$'
 t "[tar-pisa-sin-previa] no restaura ningún id" nolines 'docker tag sha256'
+# La marca OCI heredada de la imagen base no cuenta: sin la marca propia, --image avisa y sigue.
+scenario tar-oci-heredada
+: > "$S/imagen.tar"
+EXTRA_ENV=(FAKE_REVISION= FAKE_OCI_REVISION=deadbeef)
+run deploy.sh v0.0.2 --yes --image "$S/imagen.tar"
+t "[tar-oci-heredada] despliega con 0" rc_is 0
+t "[tar-oci-heredada] avisa de que falta la marca propia" out_has 'no trae la marca cloud\.aulasvirtuales\.revision'
+t "[tar-oci-heredada] no lee la marca OCI" nolines 'org\.opencontainers\.image\.revision'
 
 scenario unknown-tag
 run deploy.sh v9.9.9 --yes
@@ -530,6 +569,19 @@ scenario bad-tag
 run deploy.sh '../x' --yes
 t "[etiqueta con caracteres raros] falla" rc_not0
 t "[etiqueta con caracteres raros] no ejecuta nada" empty_log
+for bad in 'v0.0 2' 'vñ1'; do
+  scenario bad-tag-rara
+  run deploy.sh "$bad" --yes
+  t "[etiqueta no válida: $bad] falla" rc_not0
+  t "[etiqueta no válida: $bad] no ejecuta nada" empty_log
+done
+# Una referencia refs/v0.0.2 (no una etiqueta) gana a la etiqueta si se resuelve «v0.0.2^{commit}» a secas:
+# la comprobación de commit debe usar refs/tags/.
+scenario ref-ambigua
+"$REAL_GIT" -C "$S/app" update-ref refs/v0.0.2 "$("$REAL_GIT" -C "$ORIGIN" rev-parse v0.0.1)"
+run deploy.sh v0.0.2 --yes
+t "[ref ambigua] la comprobación de commit usa la etiqueta: despliega con 0" rc_is 0
+t "[ref ambigua] APP_VERSION=v0.0.2" env_is v0.0.2
 run deploy.sh
 t "[sin etiqueta] falla con uso" rc_not0
 run deploy.sh v0.0.2 --nada
@@ -661,7 +713,7 @@ t "[bloqueo] rollback.sh no ejecuta nada" empty_log
 # Segundo proceso concurrente de verdad: un `docker up` lento mantiene el primer despliegue dentro.
 scenario concurrent
 (
-  env -u IMAGE_REGISTRY_REPO REAL_GIT="$REAL_GIT" APP_DIR="$S/app" ENV_DIR="$S/env" LOCK_DIR="$S/lock" BACKUP_SH="$FAKE/backup.sh" BACKUP_DIR="$S/backups" \
+  env -u IMAGE_REGISTRY_REPO LC_ALL="$TEST_LOCALE" REAL_GIT="$REAL_GIT" APP_DIR="$S/app" ENV_DIR="$S/env" LOCK_DIR="$S/lock" BACKUP_SH="$FAKE/backup.sh" BACKUP_DIR="$S/backups" \
     BACKUP_ENV_FILE="$S/no-existe" CALLS_LOG="$S/calls.log" FLYWAY_VERSION_OVERRIDE=39 FAKE_UP_SLEEP=3 \
     WAIT_TIMEOUT=10 WAIT_INTERVAL=1 PATH="$FAKE:$PATH" bash "$BIN/deploy.sh" v0.0.2 --yes >"$S/first.out" 2>&1
 ) &
@@ -744,6 +796,24 @@ t "[rb-descarga-falla] el .env no cambia" env_is v0.0.2
 t "[rb-descarga-falla] el árbol sigue en v0.0.2" head_is v0.0.2
 t "[rb-descarga-falla] no hay up" nolines 'docker compose .* up '
 t "[rb-descarga-falla] ofrece --build" out_has -- '--build'
+scenario rb-descarga-commit "v0.0.2"; with_tags
+EXTRA_ENV=(FAKE_IMAGE_MISSING=1 FAKE_REVISION=deadbeef); FLYWAY=40
+run rollback.sh v0.0.1
+t "[rb-descarga-commit] descargada pero no pasa la comprobación: se niega" rc_not0
+t "[rb-descarga-commit] sí descargó" has "docker pull $REG:v0\\.0\\.1"
+t "[rb-descarga-commit] el mensaje no dice solo que no se pudo descargar" out_has 'no se pudo descargar o no pasó la comprobación'
+t "[rb-descarga-commit] el .env no cambia" env_is v0.0.2
+t "[rb-descarga-commit] el árbol sigue en v0.0.2" head_is v0.0.2
+t "[rb-descarga-commit] no reetiqueta" nolines 'docker tag'
+scenario rb-registro-mal "v0.0.2"; with_tags
+set_registry 'ghcr.io/Test/Backend'
+EXTRA_ENV=(FAKE_IMAGE_MISSING=1); FLYWAY=40
+run rollback.sh v0.0.1
+t "[rb-registro-mal] se niega" rc_not0
+t "[rb-registro-mal] nombra IMAGE_REGISTRY_REPO" out_has 'IMAGE_REGISTRY_REPO'
+t "[rb-registro-mal] no descarga" nolines 'docker pull'
+t "[rb-registro-mal] antes del checkout" nolines 'checkout'
+t "[rb-registro-mal] el .env no cambia" env_is v0.0.2
 scenario rb-sin-registro "v0.0.2"; with_tags
 set_registry
 EXTRA_ENV=(FAKE_IMAGE_MISSING=1); FLYWAY=40
@@ -770,6 +840,13 @@ run rollback.sh v0.0.1
 t "[rb-local-sin-marca] vuelve con 0 (avisa)" rc_is 0
 t "[rb-local-sin-marca] no descarga" nolines 'docker pull'
 t "[rb-local-sin-marca] APP_VERSION=v0.0.1" env_is v0.0.1
+# La imagen base puede traer su propia org.opencontainers.image.revision: no cuenta como marca del proyecto.
+scenario rb-local-oci-heredada "v0.0.2"; with_tags
+EXTRA_ENV=(FAKE_REVISION= FAKE_OCI_REVISION=deadbeef); FLYWAY=40
+run rollback.sh v0.0.1
+t "[rb-local-oci-heredada] vuelve con 0 (la marca OCI heredada no cuenta)" rc_is 0
+t "[rb-local-oci-heredada] avisa de que falta la marca propia" out_has 'no trae la marca cloud\.aulasvirtuales\.revision'
+t "[rb-local-oci-heredada] APP_VERSION=v0.0.1" env_is v0.0.1
 scenario rb-local-commit "v0.0.2"; with_tags
 EXTRA_ENV=(FAKE_REVISION=deadbeef); FLYWAY=40
 run rollback.sh v0.0.1
@@ -782,6 +859,7 @@ FLYWAY=40
 run rollback.sh v9.9.9
 t "[rollback etiqueta inexistente] falla" rc_not0
 t "[rollback etiqueta inexistente] sin checkout" nolines 'checkout'
+t "[rollback etiqueta inexistente] da la orden literal git -C <clon> fetch --tags" out_has "git -C $S/app fetch --tags"
 scenario rb-nested "v0.0.5"; with_tags
 FLYWAY=50
 run rollback.sh v0.0.4
@@ -801,7 +879,20 @@ EXTRA_ENV=(PG_EXEC=false FLYWAY_VERSION_OVERRIDE=)
 run rollback.sh v0.0.1
 t "[rollback, Flyway ilegible, solo aditivas] procede" rc_is 0
 
-# === 9. sintaxis ============================================================================================================================
+# === 9. validadores, directamente y con el locale UTF-8 de los escenarios ======================================================
+( export LC_ALL="$TEST_LOCALE"
+  # shellcheck source=../lib/common.sh
+  source "$BIN/lib/common.sh"
+  t "[valid_tag, UTF-8] rechaza vñ1" eval '! valid_tag vñ1'
+  t "[valid_tag, UTF-8] acepta v0.0.2" valid_tag v0.0.2
+  t "[valid_registry_repo, UTF-8] rechaza ghcr.io/tést/x" eval '! valid_registry_repo ghcr.io/tést/x'
+  t "[valid_registry_repo, UTF-8] rechaza ghcr.io/Test/Backend" eval '! valid_registry_repo ghcr.io/Test/Backend'
+  t "[valid_registry_repo, UTF-8] acepta ghcr.io/test/backend" valid_registry_repo ghcr.io/test/backend
+  echo "$PASS $FAILS" > "$TMP/counts"
+)
+read -r PASS FAILS < "$TMP/counts"
+
+# === 10. sintaxis ============================================================================================================================
 for f in deploy.sh rollback.sh release.sh lib/deploy-lib.sh lib/migrations.sh; do
   t "bash -n $f" bash -n "$BIN/$f"
 done

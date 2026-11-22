@@ -55,8 +55,12 @@ json_str() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
+# Los dos validadores fijan LC_ALL=C: con un locale UTF-8 (el de una terminal normal de Mac), bash 3.2
+# interpreta [a-z] y [A-Z] según el orden del locale y aceptaría mayúsculas o letras acentuadas.
+
 # valid_tag <etiqueta>: sirve a la vez de etiqueta git, de etiqueta de imagen y de etiqueta de respaldo.
 valid_tag() {
+  local LC_ALL=C
   case "$1" in
     ''|[.-]*|*[!A-Za-z0-9._-]*) return 1 ;;
   esac
@@ -65,11 +69,13 @@ valid_tag() {
 
 # valid_registry_repo <repo>: nombre de imagen de registro SIN etiqueta (p. ej. ghcr.io/cuenta/nombre):
 # minúsculas, dígitos y . _ - / ; el `:` solo vale como puerto del host (antes de la última `/`);
-# no vacío, no acaba en `/` y no lleva `:etiqueta` al final.
+# no vacío, no empieza por `-`, `/` ni `.`, sin componentes vacíos (`//`), no acaba en `/` y no lleva
+# `:etiqueta` al final.
 valid_registry_repo() {
+  local LC_ALL=C
   local last
   case "$1" in
-    ''|*/|*[!a-z0-9._/:-]*) return 1 ;;
+    ''|[-/.]*|*/|*//*|*[!a-z0-9._/:-]*) return 1 ;;
   esac
   last="${1##*/}"
   case "$last" in *:*) return 1 ;; esac

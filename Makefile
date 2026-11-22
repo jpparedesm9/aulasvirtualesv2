@@ -12,8 +12,9 @@ NODE24    = { [ "$$(node -v 2>/dev/null | cut -d. -f1)" = v24 ] || { . "$${NVM_D
 # Argumentos extra para acotar las pruebas (test y test-docker), p. ej. BACKEND_ARGS=-Dtest=S3ClientsTest FRONTEND_ARGS=src/lib/site
 BACKEND_ARGS  ?=
 FRONTEND_ARGS ?=
-# Imagen del backend en el registro (sin etiqueta); otra instalación o registro: REGISTRY_IMAGE=ghcr.io/cuenta/nombre
-REGISTRY_IMAGE ?= ghcr.io/jpparedesm9/aulasvirtualesv2-backend
+# Imagen del backend en el registro (sin etiqueta): REGISTRY_IMAGE=ghcr.io/cuenta/nombre, si no IMAGE_REGISTRY_REPO
+# del entorno (la misma variable que lee release.sh) y, si tampoco, la de este proyecto.
+REGISTRY_IMAGE ?= $(or $(IMAGE_REGISTRY_REPO),ghcr.io/jpparedesm9/aulasvirtualesv2-backend)
 # WORKERS=media, WORKERS=scorm o WORKERS="media scorm" añaden los Workers del borde (cada uno desde su carpeta hermana).
 ifneq ($(filter media,$(WORKERS)),)
 MEDIA_DEPLOY = && cd ../media-worker && pnpm install --frozen-lockfile && pnpm run deploy
@@ -76,4 +77,4 @@ deploy-workers: ## Despliega los Workers de Cloudflare (WORKERS=media el de víd
 
 release: ## Construye (linux/amd64) y sube al registro la imagen de una etiqueta: make release TAG=vX.Y.Z [FORCE=1] [REGISTRY_IMAGE=...]
 	@[ -n "$(TAG)" ] || { echo 'Uso: make release TAG=vX.Y.Z'; exit 1; }
-	IMAGE_REGISTRY_REPO=$(REGISTRY_IMAGE) infra/bin/release.sh $(TAG)$(if $(filter 1,$(FORCE)), --force)
+	IMAGE_REGISTRY_REPO='$(REGISTRY_IMAGE)' infra/bin/release.sh '$(TAG)'$(if $(filter 1,$(FORCE)), --force)

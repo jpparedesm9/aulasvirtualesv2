@@ -122,7 +122,7 @@ main() {
       manual_way_back "$TARGET"
       die "no hay etiqueta destino utilizable; si fue un primer despliegue, sigue docs/deploy.md §6.12, paso 5"
     fi
-    die "la etiqueta $TARGET no existe en el clon local (rollback.sh no trae etiquetas del remoto; ejecuta antes la orden fetch --tags del control de versiones)"
+    die "la etiqueta $TARGET no existe en el clon local (rollback.sh no trae etiquetas del remoto; ejecuta antes: git -C $APP_DIR fetch --tags)"
   fi
   REPLICAS="$(app_replicas)"
   WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/av-rollback.XXXXXX")" || die "no se pudo crear un directorio temporal"
@@ -134,9 +134,11 @@ main() {
     verify_image "$IMAGE_REPO:$TARGET" "$TARGET" lenient \
       || die "la imagen local $IMAGE_REPO:$TARGET no sirve para volver a $TARGET (arquitectura o commit): bórrala (docker rmi $IMAGE_REPO:$TARGET) y repite, o usa 'bash $BIN_DIR/deploy.sh $TARGET --build' o --image <tar>"
   elif [ -n "$(registry_repo)" ]; then
+    valid_registry_repo "$(registry_repo)" \
+      || die "no existe la imagen local $IMAGE_REPO:$TARGET y IMAGE_REGISTRY_REPO no es válida: '$(registry_repo)' (esperada: nombre sin etiqueta, en minúsculas, p. ej. ghcr.io/<cuenta>/<nombre>): corrígela en $ENV_FILE, o usa 'bash $BIN_DIR/deploy.sh $TARGET --build' o --image <tar>"
     log "no existe la imagen local $IMAGE_REPO:$TARGET (se pudo borrar en la limpieza semanal): se descarga del registro"
     fetch_image "$TARGET" \
-      || die "no se pudo descargar $(registry_repo):$TARGET: usa 'bash $BIN_DIR/deploy.sh $TARGET --build' o --image <tar>"
+      || die "$(registry_repo):$TARGET: no se pudo descargar o no pasó la comprobación (el motivo está arriba): usa 'bash $BIN_DIR/deploy.sh $TARGET --build' o --image <tar>"
   else
     die "no existe la imagen local $IMAGE_REPO:$TARGET (se pudo borrar en la limpieza semanal) y no hay IMAGE_REGISTRY_REPO para descargarla: usa 'bash $BIN_DIR/deploy.sh $TARGET --build' o --image <tar>"
   fi
