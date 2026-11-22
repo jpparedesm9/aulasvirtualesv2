@@ -1,12 +1,21 @@
 ---
 tipo: conocimiento
-actualizado: 2026-11-21
+actualizado: 2026-11-22
 tags: [conocimiento, aprendizajes]
 ---
 
 # Aprendizajes
 
 Registro de lecciones y conocimiento acumulado.
+
+## Despliegue con GitHub Actions: lo que enseñó escribir la orden forzada y su cliente (2026-11-22) — ver [[0141-despliegue-con-github-actions]]
+- **Patrón de llave restringida:** `command="…",restrict` en `authorized_keys` + un script que valida cada palabra de `SSH_ORIGINAL_COMMAND` (formato de etiqueta, desplazamiento numérico, sin saltos de línea) convierte una llave filtrada en «puede lanzar un despliegue» y no en «shell root». El trabajo largo va en `tmux` en el host, para que no dependa de la conexión.
+- **`local` y la trampa de `trap … EXIT`:** el `trap` corre al terminar el script, cuando el `local` de `main` ya no existe; la variable del archivo temporal debe vivir a nivel de script (o el `rm` no borra nada).
+- **`$(...)` recorta los saltos de línea finales:** contar bytes de un trozo del registro con `$(…)` da un número menor y el desplazamiento del siguiente `poll` se corre; hay que contar con `wc -c < archivo`.
+- **Leer un registro que crece exige una foto:** si el estado (`EXIT=`) y los bytes se leen en momentos distintos, el cliente puede ver el final sin la línea `EXIT=` o al revés; `poll` copia el archivo una vez y calcula ambas cosas de la copia.
+- **Una variable propia con el nombre de la de otro programa:** `TMUX` (el ejecutable, configurable para las pruebas) es también la variable que `tmux` define dentro de sus sesiones; ejecutar el script a mano dentro de `tmux` rompe. Mejor un nombre propio en la próxima versión.
+- **Un cliente que se rinde no detiene al servidor:** el tope de espera y los fallos de `ssh` solo dejan de seguir; el log del host manda.
+- **Las pruebas con `pct`/`tmux`/`ssh` falsos no demuestran el entorno real:** el primer ensayo `dry_run` es obligatorio antes de confiar en el flujo.
 
 ## Revisión de despliegue y registro de imágenes (2026-11-21) — ver [[0139-imagen-del-backend-en-un-registro]]
 - **La aplicación ya es de varias réplicas; lo que es de un solo servidor es la infraestructura.** JWT sin estado, archivos solo en S3, configuración por variables, sondas de salud, cierre ordenado y tareas programadas coordinadas por Postgres (candados consultivos, `SKIP LOCKED`, reclamos por `UPDATE`).

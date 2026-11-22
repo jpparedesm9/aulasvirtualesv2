@@ -8,6 +8,14 @@ tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, 
 
 # Estado actual
 
+## Despliegue con GitHub Actions: implementado, SIN ejecutar de verdad (2026-11-22, rama `claude/github-actions-deploy-1f9cf9`, sin fusionar)
+
+**Decisión:** [[0141-despliegue-con-github-actions]] (diseño y plan en `docs/superpowers/`). Etiqueta `vX.Y.Z` empujada, o `workflow_dispatch` con `dry_run`, lanza `.github/workflows/release.yml`: `meta` → `image` (GHCR) → `backend` (SSH, aprobación del Environment `production`) → `workers` (segunda aprobación, solo si el backend salió bien). En el host, `infra/ci/av-deploy-ci.sh` (orden forzada) lanza `deploy.sh` en `tmux` vía `pct exec`; el runner lo sigue con `infra/ci/deploy-remote.sh`. Runbook: `docs/deploy.md` §6.5.6; línea en `CHANGELOG.md` («Sin publicar»).
+
+**Verificado solo con dobles:** `actionlint` 1.7.12 y 29 escenarios de `infra/ci/test/av-deploy-ci_test.sh` con `pct`, `tmux` y `ssh` falsos. **Sin verificar:** nada corrió contra GitHub, el host real, `tmux`/`pct` reales ni Cloudflare.
+
+**Lo que debe hacer el operador, en orden:** (1) fusionar la rama a `main`; (2) instalar `av-deploy-ci.sh` en el host (`/usr/local/sbin/`, `tmux`, `/var/lib/av-deploy-ci`); (3) generar la llave y añadirla con `command=…,restrict`, probando que `ls` es rechazado; (4) crear el Environment `production` (revisor; ramas/etiquetas `main` y `v*`) y los secretos `DEPLOY_SSH_KEY`, `DEPLOY_SSH_KNOWN_HOSTS` (huella verificada), `DEPLOY_SSH_HOST`, `CLOUDFLARE_API_TOKEN`; (5) dar al repositorio acceso Write al paquete GHCR; (6) ensayo `workflow_dispatch` con `dry_run=true` sobre una etiqueta existente; (7) solo entonces, la primera etiqueta real. Migraciones `breaking` y `rollback.sh` siguen manuales.
+
 ## Comentarios del código en inglés y hallazgos corregidos (2026-11-22)
 
 **Estándar permanente:** todo comentario de código va en inglés ([[0140-comentarios-de-codigo-con-natural-docs]], `CLAUDE.md`). Los ~416 archivos de la primera pasada se tradujeron enteros; cada agente comprobó que el código sin comentarios es idéntico a `HEAD`. Quedan en español los comentarios del resto del repositorio (~1500 archivos) y de las pruebas: se traducen al tocarlos.
