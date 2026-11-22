@@ -2,6 +2,8 @@
 
 Fecha: 2026-11-22 · Estado: **aprobado (2026-11-22)** · Rama: `claude/github-actions-deploy-1f9cf9`
 
+> **Corrección (2026-11-22):** la parte de aprobación (Environment con *Required reviewers*, «dos aprobaciones») quedó superada por `2026-11-22-aprobacion-en-el-host-diseno.md`: en un repositorio privado con GitHub Pro el Environment no ofrece revisores, y la aprobación pasa a ser del host (`av-deploy-ci.sh approve`). El resto de este diseño sigue vigente.
+
 ## Intención
 
 Hoy un despliegue son tres pasos manuales: `make release TAG=…` en la Mac, `deploy.sh <tag>` dentro de `tmux` en el CT 103 y `make deploy-workers`. Se quiere que **empujar una etiqueta `vX.Y.Z`** dispare todo, con una aprobación humana antes de tocar producción. Motivos: no depender de la Mac del operador (ni de su token clásico `write:packages`), y que el orden «imagen → backend → Workers» sea siempre el mismo.
