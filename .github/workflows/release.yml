@@ -20,6 +20,12 @@
 #     GITHUB_TOKEN can push to a package that was first created with a personal token.
 #   - Install av-deploy-ci.sh on the host and restrict the key in authorized_keys to it.
 #
+# Checkouts: `image` and `workers` use the tag (release.sh builds from the tag, which has it since
+# v2.18.0; the Workers deploy that tag's code). `backend` uses the workflow's own commit (github.sha:
+# the tag commit on a tag push, the dispatching branch commit on workflow_dispatch) because it only
+# needs infra/ci/deploy-remote.sh, which older tags lack. So a rehearsal (dispatch with dry_run=true)
+# works with any existing tag >= v2.18.0 dispatched from a branch that contains infra/ci.
+#
 # Security notes: third-party actions are pinned by commit SHA; tag and dispatch inputs are untrusted,
 # so they only travel through env: and are validated before use; secrets only appear under env:.
 
@@ -154,10 +160,10 @@ jobs:
       TAG: ${{ needs.meta.outputs.tag }}
       DRY_RUN: ${{ needs.meta.outputs.dry_run }}
     steps:
-      - name: Descargar la etiqueta
+      # No ref: this job only needs the infra/ci tooling, so it uses the workflow's own commit.
+      - name: Descargar el commit del workflow
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ needs.meta.outputs.tag }}
           persist-credentials: false
 
       - name: Instalar la llave SSH y el known_hosts
