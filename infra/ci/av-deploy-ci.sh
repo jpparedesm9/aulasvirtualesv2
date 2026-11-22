@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # av-deploy-ci.sh: forced command for the GitHub Actions deploy key on the Proxmox host.
 #
-# The key's authorized_keys entry looks like
-#   command="/opt/aulasvirtuales/infra/ci/av-deploy-ci.sh",restrict ssh-ed25519 AAAA...
+# The key's authorized_keys entry (script installed on the Proxmox host itself, outside the repo
+# clone, because it calls pct exec) looks like
+#   command="/usr/local/sbin/av-deploy-ci.sh",restrict ssh-ed25519 AAAA...
 # so sshd runs this script for every connection and puts what the runner asked for in
 # SSH_ORIGINAL_COMMAND. Only two orders exist:
 #
