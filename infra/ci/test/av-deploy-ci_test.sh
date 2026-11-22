@@ -65,7 +65,12 @@ cat > "$FAKE/tmux" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$TMUX_LOG"
 case "${1:-}" in
-  has-session) [ -e "$MARK" ] ;;
+  has-session)
+    # FAKE_TMUX_FINISH_LOG=<log>: the deploy finishes right now, between poll's two reads.
+    if [ -n "${FAKE_TMUX_FINISH_LOG:-}" ] && [ -e "$MARK" ]; then
+      printf 'ultimos-bytes\nEXIT=0\n' >> "$FAKE_TMUX_FINISH_LOG"; rm -f "$MARK"; exit 1
+    fi
+    [ -e "$MARK" ] ;;
   new-session)
     [ "${2:-}" = "-d" ] && [ "${3:-}" = "-s" ] || exit 1
     : > "$MARK"
@@ -80,6 +85,7 @@ STUB
 # (con la entrada cerrada falla); sale con FAKE_DEPLOY_EXIT.
 cat > "$FAKE/deploy.sh" <<'STUB'
 #!/usr/bin/env bash
+if [ -n "${FAKE_DEPLOY_NONL:-}" ]; then printf 'sin-salto-final'; exit "${FAKE_DEPLOY_EXIT:-0}"; fi
 echo "deploy-falso args: $*"
 if [ -n "${FAKE_DEPLOY_ASK:-}" ]; then
   read -r _ans || { echo "deploy-falso: entrada cerrada" >&2; exit 9; }
@@ -92,7 +98,7 @@ export PCT="$FAKE/pct" TMUX="$FAKE/tmux" CT_ID=103 DEPLOY_SH="$FAKE/deploy.sh"
 export STATE_DIR="$TMP/state" SESSION=av-deploy
 export PCT_LOG TMUX_LOG MARK
 
-reset() { rm -rf "$STATE_DIR" "$PCT_LOG" "$TMUX_LOG" "$MARK" "$OUT" "$ERR"; unset FAKE_TMUX_HANG FAKE_DEPLOY_EXIT FAKE_DEPLOY_ASK; }
+reset() { rm -rf "$STATE_DIR" "$PCT_LOG" "$TMUX_LOG" "$MARK" "$OUT" "$ERR"; unset FAKE_TMUX_HANG FAKE_DEPLOY_EXIT FAKE_DEPLOY_ASK FAKE_DEPLOY_NONL FAKE_TMUX_FINISH_LOG; }
 
 # runci <orden>: ejecuta el script con SSH_ORIGINAL_COMMAND=<orden>; deja RC, $OUT y $ERR.
 RC=0
@@ -121,7 +127,7 @@ sc_valid_tag() {
     valid_tag 'v1.2.3;id' && exit 1
     valid_tag 'v1.2.3 x' && exit 1
     valid_tag "$(printf 'v1.2.3\nv1.2.4')" && exit 1
-    valid_tag "$(printf 'v1.2.3\n')x" && exit 1
+    valid_tag $'v1.2.3\n' && exit 1
     valid_tag '' && exit 1
     exit 0 )
 }
@@ -266,6 +272,34 @@ sc_bad_commands() {
   [ "$RC" -eq 2 ] && no_calls
 }
 t "órdenes no válidas o SSH_ORIGINAL_COMMAND ausente: exit 2 sin invocar pct/tmux" sc_bad_commands
+
+sc_nonl() {
+  reset
+  export FAKE_DEPLOY_NONL=1
+  runci "start v2.19.0"
+  runci "poll v2.19.0 0"
+  [ "$RC" -eq 10 ] || return 1
+  reset
+  export FAKE_DEPLOY_NONL=1 FAKE_DEPLOY_EXIT=7
+  runci "start v2.19.0"
+  runci "poll v2.19.0 0"
+  [ "$RC" -eq 11 ] && [ "$(tail -n 1 "$OUT")" = "EXIT=7" ]
+}
+t "deploy sin salto de línea final: EXIT= va en su propia línea (poll 10 / 11)" sc_nonl
+
+sc_snapshot() {
+  reset
+  export FAKE_TMUX_HANG=1
+  runci "start v2.19.0"
+  size="$(wc -c < "$STATE_DIR/v2.19.0.log" | tr -d ' ')"
+  # The deploy finishes between poll's first read and its session check.
+  export FAKE_TMUX_FINISH_LOG="$STATE_DIR/v2.19.0.log"
+  runci "poll v2.19.0 $size"
+  [ "$RC" -eq 10 ] || return 1
+  [ "$(tail -n 1 "$OUT")" = "EXIT=0" ] || return 1
+  [ "$(wc -c < "$OUT" | tr -d ' ')" -eq $(( $(wc -c < "$STATE_DIR/v2.19.0.log" | tr -d ' ') - size )) ]
+}
+t "poll: si el deploy termina entre lecturas, la salida incluye los últimos bytes y EXIT=" sc_snapshot
 
 # --- FIN de los escenarios de la Tarea 1. Los de la Tarea 2 se añaden aquí, encima del resumen. ---
 

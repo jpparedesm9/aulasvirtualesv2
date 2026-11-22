@@ -80,7 +80,7 @@ cmd_start() {
   log="$STATE_DIR/$tag.log"
   printf 'INICIO %s %s\n' "$tag" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$log" || { err "no se pudo escribir $log"; return 1; }
   # Only validated values (tag by regex, flag constant) and operator-set constants go in; %q quotes them.
-  cmd="$(printf '{ %q exec %q -- %q %q %s </dev/null; echo "EXIT=$?"; } >> %q 2>&1' \
+  cmd="$(printf '{ %q exec %q -- %q %q %s </dev/null; printf "\\nEXIT=%%s\\n" "$?"; } >> %q 2>&1' \
     "$PCT" "$CT_ID" "$DEPLOY_SH" "$tag" "$flag" "$log")"
   "$TMUX" new-session -d -s "$SESSION" "$cmd" || { err "no se pudo iniciar la sesión tmux"; return 1; }
   printf 'iniciado %s\n' "$tag"
@@ -88,20 +88,30 @@ cmd_start() {
 
 # Function: cmd_poll
 # Prints the log bytes from <offset> on and reports the state through the exit code.
+# The log is read through a snapshot, so the printed bytes and the state always agree:
+# on exit 10/11 the output always includes the EXIT= line.
 cmd_poll() {
-  local tag="$1" offset="$2" log st
+  local tag="$1" offset="$2" log snap st
   log="$STATE_DIR/$tag.log"
   if [ ! -f "$log" ]; then
     err "no hay registro para $tag"
     return 4
   fi
-  tail -c +$((10#$offset + 1)) "$log"
-  st="$(exit_status_of "$log")"
+  snap="$(mktemp "${TMPDIR:-/tmp}/av-deploy-poll.XXXXXX")" || { err "no se pudo crear un archivo temporal"; return 1; }
+  cp "$log" "$snap" || { rm -f "$snap"; err "no se pudo leer $log"; return 1; }
+  st="$(exit_status_of "$snap")"
   if [ -z "$st" ] && ! "$TMUX" has-session -t "$SESSION" 2>/dev/null; then
-    # The session may have just finished: look again before declaring it vanished.
-    st="$(exit_status_of "$log")"
-    [ -n "$st" ] || return 12
+    # The session may have just finished: take a fresh snapshot (it holds any new bytes).
+    cp "$log" "$snap" || { rm -f "$snap"; err "no se pudo leer $log"; return 1; }
+    st="$(exit_status_of "$snap")"
+    if [ -z "$st" ]; then
+      tail -c +$((10#$offset + 1)) "$snap"
+      rm -f "$snap"
+      return 12
+    fi
   fi
+  tail -c +$((10#$offset + 1)) "$snap"
+  rm -f "$snap"
   [ -n "$st" ] || return 0
   if [ "$st" = "0" ]; then return 10; fi
   return 11
