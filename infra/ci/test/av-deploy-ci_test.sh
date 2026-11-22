@@ -427,6 +427,28 @@ sc_appr_missing() {
 }
 t "aprobación: start real sin aprobación -> exit 6, mensaje con 'approve <etiqueta>', sin tocar pct, tmux ni registro" sc_appr_missing
 
+sc_appr_before_downgrade() {
+  reset
+  export FAKE_APP_VERSION=v2.19.0
+  runci "start v2.18.5"
+  [ "$RC" -eq 6 ] || { echo "dio $RC, se esperaba 6 (la aprobación va antes que la degradación)" >&2; return 1; }
+  # Not even read the running version: approval is checked first.
+  [ ! -s "$PCT_LOG" ] && [ ! -s "$TMUX_LOG" ] && [ ! -e "$STATE_DIR/v2.18.5.log" ]
+}
+t "orden: sin aprobación y con versión en marcha MÁS NUEVA que la etiqueta -> exit 6 (no 5), sin tocar pct, tmux ni registro" sc_appr_before_downgrade
+
+sc_appr_before_busy() {
+  reset
+  mkdir -p "$STATE_DIR"
+  printf 'registro en marcha\n' > "$STATE_DIR/v2.19.0.log"
+  before="$(cksum < "$STATE_DIR/v2.19.0.log")"
+  : > "$MARK"
+  runci "start v2.19.0"
+  [ "$RC" -eq 6 ] || { echo "dio $RC, se esperaba 6 (la aprobación va antes que «en marcha»)" >&2; return 1; }
+  [ "$before" = "$(cksum < "$STATE_DIR/v2.19.0.log")" ] && [ ! -s "$PCT_LOG" ]
+}
+t "orden: sin aprobación y con un despliegue en marcha -> exit 6 (no 3), el registro en marcha no cambia" sc_appr_before_busy
+
 sc_appr_create() {
   reset
   local before after f="$STATE_DIR/approvals/v2.19.0" v
@@ -547,7 +569,7 @@ sc_appr_hostile() {
     runadmin approve "$a"
     [ "$RC" -eq 2 ] || { echo "etiqueta '$a' dio $RC" >&2; return 1; }
   done
-  for a in 0 241 -5 +5 abc 99999999999999 00000 "" " " "1 " "5.5" "$(printf '5\n6')" "$(printf '5\n')x"; do
+  for a in 0 241 -5 +5 abc 99999999999999 00000 "" " " "1 " "5.5" "$(printf '5\n6')" $'5\n'; do
     runadmin approve v2.19.0 "$a"
     [ "$RC" -eq 2 ] || { echo "minutos '$a' dio $RC" >&2; return 1; }
   done
