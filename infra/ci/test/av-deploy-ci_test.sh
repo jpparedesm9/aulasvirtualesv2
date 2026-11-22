@@ -46,6 +46,7 @@ t() { # t "descripción" comando...
 # --- el arnés: pct, tmux y deploy.sh falsos ----------------------------------------------------
 FAKE="$TMP/fake"; mkdir -p "$FAKE"
 PCT_LOG="$TMP/pct.calls"
+PCT_READ_LOG="$TMP/pct-read.calls"
 TMUX_LOG="$TMP/tmux.calls"
 MARK="$TMP/session.mark"
 OUT="$TMP/out"
@@ -54,6 +55,15 @@ ERR="$TMP/err"
 # pct falso: anota los argumentos y ejecuta lo que sigue a `--` (la entrada estándar pasa tal cual).
 cat > "$FAKE/pct" <<'STUB'
 #!/usr/bin/env bash
+# The downgrade guard's read of the running version (`sed -n ... .env`) goes to its own log and is
+# answered from FAKE_APP_VERSION (nothing when unset) or fails with FAKE_PCT_READ_FAIL=1.
+case " $* " in
+  *" -- sed "*)
+    echo "$*" >> "$PCT_READ_LOG"
+    [ -z "${FAKE_PCT_READ_FAIL:-}" ] || exit 1
+    [ -z "${FAKE_APP_VERSION:-}" ] || printf '%s\n' "$FAKE_APP_VERSION"
+    exit 0 ;;
+esac
 echo "$*" >> "$PCT_LOG"
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift
@@ -64,11 +74,14 @@ STUB
 cat > "$FAKE/tmux" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$TMUX_LOG"
+# Accept and ignore the private-server options (-L <name> -f <file>); the target's "=" prefix
+# (exact session match) is ignored too.
+while [ "${1:-}" = "-L" ] || [ "${1:-}" = "-f" ]; do shift 2; done
 case "${1:-}" in
   has-session)
     # FAKE_TMUX_FINISH_LOG=<log>: the deploy finishes right now, between poll's two reads.
     if [ -n "${FAKE_TMUX_FINISH_LOG:-}" ] && [ -e "$MARK" ]; then
-      printf 'ultimos-bytes\nEXIT=0\n' >> "$FAKE_TMUX_FINISH_LOG"; rm -f "$MARK"; exit 1
+      printf 'ultimos-bytes\nAV_DEPLOY_CI_EXIT=0\n' >> "$FAKE_TMUX_FINISH_LOG"; rm -f "$MARK"; exit 1
     fi
     [ -e "$MARK" ] ;;
   new-session)
@@ -87,6 +100,7 @@ cat > "$FAKE/deploy.sh" <<'STUB'
 #!/usr/bin/env bash
 if [ -n "${FAKE_DEPLOY_NONL:-}" ]; then printf 'sin-salto-final'; exit "${FAKE_DEPLOY_EXIT:-0}"; fi
 echo "deploy-falso args: $*"
+if [ -n "${FAKE_DEPLOY_OUT_EXIT:-}" ]; then printf 'EXIT=99\nEXIT=0\n'; fi
 if [ -n "${FAKE_DEPLOY_ASK:-}" ]; then
   read -r _ans || { echo "deploy-falso: entrada cerrada" >&2; exit 9; }
 fi
@@ -94,11 +108,11 @@ exit "${FAKE_DEPLOY_EXIT:-0}"
 STUB
 chmod +x "$FAKE/pct" "$FAKE/tmux" "$FAKE/deploy.sh"
 
-export PCT="$FAKE/pct" TMUX="$FAKE/tmux" CT_ID=103 DEPLOY_SH="$FAKE/deploy.sh"
+export PCT="$FAKE/pct" TMUX_BIN="$FAKE/tmux" CT_ID=103 DEPLOY_SH="$FAKE/deploy.sh"
 export STATE_DIR="$TMP/state" SESSION=av-deploy
-export PCT_LOG TMUX_LOG MARK
+export PCT_LOG PCT_READ_LOG TMUX_LOG MARK
 
-reset() { rm -rf "$STATE_DIR" "$PCT_LOG" "$TMUX_LOG" "$MARK" "$OUT" "$ERR"; unset FAKE_TMUX_HANG FAKE_DEPLOY_EXIT FAKE_DEPLOY_ASK FAKE_DEPLOY_NONL FAKE_TMUX_FINISH_LOG; }
+reset() { rm -rf "$STATE_DIR" "$PCT_LOG" "$PCT_READ_LOG" "$TMUX_LOG" "$MARK" "$OUT" "$ERR"; unset FAKE_APP_VERSION FAKE_PCT_READ_FAIL FAKE_DEPLOY_OUT_EXIT FAKE_TMUX_HANG FAKE_DEPLOY_EXIT FAKE_DEPLOY_ASK FAKE_DEPLOY_NONL FAKE_TMUX_FINISH_LOG; }
 
 # runci <orden>: ejecuta el script con SSH_ORIGINAL_COMMAND=<orden>; deja RC, $OUT y $ERR.
 RC=0
@@ -138,13 +152,13 @@ sc_start_ok() {
   runci "start v2.19.0"
   [ "$RC" -eq 0 ] || return 1
   [ "$(cat "$OUT")" = "iniciado v2.19.0" ] || return 1
-  [ "$(last_line v2.19.0)" = "EXIT=0" ] || return 1
+  [ "$(last_line v2.19.0)" = "AV_DEPLOY_CI_EXIT=0" ] || return 1
   grep -q '^INICIO v2.19.0 ' "$STATE_DIR/v2.19.0.log" || return 1
   grep -q 'deploy-falso args: v2.19.0 --yes' "$STATE_DIR/v2.19.0.log" || return 1
   [ "$(cat "$PCT_LOG")" = "exec 103 -- $DEPLOY_SH v2.19.0 --yes" ] || return 1
-  [ "$(stat -f %Lp "$STATE_DIR" 2>/dev/null || stat -c %a "$STATE_DIR")" = "700" ]
+  [ "$(stat -c %a "$STATE_DIR" 2>/dev/null || stat -f %Lp "$STATE_DIR")" = "700" ]
 }
-t "start v2.19.0: exit 0, 'iniciado', registro termina en EXIT=0, llamada con --yes, STATE_DIR 700" sc_start_ok
+t "start v2.19.0: exit 0, 'iniciado', registro termina en AV_DEPLOY_CI_EXIT=0, llamada con --yes, STATE_DIR 700" sc_start_ok
 
 sc_start_dry() {
   reset
@@ -160,23 +174,23 @@ sc_start_exit7() {
   export FAKE_DEPLOY_EXIT=7
   runci "start v2.19.0"
   [ "$RC" -eq 0 ] || return 1
-  [ "$(last_line v2.19.0)" = "EXIT=7" ]
+  [ "$(last_line v2.19.0)" = "AV_DEPLOY_CI_EXIT=7" ]
 }
-t "start con deploy que sale 7: el registro termina en EXIT=7" sc_start_exit7
+t "start con deploy que sale 7: el registro termina en AV_DEPLOY_CI_EXIT=7" sc_start_exit7
 
 sc_start_closed_stdin() {
   reset
   export FAKE_DEPLOY_ASK=1
   runci "start v2.19.0"
   [ "$RC" -eq 0 ] || return 1
-  case "$(last_line v2.19.0)" in EXIT=0) return 1 ;; EXIT=?*) return 0 ;; *) return 1 ;; esac
+  case "$(last_line v2.19.0)" in AV_DEPLOY_CI_EXIT=0) return 1 ;; AV_DEPLOY_CI_EXIT=?*) return 0 ;; *) return 1 ;; esac
 }
-t "start: el deploy que pregunta ve la entrada cerrada y el registro termina en EXIT!=0" sc_start_closed_stdin
+t "start: el deploy que pregunta ve la entrada cerrada y el registro termina en AV_DEPLOY_CI_EXIT!=0" sc_start_closed_stdin
 
 sc_start_busy() {
   reset
   mkdir -p "$STATE_DIR"
-  printf 'registro anterior\nEXIT=0\n' > "$STATE_DIR/v2.19.0.log"
+  printf 'registro anterior\nAV_DEPLOY_CI_EXIT=0\n' > "$STATE_DIR/v2.19.0.log"
   before="$(cksum < "$STATE_DIR/v2.19.0.log")"
   : > "$MARK"
   runci "start v2.19.0"
@@ -211,7 +225,7 @@ sc_poll_running() {
   runci "poll v2.19.0 0"
   [ "$RC" -eq 0 ]
 }
-t "poll con sesión viva y sin EXIT=: exit 0 (en marcha)" sc_poll_running
+t "poll con sesión viva y sin AV_DEPLOY_CI_EXIT=: exit 0 (en marcha)" sc_poll_running
 
 sc_poll_vanished() {
   reset
@@ -221,7 +235,7 @@ sc_poll_vanished() {
   runci "poll v2.19.0 0"
   [ "$RC" -eq 12 ]
 }
-t "poll sin sesión y sin EXIT=: exit 12" sc_poll_vanished
+t "poll sin sesión y sin AV_DEPLOY_CI_EXIT=: exit 12" sc_poll_vanished
 
 sc_poll_offset() {
   reset
@@ -283,9 +297,9 @@ sc_nonl() {
   export FAKE_DEPLOY_NONL=1 FAKE_DEPLOY_EXIT=7
   runci "start v2.19.0"
   runci "poll v2.19.0 0"
-  [ "$RC" -eq 11 ] && [ "$(tail -n 1 "$OUT")" = "EXIT=7" ]
+  [ "$RC" -eq 11 ] && [ "$(tail -n 1 "$OUT")" = "AV_DEPLOY_CI_EXIT=7" ]
 }
-t "deploy sin salto de línea final: EXIT= va en su propia línea (poll 10 / 11)" sc_nonl
+t "deploy sin salto de línea final: AV_DEPLOY_CI_EXIT= va en su propia línea (poll 10 / 11)" sc_nonl
 
 sc_snapshot() {
   reset
@@ -296,10 +310,88 @@ sc_snapshot() {
   export FAKE_TMUX_FINISH_LOG="$STATE_DIR/v2.19.0.log"
   runci "poll v2.19.0 $size"
   [ "$RC" -eq 10 ] || return 1
-  [ "$(tail -n 1 "$OUT")" = "EXIT=0" ] || return 1
+  [ "$(tail -n 1 "$OUT")" = "AV_DEPLOY_CI_EXIT=0" ] || return 1
   [ "$(wc -c < "$OUT" | tr -d ' ')" -eq $(( $(wc -c < "$STATE_DIR/v2.19.0.log" | tr -d ' ') - size )) ]
 }
-t "poll: si el deploy termina entre lecturas, la salida incluye los últimos bytes y EXIT=" sc_snapshot
+t "poll: si el deploy termina entre lecturas, la salida incluye los últimos bytes y AV_DEPLOY_CI_EXIT=" sc_snapshot
+
+sc_guard_downgrade_refused() {
+  reset
+  export FAKE_APP_VERSION=v2.19.0
+  runci "start v2.18.5"
+  [ "$RC" -eq 5 ] || return 1
+  grep -q 'v2.18.5' "$ERR" && grep -q 'v2.19.0' "$ERR" && grep -q 'rollback.sh' "$ERR" || return 1
+  [ ! -s "$PCT_LOG" ] && [ ! -s "$TMUX_LOG" ] && [ ! -e "$STATE_DIR" ] || return 1
+  # Numeric (not lexical) order: v2.9.0 < v2.10.0.
+  export FAKE_APP_VERSION=v2.10.0
+  runci "start v2.9.0"
+  [ "$RC" -eq 5 ]
+}
+t "guarda: etiqueta anterior a la desplegada -> exit 5, sin tocar registro, tmux ni deploy (orden numérico)" sc_guard_downgrade_refused
+
+sc_guard_allowed() {
+  local running tag
+  for pair in "v2.18.0 v2.19.0" "v2.19.0 v2.19.0" "v2.9.0 v2.10.0" "v2.19.0 v3.0.0" "latest v2.1.0" "'' v2.1.0" "garbage v2.1.0"; do
+    running="${pair% *}"; tag="${pair#* }"
+    [ "$running" = "''" ] && running=""
+    reset
+    export FAKE_APP_VERSION="$running"
+    runci "start $tag"
+    [ "$RC" -eq 0 ] || { echo "running=$running tag=$tag dio $RC" >&2; return 1; }
+    [ "$(cat "$PCT_LOG")" = "exec 103 -- $DEPLOY_SH $tag --yes" ] || return 1
+    [ -s "$PCT_READ_LOG" ] || return 1
+  done
+}
+t "guarda: mayor, igual, latest, vacío o ilegible -> el despliegue se lanza" sc_guard_allowed
+
+sc_guard_dry_run_skips() {
+  reset
+  export FAKE_APP_VERSION=v2.19.0
+  runci "start v2.18.5 dry-run"
+  [ "$RC" -eq 0 ] || return 1
+  [ ! -e "$PCT_READ_LOG" ]
+}
+t "guarda: dry-run nunca consulta la versión desplegada" sc_guard_dry_run_skips
+
+sc_guard_read_fail() {
+  reset
+  export FAKE_APP_VERSION=v2.19.0 FAKE_PCT_READ_FAIL=1
+  runci "start v2.18.5"
+  [ "$RC" -eq 0 ] || return 1
+  [ "$(cat "$PCT_LOG")" = "exec 103 -- $DEPLOY_SH v2.18.5 --yes" ]
+}
+t "guarda: si pct no puede leer la versión, no bloquea" sc_guard_read_fail
+
+sc_tmux_flags() {
+  reset
+  runci "start v2.19.0"
+  [ "$RC" -eq 0 ] || return 1
+  grep -q '^-L av-deploy-ci -f /dev/null has-session -t =av-deploy$' "$TMUX_LOG" || return 1
+  grep -q '^-L av-deploy-ci -f /dev/null new-session -d -s av-deploy ' "$TMUX_LOG" || return 1
+  reset
+  runci "start v2.19.0"
+  runci "poll v2.19.0 0"
+  # Every tmux call carries the private server options.
+  ! grep -qv '^-L av-deploy-ci -f /dev/null ' "$TMUX_LOG"
+}
+t "tmux: todas las llamadas usan -L av-deploy-ci -f /dev/null y el destino exacto =av-deploy" sc_tmux_flags
+
+sc_marker_unique() {
+  reset
+  export FAKE_TMUX_HANG=1
+  runci "start v2.19.0"
+  # The deploy's own output holds lines that start with EXIT=: they are not the end marker.
+  printf 'EXIT=0\nEXIT=7\n' >> "$STATE_DIR/v2.19.0.log"
+  runci "poll v2.19.0 0"
+  [ "$RC" -eq 0 ] || return 1
+  reset
+  export FAKE_DEPLOY_OUT_EXIT=1 FAKE_DEPLOY_EXIT=7
+  runci "start v2.19.0"
+  grep -q '^EXIT=0$' "$STATE_DIR/v2.19.0.log" || return 1
+  runci "poll v2.19.0 0"
+  [ "$RC" -eq 11 ] && [ "$(tail -n 1 "$OUT")" = "AV_DEPLOY_CI_EXIT=7" ]
+}
+t "marcador: líneas EXIT= de la salida del deploy no cierran el sondeo (solo AV_DEPLOY_CI_EXIT=)" sc_marker_unique
 
 # --- FIN de los escenarios de la Tarea 1. ---
 
@@ -323,7 +415,7 @@ case "\$*" in
       if [ "\$f" -lt "\$FAKE_SSH_FAIL_N" ]; then echo \$((f + 1)) > "$SSH_FAILED"; exit 255; fi
     fi
     if [ -n "\${FAKE_SSH_FINISH_AT:-}" ] && [ "\$n" -eq "\$FAKE_SSH_FINISH_AT" ]; then
-      printf 'mas-salida\nEXIT=0\n' >> "\$STATE_DIR/v2.19.0.log"; rm -f "\$MARK"
+      printf 'mas-salida\nAV_DEPLOY_CI_EXIT=0\n' >> "\$STATE_DIR/v2.19.0.log"; rm -f "\$MARK"
     fi ;;
 esac
 SSH_ORIGINAL_COMMAND="\$*" exec bash "$SCRIPT"
@@ -370,7 +462,7 @@ sc_remote_exit7() {
   [ "$RC" -eq 1 ] || return 1
   all_output | grep -q 'docs/deploy.md §6.5' && all_output | grep -q 'a mano'
 }
-t "runner: EXIT=7 -> exit 1 y el mensaje cita docs/deploy.md §6.5 y «a mano»" sc_remote_exit7
+t "runner: AV_DEPLOY_CI_EXIT=7 -> exit 1 y el mensaje cita docs/deploy.md §6.5 y «a mano»" sc_remote_exit7
 
 # The fake ssh wrapper removes the mark just before the first poll.
 sc_remote_vanished2() {
@@ -388,7 +480,7 @@ STUB
   [ "$RC" -eq 1 ] || return 1
   [ "$(grep -c '^poll ' "$SSH_CALLS")" -eq 1 ]
 }
-t "runner: sesión desaparecida sin EXIT= (código 12) -> exit 1 sin seguir sondeando" sc_remote_vanished2
+t "runner: sesión desaparecida sin AV_DEPLOY_CI_EXIT= (código 12) -> exit 1 sin seguir sondeando" sc_remote_vanished2
 
 sc_remote_timeout() {
   rreset
@@ -477,7 +569,7 @@ sc_remote_tmp_clean() {
     ! grep -q unbound "$ERR" || return 1
   done
 }
-t "runner: el archivo temporal se borra al salir (éxito, EXIT=7, timeout) sin 'unbound'" sc_remote_tmp_clean
+t "runner: el archivo temporal se borra al salir (éxito, AV_DEPLOY_CI_EXIT=7, timeout) sin 'unbound'" sc_remote_tmp_clean
 
 # --- FIN de los escenarios de la Tarea 2. ---
 
