@@ -1,6 +1,6 @@
 # Despliegue con GitHub Actions — diseño
 
-Fecha: 2026-11-22 · Estado: **pendiente de aprobación** · Rama: `claude/github-actions-deploy-1f9cf9`
+Fecha: 2026-11-22 · Estado: **aprobado (2026-11-22)** · Rama: `claude/github-actions-deploy-1f9cf9`
 
 ## Intención
 
