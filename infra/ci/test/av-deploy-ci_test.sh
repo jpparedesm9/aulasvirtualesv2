@@ -301,7 +301,167 @@ sc_snapshot() {
 }
 t "poll: si el deploy termina entre lecturas, la salida incluye los últimos bytes y EXIT=" sc_snapshot
 
-# --- FIN de los escenarios de la Tarea 1. Los de la Tarea 2 se añaden aquí, encima del resumen. ---
+# --- FIN de los escenarios de la Tarea 1. ---
+
+# --- escenarios de la Tarea 2: deploy-remote.sh (cliente del runner) ------------------------------
+RUNNER="$CI_DIR/deploy-remote.sh"
+SSH_CALLS="$TMP/ssh.calls"
+SSH_COUNT="$TMP/ssh.count"   # number of poll calls seen by the fake ssh
+SSH_FAILED="$TMP/ssh.failed" # number of 255 failures already injected
+
+# ssh falso: anota la orden, puede fallar con 255 en los `poll` (FAKE_SSH_FAIL_N veces; de forma
+# determinista con un contador en archivo), puede terminar el deploy justo antes del poll número
+# FAKE_SSH_FINISH_AT, y ejecuta el script del host con SSH_ORIGINAL_COMMAND="$*" (como sshd).
+cat > "$TMP/fake-ssh" <<STUB
+#!/usr/bin/env bash
+echo "\$*" >> "$SSH_CALLS"
+case "\$*" in
+  poll\ *)
+    n=\$(cat "$SSH_COUNT" 2>/dev/null || echo 0); n=\$((n + 1)); echo "\$n" > "$SSH_COUNT"
+    if [ -n "\${FAKE_SSH_FAIL_N:-}" ]; then
+      f=\$(cat "$SSH_FAILED" 2>/dev/null || echo 0)
+      if [ "\$f" -lt "\$FAKE_SSH_FAIL_N" ]; then echo \$((f + 1)) > "$SSH_FAILED"; exit 255; fi
+    fi
+    if [ -n "\${FAKE_SSH_FINISH_AT:-}" ] && [ "\$n" -eq "\$FAKE_SSH_FINISH_AT" ]; then
+      printf 'mas-salida\nEXIT=0\n' >> "\$STATE_DIR/v2.19.0.log"; rm -f "\$MARK"
+    fi ;;
+esac
+SSH_ORIGINAL_COMMAND="\$*" exec bash "$SCRIPT"
+STUB
+chmod +x "$TMP/fake-ssh"
+
+rreset() { reset; rm -f "$SSH_CALLS" "$SSH_COUNT" "$SSH_FAILED"; unset FAKE_SSH_FAIL_N FAKE_SSH_FINISH_AT; }
+
+# runremote <args>...: runs the runner client with the fake ssh; leaves RC, $OUT and $ERR.
+runremote() {
+  RC=0
+  DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 bash "$RUNNER" "$@" >"$OUT" 2>"$ERR" || RC=$?
+}
+all_output() { cat "$OUT" "$ERR"; }
+
+sc_remote_ok() {
+  rreset
+  runremote v2.19.0
+  [ "$RC" -eq 0 ] || return 1
+  grep -q 'deploy-falso args: v2.19.0 --yes' "$OUT"
+}
+t "runner: despliegue exitoso -> exit 0 y la salida trae el texto del deploy" sc_remote_ok
+
+sc_remote_dry() {
+  rreset
+  runremote v2.19.0 dry-run
+  [ "$RC" -eq 0 ] || return 1
+  grep -q 'deploy-falso args: v2.19.0 --dry-run' "$OUT" || return 1
+  grep -qx 'start v2.19.0 dry-run' "$SSH_CALLS"
+}
+t "runner: dry-run viaja como 'start vX.Y.Z dry-run' en una sola cadena" sc_remote_dry
+
+sc_remote_one_string() {
+  rreset
+  runremote v2.19.0
+  grep -qx 'start v2.19.0' "$SSH_CALLS" && grep -qx 'poll v2.19.0 0' "$SSH_CALLS"
+}
+t "runner: la orden remota llega como una cadena 'start vX.Y.Z' / 'poll vX.Y.Z 0'" sc_remote_one_string
+
+sc_remote_exit7() {
+  rreset
+  export FAKE_DEPLOY_EXIT=7
+  runremote v2.19.0
+  [ "$RC" -eq 1 ] || return 1
+  all_output | grep -q 'docs/deploy.md §6.5' && all_output | grep -q 'a mano'
+}
+t "runner: EXIT=7 -> exit 1 y el mensaje cita docs/deploy.md §6.5 y «a mano»" sc_remote_exit7
+
+# The fake ssh wrapper removes the mark just before the first poll.
+sc_remote_vanished2() {
+  rreset
+  export FAKE_TMUX_HANG=1
+  local wrapper="$TMP/fake-ssh-vanish"
+  cat > "$wrapper" <<STUB
+#!/usr/bin/env bash
+case "\$*" in poll\ *) rm -f "\$MARK" ;; esac
+exec "$TMP/fake-ssh" "\$@"
+STUB
+  chmod +x "$wrapper"
+  RC=0
+  DEPLOY_SSH="$wrapper" POLL_SECONDS=0 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 1 ] || return 1
+  [ "$(grep -c '^poll ' "$SSH_CALLS")" -eq 1 ]
+}
+t "runner: sesión desaparecida sin EXIT= (código 12) -> exit 1 sin seguir sondeando" sc_remote_vanished2
+
+sc_remote_timeout() {
+  rreset
+  export FAKE_TMUX_HANG=1
+  RC=0
+  DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 MAX_WAIT_SECONDS=1 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 1 ] || return 1
+  all_output | grep -q 'puede seguir en marcha'
+}
+t "runner: MAX_WAIT_SECONDS agotado -> exit 1 y avisa que el despliegue puede seguir en marcha" sc_remote_timeout
+
+sc_remote_busy() {
+  rreset
+  : > "$MARK"
+  runremote v2.19.0
+  [ "$RC" -eq 1 ] || return 1
+  ! grep -q '^poll ' "$SSH_CALLS"
+}
+t "runner: start rechazado (exit 3) -> exit 1 sin entrar en el bucle de poll" sc_remote_busy
+
+sc_remote_ssh_always_fails() {
+  rreset
+  export FAKE_SSH_FAIL_N=999
+  RC=0
+  DEPLOY_SSH="$TMP/fake-ssh" POLL_SECONDS=0 SSH_FAILURES_MAX=3 bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 1 ] || return 1
+  # Gives up after more than SSH_FAILURES_MAX consecutive failures, not before.
+  [ "$(cat "$SSH_COUNT")" -eq 4 ]
+}
+t "runner: ssh falla 255 más de SSH_FAILURES_MAX veces seguidas -> exit 1" sc_remote_ssh_always_fails
+
+sc_remote_ssh_transient() {
+  rreset
+  export FAKE_SSH_FAIL_N=2
+  runremote v2.19.0
+  [ "$RC" -eq 0 ] || return 1
+  grep -q 'deploy-falso args' "$OUT"
+}
+t "runner: ssh falla 255 dos veces y luego responde -> exit 0 (cortes transitorios)" sc_remote_ssh_transient
+
+sc_remote_bad_args() {
+  local a
+  for a in "1.2.3" "v1.2" "V1.2.3" "v1.2.3;id" "" "v1.2.3 x"; do
+    rreset
+    runremote "$a"
+    [ "$RC" -eq 2 ] || { echo "etiqueta '$a' dio $RC" >&2; return 1; }
+    [ ! -e "$SSH_CALLS" ] || return 1
+  done
+  rreset
+  runremote v2.19.0 otra
+  [ "$RC" -eq 2 ] && [ ! -e "$SSH_CALLS" ] || return 1
+  rreset
+  RC=0
+  DEPLOY_SSH="" bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 2 ] && [ ! -e "$SSH_CALLS" ] || return 1
+  RC=0
+  env -u DEPLOY_SSH bash "$RUNNER" v2.19.0 >"$OUT" 2>"$ERR" || RC=$?
+  [ "$RC" -eq 2 ] && [ ! -e "$SSH_CALLS" ]
+}
+t "runner: etiqueta no válida o DEPLOY_SSH vacía -> exit 2 sin llamar a ssh" sc_remote_bad_args
+
+sc_remote_offset() {
+  rreset
+  export FAKE_TMUX_HANG=1 FAKE_SSH_FINISH_AT=3
+  runremote v2.19.0
+  [ "$RC" -eq 0 ] || return 1
+  # Several polls happened and every byte of the log was printed exactly once.
+  [ "$(grep -c '^poll ' "$SSH_CALLS")" -eq 3 ] || return 1
+  cmp -s "$OUT" "$STATE_DIR/v2.19.0.log"
+}
+t "runner: el desplazamiento avanza; la salida es idéntica al registro (ningún byte repetido)" sc_remote_offset
+
+# --- FIN de los escenarios de la Tarea 2. ---
 
 echo "Resultado (av-deploy-ci_test): $PASS PASS, $FAILS FAIL"
 [ "$FAILS" -eq 0 ]
