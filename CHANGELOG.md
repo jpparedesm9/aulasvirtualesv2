@@ -5,6 +5,7 @@ arriba. Lo que aún no tiene etiqueta va en «Sin publicar».
 
 ## Sin publicar
 
+- backend: imagen en capas (`backend/Dockerfile` extrae el jar en las capas de Spring Boot; `project.build.outputTimestamp` fijo en `pom.xml`; sin migración ni variables; `docs/deploy.md` §6.5.1): cada versión que no cambia dependencias sube y descarga solo la capa del código en vez de ~100 MB.
 - infra: la imagen del backend se publica en un registro y el servidor la descarga (ADR-0139; `docs/deploy.md` §6.5.1 y §6.5.5; sin migración): `make release TAG=vX.Y.Z` (`infra/bin/release.sh`) construye el backend para `linux/amd64` desde una copia limpia de la etiqueta y lo sube a `IMAGE_REGISTRY_REPO:<etiqueta>`; `deploy.sh <etiqueta>` comprueba antes de tocar nada que está publicada, la descarga, verifica arquitectura y commit y la reetiqueta como `aulasvirtuales/backend:<etiqueta>` (`--build` e `--image <tar>` quedan como salidas de emergencia); `rollback.sh` descarga la imagen si ya no está en local y comprueba la local antes de activar. Variable nueva `IMAGE_REGISTRY_REPO` en el `.env` de producción. **Sin verificar:** nada se ha ejecutado contra GHCR ni contra el servidor, y la compilación real de `release.sh` no se ha probado nunca; hacer antes el ensayo de `docs/deploy.md` §6.5.5. El primer despliegue de la versión que trae esto todavía compila en el servidor.
 
 ## v2.17.2 (2026-11-21)
