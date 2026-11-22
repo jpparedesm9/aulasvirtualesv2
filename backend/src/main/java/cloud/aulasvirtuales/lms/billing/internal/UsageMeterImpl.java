@@ -95,7 +95,7 @@ class UsageMeterImpl implements UsageMeter {
         try {
             tx.executeWithoutResult(s -> work.run());
         } catch (RuntimeException e) {
-            log.warn("Medición de uso no registrada para la institución {}: {}", tenantId, e.toString());
+            log.warn("Medición de uso no registrada para la institución {}: {}", tenantId, e.getClass().getSimpleName());
         }
     }
 }

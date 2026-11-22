@@ -20,8 +20,17 @@ export type AppMode = 'all' | 'public' | 'admin';
  *
  *    La URL del portal admin, `/login`, o `null` si debe ocultarse.
  */
+function isLocalhostUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' && parsed.hostname === 'localhost';
+  } catch {
+    return false;
+  }
+}
+
 export function platformAccessHref(mode: AppMode, adminUrl: string): string | null {
   const url = adminUrl.trim();
-  if (url.startsWith('https://') || url.startsWith('http://localhost')) return url;
+  if (url.startsWith('https://') || isLocalhostUrl(url)) return url;
   return mode === 'public' ? null : '/login';
 }

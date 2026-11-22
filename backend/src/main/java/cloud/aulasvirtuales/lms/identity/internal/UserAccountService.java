@@ -180,6 +180,8 @@ public class UserAccountService implements UserAccounts {
     private UserAccount create(NewUser n, UserStatus status, String preparedHash) {
         String username = n.username().trim().toLowerCase();
         String email = n.email().trim();
+        if (!USERNAME_FORMAT.matcher(username).matches()) throw invalid("username", "error.username.invalid");
+        if (email.length() > EMAIL_MAX || !EMAIL_FORMAT.matcher(email).matches()) throw invalid("email", "validation.email");
         if (users.existsByEmailIgnoreCase(email) || users.existsByUsername(username)) {
             throw new DomainException(ErrorCode.CONFLICT);
         }

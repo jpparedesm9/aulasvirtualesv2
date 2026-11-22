@@ -37,7 +37,8 @@ public class IdentityTenantInitializer implements TenantInitializer {
     @Override
     public void initialize(TenantProvisioningContext ctx) {
         String local = ctx.adminEmail().substring(0, ctx.adminEmail().indexOf('@')).toLowerCase().replaceAll("[^a-z0-9._-]", "");
-        String username = local.isBlank() ? "admin" : local;
+        // The account format requires 3 to 64 characters: a shorter local part falls back to "admin" and a longer one is cut.
+        String username = local.length() < 3 ? "admin" : local.substring(0, Math.min(local.length(), 64));
         var admin = TenantContext.runAs(ctx.tenantId(), () -> accounts.create(
                 new NewUser(username, ctx.adminEmail(), ctx.adminDisplayName(), ctx.adminPassword(), ctx.defaultLocale())));
         ctx.adminUserId(admin.id());

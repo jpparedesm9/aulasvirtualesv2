@@ -1,55 +1,61 @@
-# Convención de comentarios (Natural Docs)
+# Code comment convention (Natural Docs, in English)
 
-Guía oficial: <https://www.naturaldocs.org/reference/>. Aquí va lo mínimo para escribir comentarios coherentes en Java y TypeScript. Los comentarios van **en español**, como el resto del proyecto.
+Official guide: <https://www.naturaldocs.org/reference/>. This page is the minimum needed to write consistent comments in Java and TypeScript.
 
-## Regla de oro
+## Standing rule: comments are written in English
 
-Un comentario es de Natural Docs cuando su **primera línea es `Palabra clave: Título`**. Va justo encima del elemento que documenta y nunca comparte línea con código. Se explica el **porqué** (contrato, invariantes, decisiones, efectos laterales), no lo que el código ya dice.
+**Every comment in code — new or edited — is written in English**, always. This applies to Javadoc/TSDoc, inline comments, test comments and config comments. Existing comments in Spanish are translated when the file is touched. User-facing text (UI messages, error messages, translations, docs for end users, the Obsidian memory) keeps its own language; only *code comments* are English.
 
-## Palabras clave que usamos
+Keep untranslated, because they are data and not comments: string literals, i18n keys, identifiers, domain terms that name a product concept (for example «Acceso de plataforma» as a UI label) and verbatim quotes of external error messages.
 
-| Palabra clave | Se usa en |
+## Golden rule
+
+A comment is a Natural Docs comment when its **first line is `Keyword: Title`**. It sits directly above the element it documents and never shares a line with code. Explain the **why** (contract, invariants, decisions, side effects), not what the code already says.
+
+## Keywords we use
+
+| Keyword | Used for |
 |---|---|
-| `File:` | Archivo TS con varias piezas (utilidades, `proxy.ts`) |
-| `Class:` / `Interface:` / `Enum:` / `Type:` | Clases, registros, interfaces, enums y tipos |
-| `Function:` | Métodos, funciones, hooks, componentes |
-| `Constant:` / `Variable:` | Constantes y variables exportadas con significado |
-| `Constants:` + lista | Grupo de constantes relacionadas |
-| `Group:` | Agrupa miembros dentro de un archivo largo |
+| `File:` | A TS file with several pieces (utilities, `proxy.ts`) |
+| `Class:` / `Interface:` / `Enum:` / `Type:` | Classes, records, interfaces, enums and types |
+| `Function:` | Methods, functions, hooks, components |
+| `Constant:` / `Variable:` | Exported constants and variables that carry meaning |
+| `Constants:` + list | A group of related constants |
+| `Group:` | Groups members inside a long file |
 
-## Secciones dentro del texto
+## Sections inside the text
 
-- Encabezados: línea con mayúscula inicial terminada en `:` tras una línea en blanco (`Parameters:`, `Returns:`, `Throws:`, `About:`, `See Also:`).
-- Parámetros: lista de definición `nombre - descripción` bajo `Parameters:`.
-- Listas con `-`. Negrita `*texto*`. Un párrafo nuevo se separa con línea en blanco.
-- Código de ejemplo: línea `--- Code` (o `--- Java`, `--- TypeScript`) y se cierra con una línea `---`.
+- Headings: a line with an initial capital ending in `:` after a blank line (`Parameters:`, `Returns:`, `Throws:`, `About:`, `See Also:`).
+- Parameters: a definition list `name - description` under `Parameters:`.
+- Lists with `-`. Bold `*text*`. A new paragraph is separated by a blank line.
+- Example code: a `--- Code` line (or `--- Java`, `--- TypeScript`), closed by a `---` line.
 
 ## Java
 
-- Bloque `/** ... */`. **No** se usan etiquetas Javadoc (`@param`, `@return`, `@throws`): con ellas el comentario se lee como Javadoc y no como Natural Docs. Su lugar lo ocupan `Parameters:`, `Returns:` y `Throws:`.
-- En línea se conservan `{@link X}` y `{@code x}` (leen bien en el IDE). No se escriben `<Nombre>` en Java: Javadoc los trata como HTML.
+- `/** ... */` block. **Do not** use Javadoc tags (`@param`, `@return`, `@throws`): with them the comment is read as Javadoc, not as Natural Docs. `Parameters:`, `Returns:` and `Throws:` take their place.
+- Inline, keep `{@link X}` and `{@code x}` (they read well in the IDE). Do not write `<Name>` in Java: Javadoc treats it as HTML.
 
 ```java
 /**
  * Class: TenantContext
  *
- * Institución activa del hilo actual (ThreadLocal) ...
+ * Active institution of the current thread (ThreadLocal) ...
  */
 public final class TenantContext {
 
     /**
      * Function: runAs
      *
-     * Ejecuta la acción con otra institución y restaura la anterior al terminar.
+     * Runs the action under another institution and restores the previous one afterwards.
      *
      * Parameters:
      *
-     *    tenantId - Institución con la que corre la acción; null limpia el contexto.
-     *    action   - Trabajo a ejecutar.
+     *    tenantId - Institution the action runs under; null clears the context.
+     *    action   - Work to run.
      *
      * Returns:
      *
-     *    Lo que devuelva la acción.
+     *    Whatever the action returns.
      */
     public static <T> T runAs(UUID tenantId, Supplier<T> action) { ... }
 }
@@ -57,37 +63,37 @@ public final class TenantContext {
 
 ## TypeScript / TSX
 
-- Bloque `/** ... */` con `Palabra clave: Título` en la primera línea. Los enlaces `<Nombre>` sí funcionan.
-- Archivos con varias funciones: `File:` al inicio.
+- `/** ... */` block with `Keyword: Title` on the first line. `<Name>` links work.
+- Files with several functions: `File:` at the top.
 
 ```ts
 /**
  * Function: safeNext
  *
- * Valida el parámetro `next` de un inicio de sesión para evitar redirecciones abiertas.
+ * Validates the `next` parameter of a sign-in so it cannot become an open redirect.
  *
  * Parameters:
  *
- *    raw - Valor crudo de la URL.
+ *    raw - Raw value from the URL.
  *
  * Returns:
  *
- *    Una ruta interna segura o `/`.
+ *    A safe internal path, or `/`.
  */
 ```
 
-## Qué documentar primero
+## What to document first
 
-1. **Contratos entre módulos**: la API pública de cada módulo (paquete raíz, sin `internal`).
-2. **Seguridad y multi-institución**: contexto de institución, permisos, CSP, CSRF, sesión.
-3. **Dinero**: PagoPlux, PayPal, facturación, liquidación.
-4. **Servicios con reglas de negocio** que no se deducen leyendo la firma.
+1. **Contracts between modules**: the public API of each module (root package, not `internal`).
+2. **Security and multi-institution**: institution context, permissions, CSP, CSRF, session.
+3. **Money**: PagoPlux, PayPal, billing, settlement.
+4. **Services with business rules** that the signature does not reveal.
 
-No se comentan getters, registros triviales ni código que se explica solo.
+Do not comment getters, trivial records or code that explains itself.
 
-## Reglas al comentar
+## Rules when commenting
 
-- Solo comentarios: nada de cambiar comportamiento, nombres ni formato del código.
-- No inventar: todo lo que se afirma se comprueba en el código. Si algo no queda claro, se omite.
-- Se conserva el contenido útil de los comentarios existentes (referencias a specs, fechas, hallazgos); se reestructura, no se borra.
-- Un comentario desactualizado es peor que ninguno: al cambiar el código se cambia el comentario.
+- Comments only: never change behaviour, names or formatting in a commenting pass.
+- Do not invent: everything stated is checked against the code. If something is unclear, leave it out.
+- Keep the useful content of existing comments (spec references, dates, findings); restructure it, do not delete it.
+- A stale comment is worse than none: when the code changes, the comment changes with it.

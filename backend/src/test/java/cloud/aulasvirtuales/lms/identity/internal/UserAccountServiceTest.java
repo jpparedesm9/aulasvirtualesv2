@@ -160,6 +160,22 @@ class UserAccountServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void createRejectsAUsernameOutsideTheAccountFormat() {
+        for (String bad : List.of("ab", "has space", "x".repeat(65))) {
+            assertThatThrownBy(() -> accounts.create(new NewUser(bad, "fmt@idn.test", "Fmt", "ClaveLarga123", "es")))
+                    .isInstanceOf(DomainException.class)
+                    .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.VALIDATION);
+        }
+    }
+
+    @Test
+    void createRejectsAMalformedEmail() {
+        assertThatThrownBy(() -> accounts.create(new NewUser("fmtuser", "not-an-email", "Fmt", "ClaveLarga123", "es")))
+                .isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.VALIDATION);
+    }
+
+    @Test
     void duplicateEmailIsConflict() {
         accounts.create(new NewUser("dup1", "dup@idn.test", "Dup", "ClaveLarga123", "es"));
         assertThatThrownBy(() -> accounts.create(new NewUser("dup2", "DUP@idn.test", "Dup", "ClaveLarga123", "es")))
@@ -202,7 +218,7 @@ class UserAccountServiceTest extends AbstractIntegrationTest {
      */
     @Test
     void thePasswordIsVerifiedWithNoTransactionOpen() {
-        UserAccount u = accounts.create(new NewUser("tx", "tx@idn.test", "Tx", "ClaveLarga123", "es"));
+        UserAccount u = accounts.create(new NewUser("txuser", "tx@idn.test", "Tx", "ClaveLarga123", "es"));
         List<Boolean> inTransaction = new ArrayList<>();
         PasswordHasher probe = new PasswordHasher() {
             @Override

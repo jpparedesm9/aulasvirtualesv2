@@ -308,7 +308,7 @@ class NotificationServiceTest extends AbstractIntegrationTest {
         List<UUID> many = new ArrayList<>();
         inTenant(() -> {
             for (int i = 0; i < 50; i++) {
-                many.add(accounts.create(new NewUser("m" + i, "m" + i + "@" + t.slug() + ".test", "M " + i, "ClaveUser123", "es")).id());
+                many.add(accounts.create(new NewUser("member" + i, "m" + i + "@" + t.slug() + ".test", "M " + i, "ClaveUser123", "es")).id());
             }
         });
 

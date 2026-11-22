@@ -17,4 +17,9 @@ describe('platformAccessHref', () => {
     expect(platformAccessHref('public', 'javascript:alert(1)')).toBeNull();
     expect(platformAccessHref('all', 'admin.example.com')).toBe('/login');
   });
+  it('does not treat a host that merely starts with localhost as localhost', () => {
+    expect(platformAccessHref('public', 'http://localhost.evil.com')).toBeNull();
+    expect(platformAccessHref('public', 'http://localhost@evil.com')).toBeNull();
+    expect(platformAccessHref('all', 'http://localhostx:3001')).toBe('/login');
+  });
 });

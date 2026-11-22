@@ -41,7 +41,18 @@ public class WithdrawalSettings {
     public Values current() {
         Map<String, String> v = settings.fresh().values();
         String min = v.get(SettingKeys.BILLING_WITHDRAWAL_MIN_CENTS);
-        return new Values(0, min == null ? DEFAULT_MIN_CENTS : Long.parseLong(min), v.get(SettingKeys.BILLING_CONTACT_EMAIL));
+        return new Values(0, minCents(min), v.get(SettingKeys.BILLING_CONTACT_EMAIL));
+    }
+
+    /** The configured minimum in cents; an absent, unreadable or negative value falls back to {@link #DEFAULT_MIN_CENTS}. */
+    static long minCents(String raw) {
+        if (raw == null) return DEFAULT_MIN_CENTS;
+        try {
+            long parsed = Long.parseLong(raw.trim());
+            return parsed >= 0 ? parsed : DEFAULT_MIN_CENTS;
+        } catch (NumberFormatException e) {
+            return DEFAULT_MIN_CENTS;
+        }
     }
 
     /**
