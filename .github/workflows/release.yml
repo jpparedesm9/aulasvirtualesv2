@@ -1,0 +1,265 @@
+# Release workflow: pushing a tag vX.Y.Z builds and publishes the backend image to GHCR,
+# deploys it to the Proxmox host over SSH (after a manual approval) and then deploys the
+# Cloudflare Workers. It only orchestrates the existing scripts; nothing here replaces them.
+#
+# Flow (each job stops the next one if it fails):
+#   meta     validates the tag (vX.Y.Z) and that its commit is an ancestor of origin/main
+#   image    infra/bin/release.sh <tag>            -> ghcr.io/jpparedesm9/aulasvirtualesv2-backend:<tag>
+#   backend  infra/ci/deploy-remote.sh <tag>       -> host forced command av-deploy-ci.sh (Environment
+#                                                     "production": a required reviewer approves here)
+#   workers  same sequence as `make deploy-workers` (skipped on a dry run)
+#
+# Manual run: Actions > Release > Run workflow (tag + dry_run, which defaults to true). A dry run
+# builds nothing, pushes nothing and deploys nothing: it only prints the steps.
+#
+# One-time operator setup (details in docs/deploy.md section 6.5.6):
+#   - Environment "production" with a required reviewer (the operator).
+#   - Secrets: DEPLOY_SSH_KEY, DEPLOY_SSH_KNOWN_HOSTS, DEPLOY_SSH_HOST (name or IP only; the user is
+#     fixed to root below) and CLOUDFLARE_API_TOKEN (Workers permission).
+#   - GHCR package: "Manage Actions access" > add this repository with the Write role, so that
+#     GITHUB_TOKEN can push to a package that was first created with a personal token.
+#   - Install av-deploy-ci.sh on the host and restrict the key in authorized_keys to it.
+#
+# Security notes: third-party actions are pinned by commit SHA; tag and dispatch inputs are untrusted,
+# so they only travel through env: and are validated before use; secrets only appear under env:.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (vX.Y.Z); it must already exist and be on main'
+        required: true
+        type: string
+      dry_run:
+        description: 'Dry run: print the steps without publishing or deploying'
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+# Never two deployments at once, and never cancel one that is already running.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    name: Resolver etiqueta
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
+    steps:
+      - name: Descargar el repositorio completo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validar la etiqueta y su pertenencia a main
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            tag="$REF_NAME"
+            dry_run="false"
+          fi
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::La etiqueta no cumple vX.Y.Z"
+            exit 1
+          fi
+          case "$dry_run" in
+            true|false) ;;
+            *) echo "::error::dry_run inválido"; exit 1 ;;
+          esac
+          if ! git rev-parse --verify --quiet "refs/tags/${tag}^{commit}" >/dev/null; then
+            echo "::error::La etiqueta $tag no existe en el repositorio"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "refs/tags/${tag}^{commit}" origin/main; then
+            echo "::error::El commit de $tag no está en main"
+            exit 1
+          fi
+          {
+            echo "tag=$tag"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+
+  image:
+    name: Imagen del backend (GHCR)
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_REGISTRY_REPO: ghcr.io/jpparedesm9/aulasvirtualesv2-backend
+      TAG: ${{ needs.meta.outputs.tag }}
+      DRY_RUN: ${{ needs.meta.outputs.dry_run }}
+    steps:
+      # release.sh runs `git fetch --tags` against origin, so the token stays in the git config here.
+      - name: Descargar la etiqueta
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.meta.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Preparar buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Iniciar sesión en GHCR
+        if: needs.meta.outputs.dry_run != 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir y publicar la imagen
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            infra/bin/release.sh "$TAG" --dry-run
+          else
+            infra/bin/release.sh "$TAG"
+          fi
+
+  backend:
+    name: Backend en el servidor (SSH)
+    needs: [meta, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.meta.outputs.tag }}
+      DRY_RUN: ${{ needs.meta.outputs.dry_run }}
+    steps:
+      - name: Descargar la etiqueta
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.meta.outputs.tag }}
+          persist-credentials: false
+
+      - name: Instalar la llave SSH y el known_hosts
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts"
+
+      - name: Desplegar el backend y seguir el registro
+        env:
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+        run: |
+          set -euo pipefail
+          # The host goes into a word-split command prefix: accept only a plain name or IP.
+          if ! printf '%s' "$DEPLOY_SSH_HOST" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.-]*$'; then
+            echo "::error::DEPLOY_SSH_HOST no es un nombre o IP válido"
+            exit 1
+          fi
+          # Keepalive and connect timeout keep a hung poll from outliving MAX_WAIT_SECONDS.
+          export DEPLOY_SSH="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=4 -o ConnectTimeout=20 root@$DEPLOY_SSH_HOST"
+          if [ "$DRY_RUN" = "true" ]; then
+            infra/ci/deploy-remote.sh "$TAG" dry-run
+          else
+            infra/ci/deploy-remote.sh "$TAG"
+          fi
+
+      - name: Borrar la llave SSH
+        if: always()
+        run: rm -f "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts"
+
+  workers:
+    name: Workers de Cloudflare
+    needs: [meta, backend]
+    if: needs.meta.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 9f2195939eccc3a8be1a44f6f3427f83
+    steps:
+      - name: Descargar la etiqueta
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.meta.outputs.tag }}
+          persist-credentials: false
+
+      # pnpm 9.15.0 comes from the packageManager field of frontend/package.json.
+      - name: Preparar pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Preparar Node 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: |
+            frontend/pnpm-lock.yaml
+            media-worker/pnpm-lock.yaml
+            scorm-worker/pnpm-lock.yaml
+
+      - name: Instalar dependencias del frontend
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Compilar el frontend para Cloudflare
+        working-directory: frontend
+        run: pnpm cf:build
+
+      - name: Desplegar el Worker público
+        working-directory: frontend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm cf:deploy:public
+
+      - name: Desplegar el Worker de administración
+        working-directory: frontend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm cf:deploy:admin
+
+      - name: Desplegar el Worker de vídeo (media)
+        working-directory: media-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run deploy
+
+      - name: Desplegar el Worker de SCORM
+        working-directory: scorm-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run deploy
