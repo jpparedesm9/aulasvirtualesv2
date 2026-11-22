@@ -2,11 +2,33 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-21
-tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc]
+actualizado: 2026-11-22
+tags: [contexto, estado, documentacion, natural-docs, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado, scorm, contenido-externo, cuestionarios, banco-de-preguntas, calificador, libro-de-notas, frente-d, sso, google, microsoft, oidc, carga-masiva, periodo-academico, cancelacion, hoja-de-ruta, requisitos-tecnicos, certificados, precios, cobros, unidades, apartados, despliegue, docker, respaldos, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics, cobro-tardio, huerfano, checkout, perfiles-de-facturacion, consentimiento, ruc]
 ---
 
 # Estado actual
+
+## Comentarios del código con Natural Docs — primera pasada hecha (2026-11-22, rama `claude/code-documentation-natural-docs-a5215b`, sin fusionar)
+
+**Pedido del usuario:** seguir los lineamientos de naturaldocs.org y comentar el código más importante. Decisión y convención: [[0140-comentarios-de-codigo-con-natural-docs]] y `docs/convencion-comentarios-natural-docs.md`.
+
+**Hecho:** ~420 archivos con comentarios en español (`Class:`/`Function:`/`File:`, `Parameters:`/`Returns:`/`Throws:`), **solo comentarios**: cada agente comprobó contra `HEAD` que el código sin comentarios es idéntico. Backend: `shared`, `access`, `auth`, `tenancy`, `identity`, `settings` (83); `pagoplux`, `billing`, `membership`, `withdrawal` (77); `enrollment`, `catalog`, `material`, `gradebook`, `grading`, `quiz`, `assignment`, `certificate` (92); `media`, `storage`, `notification`, `ai`, `calendar`, `scorm`, `forum`, `mail`, `platform`, `backup`, `site`, `theming` (48). Frontend: `proxy.ts`, `lib/{api,auth,bff,security,tenant,i18n,theme,nav,cache}` (45) y los hooks de dominio de `lib` y el checkout (75).
+
+**Verificado:** `./mvnw -o clean compile` correcto; `tsc --noEmit` y ESLint (archivos cambiados) limpios; 211 pruebas de `security`, `pagoplux`, `auth` y `proxy` pasan. **No se corrió** la suite completa de Maven ni la de Vitest, y no se instaló Natural Docs ni se generó HTML.
+
+**Sin comentar:** internos grandes de menor valor (`MediaService`, `S3ObjectStorage`, `UserImportService`, `BadgeService`…), `*.test.*`, DTO espejo y los `package-info` de varios módulos.
+
+**Hallazgos de los agentes, SIN corregir (revisar y decidir):**
+- `UserAccountService.create` (altas con contraseña) no valida formato de usuario ni correo; `IdentityTenantInitializer` puede generar un usuario de menos de 3 caracteres.
+- `WithdrawalSettings.current()`: `Long.parseLong` sin proteger del ajuste `billing.withdrawal_min_cents`.
+- `CatalogService.coursesByIds`: su Javadoc decía que oculta cursos no visibles; el código no filtra nada (se documentó lo real). `setGroupMode` no comprueba permisos.
+- `ProgressService.uncomplete` borra también `watched_seconds`.
+- El latido de progreso del cliente manda hasta 120 s; el backend recorta a 30 s por latido (se pierde el exceso).
+- `proxy.ts`: `PASSTHROUGH` no incluye `/payments/` aunque el `matcher` sí lo excluye; `isPlatformHost` trata `localhost`/`127.0.0.1` como plataforma siempre; `platformAccessHref` acepta `http://localhost.evil.com` (valor puesto por el operador en `ADMIN_URL`).
+- `TrackService.commit`: posible NPE si `finishedAt` fuera nulo con `finished()` verdadero.
+- `LedgerAdjustmentService.adjust` guarda la nota libre en `platform_audit`; `UsageMeterImpl.guarded` registra `e.toString()`.
+- `RateLimitFilter`: contadores por réplica; `PasswordResetService`: validez del enlace fija en 1 h.
+- Duplicados en frontend: `CancelOrigin` en `billing` y `membership`; `FieldProblem` en `quiz`, `scorm`, `gradebook`.
 
 ## Imagen del backend en un registro — `v2.18.0` DESPLEGADA EN PRODUCCIÓN (2026-11-22 02:15 UTC)
 

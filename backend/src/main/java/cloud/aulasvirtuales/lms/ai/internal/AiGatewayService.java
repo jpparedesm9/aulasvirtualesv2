@@ -44,10 +44,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
+ * Class: AiGatewayService
+ *
  * Orquestación (spec §6): plan → caché → cadena de modelos (primario + respaldos activos con credenciales) → AI_BUSY /
  * AI_PROVIDER_ERROR. Cada intento deja una fila en ai_call; nunca texto.
  *
- * <p>Desborde inmediato ({@link #runChain}): primero se pide cupo SIN esperar en cada modelo de la cadena, en orden, y responde el
+ * Desborde inmediato ({@link #runChain}): primero se pide cupo SIN esperar en cada modelo de la cadena, en orden, y responde el
  * primero que lo consigue; un fallo pasa al siguiente. Si ninguno respondió y alguno estaba ocupado (BUSY) se espera por ésos, hasta
  * maxWait, repitiendo esa pasada cada vez que se libera cupo en cualquiera de ellos (o cada segundo). El primario sigue siendo el
  * preferido: se desborda por cupo, no hay reparto ponderado. Un modelo se reintenta (una vez, fallo transitorio y rápido) solo si
@@ -67,7 +69,11 @@ public class AiGatewayService implements AiGateway {
     static final long RETRY_JITTER_MS = 500;
     static final Duration LEASE_MARGIN = Duration.ofSeconds(5);
 
-    /** Resultado de un intento sobre un modelo. transientFailure = merecía reintento (429, 5xx, red, respuesta inválida). */
+    /**
+     * Class: Attempt
+     *
+     * Resultado de un intento sobre un modelo. transientFailure = merecía reintento (429, 5xx, red, respuesta inválida).
+     */
     private record Attempt(ProviderChat chat, List<float[]> vectors, Outcome failure, boolean transientFailure) {
         static Attempt ok(ProviderChat c) { return new Attempt(c, null, null, false); }
         static Attempt ok(List<float[]> v) { return new Attempt(null, v, null, false); }
@@ -102,6 +108,32 @@ public class AiGatewayService implements AiGateway {
 
     // ---------------------------------------------------------------- chat
 
+    /**
+     * Function: chat
+     *
+     * Atiende un chat: valida la petición, resuelve el plan de la sección (modelo primario y respaldos) y deja solo los modelos con
+     * credenciales. Si la petición es cacheable (temperatura efectiva 0, {@code cacheable} y TTL de chat distinto de cero) mira la
+     * caché antes de llamar a un proveedor; un acierto no consume cupo, queda registrado con resultado CACHE y devuelve
+     * {@code fromCache = true}. Si no, recorre la cadena con {@link #runChain}.
+     *
+     * Una respuesta de un modelo de respaldo nunca se guarda en la caché con la clave del primario: la caché es «lo que respondió
+     * ESE modelo». Una respuesta vacía cuenta como respuesta inválida del proveedor.
+     *
+     * Parameters:
+     *
+     *    req - Petición; {@code maxTokens} y {@code temperature} nulos toman los de la asignación y {@code maxWait} nulo el de la
+     *          configuración.
+     *
+     * Returns:
+     *
+     *    El texto, qué modelo respondió, si fue respaldo o caché, los tokens usados y las esperas.
+     *
+     * Throws:
+     *
+     *    DomainException AI_NOT_CONFIGURED si ningún modelo de la cadena tiene credenciales; AI_BUSY (con
+     *    {@code retryAfterSeconds}) si no hubo cupo dentro de {@code maxWait}; AI_PROVIDER_ERROR si los proveedores fallaron.
+     *    IllegalStateException si hay una transacción activa en el hilo.
+     */
     @Override
     public ChatResponse chat(ChatRequest req) {
         requireNoTransaction();
@@ -148,17 +180,22 @@ public class AiGatewayService implements AiGateway {
     // ---------------------------------------------------------------- la cadena: pasada de desborde y pasada de espera
 
     /**
+     * Function: runChain
+     *
      * Recorre la cadena (ya filtrada a proveedores con credenciales). {@code head} es el primero de la cadena COMPLETA: todo lo
      * que atienda otro modelo es respaldo (ChatResponse.fallback y ai_call.was_fallback).
      *
-     * <ol>
-     *   <li>Pasada de desborde: en orden, un intento con {@code maxWait = ZERO} por modelo; uno que {@link AiCapacity#looksSaturated}
-     *       se salta sin tocar la BD (queda como BUSY en ai_call). El primero que consigue cupo y responde gana; un fallo pasa al
-     *       siguiente.</li>
-     *   <li>Pasada de espera, si alguno estaba ocupado (BUSY), aunque otros fallaran por error: sobre los BUSY, se aparca hasta
-     *       que se libere cupo en cualquiera (o el sondeo de 1 s) y repite la pasada, sin escribir una fila por vuelta, hasta
-     *       agotar maxWait. Si vence, una sola fila BUSY con la espera, atribuida al primer candidato.</li>
-     * </ol>
+     * Dos pasadas:
+     *
+     * - Pasada de desborde: en orden, un intento con {@code maxWait = ZERO} por modelo; uno que {@link AiCapacity#looksSaturated}
+     *   se salta sin tocar la BD (queda como BUSY en ai_call). El primero que consigue cupo y responde gana; un fallo pasa al
+     *   siguiente.
+     * - Pasada de espera, si alguno estaba ocupado (BUSY), aunque otros fallaran por error: sobre los BUSY, se aparca hasta
+     *   que se libere cupo en cualquiera (o el sondeo de 1 s) y repite la pasada, sin escribir una fila por vuelta, hasta
+     *   agotar maxWait. Si vence, una sola fila BUSY con la espera, atribuida al primer candidato.
+     *
+     * Si todos fallaron por error (ninguno BUSY) devuelve el último fallo sin esperar; con {@code maxWait} cero y algún modelo
+     * ocupado devuelve BUSY.
      */
     private Attempt runChain(AiConfig cfg, List<AiModelSpec> chain, AiModelSpec head, AiSlot slot, UUID tenant, Duration maxWait,
                              long[] waited, long[] latency, AiModelSpec[] used,
@@ -266,8 +303,19 @@ public class AiGatewayService implements AiGateway {
     // ---------------------------------------------------------------- embeddings
 
     /**
-     * Embeddings no tiene respaldo (un índice usa un solo modelo; mezclar vectores de dos modelos lo corrompe): todos los vectores de la
-     * respuesta, de caché o recién calculados, son del primario, y un lote que falla corta la petición con AI_BUSY / AI_PROVIDER_ERROR.
+     * Function: embed
+     *
+     * Calcula embeddings. No tiene respaldo (un índice usa un solo modelo; mezclar vectores de dos modelos lo corrompe): todos los
+     * vectores de la respuesta, de caché o recién calculados, son del primario, y un lote que falla corta la petición con AI_BUSY /
+     * AI_PROVIDER_ERROR.
+     *
+     * Los textos que no están en la caché se envían en lotes de {@code EMBED_BATCH}. Un vector cuya longitud no coincide con las
+     * dimensiones del catálogo se trata como respuesta inválida y nunca se cachea.
+     *
+     * Throws:
+     *
+     *    DomainException AI_INPUT_TOO_LARGE si hay más de {@code MAX_TEXTS} textos o alguno supera {@code MAX_TEXT_CHARS}.
+     *    IllegalStateException si hay una transacción activa en el hilo.
      */
     @Override
     public EmbeddingResponse embed(EmbeddingRequest req) {
@@ -318,6 +366,8 @@ public class AiGatewayService implements AiGateway {
     }
 
     /**
+     * Function: embedCallTimeout
+     *
      * Plazo máximo de UNA llamada de embeddings sobre un lote. Bedrock Titan hace un InvokeModel por texto, en serie, cada uno
      * acotado por el plazo del proveedor: el lote puede durar plazo × tamaño. DeepInfra y Bedrock Cohere hacen una sola llamada.
      */

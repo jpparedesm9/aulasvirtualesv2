@@ -4,14 +4,30 @@ import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.Locale;
 
-/** Nombre de usuario generado a partir de un correo, para las cuentas que nacen sin que la persona lo elija. */
+/**
+ * Class: UsernameSuggester
+ *
+ * Nombre de usuario generado a partir de un correo, para las cuentas que nacen sin que la persona lo elija.
+ */
 public final class UsernameSuggester {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private UsernameSuggester() { }
 
-    /** Usuario derivado del correo ({@code [a-z0-9._-]}, 3–40) más un sufijo aleatorio: nunca choca en la práctica y no revela nada. */
+    /**
+     * Function: fromEmail
+     *
+     * Usuario derivado del correo ({@code [a-z0-9._-]}, 3–40) más un sufijo aleatorio: nunca choca en la práctica y no revela nada.
+     *
+     * Parameters:
+     *
+     *    email - Correo del que se toma la parte local; si queda de menos de 3 caracteres se usa {@code socio}.
+     *
+     * Returns:
+     *
+     *    El usuario, con la forma {@code local-xxxxxx} (sufijo de 6 dígitos hexadecimales).
+     */
     public static String fromEmail(String email) {
         int at = email.indexOf('@');
         String local = (at > 0 ? email.substring(0, at) : email).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "");

@@ -15,6 +15,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: AssignmentAccess
+ *
  * Autorización de las tareas por curso e ítem; única fuente de la regla. Ver = poder ver el curso y que el ítem {@code ASSIGNMENT}
  * (y su sección) sea visible para quien pregunta; si no, 404 sin revelar que existe. Editar (configurar la tarea) añade {@code course:update} y
  * calificar añade {@code assignment:grade} (403 en ambos casos); entregar exige estar matriculado sin poder editar ni calificar (403).

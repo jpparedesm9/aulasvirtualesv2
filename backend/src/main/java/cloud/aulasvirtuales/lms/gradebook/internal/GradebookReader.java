@@ -46,6 +46,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: GradebookReader
+ *
  * Lectura del libro (spec frente E §5, §6, §8, §9): la cuadrícula del docente, «Mis notas» del estudiante (un curso y la lista de sus
  * cursos) y la nota oficial para otros módulos. Una lectura = estructura + una consulta de la fuente de tareas + celdas del libro +
  * fotos de cierre, y el cálculo en memoria con {@link CourseBook}. Los valores se muestran en la escala de la institución, redondeados a 2
@@ -148,6 +150,8 @@ public class GradebookReader implements CourseGradebook {
     // ---- cuadrícula del docente
 
     /**
+     * Function: grid
+     *
      * Cuadrícula de 50 en 50 ({@code page} desde 0), ordenada por nombre: los estudiantes del curso en cualquier estado de matrícula
      * (vigente, suspendida o vencida; Ruling 17). {@code assignment:grade} ve los que le dejan sus paralelos (regla de {@code
      * canSeePerson}); {@code grades:viewall} ve a todos sin calificar; el resto, 403. {@code group}: ausente, {@code none} o un paralelo (otra
@@ -258,7 +262,11 @@ public class GradebookReader implements CourseGradebook {
 
     // ---- «Mis notas»
 
-    /** Notas del estudiante en el curso (cualquier estado de matrícula; 403 si no es estudiante): solo lo publicado, con cómo se compone. */
+    /**
+     * Function: mine
+     *
+     * Notas del estudiante en el curso (cualquier estado de matrícula; 403 si no es estudiante): solo lo publicado, con cómo se compone.
+     */
     @Transactional(readOnly = true)
     public MyGrades mine(UUID courseId) {
         CourseView course = courses.require(courseId);
@@ -293,6 +301,8 @@ public class GradebookReader implements CourseGradebook {
     }
 
     /**
+     * Function: myCourses
+     *
      * Los cursos en los que es estudiante (cualquier estado de matrícula, no ocultos para él), por nombre, con su nota oficial en la escala
      * de cada curso. Un número fijo de consultas sea cuál sea el número de cursos: cursos, ocultos, estructuras, tareas, celdas, fotos y
      * esquemas se leen para todos a la vez y cada libro se calcula en memoria.
@@ -390,6 +400,8 @@ public class GradebookReader implements CourseGradebook {
     }
 
     /**
+     * Function: grade
+     *
      * La nota en la escala: a 2 decimales (mitad hacia arriba) para mostrar; la nota mínima y la equivalencia se deciden con el valor
      * exacto, para que la etiqueta nunca contradiga a {@code passed} cerca de un límite.
      */
@@ -402,6 +414,8 @@ public class GradebookReader implements CourseGradebook {
     }
 
     /**
+     * Function: band
+     *
      * La última banda cuyo {@code from} no pasa del valor exacto (topado a la escala: los puntos extra caen en la más alta). Las bandas
      * cubren la escala sin huecos (Ruling 6), así que un valor entre el {@code to} de una y el {@code from} de la siguiente es de la primera.
      */

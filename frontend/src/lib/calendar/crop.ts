@@ -1,11 +1,29 @@
-/** Proporción fija de la portada (ancho / alto): la misma con la que se muestra (`aspect-[3/1]`). */
+/**
+ * File: calendar/crop.ts
+ *
+ * Geometría del recorte de la portada de un evento: siempre 3:1, con zoom de 1 a 4.
+ */
+
+/**
+ * Constant: COVER_ASPECT
+ *
+ * Proporción fija de la portada (ancho / alto): la misma con la que se muestra (`aspect-[3/1]`).
+ */
 export const COVER_ASPECT = 3;
-/** Ancho máximo de la imagen que se sube; una imagen más pequeña nunca se agranda. */
+/**
+ * Constant: COVER_MAX_WIDTH
+ *
+ * Ancho máximo de la imagen que se sube; una imagen más pequeña nunca se agranda.
+ */
 export const COVER_MAX_WIDTH = 1600;
 export const COVER_MIN_ZOOM = 1;
 export const COVER_MAX_ZOOM = 4;
 
-/** Rectángulo en píxeles de la imagen original. */
+/**
+ * Interface: Rect
+ *
+ * Rectángulo en píxeles de la imagen original.
+ */
 export interface Rect { x: number; y: number; width: number; height: number }
 
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
@@ -16,12 +34,20 @@ function fitted(imgW: number, imgH: number): { width: number; height: number } {
   return { width: imgW, height: Math.round(imgW / COVER_ASPECT) };
 }
 
-/** El mayor rectángulo 3:1 centrado dentro de la imagen (zoom 1). */
+/**
+ * Function: initialCrop
+ *
+ * El mayor rectángulo 3:1 centrado dentro de la imagen (zoom 1).
+ */
 export function initialCrop(imgW: number, imgH: number): Rect {
   return cropAt(imgW, imgH, COVER_MIN_ZOOM, imgW / 2, imgH / 2);
 }
 
-/** Rectángulo con zoom (1–4, más zoom = rectángulo más pequeño) centrado en (cx, cy) y encajado dentro de la imagen. */
+/**
+ * Function: cropAt
+ *
+ * Rectángulo con zoom (1–4, más zoom = rectángulo más pequeño) centrado en (cx, cy) y encajado dentro de la imagen.
+ */
 export function cropAt(imgW: number, imgH: number, zoom: number, cx: number, cy: number): Rect {
   const base = fitted(imgW, imgH);
   const z = clamp(zoom, COVER_MIN_ZOOM, COVER_MAX_ZOOM);
@@ -35,7 +61,11 @@ export function cropAt(imgW: number, imgH: number, zoom: number, cx: number, cy:
   };
 }
 
-/** Tamaño de salida: ancho = min(rect.width, 1600), alto = ancho / 3, redondeados; nunca mayor que el rectángulo. */
+/**
+ * Function: outputSize
+ *
+ * Tamaño de salida: ancho = min(rect.width, 1600), alto = ancho / 3, redondeados; nunca mayor que el rectángulo.
+ */
 export function outputSize(rect: Rect): { width: number; height: number } {
   const width = Math.min(Math.round(rect.width), COVER_MAX_WIDTH);
   return { width, height: Math.min(Math.round(width / COVER_ASPECT), Math.round(rect.height)) };

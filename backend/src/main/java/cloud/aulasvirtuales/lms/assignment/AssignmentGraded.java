@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
+ * Class: AssignmentGraded
+ *
  * Una entrega fue calificada (o recalificada). Se publica en la transacción de la calificación; devolver la entrega (quitar la
  * nota) no publica nada. {@code points} es la nota guardada y {@code graderId} quien califica.
  */

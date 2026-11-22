@@ -2,10 +2,24 @@ import { isApiError } from '@/lib/api/problem';
 
 type T = (key: string, values?: Record<string, string | number>) => string;
 
-/** Motivos de `IMPORT_FILE_INVALID` (propiedad `reason`) con texto en `userImport.fileReasons`. */
+/**
+ * File: user-import/errors.ts
+ *
+ * Traducción de los errores de la carga masiva de usuarios.
+ */
+
+/**
+ * Constant: FILE_REASONS
+ *
+ * Motivos de `IMPORT_FILE_INVALID` (propiedad `reason`) con texto en `userImport.fileReasons`.
+ */
 const FILE_REASONS = new Set(['too-large', 'too-many-rows', 'not-utf8', 'no-header', 'no-email-column', 'no-valid-rows']);
 
-/** Traduce los errores de la carga de usuarios (claves de `userImport.*`); el resto cae en el mensaje del backend o en `fallback`. */
+/**
+ * Function: userImportErrorMessage
+ *
+ * Traduce los errores de la carga de usuarios (claves de `userImport.*`); el resto cae en el mensaje del backend o en `fallback`. `IMPORT_EXCEEDS_PLAN` da las cifras de cuentas nuevas y cupos libres solo si el servidor las envió.
+ */
 export function userImportErrorMessage(e: unknown, t: T, fallback: string): string {
   if (!isApiError(e)) return fallback;
   const p = e.problem as { newAccounts?: unknown; freeSeats?: unknown; reason?: unknown } | undefined;

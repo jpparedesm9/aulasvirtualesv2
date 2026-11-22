@@ -21,6 +21,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
+ * Class: TenantIntentController
+ *
  * Pedido de pago de un usuario con sesión (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4 y §5). {@code PLAN} y
  * {@code PACK} los cobra la institución a la plataforma y exigen {@code billing:manage}, con la misma comprobación de
  * {@code TenantBillingController} ({@code @perm.has('billing:manage')}) pero evaluada aquí por propósito: la membresía solo pide un usuario

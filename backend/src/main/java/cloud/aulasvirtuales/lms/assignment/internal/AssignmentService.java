@@ -22,6 +22,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: AssignmentService
+ *
  * Configuración de las tareas: crear, leer y editar. Crear es UNA transacción (ítem {@code ASSIGNMENT} en borrador del material y
  * su fila de configuración); cualquier fallo no deja nada. Leer y editar pasan por {@link AssignmentAccess} (si el ítem no es
  * visible, 404 sin revelar la consigna); crear y editar exigen {@code course:update} (403).
@@ -75,6 +77,8 @@ public class AssignmentService {
     }
 
     /**
+     * Function: create
+     *
      * Crea la tarea. Curso inexistente ⇒ 404; sin {@code course:update} ⇒ 403; sección que no es del curso ⇒ 404; configuración
      * inválida ⇒ 422. Todo se valida antes de escribir. El ítem va al apartado {@code block} de la unidad (nulo ⇒ ACTIVITIES).
      */
@@ -109,6 +113,8 @@ public class AssignmentService {
     }
 
     /**
+     * Function: update
+     *
      * Edita la tarea (ver {@link Spec}). Bajar {@code maxPoints} por debajo de una calificación ya guardada ⇒ 409. El título se
      * aplica al ítem del material.
      */
@@ -163,6 +169,8 @@ public class AssignmentService {
     }
 
     /**
+     * Function: requireMaxBytes
+     *
      * Positivo y no mayor que el tope efectivo del propósito (el mismo que impone el ticket de subida). El 422 lleva el campo
      * ({@code errors[].field = maxFileBytes}, como la validación de los cuerpos) para que el formulario lo marque.
      */

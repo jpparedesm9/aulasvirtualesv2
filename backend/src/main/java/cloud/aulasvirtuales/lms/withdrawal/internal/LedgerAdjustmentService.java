@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: LedgerAdjustmentService
+ *
  * Ajuste manual del libro mayor: la institución, el asiento, su auditoría y la lectura del saldo van en UNA transacción. Si la auditoría
  * falla, el asiento se revierte (este endpoint es la única forma de enmendar el libro mayor, no puede quedar un ajuste sin rastro ni
  * reaplicarse al reintentar).
@@ -18,6 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class LedgerAdjustmentService {
 
+    /**
+     * Class: Result
+     *
+     * El asiento creado y el saldo de la institución tras el ajuste.
+     */
     public record Result(UUID entryId, long availableCents, long pendingCents) { }
 
     private final Ledger ledger;
@@ -30,6 +37,26 @@ public class LedgerAdjustmentService {
         this.platformSettings = platformSettings;
     }
 
+    /**
+     * Function: adjust
+     *
+     * Ajusta el saldo de la institución con un asiento firmado y deja la auditoría {@code billing.ledger.adjust} en la misma transacción.
+     *
+     * Parameters:
+     *
+     *    actor       - Superadministrador que lo hace.
+     *    tenantId    - Institución cuyo saldo se corrige.
+     *    amountCents - Importe firmado en centavos.
+     *    note        - Motivo; obligatorio (lo exige el libro mayor).
+     *
+     * Returns:
+     *
+     *    El id del asiento y el saldo disponible y pendiente resultantes.
+     *
+     * Throws:
+     *
+     *    DomainException - 404 si la institución no existe.
+     */
     @Transactional
     public Result adjust(UUID actor, UUID tenantId, long amountCents, String note) {
         tenants.byId(tenantId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));

@@ -20,6 +20,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: QuizAccess
+ *
  * Autorización de los cuestionarios por curso; única fuente de la regla en este módulo, como {@code AssignmentAccess} para las
  * tareas. Sin capacidades nuevas: el banco, configurar y recalificar piden {@code course:update}; el informe y calificar,
  * {@code assignment:grade} (403 en ambos casos; curso inexistente o de otra institución, 404). Rendir exige matrícula vigente sin

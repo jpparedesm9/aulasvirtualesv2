@@ -21,7 +21,14 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Periodos académicos de la institución: crear, editar, cambiar de estado y borrar. */
+/**
+ * Class: PeriodService
+ *
+ * Periodos académicos de la institución: crear, editar, cambiar de estado y borrar. Implementa {@link Periods} para los demás módulos.
+ *
+ * El estado del periodo decide si sus cursos son de solo lectura: con el periodo CLOSED, {@code CatalogService} rechaza las escrituras
+ * del curso. Crear, editar, cambiar de estado y borrar exige {@code period:manage}.
+ */
 @Service
 @Transactional
 public class PeriodService implements Periods {
@@ -53,6 +60,16 @@ public class PeriodService implements Periods {
     @Transactional(readOnly = true)
     public long courseCount(UUID periodId) { return courses.countByPeriodId(periodId); }
 
+    /**
+     * Function: create
+     *
+     * Crea un periodo en estado PLANNED. Exige {@code period:manage}.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code PERIOD_NAME_TAKEN} si el nombre ya existe (sin distinguir mayúsculas) o {@code VALIDATION} si el fin es
+     *    anterior al inicio.
+     */
     public AcademicPeriod create(String name, String code, LocalDate startsOn, LocalDate endsOn) {
         requireManage();
         String clean = name.trim();
@@ -87,7 +104,16 @@ public class PeriodService implements Periods {
         return periods.saveAndFlush(p);
     }
 
-    /** Cualquier paso entre los tres estados es válido. */
+    /**
+     * Function: changeStatus
+     *
+     * Cambia el estado (PLANNED, ACTIVE o CLOSED). Cualquier paso entre los tres estados es válido; cerrar el periodo pone sus cursos en
+     * solo lectura y reabrirlo los vuelve a abrir.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code VALIDATION} si el estado no existe.
+     */
     public AcademicPeriod changeStatus(UUID id, String status) {
         requireManage();
         AcademicPeriod p = get(id);
@@ -95,6 +121,15 @@ public class PeriodService implements Periods {
         return periods.saveAndFlush(p);
     }
 
+    /**
+     * Function: delete
+     *
+     * Borra el periodo. Exige {@code period:manage}.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code PERIOD_IN_USE} si algún curso lo usa.
+     */
     public void delete(UUID id) {
         requireManage();
         AcademicPeriod p = get(id);

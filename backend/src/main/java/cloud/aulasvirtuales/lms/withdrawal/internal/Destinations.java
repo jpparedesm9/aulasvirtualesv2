@@ -10,13 +10,19 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: Destinations
+ *
  * Valida y normaliza el destino de un retiro, calcula la pista visible y lo serializa para cifrarlo (spec C §2 «Métodos» y «Datos
  * bancarios»). Los errores nombran el campo ({@code field}) y nunca el valor.
  */
 @Component
 public class Destinations {
 
-    /** Cuerpo sin validar. {@link #toString()} redactado: un log accidental del DTO no expone datos bancarios. */
+    /**
+     * Class: Input
+     *
+     * Cuerpo sin validar. {@link #toString()} redactado: un log accidental del DTO no expone datos bancarios.
+     */
     public record Input(@Size(max = 254) String paypalEmail, @Size(max = 120) String holderName, @Size(max = 120) String bankName,
                         @Size(max = 8) String country, @Size(max = 16) String accountType, @Size(max = 64) String accountNumber,
                         @Size(max = 40) String documentId) {
@@ -57,10 +63,16 @@ public class Destinations {
         return new Destination(method, null, holder, bank, country, type, account, doc);
     }
 
-    /** Tope de {@code withdrawal.destination_hint} (CHECK de V31). */
+    /**
+     * Constant: HINT_MAX
+     *
+     * Tope de {@code withdrawal.destination_hint} (CHECK de V31).
+     */
     static final int HINT_MAX = 80;
 
     /**
+     * Function: hint
+     *
      * «pa***@correo.com» o «···· 1234»: lo único del destino que la institución vuelve a ver. Una dirección válida puede llegar a 254
      * caracteres: si la pista no cabe en {@link #HINT_MAX}, queda la primera letra, «…» y el final del dominio (F2).
      */

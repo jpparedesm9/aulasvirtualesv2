@@ -10,7 +10,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Equivalente al cron de matrículas de Moodle (expiraciones y sincronización de cohortes), recorriendo cada institución. */
+/**
+ * Class: EnrollmentScheduler
+ *
+ * Equivalente al cron de matrículas de Moodle (expiraciones y sincronización de cohortes), recorriendo cada institución activa. Cada
+ * tick reconcilia las ventanas de fechas y, uno de cada {@code COHORT_SYNC_EVERY_N_TICKS}, también sincroniza las cohortes. El fallo de
+ * una institución se registra y no frena a las demás.
+ */
 @Component
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)
 class EnrollmentScheduler {

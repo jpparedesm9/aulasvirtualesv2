@@ -12,6 +12,8 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: UsageMeterImpl
+ *
  * Suma uso al mes en curso bajo el bloqueo de la fila (institución, mes). Lo que excede el cupo del plan se carga a los paquetes mientras
  * haya saldo; el resto queda registrado igual (si los cupos no se imponen, la institución simplemente supera el cupo). Siempre en una
  * transacción propia ({@code REQUIRES_NEW}): la medición no participa en la transacción de quien mide y nunca lanza.
@@ -53,6 +55,12 @@ class UsageMeterImpl implements UsageMeter {
         });
     }
 
+    /**
+     * Function: add
+     *
+     * Suma las unidades bajo el bloqueo de la fila (institución, mes). Lo que excede el cupo del plan se carga al saldo de paquetes del
+     * tipo, hasta donde alcance; después invalida el derecho en caché. Las unidades no positivas no hacen nada.
+     */
     private void add(UUID tenantId, CreditKind kind, long units) {
         if (units <= 0) return;
         guarded(tenantId, () -> {
@@ -78,6 +86,11 @@ class UsageMeterImpl implements UsageMeter {
         };
     }
 
+    /**
+     * Function: guarded
+     *
+     * Corre el trabajo en una transacción propia y registra el fallo en vez de propagarlo: medir nunca rompe la operación medida.
+     */
     private void guarded(UUID tenantId, Runnable work) {
         try {
             tx.executeWithoutResult(s -> work.run());

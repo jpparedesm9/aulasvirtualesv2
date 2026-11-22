@@ -2,7 +2,11 @@ import { isApiError } from '@/lib/api/problem';
 
 type T = (key: string) => string;
 
-/** Traduce los errores de periodos (claves de `periods.errors.*`); el resto cae en el mensaje del servidor o en `fallback`. */
+/**
+ * Function: periodErrorMessage
+ *
+ * Traduce los errores de periodos (claves de `periods.errors.*`); el resto cae en el mensaje del servidor o en `fallback`.
+ */
 export function periodErrorMessage(e: unknown, t: T, fallback: string): string {
   if (!isApiError(e)) return fallback;
   switch (e.code) {

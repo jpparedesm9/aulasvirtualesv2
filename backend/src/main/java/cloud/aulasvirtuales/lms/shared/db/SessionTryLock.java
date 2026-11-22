@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: SessionTryLock
+ *
  * Candado consultivo DE SESIÓN de Postgres, sin espera, para que una tarea programada corra en una sola réplica a la vez (las dos réplicas
  * de {@code app} ejecutan todos los {@code @Scheduled}). Va en una conexión propia mientras dura el trabajo, así que sirve también cuando
  * el trabajo llama a servicios externos fuera de toda transacción (un candado de transacción no serviría). Si otra réplica lo tiene, no se
@@ -23,7 +25,11 @@ import org.springframework.stereotype.Component;
 public class SessionTryLock {
     private static final Logger log = LoggerFactory.getLogger(SessionTryLock.class);
 
-    /** Sin candado: ejecuta siempre (pruebas que construyen el planificador a mano). */
+    /**
+     * Constant: UNLOCKED
+     *
+     * Sin candado: ejecuta siempre (pruebas que construyen el planificador a mano).
+     */
     public static final SessionTryLock UNLOCKED = new SessionTryLock(null);
 
     private final DataSource dataSource;
@@ -31,7 +37,20 @@ public class SessionTryLock {
     @Autowired
     public SessionTryLock(DataSource dataSource) { this.dataSource = dataSource; }
 
-    /** Ejecuta {@code body} si consigue el candado {@code key}; si no (otra réplica lo tiene, o sin conexión), {@code null} sin ejecutarlo. */
+    /**
+     * Function: withTryLock
+     *
+     * Ejecuta {@code body} si consigue el candado {@code key}; si no (otra réplica lo tiene, o sin conexión), {@code null} sin ejecutarlo.
+     *
+     * Parameters:
+     *
+     *    key  - Clave del candado, con la forma descrita en la clase.
+     *    body - Trabajo a ejecutar mientras se tiene el candado.
+     *
+     * Returns:
+     *
+     *    Lo que devuelva {@code body}, o null si no se ejecutó (o si {@code body} devuelve null).
+     */
     public <T> T withTryLock(String key, Supplier<T> body) {
         if (dataSource == null) return body.get();
         Connection c;
@@ -53,7 +72,20 @@ public class SessionTryLock {
         }
     }
 
-    /** Como {@link #withTryLock(String, Supplier)} para un trabajo sin resultado: devuelve si se ejecutó. */
+    /**
+     * Function: runWithTryLock
+     *
+     * Como {@link #withTryLock(String, Supplier)} para un trabajo sin resultado.
+     *
+     * Parameters:
+     *
+     *    key  - Clave del candado.
+     *    body - Trabajo a ejecutar.
+     *
+     * Returns:
+     *
+     *    true si se ejecutó; false si otra réplica tenía el candado.
+     */
     public boolean runWithTryLock(String key, Runnable body) {
         return withTryLock(key, () -> { body.run(); return Boolean.TRUE; }) != null;
     }

@@ -1,8 +1,16 @@
 import { isApiError } from '@/lib/api/problem';
 
 /**
+ * File: billing/checkout-errors.ts
+ *
+ * Clasificación de los fallos al iniciar un checkout de PayPal y su traducción a mensajes.
+ */
+
+/**
+ * Type: PayPalCheckoutProblem
+ *
  * Por qué falló iniciar un checkout de PayPal (`tenant/billing/checkout` o `…/packs/{code}/checkout`), sin texto: cada pantalla lo
- * traduce con sus mensajes ({@link checkoutMessage}). Misma clasificación que tenía `billing-view.tsx`.
+ * traduce con sus mensajes (<checkoutMessage>). Misma clasificación que tenía `billing-view.tsx`.
  * - `prepaid`: plan de PagoPlux prepago con periodo por delante (409 `reason=PAGOPLUX_PREPAID`); PayPal lo retiraría y se perdería lo pagado.
  * - `blocked`: otro 409 / `BILLING_STATE` (p. ej. un cambio programado).
  * - `notConfigured`: PayPal no configurado (o un 503 que no es el servidor saturado `SERVICE_BUSY`, ADR-0129).
@@ -15,7 +23,18 @@ export type PayPalCheckoutProblem =
   | { kind: 'paypalError' }
   | { kind: 'generic' };
 
-/** `fallbackPeriodEnd`: fin del periodo vigente que conoce la pantalla, por si el 409 prepago no trae `periodEnd`. */
+/**
+ * Function: payPalCheckoutProblem
+ *
+ * Clasifica un fallo al iniciar el checkout de PayPal: 409 con `reason=PAGOPLUX_PREPAID` a `prepaid`; `BILLING_STATE` u otro 409 a
+ * `blocked`; 429 a `rateLimited`; `PAYPAL_NOT_CONFIGURED` o un 503 distinto de `SERVICE_BUSY` a `notConfigured`; `PAYPAL_ERROR` o 502 a
+ * `paypalError`; el resto a `generic`.
+ *
+ * Parameters:
+ *
+ *    e                 - El error capturado.
+ *    fallbackPeriodEnd - Fin del periodo vigente que conoce la pantalla, por si el 409 prepago no trae `periodEnd`.
+ */
 export function payPalCheckoutProblem(e: unknown, fallbackPeriodEnd: string | null = null): PayPalCheckoutProblem {
   if (!isApiError(e)) return { kind: 'generic' };
   const reportedEnd = typeof e.problem?.periodEnd === 'string' ? e.problem.periodEnd : null;
@@ -28,7 +47,11 @@ export function payPalCheckoutProblem(e: unknown, fallbackPeriodEnd: string | nu
   return { kind: 'generic' };
 }
 
-/** Textos de cada caso, ya traducidos por quien llama (cada pantalla tiene su espacio de nombres). */
+/**
+ * Interface: CheckoutMessages
+ *
+ * Textos de cada caso, ya traducidos por quien llama (cada pantalla tiene su espacio de nombres).
+ */
 export interface CheckoutMessages {
   prepaid: (date: string) => string;
   blocked: string;
@@ -38,7 +61,11 @@ export interface CheckoutMessages {
   generic: string;
 }
 
-/** El mensaje para la persona; `date` formatea el fin del prepago en su idioma. */
+/**
+ * Function: checkoutMessage
+ *
+ * El mensaje para la persona según <payPalCheckoutProblem>; `date` formatea el fin del prepago en su idioma.
+ */
 export function checkoutMessage(e: unknown, messages: CheckoutMessages, opts: { date: (iso: string) => string; fallbackPeriodEnd?: string | null }): string {
   const p = payPalCheckoutProblem(e, opts.fallbackPeriodEnd ?? null);
   return p.kind === 'prepaid' ? messages.prepaid(opts.date(p.periodEnd)) : messages[p.kind];

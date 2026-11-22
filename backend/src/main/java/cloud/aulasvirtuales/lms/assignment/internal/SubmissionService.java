@@ -23,6 +23,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: SubmissionService
+ *
  * Entrega del estudiante (un intento por persona, reemplazable hasta que se califica). {@link #submit} es UNA transacción:
  * valida la ventana y el contenido, guarda texto, enlace y archivos, completa el ítem en el progreso y publica
  * {@link AssignmentSubmitted}. Un fallo en cualquier punto no deja nada (los archivos reemplazados solo se borran en esta misma
@@ -56,6 +58,8 @@ public class SubmissionService {
     }
 
     /**
+     * Function: submit
+     *
      * Crea o reemplaza la entrega de quien llama. 404 si la tarea no es visible; 403 si edita el curso o no está matriculado; 409
      * {@code ASSIGNMENT_CLOSED} fuera de ventana; 409 {@code ASSIGNMENT_LOCKED} si ya está calificada; 422 por contenido inválido.
      */

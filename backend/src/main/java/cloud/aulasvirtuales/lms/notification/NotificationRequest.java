@@ -5,19 +5,32 @@ import java.util.List;
 import java.util.UUID;
 
 /**
+ * Class: NotificationRequest
+ *
  * Petición de aviso a un conjunto de destinatarios.
  *
- * @param type       código de un tipo registrado
- * @param recipients destinatarios (puede estar vacío)
- * @param actorId    quien provoca el aviso, o {@code null}
- * @param courseId   curso al que pertenece, o {@code null}; habilita la preferencia por curso
- * @param params     a lo sumo 5 textos de hasta 200 caracteres, posicionales ({@code {0}}, {@code {1}}…) en los textos del tipo
- * @param link       ruta interna ({@code /...}) o {@code null}
+ * Parameters:
+ *
+ *    type       - Código de un tipo registrado.
+ *    recipients - Destinatarios (puede estar vacío).
+ *    actorId    - Quien provoca el aviso, o {@code null}; no recibe su propio aviso.
+ *    courseId   - Curso al que pertenece, o {@code null}; habilita la preferencia por curso.
+ *    params     - A lo sumo 5 textos de hasta 200 caracteres, posicionales ({@code {0}}, {@code {1}}…) en los textos del tipo.
+ *    link       - Ruta interna ({@code /...}) o {@code null}.
+ *
+ * Throws:
+ *
+ *    IllegalArgumentException si falta el tipo o los destinatarios, si hay demasiados parámetros o alguno es nulo o largo, o si el
+ *    enlace no es una ruta interna válida.
  */
 public record NotificationRequest(String type, Collection<UUID> recipients, UUID actorId, UUID courseId, List<String> params, String link) {
 
     static final int MAX_PARAMS = 5;
-    /** Longitud máxima, en caracteres, de cada parámetro. */
+    /**
+     * Constant: MAX_PARAM_LENGTH
+     *
+     * Longitud máxima, en caracteres, de cada parámetro.
+     */
     public static final int MAX_PARAM_LENGTH = 200;
     static final int MAX_LINK_LENGTH = 512;
 
@@ -36,6 +49,8 @@ public record NotificationRequest(String type, Collection<UUID> recipients, UUID
     }
 
     /**
+     * Function: clampParam
+     *
      * Ajusta un texto de origen externo (p. ej. un nombre) para usarlo como parámetro: {@code null} pasa a vacío y se
      * recorta a {@value #MAX_PARAM_LENGTH} caracteres sin partir un par suplente por la mitad.
      */
@@ -48,6 +63,8 @@ public record NotificationRequest(String type, Collection<UUID> recipients, UUID
     }
 
     /**
+     * Function: requireInternalPath
+     *
      * Ruta interna: empieza por una sola {@code /} (nunca un esquema ni {@code //}), sin {@code \} (algunos navegadores tratan
      * {@code /\} como {@code //}) ni caracteres de control, y como máximo {@value #MAX_LINK_LENGTH} caracteres.
      */

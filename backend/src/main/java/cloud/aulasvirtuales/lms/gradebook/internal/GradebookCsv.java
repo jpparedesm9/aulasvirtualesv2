@@ -51,10 +51,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: GradebookCsv
+ *
  * El libro en CSV (spec frente E §8, §9; Ruling 32): exportar la cuadrícula e importar notas de ítems manuales y cualitativos con vista
  * previa.
  *
- * <p><b>Exportar</b> ({@code assignment:grade} o {@code grades:viewall}): las mismas filas que la cuadrícula (cualquier estado de
+ * *Exportar* ({@code assignment:grade} o {@code grades:viewall}): las mismas filas que la cuadrícula (cualquier estado de
  * matrícula, paralelos de quien mira, {@code group}), por nombre. Columnas: usuario, nombre, cédula (solo si alguna fila la tiene), cada
  * ítem en el orden del libro, el total de cada categoría, el total del curso y su equivalencia. {@code official} (por defecto) deja fuera
  * lo que el estudiante no ve (dentro de un bloque cerrado, lo que no veía al cerrar: Ruling 29) y usa los totales oficiales; {@code full}
@@ -63,7 +65,7 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code ;}). «Sin nota», pendiente, entregada sin calificar y exonerada quedan vacías (nunca 0); cerrada sin entrega es 0. UTF-8 con BOM y
  * defensa contra fórmulas ({@link CsvWriter}).
  *
- * <p><b>Importar</b> ({@code assignment:grade} y un curso editable): UTF-8 (con o sin BOM), como mucho {@value #MAX_BYTES} bytes y
+ * *Importar* ({@code assignment:grade} y un curso editable): UTF-8 (con o sin BOM), como mucho {@value #MAX_BYTES} bytes y
  * {@value #MAX_ROWS} filas de datos (si no, 422 {@code IMPORT_FILE_INVALID} con su {@code reason}). El separador lo decide la cabecera
  * (como la carga de usuarios: {@code ;} si tiene, fuera de comillas, más {@code ;} que {@code ,}); los decimales con punto o coma (si
  * algún número del archivo lleva coma decimal, «1.000» es un error {@code not_a_number}: podría ser mil). La persona va por la columna
@@ -71,7 +73,7 @@ import org.springframework.transaction.annotation.Transactional;
  * columna de una tarea, de un total o desconocida se ignora con un aviso; nombre y cédula se ignoran sin aviso. Las etiquetas de un
  * cualitativo se reconocen sin distinguir mayúsculas (en NFC) y se guardan como las escribió el docente.
  *
- * <p>Reglas (Ruling 32): una celda en blanco no cambia nada (la importación nunca borra una nota); no hay versiones (gana la última
+ * Reglas (Ruling 32): una celda en blanco no cambia nada (la importación nunca borra una nota); no hay versiones (gana la última
  * escritura); solo se escriben las celdas cuyo valor cambia, por {@link CellService#importCell} (historial {@code IMPORT} y evento por
  * cambio real). Una persona que no es estudiante del curso o que quien importa no ve por sus paralelos es un error de su fila, con el mismo
  * motivo en los dos casos (como el 404 de la cuadrícula: no se revela quién está en otro paralelo). Un valor que cambia una celda de un
@@ -82,7 +84,7 @@ import org.springframework.transaction.annotation.Transactional;
  * los ítems y luego las celdas por (ítem, persona), los uuid en el orden de Postgres; entre importaciones y con la cuadrícula (que toma un
  * solo ítem) el orden es el mismo.
  *
- * <p>Un campo entre comillas puede seguir en las líneas siguientes (RFC 4180, con tope); una línea cuyas comillas no se cierran dentro
+ * Un campo entre comillas puede seguir en las líneas siguientes (RFC 4180, con tope); una línea cuyas comillas no se cierran dentro
  * del tope es un error de esa fila ({@code parse_error}).
  */
 @Service

@@ -27,9 +27,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: CourseGroupService
+ *
  * Paralelos de un curso: alta, edición y baja, y quién pertenece a cada uno.
+ *
  * Un estudiante tiene como mucho un paralelo por curso; un docente (alguna matrícula suya en el curso con rol de arquetipo
- * EDITING_TEACHER o TEACHER) acumula los que haga falta.
+ * EDITING_TEACHER o TEACHER) acumula los que haga falta. Cada pertenencia tiene un origen: MANUAL (puesta a mano) o ENROL (la
+ * dicta el paralelo de destino de un método de matrícula); la segunda solo cae con su método.
+ *
+ * About:
+ *
+ *    - Gestionar exige {@code group:manage}, no estar restringido a los propios paralelos y que el curso no sea de solo lectura
+ *      ({@link #requireManage}).
+ *    - Resultados de {@link #place}: {@link #ADDED}, {@link #MOVED}, {@link #ALREADY}, {@link #NOT_ENROLLED} y {@link #PROTECTED}.
  */
 @Service
 @Transactional
@@ -180,7 +190,12 @@ public class CourseGroupService {
 
     public static Counts countsOf(Map<UUID, Counts> counts, UUID groupId) { return counts.getOrDefault(groupId, Counts.ZERO); }
 
-    /** Pone a las personas en el paralelo. Un estudiante se mueve desde su paralelo anterior; un docente acumula. */
+    /**
+     * Function: addMembers
+     *
+     * Pone a las personas en el paralelo. Un estudiante se mueve desde su paralelo anterior; un docente acumula. Exige permiso de
+     * gestionar paralelos y curso escribible.
+     */
     public List<MemberResult> addMembers(UUID courseId, UUID groupId, Collection<UUID> userIds) {
         CourseView c = courses.require(courseId);
         requireManage(c);
@@ -188,7 +203,22 @@ public class CourseGroupService {
         return place(courseId, groupId, userIds);
     }
 
-    /** Como {@link #addMembers} sin la guarda: la matrícula ya la aplicó ({@link #requirePlacement}) antes de escribir nada. */
+    /**
+     * Function: place
+     *
+     * Como {@link #addMembers} sin la guarda: la matrícula ya la aplicó ({@link #requirePlacement}) antes de escribir nada.
+     *
+     * Parameters:
+     *
+     *    courseId - Curso.
+     *    groupId  - Paralelo destino (debe ser del curso).
+     *    userIds  - Personas a poner.
+     *
+     * Returns:
+     *
+     *    Un resultado por persona: ADDED, MOVED, ALREADY, NOT_ENROLLED o PROTECTED (un estudiante con una pertenencia ENROL en otro
+     *    paralelo no se mueve).
+     */
     List<MemberResult> place(UUID courseId, UUID groupId, Collection<UUID> userIds) {
         find(courseId, groupId);
         List<UUID> ids = userIds.stream().distinct().toList();
@@ -220,7 +250,11 @@ public class CourseGroupService {
         return moved ? MOVED : ADDED;
     }
 
-    /** Quita una pertenencia puesta a mano; la que viene de un método de matrícula solo cae con él. */
+    /**
+     * Function: removeMember
+     *
+     * Quita una pertenencia puesta a mano; la que viene de un método de matrícula solo cae con él ({@code GROUP_MEMBERSHIP_PROTECTED}).
+     */
     public void removeMember(UUID courseId, UUID groupId, UUID userId) {
         CourseView c = courses.require(courseId);
         requireManage(c);
@@ -230,7 +264,11 @@ public class CourseGroupService {
         removeManual(List.of(m));
     }
 
-    /** Quita todas las pertenencias de la persona en el curso (sin guarda, como {@link #place}); 409 si alguna viene de un método. */
+    /**
+     * Function: clearMemberships
+     *
+     * Quita todas las pertenencias de la persona en el curso (sin guarda, como {@link #place}); 409 si alguna viene de un método.
+     */
     void clearMemberships(UUID courseId, UUID userId) {
         List<CourseGroupMember> rows = members.findByCourseIdAndUserIdIn(courseId, List.of(userId));
         if (!rows.isEmpty()) removeManual(rows);
@@ -247,7 +285,11 @@ public class CourseGroupService {
     /** Quien escribe paralelos al matricular necesita lo mismo que para añadir a mano: {@code group:manage} sin restricción. */
     void requirePlacement(UUID courseId) { requireManage(courses.require(courseId)); }
 
-    /** Los paralelos del curso, cargados una vez para resolver por {@code id_number} y, si no, por nombre sin distinguir mayúsculas. */
+    /**
+     * Class: Lookup
+     *
+     * Los paralelos del curso, cargados una vez para resolver por {@code id_number} y, si no, por nombre sin distinguir mayúsculas.
+     */
     record Lookup(Map<String, UUID> byIdNumber, Map<String, UUID> byName) {
         Optional<UUID> find(String value) {
             String v = value.trim();
@@ -267,9 +309,11 @@ public class CourseGroupService {
     }
 
     /**
-     * ¿Chocaría poner a esta persona en el paralelo? Mismo criterio que {@link #addOne}: un estudiante con una pertenencia ENROL
-     * en otro paralelo no se mueve. Se evalúa con el rol que tendrá su matrícula manual ({@code manualMethodId} con
-     * {@code incomingRole}), para anticiparlo sin escribir (vista previa, e importación fila a fila).
+     * Function: wouldBeProtected
+     *
+     * Indica si chocaría poner a esta persona en el paralelo. Mismo criterio que {@link #addOne}: un estudiante con una pertenencia ENROL
+     * en otro paralelo no se mueve. Se evalúa con el rol que tendrá su matrícula manual ({@code manualMethodId} con {@code incomingRole}),
+     * para anticiparlo sin escribir (vista previa, e importación fila a fila).
      */
     boolean wouldBeProtected(UUID courseId, UUID groupId, UUID userId, UUID manualMethodId, String incomingRole) {
         List<CourseGroupMember> current = members.findByCourseIdAndUserIdIn(courseId, List.of(userId));
@@ -282,9 +326,11 @@ public class CourseGroupService {
     }
 
     /**
-     * Llamado por la matrícula tras borrar filas (y volcarlas): quien ya no tiene ninguna matrícula en el curso pierde sus
-     * pertenencias; quien conserva otra (por ejemplo manual y por cohorte) mantiene su paralelo, salvo que el de un método
-     * con destino cambie ahora de manos ({@link #reconcileTargets(UUID, Collection)}).
+     * Function: onEnrollmentsRemoved
+     *
+     * Llamado por la matrícula tras borrar filas (y volcarlas): quien ya no tiene ninguna matrícula en el curso pierde sus pertenencias;
+     * quien conserva otra (por ejemplo manual y por cohorte) mantiene su paralelo, salvo que el de un método con destino cambie ahora de
+     * manos ({@link #reconcileTargets(UUID, Collection)}).
      */
     void onEnrollmentsRemoved(UUID courseId, Collection<UUID> userIds) {
         if (userIds.isEmpty()) return;
@@ -313,6 +359,8 @@ public class CourseGroupService {
     }
 
     /**
+     * Function: reconcileTargets
+     *
      * Deja la pertenencia ENROL de todas las personas del curso como dicta {@link #reconcile}. Un curso de solo lectura no se toca: la
      * reparación periódica lo salta hasta que se reabra su periodo (las escrituras de usuario que llegan aquí ya respondieron 409 antes).
      */
@@ -322,14 +370,21 @@ public class CourseGroupService {
     }
 
     /**
-     * Única regla de la pertenencia ENROL. Entre las matrículas de la persona cuyo método tiene paralelo de destino manda la
-     * del método de menor {@code sort_order} (a igualdad, el más antiguo): la persona queda con una sola pertenencia ENROL, a
-     * ese paralelo y con ese método como origen. Un estudiante no conserva otra pertenencia (tampoco una MANUAL); un docente
-     * conserva las manuales que no choquen con la del método. Si ninguna matrícula suya tiene destino, no queda ENROL; y quien no es
-     * docente y queda con varias pertenencias manuales (era docente de varios paralelos y ya no lo es) conserva solo la más antigua.
-     * Una matrícula suspendida cuenta: suspender no saca a nadie de su paralelo.
+     * Function: reconcile
      *
-     * @param userIds las personas a reconciliar, o {@code null} para todas las del curso
+     * Única regla de la pertenencia ENROL. Entre las matrículas de la persona cuyo método tiene paralelo de destino manda la del método de
+     * menor {@code sort_order} (a igualdad, el más antiguo): la persona queda con una sola pertenencia ENROL, a ese paralelo y con ese
+     * método como origen.
+     *
+     * Un estudiante no conserva otra pertenencia (tampoco una MANUAL); un docente conserva las manuales que no choquen con la del método.
+     * Si ninguna matrícula suya tiene destino, no queda ENROL; y quien no es docente y queda con varias pertenencias manuales (era docente
+     * de varios paralelos y ya no lo es) conserva solo la más antigua. Una matrícula suspendida cuenta: suspender no saca a nadie de su
+     * paralelo.
+     *
+     * Parameters:
+     *
+     *    courseId - Curso a reconciliar.
+     *    userIds  - Las personas a reconciliar, o {@code null} para todas las del curso.
      */
     private void reconcile(UUID courseId, Collection<UUID> userIds) {
         List<EnrolMethod> ordered = methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId);
@@ -428,7 +483,11 @@ public class CourseGroupService {
         }
     }
 
-    /** Cambia el modo de paralelos del curso, con la misma guarda que el resto de escrituras de paralelos. */
+    /**
+     * Function: setMode
+     *
+     * Cambia el modo de paralelos del curso (NONE, VISIBLE o SEPARATE), con la misma guarda que el resto de escrituras de paralelos.
+     */
     public String setMode(UUID courseId, String mode) {
         CourseView c = courses.require(courseId);
         requireManage(c);
@@ -437,13 +496,21 @@ public class CourseGroupService {
         return mode;
     }
 
-    /** Gestionar paralelos exige {@code group:manage} y no estar restringido: quien lo está no puede levantarse la restricción. */
+    /**
+     * Function: requireManage
+     *
+     * Gestionar paralelos exige {@code group:manage} y no estar restringido: quien lo está no puede levantarse la restricción.
+     */
     private void requireManage(CourseView c) {
         require(Capabilities.GROUP_MANAGE, c);
         if (queries.isRestricted(AuthenticatedPrincipal.current().userId(), c)) throw new DomainException(ErrorCode.FORBIDDEN);
     }
 
-    /** ¿Puede esta persona gestionar paralelos en el curso, y está su vista limitada a los suyos? */
+    /**
+     * Class: Access
+     *
+     * Si esta persona puede gestionar paralelos en el curso, y si su vista está limitada a los suyos.
+     */
     public record Access(boolean canManage, boolean restricted) { }
 
     @Transactional(readOnly = true)

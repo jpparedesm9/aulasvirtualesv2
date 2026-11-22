@@ -37,10 +37,12 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
 /**
+ * Class: CellService
+ *
  * Celdas del libro (spec frente E §4-§6, §9, §10): calificar ítems manuales y cualitativos, exonerar cualquier ítem (también una tarea,
  * con o sin fila) y el historial de cada celda. La nota de una tarea vive en su módulo: aquí solo se exonera.
  *
- * <p>Escribir exige {@code assignment:grade} en el curso (403; {@code grades:viewall} nunca escribe), un curso editable (409
+ * Escribir exige {@code assignment:grade} en el curso (403; {@code grades:viewall} nunca escribe), un curso editable (409
  * {@code COURSE_READ_ONLY}) y que la persona sea estudiante del curso en cualquier estado de matrícula y la vea quien califica (404, como
  * al calificar una tarea). Los bloqueos van siempre en el mismo orden: raíz del libro compartida (un cambio de estructura la toma
  * exclusiva), fila del ítem compartida (máximo y etiquetas vigentes al validar) y la celda. Un bloque cerrado, o un antecesor cerrado del
@@ -98,7 +100,11 @@ public class CellService {
 
     // ---- calificar
 
-    /** Puntos en un ítem {@code MANUAL} ([0, máximo], 2 decimales) o una etiqueta suya en un {@code QUALITATIVE}; nulo vacía la celda. */
+    /**
+     * Function: grade
+     *
+     * Puntos en un ítem {@code MANUAL} ([0, máximo], 2 decimales) o una etiqueta suya en un {@code QUALITATIVE}; nulo vacía la celda.
+     */
     @Transactional
     public CellView grade(UUID courseId, CellInput in) {
         CourseView course = beginWrite(courseId);
@@ -129,6 +135,8 @@ public class CellService {
     // ---- importar
 
     /**
+     * Function: importCell
+     *
      * Una celda de la importación CSV (Ruling 32): {@code points} (ítem manual) o {@code label} (cualitativo), ya validados contra el
      * ítem. Quien llama ya comprobó el permiso, el curso editable, que la persona es estudiante visible y el bloque abierto, y tiene la raíz
      * y la fila del ítem compartidas (en ese orden, los ítems por id). Sin versión: gana la última escritura; la exoneración se conserva.
@@ -147,7 +155,11 @@ public class CellService {
 
     // ---- exonerar
 
-    /** Exonera (con motivo) o quita la exoneración de cualquier ítem: manual, cualitativo o tarea (por su id o por el de su fila). */
+    /**
+     * Function: exempt
+     *
+     * Exonera (con motivo) o quita la exoneración de cualquier ítem: manual, cualitativo o tarea (por su id o por el de su fila).
+     */
     @Transactional
     public CellView exempt(UUID courseId, ExemptInput in) {
         CourseView course = beginWrite(courseId);
@@ -173,6 +185,8 @@ public class CellService {
     // ---- historial
 
     /**
+     * Function: history
+     *
      * Historial de una celda ({@code ref}: el ítem, la tarea o la fila de la tarea, como al escribir), lo más reciente primero. Con {@code assignment:grade} (las personas que ve)
      * o {@code grades:viewall} (todas); 403 al resto, 404 si la persona no es estudiante del curso o no la ve.
      */

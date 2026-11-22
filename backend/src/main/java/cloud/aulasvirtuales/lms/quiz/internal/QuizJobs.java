@@ -25,10 +25,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: QuizJobs
+ *
  * Trabajos periódicos de los cuestionarios sobre la institución del contexto (spec §7 y §9). Cada intento, cuestionario o imagen va en
  * su propia transacción: el fallo de uno no impide los demás y reintentar es seguro.
  *
- * <p>Las tareas automáticas saltan los cursos de solo lectura, con una excepción (spec §7): el envío de intentos, que envía los vencidos
+ * Las tareas automáticas saltan los cursos de solo lectura, con una excepción (spec §7): el envío de intentos, que envía los vencidos
  * de todos los cursos y todos los que siguen en curso en un curso de solo lectura, con lo guardado. No cambia nada que el estudiante no
  * hubiera guardado ya y evita intentos abiertos para siempre.
  */

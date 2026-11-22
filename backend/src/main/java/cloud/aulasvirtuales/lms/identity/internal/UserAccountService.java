@@ -37,6 +37,15 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+/**
+ * Class: UserAccountService
+ *
+ * Implementación de {@link UserAccounts}. Detalles que no se ven en la interfaz: el hash de contraseña (Argon2, caro) nunca se calcula
+ * dentro de una transacción larga: {@code preparePassword} y {@code verifyPassword} no abren ninguna y {@code recordFailure} /
+ * {@code recordSuccess} delegan en {@link LoginAttemptService}, dueño de su propia transacción. Las altas piden plaza al plan justo antes de
+ * insertar (el bloqueo dura hasta el commit) y la unicidad se garantiza además con los índices únicos, por si dos altas coinciden. Los
+ * cambios de estado y las altas con bienvenida publican eventos tras el commit.
+ */
 @Service
 @Transactional
 public class UserAccountService implements UserAccounts {
@@ -68,7 +77,11 @@ public class UserAccountService implements UserAccounts {
         this.events = events;
     }
 
-    /** Lo que devuelve {@link #preparePassword}. No es un record: el hash no debe salir en un {@code toString}. */
+    /**
+     * Class: Hashed
+     *
+     * Lo que devuelve {@link #preparePassword}. No es un record: el hash no debe salir en un {@code toString}.
+     */
     private static final class Hashed implements PreparedPassword {
         private final String hash;
 
@@ -159,7 +172,11 @@ public class UserAccountService implements UserAccounts {
         }).orElse(false);
     }
 
-    /** {@code preparedHash} nulo: la contraseña viene en claro en {@code n} y se valida y se calcula aquí, dentro de la transacción. */
+    /**
+     * Function: create
+     *
+     * {@code preparedHash} nulo: la contraseña viene en claro en {@code n} y se valida y se calcula aquí, dentro de la transacción.
+     */
     private UserAccount create(NewUser n, UserStatus status, String preparedHash) {
         String username = n.username().trim().toLowerCase();
         String email = n.email().trim();
@@ -268,7 +285,11 @@ public class UserAccountService implements UserAccounts {
         return toView(u);
     }
 
-    /** Tras el commit de quien llama (los oyentes leen lo confirmado); sin transacción activa, al instante. */
+    /**
+     * Function: publishAfterCommit
+     *
+     * Tras el commit de quien llama (los oyentes leen lo confirmado); sin transacción activa, al instante.
+     */
     private void publishAfterCommit(UserStatusChanged event) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             events.publishEvent(event);
@@ -280,6 +301,8 @@ public class UserAccountService implements UserAccounts {
     }
 
     /**
+     * Function: verifyPassword
+     *
      * NOT_SUPPORTED: el hash es caro a propósito (Argon2: 16 MiB y decenas de milisegundos) y se calcula sin transacción, para no retener
      * una conexión del pool mientras dura (un aula entrando a la vez lo vaciaba). La lectura y el re-hash van cada uno en la transacción
      * corta del repositorio.
@@ -310,6 +333,8 @@ public class UserAccountService implements UserAccounts {
     public void recordSuccess(UUID userId) { attempts.success(userId); }
 
     /**
+     * Function: normalizeTimezone
+     *
      * En blanco ⇒ {@code UTC}, que es también el valor por defecto de la columna: «sin zona fijada» (así vacía el formulario la zona y
      * el calendario sigue avisando). Elegir UTC a propósito se guarda como {@code Etc/UTC}, la misma zona pero ya fijada, para que el
      * aviso desaparezca. Lo que no es una zona IANA (p. ej. {@code GMT+5} o {@code Z}) ⇒ 422 con el error en el campo.
@@ -322,7 +347,11 @@ public class UserAccountService implements UserAccounts {
         return tz;
     }
 
-    /** 422 con el error en su campo: el formulario lo pinta bajo el campo y no como error general. */
+    /**
+     * Function: invalid
+     *
+     * 422 con el error en su campo: el formulario lo pinta bajo el campo y no como error general.
+     */
     private DomainException invalid(String field, String messageKey) {
         return new DomainException(ErrorCode.VALIDATION)
                 .withProperty("errors", List.of(Map.of("field", field, "message", messages.get(messageKey))));
@@ -330,9 +359,13 @@ public class UserAccountService implements UserAccounts {
 
     private static final int NATIONAL_ID_MAX = 30;
 
-    /** Recortada; en blanco = sin cédula ({@code null}); más de 30 caracteres es un error de validación. */
     private DomainException tooLongNationalId() { return invalid("nationalId", "error.national-id.too-long"); }
 
+    /**
+     * Function: normalizeNationalId
+     *
+     * Recortada; en blanco = sin cédula ({@code null}); más de 30 caracteres es un error de validación.
+     */
     private String normalizeNationalId(String raw) {
         String v = raw == null ? "" : raw.trim();
         if (v.length() > NATIONAL_ID_MAX) throw tooLongNationalId();

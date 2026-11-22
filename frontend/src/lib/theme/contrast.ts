@@ -1,5 +1,11 @@
 import type { ThemeTokens } from './schema';
 
+/**
+ * File: contrast.ts
+ *
+ * Comprobación de contraste WCAG de los tokens de tema (spec §5.1), usada por el editor de tema.
+ */
+
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 const channels = (hex: string): [number, number, number] => [
@@ -18,22 +24,44 @@ const luminance = (hex: string): number => {
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 };
 
-/** Razón de contraste WCAG sin redondear: WCAG no redondea, así que el umbral se decide con ella (el redondeo es solo para mostrar). */
+/**
+ * Function: rawRatio
+ *
+ * Razón de contraste WCAG sin redondear: WCAG no redondea, así que el umbral se decide con ella (el redondeo es solo para mostrar).
+ */
 function rawRatio(a: string, b: string): number {
   const la = luminance(a);
   const lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-/** Razón de contraste WCAG entre dos colores `#RRGGBB`, redondeada a 2 decimales (para mostrar y comparar con lo guardado). */
+/**
+ * Function: contrastRatio
+ *
+ * Razón de contraste WCAG entre dos colores `#RRGGBB`, redondeada a 2 decimales (para mostrar y comparar con lo guardado).
+ */
 export function contrastRatio(a: string, b: string): number {
   return Math.round(rawRatio(a, b) * 100) / 100;
 }
 
-/** ¿Cumple el mínimo? Se decide con la razón sin redondear. */
+/**
+ * Function: meetsMinimum
+ *
+ * ¿Cumple el mínimo? Se decide con la razón sin redondear.
+ */
 export const meetsMinimum = (a: string, b: string, min: number): boolean => rawRatio(a, b) >= min;
 
-/** Mezcla lineal por canal en sRGB, como `color-mix(in srgb, a weightA%, b)`. */
+/**
+ * Function: mixSrgb
+ *
+ * Mezcla lineal por canal en sRGB, como `color-mix(in srgb, a weightA%, b)`.
+ *
+ * Parameters:
+ *
+ *    a       - Primer color `#RRGGBB`.
+ *    b       - Segundo color.
+ *    weightA - Porcentaje (0–100) del primero.
+ */
 export function mixSrgb(a: string, b: string, weightA: number): string {
   const w = weightA / 100;
   const ca = channels(a);
@@ -43,6 +71,11 @@ export function mixSrgb(a: string, b: string, weightA: number): string {
     .join('')}`;
 }
 
+/**
+ * Interface: ContrastViolation
+ *
+ * Par bajo su mínimo: ruta del texto (`path`), ruta del fondo (`against`), razón obtenida y mínimo exigido.
+ */
 export interface ContrastViolation {
   path: string;
   against: string;
@@ -52,6 +85,11 @@ export interface ContrastViolation {
 
 export const violationKey = (v: ContrastViolation): string => `${v.path}|${v.against}`;
 
+/**
+ * Interface: ContrastPair
+ *
+ * Par texto/fondo a evaluar. Con `mixWithPrimary` el color de estado se mide mezclado al 55 % con `color.fg.primary`.
+ */
 export interface ContrastPair {
   path: string;
   against: string;
@@ -67,7 +105,13 @@ const STATUS = ['success', 'info', 'warning', 'danger', 'xp'];
 const pares = (paths: string[], against: string[], min: number): ContrastPair[] =>
   paths.flatMap((path) => against.map((a) => ({ path, against: a, min })));
 
-/** Pares evaluados por `checkContrast` (spec §5.1). */
+/**
+ * Constant: CONTRAST_PAIRS
+ *
+ * Pares evaluados por <checkContrast> (spec §5.1): texto de primer plano sobre sus fondos (4.5), enlaces, texto sobre marca y sobre
+ * relleno fuerte (4.5), estados sobre superficie y su variante suave (4.5, mezclados con el primario), y `fg.subtle`, borde de foco
+ * y acento sobre los fondos base (3).
+ */
 export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   ...pares(['color.fg.primary', 'color.fg.default', 'color.fg.muted'], BG_TEXTO.map((k) => `color.bg.${k}`), 4.5),
   ...pares(['color.fg.link', 'color.fg.linkHover'], BG_BASE.map((k) => `color.bg.${k}`), 4.5),
@@ -94,7 +138,20 @@ const leer = (tokens: ThemeTokens, path: string): string | undefined => {
   return typeof cur === 'string' && HEX.test(cur) ? cur : undefined;
 };
 
-/** Pares bajo su mínimo (como mucho uno por par), ordenados por `path` y luego `against`. */
+/**
+ * Function: checkContrast
+ *
+ * Pares bajo su mínimo (como mucho uno por par), ordenados por `path` y luego `against`. Los pares con algún color ausente o que no
+ * sea `#RRGGBB` se omiten.
+ *
+ * Parameters:
+ *
+ *    tokens - Tokens a evaluar.
+ *
+ * Returns:
+ *
+ *    Lista de <ContrastViolation>; vacía si todo cumple.
+ */
 export function checkContrast(tokens: ThemeTokens): ContrastViolation[] {
   const primary = leer(tokens, 'color.fg.primary');
   const out: ContrastViolation[] = [];

@@ -9,7 +9,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
-/** Ajustes de PagoPlux guardados en el portal (secreto cifrado). Mismo patrón que {@code PayPalConfigProvider}. */
+/**
+ * Class: PagoPluxConfigProvider
+ *
+ * Ajustes de PagoPlux guardados en el portal (secreto cifrado). Mismo patrón que {@code PayPalConfigProvider}.
+ */
 @Component
 public class PagoPluxConfigProvider {
     private static final Logger log = LoggerFactory.getLogger(PagoPluxConfigProvider.class);
@@ -17,12 +21,24 @@ public class PagoPluxConfigProvider {
 
     public PagoPluxConfigProvider(PlatformSettings settings) { this.settings = settings; }
 
+    /**
+     * Function: current
+     *
+     * Los ajustes vigentes, leídos con la caché de {@code PlatformSettings}. Si la base falla devuelve una configuración vacía (cobros sin
+     * configurar), nunca lanza.
+     */
     public PagoPluxConfig current() { return read(false); }
 
-    /** Sin caché: para decidir una escritura o probar con lo recién guardado. */
+    /**
+     * Function: fresh
+     *
+     * Sin caché: para decidir una escritura o probar con lo recién guardado.
+     */
     public PagoPluxConfig fresh() { return read(true); }
 
     /**
+     * Function: freshOrThrow
+     *
      * Como {@link #fresh()}, pero un fallo al leer los ajustes se propaga en vez de verse como «sin configurar». Para quien debe distinguir
      * ambos casos: el webhook responde 401 a una credencial no configurada (nadie debe poder entrar) pero 500 si la base no responde (un
      * fallo recuperable: PagoPlux reintenta y el aviso de un pago no se pierde).
@@ -30,6 +46,8 @@ public class PagoPluxConfigProvider {
     public PagoPluxConfig freshOrThrow() { return from(settings.fresh().values()); }
 
     /**
+     * Function: afterApplying
+     *
      * Lo que quedaría configurado al aplicar {@code changes} sobre lo guardado, sin escribir nada: para rechazar una escritura que
      * dejaría PagoPlux activado e incompleto. Sigue las reglas de {@code PlatformSettings.update}: un valor nulo no cambia nada, uno en
      * blanco borra el ajuste (y el secreto en blanco se conserva) y los demás se guardan sin espacios sobrantes.
@@ -66,7 +84,11 @@ public class PagoPluxConfigProvider {
                 v.getOrDefault(SettingKeys.BILLING_PAGOPLUX_TAX_MODE, "BASE0"));
     }
 
-    /** Las tarifas se validan al guardar; un valor ilegible cuenta como ausente (sin listo) en vez de romper la lectura. */
+    /**
+     * Function: intOrNull
+     *
+     * Las tarifas se validan al guardar; un valor ilegible cuenta como ausente (sin listo) en vez de romper la lectura.
+     */
     private static Integer intOrNull(String s) {
         if (s == null || s.isBlank()) return null;
         try {

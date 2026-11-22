@@ -4,8 +4,20 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * Petición de chat. slot ∈ {TEACHER, STUDENT}. maxTokens/temperature null = los de la asignación. maxWait null = ai.queue.max_wait_ms;
- * Duration.ZERO = solo si hay cupo ahora; un trabajo en segundo plano pasa un maxWait largo. cacheable solo surte efecto con temperature 0.
+ * Class: ChatRequest
+ *
+ * Petición de chat.
+ *
+ * Parameters:
+ *
+ *    slot        - TEACHER o STUDENT; EMBEDDING se rechaza.
+ *    messages    - Mensajes de la conversación (no puede estar vacío).
+ *    maxTokens   - {@code null} usa el de la asignación.
+ *    temperature - {@code null} usa la de la asignación.
+ *    json        - Pide respuesta en JSON.
+ *    cacheable   - Solo surte efecto con temperature 0.
+ *    maxWait     - {@code null} usa ai.queue.max_wait_ms; {@code Duration.ZERO} significa solo si hay cupo ahora; un trabajo en
+ *                  segundo plano pasa un valor largo.
  */
 public record ChatRequest(AiSlot slot, List<ChatMessage> messages, Integer maxTokens, Double temperature, boolean json, boolean cacheable,
                           Duration maxWait) {
@@ -16,5 +28,10 @@ public record ChatRequest(AiSlot slot, List<ChatMessage> messages, Integer maxTo
         messages = List.copyOf(messages);
     }
 
+    /**
+     * Function: of
+     *
+     * Petición con todos los valores por omisión: sin JSON, sin caché y con los parámetros de la asignación.
+     */
     public static ChatRequest of(AiSlot slot, List<ChatMessage> messages) { return new ChatRequest(slot, messages, null, null, false, false, null); }
 }

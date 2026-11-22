@@ -35,6 +35,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: TemplateService
+ *
  * Plantillas de certificado de la institución (spec frente C §5.2) con sus permisos: gestionarlas y la vista previa piden
  * {@code certificate:manage} (institución); la lista también la ve quien tiene {@code certificate:issue} o {@code course:update} en el
  * curso que indica, para elegir plantilla. Logo y firmas: assets {@code PUBLIC} {@code BRANDING} {@code READY} de la institución, PNG o JPEG (si no, 422
@@ -177,6 +179,8 @@ public class TemplateService {
     }
 
     /**
+     * Function: forCourse
+     *
      * La plantilla con la que se emite en el curso: la que el curso eligió, si no la guardada por defecto, si no la implícita. Sin
      * permisos (la usa la emisión, que ya los comprobó). Lee las imágenes con {@link Assets#open} (otra conexión): llamarla antes de
      * abrir la transacción de la fila que se inserta.

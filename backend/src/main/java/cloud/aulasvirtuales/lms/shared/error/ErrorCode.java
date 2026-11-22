@@ -3,6 +3,13 @@ package cloud.aulasvirtuales.lms.shared.error;
 import java.util.Locale;
 import org.springframework.http.HttpStatus;
 
+/**
+ * Enum: ErrorCode
+ *
+ * Catálogo de errores de negocio de toda la plataforma. Cada código fija el estado HTTP, la clave del mensaje localizado
+ * (messages*.properties) y el slug del {@code type} del problema (el nombre en minúsculas con guiones). El nombre del código viaja al
+ * cliente en la propiedad {@code code}, así que renombrarlo cambia el contrato con el frontend. Se lanza con {@link DomainException}.
+ */
 public enum ErrorCode {
     TENANT_NOT_FOUND(HttpStatus.NOT_FOUND, "error.tenant.not-found"),
     TENANT_REQUIRED(HttpStatus.BAD_REQUEST, "error.tenant.required"),
@@ -170,5 +177,12 @@ public enum ErrorCode {
 
     public HttpStatus status() { return status; }
     public String messageKey() { return messageKey; }
+    /**
+     * Function: slug
+     *
+     * Returns:
+     *
+     *    El nombre del código en minúsculas y con guiones (p. ej. {@code slug-taken}); cierra el {@code type} del problema.
+     */
     public String slug() { return name().toLowerCase(Locale.ROOT).replace('_', '-'); }
 }

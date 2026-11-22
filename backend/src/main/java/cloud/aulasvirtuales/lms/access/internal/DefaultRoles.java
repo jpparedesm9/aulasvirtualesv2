@@ -6,15 +6,40 @@ import cloud.aulasvirtuales.lms.access.internal.domain.Role;
 import java.util.List;
 
 /**
+ * Class: DefaultRoles
+ *
  * Roles y permisos iniciales de cada institución. La migración V9 aplica estos mismos valores a las instituciones que ya
  * existían: cualquier cambio aquí exige una migración equivalente.
  */
 final class DefaultRoles {
     private DefaultRoles() { }
 
+    /**
+     * Class: Def
+     *
+     * Definición de un rol por defecto.
+     *
+     * Parameters:
+     *
+     *    code         - Código estable del rol.
+     *    name         - Nombre visible.
+     *    archetype    - Arquetipo.
+     *    sortOrder    - Orden de presentación.
+     *    capabilities - Permisos que recibe en el nodo raíz.
+     */
     record Def(String code, String name, String archetype, int sortOrder, List<String> capabilities) { }
 
-    /** Permisos por defecto de un arquetipo (los del rol por defecto que lo tiene); vacío si no es uno de los cinco. */
+    /**
+     * Function: capabilitiesOf
+     *
+     * Parameters:
+     *
+     *    archetype - Arquetipo.
+     *
+     * Returns:
+     *
+     *    Permisos por defecto del arquetipo (los del rol por defecto que lo tiene); vacío si no es uno de los cinco.
+     */
     static List<String> capabilitiesOf(String archetype) {
         return ALL.stream().filter(d -> d.archetype().equals(archetype)).findFirst().map(Def::capabilities).orElse(List.of());
     }

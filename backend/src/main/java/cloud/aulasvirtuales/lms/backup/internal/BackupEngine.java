@@ -35,13 +35,15 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
+ * Class: BackupEngine
+ *
  * Motor de respaldo nativo de una institución (equivalente al plan de backup de Moodle, sin XML ni objetos serializados).
  *
- * <p><b>Paquete</b> (ZIP): {@code manifest.json}, {@code data/<tabla>.ndjson} (una fila JSON por línea, volcada con
+ * *Paquete* (ZIP): {@code manifest.json}, {@code data/<tabla>.ndjson} (una fila JSON por línea, volcada con
  * {@code to_jsonb}) y, opcionalmente, {@code files/<assetId>} con el contenido de los archivos. El volcado se hace en una
  * transacción {@code REPEATABLE READ} de solo lectura (instantánea coherente) y la RLS limita todo al tenant actual.
  *
- * <p><b>Restauración</b>: en una única transacción se borran las tablas registradas de la institución y se insertan las del
+ * *Restauración*: en una única transacción se borran las tablas registradas de la institución y se insertan las del
  * paquete. Tolera esquemas posteriores al del respaldo (solo se insertan las columnas presentes; el resto toma su valor por
  * defecto) y rechaza los de una versión más nueva que la de la aplicación. Los ids de {@code scope_node} (identidad global)
  * se reasignan y sus paths se recalculan; el {@code tenant_id} de cada fila se fuerza al del tenant actual.
@@ -85,12 +87,33 @@ class BackupEngine {
         this.permissions = permissions;
     }
 
+    /**
+     * Function: tables
+     *
+     * Tablas registradas por todos los {@code BackupContributor}, en el orden de los contribuidores (la restauración las borra en
+     * orden inverso y las inserta en este orden).
+     */
     List<BackupTable> tables() {
         return contributors.stream().flatMap(c -> c.tables().stream()).toList();
     }
 
     // ================================================================== respaldo
 
+    /**
+     * Function: create
+     *
+     * Escribe el paquete ZIP de la institución actual en {@code out}: una entrada por tabla y, al final, el manifiesto con el
+     * recuento y el SHA-256 de cada tabla. Todo el volcado ocurre en una única transacción de solo lectura REPEATABLE READ.
+     *
+     * Parameters:
+     *
+     *    out          - Archivo de destino; su carpeta se usa como espacio de trabajo temporal para los archivos.
+     *    includeFiles - Si es verdadero, añade el contenido de los archivos READY de la institución.
+     *
+     * Throws:
+     *
+     *    FilesTooLargeException si los archivos superan {@code app.backup.max-archive-bytes}.
+     */
     Manifest create(Path out, boolean includeFiles) {
         TenantInfo tenant = tenants.require();
         Path workDir = out.getParent();
@@ -136,6 +159,8 @@ class BackupEngine {
     }
 
     /**
+     * Class: FilesTooLargeException
+     *
      * Los archivos a incluir superan {@code app.backup.max-archive-bytes}. Es un BACKUP_INVALID con el mismo mensaje de siempre (el
      * respaldo manual falla con él); el programado lo atrapa para guardar el respaldo solo con los datos ({@link BackupService}).
      */
@@ -155,6 +180,8 @@ class BackupEngine {
     }
 
     /**
+     * Function: dumpFiles
+     *
      * Copia el contenido de los archivos READY del tenant (desde S3) dentro del paquete. Si el total supera
      * {@code app.backup.max-archive-bytes} (el tope con el que luego se importa o restaura un paquete) falla pronto con
      * {@link FilesTooLargeException}, antes de descargar nada, en vez de generar un paquete que no se podría usar o que agotaría el disco.
@@ -188,6 +215,12 @@ class BackupEngine {
 
     // ================================================================== lectura y validación
 
+    /**
+     * Function: readManifest
+     *
+     * Lee y valida el manifiesto de un paquete: debe ser un ZIP de esta aplicación, de un formato conocido, creado con un esquema
+     * igual o anterior al actual y con tenant y tablas declarados. Cualquier fallo es BACKUP_INVALID.
+     */
     Manifest readManifest(Path archive) {
         try (ZipFile zf = new ZipFile(archive.toFile())) {
             return readManifest(zf);
@@ -216,6 +249,26 @@ class BackupEngine {
 
     // ================================================================== restauración
 
+    /**
+     * Function: restore
+     *
+     * Restaura el paquete sobre la institución actual en una única transacción con las restricciones diferidas: borra las tablas
+     * registradas (en orden inverso) y reinserta las del paquete. Fuerza el {@code tenant_id} al actual, reubica las claves de
+     * almacenamiento al prefijo del tenant actual (rechazando las que salgan de la institución o contengan {@code ..}), rechaza los
+     * hashes de credencial con coste desmedido, verifica el recuento y el SHA-256 de cada tabla y limita los bytes descomprimidos a
+     * ocho veces {@code app.backup.max-archive-bytes} (anti zip-bomb).
+     *
+     * Si el paquete es de un esquema anterior, cada rol recupera los permisos por defecto de su arquetipo que le falten. Los archivos
+     * del paquete se vuelven a subir al almacén y se avisa si quedan assets sin objeto.
+     *
+     * Returns:
+     *
+     *    Filas restauradas por tabla y las advertencias (tablas ausentes o desconocidas, permisos concedidos, archivos faltantes).
+     *
+     * Throws:
+     *
+     *    DomainException BACKUP_INVALID si el paquete no es legible o no supera las validaciones.
+     */
     Report restore(Path archive) {
         UUID tenantId = TenantContext.require();
         List<String> warnings = new ArrayList<>();
@@ -330,7 +383,11 @@ class BackupEngine {
         return v != null && v.isString() ? v.asString() : null;
     }
 
-    /** Los ids de scope_node son identidad global: se insertan de nuevo y los paths se recomponen con los ids nuevos. */
+    /**
+     * Function: restoreScopeNodes
+     *
+     * Los ids de scope_node son identidad global: se insertan de nuevo y los paths se recomponen con los ids nuevos.
+     */
     private long restoreScopeNodes(ZipFile zf, ZipEntry entry, TableEntry decl, UUID tenantId, Map<Long, Long> nodeMap, long[] budget) {
         Map<Long, String> newPaths = new HashMap<>();
         long rows = 0;
@@ -465,7 +522,11 @@ class BackupEngine {
 
     // ================================================================== utilidades
 
-    /** Versión del esquema (última migración Flyway aplicada). */
+    /**
+     * Function: schemaVersion
+     *
+     * Versión del esquema (última migración Flyway aplicada).
+     */
     String schemaVersion() {
         return jdbc.queryForObject("SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1", String.class);
     }

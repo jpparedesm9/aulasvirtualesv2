@@ -19,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
 /**
+ * Class: QuizService
+ *
  * Crear, leer y configurar el cuestionario (spec §6). Crear es UNA transacción: el ítem {@code QUIZ} en borrador del material y su
  * fila de configuración con los valores por defecto, como {@code AssignmentService.create}. Leer es solo para el personal
  * ({@code course:update} o {@code assignment:grade}; el resto, 404: el estudiante tiene su propia vista). Crear y editar piden
@@ -60,7 +62,11 @@ public class QuizService {
         this.store = store;
     }
 
-    /** Crea el cuestionario en la sección (404 si no es del curso), en borrador y con los valores por defecto de la configuración. */
+    /**
+     * Function: create
+     *
+     * Crea el cuestionario en la sección (404 si no es del curso), en borrador y con los valores por defecto de la configuración.
+     */
     @Transactional
     public QuizView create(UUID courseId, UUID sectionId, CreateSpec spec) {
         access.requireEdit(courseId).course().requireWritable();

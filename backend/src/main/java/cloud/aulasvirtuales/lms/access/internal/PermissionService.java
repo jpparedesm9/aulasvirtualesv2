@@ -24,6 +24,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Class: PermissionService
+ *
+ * Implementación de {@link Permissions}. Evalúa una capacidad recorriendo la cadena de nodos desde el contexto consultado hasta la raíz:
+ * reúne los roles que el usuario tiene asignados en esa cadena (más el de arquetipo AUTHENTICATED, que todos tienen), un PROHIBIT de
+ * cualquiera de ellos veta, y si no, de cada rol cuenta su definición más cercana al nodo y basta un ALLOW.
+ *
+ * Caché: las decisiones se guardan por institución y persona durante 60 segundos (hasta 20.000 personas), y el nodo raíz de cada
+ * institución también. Las escrituras descartan lo afectado después del commit para que una lectura concurrente no vuelva a cachear
+ * datos viejos; otra réplica tarda como mucho esos 60 segundos en enterarse. Las lecturas con caché no abren transacción, para no tomar
+ * una conexión del pool en cada petición.
+ */
 @Service
 public class PermissionService implements Permissions {
 
@@ -92,6 +104,8 @@ public class PermissionService implements Permissions {
     }
 
     /**
+     * Function: evaluate
+     *
      * De {@code capabilities}, las que la persona tiene en el nodo. Por capacidad: un PROHIBIT de cualquiera de sus roles en la cadena
      * la veta; si no, de cada rol cuenta su definición más cercana al nodo y basta un ALLOW.
      */
@@ -141,6 +155,8 @@ public class PermissionService implements Permissions {
     }
 
     /**
+     * Function: initializeTenant
+     *
      * Crea el nodo SYSTEM, los roles base y la asignación del administrador en una transacción propia.
      * {@code runAs} debe envolver a la transacción, nunca al revés: la sesión de Hibernate resuelve el tenant
      * (y el {@code set_config} de la RLS) al abrirse la transacción, antes de ejecutar el cuerpo.
@@ -186,7 +202,11 @@ public class PermissionService implements Permissions {
         return assignments.findByUser(userId).stream().map(a -> a.getRole().getCode()).distinct().sorted().toList();
     }
 
-    /** Lo que falte por decidir se resuelve de una vez (antes: una evaluación de cuatro consultas por capacidad). */
+    /**
+     * Function: capabilitiesOf
+     *
+     * Lo que falte por decidir se resuelve de una vez (antes: una evaluación de cuatro consultas por capacidad).
+     */
     @Override
     public List<String> capabilitiesOf(UUID userId) {
         long node = systemNodeId();
@@ -328,13 +348,21 @@ public class PermissionService implements Permissions {
         return granted;
     }
 
-    /** Cambiaron los roles de una persona: solo sus decisiones dejan de valer. */
+    /**
+     * Function: forgetUserAfterCommit
+     *
+     * Cambiaron los roles de una persona: solo sus decisiones dejan de valer.
+     */
     private void forgetUserAfterCommit(UUID userId) {
         UserKey key = new UserKey(TenantContext.require(), userId);
         afterCommit(() -> cache.invalidate(key));
     }
 
-    /** Cambió el árbol o lo que conceden los roles: dejan de valer las decisiones de toda la institución (y solo de ella). */
+    /**
+     * Function: forgetTenantAfterCommit
+     *
+     * Cambió el árbol o lo que conceden los roles: dejan de valer las decisiones de toda la institución (y solo de ella).
+     */
     private void forgetTenantAfterCommit() {
         UUID tenant = TenantContext.require();
         afterCommit(() -> forgetTenant(tenant));
@@ -345,7 +373,12 @@ public class PermissionService implements Permissions {
         systemNodes.invalidate(tenant);
     }
 
-    /** Tras el commit, para que un {@code has()} concurrente no vuelva a cachear datos previos. */
+    /**
+     * Function: afterCommit
+     *
+     * Tras el commit, para que un {@code has()} concurrente no vuelva a cachear datos previos. Sin transacción activa ejecuta la acción al
+     * momento.
+     */
     private void afterCommit(Runnable action) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -357,6 +390,11 @@ public class PermissionService implements Permissions {
         }
     }
 
+    /**
+     * Function: evictAll
+     *
+     * Vacía todas las cachés (decisiones, nodos raíz y catálogo de capacidades), de todas las instituciones.
+     */
     public void evictAll() {
         cache.invalidateAll();
         systemNodes.invalidateAll();

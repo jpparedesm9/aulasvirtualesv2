@@ -17,6 +17,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+/**
+ * Class: JndiDnsVerifier
+ *
+ * {@link DnsVerifier} con el cliente DNS de JNDI, sin dependencias. Timeout inicial de 2 s con 2 reintentos. "Nombre no existe" da lista
+ * vacía; cualquier otro fallo lanza {@link DnsLookupException}.
+ */
 @Component
 public class JndiDnsVerifier implements DnsVerifier {
     private static final Logger log = LoggerFactory.getLogger(JndiDnsVerifier.class);

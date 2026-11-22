@@ -7,11 +7,19 @@ import type { BillingOverview, ChangePreview, PlanCancelBody, SubscriptionPeriod
 
 export { billingOverviewKey };
 
+/**
+ * Function: useBillingOverview
+ *
+ * Plan, uso, pagos y catálogo de la institución (`tenant/billing`); se considera fresco 10 s. `initialData` permite partir de lo que ya
+ * cargó el servidor.
+ */
 export function useBillingOverview(initialData?: BillingOverview) {
   return useQuery<BillingOverview>({ queryKey: billingOverviewKey, queryFn: billingApi.overview, initialData, staleTime: 10_000 });
 }
 
 /**
+ * Function: useChangePreview
+ *
  * Previsualización del cambio a `target` (nulo = no se consulta). Siempre fresca: el crédito depende del momento. Sin reintentos: si
  * falla, el diálogo sigue con un texto neutro en lugar de esperar.
  */
@@ -23,7 +31,11 @@ export function useChangePreview(target: { planCode: string; period: Subscriptio
   });
 }
 
-/** El plan cambia el derecho que expone `/me`: toda mutación refresca también la sesión. */
+/**
+ * Constant: invalidate
+ *
+ * El plan cambia el derecho que expone `/me`: toda mutación refresca también la sesión.
+ */
 const invalidate = [billingOverviewKey, ['me'] as const];
 
 export function useAfterReturn() { return useApiMutation((subscriptionId: string) => billingApi.afterReturn(subscriptionId), invalidate); }

@@ -1,9 +1,24 @@
-/** Señal de reproducción normalizada que consume `ProgressTracker`. */
+/**
+ * File: progress/iframe-protocols.ts
+ *
+ * Interpretación de los mensajes `postMessage` de los reproductores en iframe (YouTube, Bunny y el servicio de vídeo propio) como señales
+ * de reproducción normalizadas.
+ */
+
+/**
+ * Type: PlayerSignal
+ *
+ * Señal de reproducción normalizada que consume <ProgressTracker>.
+ */
 export type PlayerSignal = { type: 'tick'; time: number; duration?: number } | { type: 'stop'; time?: number };
 
 export const YOUTUBE_ORIGIN = 'https://www.youtube-nocookie.com';
 
-/** YouTube solo emite eventos por `postMessage` si el embed se carga con `enablejsapi=1`. */
+/**
+ * Function: youtubeEmbedUrl
+ *
+ * YouTube solo emite eventos por `postMessage` si el embed se carga con `enablejsapi=1`.
+ */
 export function youtubeEmbedUrl(src: string): string {
   try {
     const u = new URL(src);
@@ -23,6 +38,12 @@ function json(raw: unknown): Record<string, unknown> | null {
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
+/**
+ * Function: parseYouTubeMessage
+ *
+ * Señal de un mensaje de YouTube, o `null`. Solo se acepta del origen <YOUTUBE_ORIGIN>; un `infoDelivery` cuenta mientras reproduce
+ * (`playerState` ausente o 1) y los cambios de estado 0 (fin) y 2 (pausa) paran.
+ */
 export function parseYouTubeMessage(raw: unknown, origin: string): PlayerSignal | null {
   if (origin !== YOUTUBE_ORIGIN) return null;
   const m = json(raw);
@@ -41,6 +62,11 @@ export function parseYouTubeMessage(raw: unknown, origin: string): PlayerSignal 
 export const bunnyListenMessages = () => ['timeupdate', 'pause', 'ended']
   .map((value) => JSON.stringify({ context: 'player.js', version: '0.0.11', method: 'addEventListener', value }));
 
+/**
+ * Function: parseBunnyMessage
+ *
+ * Señal de un mensaje de Bunny (protocolo player.js): `timeupdate` avanza; `pause` y `ended` paran.
+ */
 export function parseBunnyMessage(raw: unknown): PlayerSignal | null {
   const m = json(raw);
   if (!m || m.context !== 'player.js') return null;
@@ -53,10 +79,16 @@ export function parseBunnyMessage(raw: unknown): PlayerSignal | null {
   return null;
 }
 
-/** Señales del reproductor del servicio de vídeo: las de progreso más la caducidad del token y los fallos. */
+/**
+ * Type: VideoServiceSignal
+ *
+ * Señales del reproductor del servicio de vídeo: las de progreso más la caducidad del token y los fallos.
+ */
 export type VideoServiceSignal = PlayerSignal | { type: 'tokenexpired'; time: number } | { type: 'error'; code: string };
 
 /**
+ * Function: parseVideoServiceMessage
+ *
  * Eventos del iframe del servicio de vídeo (`{source:'vp-player', name, detail}`, spec §2.6). Solo se aceptan si vienen del origen de
  * entrega (`playerOrigin`) y con `source === 'vp-player'`; no hay mensaje de suscripción. `ready`, `play` y el resto se ignoran.
  */

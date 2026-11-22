@@ -29,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: MeetingService
+ *
  * Entrada a la reunión de un evento (spec 2026-11-03 §4.3). Sin transacción envolvente, como {@code createRemoteUpload}: la única
  * transacción es la del creador de la reunión, que bloquea la fila del evento mientras llama a RealtimeKit (ver
  * {@link #ensureMeeting}); quien espera a que otro la cree no retiene ninguna conexión. El token del participante viaja solo en la
@@ -37,11 +39,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class MeetingService {
     private static final Logger log = LoggerFactory.getLogger(MeetingService.class);
-    /** Límites de {@code max_seconds} en RealtimeKit (spec §2.2). */
+    /**
+     * Constants: límites de max_seconds
+     *
+     * Límites de {@code max_seconds} en RealtimeKit (spec §2.2): {@code MIN_SECONDS} y {@code MAX_SECONDS}.
+     */
     private static final long MIN_SECONDS = 60, MAX_SECONDS = 86_400;
     private static final long BUSY_RETRY_MILLIS = 200;
 
-    /** {@code role}: {@code HOST} o {@code PARTICIPANT}. {@code expiresAt}: fin de la ventana de entrada, cuando vence el token. */
+    /**
+     * Class: MeetingJoin
+     *
+     * Credenciales de entrada. {@code role}: {@code HOST} o {@code PARTICIPANT}. {@code expiresAt}: fin de la ventana de entrada,
+     * cuando vence el token. El {@code toString} oculta el token.
+     */
     public record MeetingJoin(String token, String role, Instant expiresAt, String title, boolean recordingAllowed) {
         /** Spring MVC escribe el valor devuelto en el log (DEBUG): el token no puede salir en el texto del registro. */
         @Override
@@ -61,6 +72,32 @@ public class MeetingService {
         this.tx = new TransactionTemplate(txm); this.props = props; this.publisher = publisher;
     }
 
+    /**
+     * Function: join
+     *
+     * Registra la entrada de la persona actual a la reunión del evento y devuelve el token de participante de RealtimeKit.
+     *
+     * Orden de las comprobaciones: el evento debe ser visible para quien llama y tener reunión en línea (si no,
+     * MEETING_NOT_AVAILABLE); el módulo de reuniones debe estar habilitado (MEETINGS_NOT_ENABLED); debe quedar cupo mensual de
+     * minutos (solo corta si los cupos se imponen); y la hora debe estar dentro de la ventana de entrada (MEETING_CLOSED con
+     * {@code opensAt} y {@code closesAt}). Quien puede editar el evento entra con el preset de anfitrión; el resto, de participante.
+     * La reunión se crea en la primera entrada ({@link #ensureMeeting}). Cada entrada, también un reingreso, se registra para medir
+     * minutos por participante y la asistencia del certificado, y en eventos de curso publica {@link MeetingJoined}.
+     *
+     * Sin transacción envolvente ({@code NOT_SUPPORTED}).
+     *
+     * Parameters:
+     *
+     *    eventId - Evento con reunión en línea.
+     *
+     * Returns:
+     *
+     *    Token, rol, fin de la ventana, título y si la grabación está permitida por el plan.
+     *
+     * Throws:
+     *
+     *    DomainException MEETING_PROVIDER_ERROR si RealtimeKit rechaza la entrada.
+     */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public MeetingJoin join(UUID eventId) {
         EventStore.Row e = events.require(eventId, access.viewer());
@@ -92,6 +129,8 @@ public class MeetingService {
     }
 
     /**
+     * Function: ensureMeeting
+     *
      * Devuelve la reunión del evento, creándola si aún no existe. Solo UNA entrada la crea: la que logra bloquear la fila del evento
      * ({@code FOR UPDATE SKIP LOCKED}) y llama a RealtimeKit con esa transacción abierta (deliberado: el bloqueo es lo que garantiza una sola
      * reunión, y solo el creador retiene una conexión del pool durante la llamada REST, acotada por los tiempos del cliente). Las demás ven

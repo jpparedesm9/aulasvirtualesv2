@@ -6,14 +6,41 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/** Corrección por tipo, spec §5: funciones puras con {@code BigDecimal}. El resultado está en [0, 1] con 7 decimales. */
+/**
+ * Class: Graders
+ *
+ * Corrección por tipo, spec §5: funciones puras con {@code BigDecimal}. El resultado está en [0, 1] con 7 decimales.
+ */
 public final class Graders {
 
     static final int SCALE = 7;
 
     private Graders() {}
 
-    /** Fracción de la respuesta, o vacío si el tipo no se corrige solo ({@code ESSAY}, {@code DESCRIPTION}). */
+    /**
+     * Function: fraction
+     *
+     * Corrige una respuesta con la regla de su tipo (spec §5).
+     *
+     * About:
+     *
+     *    - SINGLE_CHOICE: la fracción de la opción elegida (una selección múltiple no vale).
+     *    - MULTI_CHOICE: suma de las fracciones elegidas.
+     *    - SHORT_ANSWER: la primera respuesta aceptada que coincide, aunque una posterior valga más.
+     *    - NUMERICAL: la primera respuesta cuyo margen absoluto (inclusivo) contiene el valor.
+     *    - MATCHING: aciertos sobre enunciados; los distractores no cuentan.
+     *    - ORDERING: elementos en su posición correcta sobre el total.
+     *
+     * Parameters:
+     *
+     *    type     - Tipo de la pregunta.
+     *    data     - Datos de la pregunta; deben ser del tipo (si no, {@code IllegalArgumentException}).
+     *    response - Respuesta de la persona.
+     *
+     * Returns:
+     *
+     *    La fracción en [0, 1] con 7 decimales, o vacío si el tipo no se corrige solo ({@code ESSAY}, {@code DESCRIPTION}).
+     */
     public static Optional<BigDecimal> fraction(QuestionType type, QuestionData data, Response response) {
         return switch (type) {
             case ESSAY, DESCRIPTION -> Optional.empty();

@@ -40,6 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: QuizReportService
+ *
  * El informe del personal (spec §8; {@code assignment:grade}, por paralelo): la tabla de intentos, la vista completa de un intento, lo
  * que falta calificar y el porcentaje de acierto por pregunta. Solo intentos reales (nunca los de vista previa) de estudiantes que quien
  * mira ve ({@link QuizAccess#visibleStudents}): el intento de una persona de otro paralelo responde 404, como si no existiera.

@@ -5,11 +5,17 @@ import { env } from '@/lib/env';
 import { fetchBackend } from '@/lib/tenant/server';
 import type { PublicVerification } from './types';
 
-/** El backend respondió 429: demasiadas consultas desde la IP del visitante (30 por minuto). */
+/**
+ * Constant: RATE_LIMITED
+ *
+ * El backend respondió 429: demasiadas consultas desde la IP del visitante (30 por minuto).
+ */
 export const RATE_LIMITED = 'rate-limited' as const;
 
 /**
- * El certificado con ese código en la institución del host, o `null` si no existe (404), o {@link RATE_LIMITED} (429). Sin caché: una
+ * Function: fetchVerification
+ *
+ * El certificado con ese código en la institución del host, o `null` si no existe (404), o <RATE_LIMITED> (429). Sin caché: una
  * revocación se ve en la siguiente consulta. Reenvía la IP del visitante (como `buildUpstreamRequest`, según `CLIENT_IP_HEADER`) para
  * que el límite por IP del backend sea por visitante y no de todo el frontend. Cualquier otro fallo lanza, para que no pase por «no existe».
  */

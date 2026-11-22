@@ -21,6 +21,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: SsoAccountResolver
+ *
  * Decide qué cuenta de la institución entra con una identidad verificada de Google o Microsoft (spec §6–§7): un vínculo existente,
  * una cuenta por correo (que se vincula), una cuenta nueva según «quién puede crear cuenta», o un rechazo con su código
  * {@code sso_error}. El bloqueo por intentos de contraseña ni se aplica ni se borra en este camino. No anota {@code last_login_at}:
@@ -39,7 +41,27 @@ public class SsoAccountResolver {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** Id de la cuenta que entra; lanza {@link SsoFailure} con el aviso que corresponde si ninguna puede. */
+    /**
+     * Function: resolve
+     *
+     * Ejecuta la decisión en una transacción con la institución indicada. Orden: si la institución admite solo dominios declarados y la
+     * identidad no es de uno, rechaza; si ya hay vínculo con esa identidad, entra esa cuenta; si no, busca una cuenta por correo (y la
+     * vincula); si no existe, crea una cuenta salvo que la institución no permita altas. Una cuenta no activa se rechaza.
+     *
+     * Parameters:
+     *
+     *    tenantId - Institución del flujo.
+     *    id       - Identidad verificada por el proveedor.
+     *    cfg      - Configuración de ingreso de la institución.
+     *
+     * Returns:
+     *
+     *    El id de la cuenta que entra.
+     *
+     * Throws:
+     *
+     *    SsoFailure con el aviso que corresponde si ninguna cuenta puede entrar.
+     */
     public UUID resolve(UUID tenantId, VerifiedIdentity id, TenantSignInConfig cfg) {
         return TenantContext.runAs(tenantId, () -> tx.execute(st -> resolveInTenant(id, cfg)));
     }
@@ -73,7 +95,11 @@ public class SsoAccountResolver {
 
     }
 
-    /** Institución cerrada a dominios: correo declarado y cuenta administrada por la organización (Google: {@code hd} declarado). */
+    /**
+     * Function: fromDeclaredDomain
+     *
+     * Institución cerrada a dominios: correo declarado y cuenta administrada por la organización (Google: {@code hd} declarado).
+     */
     private static boolean fromDeclaredDomain(VerifiedIdentity id, TenantSignInConfig cfg) {
         if (!id.managed() || !cfg.domains().contains(SignInDomains.domainOf(id.email()))) return false;
         return !"google".equals(id.provider()) || (id.hostedDomain() != null && cfg.domains().contains(id.hostedDomain().toLowerCase()));
@@ -94,7 +120,11 @@ public class SsoAccountResolver {
         }
     }
 
-    /** Los índices únicos (proveedor, identificador) y (cuenta, proveedor) frenan la carrera de dos ingresos a la vez. */
+    /**
+     * Function: link
+     *
+     * Los índices únicos (proveedor, identificador) y (cuenta, proveedor) frenan la carrera de dos ingresos a la vez.
+     */
     private ExternalIdentity link(UUID userId, VerifiedIdentity id) {
         try {
             return links.saveAndFlush(new ExternalIdentity(userId, id.provider(), id.subject(), id.email()));

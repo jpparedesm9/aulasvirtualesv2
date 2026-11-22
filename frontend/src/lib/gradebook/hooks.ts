@@ -7,16 +7,28 @@ import type {
   GridView, HistoryEntry, ImportResult, MyCourseGrade, MyGrades, PeriodCloseResult, StructureView,
 } from './types';
 
-/** De aquí cuelga todo lo del libro de un curso (invalidarla vuelve a leer la cuadrícula, la estructura y las vistas previas). */
+/**
+ * Function: gradebookKey
+ *
+ * De aquí cuelga todo lo del libro de un curso (invalidarla vuelve a leer la cuadrícula, la estructura y las vistas previas).
+ */
 export const gradebookKey = (courseId: string) => ['gradebook', courseId] as const;
 export const gradebookGridKey = (courseId: string, f: GridFilter) => [...gradebookKey(courseId), 'grid', f.group, f.q.trim(), f.page] as const;
 
-/** Al cambiar de página o de filtro se sigue viendo la anterior hasta que llega la nueva (sin parpadeo de la cuadrícula). */
+/**
+ * Function: useGradebookGrid
+ *
+ * Al cambiar de página o de filtro se sigue viendo la anterior hasta que llega la nueva (sin parpadeo de la cuadrícula).
+ */
 export function useGradebookGrid(courseId: string, filter: GridFilter) {
   return useQuery<GridView>({ queryKey: gradebookGridKey(courseId, filter), queryFn: () => gradebookApi.grid(courseId, filter), placeholderData: keepPreviousData });
 }
 
-/** Tras escribir una celda se vuelve a leer: cambian los totales y la versión. */
+/**
+ * Function: useInvalidateGradebook
+ *
+ * Tras escribir una celda se vuelve a leer: cambian los totales y la versión.
+ */
 export function useInvalidateGradebook(courseId: string) {
   const qc = useQueryClient();
   return useCallback(() => qc.invalidateQueries({ queryKey: gradebookKey(courseId) }), [qc, courseId]);
@@ -25,6 +37,8 @@ export function useInvalidateGradebook(courseId: string) {
 const EMPTY: GridCell = { state: 'PENDING', points: null, label: null, exemptReason: null, closed: false, maxAtClose: null, changedAfterClose: false, version: null };
 
 /**
+ * Function: patchCachedCell
+ *
  * Pone en la cuadrícula en caché lo que devolvió una escritura (sobre todo la versión nueva), antes de que llegue la relectura: así una
  * segunda edición rápida de la misma celda no manda la versión vieja y choca con la propia escritura. `grade`: el valor escrito (manual o
  * cualitativo); `exempt`: solo la exoneración (el valor de una tarea no viene en la respuesta y lo trae la relectura).
@@ -73,6 +87,8 @@ export function useGradebookStructure(courseId: string) {
 }
 
 /**
+ * Function: useStructureWrite
+ *
  * Una escritura de la estructura (`write` llama a `structureApi`). La respuesta es la estructura nueva: se pone en caché tal cual (con las
  * versiones nuevas, para que la siguiente escritura no choque consigo misma) y se vuelve a leer el resto del libro (cuadrícula, ajustes del
  * curso: la versión de la raíz puede haber cambiado).
@@ -94,7 +110,11 @@ export function useCourseSettings(courseId: string) {
   return useQuery<CourseSettings>({ queryKey: courseSettingsKey(courseId), queryFn: () => structureApi.settings(courseId) });
 }
 
-/** Guardar la escala y la nota mínima cambia la versión de la raíz: se vuelve a leer todo el libro (también la estructura). */
+/**
+ * Function: useSaveCourseSettings
+ *
+ * Guardar la escala y la nota mínima cambia la versión de la raíz: se vuelve a leer todo el libro (también la estructura).
+ */
 export function useSaveCourseSettings(courseId: string) {
   const qc = useQueryClient();
   return useMutation<CourseSettings, Error, CourseSettingsInput>({

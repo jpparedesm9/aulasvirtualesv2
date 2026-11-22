@@ -4,6 +4,8 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import java.util.Locale;
 
 /**
+ * Class: IdentityRules
+ *
  * Qué identidad y qué correo se aceptan de un ID token ya validado (firma, emisor, audiencia, fechas y nonce), según spec §6.
  * Ningún mensaje lleva el correo.
  */
@@ -16,7 +18,26 @@ public final class IdentityRules {
 
     private IdentityRules() { }
 
-    /** La identidad completa: identificador estable, correo verificado, si la cuenta es administrada, {@code hd} y nombre. */
+    /**
+     * Function: identityFor
+     *
+     * La identidad completa: identificador estable, correo verificado, si la cuenta es administrada, {@code hd} y nombre. El
+     * identificador estable es el {@code sub} en Google y {@code tid:oid} en Microsoft; la cuenta de Microsoft es administrada salvo que
+     * sea de una cuenta personal.
+     *
+     * Parameters:
+     *
+     *    provider - Proveedor ({@code google} o {@code microsoft}).
+     *    claims   - Claims del ID token ya validado.
+     *
+     * Returns:
+     *
+     *    La identidad verificada.
+     *
+     * Throws:
+     *
+     *    SsoFailure si falta el identificador, el correo o el {@code tid}, o el correo no está verificado.
+     */
     public static VerifiedIdentity identityFor(String provider, JWTClaimsSet claims) {
         String email = emailFor(provider, claims);
         String name = trimToNull(string(claims, "name"));
@@ -33,6 +54,8 @@ public final class IdentityRules {
     }
 
     /**
+     * Function: emailFor
+     *
      * El correo verificado, recortado y en minúsculas. Google: {@code email} solo si {@code email_verified} es {@code true}.
      * Microsoft de organización: {@code email} solo si {@code xms_edov} es verdadero, si no {@code preferred_username} (el UPN,
      * siempre de un dominio verificado del tenant). Microsoft personal: {@code email} o, si falta, {@code preferred_username}.

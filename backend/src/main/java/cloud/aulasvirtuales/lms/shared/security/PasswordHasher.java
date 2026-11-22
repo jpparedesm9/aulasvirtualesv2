@@ -15,6 +15,16 @@ import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
+/**
+ * Class: PasswordHasher
+ *
+ * Único punto para calcular y verificar hashes de contraseña. Escribe Argon2 con prefijo {@code {argon2}} y sigue aceptando
+ * {@code {bcrypt}} y Argon2 en formato PHC al verificar (ver {@link #needsRehash(String)}).
+ *
+ * Dos defensas: (1) limita cuántos cálculos corren a la vez, porque cada Argon2 ocupa memoria y un núcleo; (2) antes de verificar rechaza
+ * hashes cuyo coste declarado supere los topes ({@link #costWithinLimits(String)}), ya que el hash puede venir de un respaldo subido por
+ * una institución. Quien lo use no debe tener una transacción abierta (la espera de turno retendría una conexión del pool).
+ */
 @Component
 public class PasswordHasher {
 
@@ -73,9 +83,33 @@ public class PasswordHasher {
         this.encoder = delegating;
     }
 
+    /**
+     * Function: hash
+     *
+     * Parameters:
+     *
+     *    raw - Contraseña en claro.
+     *
+     * Returns:
+     *
+     *    El hash Argon2 con prefijo {@code {argon2}}.
+     */
     public String hash(String raw) { return limited(() -> encoder.encode(raw)); }
 
-    /** Nunca ejecuta una KDF con parámetros fuera de los topes: el hash puede venir de un respaldo subido por el tenant. */
+    /**
+     * Function: matches
+     *
+     * Nunca ejecuta una KDF con parámetros fuera de los topes: el hash puede venir de un respaldo subido por la institución.
+     *
+     * Parameters:
+     *
+     *    raw  - Contraseña en claro.
+     *    hash - Hash almacenado.
+     *
+     * Returns:
+     *
+     *    true si el hash está dentro de los topes de coste y coincide con la contraseña.
+     */
     public boolean matches(String raw, String hash) { return costWithinLimits(hash) && limited(() -> encoder.matches(raw, hash)); }
 
     /**
@@ -94,6 +128,8 @@ public class PasswordHasher {
     }
 
     /**
+     * Function: costWithinLimits
+     *
      * true solo si el hash tiene una de las formas que esta aplicación escribe o admite ({@code {bcrypt}} con coste acotado, o
      * Argon2 en formato PHC con o sin prefijo {@code {argon2}}) y sus parámetros de coste no superan los topes. El coste lo fija
      * el propio texto del hash, así que cualquier otra cosa (otro algoritmo, parámetros mayores, formato dudoso) se rechaza.
@@ -112,6 +148,16 @@ public class PasswordHasher {
                 && p >= 1 && p <= MAX_ARGON2_PARALLELISM;
     }
 
-    /** true si el hash no usa el algoritmo por defecto y conviene re-hashear tras un login correcto. */
+    /**
+     * Function: needsRehash
+     *
+     * Parameters:
+     *
+     *    hash - Hash almacenado.
+     *
+     * Returns:
+     *
+     *    true si el hash no usa el algoritmo por defecto (o es null) y conviene re-hashear tras un login correcto.
+     */
     public boolean needsRehash(String hash) { return hash == null || !hash.startsWith("{argon2}"); }
 }

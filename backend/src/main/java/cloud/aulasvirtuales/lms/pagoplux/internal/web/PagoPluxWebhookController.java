@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
+ * Class: PagoPluxWebhookController
+ *
  * Webhook de PagoPlux: solo lee el cuerpo acotado y las cabeceras de credencial; toda la lógica (y los 401) vive en el servicio. Nunca
  * registra nada del cuerpo ni de las cabeceras.
  */
@@ -21,6 +23,19 @@ public class PagoPluxWebhookController {
 
     public PagoPluxWebhookController(WebhookService service) { this.service = service; }
 
+    /**
+     * Function: receive
+     *
+     * Recibe el aviso en {@code POST /api/webhooks/pagoplux} y responde con el código que decide {@link WebhookService#handle}.
+     *
+     * Parameters:
+     *
+     *    request - Petición con el cuerpo y las cabeceras de credencial.
+     *
+     * Returns:
+     *
+     *    Respuesta sin cuerpo con el código del servicio (200, 401 o 500).
+     */
     @PostMapping("/api/webhooks/pagoplux")
     public ResponseEntity<Void> receive(HttpServletRequest request) throws IOException {
         byte[] body = readBounded(request);
@@ -29,7 +44,11 @@ public class PagoPluxWebhookController {
         return ResponseEntity.status(service.handle(headers, body)).build();
     }
 
-    /** Lee a lo sumo {@code MAX_BODY + 1} bytes: {@code null} si el cuerpo es mayor que el tope. */
+    /**
+     * Function: readBounded
+     *
+     * Lee a lo sumo {@code MAX_BODY + 1} bytes: {@code null} si el cuerpo es mayor que el tope.
+     */
     private static byte[] readBounded(HttpServletRequest request) throws IOException {
         try (InputStream in = request.getInputStream()) {
             byte[] b = in.readNBytes(WebhookService.MAX_BODY + 1);

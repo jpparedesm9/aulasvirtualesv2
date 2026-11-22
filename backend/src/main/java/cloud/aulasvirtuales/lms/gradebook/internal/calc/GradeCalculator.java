@@ -8,15 +8,17 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
+ * Class: GradeCalculator
+ *
  * Función pura de cálculo del libro de notas (spec frente E §5), sin Spring ni base de datos.
  *
- * <ul>
- *   <li>Cuentan las celdas calificadas y las cerradas sin entrega (valen 0); no cuentan las pendientes ni las exoneradas.</li>
- *   <li>{@code SUM}: Σ puntos / Σ máximos de las celdas que cuentan (solo ítems).</li>
- *   <li>{@code PERCENT}: media ponderada de los hijos con nota; los porcentajes de los que no tienen nada que cuente se reparten
- *       entre los demás. Un hijo con peso 0 no cuenta y tampoco bloquea que la nota sea definitiva.</li>
- *   <li>Definitiva = sin celdas pendientes en lo que cuenta.</li>
- * </ul>
+ * About:
+ *
+ *    - Cuentan las celdas calificadas y las cerradas sin entrega (valen 0); no cuentan las pendientes ni las exoneradas.
+ *    - {@code SUM}: suma de puntos / suma de máximos de las celdas que cuentan (solo ítems).
+ *    - {@code PERCENT}: media ponderada de los hijos con nota; los porcentajes de los que no tienen nada que cuente se reparten entre
+ *      los demás. Un hijo con peso 0 no cuenta y tampoco bloquea que la nota sea definitiva.
+ *    - Definitiva = sin celdas pendientes en lo que cuenta.
  *
  * Sin redondeo intermedio: las divisiones usan {@link MathContext#DECIMAL128}.
  */
@@ -26,7 +28,24 @@ public final class GradeCalculator {
 
     private GradeCalculator() {}
 
-    /** {@code root} es una categoría: un ítem suelto no es un libro. */
+    /**
+     * Function: compute
+     *
+     * Calcula el árbol completo.
+     *
+     * Parameters:
+     *
+     *    root - Raíz del libro; debe ser una categoría (un ítem suelto no es un libro).
+     *
+     * Returns:
+     *
+     *    El resultado de cada nodo, incluido su peso efectivo.
+     *
+     * Throws:
+     *
+     *    IllegalArgumentException si la raíz es un ítem, hay ids repetidos, un hijo de {@code SUM} no es ítem o lleva peso, o un hijo de
+     *    {@code PERCENT} no lleva peso.
+     */
     public static Result compute(Node root) {
         if (root.isItem()) throw new IllegalArgumentException("the root must be a category: " + root.id());
         Map<String, NodeResult> out = new LinkedHashMap<>();

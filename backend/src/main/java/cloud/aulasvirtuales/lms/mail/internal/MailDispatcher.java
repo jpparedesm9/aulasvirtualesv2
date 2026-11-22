@@ -24,22 +24,24 @@ import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: MailDispatcher
+ *
  * Envía los correos fuera de la hebra del llamador: colas en memoria acotadas atendidas por {@code app.mail.send.workers}
  * trabajadores fijos sobre hilos virtuales. Hay dos carriles que comparten trabajadores:
- * <ul>
- *   <li><b>Transaccional</b> ({@link #submit}: restablecer contraseña, alta de tenant, pruebas): FIFO con capacidad propia de
- *       {@code app.mail.send.queue-capacity}. Se atiende siempre antes que el otro carril y el correo masivo nunca lo ocupa.</li>
- *   <li><b>Masivo</b> ({@link #submitBulk}: avisos): otros {@code queue-capacity} correos en total, en una subcola FIFO por
- *       tenant; los tenants con correo en espera se atienden por turnos, un correo cada vez.</li>
- * </ul>
+ *
+ * - *Transaccional* ({@link #submit}: restablecer contraseña, alta de tenant, pruebas): FIFO con capacidad propia de
+ *   {@code app.mail.send.queue-capacity}. Se atiende siempre antes que el otro carril y el correo masivo nunca lo ocupa.
+ * - *Masivo* ({@link #submitBulk}: avisos): otros {@code queue-capacity} correos en total, en una subcola FIFO por
+ *   tenant; los tenants con correo en espera se atienden por turnos, un correo cada vez.
+ *
  * Admisión en el carril masivo, siempre sobre el correo ENTRANTE (nunca se expulsa uno ya aceptado):
- * <ol>
- *   <li>carril lleno ({@code queue-capacity} en espera) → se descarta;</li>
- *   <li>el tenant tiene en cola menos que su cuota garantizada, {@code max(1, queue-capacity / 4)} → se acepta;</li>
- *   <li>por encima de la cuota: sin otro tenant en espera se acepta hasta llenar el carril (un tenant solo encola una ráfaga
- *       de {@code queue-capacity} sin pérdida); con otros en espera solo mientras el carril tenga menos de
- *       {@code queue-capacity - cuota} correos, de modo que el último tramo queda para quien aún no llegó a su cuota.</li>
- * </ol>
+ *
+ * - Carril lleno ({@code queue-capacity} en espera): se descarta.
+ * - El tenant tiene en cola menos que su cuota garantizada, {@code max(1, queue-capacity / 4)}: se acepta.
+ * - Por encima de la cuota: sin otro tenant en espera se acepta hasta llenar el carril (un tenant solo encola una ráfaga
+ *   de {@code queue-capacity} sin pérdida); con otros en espera solo mientras el carril tenga menos de
+ *   {@code queue-capacity - cuota} correos, de modo que el último tramo queda para quien aún no llegó a su cuota.
+ *
  * Un correo que un trabajador libre recoge al momento no cuenta como en espera. Con el carril lleno, o al apagar, el correo se
  * descarta con un aviso. Memoria acotada: como mucho {@code 2 · queue-capacity} correos en espera más uno por trabajador.
  * Un rechazo por tasa (429) o un fallo del proveedor (5xx) se reintenta en el mismo trabajador con espera
@@ -55,7 +57,11 @@ public class MailDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(MailDispatcher.class);
 
-    /** Un envío pendiente: el proveedor y la configuración se fijan al encolar. */
+    /**
+     * Class: Delivery
+     *
+     * Un envío pendiente: el proveedor y la configuración se fijan al encolar.
+     */
     public record Delivery(EmailProvider provider, MailConfig config, EmailMessage message) {
         public Delivery {
             Objects.requireNonNull(provider, "provider");
@@ -101,6 +107,8 @@ public class MailDispatcher {
     }
 
     /**
+     * Function: submit
+     *
      * Encola un correo transaccional y vuelve de inmediato. No lanza nunca: si no cabe o se está apagando, lo descarta con un
      * aviso. El correo masivo no ocupa este carril.
      */
@@ -123,10 +131,14 @@ public class MailDispatcher {
     }
 
     /**
+     * Function: submitBulk
+     *
      * Encola un correo masivo (avisos) del tenant y vuelve de inmediato. No lanza por falta de sitio: si el carril masivo está
      * lleno, el tenant agotó su cupo (ver la clase) o se está apagando, descarta ESTE correo con un aviso.
      *
-     * @return {@code true} si lo admitió; {@code false} si lo descartó (el llamador decide si reintentarlo)
+     * Returns:
+     *
+     *    {@code true} si lo admitió; {@code false} si lo descartó (el llamador decide si reintentarlo).
      */
     public boolean submitBulk(UUID tenantId, Delivery delivery) {
         Objects.requireNonNull(tenantId, "tenantId");
@@ -157,7 +169,10 @@ public class MailDispatcher {
 
     private int idle() { return workers - active; }
 
-    /** Bucle de un trabajador: toma el siguiente correo con el cerrojo y lo entrega sin él; termina al apagar con las colas vacías. */
+    /**
+     * Function: work
+     *
+     * Bucle de un trabajador: toma el siguiente correo con el cerrojo y lo entrega sin él; termina al apagar con las colas vacías. */
     private void work() {
         boolean busy = false;
         try {
@@ -188,7 +203,10 @@ public class MailDispatcher {
         }
     }
 
-    /** Siguiente correo: primero el carril transaccional; si está vacío, uno del tenant al que le toca, que pasa al final del turno. */
+    /**
+     * Function: poll
+     *
+     * Siguiente correo: primero el carril transaccional; si está vacío, uno del tenant al que le toca, que pasa al final del turno. */
     private Delivery poll() {
         Delivery next = transactional.poll();
         if (next != null || bulk.isEmpty()) return next;

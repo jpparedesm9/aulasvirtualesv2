@@ -6,6 +6,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
+ * Class: CertificateRules
+ *
  * Decisión pura por participante (spec frente C §4.1–§4.3, frente E §10), sin base de datos. Los dos tipos son independientes: quien
  * aprueba cumple también la participación. Criterios comunes: todos los ítems obligatorios completados (una tarea exonerada en el libro
  * cuenta como completada) y la asistencia mínima (sin mínimo o sin sesiones celebradas, se cumple). Para la aprobación, una tarea
@@ -16,6 +18,8 @@ import java.math.RoundingMode;
 final class CertificateRules {
 
     /**
+     * Class: Grade
+     *
      * La nota oficial del curso para el certificado. {@code ratio}: 0..1 exacto (puede pasar de 1 con puntos extra), nulo = «sin nota»
      * (nada cuenta), nunca un 0; {@code definitive}: no queda nada pendiente; {@code pending}: celdas pendientes (incluye las entregas sin
      * calificar); {@code ungraded}: entregas sin calificar que cuentan.
@@ -39,6 +43,8 @@ final class CertificateRules {
     }
 
     /**
+     * Class: Inputs
+     *
      * Lo que se sabe del participante. {@code requiredDone}: obligatorios completados (o exonerados); {@code missedClosed}: de los que no
      * completó, cuántos son tareas sin entrega con la fecha de cierre vencida; {@code grade}: la nota oficial, nula si el curso no tiene
      * la aprobación activa.
@@ -47,6 +53,12 @@ final class CertificateRules {
 
     private CertificateRules() { }
 
+    /**
+     * Function: participation
+     *
+     * Estado de la participación: NOT_ENABLED si el curso no la activa; IN_PROGRESS si faltan obligatorios o asistencia; si no, lo decide
+     * el visto bueno (AWAITING_ENDORSEMENT o QUALIFIED).
+     */
     static Outcome participation(CertificateConfig c, Inputs in) {
         if (!c.participation()) return Outcome.NOT_ENABLED;
         if (!common(c, in, in.requiredDone())) return Outcome.IN_PROGRESS;
@@ -54,6 +66,8 @@ final class CertificateRules {
     }
 
     /**
+     * Function: approval
+     *
      * Calificando si hay entregas sin calificar; en curso mientras la nota no es definitiva o si, definitiva, no hay nota («sin nota»:
      * nada cuenta, p. ej. todo exonerado; nunca se toma como un 0 % ni como «no alcanza»).
      */

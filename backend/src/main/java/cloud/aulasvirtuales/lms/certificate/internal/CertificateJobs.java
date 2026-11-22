@@ -38,10 +38,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: CertificateJobs
+ *
  * Trabajos del certificado por institución (bajo el {@code TenantContext}, sin usuario): barrido de cierres de actividades, cola de
- * re-evaluación y órdenes en bloque. Cada uno toma el bloqueo asesor {@code certificate-jobs:<institución>} de su transacción, como
- * {@code MaterialJobs}: la instancia que no lo obtiene omite la vuelta.
- * <p>
+ * re-evaluación y órdenes en bloque. Cada uno toma el bloqueo asesor {@code certificate-jobs:} seguido del id de la institución, dentro
+ * de su transacción, como {@code MaterialJobs}: la instancia que no lo obtiene omite la vuelta.
+ *
  * Emitir y regenerar abren su propia transacción y conexión ({@link IssuanceService}); aquí se llaman con la transacción del trabajo
  * suspendida, para que un fallo de una persona no deje esa transacción marcada para deshacer.
  */
@@ -94,14 +96,14 @@ public class CertificateJobs {
     }
 
     /**
+     * Function: sweepClosedAssignments
+     *
      * Revisa los cierres de actividades calificables vivas (tareas y cuestionarios), de cursos con la aprobación activa, que cayeron en
      * {@code (closed_until, now]}; luego {@code closed_until = now}. Según el cierre ({@link Closed}):
-     * <ul>
-     *   <li>general con {@code everyone} (el de un cuestionario): encola a todos los estudiantes del curso, también a quien ya rindió,
-     *       porque su nota acaba de volverse visible;</li>
-     *   <li>por persona ({@code userId}, la excepción de un cuestionario): encola solo a esa persona, si es estudiante del curso;</li>
-     *   <li>si no (el de una tarea: corte o, si no hay, entrega): encola a los estudiantes sin entrega.</li>
-     * </ul>
+     *   - general con {@code everyone} (el de un cuestionario): encola a todos los estudiantes del curso, también a quien ya rindió,
+     *       porque su nota acaba de volverse visible;
+     *   - por persona ({@code userId}, la excepción de un cuestionario): encola solo a esa persona, si es estudiante del curso;
+     *   - si no (el de una tarea: corte o, si no hay, entrega): encola a los estudiantes sin entrega.
      * Todas las actividades vivas, obligatorias o no: todas cuentan en la nota oficial del calificador (★ spec frente E §10) y
      * vencer una sin entregar la resuelve con 0. Cada persona se encola una sola vez por curso y vuelta, aunque le toquen varios
      * cierres. El primer uso solo fija {@code closed_until = now}: los cierres anteriores no cuentan. Devuelve cuántas filas encoló.
@@ -151,6 +153,8 @@ public class CertificateJobs {
     }
 
     /**
+     * Function: processChecks
+     *
      * Re-evalúa hasta {@code max} personas de la cola, de la más antigua a la más nueva, cada una en su transacción con su fila
      * bloqueada ({@code FOR UPDATE SKIP LOCKED}): emite cada tipo que cumple y del que no tiene ningún certificado en el curso,
      * vigente ni revocado, y borra la fila; quien ya no es estudiante del curso, o un curso sin tipos activos, solo se borra. Si emitir
@@ -208,7 +212,11 @@ public class CertificateJobs {
         }
     }
 
-    /** Espera tras un fallo cuando ya hubo {@code previousFailures}: 30 s, 1 min, 2 min, 4 min… hasta una hora. */
+    /**
+     * Function: retryDelay
+     *
+     * Espera tras un fallo cuando ya hubo {@code previousFailures}: 30 s, 1 min, 2 min, 4 min… hasta una hora.
+     */
     static Duration retryDelay(int previousFailures) {
         int doublings = Math.min(previousFailures, 16);   // 30 s · 2^16 ya pasa de la hora: sin desbordar
         Duration delay = FIRST_RETRY_DELAY.multipliedBy(1L << doublings);
@@ -216,6 +224,8 @@ public class CertificateJobs {
     }
 
     /**
+     * Function: processOrders
+     *
      * Avanza las órdenes sin terminar, de la más antigua a la más nueva, hasta {@code maxItems} personas en total; el avance de cada
      * persona se confirma al momento (la gestión lo consulta mientras tanto). Devuelve cuántas personas procesó.
      */

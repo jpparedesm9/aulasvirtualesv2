@@ -25,6 +25,13 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.stereotype.Component;
 
+/**
+ * Class: JwtKeys
+ *
+ * Clave RSA con la que se firman y verifican los JWT de acceso (RS256). Sale del PEM PKCS#8 configurado
+ * ({@code AUTH_JWT_PRIVATE_KEY_PEM}); es obligatorio fuera de los perfiles {@code dev} y {@code test}, donde sin él se genera una clave
+ * efímera (los tokens mueren al reiniciar). El decodificador exige firma, caducidad y el emisor configurado.
+ */
 @Component
 public class JwtKeys {
 
@@ -63,8 +70,29 @@ public class JwtKeys {
         return new KeyPair(pub, priv);
     }
 
+    /**
+     * Function: encoder
+     *
+     * Returns:
+     *
+     *    El codificador que firma con la clave privada.
+     */
     public JwtEncoder encoder() { return encoder; }
+    /**
+     * Function: decoder
+     *
+     * Returns:
+     *
+     *    El decodificador que verifica firma, caducidad y emisor.
+     */
     public JwtDecoder decoder() { return decoder; }
     public String keyId() { return rsaKey.getKeyID(); }
+    /**
+     * Function: jwks
+     *
+     * Returns:
+     *
+     *    El conjunto JWKS con solo la clave pública, para publicarlo.
+     */
     public Map<String, Object> jwks() { return new JWKSet(rsaKey.toPublicJWK()).toJSONObject(); }
 }

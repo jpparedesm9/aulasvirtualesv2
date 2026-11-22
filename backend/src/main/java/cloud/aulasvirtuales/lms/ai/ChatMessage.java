@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.ai;
 
 /**
+ * Class: ChatMessage
+ *
  * Un mensaje del chat. {@code stable} = parte fija del prompt (system, instrucciones) que el proveedor puede cachear como prefijo;
  * los estables deben ir primero.
  */

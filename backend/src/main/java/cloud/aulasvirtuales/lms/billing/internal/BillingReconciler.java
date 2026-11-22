@@ -21,9 +21,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: BillingReconciler
+ *
  * Repaso de suscripciones (spec §6.5): vence, avisa, limpia pendientes y concilia con PayPal. Un solo nodo a la vez.
  *
- * <p>El bloqueo asesor global es de SESIÓN y vive en una conexión propia mientras dura el barrido; el barrido no corre dentro de ninguna
+ * El bloqueo asesor global es de SESIÓN y vive en una conexión propia mientras dura el barrido; el barrido no corre dentro de ninguna
  * transacción: cada paso usa las transacciones cortas de {@link SubscriptionService} (bloqueo por suscripción) y las llamadas a PayPal
  * quedan fuera de ellas. Una transacción envolvente haría que todos esos bloqueos y una conexión se sostuvieran hasta el final del
  * barrido. El fallo de una suscripción se registra (solo la clase) y no aborta el resto.
@@ -51,10 +53,17 @@ public class BillingReconciler {
         this.lateCharges = lateCharges; this.tenants = tenants; this.sales = sales;
     }
 
+    /**
+     * Function: tick
+     *
+     * Repaso completo ({@link #sweep}) cada {@code app.billing.reconcile-delay} (6 h por omisión) bajo el candado de sesión global.
+     */
     @Scheduled(fixedDelayString = "${app.billing.reconcile-delay:PT6H}", initialDelayString = "${app.billing.reconcile-initial-delay:PT5M}")
     public void tick() { underLock("Repaso de cobros", this::sweep); }
 
     /**
+     * Function: retryCancels
+     *
      * Tic rápido (spec §4.1: primer reintento de una baja pendiente en 15 minutos como máximo): reintenta en PayPal las bajas pedidas y
      * aún sin confirmar y los reembolsos de los cobros tardíos (de planes y de membresías: todos son pagos de billing). Bajo el mismo
      * candado de sesión que el repaso: nunca se solapa con él ni con otro nodo. Cada pasada se detiene tras 5 caídas seguidas de PayPal
@@ -63,7 +72,11 @@ public class BillingReconciler {
     @Scheduled(fixedDelayString = "${app.billing.cancel-retry-delay:PT10M}", initialDelayString = "${app.billing.cancel-retry-initial-delay:PT2M}")
     public void retryCancels() { underLock("Reintento de bajas", this::retryPendingCancels); }
 
-    /** Ejecuta {@code work} con el candado de sesión global; si otro nodo lo tiene, no hace nada. */
+    /**
+     * Function: underLock
+     *
+     * Ejecuta {@code work} con el candado de sesión global; si otro nodo lo tiene, no hace nada.
+     */
     private void underLock(String what, Runnable work) {
         Connection lockConnection;
         try {
@@ -87,7 +100,11 @@ public class BillingReconciler {
         }
     }
 
-    /** Planes de institución, membresías (y demás suscripciones ajenas) por el SPI y, después, los cobros tardíos sin reembolsar. */
+    /**
+     * Function: retryPendingCancels
+     *
+     * Planes de institución, membresías (y demás suscripciones ajenas) por el SPI y, después, los cobros tardíos sin reembolsar.
+     */
     private void retryPendingCancels() {
         try {
             service.retryPendingCancels();
@@ -114,7 +131,11 @@ public class BillingReconciler {
         }
     }
 
-    /** Suelta el bloqueo de sesión antes de devolver la conexión al pool; si no se puede garantizar, la conexión se descarta. */
+    /**
+     * Function: release
+     *
+     * Suelta el bloqueo de sesión antes de devolver la conexión al pool; si no se puede garantizar, la conexión se descarta.
+      */
     private static void release(Connection c, boolean locked) {
         boolean clean = true;
         if (locked) {
@@ -134,7 +155,14 @@ public class BillingReconciler {
         }
     }
 
-    /** El repaso sin el candado (las pruebas lo llaman directamente: {@link #tick} se omite si otro nodo o el tic programado lo tiene). */
+    /**
+     * Function: sweep
+     *
+     * El repaso sin el candado (las pruebas lo llaman directamente: {@link #tick} se omite si otro nodo o el tic programado lo tiene). Orden:
+     * suscripciones que no son de PayPal (vencer o avisar de que vencen pronto), las de PayPal (hasta {@value #MAX_PAYPAL_PER_TICK} por pasada:
+     * relleno de ventas perdidas, abandonar pendientes de más de 24 h, vencer o conciliar) y el barrido de los {@link PayPalSubscriptionHandler}.
+     * El fallo de una fila se registra y no aborta el resto.
+     */
     void sweep() {
         Instant now = Instant.now();
         Duration grace = Duration.ofDays(settings.graceDays());
@@ -162,6 +190,11 @@ public class BillingReconciler {
         }
     }
 
+    /**
+     * Function: sweepNonPayPal
+     *
+     * Cupón, manual y prepago: vence si le toca; si no, avisa una sola vez cuando falta una semana o menos ({@code EXPIRING_LEAD}).
+     */
     private void sweepNonPayPal(Sub s, Instant now, Duration grace) {
         if (s.currentPeriodEnd() == null) return;
         if (SubscriptionService.isDue(s, now, grace)) {
@@ -171,6 +204,12 @@ public class BillingReconciler {
         }
     }
 
+    /**
+     * Function: sweepPayPal
+     *
+     * Una suscripción de PayPal: corta el cobro si la institución está suspendida y no tenía la baja pedida, rellena las ventas perdidas
+     * (ADR-0121), y luego abandona la PENDING vieja, vence la que le toca o la concilia con PayPal.
+     */
     private void sweepPayPal(Sub s, Instant now, Duration grace) {
         if (s.source() != SubscriptionSource.PAYPAL) return;
         // red de seguridad del oyente de TenantStatusChanged (un evento perdido) y relleno de las ya suspendidas al desplegar: la misma
@@ -194,7 +233,11 @@ public class BillingReconciler {
         }
     }
 
-    /** Estado de la institución por la API pública de tenancy (billing → tenancy; nunca al revés). */
+    /**
+     * Function: suspended
+     *
+     * Estado de la institución por la API pública de tenancy (billing → tenancy; nunca al revés).
+      */
     private boolean suspended(Sub s) {
         return tenants.byId(s.tenantId()).map(t -> t.status() == TenantStatus.SUSPENDED).orElse(false);
     }

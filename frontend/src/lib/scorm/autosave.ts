@@ -5,6 +5,8 @@ import type { CommitBody } from './types';
 export type { CommitBody } from './types';
 
 /**
+ * File: scorm/autosave.ts
+ *
  * Autoguardado de un intento SCORM por secuencia (spec frente E entrega 3 §6), como el de los cuestionarios (`lib/quiz/autosave.ts`). Sin
  * React ni DOM: `send`, `storage`, el reloj y los temporizadores se inyectan.
  *
@@ -25,11 +27,26 @@ export type { CommitBody } from './types';
  *   y se emite `closed`.
  * - `pagehide()` (la pestaña se cierra): lo no confirmado sale con `fetch(…, {keepalive: true})` **solo si el cuerpo no pasa de 60 KiB**
  *   (los navegadores cortan `keepalive` en 64 KiB); si no, la copia queda y se envía antes del lanzamiento en la próxima visita
- *   ({@link sendStoredScormCopies}).
+ *   (<sendStoredScormCopies>).
  */
 
+/**
+ * Type: SaveStatus
+ *
+ * Estado de guardado de un módulo: `unsaved` sin red, `expired` con la sesión caída, `forbidden` sin permiso y `error` en otro rechazo.
+ */
 export type SaveStatus = 'saving' | 'saved' | 'unsaved' | 'expired' | 'forbidden' | 'error';
+/**
+ * Type: ClosedCode
+ *
+ * Códigos con los que el servidor indica que el intento ya no admite cambios.
+ */
 export type ClosedCode = 'SCORM_NOT_OPEN' | 'COURSE_READ_ONLY' | 'SCORM_ATTEMPT_FINISHED';
+/**
+ * Type: ScormAutosaveEvent
+ *
+ * Eventos del autoguardado: estado de un módulo, `stale` (gana el servidor, con su `seq` y su CMI para recargar el módulo) y `closed`.
+ */
 export type ScormAutosaveEvent =
   | { type: 'status'; scoId: string; status: SaveStatus }
   | { type: 'stale'; scoId: string; seq: number; cmi: Record<string, string> }
@@ -38,6 +55,11 @@ export type ScormAutosaveEvent =
 export type AutosaveStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 export interface AutosaveTimers { setTimeout: (fn: () => void, ms: number) => unknown; clearTimeout: (id: unknown) => void }
 
+/**
+ * Interface: ScormAutosaveOptions
+ *
+ * Dependencias de <createScormAutosave>, todas inyectables.
+ */
 export interface ScormAutosaveOptions {
   attemptId: string;
   courseId: string;
@@ -55,6 +77,11 @@ export interface ScormAutosaveOptions {
   fetch?: typeof fetch;
 }
 
+/**
+ * Interface: ScormAutosave
+ *
+ * Instancia de autoguardado de un intento SCORM.
+ */
 export interface ScormAutosave {
   commit(scoId: string, seq: number, changes: Record<string, string>, terminate: boolean): void;
   /**
@@ -71,7 +98,11 @@ export interface ScormAutosave {
   dispose(): void;
 }
 
-/** Tope del cuerpo de un `fetch` con `keepalive` (los navegadores cortan en 64 KiB por documento; se deja margen). */
+/**
+ * Constant: KEEPALIVE_MAX_BYTES
+ *
+ * Tope del cuerpo de un `fetch` con `keepalive` (los navegadores cortan en 64 KiB por documento; se deja margen).
+ */
 export const KEEPALIVE_MAX_BYTES = 61_440;
 const MAX_RETRY_MS = 30_000;
 const CLOSED: ReadonlySet<string> = new Set<ClosedCode>(['SCORM_NOT_OPEN', 'COURSE_READ_ONLY', 'SCORM_ATTEMPT_FINISHED']);
@@ -80,13 +111,29 @@ const globalTimers: AutosaveTimers = {
   clearTimeout: (id) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>),
 };
 
-/** La sesión cayó (401): se conserva y se reintenta, pero el aviso no es «sin conexión». */
+/**
+ * Function: sessionLost
+ *
+ * La sesión cayó (401): se conserva y se reintenta, pero el aviso no es «sin conexión».
+ */
 const sessionLost = (e: unknown) => isApiError(e) && e.status === 401;
-/** Sin permiso (403: p. ej. ya no está matriculada): reintentar no sirve. */
+/**
+ * Function: forbidden
+ *
+ * Sin permiso (403: p. ej. ya no está matriculada): reintentar no sirve.
+ */
 const forbidden = (e: unknown) => isApiError(e) && e.status === 403;
-/** El servidor no respondió (red caída, 5xx, 429) o la sesión cayó (401): se conserva y se reintenta. */
+/**
+ * Function: retriable
+ *
+ * El servidor no respondió (red caída, 5xx, 429) o la sesión cayó (401): se conserva y se reintenta.
+ */
 const retriable = (e: unknown) => !isApiError(e) || e.status >= 500 || e.status === 0 || e.status === 429 || sessionLost(e);
-/** El `seq` de una copia guardada (cero si no hay o no se lee: se puede borrar). */
+/**
+ * Function: storedSeq
+ *
+ * El `seq` de una copia guardada (cero si no hay o no se lee: se puede borrar).
+ */
 function storedSeq(raw: string | null): number {
   try {
     const seq = (JSON.parse(raw ?? 'null') as { seq?: unknown } | null)?.seq;
@@ -95,9 +142,18 @@ function storedSeq(raw: string | null): number {
     return 0;
   }
 }
-/** El cuerpo exacto que viaja (mismo orden de claves en el `PUT` normal y en el de `keepalive`). */
+/**
+ * Function: bodyOf
+ *
+ * El cuerpo exacto que viaja (mismo orden de claves en el `PUT` normal y en el de `keepalive`).
+ */
 const bodyOf = (p: CommitBody): CommitBody => ({ seq: p.seq, changes: p.changes, terminate: p.terminate });
 
+/**
+ * Interface: Slot
+ *
+ * Estado interno de un módulo: último `seq` visto, lo pendiente (fusionado), el envío en vuelo, su temporizador y los reintentos.
+ */
 interface Slot {
   /** Último `seq` visto (del servidor, de un `commit` o de un 409). */
   seq: number;
@@ -108,6 +164,20 @@ interface Slot {
   retries: number;
 }
 
+/**
+ * Function: createScormAutosave
+ *
+ * Crea el autoguardado de un intento SCORM. Cada `commit` se escribe en el acto en el navegador y después sale a la red; las reglas
+ * (fusión, un envío en vuelo por módulo, reintentos, conflictos 409, cierre y `keepalive`) están en el encabezado de este archivo.
+ *
+ * Parameters:
+ *
+ *    options - <ScormAutosaveOptions>.
+ *
+ * Returns:
+ *
+ *    Un <ScormAutosave> con `commit`, `restore`, `flushPending`, `retryNow`, `pagehide`, `on` y `dispose`.
+ */
 export function createScormAutosave(options: ScormAutosaveOptions): ScormAutosave {
   const { attemptId, courseId, itemId, send, storage = null, keepalive, seqs = {}, now = Date.now, timers = globalTimers } = options;
   const slots = new Map<string, Slot>();
@@ -275,6 +345,8 @@ export function createScormAutosave(options: ScormAutosaveOptions): ScormAutosav
 }
 
 /**
+ * Function: sendStoredScormCopies
+ *
  * Antes de lanzar (R7): envía las copias que quedaron en el navegador de esta actividad (de cualquier intento), cada una con su `seq`.
  * Confirmada o con un 409 (el servidor tiene algo igual o más nuevo, o el intento ya no admite cambios), un 403, un 404 o un 422 (no se
  * podrá guardar nunca), la copia se borra; sin red o con la sesión caída queda y el autoguardado del intento la recoge tras el lanzamiento.

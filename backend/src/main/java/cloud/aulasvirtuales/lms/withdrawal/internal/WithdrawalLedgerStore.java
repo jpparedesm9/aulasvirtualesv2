@@ -13,13 +13,19 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: WithdrawalLedgerStore
+ *
  * Asientos de C en el libro mayor de B ({@code ledger_entry}, de solo añadir; R5–R7). Todos llevan {@code withdrawal_id}; el único
  * parcial {@code (withdrawal_id, kind)} impide reservar o devolver dos veces. Los débitos y la devolución cuentan como disponibles desde la época.
  */
 @Component
 public class WithdrawalLedgerStore {
 
-    /** Un débito nunca puede quedar «pendiente»: así ninguna lectura del saldo, con el now() que sea, deja de verlo. */
+    /**
+     * Constant: DEBIT_AVAILABLE_AT
+     *
+     * Un débito nunca puede quedar «pendiente»: así ninguna lectura del saldo, con el now() que sea, deja de verlo.
+     */
     static final OffsetDateTime DEBIT_AVAILABLE_AT = OffsetDateTime.ofInstant(Instant.EPOCH, ZoneOffset.UTC);
 
     public record Entry(UUID id, String kind, long amountCents, Instant availableAt, String note) { }
@@ -28,7 +34,11 @@ public class WithdrawalLedgerStore {
 
     WithdrawalLedgerStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
-    /** Reserva el bruto: WITHDRAWAL por −neto y COMMISSION por −comisión (cada uno solo si no es cero). */
+    /**
+     * Function: reserve
+     *
+     * Reserva el bruto: WITHDRAWAL por −neto y COMMISSION por −comisión (cada uno solo si no es cero).
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void reserve(Withdrawal w) {
         if (w.netCents() > 0) insert(w, "WITHDRAWAL", -w.netCents(), DEBIT_AVAILABLE_AT, "retiro " + w.id());
@@ -39,6 +49,8 @@ public class WithdrawalLedgerStore {
     }
 
     /**
+     * Function: release
+     *
      * Devuelve el bruto completo con un ADJUSTMENT positivo, disponible desde ya (rechazo o cancelación). Usa la misma época que los
      * débitos de {@link #reserve}: la reserva ya se contaba como disponible, así que su reversa lo es de inmediato. Con el reloj de la
      * JVM (o un {@code now()} de otra transacción) un reloj adelantado la dejaba «pendiente» y el reintento daba INSUFFICIENT espurio:

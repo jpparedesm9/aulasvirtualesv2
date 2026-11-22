@@ -46,11 +46,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: IssuanceService
+ *
  * Emitir, regenerar y revocar certificados (spec frente C §6). Cada emisión: plantilla del curso (lee sus imágenes) → datos actuales →
  * PDF → {@link Assets#store} (archivo privado, su fila se confirma aparte) → fila del certificado y aviso en una transacción propia y
  * corta. Si la fila no llega a insertarse, el PDF guardado se borra antes de propagar el error (Ruling 3): no queda ni fila ni archivo.
  * Un código que ya existe (aquí o en otra institución) no aborta nada: se reintenta con otro, hasta {@value #MAX_CODE_ATTEMPTS} veces.
- * <p>
+ *
  * {@link #issue}, {@link #regenerate} y {@link #revoke} no comprueban permisos (los usan también los trabajos, sin usuario); los
  * métodos {@code …ByHand} y las órdenes en bloque son los de la API: {@code certificate:issue} en el curso y, para un docente
  * restringido, solo sus estudiantes ({@link CourseGroups#visibleStudents}, Ruling 14); revocar pide {@code certificate:manage}.
@@ -115,6 +117,8 @@ public class IssuanceService {
     }
 
     /**
+     * Function: issueByHand
+     *
      * Emisión a mano de una persona, cumpla o no (spec §6.1). Permiso (403), luego que sea estudiante del curso con cualquier estado de
      * matrícula y que quien emite la vea (404), luego tipo y nota (422), luego que no tenga ya uno vigente de ese tipo (409).
      */
@@ -130,6 +134,8 @@ public class IssuanceService {
     }
 
     /**
+     * Function: issue
+     *
      * Emite el certificado y avisa a la persona. No comprueba permisos ni si cumple: quien llama lo hizo. 409
      * {@code CERTIFICATE_ALREADY_ISSUED} si ya tiene uno vigente de ese tipo en el curso; 404 si el curso o la persona no existen.
      * {@code actorOrNull} nulo = emisión automática.
@@ -182,6 +188,8 @@ public class IssuanceService {
     }
 
     /**
+     * Function: regenerate
+     *
      * Rehace el PDF con la plantilla actual del curso y los datos actuales de la persona, con el mismo código y fecha de emisión (spec
      * §6.3), y la nota con la que se emitió (Ruling 33: un certificado emitido no cambia de nota); borra el PDF anterior (la fila ya, el archivo tras confirmar). No avisa. 409 {@code CERTIFICATE_REVOKED} si está revocado;
      * 404 si no existe o su curso o su persona ya se borraron (no hay datos actuales con los que rehacerlo).
@@ -222,6 +230,8 @@ public class IssuanceService {
     }
 
     /**
+     * Function: revoke
+     *
      * Revoca con motivo (1 a {@value #MAX_TEXT} caracteres; si no, 422): conserva el registro, el código y el PDF (spec §6.4). No avisa.
      * 404 si no existe; 409 {@code CERTIFICATE_REVOKED} si ya lo estaba. Funciona aunque el curso se haya borrado.
      */
@@ -236,6 +246,8 @@ public class IssuanceService {
     }
 
     /**
+     * Function: createOrder
+     *
      * Orden en bloque para el trabajo ({@link CertificateJobs#processOrders}); devuelve su id. Permiso (403), luego valores (422):
      * {@code kind} {@code ISSUE_QUALIFIED} o {@code REGENERATE}, {@code type} opcional (nulo = los dos), {@code userIds} opcional
      * (nulo = todo el curso; como mucho {@value #MAX_ORDER_USERS}). Las personas se fijan ahora, entre los estudiantes que quien pide

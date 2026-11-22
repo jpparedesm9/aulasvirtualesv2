@@ -11,6 +11,8 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: ThemeContrastValidator
+ *
  * Contraste WCAG de los tokens de color. Gemelo de {@code frontend/src/lib/theme/contrast.ts}: mismos pares, mismo
  * orden, mismo redondeo a 2 decimales (el veredicto compara la proporción ya redondeada con el mínimo).
  */
@@ -55,7 +57,11 @@ public class ThemeContrastValidator {
         for (String p : paths) for (String a : against) out.add(new Pair(p, a, min, false));
     }
 
-    /** Razón de contraste WCAG entre dos colores {@code #RRGGBB}, redondeada a 2 decimales. */
+    /**
+     * Function: ratio
+     *
+     * Razón de contraste WCAG entre dos colores {@code #RRGGBB}, redondeada a 2 decimales.
+     */
     static double ratio(String a, String b) {
         return Math.round(rawRatio(a, b) * 100) / 100.0;
     }
@@ -106,7 +112,13 @@ public class ThemeContrastValidator {
         return cur instanceof String s && HEX.matcher(s).matches() ? s : null;
     }
 
-    /** Pares bajo su mínimo (como mucho uno por par), ordenados por {@code path} y luego {@code against}. */
+    /**
+     * Function: check
+     *
+     * Pares bajo su mínimo (como mucho uno por par), ordenados por {@code path} y luego {@code against}. Los pares de estado se
+     * evalúan mezclando el color con {@code color.fg.primary} al 55 %, como {@code color-mix} en el frontend; los tokens que faltan
+     * o no son {@code #RRGGBB} se omiten.
+     */
     public List<Violation> check(Map<String, Object> tokens) {
         String primary = read(tokens, "color.fg.primary");
         List<Violation> out = new ArrayList<>();
@@ -125,7 +137,11 @@ public class ThemeContrastValidator {
         return out;
     }
 
-    /** Las de {@code after} que no estaban en {@code before} (misma ruta y fondo) o cuya proporción bajó más de 0,005. */
+    /**
+     * Function: introduced
+     *
+     * Las violaciones de {@code after} que no estaban en {@code before} (misma ruta y fondo) o cuya proporción bajó más de 0,005.
+     */
     public List<Violation> introduced(Map<String, Object> before, Map<String, Object> after) {
         Map<String, Violation> previas = new LinkedHashMap<>();
         check(before).forEach(v -> previas.put(v.key(), v));
@@ -135,7 +151,11 @@ public class ThemeContrastValidator {
         }).toList();
     }
 
-    /** Una entrada de error por ruta, con su peor par: {@code {field, message}}. */
+    /**
+     * Function: toErrors
+     *
+     * Una entrada de error por ruta, con su peor par: {@code {field, message}}.
+     */
     public static List<Map<String, String>> toErrors(List<Violation> violations) {
         Map<String, Violation> peor = new LinkedHashMap<>();
         for (Violation v : violations) peor.merge(v.path(), v, (a, b) -> b.ratio() < a.ratio() ? b : a);

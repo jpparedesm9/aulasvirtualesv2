@@ -2,7 +2,21 @@ import { isApiError } from './problem';
 
 type T = (key: string) => string;
 
-/** Traduce los códigos de error del dominio de matrícula; el resto cae en el mensaje del backend o en `fallback`. */
+/**
+ * Function: enrolErrorMessage
+ *
+ * Traduce los códigos de error del dominio de matrícula; el resto cae en el mensaje del backend o en `fallback`.
+ *
+ * Parameters:
+ *
+ *    e        - Error capturado.
+ *    t        - Función de traducción (claves `selfWrongKey`, `selfClosed`, `selfFull`, `protectedError`, `selfRateLimited`, `courseReadOnly`, `forbidden`).
+ *    fallback - Texto si `e` no es <ApiError> o no trae mensaje.
+ *
+ * Returns:
+ *
+ *    Mensaje para mostrar.
+ */
 export function enrolErrorMessage(e: unknown, t: T, fallback: string): string {
   if (!isApiError(e)) return fallback;
   switch (e.code) {

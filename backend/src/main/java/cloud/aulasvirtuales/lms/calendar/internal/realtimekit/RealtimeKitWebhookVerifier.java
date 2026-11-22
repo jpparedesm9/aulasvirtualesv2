@@ -30,16 +30,18 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: RealtimeKitWebhookVerifier
+ *
  * Verifica {@code rtk-signature} (spec 2026-11-03 §2.5): RSA-SHA256 en Base64 sobre los bytes crudos del cuerpo. La clave pública
  * (PEM en {@code data.publicKey} de {@code webhook-keys-url}) se cachea una hora. Reglas de refresco:
- * <ul>
- *   <li>Si la verificación falla se refresca UNA vez y se reverifica (rotación), salvo que la clave acabara de descargarse para esa misma
- *       verificación, o que el último intento de descarga sea de hace menos de {@code minRefreshInterval} (30 s): una firma inválida no
- *       puede provocar una descarga por petición.</li>
- *   <li>Una sola descarga a la vez (single-flight): quien llega con otra en curso usa la clave vigente; solo con la caché vacía espera.</li>
- *   <li>Una descarga fallida se recuerda {@code failureBackoff} (5 s): no se martilla el servicio. Si falla al caducar la hora, se SIGUE
- *       usando la clave caducada (un fallo pasajero de Cloudflare no puede rechazar los avisos legítimos, que con 4xx no se reintentan).</li>
- * </ul>
+ *
+ * - Si la verificación falla se refresca UNA vez y se reverifica (rotación), salvo que la clave acabara de descargarse para esa misma
+ *   verificación, o que el último intento de descarga sea de hace menos de {@code minRefreshInterval} (30 s): una firma inválida no
+ *   puede provocar una descarga por petición.
+ * - Una sola descarga a la vez (single-flight): quien llega con otra en curso usa la clave vigente; solo con la caché vacía espera.
+ * - Una descarga fallida se recuerda {@code failureBackoff} (5 s): no se martilla el servicio. Si falla al caducar la hora, se SIGUE
+ *   usando la clave caducada (un fallo pasajero de Cloudflare no puede rechazar los avisos legítimos, que con 4xx no se reintentan).
+ *
  * No registra cuerpo, firma ni clave.
  */
 @Component
@@ -71,7 +73,11 @@ public class RealtimeKitWebhookVerifier {
         this(props, mapper, DEFAULT_MIN_REFRESH_INTERVAL, DEFAULT_FAILURE_BACKOFF, Clock.systemUTC());
     }
 
-    /** Para pruebas: intervalos y reloj inyectables. */
+    /**
+     * Function: RealtimeKitWebhookVerifier
+     *
+     * Para pruebas: intervalos y reloj inyectables.
+     */
     RealtimeKitWebhookVerifier(RealtimeKitProperties props, ObjectMapper mapper, Duration minRefreshInterval, Duration failureBackoff, Clock clock) {
         this.props = props;
         this.mapper = mapper;
@@ -81,6 +87,20 @@ public class RealtimeKitWebhookVerifier {
         this.http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(props.connectTimeout()).build();
     }
 
+    /**
+     * Function: verify
+     *
+     * Comprueba la firma del aviso contra la clave pública vigente (y, si falla, contra la rotada, según las reglas de la clase).
+     *
+     * Parameters:
+     *
+     *    body         - Bytes crudos del cuerpo tal como llegaron (no el JSON reserializado).
+     *    signatureB64 - Valor de la cabecera {@code rtk-signature}, en Base64 estándar o URL-safe.
+     *
+     * Returns:
+     *
+     *    {@code true} solo si la firma es válida; {@code false} si falta algo, no se decodifica o no hay clave utilizable.
+     */
     public boolean verify(byte[] body, String signatureB64) {
         if (body == null || signatureB64 == null || signatureB64.isBlank()) return false;
         byte[] signature = decode(signatureB64.trim());
@@ -101,6 +121,8 @@ public class RealtimeKitWebhookVerifier {
     }
 
     /**
+     * Function: refresh
+     *
      * Devuelve la clave a usar tras intentar refrescar {@code seen}: la nueva, la que otro hilo acaba de poner, o la vigente si no se
      * pudo o no se debía refrescar. {@code onFailure}: el refresco lo pide una verificación fallida (sujeto al intervalo mínimo).
      */
@@ -149,7 +171,11 @@ public class RealtimeKitWebhookVerifier {
         }
     }
 
-    /** Descarga y guarda la clave vigente; {@code null} si el servicio no responde o la respuesta no sirve (la caché anterior se conserva). */
+    /**
+     * Function: fetch
+     *
+     * Descarga y guarda la clave vigente; {@code null} si el servicio no responde o la respuesta no sirve (la caché anterior se conserva).
+     */
     private Cached fetch() {
         CompletableFuture<Keys> pending = null;
         try {

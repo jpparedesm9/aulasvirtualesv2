@@ -28,7 +28,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Usa JDBC directo sobre el DataSource (las tablas son globales y sin RLS): no depende del contexto de tenant ni de Hibernate.
+ * Class: PlatformSettingService
+ *
+ * Implementación de {@link PlatformSettings}. Usa JDBC directo sobre el DataSource (las tablas son globales y sin RLS): no depende del contexto de tenant ni de Hibernate.
+ *
+ * La caché guarda un {@code Snapshot} con la versión global ({@code platform_setting_version}): al vencer su vigencia solo se vuelven a
+ * leer los valores si la versión cambió, lo que permite que varias réplicas se enteren de un cambio hecho en otra. Un secreto que no se
+ * puede descifrar con la clave maestra actual se ignora (se registra solo su nombre) y la vista lo muestra como definido, de modo que el
+ * administrador sepa que debe volver a introducirlo.
  */
 @Service
 public class PlatformSettingService implements PlatformSettings {
@@ -71,6 +78,11 @@ public class PlatformSettingService implements PlatformSettings {
         return refresh(null);
     }
 
+    /**
+     * Function: refresh
+     *
+     * Relee la versión global; si coincide con la del snapshot conocido lo reutiliza, y si no, recarga y descifra todos los valores.
+     */
     private synchronized Snapshot refresh(Snapshot known) {
         long version = jdbc.sql("select version from platform_setting_version where id = 1").query(Long.class).single();
         if (known != null && known.version() == version) {

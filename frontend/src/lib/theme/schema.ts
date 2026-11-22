@@ -1,11 +1,23 @@
 import { z } from 'zod';
 import { ALLOWED_FONTS } from './fonts';
 
+/**
+ * File: schema.ts
+ *
+ * Esquema zod de los tokens de tema (vocabulario v2) y fusión base ← overrides. Los tokens de una institución son la base del tema
+ * de referencia más los overrides que guarda el administrador (ver <getTheme>).
+ */
+
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'color hex #RRGGBB');
 const int = (min: number, max: number) => z.number().int().min(min).max(max);
 const group = <K extends string>(keys: readonly K[]) =>
   z.object(Object.fromEntries(keys.map((k) => [k, hex])) as Record<K, typeof hex>).strict();
 
+/**
+ * Constant: COLOR_GROUPS
+ *
+ * Grupos de color y las claves de cada uno; todo valor es `#RRGGBB`.
+ */
 export const COLOR_GROUPS = {
   bg: ['app', 'surface', 'sunken', 'elevated', 'sidebar', 'inverse'],
   fg: ['primary', 'default', 'muted', 'subtle', 'disabled', 'onBrand', 'onStrong', 'link', 'linkHover'],
@@ -17,6 +29,12 @@ export const COLOR_GROUPS = {
 
 const font = z.enum(ALLOWED_FONTS);
 
+/**
+ * Constant: themeTokensSchema
+ *
+ * Esquema estricto (rechaza claves desconocidas) de los tokens completos: colores, fuentes (de <ALLOWED_FONTS>, tamaño base 12–20 px),
+ * radios (0–32 px), anillo de foco (`rgba(...)`), layout (barra lateral o superior, densidad, ancho 200–320 px) y `colorScheme`.
+ */
 export const themeTokensSchema = z.object({
   color: z.object({
     bg: group(COLOR_GROUPS.bg),
@@ -33,9 +51,18 @@ export const themeTokensSchema = z.object({
   colorScheme: z.enum(['light', 'dark']),
 }).strict();
 
+/**
+ * Type: ThemeTokens
+ *
+ * Tokens completos y válidos de un tema.
+ */
 export type ThemeTokens = z.infer<typeof themeTokensSchema>;
 
-/** Overrides: subconjunto anidado del esquema. */
+/**
+ * Constant: partialThemeTokensSchema
+ *
+ * Overrides: subconjunto anidado del esquema (cada nivel opcional, también estricto).
+ */
 export const partialThemeTokensSchema = z.object({
   color: z.object({
     bg: group(COLOR_GROUPS.bg).partial(),
@@ -52,16 +79,37 @@ export const partialThemeTokensSchema = z.object({
   colorScheme: themeTokensSchema.shape.colorScheme,
 }).strict().partial();
 
+/**
+ * Type: ThemeOverrides
+ *
+ * Subconjunto anidado de <ThemeTokens> que se guarda por institución.
+ */
 export type ThemeOverrides = z.infer<typeof partialThemeTokensSchema>;
 
+/**
+ * Constant: FORBIDDEN_KEYS
+ *
+ * Claves que nunca se copian al fusionar (protección contra contaminación de prototipos).
+ */
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
+ * Function: mergeTokens
+ *
  * Fusión base ← overrides. Los objetos anidados se fusionan clave a clave, los escalares se reemplazan
  * y las claves `undefined` se ignoran. `overrides` se valida primero con `partialThemeTokensSchema`
  * (estricto: rechaza claves desconocidas, incluida `__proto__`) y el resultado se vuelve a validar
  * con `themeTokensSchema`; lanza `ZodError` si alguna de las dos validaciones falla (p. ej. `null`).
  * No muta `base`.
+ *
+ * Parameters:
+ *
+ *    base      - Tokens completos (tema de referencia).
+ *    overrides - Cambios guardados por la institución.
+ *
+ * Returns:
+ *
+ *    Los tokens fusionados y validados.
  */
 export function mergeTokens(base: ThemeTokens, overrides: ThemeOverrides): ThemeTokens {
   const safe = partialThemeTokensSchema.parse(overrides);

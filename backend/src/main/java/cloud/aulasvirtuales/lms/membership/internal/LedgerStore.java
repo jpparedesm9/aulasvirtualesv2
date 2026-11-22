@@ -12,14 +12,26 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Libro mayor ({@code ledger_entry}, tabla global de solo añadir: no hay UPDATE ni DELETE aquí). */
+/**
+ * Class: LedgerStore
+ *
+ * Libro mayor ({@code ledger_entry}, tabla global de solo añadir: no hay UPDATE ni DELETE aquí).
+ */
 @Component
 public class LedgerStore {
 
-    /** {@code externalRef}: referencia en la pasarela (id del reembolso), o nula. */
+    /**
+     * Class: Entry
+     *
+     * {@code externalRef}: referencia en la pasarela (id del reembolso), o nula.
+     */
     public record Entry(UUID id, UUID tenantId, String kind, long amountCents, Instant availableAt, UUID paymentId, UUID withdrawalId, String note,
                         String externalRef, Instant createdAt) { }
-    /** Totales de un mes, todos en positivo: {@code commissionCents} ya descuenta la comisión devuelta; {@code netCents = bruto − reembolsos − tarifas − comisión}. */
+    /**
+     * Class: MonthTotal
+     *
+     * Totales de un mes, todos en positivo: {@code commissionCents} ya descuenta la comisión devuelta; {@code netCents = bruto − reembolsos − tarifas − comisión}.
+     */
     public record MonthTotal(String month, long grossCents, long refundsCents, long feesCents, long commissionCents, long netCents) {
         static MonthTotal empty(String month) { return new MonthTotal(month, 0, 0, 0, 0, 0); }
     }
@@ -34,7 +46,11 @@ public class LedgerStore {
                 rs.getString("note"), rs.getString("external_ref"), MembershipJdbc.ts(rs, "created_at"));
     }
 
-    /** {@code true} si se insertó; sin destino de conflicto, para que valga cualquier índice único parcial (venta, cargo y comisión únicos por pago). Se une a la transacción del llamador. */
+    /**
+     * Function: insertIfAbsent
+     *
+     * {@code true} si se insertó; sin destino de conflicto, para que valga cualquier índice único parcial (venta, cargo y comisión únicos por pago). Se une a la transacción del llamador.
+     */
     @Transactional
     public boolean insertIfAbsent(Entry e) {
         return jdbc.sql("""
@@ -45,6 +61,11 @@ public class LedgerStore {
                 .param("note", e.note()).param("ref", e.externalRef()).update() == 1;
     }
 
+    /**
+     * Function: balance
+     *
+     * Disponible = suma de los asientos con {@code available_at <= now()}; pendiente = el resto. Se calcula con el reloj de la base.
+     */
     @Transactional(readOnly = true)
     public LedgerBalance balance(UUID tenantId) {
         return jdbc.sql("""
@@ -55,6 +76,8 @@ public class LedgerStore {
     }
 
     /**
+     * Function: monthly
+     *
      * Ventas brutas, devoluciones, tarifas y comisión neta de devoluciones (todo en positivo) por mes UTC desde {@code since}, solo los meses con asientos. El mes es el del PAGO
      * ({@code billing_payment.paid_at}): una venta registrada tarde por un reintento del webhook o el repaso cae en su mes real, y
      * su reembolso se resta en ese mismo mes. Los asientos sin pago (ADJUSTMENT) usan {@code created_at}.
@@ -76,24 +99,38 @@ public class LedgerStore {
                 }).list();
     }
 
-    /** Suma con signo de los asientos del pago de esos tipos (0 si no hay). Se une a la transacción del llamador. */
+    /**
+     * Function: sumOfPayment
+     *
+     * Suma con signo de los asientos del pago de esos tipos (0 si no hay). Se une a la transacción del llamador.
+     */
     @Transactional(readOnly = true)
     public long sumOfPayment(UUID paymentId, String... kinds) {
         return jdbc.sql("SELECT coalesce(sum(amount_cents), 0) FROM ledger_entry WHERE payment_id = :p AND kind IN (:kinds)")
                 .param("p", paymentId).param("kinds", List.of(kinds)).query(Long.class).single();
     }
 
-    /** ¿Ya hay un asiento de ese tipo con esa referencia externa? */
+    /**
+     * Function: hasReference
+     *
+     * ¿Ya hay un asiento de ese tipo con esa referencia externa?
+     */
     @Transactional(readOnly = true)
     public boolean hasReference(String kind, String externalRef) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM ledger_entry WHERE kind = :k AND external_ref = :ref)")
                 .param("k", kind).param("ref", externalRef).query(Boolean.class).single();
     }
 
-    /** Pago e importe (con su signo) de un asiento con referencia externa. */
+    /**
+     * Class: Referenced
+     *
+     * Pago e importe (con su signo) de un asiento con referencia externa.
+     */
     public record Referenced(UUID paymentId, long amountCents) { }
 
     /**
+     * Function: ofReference
+     *
      * El pago y el importe del asiento de ese tipo con esa referencia externa (única por tipo, índice {@code ledger_entry_external_ref}),
      * si existe y tiene pago.
      */

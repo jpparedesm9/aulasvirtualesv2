@@ -85,8 +85,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Secciones e ítems del material de un curso. Toda operación que cambia posiciones toma antes un bloqueo asesor por curso:
- * así dos reordenaciones simultáneas se serializan y las posiciones quedan densas (0..n-1) sin chocar con el UNIQUE diferido.
+ * Class: MaterialService
+ *
+ * Secciones e ítems del material de un curso. Implementa {@link Materials} para los demás módulos.
+ *
+ * Toda operación que cambia posiciones toma antes un bloqueo asesor por curso: así dos reordenaciones simultáneas se serializan y las
+ * posiciones quedan densas (0..n-1) sin chocar con el UNIQUE diferido.
+ *
+ * About:
+ *
+ *    - Las escrituras de usuario pasan por {@link MaterialAccess#requireWrite}: permiso {@code course:update} y después 409
+ *      {@code COURSE_READ_ONLY} si el periodo está cerrado.
+ *    - Lo que ve un estudiante es lo *vivo*: ítem y sección publicados, o programados con su fecha alcanzada ({@code Publication.live}).
+ *    - Orden de bloqueos (evita interbloqueos): curso primero y después institución ({@link QuotaService#lockInstitution()}).
+ *    - Los archivos y vídeos nunca pasan por el servidor: se suben por URL prefirmada y aquí solo se firma, se verifica y se registra.
  */
 @Service
 @Transactional
@@ -320,7 +332,16 @@ public class MaterialService implements Materials {
 
     // ------------------------------------------------------------------ lectura
 
-    /** Editores: todo (salvo que pidan la vista de estudiante). Resto: solo secciones e ítems vivos. */
+    /**
+     * Function: material
+     *
+     * Material del curso para quien pregunta. Editores: todo (salvo que pidan la vista de estudiante). Resto: solo secciones e ítems vivos.
+     *
+     * Parameters:
+     *
+     *    courseId    - Curso (404 si está oculto para quien pregunta).
+     *    studentView - Fuerza la vista de estudiante también a los editores.
+     */
     @Transactional(readOnly = true)
     public CourseMaterialView material(UUID courseId, boolean studentView) {
         CourseView c = access.requireView(courseId);
@@ -458,10 +479,17 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Materializa lo programado cuya fecha llegó (la lectura ya lo trata como publicado) y deja {@code publish_at} como estaba.
-     * Devuelve cuántas filas cambió. Cada ítem emite {@link ItemPublished} una sola vez: al pasar a PUBLISHED deja de ser candidato.
+     * Function: publishDue
+     *
+     * Materializa lo programado cuya fecha llegó (la lectura ya lo trata como publicado) y deja {@code publish_at} como estaba. Cada ítem
+     * emite {@link ItemPublished} una sola vez: al pasar a PUBLISHED deja de ser candidato.
+     *
      * Regla del libro de decisiones: se bloquea cada curso afectado ANTES de cargar sus entidades, para no pisar a una edición concurrente.
      * Lo de un curso de solo lectura (periodo cerrado) se salta y sigue SCHEDULED: el primer repaso tras reabrir lo publica.
+     *
+     * Returns:
+     *
+     *    Cuántas filas cambió.
      */
     public int publishDue(Instant now) {
         List<UUID> courseIds = jdbc.queryForList("""
@@ -494,9 +522,11 @@ public class MaterialService implements Materials {
     // ------------------------------------------------------------------ archivos (R2, subida directa del navegador)
 
     /**
-     * Comprueba permiso, tamaño máximo y cuota, y firma el PUT. Ningún byte pasa por aquí. No bloquea nada: el ticket solo crea una
-     * fila de asset PENDING (no toca secciones ni ítems) y la cuota es aquí una comprobación temprana; la garantía dura está al
-     * completar, bajo {@link QuotaService#lockInstitution()}.
+     * Function: requestFileUpload
+     *
+     * Comprueba permiso, tamaño máximo y cuota, y firma el PUT. Ningún byte pasa por aquí. No bloquea nada: el ticket solo crea una fila de
+     * asset PENDING (no toca secciones ni ítems) y la cuota es aquí una comprobación temprana; la garantía dura está al completar, bajo
+     * {@link QuotaService#lockInstitution()}.
      */
     public UploadTicket requestFileUpload(UUID courseId, String filename, String contentType, long sizeBytes) {
         access.requireWrite(courseId);
@@ -508,9 +538,13 @@ public class MaterialService implements Materials {
     private record Attached(ItemView item, DomainException rejection) { }
 
     /**
+     * Function: createFile
+     *
      * Completa la subida (HEAD en S3 fuera de transacción), vuelve a comprobar la cuota con el archivo ya READY y crea el ítem en
-     * borrador. Orden de bloqueos: curso y después institución, ambos hasta el final de la transacción. Si la cuota no cabe, el
-     * archivo se borra DENTRO de ese bloqueo (así quien espera ya no cuenta con él) y luego se responde QUOTA_EXCEEDED.
+     * borrador. Orden de bloqueos: curso y después institución, ambos hasta el final de la transacción.
+     *
+     * Si la cuota no cabe, el archivo se borra DENTRO de ese bloqueo (así quien espera ya no cuenta con él) y luego se responde
+     * {@code QUOTA_EXCEEDED}.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ItemView createFile(UUID sectionId, String title, UUID assetId, ItemBlock block) {
@@ -566,9 +600,11 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * URL firmada de 10 min, solo mediante {@link Assets#downloadUrl} (SVG/HTML siempre como adjunto). Quien no edita solo recibe
-     * la URL si sección e ítem están vivos; si no, 404 (no revela su existencia). El ítem pertenece a la institución actual
-     * (filtro de tenant) y el acceso se decide sobre SU curso, así que nunca se firma el archivo de otro curso.
+     * Function: fileUrl
+     *
+     * URL firmada de 10 min, solo mediante {@code Assets#downloadUrl} (SVG/HTML siempre como adjunto). Quien no edita solo recibe la URL si
+     * sección e ítem están vivos; si no, 404 (no revela su existencia). El ítem pertenece a la institución actual (filtro de tenant) y el
+     * acceso se decide sobre SU curso, así que nunca se firma el archivo de otro curso.
      */
     @Transactional(readOnly = true)
     public String fileUrl(UUID itemId, boolean inline) {
@@ -601,7 +637,11 @@ public class MaterialService implements Materials {
         return new VisibleVideo(i, v);
     }
 
-    /** URL de reproducción con la misma regla de visibilidad para Bunny, YouTube y S3. */
+    /**
+     * Function: playback
+     *
+     * URL de reproducción con la misma regla de visibilidad para Bunny, YouTube y S3.
+     */
     @Transactional(readOnly = true)
     public PlaybackView playback(UUID itemId) {
         VisibleVideo vv = visibleVideoItem(itemId);
@@ -656,8 +696,10 @@ public class MaterialService implements Materials {
     }
 
     /**
+     * Function: requestVideoTranscription
+     *
      * Pide (o repite, con {@code reanalyze}) la transcripción del vídeo del ítem al servicio de vídeo. Misma autorización que
-     * {@link #knowledgeMarkdown}: solo editores (curso oculto → 404, visible sin edición → 403). No es transaccional: la llamada HTTP va
+     * {@link #knowledgeMarkdown}: solo editores (curso oculto, 404; visible sin edición, 403). No es transaccional: la llamada HTTP va
      * fuera de transacción y la escritura la hace {@code videos.requestAnalysis}. No hay nada que invalidar: el ítem ya está publicado.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -689,12 +731,15 @@ public class MaterialService implements Materials {
     private record QueryVector(String modelId, float[] vector) { }
 
     /**
+     * Function: searchVideos
+     *
      * Búsqueda por significado en los vídeos del curso visibles para quien pregunta (spec VIDEO_SERVICE §3.9), calcada de la del foro:
      * acceso al curso (404/403) y validación ({@code q} 1..200 caracteres sin caracteres de control, {@code limit} 1..20; 422) en una
-     * transacción corta de lectura; después, <b>fuera de toda transacción</b>, la puerta del plan, el estado de la IA y un único
-     * {@code embed} de la consulta; por último la consulta SQL en otra transacción de lectura. No es transaccional a propósito
-     * ({@link AiGateway#embed} lanza dentro de una). Sin vídeos con vectores, sin plan con IA, con la IA de embeddings apagada o si falla:
-     * 503 {@code VIDEO_SEARCH_NOT_READY}. Los registros nunca llevan la consulta ni vectores.
+     * transacción corta de lectura; después, FUERA de toda transacción, la puerta del plan, el estado de la IA y un único {@code embed} de
+     * la consulta; por último la consulta SQL en otra transacción de lectura.
+     *
+     * No es transaccional a propósito ({@code AiGateway#embed} lanza dentro de una). Sin vídeos con vectores, sin plan con IA, con la IA de
+     * embeddings apagada o si falla: 503 {@code VIDEO_SEARCH_NOT_READY}. Los registros nunca llevan la consulta ni vectores.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<VideoSearchHit> searchVideos(UUID courseId, String q, Integer limit) {
@@ -787,9 +832,13 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Permiso → destino (S3, Bunny o el servicio de vídeo) → cuota (rápido, sin red) → vídeo remoto (sin transacción) → registro con la
-     * cuota recomprobada bajo bloqueo (curso y después institución) → firma TUS de 24 h (Bunny) o PUT prefirmado (servicio de vídeo). El
-     * vídeo remoto sale solo de esta misma petición (nunca del cliente). Si el registro falla, el vídeo remoto se borra (o se encola su
+     * Function: createVideoUpload
+     *
+     * Alta de un vídeo subido. Secuencia: permiso, destino (S3, Bunny o el servicio de vídeo), cuota (rápido, sin red), vídeo remoto (sin
+     * transacción), registro con la cuota recomprobada bajo bloqueo (curso y después institución), y firma TUS de 24 h (Bunny) o PUT
+     * prefirmado (servicio de vídeo).
+     *
+     * El vídeo remoto sale solo de esta misma petición (nunca del cliente). Si el registro falla, el vídeo remoto se borra (o se encola su
      * borrado en Bunny): nunca queda cuota reservada ni un vídeo huérfano. {@code durationSeconds} solo viaja al servicio de vídeo.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -952,9 +1001,12 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * El navegador terminó el PUT: HEAD del objeto fuera de transacción (R-D; Assets#complete exige existencia, tamaño y tipo reales y
-     * borra lo que no encaja), y después, con el curso y la institución bloqueados (R-B), vídeo READY al instante y cuota recomprobada. Si ya
-     * no cabe, se borran ítem, vídeo y objeto y se responde QUOTA_EXCEEDED (como createFile). Idempotente si el vídeo ya está READY.
+     * Function: completeVideoUpload
+     *
+     * El navegador terminó el PUT: HEAD del objeto fuera de transacción (R-D; {@code Assets#complete} exige existencia, tamaño y tipo
+     * reales y borra lo que no encaja), y después, con el curso y la institución bloqueados (R-B), vídeo READY al instante y cuota
+     * recomprobada. Si ya no cabe, se borran ítem, vídeo y objeto y se responde {@code QUOTA_EXCEEDED} (como {@link #createFile}).
+     * Idempotente si el vídeo ya está READY.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ItemView completeVideoUpload(UUID itemId, Integer durationSeconds) {

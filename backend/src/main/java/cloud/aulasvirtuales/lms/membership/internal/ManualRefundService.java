@@ -16,6 +16,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: ManualRefundService
+ *
  * Reembolso manual de cobros de membresía de PagoPlux (spec 2026-11-18 §4.7, §8): el superadministrador devolvió el dinero fuera de la
  * aplicación y aquí solo se asienta. Una transacción con el contexto de RLS de la institución del pago: bloquea la fila del pago (como
  * el webhook de reembolso, así dos reembolsos simultáneos no ven el mismo resto), revisa la referencia, valida el importe contra lo que
@@ -29,7 +31,11 @@ public class ManualRefundService implements MembershipRefunds {
     private static final Logger log = LoggerFactory.getLogger(ManualRefundService.class);
 
     static final String AUDIT_ACTION = "billing.payment.manual-refund";
-    /** Prefijo de la referencia externa del asiento: separa las referencias manuales de los ids de reembolso de las pasarelas. */
+    /**
+     * Constant: REFERENCE_PREFIX
+     *
+     * Prefijo de la referencia externa del asiento: separa las referencias manuales de los ids de reembolso de las pasarelas.
+     */
     static final String REFERENCE_PREFIX = "manual:";
     static final int REFERENCE_MAX = 100;
     static final int NOTE_MAX = 500;
@@ -53,6 +59,13 @@ public class ManualRefundService implements MembershipRefunds {
         this.tx = new TransactionTemplate(txManager);
     }
 
+    /**
+     * Function: refundManually
+     *
+     * Implementa {@link MembershipRefunds#refundManually}. Valida los datos y que el pago sea de membresía, de PagoPlux y no tardío; asienta
+     * con el contexto de RLS de la institución del pago y, tras confirmar, avisa a la institución (un fallo del aviso se registra y no deshace
+     * el asiento).
+     */
     @Override
     public void refundManually(UUID paymentId, long amountCents, String reference, String note, UUID actor) {
         if (amountCents < 1) throw invalid("amountCents");
@@ -74,6 +87,8 @@ public class ManualRefundService implements MembershipRefunds {
     }
 
     /**
+     * Function: settle
+     *
      * Dentro de la transacción: devuelve lo debitado ahora (0 si la referencia ya estaba asentada para este pago con el mismo importe). La
      * misma referencia con otro importe, o de otro pago, es 409 {@code REFERENCE_TAKEN}: no es una repetición y no se asienta nada.
      */
@@ -103,12 +118,20 @@ public class ManualRefundService implements MembershipRefunds {
         return debited;
     }
 
-    /** La referencia ya es de otro pago o de otro importe: 409 sin repetirla en la respuesta (la escribe una persona; nunca se devuelve). */
+    /**
+     * Function: referenceTaken
+     *
+     * La referencia ya es de otro pago o de otro importe: 409 sin repetirla en la respuesta (la escribe una persona; nunca se devuelve).
+     */
     private static DomainException referenceTaken() {
         return new DomainException(ErrorCode.CONFLICT).withProperty("field", "reference").withProperty("reason", "REFERENCE_TAKEN");
     }
 
-    /** Texto obligatorio de 1 a {@code max} caracteres, sin caracteres de control ni de dirección (como las notas de retiros). */
+    /**
+     * Function: clean
+     *
+     * Texto obligatorio de 1 a {@code max} caracteres, sin caracteres de control ni de dirección (como las notas de retiros).
+     */
     static String clean(String value, String field, int max) {
         String v = value == null ? "" : value.strip();
         if (v.isEmpty() || v.length() > max) throw invalid(field);

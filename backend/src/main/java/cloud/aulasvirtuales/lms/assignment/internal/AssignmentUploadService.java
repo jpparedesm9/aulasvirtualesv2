@@ -14,6 +14,8 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 
 /**
+ * Class: AssignmentUploadService
+ *
  * Subida de los archivos de una entrega: ticket PRIVATE de propósito {@code ASSIGNMENT_SUBMISSION} y cierre de la subida. Los
  * tipos y el tope técnico los impone el módulo de almacenamiento (422 {@code ASSET_INVALID}); aquí además el tope y el tipo de
  * entrega de la tarea. Sin transacción propia: {@code Assets#complete} hace el HEAD a S3 fuera de ella.

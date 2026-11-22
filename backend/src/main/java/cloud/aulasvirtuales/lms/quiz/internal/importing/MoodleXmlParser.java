@@ -21,11 +21,17 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 /**
- * Moodle XML ({@code qformat_xml}): {@code <quiz>} con {@code <question type="…">}; las de tipo {@code category} fijan la categoría de
- * las siguientes. Se lee con StAX del JDK sin DTD ni entidades externas (XXE): un {@code <!DOCTYPE>} rechaza el archivo. Los textos
- * HTML (en CDATA o escapados) pasan por {@link HtmlToMarkdown}; las imágenes {@code @@PLUGINFILE@@} del enunciado se toman de su
- * {@code <file encoding="base64">}. Tipos: {@code multichoice}, {@code truefalse}, {@code shortanswer}, {@code numerical},
- * {@code matching}, {@code ordering}, {@code essay} y {@code description}; cualquier otro se omite ({@code unsupportedType:<qtype>}).
+ * Class: MoodleXmlParser
+ *
+ * Moodle XML ({@code qformat_xml}): elemento raíz {@code quiz} con elementos {@code question} de atributo {@code type}; las de tipo
+ * {@code category} fijan la categoría de las siguientes.
+ *
+ * Se lee con StAX del JDK sin DTD ni entidades externas (XXE): un {@code DOCTYPE} rechaza el archivo. Los textos HTML (en CDATA o
+ * escapados) pasan por {@link HtmlToMarkdown}; las imágenes {@code @@PLUGINFILE@@} del enunciado se toman de su elemento {@code file}
+ * con {@code encoding="base64"}.
+ *
+ * Tipos: {@code multichoice}, {@code truefalse}, {@code shortanswer}, {@code numerical}, {@code matching}, {@code ordering},
+ * {@code essay} y {@code description}; cualquier otro se omite con el motivo {@code unsupportedType:} seguido del tipo de Moodle.
  */
 public final class MoodleXmlParser {
 

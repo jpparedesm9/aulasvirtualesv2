@@ -12,6 +12,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: QuizScheduler
+ *
  * Lanza los trabajos de los cuestionarios institución por institución (apagado con app.scheduling.enabled=false): cada
  * {@code app.quiz.tick} el envío automático, el recordatorio y las limpiezas cortas, y cada {@code app.quiz.cleanup-delay} el barrido
  * de imágenes huérfanas. Varias réplicas pueden coincidir: el envío bloquea cada intento y el recordatorio reclama su marca.

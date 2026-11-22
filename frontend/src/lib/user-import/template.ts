@@ -1,6 +1,8 @@
 import { saveBlob } from './api';
 
 /**
+ * File: user-import/template.ts
+ *
  * Plantilla de la carga de usuarios (decisión 16 del plan): se genera en el navegador con las cabeceras en el idioma de la interfaz (el
  * servidor las reconoce en español o en inglés), separada por «;» y con BOM para que Excel en español la abra en columnas y en UTF-8.
  */
@@ -23,10 +25,20 @@ const TEMPLATES = {
 
 const pick = (locale: string) => (locale === 'en' ? TEMPLATES.en : TEMPLATES.es);
 
+/**
+ * Function: templateCsv
+ *
+ * El CSV de la plantilla en el idioma dado (`en` o, por defecto, español), con BOM y separador «;».
+ */
 export function templateCsv(locale: string): string {
   return `﻿${pick(locale).rows.map((r) => r.join(';')).join('\r\n')}\r\n`;
 }
 
+/**
+ * Function: downloadTemplate
+ *
+ * Descarga la plantilla de <templateCsv>.
+ */
 export function downloadTemplate(locale: string): void {
   saveBlob(new Blob([templateCsv(locale)], { type: 'text/csv;charset=utf-8' }), pick(locale).filename);
 }

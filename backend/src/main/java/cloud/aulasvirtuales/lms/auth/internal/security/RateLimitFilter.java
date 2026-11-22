@@ -21,6 +21,17 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.UrlPathHelper;
 
+/**
+ * Class: RateLimitFilter
+ *
+ * Límite de peticiones por minuto y por IP para las rutas caras o abusables (login, refresh, registro, recuperación de contraseña, SSO,
+ * pruebas de ajustes de plataforma, checkout, webhooks, subidas de vídeo, búsqueda en vídeos, feed de calendario, verificación pública de
+ * certificados, lecturas públicas de la portada y el inicio de intentos de cuestionario). Responde 429 {@code RATE_LIMITED} con
+ * {@code Retry-After: 60}. La IP viene de {@link TrustedProxyResolver}, el path se normaliza antes de buscar la ruta (para que no se eluda
+ * con codificaciones) y las rutas con identificador cuentan por plantilla, no por path. Tres rutas (login y los webhooks de PayPal y
+ * PagoPlux) gastan cupo solo con respuestas 4xx. Los contadores viven en memoria de cada instancia (ventana de 1 minuto): con varias
+ * réplicas el tope efectivo es por réplica.
+ */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RateLimitFilter extends OncePerRequestFilter {
@@ -144,7 +155,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return routeKey(request.getMethod(), path(request)) == null;
     }
 
-    /** Clave de límite de la ruta (el path exacto o la plantilla de una ruta con id), o nulo si no está limitada. */
+    /**
+     * Function: routeKey
+     *
+     * Clave de límite de la ruta (el path exacto o la plantilla de una ruta con id), o nulo si no está limitada.
+     */
     private String routeKey(String method, String path) {
         if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(CALENDAR_FEED_PREFIX)) return CALENDAR_FEED_KEY;
         if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(CERTIFICATE_VERIFY_PREFIX)) return CERTIFICATE_VERIFY_KEY;
@@ -191,18 +206,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     /**
+     * Function: withFailureBudget
+     *
      * Solo gasta cupo lo rechazado (respuesta 4xx); los éxitos y los errores del servidor no.
-     * <ul>
-     *   <li>Ingreso con contraseña (clave equivocada, cuenta bloqueada o suspendida, cuerpo inválido): detrás de la IP de un colegio entra
+     *
+     * - Ingreso con contraseña (clave equivocada, cuenta bloqueada o suspendida, cuerpo inválido): detrás de la IP de un colegio entra
      *   un aula entera a la vez y casi todos aciertan; con un tope sobre todos los intentos, los primeros 20 dejaban fuera al resto. El
-     *   reparto de claves en masa sigue frenado (solo produce fallos) y cada cuenta tiene además su propio bloqueo.</li>
-     *   <li>Webhook de PayPal (firma inválida, cuerpo ilegible): PayPal cobra las renovaciones a la vez (por fecha, a las 10:00 UTC) y
+     *   reparto de claves en masa sigue frenado (solo produce fallos) y cada cuenta tiene además su propio bloqueo.
+     * - Webhook de PayPal (firma inválida, cuerpo ilegible): PayPal cobra las renovaciones a la vez (por fecha, a las 10:00 UTC) y
      *   entrega ráfagas desde pocas IP; un tope sobre todo devolvía 429 a avisos legítimos (PayPal reintenta, pero se retrasan). Cada aviso
-     *   falso cuesta una verificación contra PayPal: ese abuso sigue acotado.</li>
-     *   <li>Webhook de PagoPlux (credencial inválida): avisa cada pago al instante y varios a la vez desde pocas IP; los avisos aceptados
+     *   falso cuesta una verificación contra PayPal: ese abuso sigue acotado.
+     * - Webhook de PagoPlux (credencial inválida): avisa cada pago al instante y varios a la vez desde pocas IP; los avisos aceptados
      *   (200, también los autenticados con cuerpo ilegible, que van a cuarentena) y los fallos del servidor (500, que PagoPlux reintenta)
-     *   no gastan cupo, solo los rechazos 4xx.</li>
-     * </ul>
+     *   no gastan cupo, solo los rechazos 4xx.
+     *
      * Con peticiones simultáneas el tope puede pasarse en las que ya estaban en curso: es un freno, no un contador exacto.
      */
     private void withFailureBudget(HttpServletRequest req, HttpServletResponse res, FilterChain chain, AtomicInteger failures, int limit)
@@ -218,15 +235,31 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (status >= 400 && status < 500) failures.incrementAndGet();
     }
 
-    /** Path decodificado y normalizado dentro de la aplicación: evita eludir el límite con %6Cogin, ;jsessionid, etc. */
+    /**
+     * Function: path
+     *
+     * Path decodificado y normalizado dentro de la aplicación: evita eludir el límite con %6Cogin, ;jsessionid, etc.
+     */
     private static String path(HttpServletRequest req) {
         return UrlPathHelper.defaultInstance.getPathWithinApplication(req);
     }
 
     /**
+     * Function: clientIp
+     *
      * IP del cliente tras {@code trustedHops} proxies de confianza. Cada proxy añade (a la derecha) la IP de quien le
      * habló, así que solo las últimas {@code trustedHops} entradas de X-Forwarded-For son fiables: se toma la de índice
      * {@code size - trustedHops}. Con 0 saltos, o si la cabecera es más corta de lo esperado, se usa la IP del socket.
+     * Delega en {@link TrustedProxyResolver#clientIpByHops(HttpServletRequest, int)}.
+     *
+     * Parameters:
+     *
+     *    req         - Petición entrante.
+     *    trustedHops - Número de proxies de confianza.
+     *
+     * Returns:
+     *
+     *    La IP del cliente.
      */
     public static String clientIp(HttpServletRequest req, int trustedHops) {
         return TrustedProxyResolver.clientIpByHops(req, trustedHops);

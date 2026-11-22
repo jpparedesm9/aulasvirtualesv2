@@ -4,11 +4,26 @@ import { formatBytes } from '@/lib/utils/datetime';
 
 type T = (key: string, values?: Record<string, string | number>) => string;
 
-/** Un error de un 422 `VALIDATION`: el campo con su ruta (`data.options[2].text`) y el motivo (`length`, `needs-full-credit`, `notEmpty`…). */
+/**
+ * File: quiz/errors.ts
+ *
+ * Traducción de los errores del cuestionario y de su banco de preguntas a claves de mensaje de `quiz.errors.*`.
+ */
+
+/**
+ * Interface: FieldProblem
+ *
+ * Un error de un 422 `VALIDATION`: el campo con su ruta (`data.options[2].text`) y el motivo (`length`, `needs-full-credit`, `notEmpty`…).
+ */
 export interface FieldProblem { field: string; reason: string }
 
 const problemOf = (e: unknown): Record<string, unknown> | null => (isApiError(e) && e.problem ? (e.problem as unknown as Record<string, unknown>) : null);
 
+/**
+ * Function: fieldProblems
+ *
+ * Los errores de campo de un 422 (`errors[]` del problema); descarta los que no traen `field` y `reason` como texto.
+ */
 export function fieldProblems(e: unknown): FieldProblem[] {
   const errors = problemOf(e)?.errors;
   return Array.isArray(errors) ? (errors as FieldProblem[]).filter((x) => x && typeof x.field === 'string' && typeof x.reason === 'string') : [];
@@ -25,8 +40,16 @@ const FILE_REASONS = new Set(['upload-too-large', 'too-many-questions', 'invalid
 const QUIZ_WORDED = new Set(['FORBIDDEN', 'NOT_FOUND']);
 
 /**
+ * Function: quizErrorMessage
+ *
  * Traduce un error del cuestionario o de su banco (claves de `quiz.errors.*`, espejo de `error.quiz.*` del backend); un código desconocido
  * cae en el mensaje genérico: nunca se muestra el texto crudo del servidor. Con `context='quiz'`, el 403 y el 404 usan `quiz.errors.quiz.*`.
+ *
+ * Parameters:
+ *
+ *    e       - El error capturado.
+ *    t       - Función de traducción del espacio `quiz.errors`.
+ *    context - `bank` (por defecto) o `quiz`.
  */
 export function quizErrorMessage(e: unknown, t: T, context: 'bank' | 'quiz' = 'bank'): string {
   if (e instanceof UnsupportedFileTypeError) return t('imageType');
@@ -47,7 +70,11 @@ export function quizErrorMessage(e: unknown, t: T, context: 'bank' | 'quiz' = 'b
   return CODES.has(e.code) ? t(e.code) : t('generic');
 }
 
-/** Límites de longitud por campo (backend `BankService`, `QuestionDataValidator`). */
+/**
+ * Constant: MAX
+ *
+ * Límites de longitud por campo (backend `BankService`, `QuestionDataValidator`).
+ */
 const MAX = { name: 255, textMd: 20_000, markdown: 5000, text: 1000, category: 100 } as const;
 const SIZED = new Set(['options', 'answers', 'pairs', 'distractors', 'items', 'images']);
 const RANGED = new Set(['defaultPoints', 'fraction', 'minWords', 'maxWords']);
@@ -60,6 +87,8 @@ const SIMPLE: Record<string, string> = {
 const leafOf = (field: string) => field.split('.').pop()!.replace(/\[\d+\]$/, '');
 
 /**
+ * Function: fieldErrorMessage
+ *
  * El mensaje de un error de campo (claves `quiz.errors.fields.*`). Los motivos llegan en camelCase y en kebab-case; el largo depende del
  * campo (`context="category"`: el nombre de una categoría, hasta 100). Un motivo desconocido se muestra como `invalid`.
  */

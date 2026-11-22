@@ -26,6 +26,14 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * Class: TenantResolver
+ *
+ * Implementación de {@link TenantLookup} con tres cachés de 60 segundos: host a institución (activas), host a institución para la
+ * verificación de certificados (activas y suspendidas) e información por institución. Las cachés de host guardan también el "no existe"
+ * (con {@code TenantContext.PLATFORM} como centinela). Como pueden tardar hasta 60 s en reflejar un cambio hecho en otra réplica, las
+ * modificaciones locales llaman a {@link #evict(UUID)} o, mejor, a {@link #evictAfterCommit(UUID)}.
+ */
 @Component
 public class TenantResolver implements TenantLookup {
 
@@ -123,8 +131,15 @@ public class TenantResolver implements TenantLookup {
     }
 
     /**
+     * Function: evictAfterCommit
+     *
      * Invalida las cachés tras el commit de la transacción en curso (si la hay): evict dentro de la transacción
-     * permitiría a una lectura concurrente volver a cachear el estado anterior antes de que se confirme el cambio.
+     * permitiría a una lectura concurrente volver a cachear el estado anterior antes de que se confirme el cambio. Sin transacción activa las invalida al instante. Descarta todas las cachés de host, no solo
+     * las de la institución.
+     *
+     * Parameters:
+     *
+     *    tenantId - Institución modificada.
      */
     public void evictAfterCommit(UUID tenantId) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -137,7 +152,19 @@ public class TenantResolver implements TenantLookup {
         }
     }
 
-    /** Proyección directa de la entidad (sin pasar por la caché): útil para responder con estado aún no confirmado. */
+    /**
+     * Function: toInfo
+     *
+     * Proyección directa de la entidad (sin pasar por la caché): útil para responder con estado aún no confirmado.
+     *
+     * Parameters:
+     *
+     *    t - Entidad de la institución.
+     *
+     * Returns:
+     *
+     *    Su información, con el dominio primario o, si no hay, el subdominio bajo el dominio base.
+     */
     public TenantInfo toInfo(Tenant t) {
         String primary = domains.findByTenantIdOrderByCreatedAt(t.getId()).stream()
                 .filter(TenantDomain::isPrimary).map(TenantDomain::getHostname).findFirst()

@@ -5,6 +5,8 @@ import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: CodeGenerator
+ *
  * Código de un certificado (spec frente C §6.5): 12 caracteres al azar del alfabeto de Crockford sin I, L, O ni U (60 bits, no
  * adivinable y fácil de dictar), en tres grupos: {@code K7P3-9QX2-M4TD}. Único en toda la instalación: lo garantiza el índice
  * {@code certificate_code_uq} y quien inserta reintenta con otro ante un choque.

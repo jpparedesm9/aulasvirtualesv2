@@ -8,6 +8,13 @@ import cloud.aulasvirtuales.lms.tenancy.TenantInitializer;
 import cloud.aulasvirtuales.lms.tenancy.TenantProvisioningContext;
 import org.springframework.stereotype.Component;
 
+/**
+ * Class: IdentityTenantInitializer
+ *
+ * Paso del aprovisionamiento (orden 10, el primero) que valida la contraseña del administrador con las reglas por defecto y crea su
+ * cuenta en la institución nueva. Su usuario es la parte local del correo (solo {@code [a-z0-9._-]}) o {@code admin} si queda vacía. Deja
+ * el id del administrador en el contexto para los inicializadores posteriores.
+ */
 @Component
 public class IdentityTenantInitializer implements TenantInitializer {
 

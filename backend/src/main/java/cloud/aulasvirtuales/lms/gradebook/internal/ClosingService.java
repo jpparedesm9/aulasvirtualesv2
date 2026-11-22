@@ -51,9 +51,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: ClosingService
+ *
  * Cerrar y reabrir (spec frente E §6): un bloque, las notas del curso (la raíz) y un bloque en todos los cursos de un periodo académico.
  *
- * <p>Cerrar guarda una foto por estudiante del curso en cualquier estado de matrícula (Ruling 17) con el valor de cada celda del bloque y
+ * Cerrar guarda una foto por estudiante del curso en cualquier estado de matrícula (Ruling 17) con el valor de cada celda del bloque y
  * los totales del bloque y de cada categoría bajo él, oficial y vista previa, en el formato de {@link GradebookReadStore}; desde entonces la
  * foto manda en la lectura. En la foto las celdas vivas pendientes de un ítem que cuenta (tarea sin entrega, con o sin fecha; manual vacía,
  * también una fila vaciada) valen 0 ({@code MISSED}); nada se escribe en la tarea. Las exoneradas siguen exoneradas, una cualitativa vacía
@@ -70,7 +72,7 @@ import tools.jackson.databind.ObjectMapper;
  * cambian), y una columna que llegó a ese bloque después de su cierre no entra en la foto del curso (Minor 1). Cerrar el curso cierra la raíz: todo lo de debajo queda cerrado por ella (los bloques ya cerrados guardan su foto y su estado, y
  * reabrir el curso los deja como estaban) y la nota queda definitiva aunque no haya bloques.
  *
- * <p>Bloqueos: la raíz del libro {@code FOR UPDATE} (como los cambios de estructura; los escritores de celdas la toman compartida, así que
+ * Bloqueos: la raíz del libro {@code FOR UPDATE} (como los cambios de estructura; los escritores de celdas la toman compartida, así que
  * esperan), luego las filas de los ítems del bloque por id. Las acciones del personal sobre todo el curso no emiten la revisión de
  * certificados ({@code GradebookPersonChanged}, ADR-0113).
  */
@@ -173,6 +175,8 @@ public class ClosingService {
     // ---- un bloque o el curso
 
     /**
+     * Function: preview
+     *
      * Lo que pasaría al cerrar {@code categoryId} (un bloque; {@code null} = el curso): celdas que contarán 0, entregas sin calificar y
      * porcentajes que no suman 100. Exige {@code course:update}; no escribe nada salvo, como la primera lectura del libro, su raíz (Ruling 8).
      */
@@ -188,6 +192,8 @@ public class ClosingService {
     }
 
     /**
+     * Function: close
+     *
      * Cierra un bloque ({@code categoryId}) o el curso ({@code null}). 403 sin {@code course:update}; 409 {@code COURSE_READ_ONLY}, {@code
      * GRADEBOOK_CONFLICT} (versión), {@code GRADEBOOK_BLOCK_CLOSED} (ya cerrado o bajo algo cerrado), {@code GRADEBOOK_WEIGHTS_INCOMPLETE},
      * {@code GRADEBOOK_OPEN_ACTIVITIES} o {@code GRADEBOOK_UNGRADED_SUBMISSIONS} (el primero que falle; el 409 trae las tres listas, {@code
@@ -210,6 +216,8 @@ public class ClosingService {
     }
 
     /**
+     * Function: reopen
+     *
      * Reabre un bloque ({@code categoryId}) o el curso ({@code null}) con un motivo de 1 a 500 caracteres (422): borra sus fotos y deja en
      * el historial de cada celda de la foto su valor y el que vuelve a mostrar. 409 {@code GRADEBOOK_BLOCK_OPEN} si no está cerrado y
      * {@code GRADEBOOK_BLOCK_CLOSED} si está bajo el curso cerrado (se reabre el curso primero).
@@ -252,6 +260,8 @@ public class ClosingService {
     // ---- un bloque en todos los cursos de un periodo
 
     /**
+     * Function: closeBlockInPeriod
+     *
      * Cierra en cada curso del periodo el bloque salido del bloque {@code templateBlockId} de la plantilla, cada curso en su propia
      * transacción (uno bloqueado no deshace los demás). Exige {@code period:manage} (403), no mira {@code course:update}. Un periodo
      * cerrado responde 409 {@code COURSE_READ_ONLY}: todos sus cursos son de solo lectura y no habría nada que cerrar. Solo tienen el

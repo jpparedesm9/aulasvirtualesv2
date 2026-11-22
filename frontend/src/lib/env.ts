@@ -1,5 +1,20 @@
 import { z } from 'zod';
 
+/**
+ * File: env.ts
+ *
+ * Variables de entorno del servidor validadas con zod. Solo servidor: nunca importar desde componentes cliente. El proxy
+ * (<proxy>) no usa este módulo: lee `process.env` directamente (STORAGE_ORIGINS, MEDIA_CDN_ORIGINS, VIDEO_SERVICE_ORIGINS,
+ * SCORM_CONTENT_ORIGIN, PAGOPLUX_ORIGINS, APP_MODE, APP_BASE_DOMAIN, COOKIE_SECURE).
+ */
+
+/**
+ * Constant: shape
+ *
+ * Esquema de las variables, con sus valores por defecto de desarrollo (API en `http://localhost:8080`, dominio base `localhost`,
+ * cookies `Secure`, modo `all`). `API_BASE_URL` pierde las barras finales. `CLIENT_IP_HEADER` elige de qué cabecera se toma la IP
+ * del cliente (ver <clientIp>).
+ */
 const shape = z.object({
   API_BASE_URL: z.url().transform((v) => v.replace(/\/+$/, '')).default('http://localhost:8080'),
   BFF_PROXY_TOKEN: z.string().default(''),
@@ -26,23 +41,44 @@ const shape = z.object({
   CF_ACCESS_CLIENT_SECRET: z.string().default(''),
 });
 
-/** Los valores vacíos (`FOO=`) se tratan como no definidos para que apliquen los defaults. */
+/**
+ * Constant: schema
+ *
+ * Los valores vacíos (`FOO=`) se tratan como no definidos para que apliquen los defaults.
+ */
 const schema = z.preprocess(
   (raw) =>
     Object.fromEntries(Object.entries((raw ?? {}) as Record<string, unknown>).filter(([, v]) => v !== '')),
   shape,
 );
 
+/**
+ * Type: Env
+ *
+ * Variables de servidor ya validadas y con valores por defecto aplicados.
+ */
 export type Env = z.infer<typeof shape>;
 
 let cached: Env | null = null;
-/** Variables de servidor validadas una vez por proceso. Nunca importar desde componentes cliente. */
+/**
+ * Function: env
+ *
+ * Variables de servidor validadas una vez por proceso (se cachean tras el primer `parse`). Nunca importar desde componentes cliente.
+ *
+ * Returns:
+ *
+ *    El objeto <Env>. Lanza `ZodError` si alguna variable es inválida (p. ej. `API_BASE_URL` no es URL).
+ */
 export function env(): Env {
   if (!cached) cached = schema.parse(process.env);
   return cached;
 }
 
-/** Solo para tests: descarta la caché por proceso. */
+/**
+ * Function: __resetEnvForTests
+ *
+ * Solo para tests: descarta la caché por proceso.
+ */
 export function __resetEnvForTests(): void {
   cached = null;
 }

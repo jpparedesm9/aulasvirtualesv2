@@ -10,6 +10,14 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
+/**
+ * Class: LocalPasswordAuthMethod
+ *
+ * Autenticación con usuario/correo y contraseña para cuentas de método {@code LOCAL}. Ignora (vacío) las cuentas de otro método. Orden de
+ * rechazos: cuenta no activa (también PENDING) {@code ACCOUNT_SUSPENDED}; bloqueada por intentos {@code ACCOUNT_LOCKED}; sin contraseña
+ * (carga masiva aún sin elegirla) o contraseña errónea {@code INVALID_CREDENTIALS}. Solo la contraseña errónea cuenta para el bloqueo.
+ * Si el login no existe devuelve vacío y el registro responde igual que ante una contraseña errónea.
+ */
 @Component
 public class LocalPasswordAuthMethod implements AuthMethod {
 

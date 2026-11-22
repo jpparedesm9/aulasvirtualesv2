@@ -8,6 +8,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: IntentExpiryJob
+ *
  * Tarea programada de PagoPlux (spec §4.5): caduca los pedidos {@code PENDING} sin aviso pasado su plazo y reintenta las liquidaciones a
  * medias ({@link SettlementService#retryStuck}). Una sola réplica a la vez, con el candado de sesión {@code pagoplux:expire}; si otra lo
  * tiene, no hace nada. Como {@code BillingReconciler}, el bean existe siempre y el {@code @Scheduled} solo corre con
@@ -31,6 +33,12 @@ public class IntentExpiryJob {
         this.settlement = settlement;
     }
 
+    /**
+     * Function: run
+     *
+     * Una pasada: caduca los pedidos vencidos y reintenta las liquidaciones a medias. Corre cada {@code app.pagoplux.expiry-delay}
+     * (por omisión 5 minutos) y no hace nada si otra réplica tiene el candado.
+     */
     @Scheduled(fixedDelayString = "${app.pagoplux.expiry-delay:PT5M}")
     public void run() {
         boolean ran = lock.runWithTryLock(LOCK_KEY, () -> {

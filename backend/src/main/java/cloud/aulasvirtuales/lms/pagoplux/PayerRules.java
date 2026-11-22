@@ -6,6 +6,8 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.util.regex.Pattern;
 
 /**
+ * Class: PayerRules
+ *
  * El único lugar con las reglas de los datos del pagador que el Paybox exige: los usan la creación del pedido de pago y los perfiles de
  * facturación, para que lo que se guarda y lo que viaja al Paybox sea lo mismo. Los errores nombran el campo, nunca su valor.
  */
@@ -24,12 +26,25 @@ public final class PayerRules {
     private PayerRules() { }
 
     /**
-     * La identificación normalizada y el nombre, el teléfono, la dirección y el correo saneados a sus topes. 422 {@code VALIDATION} si la
-     * identificación no es una cédula o un RUC válidos, si tras sanearlos el nombre, la dirección o el teléfono quedan vacíos, o si el
-     * correo se queda sin un lado de la arroba o el saneado lo altera (quitó, colapsó o cortó algo; no se corrige en silencio porque
-     * {@code o&brien@x.com} llegaría como {@code obrien@x.com}, quizá otro buzón). El {@code arg} del error es el nombre del campo y su
-     * propiedad {@code field} es {@code payer.<campo>}; ningún valor viaja en el error. Se valida en este orden: identificación, nombre,
-     * dirección, teléfono, correo.
+     * Function: validated
+     *
+     * La identificación normalizada y el nombre, el teléfono, la dirección y el correo saneados a sus topes. Se valida en este orden:
+     * identificación, nombre, dirección, teléfono, correo. El correo no se corrige en silencio: si el saneado lo altera (quitó, colapsó o
+     * cortó algo) se rechaza, porque {@code o&brien@x.com} llegaría como {@code obrien@x.com}, quizá otro buzón.
+     *
+     * Parameters:
+     *
+     *    raw - Datos tal como llegaron de la petición o del perfil de facturación.
+     *
+     * Returns:
+     *
+     *    Los datos normalizados y saneados.
+     *
+     * Throws:
+     *
+     *    DomainException - 422 {@code VALIDATION} si la identificación no es una cédula o un RUC válidos, si tras sanearlos el nombre, la
+     *    dirección o el teléfono quedan vacíos, o si el correo se queda sin un lado de la arroba o el saneado lo altera. El {@code arg} del
+     *    error es el nombre del campo y su propiedad {@code field} es {@code payer.} seguido del campo (p. ej. {@code payer.email}); ningún valor viaja en el error.
      */
     public static PayerData validated(PayerData raw) {
         String identification = EcuadorId.normalize(raw.identification());
@@ -46,8 +61,18 @@ public final class PayerRules {
     }
 
     /**
+     * Function: sanitized
+     *
      * El nombre, el teléfono, la dirección y el correo saneados a sus topes ({@link ParamSanitizer}); la identificación pasa tal cual. Es
      * idempotente y no valida nada (un dato puede quedar vacío): es el saneado que aplica {@link #validated} y el que reaplica el Paybox.
+     *
+     * Parameters:
+     *
+     *    raw - Datos del pagador.
+     *
+     * Returns:
+     *
+     *    Los mismos datos con los textos saneados.
      */
     public static PayerData sanitized(PayerData raw) {
         return new PayerData(raw.identification(), ParamSanitizer.clean(raw.name(), NAME_MAX), ParamSanitizer.clean(raw.phone(), PHONE_MAX),

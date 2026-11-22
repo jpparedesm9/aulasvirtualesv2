@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
+ * Class: PagoPluxConfig
+ *
  * Ajustes de PagoPlux guardados en el portal (el secreto del webhook viene descifrado) y las tarifas del grupo de cobros. La pimienta
  * del hash NO está aquí: es una propiedad de la aplicación ({@link PagoPluxProperties}).
  */
@@ -12,6 +14,8 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
                              String webhookClientSecret, Integer feeBp, Integer feeFixedCents, String taxMode) {
 
     /**
+     * Function: ready
+     *
      * Todo lo necesario para cobrar está presente (spec §6: correo, nombre, credenciales y ambas tarifas). El nombre del establecimiento
      * cuenta como presente solo si le queda algo tras el saneado con que viaja al Paybox (un {@code &&&} no cuenta). No mira
      * {@code enabled}: el interruptor lo suma {@code PagoPluxStatus}. Tampoco exige {@code taxMode}: sin él rige {@code BASE0} (spec §4.7),
@@ -20,6 +24,8 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
     public boolean ready() { return missing().isEmpty(); }
 
     /**
+     * Function: missing
+     *
      * Los ajustes que faltan para poder cobrar, por su clave (la misma de {@code fields[].key} y de los errores de validación); vacío
      * es lo mismo que {@link #ready()}. No incluye la pimienta del hash: no es un ajuste del portal.
      */
@@ -40,6 +46,8 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
     private static boolean filled(String s) { return s != null && !s.isBlank(); }
 
     /**
+     * Function: establishmentNameUsable
+     *
      * El nombre del establecimiento viaja al Paybox saneado y cortado a su tope ({@code PayboxRename}): uno como {@code &&&} o {@code {}}
      * no está en blanco pero se queda en nada, y con él el cobro saldría con el parámetro vacío. Se mira lo mismo que se enviaría.
      */
@@ -47,7 +55,11 @@ public record PagoPluxConfig(boolean enabled, String mode, String establishmentE
         return !ParamSanitizer.clean(establishmentName, PayboxDataBuilder.ESTABLISHMENT_NAME_MAX).isEmpty();
     }
 
-    /** Sin el secreto: el registro puede acabar en un log. */
+    /**
+     * Function: toString
+     *
+     * Sin el secreto: el registro puede acabar en un log.
+     */
     @Override
     public String toString() {
         return "PagoPluxConfig[enabled=" + enabled + ", mode=" + mode + ", establishmentEmail=" + establishmentEmail + ", establishmentName="

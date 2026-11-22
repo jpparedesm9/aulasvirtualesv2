@@ -9,12 +9,14 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: PlatformPaymentsQueries
+ *
  * Lecturas del portal entre instituciones sobre tablas globales sin RLS (spec C §5 «Pagos»): un movimiento por cobro de plan o de
  * membresía, por reembolso (manual de A, de un cobro tardío de cualquier tipo, que nunca entra en el libro mayor, o REFUND/REVERSAL del
  * libro mayor de B) y por retiro pagado. El importe lleva el signo de la
  * caja de la plataforma: cobros +, reembolsos −, retiros −neto (la comisión, aparte). Solo lectura; no toca datos de destino.
  *
- * <p>Límite conocido (C7): los reembolsos parciales adicionales de B que se registran a mano como ADJUSTMENT no aparecen como REFUND
+ * Límite conocido (C7): los reembolsos parciales adicionales de B que se registran a mano como ADJUSTMENT no aparecen como REFUND
  * aquí, así que los totales de reembolsos los subestiman; el libro mayor de la institución sí los muestra.
  */
 @Component

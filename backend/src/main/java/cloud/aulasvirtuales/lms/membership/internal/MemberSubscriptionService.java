@@ -40,8 +40,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: MemberSubscriptionService
+ *
  * Ciclo de vida de la suscripción del miembro (spec B §4.3), con las reglas de A: PayPal se lee o se llama SIEMPRE fuera de la
- * transacción; cada escritura relee la fila bajo su bloqueo ({@code membership:sub:<id>}) dentro de una transacción corta abierta
+ * transacción; cada escritura relee la fila bajo su bloqueo ({@code membership:sub:} más el id de la fila) dentro de una transacción corta abierta
  * bajo la institución de la fila (toca {@code app_user} con RLS); los avisos y {@link MembershipChanged} salen tras el commit. Una
  * PENDING sin aprobar se cierra en local sin pedir la baja (PayPal solo cancela ACTIVE/SUSPENDED). Una baja se registra primero
  * (marcada y con su origen y motivo) y después se pide a PayPal; si PayPal no la confirma queda pendiente y el tic rápido de billing
@@ -54,6 +56,8 @@ public class MemberSubscriptionService implements Memberships {
     private static final Logger log = LoggerFactory.getLogger(MemberSubscriptionService.class);
     static final Duration PENDING_MAX_AGE = Duration.ofHours(24);
     /**
+     * Constant: PAGOPLUX_PENDING_MAX_AGE
+     *
      * Edad a la que el repaso abandona una PENDING de PagoPlux (Ruling 11). Más que las {@link #PENDING_MAX_AGE} de PayPal: una cotización
      * anónima vale 24 h ({@link #PENDING_MAX_AGE}, que sigue fijando {@link MembershipPagoPluxPurpose}), el pedido iniciado al final de esa
      * ventana caduca 2 h después y la liquidación aún puede tardar tras el cobro. Cerrar antes la fila (y borrar la cuenta que creó el alta)
@@ -62,21 +66,41 @@ public class MemberSubscriptionService implements Memberships {
     static final Duration PAGOPLUX_PENDING_MAX_AGE = Duration.ofHours(48);
     static final Duration EXPIRING_LEAD = Duration.ofDays(3);
     /**
+     * Constant: PREPAID_EXPIRING_LEAD
+     *
      * Antelación del aviso «termina el…» de una prepago de PagoPlux (una sola vez; PayPal conserva {@link #EXPIRING_LEAD}, solo para las
      * marcadas). Sin baja pedida es el recordatorio de renovación ({@link MembershipNotificationTypes#PREPAID_EXPIRING}); con ella, el
      * mismo aviso que PayPal da a las canceladas ({@link MembershipNotificationTypes#EXPIRING}).
      */
     static final Duration PREPAID_EXPIRING_LEAD = Duration.ofDays(7);
     static final int MAX_PER_TICK = 200;
-    /** Bajas pendientes de confirmar en PayPal que se reintentan por pasada del tic rápido. */
+    /**
+     * Constant: MAX_CANCEL_RETRIES_PER_TICK
+     *
+     * Bajas pendientes de confirmar en PayPal que se reintentan por pasada del tic rápido.
+     */
     static final int MAX_CANCEL_RETRIES_PER_TICK = 500;
-    /** Un cobro legítimo con la baja pedida es la renovación si se cobró a partir de esta antelación respecto del fin del periodo. */
+    /**
+     * Constant: RENEWAL_WINDOW
+     *
+     * Un cobro legítimo con la baja pedida es la renovación si se cobró a partir de esta antelación respecto del fin del periodo.
+     */
     static final Duration RENEWAL_WINDOW = Duration.ofDays(15);
-    /** Fallos seguidos de PayPal tras los que se detiene una pasada del tic rápido (con PayPal caído, 500 filas × 15 s serían horas). */
+    /**
+     * Constant: MAX_CONSECUTIVE_PAYPAL_FAILURES
+     *
+     * Fallos seguidos de PayPal tras los que se detiene una pasada del tic rápido (con PayPal caído, 500 filas × 15 s serían horas).
+     */
     static final int MAX_CONSECUTIVE_PAYPAL_FAILURES = 5;
-    /** Página del miembro a la que PayPal devuelve tras aprobar (o abandonar) una sucesora de «mantener». */
+    /**
+     * Constant: KEEP_RETURN_PATH
+     *
+     * Página del miembro a la que PayPal devuelve tras aprobar (o abandonar) una sucesora de «mantener».
+     */
     static final String KEEP_RETURN_PATH = "/profile/membership";
     /**
+     * Constant: KEEP_MIN_LEFT
+     *
      * Lo mínimo que debe quedarle a la cancelada para mantenerla: PayPal solo acepta un inicio futuro y la aprobación lleva unos minutos
      * (con el inicio ya pasado PayPal cobraría al aprobar, encima de días ya pagados).
      */
@@ -144,6 +168,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: inForce
+     *
      * Vigencia con tope duro aunque el repaso se retrase (aprendizaje de A): FREE/MANUAL ACTIVE sin fin o hasta su fin; PAYPAL ACTIVE
      * hasta el fin más la gracia (sin baja) o hasta el fin (con baja pedida, confirmada o no); PAST_DUE hasta el fin más la gracia, o
      * hasta el fin si tiene la baja pedida (tras la baja no hay gracia). Una sucesora de «mantener» que aún no empezó
@@ -170,6 +196,8 @@ public class MemberSubscriptionService implements Memberships {
     // ------------------------------------------------------------------ alta
 
     /**
+     * Function: attachPayPal
+     *
      * Crea en PayPal la suscripción de una fila PENDING ya confirmada en BD ({@code custom_id} = id de la fila, solo informativo: el
      * enrutado es por el id de PayPal). Si PayPal falla, la fila se cierra y la cuenta PENDING (si lo es) se borra antes de relanzar.
      * Si la escritura del id fallara después, la suscripción queda APPROVAL_PENDING sin enlace entregado: no puede cobrar.
@@ -180,9 +208,11 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: attachSuccessor
+     *
      * «Mantener mi suscripción» (spec §4.3): como {@link #attachPayPal(MemberSub, String, String)} para una sucesora, con el primer cobro
      * en {@code startTime} (el fin de lo ya pagado). La persona tiene sesión: PayPal la devuelve a «Mi membresía» con el id de la
-     * sucesora ({@value #KEEP_RETURN_PATH}{@code ?sub=<id>}), que la página concilia con el retorno público de siempre.
+     * sucesora ({@value #KEEP_RETURN_PATH}{@code ?sub=} más el id), que la página concilia con el retorno público de siempre.
      */
     public PayPalGateway.RemoteSubscription attachSuccessor(MemberSub successor, String planId, Instant startTime, String hostname) {
         String base = "https://" + hostname + KEEP_RETURN_PATH;
@@ -217,7 +247,11 @@ public class MemberSubscriptionService implements Memberships {
         return created;
     }
 
-    /** Persona con sesión que se une a una membresía de precio 0: ACTIVE al instante (R15). 409 BILLING_STATE si ya tiene una abierta. */
+    /**
+     * Function: grantFree
+     *
+     * Persona con sesión que se une a una membresía de precio 0: ACTIVE al instante (R15). 409 BILLING_STATE si ya tiene una abierta.
+     */
     public MemberSub grantFree(UUID tenantId, UUID userId) {
         return emit(write(tenantId, () -> {
             Instant now = Instant.now();
@@ -234,6 +268,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: confirmFree
+     *
      * Confirmación del correo de un alta gratuita: consume el enlace, activa la cuenta PENDING y la suscripción PENDING FREE en una sola
      * transacción. Sin suscripción PENDING FREE abierta: 401 TOKEN_INVALID (y el consumo se deshace).
      */
@@ -254,7 +290,11 @@ public class MemberSubscriptionService implements Memberships {
 
     // ------------------------------------------------------------------ conciliación
 
-    /** Lee PayPal (fuera de toda transacción) y aplica su estado. Idempotente. Una fila terminal también se lee: si PayPal cobra, se da de baja allí. */
+    /**
+     * Function: reconcile
+     *
+     * Lee PayPal (fuera de toda transacción) y aplica su estado. Idempotente. Una fila terminal también se lee: si PayPal cobra, se da de baja allí.
+     */
     public MemberSub reconcile(MemberSub s) {
         MemberSub cur = subs.byId(s.id()).orElse(s);
         if (cur.source() != MemberSource.PAYPAL || cur.paypalSubscriptionId() == null) return cur;
@@ -277,13 +317,19 @@ public class MemberSubscriptionService implements Memberships {
         return emit(o);
     }
 
-    /** Terminal aquí pero PayPal cobra (p. ej. una PENDING cerrada que se aprobó tarde): se da de baja allí (mejor esfuerzo, registrado). */
+    /**
+     * Function: retireStranded
+     *
+     * Terminal aquí pero PayPal cobra (p. ej. una PENDING cerrada que se aprobó tarde): se da de baja allí (mejor esfuerzo, registrado).
+     */
     private void retireStranded(MemberSub cur) {
         log.warn("La membresía {} no está vigente aquí pero PayPal la tiene activa: se cancela en PayPal", cur.id());
         tryCancel(cur, NOT_IN_FORCE);
     }
 
     /**
+     * Function: periodFrozenByCancel
+     *
      * Regla de la baja al conciliar: con la baja pedida, el periodo de la fila no se mueve aunque PayPal informe otro (lo pagado
      * termina donde estaba). Una fila sin periodo (PENDING) sí lo toma de PayPal. La única excepción, un cobro legítimo ejecutado antes
      * de la petición, no pasa por aquí: lo extiende {@link #recordSale} con la venta, en la misma transacción que sus asientos.
@@ -340,11 +386,13 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: remoteEnded
+     *
      * PayPal canceló o venció: la baja consta en PayPal. Sin baja pedida se registra con origen PAYPAL ya confirmada (y se avisa al
      * miembro); con la baja pendiente, se confirma. Con periodo pagado por delante conserva el acceso hasta su fin; si no, vence.
      * Dentro de una transacción.
      *
-     * <p>Una PENDING con una venta acreditada que PayPal ya terminó se cierra como siempre (con la venta acreditada, sin periodo y SIN
+     * Una PENDING con una venta acreditada que PayPal ya terminó se cierra como siempre (con la venta acreditada, sin periodo y SIN
      * reembolso: comportamiento previo, a propósito), pero ya no en silencio: es un huérfano ya acreditado (límite 5 del ADR 0135) que
      * nada más reembolsa, y el aviso, con solo ids, es lo que lo deja a la vista (la consulta de {@code docs/deploy.md} §56 lo lista).
      */
@@ -371,6 +419,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: expireNow
+     *
      * Vence la fila (ya bajo su bloqueo): pierde el acceso y las matrículas se suspenden tras el commit. Con una sucesora aprobada
      * («mantener») el miembro no se va: sin avisos de vencimiento ni de baja (la sucesora sigue en vigor y la matrícula no cambia).
      */
@@ -383,6 +433,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: successorStart
+     *
      * Inicio local de una sucesora al aprobarse: el fin de la cancelada a la que releva (el {@code start_time} que se pidió a PayPal).
      * Si PayPal devuelve un instante anterior se toma ese; uno posterior (redondeo) nunca, porque abriría un hueco sin acceso. Sin
      * cancelada legible, el de PayPal o ahora.
@@ -397,12 +449,18 @@ public class MemberSubscriptionService implements Memberships {
     /** ¿Tiene ya una venta registrada (no tardía)? Lo único que da periodo a una sucesora. */
     private boolean charged(MemberSub s) { return payments.lastSale(s.id()).filter(p -> !p.lateCharge()).isPresent(); }
 
-    /** La sucesora aprobada (ACTIVE o PAST_DUE) de la fila, si la hay. */
+    /**
+     * Function: approvedSuccessor
+     *
+     * La sucesora aprobada (ACTIVE o PAST_DUE) de la fila, si la hay.
+     */
     private Optional<MemberSub> approvedSuccessor(MemberSub s) {
         return subs.successorOf(s.id()).filter(x -> x.status() == SubscriptionStatus.ACTIVE || x.status() == SubscriptionStatus.PAST_DUE);
     }
 
     /**
+     * Function: notStarted
+     *
      * ¿Sucesora aprobada que aún no cobró nunca? Su primer cobro es su inicio ({@code start_time} en PayPal, que no cobra antes), así
      * que mientras el inicio sea futuro no hay nada pagado.
      */
@@ -411,6 +469,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: closeNotStarted
+     *
      * Cierra (CANCELLED) una sucesora que nunca cobró, con su baja ya confirmada en PayPal (spec §4.3): el miembro queda como antes de
      * «mantener» (la cancelada sigue con su fecha). Bajo el bloqueo de la fila; sin avisos (los da quien la cancela).
      */
@@ -422,11 +482,13 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: closeNow
+     *
      * Cierra (CANCELLED) una PENDING que no cobra y borra su cuenta si sigue PENDING (nunca llegó a ser miembro). Bajo el bloqueo de la
      * fila, SOLO sobre una suscripción PENDING abierta de ese mismo usuario y SOLO si esta alta creó la cuenta ({@code created_account}):
      * un admin puede poner cualquier cuenta en PENDING y una cuenta que ya existía (alta con sesión abandonada) nunca se borra (F4).
      *
-     * <p>Y SOLO si aún no cobró (R6): quien decide cerrar leyó PayPal (APPROVAL_PENDING, o no existe) ANTES de bloquear la fila, y el primer
+     * Y SOLO si aún no cobró (R6): quien decide cerrar leyó PayPal (APPROVAL_PENDING, o no existe) ANTES de bloquear la fila, y el primer
      * cobro, legítimo, pudo registrarse entretanto. Con una venta no tardía ({@link #charged}) la fila se devuelve tal cual (PENDING, sin
      * aviso, con su cuenta): PayPal ya cobra y la conciliación que sigue a esa venta, o el repaso siguiente, la activa. Los llamadores que
      * reaccionan a la fila devuelta ya contemplan una PENDING que no se pudo cerrar (la aprobada por PayPal que se concilia).
@@ -441,6 +503,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: closePending
+     *
      * El cierre en sí, sin la guarda de {@link #closeNow}: para quien ya sabe por PayPal que la suscripción terminó ({@link #remoteEnded}:
      * CANCELLED o EXPIRED) y que por tanto nunca la va a activar; dejarla PENDING la bloquearía para siempre.
      */
@@ -454,6 +518,8 @@ public class MemberSubscriptionService implements Memberships {
     // ------------------------------------------------------------------ cobros y reembolsos (spec B §4.5)
 
     /**
+     * Class: SaleRecorded
+     *
      * Resultado de asentar una venta: la nota del evento y, si fue un cobro tardío recién registrado, su pago (para reembolsarlo).
      * {@code orphan}: lo fue por llegar a una fila cerrada que nunca tuvo periodo ni baja ({@link #isOrphanCharge}), no por una baja pedida.
      */
@@ -462,19 +528,30 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: recordSale
+     *
      * Pago de membresía y sus asientos (bruto, tarifa y comisión) en UNA transacción, bajo el bloqueo de la fila (la baja se registra
      * bajo el mismo bloqueo: la comparación con su fecha es exacta). La venta y los asientos son únicos: un reintento no duplica nada.
      * Después concilia (extiende el periodo; un PAST_DUE vuelve a ACTIVE). La comisión del plan vigente y la tarifa estimada se
      * resuelven antes de abrir la transacción y quedan fijadas en el pago; si esa consulta falla, se relanza sin escribir nada. Si
      * PayPal no responde al conciliar, se relanza: PayPal reintenta.
      *
-     * <p>Con la baja pedida (spec §4.1.3): un cobro ejecutado DESPUÉS de la petición es tardío ({@link #refundLateCharge}); uno anterior o del
+     * Con la baja pedida (spec §4.1.3): un cobro ejecutado DESPUÉS de la petición es tardío ({@link #refundLateCharge}); uno anterior o del
      * mismo instante es legítimo, se asienta como hoy y extiende el periodo en la misma transacción ({@link #extendForLegitimateSale}),
      * porque la conciliación de una fila con la baja pedida no lo mueve.
      *
-     * <p>Una fila cerrada que nunca tuvo periodo ni baja ({@link #isOrphanCharge}: la PENDING que cerró el barrido o el cambio a PagoPlux)
+     * Una fila cerrada que nunca tuvo periodo ni baja ({@link #isOrphanCharge}: la PENDING que cerró el barrido o el cambio a PagoPlux)
      * no puede tener un cobro legítimo, así que PayPal cobró porque la persona aprobó tarde: el cobro se trata como tardío por la misma
      * ruta (sin asientos, reembolso entero, baja en PayPal con otro motivo), decida lo que decida su fecha. La fila no se reabre.
+     *
+     * Parameters:
+     *
+     *    s    - Suscripción del miembro a la que llegó la venta.
+     *    sale - Venta ya validada (id, importe en centavos, hora de cobro y tarifa de PayPal), o {@code null} si no era válida.
+     *
+     * Returns:
+     *
+     *    La nota para guardar junto al evento de PayPal ({@code null} = sin nota).
      */
     public String recordSale(MemberSub s, PayPalSubscriptionHandler.Sale sale) {
         if (sale == null) {
@@ -527,6 +604,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: isLateCharge
+     *
      * ¿Cobro tardío? Solo con la hora del cobro de PayPal: una venta sin fecha legible se trata como legítima (nunca se compara la hora
      * de llegada, spec §4.1) y, con la baja pedida, se registra en voz alta ({@code warn}) para revisarla.
      */
@@ -541,6 +620,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: isOrphanCharge
+     *
      * ¿Cobro huérfano? Una venta de una fila cerrada ({@code CANCELLED} o {@code EXPIRED}), sin baja pedida y que nunca tuvo periodo: nunca
      * fue miembro, y el primer cobro legítimo la activa y le da periodo. Se decide por el estado de la fila, no por la fecha del cobro
      * (una venta sin fecha legible también lo es). Las tres condiciones a la vez: una fila que sí tuvo periodo, o con baja, sigue las
@@ -550,7 +631,11 @@ public class MemberSubscriptionService implements Memberships {
         return !fresh.status().open() && fresh.cancellation() == null && fresh.currentPeriodEnd() == null;
     }
 
-    /** Nota si la venta ya estaba registrada en el pago de OTRA suscripción (o de un plan); vacío si es de esta. */
+    /**
+     * Function: alreadyRecorded
+     *
+     * Nota si la venta ya estaba registrada en el pago de OTRA suscripción (o de un plan); vacío si es de esta.
+     */
     private Optional<String> alreadyRecorded(MemberSub s, PayPalSubscriptionHandler.Sale sale) {
         return subs.saleOwner(sale.saleId()).filter(o -> !s.id().equals(o.memberSubscriptionId())).map(o -> {
             log.warn("Venta de PayPal de la membresía {} ya registrada en el pago {} de otra suscripción", s.id(), o.paymentId());
@@ -559,12 +644,14 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: extendForLegitimateSale
+     *
      * Cobro legítimo con la baja pedida (dentro de la transacción del cobro, bajo el bloqueo y solo si la venta se insertó ahora): si es
      * la renovación (cobrado en los últimos {@link #RENEWAL_WINDOW} del periodo o después de su fin), el periodo se alarga un mes desde
      * su fin, como lo haría PayPal desde su fecha de cobro. Uno anterior ya está reflejado en el periodo (p. ej. el primero, cuyo fin
      * fijó la activación) y no lo mueve. La baja sigue pedida y vale para el fin del periodo nuevo.
      *
-     * <p>Un cobro que se conserva siempre da su periodo, sea cual sea el orden de la baja, su confirmación, el repaso y la venta (como
+     * Un cobro que se conserva siempre da su periodo, sea cual sea el orden de la baja, su confirmación, el repaso y la venta (como
      * billing): EXPIRED con la baja confirmada y el periodo ya pasado (vencida porque se canceló, p. ej. por el repaso antes de que
      * llegara la venta) se reabre ACTIVE, aún marcada, con el periodo nuevo y {@link MembershipChanged}, solo si ese periodo sigue por
      * delante. Nunca una vencida hace tiempo (lo que pagaría ya terminó) ni una vencida por un reembolso de la institución (su periodo
@@ -590,6 +677,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: refundLateCharge
+     *
      * Cobro tardío recién registrado (sin asientos, periodo intacto, sin aviso): fuera de toda transacción se reembolsa entero en PayPal
      * (si falla, el tic rápido de billing lo reintenta con la misma clave) y se vuelve a pedir la baja, esté la fila como esté (PayPal
      * acaba de cobrar: si ya no cobra, {@link #cancelStrict} lo da por bueno); si lo acepta y la baja estaba pendiente, se confirma.
@@ -618,10 +707,16 @@ public class MemberSubscriptionService implements Memberships {
     /** Valor de {@code billing_payment.provider} de los cobros de PagoPlux. */
     static final String PAGOPLUX = "PAGOPLUX";
 
-    /** Resultado de asentar un cobro prepago: el pago y, si se aplicó ahora, el cambio de la fila con su aviso (tras el commit). */
+    /**
+     * Class: Prepaid
+     *
+     * Resultado de asentar un cobro prepago: el pago y, si se aplicó ahora, el cambio de la fila con su aviso (tras el commit).
+     */
     private record Prepaid(UUID paymentId, Outcome outcome) { }
 
     /**
+     * Function: activatePrepaid
+     *
      * Cobro prepago de PagoPlux de la fila {@code PAGOPLUX} indicada (el {@code fulfill} de la SPI; la liquidación lo llama fuera de toda
      * transacción). Devuelve el id de {@code billing_payment}. En UNA transacción bajo la institución (RLS) y el bloqueo de la fila: el pago
      * ({@code paypal_sale_id} nulo, tarifa estimada de PagoPlux y comisión del plan vigente), sus asientos (venta, tarifa y comisión) y el
@@ -631,12 +726,29 @@ public class MemberSubscriptionService implements Memberships {
      * otra abierta del usuario ya renueve (índice {@code member_sub_one_renewing}): entonces la marca se queda y el periodo se alarga
      * igual. Siempre {@link MembershipChanged} tras el commit.
      *
-     * <p>Idempotente por {@code (PAGOPLUX, transactionId)}: lo decide el índice único del pago (dos llamadas solapadas esperan además en el
+     * Idempotente por {@code (PAGOPLUX, transactionId)}: lo decide el índice único del pago (dos llamadas solapadas esperan además en el
      * bloqueo de la fila); si el pago ya existía se devuelve su id sin ningún efecto. Una fila que no puede recibir el cobro es un conflicto
      * permanente que se lanza ANTES de escribir nada (la liquidación deja el pedido en revisión): 404 {@code NOT_FOUND} si no existe en esa
      * institución; 409 {@code BILLING_STATE} si es de otra fuente, está cerrada (CANCELLED/EXPIRED) o es una PENDING cuya cuenta ya no
      * existe. Una cuenta suspendida se trata como en PayPal: el dinero se asienta y la fila se activa, pero la cuenta no se toca (sigue sin
      * entrar); lo mismo con la institución suspendida.
+     *
+     * Parameters:
+     *
+     *    tenantId             - Institución de la fila.
+     *    memberSubscriptionId - Fila {@code PAGOPLUX} que recibe el cobro.
+     *    transactionId        - {@code id_transaccion} de PagoPlux; con el proveedor, la clave de idempotencia.
+     *    amountCents          - Importe cobrado, positivo.
+     *    paidAt               - Hora del pago; si es nula o futura, ahora.
+     *
+     * Returns:
+     *
+     *    El id de {@code billing_payment}, nuevo o el ya registrado.
+     *
+     * Throws:
+     *
+     *    DomainException - 422 {@code VALIDATION} si falta algún dato; 404 {@code NOT_FOUND} si la fila no existe en la institución; 409
+     *    {@code BILLING_STATE} si es de otra fuente, está cerrada o su cuenta ya no existe.
      */
     public UUID activatePrepaid(UUID tenantId, UUID memberSubscriptionId, String transactionId, int amountCents, Instant paidAt) {
         if (tenantId == null) throw new DomainException(ErrorCode.VALIDATION, "tenantId");
@@ -670,14 +782,30 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: renewPrepaid
+     *
      * «Renovar» de una persona con sesión (spec 2026-11-18 §4.6 MEMBERSHIP y §7): la fila {@code PAGOPLUX} que pagará con PagoPlux. Su
      * ACTIVE prepago si la tiene (el cobro la alarga desde {@code max(fin, ahora)}, también si ya terminó y el repaso aún no la venció), si
      * no su PENDING prepago, y si no tiene ninguna abierta crea una PENDING al precio de la oferta de hoy (p. ej. tras vencer la anterior),
      * sin cuenta nueva (cerrarla nunca la borra). 409 {@code MEMBERSHIP_EXISTS} si tiene abierta una de otra fuente (PayPal, gratuita o
      * manual, marcada o no): pagar aparte duplicaría el periodo y una sin marcar violaría {@code member_sub_one_renewing}.
      *
-     * <p>La creación, bajo el candado de altas de la institución (que recuenta su tope por hora y vuelve a mirar las abiertas: dos pestañas
+     * La creación, bajo el candado de altas de la institución (que recuenta su tope por hora y vuelve a mirar las abiertas: dos pestañas
      * a la vez reciben la misma fila). Sin llamadas remotas. Quien llama comprueba antes PagoPlux y la venta.
+     *
+     * Parameters:
+     *
+     *    tenantId - Institución del miembro.
+     *    userId   - Persona con sesión que renueva.
+     *
+     * Returns:
+     *
+     *    El id de la fila {@code PAGOPLUX} que pagará el cobro.
+     *
+     * Throws:
+     *
+     *    DomainException - 409 {@code MEMBERSHIP_EXISTS} si tiene abierta una de otra fuente; {@code RATE_LIMITED} si la institución llegó al
+     *    tope de altas por hora.
      */
     public UUID renewPrepaid(UUID tenantId, UUID userId) {
         Optional<UUID> open = prepaidToPay(subs.openAllOf(tenantId, userId));
@@ -699,7 +827,11 @@ public class MemberSubscriptionService implements Memberships {
         }
     }
 
-    /** La abierta que «Renovar» paga (la ACTIVE prepago y, si no, la PENDING prepago); vacío sin abiertas; 409 si alguna es de otra fuente. */
+    /**
+     * Function: prepaidToPay
+     *
+     * La abierta que «Renovar» paga (la ACTIVE prepago y, si no, la PENDING prepago); vacío sin abiertas; 409 si alguna es de otra fuente.
+     */
     private static Optional<UUID> prepaidToPay(List<MemberSub> open) {
         if (open.stream().anyMatch(s -> s.source() != MemberSource.PAGOPLUX)) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);
         return open.stream().filter(s -> s.status() == SubscriptionStatus.ACTIVE).findFirst()
@@ -707,7 +839,11 @@ public class MemberSubscriptionService implements Memberships {
                 .map(MemberSub::id);
     }
 
-    /** ¿Puede la fila (bajo su bloqueo) recibir un cobro prepago? De PagoPlux y abierta; una PENDING, solo si su cuenta aún existe. */
+    /**
+     * Function: acceptsPrepaid
+     *
+     * ¿Puede la fila (bajo su bloqueo) recibir un cobro prepago? De PagoPlux y abierta; una PENDING, solo si su cuenta aún existe.
+     */
     private boolean acceptsPrepaid(MemberSub fresh) {
         if (fresh.source() != MemberSource.PAGOPLUX) return false;
         return switch (fresh.status()) {
@@ -717,7 +853,11 @@ public class MemberSubscriptionService implements Memberships {
         };
     }
 
-    /** El cambio de la fila por un cobro prepago ya asentado (dentro de la transacción y bajo el bloqueo). {@code start}: el cobro, nunca después de ahora. */
+    /**
+     * Function: prepaidPeriod
+     *
+     * El cambio de la fila por un cobro prepago ya asentado (dentro de la transacción y bajo el bloqueo). {@code start}: el cobro, nunca después de ahora.
+     */
     private Outcome prepaidPeriod(MemberSub fresh, Instant start, Instant now) {
         if (fresh.status() == SubscriptionStatus.PENDING) {
             MemberSub u = fresh.with(SubscriptionStatus.ACTIVE, start, plusMonth(start), false);
@@ -742,10 +882,21 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: recordReversal
+     *
      * Dentro de la transacción de billing, con la fila del pago bloqueada: asiento negativo limitado a lo que queda por reembolsar e
      * idempotente por la referencia externa (un reenvío no deja nota; uno nuevo sin nada por reembolsar sí). El aviso sale tras ese
      * commit y en una transacción NUEVA bajo la institución: en {@code afterCommit} los recursos de la transacción terminada siguen
      * ligados y una REQUIRED se uniría a ella (sus escrituras se perderían).
+     *
+     * Parameters:
+     *
+     *    r - Reembolso o reversión con pago, institución, tipo, importe y referencia externa.
+     *
+     * Returns:
+     *
+     *    La nota para el evento: {@code TENANT_MISMATCH} si la institución del pago no es la de su membresía, {@code NOTHING_TO_REFUND} si
+     *    no quedaba nada por reembolsar; {@code null} si se asentó o era un reenvío.
      */
     public String recordReversal(PayPalSubscriptionHandler.Reversal r) {
         // P5: la institución sale de la fila del pago y debe ser la de la membresía a la que apunta; si no, no se asienta (nota en el evento)
@@ -771,12 +922,28 @@ public class MemberSubscriptionService implements Memberships {
     // ------------------------------------------------------------------ baja del miembro
 
     /**
+     * Function: cancelByMember
+     *
      * «Cancelar suscripción» del propio miembro (origen SELF, motivo opcional): ver {@link #requestCancel}. Nunca falla porque PayPal
      * falle; repetirla no hace nada. 404 sin suscripción abierta; 409 BILLING_STATE si la abierta aún espera la aprobación en PayPal.
      *
-     * <p>Con «mantener» (spec §4.3) la baja es la de la sucesora, la abierta más reciente: si aún no cobró nunca se cierra (CANCELLED)
+     * Con «mantener» (spec §4.3) la baja es la de la sucesora, la abierta más reciente: si aún no cobró nunca se cierra (CANCELLED)
      * al confirmarla PayPal y el miembro vuelve a «cancelada, acceso hasta…»; si espera la aprobación en PayPal se retira como un
      * checkout abandonado (si PayPal ya la aprobó, se concilia y se le pide la baja).
+     *
+     * Parameters:
+     *
+     *    tenantId - Institución del miembro.
+     *    userId   - Miembro que cancela.
+     *    reason   - Motivo opcional.
+     *
+     * Returns:
+     *
+     *    La suscripción tras la baja.
+     *
+     * Throws:
+     *
+     *    DomainException - 404 si no tiene suscripción abierta; 409 {@code BILLING_STATE} si la abierta espera la aprobación en PayPal.
      */
     public MemberSub cancelByMember(UUID tenantId, UUID userId, CancelReason reason) {
         List<MemberSub> open = subs.openAllOf(tenantId, userId);
@@ -797,6 +964,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: requestCancel
+     *
      * Baja con la intención primero (spec §4.1). En una transacción corta bajo el bloqueo de la fila: si no está abierta o ya tiene la
      * baja pedida, se devuelve tal cual y sin aviso; una PENDING del propio miembro (SELF) da 409 BILLING_STATE y la de otro origen se
      * deja como está; una que no cobra PayPal registra la baja confirmada y vence al instante; una de PayPal la registra pendiente.
@@ -807,6 +976,18 @@ public class MemberSubscriptionService implements Memberships {
      * {@link #retryPendingCancels} la reintenta. Los avisos salen tras el commit y una sola vez (solo quien registró la petición):
      * al miembro, «cancelada» si conserva el acceso (orígenes SELF y PAYPAL); a los administradores, «un miembro canceló» con el
      * motivo (origen SELF).
+     *
+     * Parameters:
+     *
+     *    s      - Suscripción a dar de baja.
+     *    origin - Quién la origina ({@link CancelOrigin}).
+     *    reason - Motivo opcional; nulo equivale a ninguno.
+     *    actor  - Usuario que la pidió, o nulo si fue el sistema.
+     *    note   - Nota interna.
+     *
+     * Returns:
+     *
+     *    La fila resultante, que puede seguir abierta (baja pendiente o con periodo pagado por delante) o haber vencido.
      */
     public MemberSub requestCancel(MemberSub s, CancelOrigin origin, CancelReason reason, UUID actor, String note) {
         CancelReason r = reason == null ? CancelReason.NONE : reason;
@@ -839,6 +1020,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: endNowAfterRefund
+     *
      * La institución reembolsó el último pago (spec §4.4): el acceso termina en el acto. Bajo el bloqueo de la fila y dentro de la
      * transacción del llamador (la del asiento del reembolso), la fila abierta vence y {@link MembershipChanged} sale tras el commit,
      * sin los avisos de vencimiento ni de baja (el miembro recibe el de la cancelación por la institución). La baja pedida sigue su
@@ -855,7 +1038,11 @@ public class MemberSubscriptionService implements Memberships {
         });
     }
 
-    /** Avisos de una baja recién registrada, ya fuera de la transacción. «Cancelada» solo si conserva el acceso: si venció, avisó {@link #expireNow}. */
+    /**
+     * Function: notifyCancelRequested
+     *
+     * Avisos de una baja recién registrada, ya fuera de la transacción. «Cancelada» solo si conserva el acceso: si venció, avisó {@link #expireNow}.
+     */
     private void notifyCancelRequested(MemberSub s, CancelOrigin origin, CancelReason reason) {
         // una sucesora cerrada sin cobrar: el miembro sigue con la cancelada y su fecha de fin (la del inicio de la sucesora)
         boolean keepsAccess = (s.status().open() || (s.succeedsId() != null && s.status() == SubscriptionStatus.CANCELLED)) && periodAhead(s, Instant.now());
@@ -868,6 +1055,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: cancelForSuspendedUser
+     *
      * Cuenta suspendida (spec §4.4): corta el cobro de cada suscripción abierta de PayPal del usuario en esa institución (puede haber
      * una sucesora). Las que ya tienen la baja pedida se dejan como están; una PENDING (checkout sin aprobar) no cobra y se cierra en
      * local como hace el repaso con las abandonadas: si PayPal la aprueba tarde, la conciliación la da de baja allí. Si ya cobró su primer
@@ -897,6 +1086,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: cancelForSuspendedTenant
+     *
      * Institución suspendida (spec §4.5): registra en una sola sentencia la baja (origen TENANT_SUSPENDED, pendiente de confirmar) de
      * todas sus membresías que cobra PayPal y aún no la tenían, y avisa a cada miembro marcado. No llama a PayPal: el tic de reintento
      * de bajas las pide (500 por pasada). Las filas conservan su periodo: si la institución se reactiva antes del fin, sus miembros
@@ -916,6 +1107,8 @@ public class MemberSubscriptionService implements Memberships {
     // ------------------------------------------------------------------ «Mantener mi suscripción» (spec §4.3)
 
     /**
+     * Function: keepable
+     *
      * La cancelada que se puede mantener entre las abiertas de un miembro: la más reciente ACTIVE o PAST_DUE con la baja pedida y al
      * menos {@link #KEEP_MIN_LEFT} de periodo por delante. Vacío si alguna abierta ACTIVE o PAST_DUE se renueva (sin baja pedida: ya hay
      * una sucesora aprobada o nunca canceló) o hay una sucesora aprobada sin empezar, aunque su baja esté pendiente en PayPal (nunca una
@@ -938,12 +1131,18 @@ public class MemberSubscriptionService implements Memberships {
     /** La sucesora aprobada (ACTIVE o PAST_DUE) de la suscripción indicada, si la hay. */
     public Optional<MemberSub> approvedSuccessorOf(MemberSub s) { return approvedSuccessor(s); }
 
-    /** Estado de la cuenta por la API pública de identity, bajo la institución de la fila (app_user tiene RLS). */
+    /**
+     * Function: accountSuspended
+     *
+     * Estado de la cuenta por la API pública de identity, bajo la institución de la fila (app_user tiene RLS).
+     */
     private boolean accountSuspended(MemberSub s) {
         return TenantContext.runAs(s.tenantId(), () -> accounts.findById(s.userId()).map(u -> u.status() == UserAccount.UserStatusView.SUSPENDED).orElse(false));
     }
 
     /**
+     * Function: confirmed
+     *
      * La baja ya consta en PayPal: se anota bajo el bloqueo y, si no le queda periodo pagado por delante, la fila vence. Solo tras una
      * confirmación de PayPal (cancelación aceptada, o PayPal ya sin cobrar).
      */
@@ -956,6 +1155,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: endIfNothingPaidAhead
+     *
      * Con la baja ya confirmada: una sucesora que nunca cobró se cierra ({@link #closeNotStarted}); sin periodo pagado por delante, la
      * fila vence en el acto (spec §4.1.4, sin gracia) si es PAST_DUE (ya no cobró) o no la cobra PayPal. Una ACTIVE de PayPal cuyo
      * periodo acaba de pasar no vence aquí (Ruling 15, como billing): PayPal pudo cobrar la renovación justo antes de la baja y su venta
@@ -974,6 +1175,8 @@ public class MemberSubscriptionService implements Memberships {
     // ------------------------------------------------------------------ reintento rápido de bajas (tic de billing, bajo su candado de sesión)
 
     /**
+     * Function: retryPendingCancels
+     *
      * Reintenta las bajas pendientes de confirmar en PayPal, las más antiguas primero. Por cada una se lee PayPal: si ya no cobra (o
      * no la conoce) se confirma; si sigue cobrando, se pide la baja y se confirma si PayPal la acepta. El fallo de una fila se registra
      * y la pasada sigue con la siguiente. Solo cuentan las caídas de PayPal ({@link PayPalGateway#outage}: sin respuesta, 5xx...): tras
@@ -1001,6 +1204,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: retryCancel
+     *
      * Reintenta una baja pendiente: si PayPal ya no la cobra (o no la conoce) o acepta la baja, se confirma. Si PayPal falla, lanza
      * (el llamador distingue caída de rechazo de la fila). No hace nada si ya no está pendiente.
      */
@@ -1035,7 +1240,11 @@ public class MemberSubscriptionService implements Memberships {
     /** Solo para pruebas: límite de filas por pasada (≥ 1). */
     void sweepLimit(int limit) { this.sweepLimit = Math.max(1, limit); }
 
-    /** Cada fila se marca barrida al final, cambie o no y aunque falle: la rotación avanza y ninguna acapara el límite. */
+    /**
+     * Function: sweepOne
+     *
+     * Cada fila se marca barrida al final, cambie o no y aunque falle: la rotación avanza y ninguna acapara el límite.
+     */
     private void sweepOne(MemberSub s, Instant now, Duration grace) {
         try {
             sweepStep(s, now, grace);
@@ -1044,7 +1253,11 @@ public class MemberSubscriptionService implements Memberships {
         }
     }
 
-    /** Fuera de toda transacción y de toda llamada a PayPal, ya soltados los bloqueos del paso. Un fallo aquí solo se registra. */
+    /**
+     * Function: markSwept
+     *
+     * Fuera de toda transacción y de toda llamada a PayPal, ya soltados los bloqueos del paso. Un fallo aquí solo se registra.
+     */
     private void markSwept(MemberSub s) {
         try {
             subs.markSwept(s.id());
@@ -1097,6 +1310,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: isDue
+     *
      * ¿Le toca vencer? PAGOPLUX (prepago) al pasar el fin, marcada o no y sin gracia: lo pagado termina ahí y nadie cobra después; FREE/MANUAL solo
      * si están marcadas y pasó el fin; PAYPAL con la baja pedida al pasar el fin, sin ella al pasar fin + gracia.
      */
@@ -1109,6 +1324,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: expireIfDue
+     *
      * Vence si le toca, sin tocar el estado local hasta confirmar en PayPal: sin marca se lee PayPal primero (ACTIVE ⇒ se aplica, estaba
      * renovada; SUSPENDED/CANCELLED/EXPIRED o desconocida ⇒ baja confirmada); con marca, baja confirmada. Sin confirmación, sigue abierta
      * y marcada para que el repaso reintente. Una prepago de PagoPlux nunca llama a PayPal: no hay nada que leer ni que cancelar fuera, y
@@ -1142,7 +1359,11 @@ public class MemberSubscriptionService implements Memberships {
         }));
     }
 
-    /** PayPal no confirmó una baja que pidió el sistema: queda abierta, marcada y pendiente (origen PLATFORM si no había petición). */
+    /**
+     * Function: keepOpenFlagged
+     *
+     * PayPal no confirmó una baja que pidió el sistema: queda abierta, marcada y pendiente (origen PLATFORM si no había petición).
+     */
     private MemberSub keepOpenFlagged(MemberSub cur) {
         return write(cur.tenantId(), () -> {
             MemberSub fresh = locked(cur);
@@ -1153,6 +1374,8 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     /**
+     * Function: abandonPending
+     *
      * PENDING abandonada (de más de 24 h; 48 h la de PagoPlux, {@link #pendingMaxAge}): si PayPal ya la aprobó o cerró, se concilia; si
      * sigue APPROVAL_PENDING o no existe, se cierra aquí sin baja (R12). Una de PagoPlux no tiene nada en PayPal: se cierra directamente.
      * Si entretanto se registró su primer cobro, {@link #closeNow} no la cierra y se devuelve PENDING (R6): la activa la conciliación.
@@ -1175,19 +1398,25 @@ public class MemberSubscriptionService implements Memberships {
         }));
     }
 
-    /** Estado de la institución por la API pública de tenancy (membership → tenancy; nunca al revés). */
+    /**
+     * Function: suspended
+     *
+     * Estado de la institución por la API pública de tenancy (membership → tenancy; nunca al revés).
+     */
     private boolean suspended(UUID tenantId) {
         return tenants.byId(tenantId).map(t -> t.status() == TenantStatus.SUSPENDED).orElse(false);
     }
 
     /**
+     * Function: cancelForSuspendedTenant
+     *
      * Institución suspendida (F2, spec §4.5), fila a fila desde el repaso: sus miembros no llegan al sitio, así que PayPal no debe
      * seguir cobrándoles. Una ACTIVE o PAST_DUE sin baja registra la misma baja que el oyente ({@link #requestCancel} con origen
      * TENANT_SUSPENDED, aviso incluido) y conserva su periodo. Una PENDING se cierra como en el repaso, tras pedir la baja en PayPal
      * fuera de toda transacción (si PayPal no la confirma sigue PENDING y el repaso reintenta). Si ya cobró su primer cobro, {@link #closeNow}
      * no la cierra (R6) y la fila sigue PENDING; pero la baja en PayPal ya se pidió ANTES de esa comprobación y no se deshace.
      *
-     * <p>En producción una venta implica que PayPal está ACTIVE: la baja prospera, {@code closeNow} se niega y, mientras la institución
+     * En producción una venta implica que PayPal está ACTIVE: la baja prospera, {@code closeNow} se niega y, mientras la institución
      * siga suspendida, cada repaso repite la baja, la lectura de PayPal y el aviso. La fila acaba cuando una conciliación lee CANCELLED (el
      * aviso {@code BILLING.SUBSCRIPTION.CANCELLED} de esa baja, o el repaso si se reactiva la institución): {@link #remoteEnded} la cierra
      * con la venta acreditada, sin periodo y sin reembolso (el mismo final que antes de la guarda de R6) y deja un aviso con ids para
@@ -1205,7 +1434,11 @@ public class MemberSubscriptionService implements Memberships {
         }));
     }
 
-    /** Aviso único «termina el …» de una marcada para terminar; marca y avisa bajo el bloqueo para que dos nodos no lo dupliquen. */
+    /**
+     * Function: markExpiring
+     *
+     * Aviso único «termina el …» de una marcada para terminar; marca y avisa bajo el bloqueo para que dos nodos no lo dupliquen.
+     */
     public MemberSub markExpiring(MemberSub s) {
         return emit(write(s.tenantId(), () -> {
             MemberSub fresh = locked(s);
@@ -1219,7 +1452,11 @@ public class MemberSubscriptionService implements Memberships {
 
     // ------------------------------------------------------------------ utilidades
 
-    /** Transacción corta bajo la institución de la fila (app_user y matrícula tienen RLS; las tablas de cobros son globales). */
+    /**
+     * Function: write
+     *
+     * Transacción corta bajo la institución de la fila (app_user y matrícula tienen RLS; las tablas de cobros son globales).
+     */
     private <T> T write(UUID tenantId, Supplier<T> body) {
         return TenantContext.runAs(tenantId, () -> tx.execute(st -> body.get()));
     }
@@ -1238,13 +1475,21 @@ public class MemberSubscriptionService implements Memberships {
     /** ¿Le queda periodo pagado por delante? */
     private static boolean periodAhead(MemberSub s, Instant now) { return s.currentPeriodEnd() != null && s.currentPeriodEnd().isAfter(now); }
 
-    /** PENDING → ACTIVE de la cuenta del alta pública (sin plaza: PENDING ya cuenta). Una cuenta suspendida por el admin no se toca. */
+    /**
+     * Function: activateAccount
+     *
+     * PENDING → ACTIVE de la cuenta del alta pública (sin plaza: PENDING ya cuenta). Una cuenta suspendida por el admin no se toca.
+     */
     private void activateAccount(UUID userId) {
         accounts.findById(userId).filter(u -> u.status() == UserAccount.UserStatusView.PENDING)
                 .ifPresent(u -> accounts.update(userId, null, null, null, UserAccount.UserStatusView.ACTIVE, null));
     }
 
-    /** Baja en PayPal que propaga el fallo; no es error que ya no cobre (CANCELLED, EXPIRED, APPROVAL_PENDING o desconocida). */
+    /**
+     * Function: cancelStrict
+     *
+     * Baja en PayPal que propaga el fallo; no es error que ya no cobre (CANCELLED, EXPIRED, APPROVAL_PENDING o desconocida).
+     */
     private void cancelStrict(MemberSub s, String reason) {
         if (s.source() != MemberSource.PAYPAL || s.paypalSubscriptionId() == null) return;
         try {
@@ -1291,7 +1536,11 @@ public class MemberSubscriptionService implements Memberships {
         return o.sub();
     }
 
-    /** {@link MembershipChanged} tras el commit (los oyentes leen lo confirmado en una transacción nueva); sin transacción, ya. */
+    /**
+     * Function: changed
+     *
+     * {@link MembershipChanged} tras el commit (los oyentes leen lo confirmado en una transacción nueva); sin transacción, ya.
+     */
     private void changed(MemberSub s) {
         MembershipChanged event = new MembershipChanged(s.tenantId(), s.userId());
         afterCommit(() -> events.publishEvent(event));

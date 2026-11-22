@@ -6,20 +6,47 @@ import { markComplete, progressKey, sendBeat } from './api';
 import { ProgressTracker } from './tracker';
 import type { CourseProgress, ItemProgress } from './types';
 
-/** Sustituye (o añade) el progreso de un ítem conservando el resto. */
+/**
+ * File: progress/hooks.ts
+ *
+ * Hooks del progreso del estudiante en un curso: lectura, latidos de reproducción y marcado al abrir.
+ */
+
+/**
+ * Function: patchItem
+ *
+ * Sustituye (o añade) el progreso de un ítem conservando el resto.
+ */
 function patchItem(items: ItemProgress[] | undefined, next: ItemProgress): ItemProgress[] {
   const list = items ?? [];
   return list.some((i) => i.itemId === next.itemId) ? list.map((i) => (i.itemId === next.itemId ? { ...i, position: next.position, completed: next.completed } : i)) : [...list, next];
 }
 
-/** Mi progreso en el curso. `tracked=false` (quien edita o no está matriculado) significa que no se envían latidos. */
+/**
+ * Function: useCourseProgress
+ *
+ * Mi progreso en el curso. `tracked=false` (quien edita o no está matriculado) significa que no se envían latidos.
+ */
 export function useCourseProgress(courseId: string | undefined, enabled = true) {
   return useApiQuery<CourseProgress>(progressKey(courseId ?? ''), `tenant/courses/${courseId ?? ''}/progress`, { enabled: enabled && !!courseId, staleTime: 30_000 });
 }
 
 /**
+ * Function: useProgressBeacon
+ *
  * Manejadores para un reproductor. Con `enabled=false` no hacen nada. Un latido fallido se descarta (el progreso nunca rompe la
- * reproducción); al ocultar la pestaña se envía lo pendiente con `keepalive`.
+ * reproducción); al ocultar la pestaña se envía lo pendiente con `keepalive`. Cada respuesta del servidor se pone en la caché del progreso del curso (para reanudar en la posición correcta) y, solo al
+ * pasar a completado, se invalida para releer los totales.
+ *
+ * Parameters:
+ *
+ *    courseId - Curso del ítem.
+ *    itemId   - Ítem que se reproduce.
+ *    enabled  - Falso para no medir nada.
+ *
+ * Returns:
+ *
+ *    `onTick(time, duration?)` y `onStop(time?)`, para el reproductor.
  */
 export function useProgressBeacon(courseId: string | undefined, itemId: string, enabled: boolean) {
   const qc = useQueryClient();
@@ -55,7 +82,11 @@ export function useProgressBeacon(courseId: string | undefined, itemId: string, 
   return { onTick, onStop };
 }
 
-/** Archivo o enlace: al abrir el ítem se marca completado (una sola vez por montaje). */
+/**
+ * Function: useCompleteOnOpen
+ *
+ * Archivo o enlace: al abrir el ítem se marca completado (una sola vez por montaje).
+ */
 export function useCompleteOnOpen(courseId: string | undefined, itemId: string, enabled: boolean) {
   const qc = useQueryClient();
   useEffect(() => {

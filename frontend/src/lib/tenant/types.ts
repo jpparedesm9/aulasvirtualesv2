@@ -1,8 +1,24 @@
 import type { Entitlement } from '@/lib/billing/types';
 import type { ThemeTokens } from '@/lib/theme/schema';
 
+/**
+ * File: types.ts
+ *
+ * Tipos compartidos de institución, tema, usuario actual y errores del backend.
+ */
+
+/**
+ * Type: TenantStatus
+ *
+ * Estado de una institución en el backend.
+ */
 export type TenantStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED';
 
+/**
+ * Interface: TenantInfo
+ *
+ * Institución resuelta por host (`GET /api/public/tenant`).
+ */
 export interface TenantInfo {
   id: string;
   slug: string;
@@ -16,6 +32,11 @@ export interface TenantInfo {
   storage: { publicBaseUrl: string; uploadOrigin: string };
 }
 
+/**
+ * Interface: ResolvedTheme
+ *
+ * Tema efectivo de la institución (`GET /api/public/theme`): tokens ya fusionados con los overrides, logos y CSS propio.
+ */
 export interface ResolvedTheme {
   themeCode: string;
   tokens: ThemeTokens;
@@ -25,6 +46,12 @@ export interface ResolvedTheme {
   version: number;
 }
 
+/**
+ * Interface: MeResponse
+ *
+ * Usuario actual (`GET /api/auth/me`): `kind` distingue usuario de institución de usuario de plataforma; `capabilities` alimenta
+ * <hasCapability>.
+ */
 export interface MeResponse {
   id: string;
   kind: 'USER' | 'PLATFORM';
@@ -41,7 +68,12 @@ export interface MeResponse {
   nationalId: string | null;
 }
 
-/** RFC 9457 tal como lo emite el backend (ProblemAdvice). */
+/**
+ * Interface: Problem
+ *
+ * RFC 9457 tal como lo emite el backend (ProblemAdvice). Además de los campos estándar, `code` identifica el error de dominio y
+ * el resto de propiedades opcionales son datos específicos de cada código (cuotas, retiros, PagoPlux, reuniones...). Ver <parseProblem>.
+ */
 export interface Problem {
   type?: string;
   title?: string;

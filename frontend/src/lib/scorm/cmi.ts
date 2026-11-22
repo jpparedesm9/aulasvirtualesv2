@@ -1,6 +1,8 @@
 import type { LaunchView, ScoStatus } from './types';
 
 /**
+ * File: scorm/cmi.ts
+ *
  * Lo que el aula sabe del CMI de un módulo durante una visita: el del lanzamiento más lo que el módulo guardó después. Sirve para volver a
  * un módulo ya visitado (`navigate`) o recargar la contenedora sin perder lo hecho en esta visita, y para el estado del índice. Imita lo
  * mínimo de `CmiNormalizer.launchCmi` del backend: `session_time` es de solo escritura (no vuelve al módulo) y `entry` se recalcula.
@@ -11,7 +13,13 @@ type Version = LaunchView['version'];
 const WRITE_ONLY = new Set(['cmi.core.session_time', 'cmi.session_time']);
 const present = (v: string | undefined) => v != null && v.trim() !== '';
 
-/** El CMI tras aplicar `changes` (solo elementos `cmi.*`), con `entry` como lo calcularía el lanzamiento. */
+/**
+ * Function: mergeCmi
+ *
+ * El CMI tras aplicar `changes` (solo elementos `cmi.*`), con `entry` como lo calcularía el lanzamiento: `resume` si el módulo salió con
+ * `suspend` o, sin salida declarada, si guardó datos de suspensión o ubicación; si no, vacío. Los elementos de solo escritura
+ * (`session_time`) no se guardan.
+ */
 export function mergeCmi(version: Version, cmi: Record<string, string>, changes: Record<string, string>): Record<string, string> {
   const out = { ...cmi };
   let changed = false;
@@ -28,7 +36,11 @@ export function mergeCmi(version: Version, cmi: Record<string, string>, changes:
   return out;
 }
 
-/** El estado de un módulo que ya guardó algo (nunca `NOT_STARTED`), con el mismo mapeo que el backend. */
+/**
+ * Function: scoStatus
+ *
+ * El estado de un módulo que ya guardó algo (nunca `NOT_STARTED`), con el mismo mapeo que el backend.
+ */
 export function scoStatus(version: Version, cmi: Record<string, string>): ScoStatus {
   if (version === '1.2') {
     switch (cmi['cmi.core.lesson_status']) {

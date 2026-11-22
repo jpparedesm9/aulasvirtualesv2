@@ -29,6 +29,22 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Class: CatalogService
+ *
+ * Catálogo de la institución: categorías (árbol), cursos y su visibilidad. Implementa {@link Courses} para los demás módulos.
+ *
+ * Cada categoría y cada curso tiene un nodo en el árbol de contextos de permisos ({@code permissions.createNode}); mover uno mueve su
+ * nodo, y borrarlo borra el nodo y con él las asignaciones de rol. Los permisos se evalúan en el nodo del recurso (o en el del padre
+ * al crear).
+ *
+ * About:
+ *
+ *    - Un curso con periodo cerrado es de solo lectura: las escrituras fallan con {@code COURSE_READ_ONLY} DESPUÉS de comprobar el
+ *      permiso ({@link #requireWritable}).
+ *    - Publica {@code CourseCreated}, {@code CourseVisibilityChanged} y {@code CourseDeleted} para que otros módulos reaccionen
+ *      (matrículas por defecto, matrícula por membresía, limpieza de S3).
+ */
 @Service
 @Transactional
 public class CatalogService implements Courses {
@@ -50,6 +66,12 @@ public class CatalogService implements Courses {
 
     // ------------------------------------------------------------------ categorías
 
+    /**
+     * Function: listCategories
+     *
+     * Categorías de la institución. Exige {@code course:browse}; quien no tiene {@code category:manage} no recibe las ocultas ni las que
+     * cuelgan de una oculta.
+     */
     @Transactional(readOnly = true)
     public List<CourseCategory> listCategories() {
         UUID me = userId();
@@ -60,6 +82,15 @@ public class CatalogService implements Courses {
         return all.stream().filter(c -> !hidden.contains(c.getId())).toList();
     }
 
+    /**
+     * Function: createCategory
+     *
+     * Crea una categoría bajo otra o en la raíz. Exige {@code category:manage} en el nodo del padre (o en el de sistema para la raíz).
+     *
+     * Throws:
+     *
+     *    DomainException con {@code CONFLICT} si el {@code id_number} ya existe.
+     */
     public CourseCategory createCategory(UUID parentId, String name, String idNumber, String description, Boolean visible, Integer sortOrder) {
         UUID me = userId();
         CourseCategory parent = parentId == null ? null : category(parentId);
@@ -77,6 +108,16 @@ public class CatalogService implements Courses {
         return categories.saveAndFlush(c);
     }
 
+    /**
+     * Function: updateCategory
+     *
+     * Edita una categoría; los campos nulos no cambian. Para moverla se da {@code newParentId} o {@code moveToRoot}: exige
+     * {@code category:manage} también en el destino y mueve el nodo de permisos.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code CONFLICT} si el {@code id_number} está en uso o la categoría se pone como su propio padre.
+     */
     public CourseCategory updateCategory(UUID id, String name, String idNumber, String description, Boolean visible,
                                          Integer sortOrder, UUID newParentId, boolean moveToRoot) {
         UUID me = userId();
@@ -103,6 +144,15 @@ public class CatalogService implements Courses {
         return categories.saveAndFlush(c);
     }
 
+    /**
+     * Function: deleteCategory
+     *
+     * Borra la categoría y su nodo de permisos. Exige {@code category:manage}.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code CONFLICT} si tiene subcategorías o cursos.
+     */
     public void deleteCategory(UUID id) {
         CourseCategory c = category(id);
         requireCapability(userId(), Capabilities.CATEGORY_MANAGE, c.getNodeId());
@@ -114,6 +164,17 @@ public class CatalogService implements Courses {
 
     // ------------------------------------------------------------------ cursos
 
+    /**
+     * Function: createCourse
+     *
+     * Crea un curso (en una categoría o en la raíz) con su nodo de permisos y publica {@code CourseCreated}. Exige {@code course:create}
+     * en el nodo del padre.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code CONFLICT} si el nombre corto (sin distinguir mayúsculas) o el {@code id_number} ya existen, también ante
+     *    una carrera con otro alta del mismo código, o {@code VALIDATION} si el fin no es posterior al inicio.
+     */
     public Course createCourse(UUID categoryId, String shortName, String fullName, String idNumber, String summary,
                                Boolean visible, Instant startAt, Instant endAt) {
         UUID me = userId();
@@ -144,9 +205,16 @@ public class CatalogService implements Courses {
 
     private static final Set<String> GROUP_MODES = Set.of("NONE", "VISIBLE", "SEPARATE");
 
-    /** Campos nulos = sin cambio. {@code clearPeriod} quita el periodo (y gana sobre {@code periodId});
-     * {@code clearHours} quita las horas (y gana sobre {@code hours}).
-     * Orden: permisos (403), después 409 {@code COURSE_READ_ONLY} si el periodo del curso está cerrado. */
+    /**
+     * Function: updateCourse
+     *
+     * Edita un curso. Campos nulos = sin cambio. {@code clearPeriod} quita el periodo (y gana sobre {@code periodId}); {@code clearHours}
+     * quita las horas (y gana sobre {@code hours}); las fechas solo se tocan con {@code datesGiven}.
+     *
+     * Orden de comprobaciones: permiso {@code course:update} (403) y, si cambia de categoría, {@code course:create} en el destino; después
+     * 409 {@code COURSE_READ_ONLY} si el periodo del curso está cerrado. Asignar un periodo cerrado es {@code PERIOD_CLOSED}. Si cambia la
+     * visibilidad publica {@code CourseVisibilityChanged}.
+     */
     public Course updateCourse(UUID id, String shortName, String fullName, String idNumber, String summary, Boolean visible,
                                Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot,
                                UUID periodId, boolean clearPeriod, BigDecimal hours, boolean clearHours) {
@@ -202,6 +270,11 @@ public class CatalogService implements Courses {
         return saved;
     }
 
+    /**
+     * Function: setGroupMode
+     *
+     * Cambia el modo de paralelos del curso. No comprueba permisos ni el solo-lectura: quien llama lo hace.
+     */
     @Override
     public void setGroupMode(UUID courseId, String groupMode) {
         if (groupMode == null || !GROUP_MODES.contains(groupMode)) throw new DomainException(ErrorCode.VALIDATION);
@@ -210,6 +283,13 @@ public class CatalogService implements Courses {
         courses.saveAndFlush(c);
     }
 
+    /**
+     * Function: deleteCourse
+     *
+     * Borra el curso. Exige {@code course:delete} y que no sea de solo lectura. Publica {@code CourseDeleted} ANTES de borrar (el material
+     * borra sus objetos de S3 y sus vídeos); matrículas, métodos y material caen por ON DELETE CASCADE y, con el nodo, las asignaciones de
+     * rol del curso.
+     */
     public void deleteCourse(UUID id) {
         Course c = course(id);
         requireCapability(userId(), Capabilities.COURSE_DELETE, c.getNodeId());
@@ -220,17 +300,33 @@ public class CatalogService implements Courses {
         permissions.deleteNode(c.getNodeId());     // y con el nodo, las asignaciones de rol del curso
     }
 
+    /**
+     * Class: CourseAccess
+     *
+     * Qué puede hacer el usuario actual sobre el curso ({@link #accessOf}). Las capabilities se evalúan en el nodo del curso.
+     */
     public record CourseAccess(boolean canUpdate, boolean canDelete, boolean canViewEnrolments, boolean canManageEnrolments,
                                boolean canConfigureEnrolments, boolean canManageGroups, boolean readOnly, boolean canViewAsEditor,
                                boolean canIssueCertificates, boolean canGrade, boolean canViewAllGrades) { }
 
-    /** Qué puede hacer el usuario actual sobre el curso (las capabilities se evalúan en el nodo del curso).
-     * En un curso de solo lectura las escrituras valen {@code false}; ver matrículas no cambia. {@code canViewAsEditor}: tiene
-     * {@code course:update} en el curso aunque el periodo esté cerrado; decide solo lecturas (ver el contenido y los borradores como
-     * editor sin estar matriculado), no concede ninguna escritura. Sin periodo cerrado coincide con {@code canUpdate}.
-     * {@code canIssueCertificates}: {@code certificate:issue} en el curso; no depende del periodo (el visto bueno y la emisión siguen con
-     * el periodo cerrado, spec frente C §10). {@code canGrade} ({@code assignment:grade}) y {@code canViewAllGrades} ({@code grades:viewall}):
-     * abren la cuadrícula del libro, que es una lectura, así que tampoco bajan con el periodo (las celdas responden COURSE_READ_ONLY). */
+    /**
+     * Function: accessOf
+     *
+     * Qué puede hacer el usuario actual sobre el curso (las capabilities se evalúan en el nodo del curso). Falla con 404 si el curso le
+     * está oculto.
+     *
+     * En un curso de solo lectura las escrituras valen {@code false}; ver matrículas no cambia.
+     *
+     * About:
+     *
+     *    - {@code canViewAsEditor} - tiene {@code course:update} en el curso aunque el periodo esté cerrado; decide solo lecturas (ver el
+     *      contenido y los borradores como editor sin estar matriculado), no concede ninguna escritura. Sin periodo cerrado coincide con
+     *      {@code canUpdate}.
+     *    - {@code canIssueCertificates} - {@code certificate:issue} en el curso; no depende del periodo (el visto bueno y la emisión siguen
+     *      con el periodo cerrado, spec frente C §10).
+     *    - {@code canGrade} ({@code assignment:grade}) y {@code canViewAllGrades} ({@code grades:viewall}) - abren la cuadrícula del libro,
+     *      que es una lectura, así que tampoco bajan con el periodo (las celdas responden COURSE_READ_ONLY).
+     */
     @Transactional(readOnly = true)
     public CourseAccess accessOf(UUID id) {
         Course c = visibleCourse(id);
@@ -247,14 +343,22 @@ public class CatalogService implements Courses {
                 permissions.has(me, Capabilities.ASSIGNMENT_GRADE, n), permissions.has(me, Capabilities.GRADES_VIEWALL, n));
     }
 
-    /** ¿Está cerrado el periodo del curso? Un curso sin periodo no hace ninguna consulta. */
+    /**
+     * Function: isReadOnly
+     *
+     * Indica si el periodo del curso está cerrado. Un curso sin periodo no hace ninguna consulta.
+     */
     @Transactional(readOnly = true)
     public boolean isReadOnly(Course c) {
         if (c.getPeriodId() == null) return false;
         return periods.findById(c.getPeriodId()).map(p -> p.getStatus() == AcademicPeriod.Status.CLOSED).orElse(false);
     }
 
-    /** Ids de los cursos de solo lectura entre {@code list}: una sola consulta, y ninguna si ningún curso tiene periodo. */
+    /**
+     * Function: readOnlyOf
+     *
+     * Ids de los cursos de solo lectura entre {@code list}: una sola consulta, y ninguna si ningún curso tiene periodo.
+     */
     @Transactional(readOnly = true)
     public Set<UUID> readOnlyOf(Collection<Course> list) {
         if (list.stream().allMatch(c -> c.getPeriodId() == null)) return Set.of();
@@ -263,7 +367,15 @@ public class CatalogService implements Courses {
                 .map(Course::getId).collect(Collectors.toSet());
     }
 
-    /** Curso visible para el usuario actual: 404 si está oculto y no tiene {@code course:viewhidden} sobre él. */
+    /**
+     * Function: visibleCourse
+     *
+     * Curso visible para el usuario actual.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code NOT_FOUND} si está oculto y no tiene {@code course:viewhidden} sobre él.
+     */
     @Transactional(readOnly = true)
     public Course visibleCourse(UUID id) {
         Course c = course(id);
@@ -272,6 +384,26 @@ public class CatalogService implements Courses {
         return c;
     }
 
+    /**
+     * Function: searchCourses
+     *
+     * Búsqueda paginada de cursos. Exige {@code course:browse}; los ocultos solo salen si se pide {@code includeHidden} y se tiene
+     * {@code course:viewhidden} (en la institución, no por curso).
+     *
+     * Parameters:
+     *
+     *    query                - Texto a buscar (se escapan {@code %}, {@code _} y {@code \}).
+     *    categoryId           - Categoría a filtrar, o nulo para todas.
+     *    includeSubcategories - Incluye el subárbol de {@code categoryId}.
+     *    includeHidden        - Pide ver los ocultos.
+     *    period               - Ausente o {@code current}: sin periodo más periodos activos; {@code all}: todos; {@code none}: sin periodo; o
+     *                           el id de un periodo.
+     *    pageable             - Paginación.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code VALIDATION} si {@code period} no es ninguno de los valores anteriores ni un UUID.
+     */
     @Transactional(readOnly = true)
     public Page<Course> searchCourses(String query, UUID categoryId, boolean includeSubcategories, boolean includeHidden,
                                       String period, Pageable pageable) {
@@ -300,7 +432,12 @@ public class CatalogService implements Courses {
                 filterPeriods, withoutPeriod, periodIds.isEmpty() ? Set.of(UUID.randomUUID()) : periodIds, pageable);
     }
 
-    /** Cursos por id (p. ej. «mis cursos»): oculta los no visibles salvo que el usuario pueda verlos. */
+    /**
+     * Function: coursesByIds
+     *
+     * Cursos por id (p. ej. «mis cursos»). Devuelve los que existen tal cual: NO filtra los ocultos (quien llama usa
+     * {@link #hiddenForAmong} o {@link #isHiddenFor}).
+     */
     @Transactional(readOnly = true)
     public List<Course> coursesByIds(Collection<UUID> ids) {
         if (ids.isEmpty()) return List.of();
@@ -399,6 +536,11 @@ public class CatalogService implements Courses {
 
     // ------------------------------------------------------------------ helpers
 
+    /**
+     * Function: isHiddenFor
+     *
+     * Oculto para el usuario: no tiene {@code course:viewhidden} sobre el curso y el curso está oculto estructuralmente.
+     */
     public boolean isHiddenFor(Course c, UUID userId) {
         if (permissions.has(userId, Capabilities.COURSE_VIEW_HIDDEN, c.getNodeId())) return false;
         return isStructurallyHidden(c);
@@ -423,7 +565,11 @@ public class CatalogService implements Courses {
         return out;
     }
 
-    /** Categorías ocultas o con algún ancestro oculto. */
+    /**
+     * Function: hiddenCategoryIds
+     *
+     * Categorías ocultas o con algún ancestro oculto (se sube por los padres con un tope de 64 niveles).
+     */
     private static Set<UUID> hiddenCategoryIds(List<CourseCategory> all) {
         Map<UUID, CourseCategory> byId = all.stream().collect(Collectors.toMap(CourseCategory::getId, Function.identity()));
         Set<UUID> hidden = new HashSet<>();

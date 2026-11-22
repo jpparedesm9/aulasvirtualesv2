@@ -13,6 +13,15 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.stereotype.Component;
 
+/**
+ * Class: PrincipalJwtConverter
+ *
+ * Convierte un JWT ya validado (firma y caducidad) en la autenticación de Spring Security con un {@code AuthenticatedPrincipal}.
+ * Aquí se aplica el aislamiento entre instituciones: la claim {@code tid} debe coincidir con la institución resuelta para la petición
+ * ({@code TenantContext}); un token de otra institución se rechaza. Un token {@code kind=platform} solo vale con {@code tid} de
+ * plataforma y si {@code app.platform.admin-api-enabled} lo permite, y recibe la autoridad {@code PLATFORM_ADMIN}; el resto recibe
+ * {@code ROLE_USER}.
+ */
 @Component
 public class PrincipalJwtConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
@@ -22,6 +31,22 @@ public class PrincipalJwtConverter implements Converter<Jwt, AbstractAuthenticat
         this.adminApiEnabled = adminApiEnabled;
     }
 
+    /**
+     * Function: convert
+     *
+     * Parameters:
+     *
+     *    jwt - Token ya verificado.
+     *
+     * Returns:
+     *
+     *    La autenticación con el principal y sus autoridades.
+     *
+     * Throws:
+     *
+     *    InvalidBearerTokenException si {@code tid} o {@code sub} son ilegibles, si el token es de otra institución o si es de
+     *    plataforma y esta instancia no los acepta.
+     */
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {
         UUID tid;

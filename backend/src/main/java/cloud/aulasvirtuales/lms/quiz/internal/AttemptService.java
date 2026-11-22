@@ -50,14 +50,16 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: AttemptService
+ *
  * El intento (spec §7): empezar o retomar, guardar respuestas por secuencia, marcar, enviar y revisar, y la vista previa del personal.
  *
- * <p>Orden de bloqueos, el mismo en todas las escrituras: {@code course_item FOR KEY SHARE} (el borrado del ítem toma
+ * Orden de bloqueos, el mismo en todas las escrituras: {@code course_item FOR KEY SHARE} (el borrado del ítem toma
  * {@code FOR UPDATE}) → al empezar, {@code quiz_activity FOR SHARE} (la estructura y la configuración la toman {@code FOR UPDATE}) y un
  * bloqueo asesor por persona → la fila del intento {@code FOR UPDATE}. Toda escritura del estudiante pasa por
  * {@code requireWritable} (409 {@code COURSE_READ_ONLY}); leer un intento vencido lo envía igual, como la tarea periódica.
  *
- * <p>Un intento vencido ({@code now > deadline_at}) no admite respuestas (409 {@code QUIZ_ATTEMPT_CLOSED}) y se envía con lo guardado,
+ * Un intento vencido ({@code now > deadline_at}) no admite respuestas (409 {@code QUIZ_ATTEMPT_CLOSED}) y se envía con lo guardado,
  * con la hora límite como hora de envío; ese envío se confirma aunque la respuesta se rechace.
  */
 @Service
@@ -109,7 +111,11 @@ public class AttemptService {
 
     // ------------------------------------------------------------------ el estudiante
 
-    /** Antes de contestar envía el intento en curso si ya venció: nunca sale como {@code inProgressAttemptId} y cuenta en la nota. */
+    /**
+     * Function: me
+     *
+     * Antes de contestar envía el intento en curso si ya venció: nunca sale como {@code inProgressAttemptId} y cuenta en la nota.
+     */
     public MeView me(UUID courseId, UUID itemId) {
         Ctx ctx = access.requireAttempter(courseId);
         requireVisible(courseId, itemId);
@@ -135,6 +141,8 @@ public class AttemptService {
     }
 
     /**
+     * Function: start
+     *
      * Empieza o retoma el intento del estudiante. Comprueba en el orden de spec §7: estudiante (403), ítem visible (404), curso
      * escribible (409), ventana (409 {@code QUIZ_NOT_OPEN}), intentos (409 {@code QUIZ_NO_ATTEMPTS_LEFT}) y clave (403
      * {@code QUIZ_PASSWORD}; tras 10 fallos en un minuto, 429 {@code RATE_LIMITED}: {@link QuizPasswordThrottle}); retomar el que está en curso no vuelve a mirar ventana, intentos ni clave.
@@ -167,7 +175,11 @@ public class AttemptService {
         });
     }
 
-    /** Guarda la respuesta de una pregunta si {@code seq} es mayor que la guardada; si no, 409 {@code QUIZ_STALE_ANSWER} con la actual. */
+    /**
+     * Function: answer
+     *
+     * Guarda la respuesta de una pregunta si {@code seq} es mayor que la guardada; si no, 409 {@code QUIZ_STALE_ANSWER} con la actual.
+     */
     public void answer(UUID courseId, UUID itemId, UUID attemptId, int position, JsonNode body) {
         QuizInput in = new QuizInput(body);
         Response response = null;
@@ -214,6 +226,8 @@ public class AttemptService {
     }
 
     /**
+     * Function: submit
+     *
      * Envía el intento con lo guardado y lo corrige; idempotente: uno ya enviado devuelve su revisión, también en un curso de solo
      * lectura (reintentar no escribe nada).
      */
@@ -302,6 +316,8 @@ public class AttemptService {
     }
 
     /**
+     * Function: layout
+     *
      * El orden y las páginas del intento. Páginas: {@code ALL} una; {@code EACH} una por pregunta; {@code MANUAL} las de la estructura
      * (renumeradas desde 1). Barajar preguntas mezcla dentro de cada página (con {@code EACH}, todas), así los saltos manuales siguen
      * teniendo sentido. Cada pregunta guarda su foto y el orden de sus opciones.
@@ -346,6 +362,8 @@ public class AttemptService {
     }
 
     /**
+     * Function: submitBySystem
+     *
      * El envío automático de la tarea periódica ({@link QuizJobs}), en su propia transacción: bloquea ítem e intento y, si sigue en
      * curso, lo envía con lo guardado como {@link #finish} (la hora límite como hora de envío si venció; una vista previa sin eventos).
      * Sin permisos ni {@code requireWritable}: así se envían también los intentos de un curso de solo lectura (spec §7). Devuelve si
@@ -371,6 +389,8 @@ public class AttemptService {
     }
 
     /**
+     * Function: finish
+     *
      * Corrige con {@link Graders} y deja el intento {@code GRADED}, o {@code NEEDS_GRADING} si tiene ensayos. Los puntos de cada pregunta
      * son su fracción por su puntaje. Si no es de vista previa: completa el ítem en el progreso y publica {@link QuizAttemptSubmitted}
      * (y {@link QuizGradeChanged} si queda calificado). Quien llama ya tiene el intento bloqueado y en curso.
@@ -407,6 +427,8 @@ public class AttemptService {
     private interface Write<T> { T apply(Attempt locked, Instant now); }
 
     /**
+     * Function: write
+     *
      * Una escritura del dueño sobre su intento en curso: dueño (404), curso escribible (409), bloqueos, y si ya no está en curso o venció
      * (en ese caso lo envía, y el envío se confirma), 409 {@code QUIZ_ATTEMPT_CLOSED} después de la transacción.
      */

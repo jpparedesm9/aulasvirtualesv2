@@ -2,6 +2,14 @@ package cloud.aulasvirtuales.lms.access;
 
 import java.util.List;
 
+/**
+ * Class: Capabilities
+ *
+ * Catálogo de códigos de capacidad (permisos) de la plataforma, con forma {@code área:acción}. Son las cadenas que se usan en
+ * {@code @PreAuthorize("@perm.has('...')")} y en {@link Permissions}. Una capacidad nueva debe añadirse a {@link #ALL} (el rol
+ * administrador las recibe todas), a los roles por defecto que corresponda y a una migración que la inserte en la tabla
+ * {@code capability} y la conceda a las instituciones ya creadas.
+ */
 public final class Capabilities {
     private Capabilities() { }
     public static final String TENANT_SETTINGS_MANAGE = "tenant:settings:manage";
@@ -59,6 +67,11 @@ public final class Capabilities {
     public static final String FORUM_MODERATE = "forum:moderate";
     public static final String FORUM_REOPEN = "forum:reopen";
 
+    /**
+     * Constant: ALL
+     *
+     * Todas las capacidades de la plataforma; son las que recibe el rol de administrador al crear una institución.
+     */
     public static final List<String> ALL = List.of(TENANT_SETTINGS_MANAGE, TENANT_DOMAINS_MANAGE, TENANT_THEME_MANAGE,
             USERS_VIEW, USERS_MANAGE, ROLES_MANAGE, ASSETS_UPLOAD,
             COURSE_BROWSE, COURSE_VIEW, COURSE_VIEW_HIDDEN, COURSE_CREATE, COURSE_UPDATE, COURSE_DELETE, CATEGORY_MANAGE,

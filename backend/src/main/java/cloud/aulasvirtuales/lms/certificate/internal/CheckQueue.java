@@ -14,6 +14,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: CheckQueue
+ *
  * Cola de personas a re-evaluar ({@code certificate_check}) y hasta dónde llegó el barrido de cierres ({@code certificate_sweep}), con
  * RLS forzada. Solo encola un acto sobre la persona (spec frente C §4.6): {@link CertificateTriggers} y el barrido de
  * {@link CertificateJobs}; ninguna ruta del personal.

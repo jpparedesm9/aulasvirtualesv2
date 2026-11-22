@@ -24,6 +24,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: CertificateTriggers
+ *
  * Los actos sobre la persona que pueden hacerla cumplir (spec frente C §4.6, frente E §10, E2 §9) la encolan para re-evaluarla: completar
  * un ítem, entregar, ser calificada o que le devuelvan una tarea calificada, enviar un intento de cuestionario o que cambie su nota en él,
  * terminar un intento de un paquete SCORM o que cambie su nota en él, un cambio de su nota en el libro (celda manual escrita,
@@ -32,7 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * el barrido de {@link CertificateJobs}. Nada
  * más encola: ningún cambio del personal sobre todo el curso (publicar un ítem, cerrar un bloque o el curso, cambiar la estructura;
  * ADR-0113): el libro no publica nada para esos.
- * <p>
+ *
  * Los actos que publican dentro de su transacción encolan en ella (la fila queda con el acto, o con él se deshace: un cambio que se
  * deshace nunca deja a nadie en la cola), pero tras un {@code SAVEPOINT}: si encolar falla se vuelve al punto de guardado, se registra y
  * el acto sigue (la persona esperará a su próximo acto o a «Emitir a todos»). {@link MeetingJoined} se publica sin transacción: se

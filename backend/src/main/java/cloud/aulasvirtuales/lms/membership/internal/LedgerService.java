@@ -18,6 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: LedgerService
+ *
  * Libro mayor de la institución (spec B §4.5, «dinero correcto» §4.1): de solo añadir. Una venta entra NETA: el bruto ({@code SALE}) menos
  * la tarifa del procesador ({@code PROCESSOR_FEE}) y la comisión de la plataforma ({@code SALE_COMMISSION}), los tres disponibles tras
  * {@code billing.hold_days}; reembolsos y disputas restan al instante, nunca más que el pago, y devuelven la parte proporcional de la
@@ -26,6 +28,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class LedgerService implements Ledger {
 
+    /**
+     * Constants: Tipos de asiento
+     *
+     *    SALE              - Bruto de una venta, positivo.
+     *    PROCESSOR_FEE     - Tarifa del procesador, negativa.
+     *    SALE_COMMISSION   - Comisión de la plataforma, negativa.
+     *    COMMISSION_REFUND - Parte de la comisión que se devuelve con un reembolso, positiva.
+     *    REFUND            - Reembolso, negativo, disponible ya.
+     *    REVERSAL          - Reversión o disputa, negativa, disponible ya.
+     *    ADJUSTMENT        - Corrección manual auditada, con signo.
+     */
     public static final String SALE = "SALE";
     public static final String PROCESSOR_FEE = "PROCESSOR_FEE";
     public static final String SALE_COMMISSION = "SALE_COMMISSION";
@@ -34,6 +47,8 @@ public class LedgerService implements Ledger {
     public static final String REVERSAL = "REVERSAL";
     public static final String ADJUSTMENT = "ADJUSTMENT";
     /**
+     * Constant: AVAILABLE_NOW
+     *
      * Fecha de disponibilidad de todo asiento que cuenta de inmediato (reembolso, reversión, devolución de comisión, ajuste): una
      * constante y no el reloj de la JVM, que podría ir por delante del de la base de datos y dejarlo «pendiente».
      */
@@ -48,8 +63,26 @@ public class LedgerService implements Ledger {
     }
 
     /**
+     * Function: recordSale
+     *
      * Asientos de la venta: bruto, tarifa y comisión, con la misma fecha de disponibilidad; se omite el de importe 0. Idempotente por
      * (pago, tipo). Va en la misma transacción que la inserción del pago. {@code true} si se escribió algún asiento.
+     *
+     * Parameters:
+     *
+     *    tenantId   - Institución que vende.
+     *    paymentId  - {@code billing_payment.id} de la venta.
+     *    grossCents - Bruto cobrado.
+     *    charges    - Tarifa y comisión fijadas al vender.
+     *    paidAt     - Hora del cobro; la disponibilidad es esa hora más {@code billing.hold_days}.
+     *
+     * Returns:
+     *
+     *    Verdadero si se escribió algún asiento.
+     *
+     * Throws:
+     *
+     *    IllegalArgumentException - Si el bruto es negativo o el neto resulta negativo.
      */
     @Transactional
     public boolean recordSale(UUID tenantId, UUID paymentId, int grossCents, SaleCharges charges, Instant paidAt) {
@@ -66,6 +99,8 @@ public class LedgerService implements Ledger {
     }
 
     /**
+     * Function: recordReversal
+     *
      * Reembolso o reversión de {@code amountCents} (positivo), disponible ya; el saldo puede quedar negativo. El débito se limita a lo
      * que queda por reembolsar del pago (bruto menos los {@code REFUND} y {@code REVERSAL} ya asentados, con referencia o sin ella).
      * La comisión se devuelve sobre el ACUMULADO: {@code round(comisión × (ya reembolsado + débito) / bruto) − comisión ya devuelta}
@@ -73,14 +108,33 @@ public class LedgerService implements Ledger {
      * exactamente su comisión, sin céntimos perdidos por redondear cada parcial. Va dentro de la transacción del webhook, con la fila del pago ya bloqueada: dos
      * reembolsos simultáneos no ven el mismo resto.
      *
-     * @return centavos debitados; 0 si la referencia ya estaba asentada o no queda nada por reembolsar
+     * Parameters:
+     *
+     *    tenantId    - Institución dueña del pago.
+     *    paymentId   - Pago reembolsado.
+     *    kind        - {@code REFUND} o {@code REVERSAL}.
+     *    amountCents - Importe pedido, positivo.
+     *    externalRef - Referencia en la pasarela (id del reembolso); da la idempotencia.
+     *    charges     - Bruto y comisión del pago.
+     *
+     * Returns:
+     *
+     *    Centavos debitados; 0 si la referencia ya estaba asentada o no queda nada por reembolsar.
+     *
+     * Throws:
+     *
+     *    IllegalArgumentException - Si el tipo no es {@code REFUND} ni {@code REVERSAL}, el importe no es positivo o falta la referencia.
      */
     @Transactional
     public long recordReversal(UUID tenantId, UUID paymentId, String kind, long amountCents, String externalRef, MembershipPayments.PaymentCharges charges) {
         return recordReversal(tenantId, paymentId, kind, amountCents, externalRef, charges, null);
     }
 
-    /** Como {@link #recordReversal(UUID, UUID, String, long, String, MembershipPayments.PaymentCharges)}, con una nota en el asiento del débito (el reembolso manual del portal). */
+    /**
+     * Function: recordReversal
+     *
+     * Como {@link #recordReversal(UUID, UUID, String, long, String, MembershipPayments.PaymentCharges)}, con una nota en el asiento del débito (el reembolso manual del portal).
+     */
     @Transactional
     public long recordReversal(UUID tenantId, UUID paymentId, String kind, long amountCents, String externalRef, MembershipPayments.PaymentCharges charges,
                                String note) {
@@ -99,23 +153,57 @@ public class LedgerService implements Ledger {
         return debit;
     }
 
-    /** {@code comisión × reembolsado / bruto}, redondeado mitad hacia arriba (todo no negativo; cabe en long: int × int). */
+    /**
+     * Function: commissionShare
+     *
+     * {@code comisión × reembolsado / bruto}, redondeado mitad hacia arriba (todo no negativo; cabe en long: int × int).
+      */
     static long commissionShare(MembershipPayments.PaymentCharges charges, long refundedCents) {
         long gross = charges.amountCents();
         if (gross <= 0 || charges.commissionCents() <= 0) return 0;
         return (2 * charges.commissionCents() * refundedCents + gross) / (2 * gross);
     }
 
-    /** Centavos ya reembolsados del pago (en positivo): sus {@code REFUND} y {@code REVERSAL}, con referencia o sin ella. */
+    /**
+     * Function: refundedCents
+     *
+     * Centavos ya reembolsados del pago (en positivo): sus {@code REFUND} y {@code REVERSAL}, con referencia o sin ella.
+     */
     public long refundedCents(UUID paymentId) { return -store.sumOfPayment(paymentId, REFUND, REVERSAL); }
 
-    /** ¿Ya hay un asiento de ese tipo con esa referencia externa (un reenvío del mismo reembolso)? */
+    /**
+     * Function: hasReference
+     *
+     * ¿Ya hay un asiento de ese tipo con esa referencia externa (un reenvío del mismo reembolso)?
+     */
     public boolean hasReference(String kind, String externalRef) { return store.hasReference(kind, externalRef); }
 
-    /** El pago y el importe del asiento de ese tipo con esa referencia externa, si lo hay (la referencia es única por tipo). */
+    /**
+     * Function: ofReference
+     *
+     * El pago y el importe del asiento de ese tipo con esa referencia externa, si lo hay (la referencia es única por tipo).
+     */
     public java.util.Optional<LedgerStore.Referenced> ofReference(String kind, String externalRef) { return store.ofReference(kind, externalRef); }
 
-    /** Corrección auditada (con nota obligatoria): la única forma de enmendar el libro mayor. Disponible ya. */
+    /**
+     * Function: recordAdjustment
+     *
+     * Corrección auditada (con nota obligatoria): la única forma de enmendar el libro mayor. Disponible ya.
+     *
+     * Parameters:
+     *
+     *    tenantId    - Institución cuyo saldo se corrige.
+     *    amountCents - Importe firmado en centavos.
+     *    note        - Motivo; obligatorio.
+     *
+     * Returns:
+     *
+     *    El id del asiento.
+     *
+     * Throws:
+     *
+     *    IllegalArgumentException - Si la nota falta o está en blanco.
+     */
     @Transactional
     public UUID recordAdjustment(UUID tenantId, long amountCents, String note) {
         if (note == null || note.isBlank()) throw new IllegalArgumentException("note");
@@ -130,7 +218,11 @@ public class LedgerService implements Ledger {
     @Override
     public LedgerBalance balance(UUID tenantId) { return store.balance(tenantId); }
 
-    /** Los últimos {@code months} meses UTC (el actual el último), con ceros donde no hubo asientos. */
+    /**
+     * Function: lastMonths
+     *
+     * Los últimos {@code months} meses UTC (el actual el último), con ceros donde no hubo asientos.
+      */
     public List<LedgerStore.MonthTotal> lastMonths(UUID tenantId, int months) {
         YearMonth first = YearMonth.now(ZoneOffset.UTC).minusMonths(months - 1L);
         Map<String, LedgerStore.MonthTotal> found = new HashMap<>();

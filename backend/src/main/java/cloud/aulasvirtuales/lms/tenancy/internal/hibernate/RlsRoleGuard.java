@@ -13,6 +13,8 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: RlsRoleGuard
+ *
  * Falla el arranque si el rol de runtime de la aplicación es superuser o tiene BYPASSRLS: en ese caso las
  * políticas RLS no se aplican y el aislamiento entre tenants queda desactivado en silencio.
  */
@@ -40,7 +42,18 @@ public class RlsRoleGuard implements ApplicationRunner {
         check(dataSource);
     }
 
-    /** Lanza IllegalStateException si el rol con el que abre conexión {@code ds} se salta la RLS. */
+    /**
+     * Function: check
+     *
+     * Parameters:
+     *
+     *    ds - Origen de datos a comprobar.
+     *
+     * Throws:
+     *
+     *    IllegalStateException si el rol con el que abre conexión {@code ds} se salta la RLS (superusuario o BYPASSRLS) o no se
+     *    pueden leer sus privilegios.
+     */
     static void check(DataSource ds) throws SQLException {
         try (Connection c = ds.getConnection(); Statement st = c.createStatement(); ResultSet rs = st.executeQuery(QUERY)) {
             if (!rs.next()) throw new IllegalStateException("Cannot determine the runtime DB role privileges");

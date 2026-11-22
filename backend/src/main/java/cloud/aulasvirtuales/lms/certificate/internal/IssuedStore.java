@@ -22,6 +22,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: IssuedStore
+ *
  * Certificados emitidos ({@code certificate}, RLS forzada); corre en la transacción en curso. El código es único en toda la instalación
  * y una institución no ve los de otra: el alta usa {@code ON CONFLICT (code) DO NOTHING} para que un choque no aborte la transacción.
  */

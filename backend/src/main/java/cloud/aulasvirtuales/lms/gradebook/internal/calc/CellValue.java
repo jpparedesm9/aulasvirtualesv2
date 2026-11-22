@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.gradebook.internal.calc;
 import java.math.BigDecimal;
 
 /**
+ * Class: CellValue
+ *
  * Nota de una persona en un ítem puntuable (spec frente E §4 y §5). Cuentan {@code GRADED} y {@code MISSED} (esta vale 0);
  * {@code PENDING} y {@code EXEMPT} no cuentan. {@code max} es el máximo del ítem (> 0); {@code points} solo se lee en {@code GRADED} y nunca
  * es negativo (puede pasar del máximo: puntos extra).

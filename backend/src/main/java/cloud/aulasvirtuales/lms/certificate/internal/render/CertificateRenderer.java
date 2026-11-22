@@ -35,6 +35,8 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
 /**
+ * Class: CertificateRenderer
+ *
  * Dibuja el PDF de un certificado (spec frente C §5.2–§5.3, §6.5): A4 horizontal, una página, fuentes Noto incrustadas (subconjunto)
  * y QR vectorial. Es puro: sin Spring, sin base de datos y sin más E/S que leer las fuentes empaquetadas; tampoco usa AWT (la imagen
  * del servidor no tiene fuentes del sistema). Determinista: fechas del PDF = {@code issuedOn} y {@code /ID} derivado del código, así
@@ -74,7 +76,11 @@ public final class CertificateRenderer {
 
     public CertificateRenderer() { }
 
-    /** El PDF del certificado. */
+    /**
+     * Function: render
+     *
+     * El PDF del certificado.
+     */
     public byte[] render(CertificateSnapshot s) {
         try (PDDocument doc = new PDDocument()) {
             Words words = Words.of(s.locale());

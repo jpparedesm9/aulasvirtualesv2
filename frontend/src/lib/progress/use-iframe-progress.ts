@@ -5,6 +5,8 @@ import {
 } from './iframe-protocols';
 
 /**
+ * Constant: IFRAME_ADAPTERS_ENABLED
+ *
  * Interruptor único de los adaptadores de iframe de terceros (YouTube y Bunny; el servicio de vídeo propio no depende de él). Sus protocolos postMessage no se han podido verificar contra los
  * reproductores reales (ver task-6-report): con `false` ningún iframe emite ni escucha nada y el resto del progreso (vídeo nativo,
  * archivo y enlace) no cambia.
@@ -13,7 +15,11 @@ export const IFRAME_ADAPTERS_ENABLED = true;
 
 export type IframeProtocol = 'youtube' | 'bunny' | 'video-service';
 
-/** Solo `video-service`: origen de entrega (filtro de los `message`) y avisos de token caducado y de fallo del reproductor. */
+/**
+ * Interface: IframeProgressOptions
+ *
+ * Solo `video-service`: origen de entrega (filtro de los `message`) y avisos de token caducado y de fallo del reproductor.
+ */
 export interface IframeProgressOptions {
   playerOrigin?: string | null;
   onTokenExpired?: (currentTime: number) => void;
@@ -22,14 +28,20 @@ export interface IframeProgressOptions {
 
 interface Beacon { onTick: (time: number, duration?: number) => void; onStop: (time?: number) => void }
 
-/** Origen destino de los mensajes: nunca `'*'`. YouTube es fijo; Bunny, el del propio `src` del iframe. */
+/**
+ * Function: targetOrigin
+ *
+ * Origen destino de los mensajes: nunca `'*'`. YouTube es fijo; Bunny, el del propio `src` del iframe.
+ */
 function targetOrigin(protocol: IframeProtocol, src: string | undefined): string | null {
   if (protocol === 'youtube') return YOUTUBE_ORIGIN;
   try { return src ? new URL(src).origin : null; } catch { return null; }
 }
 
 /**
- * Conecta un <iframe> de YouTube, Bunny o el servicio de vídeo con el latido: escucha sus `message` (solo los que vienen de su
+ * Function: useIframeProgress
+ *
+ * Conecta un iframe de YouTube, Bunny o el servicio de vídeo con el latido: escucha sus `message` (solo los que vienen de su
  * `contentWindow`) y, al cargar, le pide los eventos (el servicio de vídeo los emite sin suscripción y solo se aceptan del
  * `playerOrigin`). Con `active=false` no hace nada. Devuelve el `ref` y el `onLoad` que se pasan al `VideoFrame`.
  */

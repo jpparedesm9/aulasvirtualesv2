@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: SettingsService
+ *
  * Escala y nota mínima de un curso sobre el esquema de la institución (spec frente E §4: «un curso puede cambiar escala y nota mínima
  * si la institución lo permite»). El ajuste vive en la raíz del libro; nulo = hereda. {@link #effectiveScheme} es lo que debe usar quien
  * muestre notas de un curso.

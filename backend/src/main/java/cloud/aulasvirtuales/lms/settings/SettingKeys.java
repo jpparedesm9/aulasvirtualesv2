@@ -2,6 +2,14 @@ package cloud.aulasvirtuales.lms.settings;
 
 import java.util.List;
 
+/**
+ * Class: SettingKeys
+ *
+ * Claves de los ajustes de plataforma editables en caliente, agrupadas por integración (almacenamiento R2, cuotas de material, Bunny,
+ * servicio de vídeo, IA, correo, PayPal, cobros, PagoPlux, RealtimeKit, accesibilidad y SSO). Cada grupo tiene una lista
+ * (p. ej. {@link #STORAGE}) con todas sus claves. Una clave nueva debe registrarse también en {@code SettingRegistry}, que decide si es
+ * secreta y cómo se valida: {@code PlatformSettings} rechaza las claves que no estén allí.
+ */
 public final class SettingKeys {
     public static final String STORAGE_ENDPOINT = "storage.r2.endpoint";
     public static final String STORAGE_REGION = "storage.r2.region";

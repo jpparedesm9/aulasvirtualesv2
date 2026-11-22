@@ -19,6 +19,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: AssignmentGradeQueries
+ *
  * Las tareas como fuente de notas de actividades ({@link ActivityGradeSource}, tipo {@code ASSIGNMENT}). Las celdas salen de una sola
  * consulta (tareas × usuarios); el estado se decide en Java. Cierre = {@code cutoff_at} y, si falta, {@code due_at}; sin ninguno de los
  * dos una tarea nunca es {@code MISSED} ni se cierra. Las notas de una tarea siempre son visibles ({@code marksVisible}) y una tarea nunca

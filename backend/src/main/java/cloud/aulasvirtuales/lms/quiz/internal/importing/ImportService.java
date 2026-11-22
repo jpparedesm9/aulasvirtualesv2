@@ -18,6 +18,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: ImportService
+ *
  * Importar preguntas de Moodle (XML o GIFT) al banco del curso (spec §10), en dos pasos. La vista previa lee el archivo (≤ 10 MiB y
  * ≤ 2000 preguntas: si no, 422 {@code IMPORT_FILE_INVALID}), informa qué se importa, qué se omite y qué se simplifica, y guarda el
  * archivo con un token de 15 minutos de quien la pidió; no escribe nada en el banco. Confirmar vuelve a leer ese archivo y crea las

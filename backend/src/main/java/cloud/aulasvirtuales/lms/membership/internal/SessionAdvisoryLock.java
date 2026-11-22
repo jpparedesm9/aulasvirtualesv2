@@ -14,6 +14,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: SessionAdvisoryLock
+ *
  * Candado consultivo DE SESIÓN en una conexión propia, para serializar entre réplicas un trabajo que llama a PayPal sin abrir una
  * transacción (R5). El cuerpo corre fuera de toda transacción y puede abrir las suyas (otra conexión). Quien espera NO retiene una
  * conexión del pool: intenta {@code pg_try_advisory_lock}, y si no lo obtiene devuelve la conexión, duerme y reintenta hasta
@@ -29,6 +31,25 @@ class SessionAdvisoryLock {
 
     SessionAdvisoryLock(DataSource dataSource) { this.dataSource = dataSource; }
 
+    /**
+     * Function: withLock
+     *
+     * Corre el cuerpo con el candado de sesión de la clave, fuera de toda transacción. Si otra réplica lo tiene, reintenta sin retener una
+     * conexión del pool hasta {@link #MAX_WAIT_MILLIS}.
+     *
+     * Parameters:
+     *
+     *    key  - Clave del candado, p. ej. {@code membership:plan:} más el id de la institución.
+     *    body - Trabajo a ejecutar con el candado.
+     *
+     * Returns:
+     *
+     *    Lo que devuelva el cuerpo.
+     *
+     * Throws:
+     *
+     *    DomainException - {@code BILLING_STATE} (409, reintentable) si vence el plazo sin obtener el candado.
+     */
     <T> T withLock(String key, Supplier<T> body) {
         long deadline = System.nanoTime() + MAX_WAIT_MILLIS * 1_000_000L;
         while (true) {

@@ -28,6 +28,21 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * Class: TenantProvisioningService
+ *
+ * Alta de una institución en tres fases, sin una transacción única porque los módulos escriben cada uno en la suya.
+ *
+ * - Fase 0: los {@link TenantInitializer} validan los datos sin escribir nada.
+ * - Fase 1: en su propia transacción se crea la institución en estado PENDING (no resuelve por host), su subdominio y, si lo pidió, su
+ *   dominio propio con un token de verificación. Solo un dominio VERIFIED tiene dueño, así que reclamar un dominio sin verificar no
+ *   bloquea a otra institución. Una carrera entre dos registros termina en {@code SLUG_TAKEN} o {@code DOMAIN_TAKEN}.
+ * - Fase 2: se ejecutan los inicializadores en orden y la institución pasa a ACTIVE. Si alguno falla se borra la institución (el borrado
+ *   en cascada limpia el resto) y se relanza el error; si ese borrado también falla se registra y queda para limpieza manual.
+ *
+ * Después, de mejor esfuerzo y sin deshacer nada si falla: se canjea el cupón (si el módulo de cobros lo implementa) y se envía el
+ * correo de bienvenida al administrador. Las cachés de host se descartan al terminar.
+ */
 @Service
 public class TenantProvisioningService implements TenantProvisioning {
 
@@ -76,6 +91,14 @@ public class TenantProvisioningService implements TenantProvisioning {
         return !tenants.existsBySlug(slug) && !domains.existsByHostname(slugs.hostnameFor(slug));
     }
 
+    /**
+     * Function: generateVerificationToken
+     *
+     * Returns:
+     *
+     *    Un valor aleatorio con el prefijo {@link #TXT_VALUE_PREFIX} que la institución debe publicar como TXT para verificar su
+     *    dominio propio.
+     */
     public String generateVerificationToken() {
         byte[] b = new byte[24];
         random.nextBytes(b);

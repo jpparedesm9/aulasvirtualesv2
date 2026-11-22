@@ -7,6 +7,8 @@ import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: CustomCssPolicy
+ *
  * Endurece el CSS extra del tenant, que el frontend inyecta tal cual. Rechaza lo que permite salir del bloque
  * {@code <style>} o ejecutar código. {@code url(} se permite (fondos): el riesgo residual de exfiltración se
  * mitiga con una {@code Content-Security-Policy} en el frontend (ver ADR-0016).
@@ -14,10 +16,31 @@ import org.springframework.stereotype.Component;
 @Component
 public class CustomCssPolicy {
 
+    /**
+     * Constant: MAX_LENGTH
+     *
+     * Máximo de caracteres del CSS extra.
+     */
     public static final int MAX_LENGTH = 20_000;
 
     private static final List<String> FORBIDDEN = List.of("@import", "expression(", "javascript:", "behavior:", "-moz-binding");
 
+    /**
+     * Function: validate
+     *
+     * Rechaza el CSS que supere {@code MAX_LENGTH}, contenga {@code <}, una barra invertida (las secuencias de escape CSS, p. ej.
+     * {@code @\69mport}, evitarían la detección textual de las palabras prohibidas), caracteres de control (salvo salto de línea y
+     * tabulador) o alguna de las palabras prohibidas ({@code @import}, {@code expression(}, {@code javascript:}, {@code behavior:},
+     * {@code -moz-binding}), sin distinguir mayúsculas.
+     *
+     * Parameters:
+     *
+     *    css - CSS a validar; {@code null} se acepta.
+     *
+     * Throws:
+     *
+     *    DomainException THEME_INVALID con el motivo.
+     */
     public void validate(String css) {
         if (css == null) return;
         if (css.length() > MAX_LENGTH) fail("más de " + MAX_LENGTH + " caracteres");

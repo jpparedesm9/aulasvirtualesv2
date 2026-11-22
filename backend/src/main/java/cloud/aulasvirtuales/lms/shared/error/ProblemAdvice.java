@@ -21,6 +21,15 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+/**
+ * Class: ProblemAdvice
+ *
+ * Traductor único de excepciones a respuestas RFC 9457 (problem+json). Toda respuesta de error lleva {@code type} (con el slug del
+ * {@link ErrorCode}), {@code title}, {@code detail} localizado y la propiedad {@code code}. Orden de decisión: {@link DomainException}
+ * con su código; seguridad de método (403) y autenticación (401); violación de integridad (409); base no disponible (503 con
+ * Retry-After); cualquier otra cosa (500, sin exponer la causa al cliente). Los errores de validación y los internos de Spring MVC
+ * mantienen su forma estándar con {@code code} = {@code HTTP_<estado>}.
+ */
 @RestControllerAdvice
 public class ProblemAdvice extends ResponseEntityExceptionHandler {
 
@@ -34,6 +43,20 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
         this.messages = messages;
     }
 
+    /**
+     * Function: handleDomain
+     *
+     * Responde con el estado del código de la excepción, su mensaje localizado y sus propiedades. Si hay una propiedad numérica
+     * {@code retryAfterSeconds} la repite en la cabecera Retry-After.
+     *
+     * Parameters:
+     *
+     *    ex - Excepción de negocio.
+     *
+     * Returns:
+     *
+     *    Respuesta problem+json.
+     */
     @ExceptionHandler(DomainException.class)
     public ResponseEntity<ProblemDetail> handleDomain(DomainException ex) {
         ProblemDetail pd = problem(ex.code(), ex.args());
@@ -45,7 +68,19 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(ex.code().status()).headers(headers).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(pd);
     }
 
-    /** Seguridad de método (@PreAuthorize) lanza dentro de MVC: sin esto caería en el catch-all como 500. */
+    /**
+     * Function: handleAccessDenied
+     *
+     * Seguridad de método (@PreAuthorize) lanza dentro de MVC: sin esto caería en el catch-all como 500.
+     *
+     * Parameters:
+     *
+     *    ex - Acceso denegado.
+     *
+     * Returns:
+     *
+     *    Problema {@code FORBIDDEN} (403).
+     */
     @ExceptionHandler(AccessDeniedException.class)
     public ProblemDetail handleAccessDenied(AccessDeniedException ex) {
         return problem(ErrorCode.FORBIDDEN);
@@ -57,6 +92,8 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
     }
 
     /**
+     * Function: handleIntegrity
+     *
      * Una restricción de unicidad/clave que escapó a las comprobaciones previas (carrera entre dos peticiones): conflicto, no 500.
      * El registro lleva solo la restricción y el SQLState: el mensaje de PostgreSQL copia la fila entera («Failing row contains (…)»),
      * con datos de la persona o, en {@code withdrawal}, la pista y el destino cifrado (F2).
@@ -78,6 +115,8 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
     }
 
     /**
+     * Function: handleDatabaseUnavailable
+     *
      * El pool no entregó una conexión dentro de {@code spring.datasource.hikari.connection-timeout}, o la base no responde: 503
      * {@code SERVICE_BUSY} con reintento sugerido, no 500 (ADR-0129). Una sola línea con la causa y sin traza: bajo saturación llegan
      * cientos iguales. El mensaje de Hikari y el del driver al conectar no llevan datos de personas.
@@ -95,6 +134,20 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
                 .body(problem(ErrorCode.SERVICE_BUSY));
     }
 
+    /**
+     * Function: handleUnexpected
+     *
+     * Último recurso: registra la excepción y responde 500 {@code INTERNAL_ERROR} sin exponer detalles. Para los fallos del SDK de vídeo
+     * registra solo estado y código (su mensaje puede llevar el host o parte del cuerpo de la respuesta).
+     *
+     * Parameters:
+     *
+     *    ex - Excepción no prevista.
+     *
+     * Returns:
+     *
+     *    Problema {@code INTERNAL_ERROR} (500).
+     */
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex) {
         if (ex instanceof com.kiwikoders.video.VideoServiceException v) {
@@ -118,6 +171,8 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
     }
 
     /**
+     * Function: handleMaxUploadSizeExceededException
+     *
      * Un archivo multipart por encima de {@code spring.servlet.multipart.max-file-size} (10 MiB; hoy solo la importación de preguntas
      * recibe multipart): el mismo 422 {@code IMPORT_FILE_INVALID} ({@code upload-too-large}) que da el servicio, no un 413.
      */
@@ -143,6 +198,20 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(pd.getStatus()).headers(headers).body(pd);
     }
 
+    /**
+     * Function: problem
+     *
+     * Construye el problema estándar de un código: estado, type, title, detail localizado y propiedad {@code code}.
+     *
+     * Parameters:
+     *
+     *    code - Código de error.
+     *    args - Argumentos del mensaje.
+     *
+     * Returns:
+     *
+     *    El detalle del problema, aún sin escribir en ninguna respuesta.
+     */
     public ProblemDetail problem(ErrorCode code, Object... args) {
         ProblemDetail pd = ProblemDetail.forStatus(code.status());
         pd.setType(URI.create(TYPE_BASE + code.slug()));
@@ -152,7 +221,20 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
         return pd;
     }
 
-    /** Escribe el problema directamente en la respuesta (filtros y handlers de seguridad, fuera de Spring MVC). */
+    /**
+     * Function: write
+     *
+     * Escribe el problema directamente en la respuesta (filtros y handlers de seguridad, fuera de Spring MVC).
+     *
+     * Parameters:
+     *
+     *    response - Respuesta donde escribir.
+     *    pd       - Problema a serializar, con sus propiedades.
+     *
+     * Throws:
+     *
+     *    IOException si falla la escritura.
+     */
     public void write(HttpServletResponse response, ProblemDetail pd) throws IOException {
         response.setStatus(pd.getStatus());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);

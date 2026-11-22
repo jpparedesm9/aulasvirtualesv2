@@ -32,6 +32,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: MaintenanceService
+ *
  * Modo mantenimiento por institución (spec §6). Regla única:
  * {@code active = platformHold || (enabled && (startsAt==null || now>=startsAt) && (endsAt==null || now<endsAt))}.
  * La caché guarda la configuración (no el resultado), de modo que el inicio y el fin de la ventana se aplican sin esperar a la
@@ -45,23 +47,41 @@ public class MaintenanceService implements SiteMaintenance {
     static final Duration CACHE_TTL = Duration.ofSeconds(5);
     private static final TypeReference<Map<String, String>> TEXTS = new TypeReference<>() { };
 
-    /** Ajustes tal como los ve la administración. */
+    /**
+     * Class: Settings
+     *
+     * Ajustes tal como los ve la administración.
+     */
     public record Settings(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt,
                            boolean showEndsAt, boolean platformHold, String platformHoldMessage, boolean active) { }
 
-    /** Cuerpo de la actualización de la institución. */
+    /**
+     * Class: Update
+     *
+     * Cuerpo de la actualización de la institución.
+     */
     public record Update(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt, boolean showEndsAt) { }
 
-    /** Estado público resuelto para un idioma; {@code window} permite recalcular {@code active} con otro reloj. */
+    /**
+     * Class: PublicState
+     *
+     * Estado público resuelto para un idioma; {@code window} permite recalcular {@code active} con otro reloj.
+     */
     public record PublicState(boolean active, String title, String message, Instant endsAt, Window window) { }
 
     /**
+     * Class: Window
+     *
      * Ventana cruda: {@code active = hold || (enabled && (startsAt==null || now>=startsAt) && (endsAt==null || now<endsAt))}. Solo dice si hay
      * mantenimiento programado (las fechas van nulas cuando la institución lo tiene apagado); no lleva textos ni datos de quién lo cambió.
      */
     public record Window(boolean hold, boolean enabled, Instant startsAt, Instant endsAt) { }
 
-    /** Copia inmutable de la fila (lo que se cachea). */
+    /**
+     * Class: Snapshot
+     *
+     * Copia inmutable de la fila (lo que se cachea).
+     */
     record Snapshot(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt,
                     boolean showEndsAt, boolean hold, String holdMessage, String defaultLocale) {
 
@@ -92,22 +112,38 @@ public class MaintenanceService implements SiteMaintenance {
 
     // ------------------------------------------------------------------ estado
 
-    /** Estado en {@code now} leyendo la base (sin caché), en el idioma por defecto de la institución. */
+    /**
+     * Function: state
+     *
+     * Estado en {@code now} leyendo la base (sin caché), en el idioma por defecto de la institución.
+     */
     public SiteMaintenanceState state(UUID tenantId, Instant now) {
         return render(load(tenantId), now, null);
     }
 
-    /** Estado actual con la configuración cacheada 5 s; se refresca al escribir con {@link #invalidate}. */
+    /**
+     * Function: stateCached
+     *
+     * Estado actual con la configuración cacheada 5 s; se refresca al escribir con {@link #invalidate}.
+     */
     public SiteMaintenanceState stateCached(UUID tenantId) {
         return render(snapshot(tenantId), clock.instant(), null);
     }
 
-    /** Como {@link #stateCached(UUID)} pero con los textos en el idioma pedido ({@code null}: el de la institución). */
+    /**
+     * Function: stateCached
+     *
+     * Como {@link #stateCached(UUID)} pero con los textos en el idioma pedido ({@code null}: el de la institución).
+     */
     public SiteMaintenanceState stateCached(UUID tenantId, String language) {
         return render(snapshot(tenantId), clock.instant(), language);
     }
 
-    /** Chequeo barato para el camino caliente: solo la regla sobre la configuración cacheada, sin resolver textos ni idiomas. */
+    /**
+     * Function: isActive
+     *
+     * Chequeo barato para el camino caliente: solo la regla sobre la configuración cacheada, sin resolver textos ni idiomas.
+     */
     public boolean isActive(UUID tenantId) {
         return snapshot(tenantId).active(clock.instant());
     }
@@ -118,6 +154,8 @@ public class MaintenanceService implements SiteMaintenance {
     public void invalidate(UUID tenantId) { cache.invalidate(tenantId); }
 
     /**
+     * Function: publicState
+     *
      * Estado público de la institución actual para el idioma pedido (respaldo: el idioma por defecto). Sin institución (host de
      * plataforma o sin contexto) no hay mantenimiento que mostrar: devuelve el estado inactivo en lugar de fallar.
      */
@@ -137,6 +175,13 @@ public class MaintenanceService implements SiteMaintenance {
         return settings(repo.findById(id).map(this::snapshot).orElseGet(() -> emptySnapshot(id)));
     }
 
+    /**
+     * Function: update
+     *
+     * Guarda la configuración de mantenimiento de la institución actual. Los textos (título y mensaje) se validan por idioma
+     * soportado; al activarlo, título y mensaje en el idioma por defecto son obligatorios, y {@code endsAt} debe ser posterior a
+     * {@code startsAt}. La caché se invalida tras confirmar la transacción.
+     */
     @Transactional
     public Settings update(Update u, UUID actor) {
         UUID id = TenantContext.require();
@@ -168,6 +213,12 @@ public class MaintenanceService implements SiteMaintenance {
 
     public record HoldState(boolean hold, String message) { }
 
+    /**
+     * Function: setHold
+     *
+     * Activa o libera la retención de plataforma (mantenimiento impuesto desde la plataforma, que no depende de la ventana de la
+     * institución). El mensaje opcional se recorta, admite como máximo {@code MAX_MESSAGE} caracteres y se valida como Markdown.
+     */
     @Transactional
     public HoldState setHold(boolean hold, String message) {
         UUID id = TenantContext.require();

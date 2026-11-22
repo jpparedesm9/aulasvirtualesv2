@@ -1,4 +1,6 @@
 /**
+ * File: scorm/browser-storage.ts
+ *
  * Lo que el autoguardado del reproductor SCORM deja en el navegador (`scorm:<attemptId>:<scoId>`, ver `autosave.ts`) y cómo se borra.
  * Módulo aparte y sin dependencias: lo importa el cierre de sesión del shell (todas las rutas) sin arrastrar el autoguardado.
  *
@@ -6,20 +8,43 @@
  * lanzamiento), el `seq` del último `commit`, los cambios fusionados desde el último guardado confirmado, si hubo `terminate` y la hora.
  */
 
+/**
+ * Type: EnumerableStorage
+ *
+ * Lo que hace falta para recorrer todas las claves (`localStorage`).
+ */
 export type EnumerableStorage = Pick<Storage, 'getItem' | 'removeItem' | 'key' | 'length'>;
 
+/**
+ * Interface: ScormCopy
+ *
+ * Copia local de un `commit` sin confirmar de un módulo.
+ */
 export interface ScormCopy { courseId: string; itemId: string; seq: number; changes: Record<string, string>; terminate: boolean; at: number }
 
-/** Lo que una copia sin confirmar puede quedarse en el navegador (equipos compartidos). */
+/**
+ * Constant: SCORM_STORAGE_MAX_AGE_MS
+ *
+ * Lo que una copia sin confirmar puede quedarse en el navegador (equipos compartidos): 24 h.
+ */
 export const SCORM_STORAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PREFIX = 'scorm:';
 
+/**
+ * Function: scormStorageKey
+ *
+ * Clave de la copia de un módulo de un intento: `scorm:<attemptId>:<scoId>`.
+ */
 export const scormStorageKey = (attemptId: string, scoId: string) => `${PREFIX}${attemptId}:${scoId}`;
 
 const isChanges = (v: unknown): v is Record<string, string> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v as Record<string, unknown>).every((x) => typeof x === 'string');
 
-/** Una copia válida y escrita hace menos de 24 h (las sin hora o ilegibles cuentan como viejas). */
+/**
+ * Function: freshCopy
+ *
+ * Una copia válida y escrita hace menos de 24 h (las sin hora o ilegibles cuentan como viejas).
+ */
 export function freshCopy(raw: string | null, now: number): ScormCopy | null {
   let c: Partial<ScormCopy> | null;
   try { c = JSON.parse(raw ?? 'null'); } catch { return null; }
@@ -46,7 +71,11 @@ function removeAll(storage: EnumerableStorage | null | undefined, prefix: string
   } catch { /* sin permiso (navegación privada): no hay nada que borrar */ }
 }
 
-/** Las copias frescas que cumplen `match`, con su intento y su módulo (de la clave). */
+/**
+ * Function: readScormCopies
+ *
+ * Las copias frescas que cumplen `match`, con su intento y su módulo (de la clave).
+ */
 export function readScormCopies(storage: EnumerableStorage | null | undefined, now: number, match: (c: ScormCopy, attemptId: string) => boolean): { attemptId: string; scoId: string; copy: ScormCopy }[] {
   if (!storage) return [];
   const out: { attemptId: string; scoId: string; copy: ScormCopy }[] = [];

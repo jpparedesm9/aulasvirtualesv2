@@ -9,6 +9,15 @@ import javax.sql.DataSource;
 import org.hibernate.engine.jdbc.connections.spi.MultiTenantConnectionProvider;
 import org.springframework.stereotype.Component;
 
+/**
+ * Class: TenantConnectionProvider
+ *
+ * Aislamiento entre instituciones en la base: al entregar una conexión para una institución fija la variable de sesión
+ * {@code app.tenant_id}, que las políticas de seguridad por fila (RLS) de PostgreSQL comparan con la columna {@code tenant_id}. Al
+ * devolverla la vacía; si no se puede vaciar, la conexión se expulsa del pool para que nunca arrastre la institución anterior a otra
+ * petición. Las conexiones "any" (sin institución) no fijan nada. Funciona junto con {@code RlsRoleGuard}, que impide arrancar con un rol que
+ * se salte la RLS.
+ */
 @Component
 public class TenantConnectionProvider implements MultiTenantConnectionProvider<UUID> {
 

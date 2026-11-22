@@ -12,9 +12,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * {@link Roster}: delega en los servicios de siempre ({@link CohortService}, {@link EnrollmentService}, {@link CourseGroupService}),
- * así cada escritura comprueba sus permisos y sus reglas como cuando se hace a mano. Las búsquedas no comprueban permisos: solo
- * resuelven referencias; lo que se haga con ellas pasa por las escrituras.
+ * Class: RosterService
+ *
+ * Implementación de {@link Roster}: delega en los servicios de siempre ({@link CohortService}, {@link EnrollmentService},
+ * {@link CourseGroupService}), así cada escritura comprueba sus permisos y sus reglas como cuando se hace a mano. Las búsquedas no
+ * comprueban permisos: solo resuelven referencias; lo que se haga con ellas pasa por las escrituras.
  */
 @Service
 @Transactional

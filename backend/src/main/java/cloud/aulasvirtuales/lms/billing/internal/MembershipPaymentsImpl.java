@@ -10,6 +10,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+/**
+ * Class: MembershipPaymentsImpl
+ *
+ * Implementación de {@link MembershipPayments} sobre {@link PaymentStore}: delega las inserciones idempotentes (por {@code paypal_sale_id}
+ * o por {@code (provider, external_ref)}), el reembolso de cobros tardíos ({@link LateChargeRefunds}) y las lecturas. Las inserciones se
+ * unen a la transacción del llamador; {@code refundLateCharge} nunca lanza.
+ */
 @Component
 class MembershipPaymentsImpl implements MembershipPayments {
 

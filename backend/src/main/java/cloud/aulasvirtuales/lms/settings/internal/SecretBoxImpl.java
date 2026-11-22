@@ -3,7 +3,11 @@ package cloud.aulasvirtuales.lms.settings.internal;
 import cloud.aulasvirtuales.lms.settings.SecretBox;
 import org.springframework.stereotype.Component;
 
-/** {@link SecretBox} sobre {@link SettingsCipher}; el prefijo del AAD separa estos valores de los ajustes cifrados (cuyo AAD es la clave). */
+/**
+ * Class: SecretBoxImpl
+ *
+ * {@link SecretBox} sobre {@link SettingsCipher}; el prefijo del AAD separa estos valores de los ajustes cifrados (cuyo AAD es la clave).
+ */
 @Component
 class SecretBoxImpl implements SecretBox {
 

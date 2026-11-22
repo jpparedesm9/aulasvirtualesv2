@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
+ * Class: Node
+ *
  * Nodo del árbol de cálculo: una categoría (con método y hijos) o un ítem puntuable (con su celda). {@code weight} es el porcentaje
  * (0.00–100.00) cuando el padre es {@code PERCENT}; es {@code null} bajo {@code SUM} y en la raíz. Los ítems cualitativos no entran
  * en el árbol.

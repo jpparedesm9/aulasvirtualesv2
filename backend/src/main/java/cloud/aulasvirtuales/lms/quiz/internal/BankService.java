@@ -31,6 +31,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: BankService
+ *
  * Banco de preguntas del curso (spec §4 y §10): categorías de un nivel, preguntas de los nueve tipos con versión, archivo en vez de
  * borrado si un cuestionario la usa, imágenes y copia desde otro curso. Todo pide {@code course:update} ({@link QuizAccess}: 403; curso
  * inexistente, 404) y las escrituras, además, que el curso no sea de solo lectura (409 {@code COURSE_READ_ONLY}). La validación

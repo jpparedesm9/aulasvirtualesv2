@@ -16,6 +16,8 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: RoutingEmailSender
+ *
  * {@link EmailSender} de la aplicación: elige el proveedor según los ajustes vigentes en cada envío y entrega el correo al
  * {@link MailDispatcher}, volviendo de inmediato. Sin ajustes usa el proveedor {@code log} (así el perfil {@code prod}
  * arranca); un proveedor elegido pero incompleto o desconocido falla en el acto y nunca cae al log.
@@ -35,7 +37,11 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
         this.dispatcher = dispatcher;
     }
 
-    /** Avisa al arrancar de lo que se hará con el correo: solo registrarlo, no poder enviarlo o por dónde saldrá. */
+    /**
+     * Function: run
+     *
+     * Avisa al arrancar de lo que se hará con el correo: solo registrarlo, no poder enviarlo o por dónde saldrá.
+     */
     @Override
     public void run(ApplicationArguments args) {
         MailConfig c = config.current();
@@ -51,14 +57,29 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
         }
     }
 
+    /**
+     * Function: send
+     *
+     * Elige el proveedor con los ajustes vigentes en este instante y encola el correo transaccional en el despachador; vuelve de
+     * inmediato.
+     *
+     * Throws:
+     *
+     *    MailException si el correo no tiene destinatario, el proveedor elegido es desconocido o la configuración está incompleta.
+     */
     @Override
     public void send(EmailMessage message) {
         dispatcher.submit(delivery(message));
     }
 
     /**
-     * Mismas comprobaciones que {@link #send}; el correo va al carril masivo del despachador, en la subcola del tenant. Si el
-     * despachador no lo admite (carril lleno, cupo del tenant agotado o apagándose), {@link MailRejectedException}.
+     * Function: sendBulk
+     *
+     * Mismas comprobaciones que {@link #send}; el correo va al carril masivo del despachador, en la subcola del tenant.
+     *
+     * Throws:
+     *
+     *    MailRejectedException si el despachador no lo admite (carril lleno, cupo del tenant agotado o apagándose).
      */
     @Override
     public void sendBulk(UUID tenantId, EmailMessage message) {
@@ -75,7 +96,11 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
         return new Delivery(provider(c), c, message);
     }
 
-    /** Proveedor elegido en {@code c}, si existe y tiene todo lo necesario; si no, {@link MailException}. */
+    /**
+     * Function: provider
+     *
+     * Proveedor elegido en {@code c}, si existe y tiene todo lo necesario; si no, {@link MailException}.
+     */
     EmailProvider provider(MailConfig c) {
         EmailProvider provider = providers.get(c.effectiveProvider());
         if (provider == null) throw new MailException(0, "Proveedor de correo desconocido: " + c.effectiveProvider());

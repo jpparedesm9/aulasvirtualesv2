@@ -2,7 +2,11 @@ package cloud.aulasvirtuales.lms.ai;
 
 import java.util.Map;
 
-/** Qué secciones tienen algún modelo activo con proveedor con credenciales, y qué proveedores tienen credenciales. */
+/**
+ * Class: AiStatus
+ *
+ * Qué secciones tienen algún modelo activo con proveedor con credenciales, y qué proveedores tienen credenciales.
+ */
 public record AiStatus(boolean teacher, boolean student, boolean embedding, Map<AiProvider, Boolean> configured) {
 
     public AiStatus {

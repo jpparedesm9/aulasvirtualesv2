@@ -38,6 +38,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: CertificateService
+ *
  * Casos de uso del certificado de un curso con sus permisos. Leer la configuración: {@code certificate:issue} o {@code course:update} en
  * el curso; cambiarla: {@code course:update} y el curso escribible (spec frente C §10). «Tu certificado»: solo un estudiante del curso,
  * con cualquier estado de matrícula. Lista de participantes y visto bueno: {@code certificate:issue} en el curso, también con el periodo
@@ -143,6 +145,13 @@ public class CertificateService {
         this.gradebook = gradebook;
     }
 
+    /**
+     * Function: settings
+     *
+     * Configuración del certificado del curso. Exige {@code course:update} o {@code certificate:issue} en el curso (403); {@code canConfigure}
+     * solo para quien edita y con el curso escribible. Un curso sin configuración devuelve la desactivada, con la nota mínima por defecto
+     * ({@link #defaultMinGrade}) tomada de la del curso.
+     */
     @Transactional(readOnly = true)
     public CertificateSettings settings(UUID courseId) {
         CourseView course = courses.require(courseId);
@@ -156,6 +165,8 @@ public class CertificateService {
     }
 
     /**
+     * Function: defaultMinGrade
+     *
      * La nota mínima del curso como mínimo del certificado: hacia arriba al entero (el certificado nunca pide menos que el curso; 65,5 %
      * ⇒ 66) y dentro de 1..100.
      */
@@ -164,7 +175,11 @@ public class CertificateService {
         return Math.max(1, rounded);
     }
 
-    /** Permiso (403), luego periodo cerrado (409), luego valores (422). */
+    /**
+     * Function: configure
+     *
+     * Permiso (403), luego periodo cerrado (409), luego valores (422).
+     */
     @Transactional
     public CertificateSettings configure(UUID courseId, SettingsInput in) {
         CourseView course = courses.require(courseId);
@@ -186,7 +201,11 @@ public class CertificateService {
         return view(config, in.templateId(), required, true, graded);
     }
 
-    /** 404 si el curso no existe o quien pregunta no es estudiante del curso (con cualquier estado de matrícula). */
+    /**
+     * Function: myStatus
+     *
+     * 404 si el curso no existe o quien pregunta no es estudiante del curso (con cualquier estado de matrícula).
+     */
     @Transactional(readOnly = true)
     public MyCertificate myStatus(UUID courseId) {
         courses.require(courseId);
@@ -206,6 +225,8 @@ public class CertificateService {
     }
 
     /**
+     * Function: participants
+     *
      * Estudiantes del curso con cualquier estado de matrícula que quien mira puede ver, con su estado, ordenados por nombre.
      * {@code group}: ausente = todos, {@code none} = sin paralelo, o el id de un paralelo; {@code state}: ausente o {@code all} = todos,
      * si no, quienes tienen alguno de los dos tipos en ese estado (otro valor ⇒ 422). Un número fijo de consultas, no una por estudiante.
@@ -260,6 +281,8 @@ public class CertificateService {
     }
 
     /**
+     * Function: endorse
+     *
      * Da o retira el visto bueno a estos estudiantes; devuelve a cuántos les cambió. Todo o nada: si alguno no es estudiante del curso
      * o quien llama no lo ve, 404 sin tocar a nadie; si el curso exige el visto bueno y alguno ya tiene un certificado vigente del curso,
      * retirarlo es 409 {@code CERTIFICATE_ENDORSEMENT_LOCKED} (spec §4.2, punto 3), también sin tocar a nadie. No mira el periodo

@@ -20,6 +20,12 @@ import { MethodPicker } from './method-picker';
 import { OrderSummary } from './order-summary';
 import { PaymentResult } from './payment-result';
 
+/**
+ * Interface: CheckoutViewProps
+ *
+ * Datos que <PagarPage> entrega a la vista del checkout. `pollMs`, `pollTimeoutMs` y `openTimeoutMs` se pasan tal cual a
+ * <usePagoPluxCheckout> (las pruebas los acortan).
+ */
 export interface CheckoutViewProps {
   purpose: PaymentPurpose;
   /** `ref` del propósito (`<plan>:<periodo>`, código del paquete o id de la suscripción de membresía). */
@@ -50,28 +56,51 @@ export interface CheckoutViewProps {
   openTimeoutMs?: number;
 }
 
-/** Tras `location.assign` el navegador aún tarda en salir: el botón sigue ocupado ese rato para que un segundo clic no repita el checkout. */
+/**
+ * Constant: NAVIGATION_HOLD_MS
+ *
+ * Tras `location.assign` el navegador aún tarda en salir: el botón sigue ocupado ese rato para que un segundo clic no repita el checkout.
+ */
 const NAVIGATION_HOLD_MS = 5000;
 /**
+ * Constant: JOIN_PATH
+ *
  * Alta pública: quien no tiene cédula ni RUC vuelve aquí a elegir PayPal. Con sesión (renovación o alta con sesión) el medio ya quedó
  * fijado en la suscripción y no hay pista.
  */
 const JOIN_PATH = '/unirse';
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-/** El medio recordado no cambia mientras la página está abierta: no hay a qué suscribirse. */
+/**
+ * Function: noSubscription
+ *
+ * El medio recordado no cambia mientras la página está abierta: no hay a qué suscribirse.
+ */
 const noSubscription = () => () => {};
 
-/** `<plan>:<periodo>` → código y periodo (el backend valida ambos). */
+/**
+ * Function: planOf
+ *
+ * `<plan>:<periodo>` → código y periodo (el backend valida ambos).
+ */
 function planOf(ref: string): { planCode: string; period: SubscriptionPeriod } {
   const i = ref.lastIndexOf(':');
   return { planCode: ref.slice(0, i), period: ref.slice(i + 1) as SubscriptionPeriod };
 }
 
 /**
+ * Function: CheckoutView
+ *
  * Checkout único (spec §5.2): resumen, medio de pago, datos de facturación y un solo botón. Con PagoPlux un clic valida, guarda el perfil
  * si se pidió, crea el pedido y abre el Paybox (el hook); con PayPal llama al checkout de siempre y navega a su `approveUrl`. Los datos
  * del pagador solo viven en memoria (y, con consentimiento, cifrados en el servidor); la URL lleva solo el id del pedido. Éxito, revisión
  * o caducidad los decide el servidor, nunca el callback del Paybox.
+ *
+ * El medio elegido es el que la persona marcó o, si no, el último usado en este navegador (<lastProvider>) cuando sigue disponible, y si no
+ * el primero disponible. Con PayPal, la URL de aprobación solo se acepta si es `https://`.
+ *
+ * Parameters:
+ *
+ *    props - <CheckoutViewProps>.
  */
 export function CheckoutView(props: CheckoutViewProps) {
   const { purpose, purposeRef, returnTo, nonce, signedIn, locale, tenantName, summary, methods, profiles, scope, prefill, resumeIntent, currentPlanSource } = props;

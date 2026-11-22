@@ -1,6 +1,14 @@
 import type { IdType } from '@/lib/billing-profiles/types';
 
 /**
+ * File: pagoplux/ecuador-id.ts
+ *
+ * Validación en el navegador de cédula y RUC ecuatorianos, con el mismo algoritmo que el backend.
+ */
+
+/**
+ * Type: EcuadorIdKind
+ *
  * Cédula y RUC ecuatorianos: el MISMO algoritmo que `EcuadorId` del backend (que vuelve a validar al crear el pedido y al guardar un perfil).
  * Solo forma y dígito verificador.
  * - Cédula: 10 dígitos, provincia 01–24 o 30, tercer dígito menor que 6 y módulo 10 con los coeficientes 2,1,2,1,2,1,2,1,2 (un producto
@@ -15,12 +23,20 @@ const CARD_COEFFICIENTS = [2, 1, 2, 1, 2, 1, 2, 1, 2] as const;
 const COMPANY_COEFFICIENTS = [4, 3, 2, 7, 6, 5, 4, 3, 2] as const;
 const PUBLIC_COEFFICIENTS = [3, 2, 7, 6, 5, 4, 3, 2] as const;
 
-/** Quita espacios y guiones como `EcuadorId.normalize` (el `\s` de Java sin Unicode: espacio, tab, saltos de línea, \v y \f). */
+/**
+ * Function: normalizeEcuadorId
+ *
+ * Quita espacios y guiones como `EcuadorId.normalize` (el `\s` de Java sin Unicode: espacio, tab, saltos de línea, \v y \f).
+ */
 export function normalizeEcuadorId(raw: string): string {
   return raw.replace(/[ \t\n\v\f\r-]/g, '');
 }
 
-/** El tipo de la identificación (normalizada primero); `null` si no es una identificación válida. */
+/**
+ * Function: ecuadorIdKind
+ *
+ * El tipo de la identificación (normalizada primero); `null` si no es una identificación válida.
+ */
 export function ecuadorIdKind(raw: string): EcuadorIdKind | null {
   const id = normalizeEcuadorId(raw);
   if (!/^[0-9]+$/.test(id)) return null;
@@ -29,11 +45,20 @@ export function ecuadorIdKind(raw: string): EcuadorIdKind | null {
   return null;
 }
 
+/**
+ * Function: isValidEcuadorId
+ *
+ * Verdadero si <ecuadorIdKind> reconoce la identificación como cédula o RUC válidos.
+ */
 export function isValidEcuadorId(raw: string): boolean {
   return ecuadorIdKind(raw) !== null;
 }
 
-/** Si la identificación es válida y del tipo elegido: `CEDULA` exige una cédula; `RUC`, cualquiera de los tres RUC. */
+/**
+ * Function: matchesIdType
+ *
+ * Si la identificación es válida y del tipo elegido: `CEDULA` exige una cédula; `RUC`, cualquiera de los tres RUC.
+ */
 export function matchesIdType(type: IdType, raw: string): boolean {
   const kind = ecuadorIdKind(raw);
   if (kind === null) return false;
@@ -49,7 +74,11 @@ function rucKind(id: string): EcuadorIdKind | null {
   }
 }
 
-/** El verificador de módulo 11 de los primeros dígitos; 10 (que no cabe en un dígito) no coincide con ninguno. */
+/**
+ * Function: modulo11
+ *
+ * El verificador de módulo 11 de los primeros dígitos; 10 (que no cabe en un dígito) no coincide con ninguno.
+ */
 function modulo11(id: string, coefficients: readonly number[]): number {
   const sum = coefficients.reduce((acc, c, i) => acc + Number(id[i]) * c, 0);
   const rest = sum % 11;

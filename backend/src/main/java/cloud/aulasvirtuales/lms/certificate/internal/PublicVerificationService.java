@@ -19,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: PublicVerificationService
+ *
  * Verificación pública de un certificado (spec frente C §7): sin sesión, en la institución del host (también suspendida, §10). Lo que
  * se muestra sale de la foto; la cédula, solo si la plantilla la imprimió y enmascarada; nunca el motivo de revocación. Un código que no
  * existe y uno de otra institución son lo mismo: vacío.

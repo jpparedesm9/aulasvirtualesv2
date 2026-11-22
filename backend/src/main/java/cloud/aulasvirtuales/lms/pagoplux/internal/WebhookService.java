@@ -28,6 +28,8 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.ObjectReader;
 
 /**
+ * Class: WebhookService
+ *
  * Webhook de PagoPlux (spec §4.3 y §5): autentica con Basic Auth, valida el cuerpo, guarda el aviso (idempotente por
  * {@code (id_transaccion, state)}) y se lo pasa a {@link SettlementService} (también un aviso repetido cuya primera entrega no llegó a
  * cerrarse). Devuelve el código HTTP a responder: 401 sin credencial válida (cuenta contra el cupo de rechazos por IP), 200 aviso aceptado
@@ -78,8 +80,18 @@ public class WebhookService {
     }
 
     /**
-     * @param headers nombres de cabecera en minúsculas ({@code authorization}, {@code authentication}); un valor puede ser {@code null}
-     * @param rawBody el cuerpo tal cual llegó, o {@code null} si superó {@link #MAX_BODY}
+     * Function: handle
+     *
+     * Procesa un aviso del webhook y decide el código HTTP (ver el comentario de la clase). Los 500 hacen que PagoPlux reintente.
+     *
+     * Parameters:
+     *
+     *    headers - Nombres de cabecera en minúsculas ({@code authorization}, {@code authentication}); un valor puede ser {@code null}.
+     *    rawBody - El cuerpo tal cual llegó, o {@code null} si superó {@link #MAX_BODY}.
+     *
+     * Returns:
+     *
+     *    El código HTTP a responder: 200, 401 o 500.
      */
     public int handle(Map<String, String> headers, byte[] rawBody) {
         PagoPluxConfig c;
@@ -142,6 +154,8 @@ public class WebhookService {
     }
 
     /**
+     * Function: authenticated
+     *
      * Credencial Basic de {@code Authorization} o de {@code Authentication} contra los ajustes del webhook ({@code c}, leídos sin caché).
      * Sin id y secreto configurados nada pasa: jamás vale un secreto vacío. El secreto puede llevar {@code ':'} (se parte en el primero)
      * y la comparación es en tiempo constante, sin cortar al fallar el id.
@@ -158,7 +172,11 @@ public class WebhookService {
         return ok;
     }
 
-    /** {@code [id, secreto]} de un valor {@code Basic base64(id:secreto)}, o {@code null} si no lo es. */
+    /**
+     * Function: credential
+     *
+     * {@code [id, secreto]} de un valor {@code Basic base64(id:secreto)}, o {@code null} si no lo es.
+     */
     private static byte[][] credential(String header) {
         if (header == null) return null;
         String value = header.strip();
@@ -175,6 +193,8 @@ public class WebhookService {
     }
 
     /**
+     * Function: rejected
+     *
      * Cuarentena de un aviso autenticado pero inaceptable (R1): una fila con el motivo, los nombres de los campos que fallan y lo legible
      * saneado (el almacén vuelve a sanear), y 200: PagoPlux no lo reintenta (no lo arreglaría) y no gasta el cupo de rechazos de la IP. Con
      * {@code paid} (el aviso dice {@code PAGADO}: es dinero recibido), la fila se guarda igual pero se responde 500 (Ruling 6): PagoPlux
@@ -202,6 +222,8 @@ public class WebhookService {
     }
 
     /**
+     * Function: paidOrRaw
+     *
      * El estado sin espacios alrededor; el de éxito se guarda siempre como {@value SettlementService#PAID_STATE} aunque llegue en otras
      * mayúsculas o con espacios (así un mismo aviso no se guarda dos veces y la liquidación lo encuentra). Otro estado, tal cual llegó.
      */
@@ -212,13 +234,19 @@ public class WebhookService {
         return v.length() > MAX_STATE ? null : v;   // desmesurado: no llega al índice único, el aviso va a cuarentena
     }
 
-    /** El valor si es un texto no vacío; {@code null} si falta, no es texto o está en blanco. */
+    /**
+     * Function: text
+     *
+     * El valor si es un texto no vacío; {@code null} si falta, no es texto o está en blanco.
+     */
     private static String text(JsonNode n, String field) {
         JsonNode v = n.path(field);
         return v.isString() && !v.stringValue().isBlank() ? v.stringValue() : null;
     }
 
     /**
+     * Function: numberAsText
+     *
      * Un número JSON como texto, solo para la fila de cuarentena (después se sanea y se corta): entero tal cual, con decimales en su forma
      * de {@link BigDecimal#toString()} (con exponente si lo trae, nunca expandido); {@code null} si no es un número.
      */
@@ -228,6 +256,8 @@ public class WebhookService {
     }
 
     /**
+     * Function: cents
+     *
      * Centavos de un importe positivo con a lo sumo dos decimales (un número JSON, o un texto numérico por si el procesador lo envía así), o
      * {@code null} si falta, no es válido, no es positivo o no cabe en un {@code int}.
      */
@@ -241,10 +271,19 @@ public class WebhookService {
         }
     }
 
-    /** HMAC de la identificación normalizada; sin identificación en el aviso no hay resumen (una liquidación que la exija lo dejará en revisión). */
+    /**
+     * Function: clientIdHash
+     *
+     * HMAC de la identificación normalizada; sin identificación en el aviso no hay resumen (una liquidación que la exija lo dejará en revisión).
+     */
     private String clientIdHash(String clientId) { return clientId == null ? null : hasher.hash(EcuadorId.normalize(clientId)); }
 
-    /** La hora del pago en UTC, o {@code null} si falta o no tiene el formato: un aviso de dinero no se descarta por la fecha. */
+    /**
+     * Function: paidAt
+     *
+     * La hora del pago en UTC, o {@code null} si falta o no tiene el formato: un aviso de dinero no se descarta por la fecha. La
+     * {@code fecha} se interpreta como hora de Ecuador ({@code America/Guayaquil}).
+     */
     private static Instant paidAt(String fecha) {
         if (fecha == null) return null;
         try {

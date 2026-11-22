@@ -1,4 +1,6 @@
 /**
+ * File: scorm/protocol.ts
+ *
  * Mensajes `postMessage` entre la página del aula y la contenedora (`/player/<token>`). El frontend copia este archivo tal cual (Tarea 12):
  * si cambia aquí, cambia allí.
  *
@@ -11,10 +13,24 @@
  * - `error`: `load` (el inicio no es una ruta válida del paquete), `api` (la API SCORM no arrancó) o `missing` (el archivo de inicio no
  *   está en el paquete: la contenedora lo sondea con `HEAD` al abrir el módulo y responde 404).
  */
+/**
+ * Type: ScormVersion
+ *
+ * Versión del estándar del paquete.
+ */
 export type ScormVersion = '1.2' | '2004';
+/**
+ * Type: LaunchMode
+ *
+ * Modo de lanzamiento: solo en `NORMAL` el aula guarda lo que haga el módulo.
+ */
 export type LaunchMode = 'NORMAL' | 'REVIEW' | 'PREVIEW';
 
-/** Del aula a la contenedora. */
+/**
+ * Interface: LoadMessage
+ *
+ * Del aula a la contenedora.
+ */
 export interface LoadMessage {
   type: 'init' | 'navigate';
   version: ScormVersion;
@@ -28,13 +44,21 @@ export interface LoadMessage {
 
 export type ToPlayer = LoadMessage;
 
-/** De la contenedora al aula. */
+/**
+ * Type: ToAula
+ *
+ * De la contenedora al aula.
+ */
 export type ToAula =
   | { type: 'ready' }
   | { type: 'commit' | 'terminate'; scoId: string; seq: number; changes: Record<string, string> }
   | { type: 'error'; code: 'load' | 'api' | 'missing' };
 
-/** ¿Es `data` un mensaje del aula bien formado? */
+/**
+ * Function: isToPlayer
+ *
+ * ¿Es `data` un mensaje del aula bien formado?
+ */
 export function isToPlayer(data: unknown): data is ToPlayer {
   if (typeof data !== 'object' || data === null) return false;
   const m = data as Record<string, unknown>;

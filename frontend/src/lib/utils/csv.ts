@@ -1,11 +1,23 @@
 /**
+ * Interface: CsvRow
+ *
  * CSV de matrículas (`login,role,start,end,paralelo`; cabecera opcional; separador `,` o `;`). Misma gramática que el backend
  * (`EnrolmentCsv`): la vista previa y la importación usan el endpoint JSON con las filas ya analizadas.
  */
 export interface CsvRow { login: string; role?: string; start?: string; end?: string; group?: string }
 
+/**
+ * Constant: MAX_CSV_ROWS
+ *
+ * Tope de filas de datos que <parseEnrolmentCsv> analiza (las siguientes se ignoran).
+ */
 export const MAX_CSV_ROWS = 5000;
 
+/**
+ * Function: split
+ *
+ * Divide una línea por el separador respetando comillas dobles (`""` dentro de comillas es una comilla literal).
+ */
 function split(line: string, sep: string): string[] {
   const out: string[] = [];
   let cur = '';
@@ -21,13 +33,36 @@ function split(line: string, sep: string): string[] {
   return out;
 }
 
-/** `2026-03-01` → 2026-03-01T00:00:00Z; cualquier otro valor se envía tal cual (el backend valida el ISO). */
+/**
+ * Function: toInstant
+ *
+ * `2026-03-01` → 2026-03-01T00:00:00Z; cualquier otro valor se envía tal cual (el backend valida el ISO).
+ *
+ * Returns:
+ *
+ *    El instante, o `undefined` si el valor está vacío.
+ */
 export function toInstant(v: string): string | undefined {
   const t = v.trim();
   if (!t) return undefined;
   return /^\d{4}-\d{2}-\d{2}$/.test(t) ? `${t}T00:00:00Z` : t;
 }
 
+/**
+ * Function: parseEnrolmentCsv
+ *
+ * Analiza el CSV de matrículas. El separador es `;` solo si el texto tiene `;` y ninguna `,`. Si la primera línea contiene una
+ * cabecera reconocida (`login`, `username`, `email`, `usuario` o `correo`) las columnas se mapean por nombre (con alias en español
+ * e inglés) y esa línea se omite; sin cabecera el orden es `login,role,start,end,paralelo`.
+ *
+ * Parameters:
+ *
+ *    text - Contenido del archivo.
+ *
+ * Returns:
+ *
+ *    Hasta <MAX_CSV_ROWS> filas (<CsvRow>); las líneas vacías se descartan.
+ */
 export function parseEnrolmentCsv(text: string): CsvRow[] {
   const sep = text.includes(';') && !text.includes(',') ? ';' : ',';
   const lines = text.replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim() !== '');

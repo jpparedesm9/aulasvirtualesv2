@@ -32,12 +32,16 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Matrícula por membresía (spec B §4.4, patrón de cohorte): un método MEMBERSHIP por curso; todo miembro vigente queda matriculado
- * como estudiante en cada curso visible y, al dejar de serlo, sus matrículas MEMBERSHIP se SUSPENDEN (el progreso se conserva). No toca
- * matrículas MANUAL/SELF/COHORT. Los oyentes corren tras el commit que los provoca; el trabajo se parte en lotes (por curso o por
- * grupo de miembros), cada uno en una transacción NUEVA bajo la institución y breve, para no retener bloqueos sobre toda la institución.
- * Un lote que falla se registra y lo repara {@link #repair} en el repaso periódico; nada se propaga al llamador. Un curso de solo lectura
- * (periodo cerrado) no se toca, ni para matricular ni para suspender: el primer repaso tras reabrir su periodo aplica lo pendiente.
+ * Class: MembershipEnrollmentSync
+ *
+ * Matrícula por membresía (spec B §4.4, patrón de cohorte): un método MEMBERSHIP por curso; todo miembro vigente queda matriculado como
+ * estudiante en cada curso visible y, al dejar de serlo, sus matrículas MEMBERSHIP se SUSPENDEN (el progreso se conserva). No toca
+ * matrículas MANUAL/SELF/COHORT.
+ *
+ * Los oyentes corren tras el commit que los provoca; el trabajo se parte en lotes (por curso o por grupo de miembros), cada uno en una
+ * transacción NUEVA bajo la institución y breve, para no retener bloqueos sobre toda la institución. Un lote que falla se registra y lo
+ * repara {@link #repair} en el repaso periódico; nada se propaga al llamador. Un curso de solo lectura (periodo cerrado) no se toca,
+ * ni para matricular ni para suspender: el primer repaso tras reabrir su periodo aplica lo pendiente.
  */
 @Component
 public class MembershipEnrollmentSync {
@@ -67,7 +71,11 @@ public class MembershipEnrollmentSync {
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    /** Lo publica membresías ya tras su commit y sin institución en el contexto: se fija la del evento. */
+    /**
+     * Function: onMembershipChanged
+     *
+     * Lo publica membresías ya tras su commit y sin institución en el contexto: se fija la del evento.
+     */
     @EventListener
     public void onMembershipChanged(MembershipChanged e) {
         guarded(e.tenantId(), () -> syncMember(e.tenantId(), e.userId()));
@@ -82,8 +90,14 @@ public class MembershipEnrollmentSync {
     }
 
     /**
-     * Red de seguridad (eventos perdidos, cambios de visibilidad de categorías): lo llama {@link EnrollmentJobs} SIN transacción
-     * abierta, bajo la institución; cada curso/grupo de miembros va en su lote. Devuelve cuántas matrículas cambió.
+     * Function: repair
+     *
+     * Red de seguridad (eventos perdidos, cambios de visibilidad de categorías): lo llama {@link EnrollmentJobs} SIN transacción abierta,
+     * bajo la institución; cada curso o grupo de miembros va en su lote.
+     *
+     * Returns:
+     *
+     *    Cuántas matrículas cambió.
      */
     public int repair(UUID tenantId) {
         try {
@@ -95,9 +109,11 @@ public class MembershipEnrollmentSync {
     }
 
     /**
-     * Reparación con una foto de miembros vigentes ya tomada. La foto solo decide qué miembros se recorren: cada lote relee la vigencia
-     * de cada usuario DENTRO de su transacción, tras tomar el bloqueo, así que una foto vieja nunca matricula a quien ya venció ni
-     * suspende a quien ya volvió a ser miembro. Público para que las pruebas fijen la carrera sin hilos.
+     * Function: repair
+     *
+     * Reparación con una foto de miembros vigentes ya tomada. La foto solo decide qué miembros se recorren: cada lote relee la vigencia de
+     * cada usuario DENTRO de su transacción, tras tomar el bloqueo, así que una foto vieja nunca matricula a quien ya venció ni suspende a
+     * quien ya volvió a ser miembro. Público para que las pruebas fijen la carrera sin hilos.
      */
     public int repair(UUID tenantId, Set<UUID> active) {
         int changed = 0;
@@ -121,14 +137,20 @@ public class MembershipEnrollmentSync {
     }
 
     /**
-     * Alinea las matrículas de un usuario con su estado de miembro (bajo la institución del contexto). La lectura de aquí solo elige
-     * qué pasada recorrer; cada lote relee la vigencia dentro de su transacción y bajo el bloqueo (ver {@link #enrolPass}).
+     * Function: syncMember
+     *
+     * Alinea las matrículas de un usuario con su estado de miembro (bajo la institución del contexto). La lectura de aquí solo elige qué
+     * pasada recorrer; cada lote relee la vigencia dentro de su transacción y bajo el bloqueo (ver {@link #enrolPass}).
      */
     void syncMember(UUID tenantId, UUID userId) {
         if (memberships.isActiveMember(tenantId, userId)) enrolPass(tenantId, userId); else suspendPass(tenantId, userId);
     }
 
-    /** Matricula/reactiva al usuario en los cursos visibles; cada lote lo hace solo si SIGUE siendo miembro vigente en ese momento. */
+    /**
+     * Function: enrolPass
+     *
+     * Matricula o reactiva al usuario en los cursos visibles; cada lote lo hace solo si SIGUE siendo miembro vigente en ese momento.
+     */
     public int enrolPass(UUID tenantId, UUID userId) {
         int changed = 0;
         for (List<CourseView> chunk : chunks(visibleSorted(), COURSE_CHUNK)) {
@@ -145,7 +167,11 @@ public class MembershipEnrollmentSync {
         return changed;
     }
 
-    /** Suspende las matrículas MEMBERSHIP del usuario; cada lote lo hace solo si NO es miembro vigente en ese momento. */
+    /**
+     * Function: suspendPass
+     *
+     * Suspende las matrículas MEMBERSHIP del usuario; cada lote lo hace solo si NO es miembro vigente en ese momento.
+     */
     public int suspendPass(UUID tenantId, UUID userId) {
         int changed = 0;
         for (EnrolMethod m : writableMethods()) {

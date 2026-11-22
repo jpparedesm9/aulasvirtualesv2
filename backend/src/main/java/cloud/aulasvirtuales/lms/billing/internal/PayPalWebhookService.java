@@ -25,6 +25,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: PayPalWebhookService
+ *
  * Webhook de PayPal (spec A §7): verifica, deduplica por id y despacha. Devuelve el código HTTP a responder. No es transaccional: el
  * procesamiento es leer, llamar a PayPal ({@code reconcile}) y escribir en transacciones cortas, y nunca sostiene una conexión
  * mientras espera a PayPal. Nunca registra el cuerpo ni las cabeceras. Las suscripciones que no son planes de plataforma se ofrecen,
@@ -34,14 +36,30 @@ import tools.jackson.databind.ObjectMapper;
 public class PayPalWebhookService {
 
     private static final Logger log = LoggerFactory.getLogger(PayPalWebhookService.class);
-    /** Tope del cuerpo en bytes (spec §7); el controlador lee a lo sumo uno más para saber si se pasó. */
+    /**
+     * Constant: MAX_BODY
+     *
+     * Tope del cuerpo en bytes (spec §7); el controlador lee a lo sumo uno más para saber si se pasó.
+     */
     public static final int MAX_BODY = 64 * 1024;
     static final String UNKNOWN_SUBSCRIPTION = "unknown subscription";
-    /** Nota del evento de un cobro tardío de plan (spec §4.1.3). */
+    /**
+     * Constant: LATE_CHARGE
+     *
+     * Nota del evento de un cobro tardío de plan (spec §4.1.3).
+     */
     public static final String LATE_CHARGE = "cobro tardío: se reembolsa entero";
-    /** Nota de un {@code PAYMENT.FAILED} que llegó después de que un reintento sí cobrara: no se marca {@code PAST_DUE}. */
+    /**
+     * Constant: PAID_AFTER_FAILURE
+     *
+     * Nota de un {@code PAYMENT.FAILED} que llegó después de que un reintento sí cobrara: no se marca {@code PAST_DUE}.
+     */
     static final String PAID_AFTER_FAILURE = "cobrado después del fallo: no se marca el pago atrasado";
-    /** Nota del evento del reembolso o reversión de un cobro tardío: no se asienta nada. */
+    /**
+     * Constant: LATE_CHARGE_ABSORBED
+     *
+     * Nota del evento del reembolso o reversión de un cobro tardío: no se asienta nada.
+     */
     public static final String LATE_CHARGE_ABSORBED = "cobro tardío: lo absorbe la plataforma";
 
     private final PayPalClient paypal;
@@ -74,7 +92,22 @@ public class PayPalWebhookService {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** @param rawBody el cuerpo tal cual llegó, o {@code null} si superó {@link #MAX_BODY} */
+    /**
+     * Function: handle
+     *
+     * Verifica la firma del webhook de PayPal, deduplica por id de evento y despacha según el tipo. Un cuerpo ausente, vacío, mayor que
+     * {@link #MAX_BODY}, ilegible o sin firma válida da 401; un fallo al procesar da 500 (el evento queda sin {@code processed_at} y PayPal
+     * reintenta); un duplicado ya procesado da 200.
+     *
+     * Parameters:
+     *
+     *    headers - Cabeceras de la petición, para verificar la firma.
+     *    rawBody - El cuerpo tal cual llegó, o {@code null} si superó {@link #MAX_BODY}.
+     *
+     * Returns:
+     *
+     *    El código HTTP a responder: 200, 401 o 500.
+     */
     public int handle(Map<String, String> headers, byte[] rawBody) {
         if (rawBody == null || rawBody.length == 0 || rawBody.length > MAX_BODY) return 401;
         PayPalConfig c = config.current();
@@ -106,7 +139,16 @@ public class PayPalWebhookService {
         }
     }
 
-    /** @return nota para guardar junto al evento ya procesado ({@code null} = sin nota) */
+    /**
+     * Function: process
+     *
+     * Despacha un evento verificado según su tipo (suscripción, venta, reembolso o reversión, captura de un paquete); los demás tipos se
+     * marcan procesados sin acción.
+     *
+     * Returns:
+     *
+     *    La nota para guardar junto al evento ya procesado ({@code null} = sin nota).
+     */
     private String process(String eventId, String type, JsonNode resource) {
         return switch (type) {
             case "BILLING.SUBSCRIPTION.ACTIVATED", "BILLING.SUBSCRIPTION.UPDATED", "BILLING.SUBSCRIPTION.RE-ACTIVATED",
@@ -138,6 +180,8 @@ public class PayPalWebhookService {
     }
 
     /**
+     * Function: paidAfterFailure
+     *
      * PayPal reintenta un cobro fallido y la suscripción sigue {@code ACTIVE} mientras tanto, así que un {@code PAYMENT.FAILED} puede llegar
      * (o reentregarse) cuando un reintento ya cobró: marcarlo {@code PAST_DUE} avisaría de un pago atrasado que ya está pagado. Se miran en
      * PayPal las ventas {@code COMPLETED} posteriores a la hora del fallo ({@code billing_info.last_failed_payment.time} del aviso); vale
@@ -157,6 +201,8 @@ public class PayPalWebhookService {
     }
 
     /**
+     * Function: replaySale
+     *
      * Venta recuperada por el repaso ({@link SaleRecoveryImpl}): su {@code PAYMENT.SALE.COMPLETED} no llegó. Mismo camino que el webhook
      * (plan de plataforma o el manejador que la reclame), sin pasar por {@code paypal_event}: la idempotencia es la del id de venta.
      */
@@ -164,7 +210,11 @@ public class PayPalWebhookService {
         return withSub(paypalSubscriptionId, s -> saleCompleted(s, sale), new PayPalSubscriptionHandler.Event("PAYMENT.SALE.COMPLETED", paypalSubscriptionId, sale));
     }
 
-    /** Suscripción de plataforma por su id de PayPal; si no lo es, la primera SPI que la reclame; si nadie, «unknown subscription». */
+    /**
+     * Function: withSub
+     *
+     * Suscripción de plataforma por su id de PayPal; si no lo es, la primera SPI que la reclame; si nadie, «unknown subscription».
+     */
     private String withSub(String paypalId, Function<Sub, String> action, PayPalSubscriptionHandler.Event forward) {
         if (paypalId == null || paypalId.isBlank()) return UNKNOWN_SUBSCRIPTION;
         Optional<Sub> s = subs.byPayPalId(paypalId);
@@ -177,6 +227,8 @@ public class PayPalWebhookService {
     }
 
     /**
+     * Function: parseSale
+     *
      * Venta con id e importe válidos (centavos que caben en int), o {@code null}. Sin fecha válida, ahora y marcada sin fecha
      * ({@code paidAtKnown = false}): nunca será un cobro tardío. La tarifa ({@code transaction_fee.value}) se analiza igual que el
      * importe y queda nula ante cualquier fallo.
@@ -196,7 +248,11 @@ public class PayPalWebhookService {
         return new PayPalSubscriptionHandler.Sale(saleId, amount, paidAt, cents(resource.path("transaction_fee").path("value").asString("")), known);
     }
 
-    /** Centavos (int) de un importe decimal no negativo, o {@code null} si falta o no es válido. */
+    /**
+     * Function: cents
+     *
+     * Centavos (int) de un importe decimal no negativo, o {@code null} si falta o no es válido.
+     */
     private static Integer cents(String value) {
         try {
             BigDecimal v = new BigDecimal(value);
@@ -207,6 +263,8 @@ public class PayPalWebhookService {
     }
 
     /**
+     * Function: saleCompleted
+     *
      * Registra el pago (el sale id es único: un reintento no lo duplica), concilia (extiende el periodo; un PAST_DUE vuelve a ACTIVE) y
      * avisa solo la primera vez. Si PayPal no responde en la conciliación, el pago y el aviso ya están y se relanza el fallo: PayPal
      * reintenta y la conciliación se completa. Un cobro tardío (ejecutado después de pedida la baja) sigue {@link #lateCharge}.
@@ -241,6 +299,8 @@ public class PayPalWebhookService {
     }
 
     /**
+     * Function: lateCharge
+     *
      * Cobro tardío de un plan (spec §4.1.3): bajo el bloqueo de la suscripción se relee su baja; si el cobro es posterior a la petición,
      * se guarda el pago con {@code late_charge} y nada más (sin conciliar, así que el periodo no se extiende, y sin «pago recibido»).
      * Fuera de la transacción se reembolsa entero (si falla, lo reintenta el tic rápido) y se reintenta la baja en PayPal. Nunca lanza
@@ -276,6 +336,8 @@ public class PayPalWebhookService {
     }
 
     /**
+     * Function: saleReversed
+     *
      * Reembolso o reversión. Un cobro tardío, sea del tipo que sea, no entró en el libro mayor: nada se asienta ni se ofrece a los
      * manejadores (nota {@link #LATE_CHARGE_ABSORBED}) y pasa a REFUNDED si la reversión o el reembolso es total. Un pago que no es de
      * membresía pasa a REFUNDED sin más. Uno de membresía se ofrece a los manejadores dentro de una transacción y con la fila del pago
@@ -319,19 +381,35 @@ public class PayPalWebhookService {
     }
 
     /**
+     * Function: replayRefund
+     *
      * Reembolso TOTAL cuyo webhook no llegó (ADR-0122), por el mismo camino que {@code PAYMENT.SALE.REFUNDED}: sin importe (el pago
      * entero) y con la referencia {@link #recoveredRefundRef}. Si el webhook llega después, el libro mayor no debita más que el pago.
      *
-     * @return la nota que habría guardado el evento ({@code null} = sin nota)
+     * Parameters:
+     *
+     *    saleId - Id de la venta de PayPal cuyo reembolso total se recuperó.
+     *
+     * Returns:
+     *
+     *    La nota que habría guardado el evento ({@code null} = sin nota).
      */
     String replayRefund(String saleId) {
         return saleReversed(recoveredRefundRef(saleId), "PAYMENT.SALE.REFUNDED", mapper.createObjectNode().put("sale_id", saleId));
     }
 
-    /** Referencia externa de un reembolso recuperado por el repaso (no hay id de reembolso de PayPal). */
+    /**
+     * Function: recoveredRefundRef
+     *
+     * Referencia externa de un reembolso recuperado por el repaso (no hay id de reembolso de PayPal).
+     */
     static String recoveredRefundRef(String saleId) { return "recovered-refund:" + saleId; }
 
-    /** Importe reembolsado ({@code amount.total} del reembolso) limitado al del pago; si falta o no es válido, el pago entero. */
+    /**
+     * Function: refundedCents
+     *
+     * Importe reembolsado ({@code amount.total} del reembolso) limitado al del pago; si falta o no es válido, el pago entero.
+     */
     static long refundedCents(JsonNode resource, int paymentCents) {
         try {
             long cents = new BigDecimal(resource.path("amount").path("total").asString("")).abs().movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();

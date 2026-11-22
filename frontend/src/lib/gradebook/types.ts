@@ -1,6 +1,14 @@
-/** Contratos del libro de calificaciones (backend `gradebook/internal/web`). Los decimales llegan como números JSON (BigDecimal). */
+/**
+ * File: gradebook/types.ts
+ *
+ * Contratos del libro de calificaciones (backend `gradebook/internal/web`). Los decimales llegan como números JSON (BigDecimal).
+ */
 
-/** Una nota en la escala del curso. `value`: ya a 2 decimales; nulo = sin nota (nunca 0). `passed`: alcanza la mínima (nulo sin nota). */
+/**
+ * Interface: Grade
+ *
+ * Una nota en la escala del curso. `value`: ya a 2 decimales; nulo = sin nota (nunca 0). `passed`: alcanza la mínima (nulo sin nota).
+ */
 export interface Grade { ratio: number | null; value: number | null; label: string | null; passed: boolean | null; definitive: boolean; pending: number }
 
 export interface Totals { official: Grade; preview: Grade }
@@ -8,7 +16,11 @@ export interface Totals { official: Grade; preview: Grade }
 export type CategoryKind = 'ROOT' | 'BLOCK' | 'CATEGORY';
 export type CategoryStatus = 'OPEN' | 'CLOSED';
 
-/** `weight`: porcentaje bajo un padre PERCENT (nulo si no); `weightsSum`: suma de los de sus hijos (solo PERCENT). */
+/**
+ * Interface: GridCategory
+ *
+ * `weight`: porcentaje bajo un padre PERCENT (nulo si no); `weightsSum`: suma de los de sus hijos (solo PERCENT).
+ */
 export interface GridCategory {
   id: string; parentId: string | null; depth: number; kind: CategoryKind; name: string; method: 'SUM' | 'PERCENT';
   weight: number | null; weightsSum: number | null; status: CategoryStatus;
@@ -16,10 +28,16 @@ export interface GridCategory {
 
 export type ItemSource = 'ACTIVITY' | 'MANUAL' | 'QUALITATIVE';
 
-/** El tipo de una actividad con nota (columna `ACTIVITY`); nulo en los ítems del libro. */
+/**
+ * Type: ActivityKind
+ *
+ * El tipo de una actividad con nota (columna `ACTIVITY`); nulo en los ítems del libro.
+ */
 export type ActivityKind = 'ASSIGNMENT' | 'QUIZ' | 'SCORM';
 
 /**
+ * Interface: GridColumn
+ *
  * `ref`: la actividad o la fila del ítem (clave de las celdas de cada fila). `itemId`: la fila del ítem (nula en una actividad sin fila);
  * `activityItemId`: la actividad (tarea, cuestionario o paquete SCORM, según `kind`). `live`: solo actividades, visible para los estudiantes.
  * `addedAfterClose`: actividad que llegó por su fecha a un bloque ya cerrado; no cuenta en él hasta reabrirlo y volver a cerrarlo
@@ -32,12 +50,20 @@ export interface GridColumn {
   addedAfterClose: boolean; kind: ActivityKind | null; marksVisible: boolean;
 }
 
-/** `weights_must_sum_100` es un error; `unweighted` solo informa (Ruling 28). */
+/**
+ * Interface: GridWarning
+ *
+ * `weights_must_sum_100` es un error; `unweighted` solo informa (Ruling 28).
+ */
 export interface GridWarning { categoryId: string; reason: 'weights_must_sum_100' | 'unweighted' | string; sum: number | null }
 
 export type CellState = 'PENDING' | 'SUBMITTED' | 'GRADED' | 'MISSED' | 'EXEMPT';
 
-/** `closed`: el valor es el de la foto del bloque cerrado; `changedAfterClose`: la nota viva ya no es la de la foto; `version`: la de la fila del libro. */
+/**
+ * Interface: GridCell
+ *
+ * `closed`: el valor es el de la foto del bloque cerrado; `changedAfterClose`: la nota viva ya no es la de la foto; `version`: la de la fila del libro.
+ */
 export interface GridCell {
   state: CellState; points: number | null; label: string | null; exemptReason: string | null; closed: boolean; maxAtClose: number | null;
   changedAfterClose: boolean; version: number | null;
@@ -50,6 +76,11 @@ export interface GridRow {
   official: Grade; preview: Grade; ungradedSubmissions: number;
 }
 
+/**
+ * Interface: GridView
+ *
+ * La cuadrícula del libro de un curso, paginada por filas (estudiantes).
+ */
 export interface GridView {
   scale: number; passing: number; categories: GridCategory[]; columns: GridColumn[]; warnings: GridWarning[]; rows: GridRow[];
   page: number; size: number; totalRows: number;
@@ -57,13 +88,21 @@ export interface GridView {
 
 export interface GridFilter { group: string | null; q: string; page: number }
 
-/** Celda que se escribe: la fila del ítem (manual o cualitativo) o la tarea (solo para exonerar). */
+/**
+ * Interface: CellTarget
+ *
+ * Celda que se escribe: la fila del ítem (manual o cualitativo) o la tarea (solo para exonerar).
+ */
 export interface CellTarget { itemId?: string; activityItemId?: string; userId: string }
 
 export interface GradeInput extends CellTarget { points?: number | null; label?: string | null; version: number }
 export interface ExemptInput extends CellTarget { exempt: boolean; reason?: string; version: number }
 
-/** Respuesta de una escritura de celda y `current` de un 409 GRADEBOOK_CONFLICT. */
+/**
+ * Interface: CellValue
+ *
+ * Respuesta de una escritura de celda y `current` de un 409 GRADEBOOK_CONFLICT.
+ */
 export interface CellValue { ref: string; userId: string; points: number | null; label: string | null; exempt: boolean; reason: string | null; version: number }
 
 /** `state`: solo en los cambios de un cierre o reapertura (MISSED = cerrada sin entrega, vale 0). */
@@ -77,7 +116,11 @@ export interface Ungraded { userId: string; name: string; activityItemId: string
 export interface OpenActivity { activityItemId: string; title: string; until: string }
 export interface WeightProblem { categoryId: string; name: string; sum: number | null }
 
-/** `weights`, `open` y `ungraded` impiden cerrar; `unweighted` solo avisa. */
+/**
+ * Interface: ClosePreview
+ *
+ * `weights`, `open` y `ungraded` impiden cerrar; `unweighted` solo avisa.
+ */
 export interface ClosePreview {
   categoryId: string | null; students: number; zeroCells: ZeroCell[]; ungraded: Ungraded[]; weights: WeightProblem[]; unweighted: WeightProblem[]; open: OpenActivity[];
 }
@@ -86,6 +129,8 @@ export interface CloseResult { categoryId: string | null; status: CategoryStatus
 export type Method = 'SUM' | 'PERCENT';
 
 /**
+ * Interface: StructureItem
+ *
  * Un ítem de la estructura. `id`: la fila del ítem (nula en una tarea que aún no la tiene: su lugar sale de su fecha, `virtual`);
  * `activityItemId`: la tarea. `weight`: porcentaje bajo un padre PERCENT (nulo si no, y en los cualitativos); `unweighted`: 0 % por
  * asignar («sin porcentaje»). `live`: solo tareas, visible para estudiantes.
@@ -97,6 +142,8 @@ export interface StructureItem {
 }
 
 /**
+ * Interface: StructureCategory
+ *
  * Una categoría (la raíz, un bloque o una categoría). `weight`: su porcentaje bajo un padre PERCENT; `weightsSum`: la suma de los de sus
  * hijos (solo PERCENT); `locked`: rama de una plantilla fija de la institución; `version`: va en toda escritura (Ruling 14). Fechas ISO.
  */
@@ -120,6 +167,8 @@ export interface ItemMove { categoryId: string; sourceWeights?: WeightInput[] }
 export interface Leave { version?: number; weights?: WeightInput[] }
 
 /**
+ * Interface: CourseSettings
+ *
  * Escala y nota mínima del curso: `scale`/`passing` son las del curso (nulo = hereda); `effective*` lo que rige; `institution*` lo que se
  * hereda; `version`: la de la raíz del libro.
  */
@@ -137,6 +186,8 @@ export interface ImportRow { line: number; person: string | null; userId: string
 export interface ImportResult { applied: boolean; warnings: ImportWarning[]; rows: ImportRow[]; summary: { rows: number; errorRows: number; changedRows: number; changedCells: number } }
 
 /**
+ * Interface: MyItem
+ *
  * «Mis notas»: un ítem publicado (o, dentro de un bloque cerrado, visible al cerrar; Ruling 29). `weight`: su porcentaje bajo un padre
  * PERCENT; `effectiveWeight`: lo que vale de verdad en su padre tras repartir lo que aún no cuenta (en %, nulo dentro de un bloque cerrado);
  * `state`: PENDING, SUBMITTED (por calificar), GRADED, MISSED (cerrada sin entrega: vale 0) o EXEMPT; `feedback`: comentario de la tarea.
@@ -153,7 +204,11 @@ export interface MyCategory {
   total: Grade | null; categories: MyCategory[]; items: MyItem[];
 }
 
-/** «Mis notas» de un curso: la nota oficial (solo lo publicado) en la escala efectiva del curso. */
+/**
+ * Interface: MyGrades
+ *
+ * «Mis notas» de un curso: la nota oficial (solo lo publicado) en la escala efectiva del curso.
+ */
 export interface MyGrades {
   courseId: string; shortName: string; fullName: string; scale: number; passing: number; official: Grade; ungradedSubmissions: number; root: MyCategory;
 }
@@ -177,10 +232,16 @@ export interface TemplateNode {
 export interface GradingTemplate { editable: boolean; nodes: TemplateNode[] }
 
 /**
+ * Interface: BlockedCourse
+ *
  * Un curso que no se pudo cerrar: `code` GRADEBOOK_UNGRADED_SUBMISSIONS, GRADEBOOK_WEIGHTS_INCOMPLETE, GRADEBOOK_OPEN_ACTIVITIES, otro del
  * dominio o INTERNAL_ERROR.
  */
 export interface BlockedCourse { courseId: string; code: string; ungraded: Ungraded[]; weights: WeightProblem[]; open: OpenActivity[] }
 export interface CourseRef { id: string; shortName: string; fullName: string }
-/** Informe del cierre de un bloque en todos los cursos de un periodo; `courses` nombra a cada curso del periodo. */
+/**
+ * Interface: PeriodCloseResult
+ *
+ * Informe del cierre de un bloque en todos los cursos de un periodo; `courses` nombra a cada curso del periodo.
+ */
 export interface PeriodCloseResult { closed: string[]; alreadyClosed: string[]; missingBlock: string[]; blocked: BlockedCourse[]; courses: CourseRef[] }

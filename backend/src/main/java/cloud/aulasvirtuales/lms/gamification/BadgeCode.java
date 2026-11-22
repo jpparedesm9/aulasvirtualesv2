@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.gamification;
 
 /**
+ * Enum: BadgeCode
+ *
  * Catálogo fijo de insignias (spec §2 G3), en el orden en que se muestran. El nombre de cada una se traduce con la clave
  * {@code gamification.badge.<CÓDIGO>.name}; el código es el valor que guarda {@code badge_award.badge_code}.
  */

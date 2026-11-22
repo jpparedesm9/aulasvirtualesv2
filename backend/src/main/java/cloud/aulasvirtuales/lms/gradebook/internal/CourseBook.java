@@ -22,6 +22,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
+ * Class: CourseBook
+ *
  * El libro de un curso dispuesto para calcular (spec frente E §5, §6): el árbol de la estructura con sus columnas (tareas con fila o
  * colocadas por fecha, ítems manuales y cualitativos) y, por persona, las celdas que se muestran y los totales en las dos vistas:
  * {@code OFFICIAL} (solo lo que ve el estudiante: ítems publicados y actividades visibles con notas visibles; una actividad visible con
@@ -211,9 +213,15 @@ final class CourseBook {
     // ---- cálculo por persona
 
     /**
-     * @param activity celdas de las tareas de la persona por id de tarea
-     * @param book celdas del libro de la persona por {@code ref}
-     * @param snapshots fotos de la persona por categoría cerrada
+     * Function: compute
+     *
+     * Calcula el libro de una persona sin categorías excluidas.
+     *
+     * Parameters:
+     *
+     *    activity  - Celdas de las tareas de la persona por id de tarea.
+     *    book      - Celdas del libro de la persona por {@code ref}.
+     *    snapshots - Fotos de la persona por categoría cerrada.
      */
     Person compute(Map<UUID, ActivityCell> activity, Map<UUID, BookCell> book, Map<UUID, Snapshot> snapshots) {
         return compute(activity, book, snapshots, Set.of());

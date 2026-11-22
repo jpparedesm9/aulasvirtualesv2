@@ -34,6 +34,8 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: BackupService
+ *
  * Orquesta los trabajos de respaldo/restauración: registra el trabajo, lo ejecuta (en segundo plano salvo
  * {@code app.backup.async=false}), guarda el paquete en S3 y deja constancia del resultado. Los métodos públicos no abren
  * transacción larga: cada cambio de estado usa una transacción corta propia, de modo que una restauración fallida (que se
@@ -85,13 +87,37 @@ public class BackupService implements DisposableBean {
         return tx.execute(s -> jobs.findById(id)).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
     }
 
+    /**
+     * Function: startBackup
+     *
+     * Registra un respaldo y lo lanza (en segundo plano salvo {@code app.backup.async=false}). El registro puede fallar con
+     * BACKUP_BUSY si ya hay un trabajo activo de la institución. Un respaldo manual falla si los archivos superan el tope; el
+     * programado, en cambio, se guarda solo con los datos, lo deja anotado en las estadísticas ({@code filesSkipped}) y avisa una
+     * sola vez (no repite el aviso mientras el anterior ya cayó a solo datos).
+     *
+     * Parameters:
+     *
+     *    includeFiles - Si incluye el contenido de los archivos.
+     *    trigger      - Origen del respaldo (manual o programado).
+     *    createdBy    - Usuario que lo pide.
+     */
     public BackupJob startBackup(boolean includeFiles, BackupJob.Trigger trigger, UUID createdBy) {
         BackupJob job = register(new BackupJob(BackupJob.Kind.BACKUP, trigger, BackupJob.Status.PENDING, includeFiles, createdBy));
         dispatch(job.getId());
         return get(job.getId());
     }
 
-    /** Restaura el respaldo indicado sobre la institución actual (tras un respaldo de seguridad si {@code safetyBackup}). */
+    /**
+     * Function: startRestore
+     *
+     * Restaura el respaldo indicado sobre la institución actual (tras un respaldo de seguridad si {@code safetyBackup}). El
+     * respaldo de seguridad previo se guarda solo con datos (sin archivos), con origen PRE_RESTORE. Al terminar invalida las cachés
+     * de permisos y publica {@code TenantRestored}.
+     *
+     * Throws:
+     *
+     *    DomainException CONFLICT si el origen no está COMPLETED, no tiene paquete guardado o es una restauración.
+     */
     public BackupJob startRestore(UUID sourceJobId, boolean safetyBackup, UUID createdBy) {
         BackupJob source = get(sourceJobId);
         if (source.getStatus() != BackupJob.Status.COMPLETED || source.getStorageKey() == null
@@ -105,7 +131,15 @@ public class BackupService implements DisposableBean {
         return get(job.getId());
     }
 
-    /** Prepara la subida de un paquete creado en otra instalación (se sube directo a S3 con una URL prefirmada). */
+    /**
+     * Function: prepareImport
+     *
+     * Prepara la subida de un paquete creado en otra instalación (se sube directo a S3 con una URL prefirmada de 1 h).
+     *
+     * Throws:
+     *
+     *    DomainException BACKUP_INVALID si el tamaño no es positivo o supera {@code app.backup.max-archive-bytes}.
+     */
     public UploadTicket prepareImport(String filename, long sizeBytes, UUID createdBy) {
         if (sizeBytes <= 0 || sizeBytes > props.maxArchiveBytes()) throw new DomainException(ErrorCode.BACKUP_INVALID, "size");
         BackupJob job = new BackupJob(BackupJob.Kind.IMPORT, BackupJob.Trigger.MANUAL, BackupJob.Status.AWAITING_UPLOAD, false, createdBy);
@@ -116,7 +150,16 @@ public class BackupService implements DisposableBean {
         return new UploadTicket(job.getId(), url, storage.putHeaders("application/zip"), Instant.now().plus(UPLOAD_TTL));
     }
 
-    /** El cliente avisa de que terminó de subir: se valida el paquete (manifest, versión) antes de poder restaurarlo. */
+    /**
+     * Function: completeImport
+     *
+     * El cliente avisa de que terminó de subir: se valida el paquete (manifest, versión) antes de poder restaurarlo.
+     *
+     * Throws:
+     *
+     *    DomainException CONFLICT si no es una importación pendiente de subida; BACKUP_INVALID si el objeto aún no está en el
+     *    almacén.
+     */
     public BackupJob completeImport(UUID id) {
         BackupJob job = get(id);
         if (job.getKind() != BackupJob.Kind.IMPORT || job.getStatus() != BackupJob.Status.AWAITING_UPLOAD) throw new DomainException(ErrorCode.CONFLICT);
@@ -126,6 +169,11 @@ public class BackupService implements DisposableBean {
         return get(id);
     }
 
+    /**
+     * Function: downloadLink
+     *
+     * URL prefirmada (10 min) para descargar un paquete COMPLETED; no aplica a las restauraciones (CONFLICT).
+     */
     public DownloadLink downloadLink(UUID id) {
         BackupJob job = get(id);
         if (job.getStatus() != BackupJob.Status.COMPLETED || job.getStorageKey() == null || job.getKind() == BackupJob.Kind.RESTORE) {
@@ -135,6 +183,15 @@ public class BackupService implements DisposableBean {
         return new DownloadLink(storage.presignGet(job.getStorageKey(), DOWNLOAD_TTL), Instant.now().plus(DOWNLOAD_TTL), name);
     }
 
+    /**
+     * Function: delete
+     *
+     * Borra el trabajo y, si no es una restauración, su paquete en S3 (un fallo al borrar el objeto solo se registra).
+     *
+     * Throws:
+     *
+     *    DomainException BACKUP_BUSY si está RUNNING o PENDING.
+     */
     public void delete(UUID id) {
         BackupJob job = get(id);
         if (job.getStatus() == BackupJob.Status.RUNNING || job.getStatus() == BackupJob.Status.PENDING) throw new DomainException(ErrorCode.BACKUP_BUSY);
@@ -148,14 +205,26 @@ public class BackupService implements DisposableBean {
         tx.executeWithoutResult(s -> jobs.deleteById(id));
     }
 
-    /** Conserva los {@code keep} respaldos programados más recientes y borra el resto (con su objeto en S3). */
+    /**
+     * Function: prune
+     *
+     * Conserva los {@code keep} respaldos programados más recientes y borra el resto (con su objeto en S3).
+     */
     public void prune(int keep) {
         List<BackupJob> scheduled = tx.execute(s -> jobs.findByKindAndTriggerAndStatusOrderByCreatedAtDesc(
                 BackupJob.Kind.BACKUP, BackupJob.Trigger.SCHEDULED, BackupJob.Status.COMPLETED));
         for (int i = Math.max(0, keep); scheduled != null && i < scheduled.size(); i++) delete(scheduled.get(i).getId());
     }
 
-    /** Marca como fallidos los trabajos «en curso» que llevan demasiado tiempo (el proceso que los ejecutaba murió). */
+    /**
+     * Function: failStale
+     *
+     * Marca como fallidos los trabajos «en curso» que llevan demasiado tiempo (el proceso que los ejecutaba murió).
+     *
+     * Returns:
+     *
+     *    Cuántos trabajos se marcaron.
+     */
     public int failStale() {
         return tx.execute(s -> {
             List<BackupJob> stale = jobs.findByStatusAndStartedAtBefore(BackupJob.Status.RUNNING, Instant.now().minus(props.staleAfter()));
@@ -180,6 +249,13 @@ public class BackupService implements DisposableBean {
         else run(tenantId, jobId);
     }
 
+    /**
+     * Function: run
+     *
+     * Ejecuta un trabajo bajo el contexto de su institución. Primero lo reclama (PENDING pasa a RUNNING en una transacción corta;
+     * si ya no estaba PENDING no hace nada), trabaja en un directorio temporal que siempre borra y, ante cualquier fallo, lo marca
+     * como fallido con el código del error.
+     */
     void run(UUID tenantId, UUID jobId) {
         TenantContext.runAs(tenantId, () -> {
             Boolean claimed = tx.execute(s -> jobs.findById(jobId).filter(j -> j.getStatus() == BackupJob.Status.PENDING).map(j -> {
@@ -244,6 +320,8 @@ public class BackupService implements DisposableBean {
     }
 
     /**
+     * Function: previousScheduledSkippedFiles
+     *
      * Se avisa solo al empezar a quedarse sin archivos, no en cada ejecución (con un intervalo de 1 h serían 24 correos al día):
      * si el respaldo programado anterior ya cayó a «solo datos», ya se avisó.
      */

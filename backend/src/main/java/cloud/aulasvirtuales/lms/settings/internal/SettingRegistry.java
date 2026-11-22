@@ -10,7 +10,13 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
-/** Registro de claves conocidas: tipo (secreto o no) y validador (devuelve el motivo del rechazo, o null si es válido). */
+/**
+ * Class: SettingRegistry
+ *
+ * Registro de claves conocidas: tipo (secreto o no) y validador (devuelve el motivo del rechazo, o null si es válido). Una clave que no
+ * está aquí no se puede leer, guardar ni borrar. Los validadores de formato evitan inyección en cabeceras o rutas (p. ej. el id de cuenta
+ * de Cloudflare y las direcciones de correo) y acotan cuotas a un máximo de cordura.
+ */
 final class SettingRegistry {
 
     record Definition(String key, boolean secret, Function<String, String> validator) { }

@@ -12,25 +12,31 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: LostRefundRecovery
+ *
  * Reembolsos perdidos de membresías (ADR-0122). Si no llega el {@code PAYMENT.SALE.REFUNDED} de un cobro de membresía, el saldo de la
  * institución no baja y, pasados {@code billing.hold_days}, podría retirar dinero ya devuelto al socio. Una vez al día se pregunta a
  * PayPal el estado de cada cobro de membresía aún COMPLETED pagado en los últimos {@code hold_days} + {@link #MARGIN} días
  * ({@code GET /v1/payments/sale/{id}}):
- * <ul>
- *   <li>{@code refunded}: se aplica el reembolso entero por el mismo camino que el webhook (débito en el libro mayor, nunca más que el
- *       pago; el pago pasa a REFUNDED). Si el webhook llega después no debita más.</li>
- *   <li>{@code partially_refunded}: PayPal no dice cuánto; no se adivina, se registra para revisarlo a mano.</li>
- *   <li>cualquier otro distinto de {@code completed}: se registra para revisarlo.</li>
- * </ul>
+ *
+ * - {@code refunded}: se aplica el reembolso entero por el mismo camino que el webhook (débito en el libro mayor, nunca más que el
+ *   pago; el pago pasa a REFUNDED). Si el webhook llega después no debita más.
+ * - {@code partially_refunded}: PayPal no dice cuánto; no se adivina, se registra para revisarlo a mano.
+ * - Cualquier otro distinto de {@code completed}: se registra para revisarlo.
+ *
  * Los planes de la plataforma no se repasan: su reembolso no mueve saldo. Nunca dentro de una transacción; en una sola réplica
  * ({@link SessionTryLock}); tras {@link #MAX_CONSECUTIVE_OUTAGES} caídas seguidas de PayPal la pasada se detiene.
  *
- * <p>Supuesto por comprobar en sandbox: una venta de suscripción reembolsada responde {@code state = refunded} con el mismo id de venta.
+ * Supuesto por comprobar en sandbox: una venta de suscripción reembolsada responde {@code state = refunded} con el mismo id de venta.
  */
 @Component
 public class LostRefundRecovery {
     private static final Logger log = LoggerFactory.getLogger(LostRefundRecovery.class);
-    /** Días de más sobre {@code hold_days}: cubre un retraso del repaso y un cambio del ajuste. */
+    /**
+     * Constant: MARGIN
+     *
+     * Días de más sobre {@code hold_days}: cubre un retraso del repaso y un cambio del ajuste.
+     */
     static final int MARGIN = 7;
     static final int MAX_PER_PASS = 2000;
     static final int MAX_CONSECUTIVE_OUTAGES = 5;
@@ -48,6 +54,12 @@ public class LostRefundRecovery {
         this.paypal = paypal; this.config = config; this.payments = payments; this.webhook = webhook; this.settings = settings; this.locks = locks;
     }
 
+    /**
+     * Function: tick
+     *
+     * Pasada diaria programada ({@code app.billing.lost-refunds-delay}, 24 h por omisión) bajo el candado de sesión
+     * {@code billing:lost-refunds}: una sola réplica a la vez. Un fallo se registra y no se propaga.
+     */
     @Scheduled(fixedDelayString = "${app.billing.lost-refunds-delay:PT24H}", initialDelayString = "${app.billing.lost-refunds-initial-delay:PT30M}")
     void tick() {
         try {
@@ -57,7 +69,15 @@ public class LostRefundRecovery {
         }
     }
 
-    /** Una pasada sin candado (las pruebas la llaman directamente). Devuelve cuántos reembolsos se recuperaron. Nunca lanza por PayPal. */
+    /**
+     * Function: sweep
+     *
+     * Una pasada sin candado (las pruebas la llaman directamente). Devuelve cuántos reembolsos se recuperaron. Nunca lanza por PayPal.
+     *
+     * Returns:
+     *
+     *    Cuántos reembolsos totales se recuperaron.
+     */
     public int sweep() {
         Instant since = Instant.now().minus(Duration.ofDays(settings.holdDays() + (long) MARGIN));
         int recovered = 0;

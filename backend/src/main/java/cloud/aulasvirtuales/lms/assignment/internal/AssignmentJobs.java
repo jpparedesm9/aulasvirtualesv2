@@ -20,6 +20,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: AssignmentJobs
+ *
  * Trabajos periódicos de las tareas sobre la institución del contexto: el recordatorio de plazo y el barrido de subidas
  * abandonadas. Cada tarea (o asset) va en su propia transacción: la marca y el aviso se confirman juntos o ninguno (reintento
  * seguro) y el fallo de una no impide las demás. Una tarea sin publicar no se avisa ni se marca.
@@ -88,6 +90,8 @@ class AssignmentJobs {
     }
 
     /**
+     * Function: cleanupOrphans
+     *
      * Borra los assets {@code ASSIGNMENT_SUBMISSION} READY completados hace más de {@link #ORPHAN_ASSET_AGE} (respecto de
      * {@code now}) que ninguna entrega adjunta, y devuelve cuántos. Las subidas PENDING abandonadas ya las barre la limpieza de
      * material. Cada huérfano se borra en su transacción bajo el mismo bloqueo asesor que la entrega y tras volver a comprobar que

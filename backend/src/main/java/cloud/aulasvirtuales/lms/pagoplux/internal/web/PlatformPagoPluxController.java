@@ -28,6 +28,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
+ * Class: PlatformPagoPluxController
+ *
  * Pantalla «PagoPlux» del portal (spec 2026-11-18 §6): mismo patrón que /settings/paypal (secreto en blanco = conservar; el secreto nunca
  * se devuelve), pero sin llamadas a PagoPlux: «probar» solo revisa que la configuración guardada esté completa. Activar PagoPlux exige
  * esa configuración completa y la pimienta del hash de la aplicación.

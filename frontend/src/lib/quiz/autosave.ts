@@ -7,6 +7,8 @@ export {
 } from './browser-storage';
 
 /**
+ * File: quiz/autosave.ts
+ *
  * Autoguardado de un intento (spec frente E entrega 2 §7, «Responder»). Sin React ni DOM: `send`, `storage` y los temporizadores se
  * inyectan, así que se prueba con temporizadores falsos.
  *
@@ -27,8 +29,24 @@ export {
  *   caída a mitad del examen (`auth`) lo no confirmado debe sobrevivir a volver a entrar.
  */
 
+/**
+ * Type: AutosaveStatus
+ *
+ * Estado de guardado de una pregunta: `pending` (cambio en espera), `saving`, `saved`, `unsaved` (sin red o error del servidor, se
+ * reintenta), `auth` (sesión caída o sin permiso, se conserva y se reintenta) y `error` (rechazo que no se reintenta solo).
+ */
 export type AutosaveStatus = 'pending' | 'saving' | 'saved' | 'unsaved' | 'auth' | 'error';
+/**
+ * Type: ClosedCode
+ *
+ * Códigos de error con los que el servidor indica que el intento ya no admite cambios.
+ */
 export type ClosedCode = 'QUIZ_ATTEMPT_CLOSED' | 'COURSE_READ_ONLY';
+/**
+ * Type: AutosaveEvent
+ *
+ * Eventos del autoguardado: cambio de estado de una pregunta, conflicto (gana la respuesta y el `seq` del servidor) o cierre del intento.
+ */
 export type AutosaveEvent =
   | { type: 'status'; position: number; status: AutosaveStatus }
   | { type: 'conflict'; position: number; response: QuizResponse | null; seq: number }
@@ -37,6 +55,11 @@ export type AutosaveEvent =
 export type AutosaveStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export interface AutosaveTimers { setTimeout: (fn: () => void, ms: number) => unknown; clearTimeout: (id: unknown) => void }
 
+/**
+ * Interface: AutosaveOptions
+ *
+ * Dependencias de <createAutosave>, todas inyectables para poder probarlo sin React ni DOM.
+ */
 export interface AutosaveOptions {
   attemptId: string;
   send: (position: number, body: AnswerInput) => Promise<unknown>;
@@ -50,6 +73,11 @@ export interface AutosaveOptions {
   now?: () => number;
 }
 
+/**
+ * Interface: Autosave
+ *
+ * Instancia de autoguardado de un intento.
+ */
 export interface Autosave {
   change: (position: number, response: QuizResponse | null) => void;
   /** Manda ya lo que esperaba y se resuelve cuando no queda nada en vuelo (lo que falle queda «sin guardar»). */
@@ -67,6 +95,11 @@ export interface Autosave {
   dispose: () => void;
 }
 
+/**
+ * Constant: MAX_RETRY_MS
+ *
+ * Tope de la espera entre reintentos (1 s, 2 s, 4 s… hasta 30 s).
+ */
 const MAX_RETRY_MS = 30_000;
 /** Los del entorno, leídos en cada llamada (así los temporizadores falsos de las pruebas también valen). */
 const globalTimers: AutosaveTimers = {
@@ -75,6 +108,12 @@ const globalTimers: AutosaveTimers = {
 };
 const CLOSED: ReadonlySet<string> = new Set<ClosedCode>(['QUIZ_ATTEMPT_CLOSED', 'COURSE_READ_ONLY']);
 
+/**
+ * Interface: Slot
+ *
+ * Estado interno de una pregunta: su `seq`, el cambio aún no enviado (`draft`), el último envío sin confirmar (`unconfirmed`), su
+ * temporizador y el envío en vuelo.
+ */
 interface Slot {
   /** Último `seq` usado o visto en el servidor. */
   seq: number;
@@ -87,7 +126,11 @@ interface Slot {
   retries: number;
 }
 
-/** Igualdad estructural de dos respuestas (JSON con las claves en el mismo orden que las manda el servidor no está garantizado). */
+/**
+ * Function: sameResponse
+ *
+ * Igualdad estructural de dos respuestas (JSON con las claves en el mismo orden que las manda el servidor no está garantizado).
+ */
 export function sameResponse(a: QuizResponse | null | undefined, b: QuizResponse | null | undefined): boolean {
   return JSON.stringify(normalize(a ?? null)) === JSON.stringify(normalize(b ?? null));
 }
@@ -101,11 +144,35 @@ function normalize(r: QuizResponse | null): unknown {
   }
 }
 
-/** El servidor no respondió (red caída, 5xx, 429): se reintenta. */
+/**
+ * Function: transient
+ *
+ * El servidor no respondió (red caída, 5xx, 429): se reintenta.
+ */
 const transient = (e: unknown) => !isApiError(e) || e.status >= 500 || e.status === 0 || e.status === 429;
-/** Sesión caída o sin permiso (p. ej. expiró a mitad del examen): se conserva y se reintenta tras volver a entrar. */
+/**
+ * Function: auth
+ *
+ * Sesión caída o sin permiso (p. ej. expiró a mitad del examen): se conserva y se reintenta tras volver a entrar.
+ */
 const auth = (e: unknown) => isApiError(e) && (e.status === 401 || e.status === 403);
 
+/**
+ * Function: createAutosave
+ *
+ * Crea el autoguardado de un intento: agrupa los cambios de cada pregunta, los manda con un `seq` creciente, guarda lo no confirmado en
+ * el navegador y reintenta. Las reglas completas (conflictos 409, cierre del intento, privacidad de lo guardado) están en el encabezado
+ * de este archivo.
+ *
+ * Parameters:
+ *
+ *    options - <AutosaveOptions>: intento, función de envío, almacenamiento, `seq` del servidor por pregunta y, opcionalmente, retardo
+ *              (800 ms), temporizadores y reloj.
+ *
+ * Returns:
+ *
+ *    Un <Autosave> con `change`, `flush`, `retryNow`, `restore`, `pending`, `on` y `dispose`.
+ */
 export function createAutosave({ attemptId, send, storage = null, seqs, delayMs = 800, timers = globalTimers, now = Date.now }: AutosaveOptions): Autosave {
   const slots = new Map<number, Slot>();
   const listeners = new Set<(e: AutosaveEvent) => void>();

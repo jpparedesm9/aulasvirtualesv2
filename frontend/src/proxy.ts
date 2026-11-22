@@ -8,7 +8,13 @@ import { hasRetryMark, stripMarks } from '@/lib/auth/retry-mark';
 import { DEFAULT_PAGOPLUX_ORIGINS, isPaymentPath } from '@/lib/pagoplux/origins';
 
 /**
- * Proxy de Next (antes middleware):
+ * File: proxy.ts
+ *
+ * Proxy de Next (antes middleware): punto de entrada de toda petición de página. Resuelve la institución (multi-institución por host),
+ * fija la CSP y aplica las guardias de sesión. No hace I/O: nunca llama al backend.
+ *
+ * About:
+ *
  *  1. host → kind (platform|tenant) → reescritura al segmento interno /platform o /tenant (los route groups
  *     no sirven: su nombre no forma parte de la ruta y ambos definirían `/`). Una petición directa a
  *     /tenant/x se reescribe a /<kind>/tenant/x, que no existe → 404.
@@ -17,30 +23,125 @@ import { DEFAULT_PAGOPLUX_ORIGINS, isPaymentPath } from '@/lib/pagoplux/origins'
  *     av_rt no es visible aquí: Path=/bff/auth) → /bff/auth/refresh. Excepciones: los prefetch (Next-Router-Prefetch,
  *     Purpose/Sec-Purpose: prefetch) reciben 401 sin redirigir (así no rotan el refresh token en paralelo), y una URL con
  *     `r=1` (ya volvimos de un refresh rechazado) sin av_at válido cierra la sesión por /bff/auth/logout en vez de refrescar.
- * No hace I/O: nunca llama al backend.
+ *
+ * Cabeceras que fija en la petición para los Server Components (se leen con <tenantRequest> y en los layouts):
+ *
+ *    x-tenant-host - Host normalizado (<normalizeHost>).
+ *    x-tenant-kind - `platform` o `tenant`.
+ *    x-nonce       - Nonce de la CSP de esta respuesta.
+ *    x-pathname    - Ruta solicitada con query (los layouts no ven la URL y la usan para `next`).
+ *    x-preview     - `1` si la URL trae `preview=1` (modo vista previa: los layouts omiten el shell).
+ *
+ * See Also:
+ *
+ *    <buildCsp>, <safeNext>, <hasRetryMark>
+ */
+
+/**
+ * Constant: PASSTHROUGH
+ *
+ * Rutas que no se reescriben ni pasan por las guardias de sesión (BFF, API de rutas, estáticos de Next, marca, landing, favicon y
+ * `theme.css`). Siguen recibiendo nonce, CSP y cabeceras de seguridad.
  */
 const PASSTHROUGH = [/^\/bff\//, /^\/api\//, /^\/_next\//, /^\/brand\//, /^\/landing\//, /^\/favicon\.ico$/, /^\/theme\.css$/];
+/**
+ * Constant: PROTECTED_TENANT
+ *
+ * Rutas de una institución que exigen `av_at` válido. La raíz `/` no está aquí a propósito: es la portada pública (ver la protección
+ * blanda de la raíz en <proxy>).
+ */
 const PROTECTED_TENANT = [/^\/admin(\/|$)/, /^\/profile(\/|$)/, /^\/design(\/|$)/, /^\/meet(\/|$)/];
+/**
+ * Constant: PROTECTED_PLATFORM
+ *
+ * Rutas del dominio de plataforma que exigen sesión de plataforma (`av_kind=PLATFORM`). La raíz es la landing pública.
+ */
 const PROTECTED_PLATFORM = [/^\/console(\/|$)/];
-/** Regreso central del SSO: solo existe en el dominio principal (en una institución es 404; el portal admin no lo sirve). */
+/**
+ * Constant: SSO_CALLBACK
+ *
+ * Regreso central del SSO: solo existe en el dominio principal (en una institución es 404; el portal admin no lo sirve).
+ */
 const SSO_CALLBACK = /^\/sso\/callback(\/|$)/;
-/** Privacidad y términos: páginas públicas solo del dominio principal (en una institución son 404; el login de la institución enlaza al dominio principal). */
+/**
+ * Constant: PLATFORM_LEGAL
+ *
+ * Privacidad y términos: páginas públicas solo del dominio principal (en una institución son 404; el login de la institución enlaza al dominio principal).
+ */
 const PLATFORM_LEGAL = /^\/(privacidad|terminos)(\/|$)/;
 
+/**
+ * Type: AppMode
+ *
+ * Modo de despliegue: `all` (dev/Docker, todo en un host), `public` (Worker público, sin consola de plataforma) o `admin` (portal
+ * superadmin). Mismo conjunto que `APP_MODE` en <env>.
+ */
 type AppMode = 'all' | 'public' | 'admin';
-/** Se lee de process.env (como STORAGE_ORIGINS): el proxy no usa env(). */
+/**
+ * Function: appMode
+ *
+ * Lee `APP_MODE` de process.env (como STORAGE_ORIGINS): el proxy no usa env().
+ *
+ * Returns:
+ *
+ *    `public` o `admin` si el valor coincide; cualquier otro valor (o ausente) es `all`.
+ */
 function appMode(): AppMode {
   const m = process.env.APP_MODE;
   return m === 'public' || m === 'admin' ? m : 'all';
 }
-/** Rutas del portal superadmin tal como las ve el navegador (el proxy las reescribe a /platform/...). */
+/**
+ * Constant: PLATFORM_ONLY
+ *
+ * Rutas del portal superadmin tal como las ve el navegador (el proxy las reescribe a /platform/...). En modo `public` son 404 y en
+ * modo `admin` son las únicas servidas.
+ */
 const PLATFORM_ONLY = [/^\/login$/, /^\/console(\/|$)/];
 
+/**
+ * Function: isPrefetch
+ *
+ * Detecta un prefetch de Next/navegador por `Next-Router-Prefetch`, `Purpose: prefetch` o `Sec-Purpose` que contenga `prefetch`.
+ *
+ * Parameters:
+ *
+ *    request - Petición entrante.
+ *
+ * Returns:
+ *
+ *    `true` si es un prefetch (las guardias le responden 401 en vez de redirigir).
+ */
 function isPrefetch(request: NextRequest): boolean {
   const h = request.headers;
   return h.has('next-router-prefetch') || h.get('purpose') === 'prefetch' || (h.get('sec-purpose') ?? '').includes('prefetch');
 }
 
+/**
+ * Function: proxy
+ *
+ * Punto de entrada del proxy de Next (el flujo completo está en el comentario del archivo).
+ *
+ * Orden de decisiones: kind por host (`admin` fuerza `platform`; <isPlatformHost> con `APP_BASE_DOMAIN`, por defecto `localhost`) →
+ * cabeceras internas y CSP → 404 para SSO/legal en una institución → restricciones por modo → guardias de sesión → rewrite a
+ * `/<kind>/...` (o `next()` si es passthrough) → cabeceras de seguridad.
+ *
+ * Reglas no obvias:
+ *
+ *  - La CSP solo concede orígenes extra por ruta: `/meet/*` (RealtimeKit, cámara y micrófono), `/design?preview=1` (autoenmarcado),
+ *    `/admin/certificates` (`blob:` en frame-src), `/pagar` (PagoPlux, además `Cache-Control: no-store`). `blob:` en media-src va en
+ *    toda página de institución porque la CSP es la del documento y el diálogo de subida se abre tras navegar en el cliente.
+ *  - Con sesión `PLATFORM` en una institución (o sin `PLATFORM` en plataforma) una ruta protegida redirige a /login.
+ *  - Las cookies muertas de la raíz se limpian solo tras un refresh ya intentado (`r=1`), para no repetir el viaje en cada visita.
+ *  - Un prefetch sin sesión válida recibe 401 con `cache-control: no-store`.
+ *
+ * Parameters:
+ *
+ *    request - Petición entrante de Next.
+ *
+ * Returns:
+ *
+ *    Rewrite, redirección, 401/404 sin cuerpo, o `next()` si es passthrough; siempre con CSP, `X-Content-Type-Options`, `Referrer-Policy` y `Permissions-Policy` (salvo los 401/404 y redirecciones tempranas).
+ */
 export function proxy(request: NextRequest) {
   const url = request.nextUrl;
   const host = normalizeHost(request.headers.get('host'));
@@ -149,6 +250,12 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
+/**
+ * Constant: config
+ *
+ * Matcher de Next: el proxy corre en todo salvo `_next/static`, `_next/image`, `favicon.ico`, `robots.txt`, `sitemap.xml`, `brand/`,
+ * `landing/` y `payments/`.
+ */
 export const config = {
   matcher: ['/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|brand/|landing/|payments/).*)'],
 };

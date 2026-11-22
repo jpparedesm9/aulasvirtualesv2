@@ -51,6 +51,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
+ * Class: PlatformPagoPluxInboxController
+ *
  * Bandeja «PagoPlux» del portal (spec 2026-11-18 §8): avisos sin casar (con sus pedidos candidatos), pedidos en {@code REVIEW}, pedidos
  * atascados en {@code CLAIMED} o {@code SETTLING} y avisos con un estado distinto de {@code PAGADO} (más la cuarentena de avisos
  * ilegibles), con las acciones «Vincular a pedido» (revalida el monto y liquida), «Descartar con nota» (un aviso real sin casar),
@@ -121,7 +123,7 @@ public class PlatformPagoPluxInboxController {
      * con una nota explícita y no deben perderse bajo una ráfaga de basura más nueva; una a la que se anuló su registro vuelve aquí, arriba,
      * con su fecha de recepción original), la más reciente primero, y después todo lo demás, la más reciente primero.
      *
-     * <p>Cada fuente se pide con su propio tope y en un orden que es el de esta lista restringido a ella (los avisos guardados, del más
+     * Cada fuente se pide con su propio tope y en un orden que es el de esta lista restringido a ella (los avisos guardados, del más
      * reciente al más antiguo; la cuarentena, con las {@code PAGADO} primero y después por fecha: {@link PagoPluxEventStore#quarantined}).
      * Por eso el corte conjunto nunca pierde una fila que deba quedar por delante de otra que se queda: si una fuente deja fuera una fila, ya
      * hay {@value #LIMIT} filas de esa misma fuente por delante de ella, y entonces tampoco cabría en el corte conjunto. En particular, las

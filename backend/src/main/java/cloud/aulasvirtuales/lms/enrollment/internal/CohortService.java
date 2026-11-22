@@ -17,7 +17,12 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Cohortes: grupos de usuarios de la institución que alimentan matrículas sincronizadas (método COHORT). */
+/**
+ * Class: CohortService
+ *
+ * Cohortes: grupos de usuarios de la institución que alimentan matrículas sincronizadas (método COHORT). Ver y listar exige
+ * {@code cohort:view}; crear, editar, borrar y cambiar miembros exige {@code cohort:manage} (permisos de institución, sin curso).
+ */
 @Service
 @Transactional
 public class CohortService {
@@ -67,7 +72,16 @@ public class CohortService {
         return cohorts.saveAndFlush(c);
     }
 
-    /** Campos nulos = sin cambio. {@code clearPeriod} quita el periodo (y gana sobre {@code periodId}). El periodo es informativo: vale en cualquier estado. */
+    /**
+     * Function: update
+     *
+     * Edita una cohorte. Campos nulos = sin cambio. {@code clearPeriod} quita el periodo (y gana sobre {@code periodId}). El periodo es
+     * informativo: vale en cualquier estado.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code CONFLICT} si el nuevo {@code id_number} ya lo usa otra cohorte.
+     */
     public Cohort update(UUID id, String name, String idNumber, String description, UUID periodId, boolean clearPeriod) {
         require(Capabilities.COHORT_MANAGE);
         Cohort c = find(id);
@@ -87,7 +101,12 @@ public class CohortService {
         return cohorts.saveAndFlush(c);
     }
 
-    /** Borra la cohorte y, con ella, los métodos de matrícula que la usan (retirando los roles que concedían). */
+    /**
+     * Function: delete
+     *
+     * Borra la cohorte y, con ella, los métodos de matrícula que la usan (retirando los roles que concedían). Se rechaza si alguno de los
+     * cursos conectados es de solo lectura ({@link EnrollmentService#requireCohortCoursesWritable}).
+     */
     public void delete(UUID id) {
         require(Capabilities.COHORT_MANAGE);
         Cohort c = find(id);
@@ -108,6 +127,16 @@ public class CohortService {
                 .sorted(Comparator.comparing((Member m) -> m.user().displayName().toLowerCase())).toList();
     }
 
+    /**
+     * Function: addMembers
+     *
+     * Añade miembros por id y por login (los logins desconocidos se devuelven en {@code unknownLogins} sin fallar). Quien ya es miembro
+     * no se duplica. Tras escribir, dispara la matrícula en cada curso conectado ({@code EnrollmentService.onMemberAdded}).
+     *
+     * Throws:
+     *
+     *    DomainException con {@code NOT_FOUND} si algún id de usuario no existe.
+     */
     public AddResult addMembers(UUID cohortId, Collection<UUID> userIds, Collection<String> logins) {
         require(Capabilities.COHORT_MANAGE);
         find(cohortId);
@@ -133,6 +162,11 @@ public class CohortService {
         return new AddResult(added, already, unknown);
     }
 
+    /**
+     * Function: removeMember
+     *
+     * Quita a la persona de la cohorte y aplica la acción de retirada de cada método conectado ({@code EnrollmentService.onMemberRemoved}).
+     */
     public void removeMember(UUID cohortId, UUID userId) {
         require(Capabilities.COHORT_MANAGE);
         find(cohortId);

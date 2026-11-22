@@ -6,6 +6,18 @@ import type { CreateScormInput, LaunchView, PersonDetail, PersonPage, ResultFilt
 export { scormAvailabilityKey, useScormAvailability } from './availability';
 
 /** Todo lo de una actividad (configuración, paquetes, vista del estudiante, resultados): invalidarla lo refresca entero. */
+/**
+ * File: scorm/hooks.ts
+ *
+ * Hooks de TanStack Query de las actividades SCORM: configuración y paquete (personal), vista del estudiante, lanzamiento del reproductor y
+ * resultados.
+ */
+
+/**
+ * Function: scormKey
+ *
+ * Raíz de la caché de una actividad SCORM.
+ */
 export const scormKey = (courseId: string, itemId: string) => ['scorm', courseId, itemId] as const;
 export const scormStaffKey = (courseId: string, itemId: string) => [...scormKey(courseId, itemId), 'staff'] as const;
 export const scormMeKey = (courseId: string, itemId: string) => [...scormKey(courseId, itemId), 'me'] as const;
@@ -26,7 +38,11 @@ export function useCreateScorm(courseId: string) {
 
 const processing = (a: ScormActivity | undefined) => a?.current?.status === 'PROCESSING' || a?.replacement?.status === 'PROCESSING';
 
-/** La actividad para el personal. Se relee cada {@link PROCESSING_POLL_MS} mientras un paquete (vigente o reemplazo) está `PROCESSING`. */
+/**
+ * Function: useScormStaff
+ *
+ * La actividad para el personal. Se relee cada <PROCESSING_POLL_MS> mientras un paquete (vigente o reemplazo) está `PROCESSING`.
+ */
 export function useScormStaff(courseId: string, itemId: string, enabled = true) {
   return useQuery<ScormActivity>({
     queryKey: scormStaffKey(courseId, itemId), queryFn: () => scormApi.get(courseId, itemId), enabled,
@@ -62,9 +78,18 @@ export function useScormMe(courseId: string, itemId: string, enabled = true) {
 
 // ---- reproductor
 
-/** Aparte de {@link scormKey} a propósito: invalidar la actividad no debe relanzar (y recargar) el contenido abierto. */
+/**
+ * Function: scormLaunchKey
+ *
+ * Aparte de <scormKey> a propósito: invalidar la actividad no debe relanzar (y recargar) el contenido abierto.
+ */
 export const scormLaunchKey = (courseId: string, itemId: string) => ['scorm-launch', courseId, itemId] as const;
 
+/**
+ * Interface: LaunchOptions
+ *
+ * Ganchos del lanzamiento de <useScormLaunch>.
+ */
 export interface LaunchOptions {
   /**
    * Se lee en **cada** lanzamiento (no forma parte de la clave): «nuevo intento» vale solo para el primer lanzamiento que sale bien. Si se
@@ -78,6 +103,8 @@ export interface LaunchOptions {
 }
 
 /**
+ * Function: useScormLaunch
+ *
  * El lanzamiento del reproductor, pedido **en cada montaje** (`refetchOnMount: 'always'`, sin caché tras desmontar): el token y el estado
  * cambian. Nunca se relanza solo (foco, red): relanzar recarga el contenido. Usar solo con `isFetchedAfterMount`.
  */

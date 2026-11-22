@@ -29,6 +29,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
+ * Class: QuestionImages
+ *
  * Imágenes de las preguntas ({@code QUIZ_IMAGE}): privadas, como el material del curso (se sirven con un GET firmado de 10 min), y
  * en la cuota de archivos de la institución. Hasta {@link #MAX} por pregunta, que se muestran tras el enunciado. Una imagen que ya no
  * usa ninguna pregunta ni ninguna foto de intento se borra.

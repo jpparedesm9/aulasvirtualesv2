@@ -19,6 +19,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
+ * Class: PublicIntentController
+ *
  * Pedido de pago sin sesión (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.4 y §5), resuelto por el host de la institución
  * (nunca por el cuerpo). Crear solo vale para {@code MEMBERSHIP} (el alta pública): el pedido no lleva usuario y es el consumidor de la
  * membresía quien exige que la suscripción sea una {@code PENDING} reciente de esta institución. Consultar el estado y reclamar la transacción usan el id aleatorio

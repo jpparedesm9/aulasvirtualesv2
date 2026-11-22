@@ -1,29 +1,72 @@
-/** Espejo de los DTO de cobros del backend (`billing`): `Entitlement`, `PlanCatalogService.PriceView` y `BillingDtos`. Instantes en ISO-8601, ids UUID como cadena. */
+/**
+ * File: billing/types.ts
+ *
+ * Espejo de los DTO de cobros del backend (`billing`): `Entitlement`, `PlanCatalogService.PriceView` y `BillingDtos`. Instantes en ISO-8601,
+ * ids UUID como cadena.
+ */
+
+/**
+ * Type: PlanKind
+ *
+ * Clase de plan de la institución.
+ */
 export type PlanKind = 'FREE' | 'TIERED' | 'COMMUNITY';
 export type SubscriptionPeriod = 'MONTHLY' | 'ANNUAL';
-/** `PAGOPLUX`: plan prepago de un periodo (se paga de nuevo al terminar); no se renueva solo como el de PayPal. */
+/**
+ * Type: SubscriptionSource
+ *
+ * Origen de una suscripción. `PAGOPLUX`: plan prepago de un periodo (se paga de nuevo al terminar); no se renueva solo como el de PayPal.
+ */
 export type SubscriptionSource = 'PAYPAL' | 'COUPON' | 'MANUAL' | 'PAGOPLUX';
 export type SubscriptionStatus = 'PENDING' | 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'EXPIRED';
-/** Quién originó la baja (backend `CancelOrigin`). */
+/**
+ * Type: CancelOrigin
+ *
+ * Quién originó la baja (backend `CancelOrigin`).
+ */
 export type CancelOrigin = 'SELF' | 'ADMIN' | 'USER_SUSPENDED' | 'TENANT_SUSPENDED' | 'PAYPAL' | 'PLATFORM';
-/** Motivos de baja que ofrece «Plan y uso» (backend `CancelReason.plan`). */
+/**
+ * Constant: PLAN_CANCEL_REASONS
+ *
+ * Motivos de baja que ofrece «Plan y uso» (backend `CancelReason.plan`).
+ */
 export const PLAN_CANCEL_REASONS = ['PRICE', 'NOT_USING', 'MISSING_FEATURE', 'SWITCHING', 'OTHER'] as const;
 export type PlanCancelReasonCode = (typeof PLAN_CANCEL_REASONS)[number];
-/** Cuerpo opcional de `POST tenant/billing/cancel`: todo es opcional y nunca bloquea la baja. */
+/**
+ * Interface: PlanCancelBody
+ *
+ * Cuerpo opcional de `POST tenant/billing/cancel`: todo es opcional y nunca bloquea la baja.
+ */
 export interface PlanCancelBody { reasonCode?: PlanCancelReasonCode; reasonText?: string }
 
-/** Un cupo mensual (ADR-0101): `limit` nulo = sin límite; `used` incluye lo cubierto por paquetes (`fromCredits`); `credits` = saldo de paquetes. */
+/**
+ * Interface: Quota
+ *
+ * Un cupo mensual (ADR-0101): `limit` nulo = sin límite; `used` incluye lo cubierto por paquetes (`fromCredits`); `credits` = saldo de paquetes.
+ */
 export interface Quota { limit: number | null; used: number; fromCredits: number; credits: number }
-/** Lo que queda del cupo del plan más los créditos; `Infinity` sin límite. */
+/**
+ * Function: quotaRemaining
+ *
+ * Lo que queda del cupo del plan más los créditos; `Infinity` sin límite. Lo usado que ya cubrieron los paquetes (`fromCredits`) no gasta
+ * el cupo del plan, y nunca baja de cero antes de sumar los créditos.
+ */
 export function quotaRemaining(q: Quota): number {
   if (q.limit === null) return Infinity;
   return Math.max(0, q.limit - (q.used - q.fromCredits)) + q.credits;
 }
+/**
+ * Function: quotaExhausted
+ *
+ * Verdadero si el cupo tiene límite y <quotaRemaining> llegó a cero.
+ */
 export function quotaExhausted(q: Quota): boolean { return q.limit !== null && quotaRemaining(q) <= 0; }
 export interface Quotas { aiCalls: Quota; meetingMinutes: Quota; recordingMinutes: Quota; transcriptionMinutes: Quota }
 export type CreditKind = 'AI' | 'MEETING' | 'RECORDING';
 
 /**
+ * Interface: Entitlement
+ *
  * Lo que el plan vigente concede a la institución; sin suscripción vigente es FREE con `status` y `periodEnd` nulos. `maxUsers` nulo = ilimitado
  * (usuarios activos al mes). `exempt`: todo sin límite y sin suscripción (ADR-0103). `quotasEnforced`: los cupos cortan de verdad o solo se miden.
  */
@@ -44,7 +87,11 @@ export interface Entitlement {
   quotasEnforced: boolean;
 }
 
-/** Precio y cupos de un plan (cupos nulos = sin límite). */
+/**
+ * Interface: PriceView
+ *
+ * Precio y cupos de un plan (cupos nulos = sin límite).
+ */
 export interface PriceView {
   code: string;
   name: string;
@@ -64,7 +111,11 @@ export interface PriceView {
   customDomain: boolean;
 }
 
-/** Paquete comprable: unidades del tipo principal y, si la hay, bonificación. Mismo precio en todos los planes; no caduca. */
+/**
+ * Interface: PackView
+ *
+ * Paquete comprable: unidades del tipo principal y, si la hay, bonificación. Mismo precio en todos los planes; no caduca.
+ */
 export interface PackView { code: string; name: string; kind: CreditKind; units: number; bonusKind: CreditKind | null; bonusUnits: number | null; priceCents: number; active: boolean; sortOrder: number }
 export interface CreditView { id: string; kind: CreditKind; units: number; source: 'PAYPAL_ORDER' | 'MANUAL' | 'PAGOPLUX'; reference: string | null; note: string | null; createdAt: string }
 
@@ -96,7 +147,11 @@ export interface PaymentView {
   planCode: string | null;
 }
 
-/** `GET /api/tenant/billing` y la respuesta de return/cancel/coupon. */
+/**
+ * Interface: BillingOverview
+ *
+ * `GET /api/tenant/billing` y la respuesta de return/cancel/coupon.
+ */
 export interface BillingOverview {
   entitlement: Entitlement;
   current: SubscriptionView | null;
@@ -119,6 +174,8 @@ export interface BillingOverview {
 }
 
 /**
+ * Interface: ChangePreview
+ *
  * `GET /api/tenant/billing/checkout/preview`: lo que supondrá el checkout del plan, con el mismo cálculo que fija el inicio del cobro en
  * PayPal. En una subida, `creditCents` es lo que queda del plan vigente descontado en días (0 si se cobra ahora).
  */
@@ -129,7 +186,11 @@ export interface ChangePreview {
   firstChargeAt: string;
 }
 
-/** `GET /api/public/plans`. */
+/**
+ * Interface: PublicPlans
+ *
+ * `GET /api/public/plans`.
+ */
 export interface PublicPlans {
   plans: PriceView[];
   annualDiscountPct: number;

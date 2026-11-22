@@ -25,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: SnapshotBuilder
+ *
  * Arma lo que se imprime en un certificado (spec frente C §5.3, §6.2) con los datos actuales: nombre visible y cédula de la persona,
  * nombre, horas, fechas y periodo del curso, nota (solo aprobación), nombre e idioma de la institución, y la plantilla ya resuelta. Los
  * datos que la plantilla apaga quedan nulos. Devuelve a la vez la entrada del renderizador (con las imágenes) y la foto que se guarda en

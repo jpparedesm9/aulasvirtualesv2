@@ -28,20 +28,21 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: RegradeService
+ *
  * Recalificar una pregunta del banco en un cuestionario (spec §8; {@code course:update}): vuelve a corregir con {@link Graders} las
  * respuestas guardadas (en la forma del banco) de los intentos reales ya enviados, con la versión actual de la pregunta.
  *
- * <ul>
- *   <li>Solo si es compatible con la foto de cada intento: el mismo tipo ({@code typeChanged}) y el mismo conjunto de {@code id} de
+ *   - Solo si es compatible con la foto de cada intento: el mismo tipo ({@code typeChanged}) y el mismo conjunto de {@code id} de
  *       opciones, pares o elementos y, en emparejar, los mismos textos de respuesta ({@code optionsChanged}; {@link #shape}); si no,
  *       409 {@code QUIZ_REGRADE_INCOMPATIBLE} con {@code reason}. Si en unas fotos cambió el tipo y en otras las opciones, gana
- *       {@code typeChanged}, sea cual sea el orden de los intentos.</li>
- *   <li>Una respuesta calificada a mano ({@code manual}) no cambia, ni su foto: la vista previa la cuenta aparte.</li>
- *   <li>Al aplicar, reemplaza {@code data} en la foto de las demás (con {@code question_version}, la versión de la que sale), guarda
+ *       {@code typeChanged}, sea cual sea el orden de los intentos.
+ *   - Una respuesta calificada a mano ({@code manual}) no cambia, ni su foto: la vista previa la cuenta aparte.
+ *   - Al aplicar, reemplaza {@code data} en la foto de las demás (con {@code question_version}, la versión de la que sale), guarda
  *       la corrección nueva, escribe el historial {@code REGRADE} de cada pregunta cuya corrección cambia (fracción o puntos) y, por
  *       cada persona cuya nota del cuestionario cambia, publica {@code QuizGradeChanged} y avisa {@code quiz.graded}
- *       ({@link QuizGradeUpdates}).</li>
- * </ul>
+ *       ({@link QuizGradeUpdates}).
+ *
  * La vista previa no escribe nada. Bloqueos como el intento: {@code course_item FOR KEY SHARE} y luego los intentos {@code FOR UPDATE}
  * en orden de id.
  */
@@ -84,7 +85,11 @@ public class RegradeService {
         this.json = json;
     }
 
-    /** {@code {questionId}}: lo que cambiaría, sin escribir nada; si es incompatible, el resumen en cero con {@code incompatible}. */
+    /**
+     * Function: preview
+     *
+     * {@code {questionId}}: lo que cambiaría, sin escribir nada; si es incompatible, el resumen en cero con {@code incompatible}.
+     */
     @Transactional(readOnly = true)
     public Summary preview(UUID courseId, UUID itemId, JsonNode body) {
         access.requireEdit(courseId);
@@ -94,7 +99,11 @@ public class RegradeService {
         return plan(q, store.attempts(ids, false), store.questionsOf(ids, q.id())).summary();
     }
 
-    /** {@code {questionId}}: recalifica y devuelve el resumen de lo que cambió. */
+    /**
+     * Function: apply
+     *
+     * {@code {questionId}}: recalifica y devuelve el resumen de lo que cambió.
+     */
     @Transactional
     public Summary apply(UUID courseId, UUID itemId, JsonNode body) {
         Ctx ctx = access.requireEdit(courseId);
@@ -193,6 +202,8 @@ public class RegradeService {
     }
 
     /**
+     * Function: shape
+     *
      * Lo que debe conservarse para que las respuestas guardadas sigan significando lo mismo: los {@code id} de opciones, pares o
      * elementos; en emparejar, además, los textos de las respuestas (de los pares y los distractores, sin espacios de los bordes, con sus
      * repeticiones), porque la respuesta guardada es «id del par → texto elegido» y corregir un texto la volvería incorrecta. Vacío en

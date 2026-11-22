@@ -13,8 +13,11 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Autorización por curso (spec §8): editar = {@code course:update} en el nodo del curso; ver = editar, o {@code course:view}
- * en el nodo con el curso no oculto para el usuario. Un curso oculto responde 404 a quien no puede verlo, como el catálogo.
+ * Class: MaterialAccess
+ *
+ * Autorización por curso (spec §8): editar = {@code course:update} en el nodo del curso; ver = editar, o {@code course:view} en el nodo
+ * con el curso no oculto para el usuario. Un curso oculto responde 404 a quien no puede verlo, como el catálogo. La regla de lectura
+ * vive en un solo veredicto ({@code verdictOf}) que traducen {@link #requireView} y {@link #canView}.
  */
 @Component
 public class MaterialAccess {
@@ -27,6 +30,11 @@ public class MaterialAccess {
         this.permissions = permissions;
     }
 
+    /**
+     * Function: requireEdit
+     *
+     * Exige poder editar el curso: 404 si no existe y 403 si no puede. No mira el periodo.
+     */
     public CourseView requireEdit(UUID courseId) {
         CourseView c = courses.require(courseId);
         if (!canEdit(c)) throw new DomainException(ErrorCode.FORBIDDEN);
@@ -34,6 +42,8 @@ public class MaterialAccess {
     }
 
     /**
+     * Function: requireWrite
+     *
      * Puerta de escritura del material: {@link #requireEdit} (404/403 como siempre) y después 409 {@code COURSE_READ_ONLY} si el periodo
      * del curso está cerrado. {@code requireEdit} y {@code canEdit} no miran el periodo porque también deciden lecturas (borradores).
      */
@@ -43,7 +53,11 @@ public class MaterialAccess {
         return c;
     }
 
-    /** Puerta de escritura sin usuario (publicaciones del sistema): 404 si no existe, 409 si es de solo lectura. */
+    /**
+     * Function: requireWritable
+     *
+     * Puerta de escritura sin usuario (publicaciones del sistema): 404 si no existe, 409 si es de solo lectura.
+     */
     public void requireWritable(UUID courseId) {
         courses.require(courseId).requireWritable();
     }
@@ -53,6 +67,11 @@ public class MaterialAccess {
         return courses.readOnlyAmong(courseIds);
     }
 
+    /**
+     * Function: requireView
+     *
+     * Exige poder ver el curso: 404 si no existe o está oculto para el usuario, 403 si no tiene {@code course:view}. Quien edita siempre ve.
+     */
     public CourseView requireView(UUID courseId) {
         CourseView c = courses.require(courseId);
         return switch (verdictOf(c)) {
@@ -70,7 +89,12 @@ public class MaterialAccess {
         return courses.find(courseId).map(this::canEdit).orElse(false);
     }
 
-    /** Sin excepciones: así un curso inexistente no marca como solo-rollback la transacción del llamador. */
+    /**
+     * Function: canView
+     *
+     * Indica si el usuario puede ver el curso. Sin excepciones: así un curso inexistente no marca como solo-rollback la transacción de
+     * quien llama.
+     */
     public boolean canView(UUID courseId) {
         return courses.find(courseId).map(c -> switch (verdictOf(c)) {
             case EDIT, VIEW -> true;

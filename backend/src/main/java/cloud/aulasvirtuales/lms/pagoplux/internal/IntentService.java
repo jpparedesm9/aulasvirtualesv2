@@ -20,6 +20,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
+ * Class: IntentService
+ *
  * Creación de pedidos de pago y consulta de su estado (spec docs/superpowers/specs/2026-11-18-pagoplux-diseno.md §4.2 y §4.4). El importe y
  * la descripción los fija el servidor con la cotización del consumidor del propósito ({@link PaymentPurposeHandler#quote}); del pagador solo se
  * guarda el HMAC de la identificación (nombre, teléfono, dirección y correo viajan en la respuesta y el navegador los pasa al Paybox). Sin
@@ -32,17 +34,40 @@ public class IntentService {
     /** Descripción de respaldo: la columna no admite vacío y el Paybox necesita una. */
     static final String FALLBACK_DESCRIPTION = "Aulas Virtuales";
 
-    /** {@code userId} es nulo en el alta pública de membresía (no hay sesión). */
+    /**
+     * Class: CreateIntent
+     *
+     * Orden de crear un pedido. {@code userId} es nulo en el alta pública de membresía (no hay sesión).
+     */
     public record CreateIntent(UUID tenantId, UUID userId, String purpose, String ref, Payer payer) { }
 
-    /** Datos de facturación del pagador. Nunca se persisten, salvo el HMAC de la identificación. */
+    /**
+     * Class: Payer
+     *
+     * Datos de facturación del pagador. Nunca se persisten, salvo el HMAC de la identificación.
+     */
     public record Payer(String identification, String name, String phone, String address, String email) { }
 
-    /** {@code data} es lo que el navegador pasa a {@code Data.init} del Paybox; {@code environment} es {@code sandbox} o {@code prod}. */
+    /**
+     * Class: IntentCreated
+     *
+     * Respuesta de la creación. {@code data} es lo que el navegador pasa a {@code Data.init} del Paybox; {@code environment} es
+     * {@code sandbox} o {@code prod}.
+     */
     public record IntentCreated(UUID intentId, Map<String, Object> data, Scripts scripts, String environment) { }
 
+    /**
+     * Class: Scripts
+     *
+     * Las dos direcciones de script que el navegador debe cargar (jQuery y el Paybox del entorno).
+     */
     public record Scripts(String jquery, String paybox) { }
 
+    /**
+     * Class: IntentView
+     *
+     * Lo que el navegador puede ver de un pedido: id, estado, propósito y nota.
+     */
     public record IntentView(UUID id, String status, String purpose, String note) { }
 
     private final PagoPluxStatus status;
@@ -63,6 +88,8 @@ public class IntentService {
     }
 
     /**
+     * Function: create
+     *
      * Canonicaliza la referencia con el consumidor del propósito ({@link PaymentPurposeHandler#canonicalRef}; mal formada, su 422 sin tocar
      * ningún tope), cotiza con él (409/404 de su validación se propagan tal cual) y guarda el pedido {@code PENDING} con la referencia
      * canónica. 503
@@ -75,6 +102,18 @@ public class IntentService {
      * {@code CLAIMED} o {@code SETTLING} de la misma institución, propósito y referencia canónica creado en las últimas 24 h (va antes de
      * los topes: no gasta cupo ni deja fila; {@code PENDING} no bloquea); 429 {@code RATE_LIMITED} si la institución ya creó su tope de
      * pedidos en la última hora (el tope va antes de cotizar: un pedido frenado no llama al consumidor ni deja fila).
+     *
+     * Parameters:
+     *
+     *    cmd - Institución, usuario (nulo en el alta pública), propósito, referencia y datos del pagador.
+     *
+     * Returns:
+     *
+     *    El id del pedido y lo que el navegador necesita para abrir el Paybox.
+     *
+     * Throws:
+     *
+     *    DomainException - Los códigos de arriba. Un propósito que cotiza un importe no positivo lanza {@code IllegalStateException}.
      */
     public IntentCreated create(CreateIntent cmd) {
         if (!status.enabled()) throw new DomainException(ErrorCode.PAGOPLUX_NOT_CONFIGURED);
@@ -117,13 +156,32 @@ public class IntentService {
                 PayboxDataBuilder.environment(cfg));
     }
 
-    /** El estado del pedido, solo dentro de su institución: el de otra se ve igual que uno inexistente (404). */
+    /**
+     * Function: status
+     *
+     * El estado del pedido, solo dentro de su institución: el de otra se ve igual que uno inexistente (404).
+     *
+     * Parameters:
+     *
+     *    tenantId - Institución del solicitante.
+     *    intentId - Pedido consultado.
+     *
+     * Returns:
+     *
+     *    La vista del pedido.
+     *
+     * Throws:
+     *
+     *    DomainException - 404 si no existe o es de otra institución.
+     */
     public IntentView status(UUID tenantId, UUID intentId) {
         return intents.byId(intentId).filter(i -> i.tenantId().equals(tenantId)).map(i -> new IntentView(i.id(), i.status(), i.purpose(), i.note()))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
     }
 
     /**
+     * Function: throttle
+     *
      * Tope por {@code (propósito, referencia)} de la institución (5 por hora) y, después, por institución y hora, contando filas de la base
      * (vale entre réplicas), como el de checkouts de PayPal: 10 pedidos de
      * {@code PLAN}/{@code PACK} (juntos) y 200 de {@code MEMBERSHIP} (las altas públicas llegan en ráfagas legítimas), 429 al pasarse. Es un
@@ -141,14 +199,22 @@ public class IntentService {
         if (recent.size() >= limit) throw rateLimited(recent, tenantId, purpose, "por institución");
     }
 
-    /** 429 con el {@code Retry-After}: el cupo vuelve cuando el pedido más antiguo de la ventana cumple su hora. */
+    /**
+     * Function: rateLimited
+     *
+     * 429 con el {@code Retry-After}: el cupo vuelve cuando el pedido más antiguo de la ventana cumple su hora.
+     */
     private static DomainException rateLimited(List<Instant> window, UUID tenantId, String purpose, String which) {
         long retry = Math.max(1, Duration.between(Instant.now(), window.get(0).plus(Duration.ofHours(1))).toSeconds());
         log.warn("Tope de pedidos PagoPlux por hora alcanzado ({}): institución {}, propósito {}", which, tenantId, purpose);
         return new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", retry);
     }
 
-    /** El primero por orden de Spring cuyo {@code supports} sea verdadero. */
+    /**
+     * Function: handlerFor
+     *
+     * El primero por orden de Spring cuyo {@code supports} sea verdadero.
+     */
     private PaymentPurposeHandler handlerFor(String purpose) {
         return handlers.orderedStream().filter(h -> h.supports(purpose)).findFirst().orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "purpose"));
     }

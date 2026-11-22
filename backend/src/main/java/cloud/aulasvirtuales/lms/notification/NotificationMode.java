@@ -1,6 +1,10 @@
 package cloud.aulasvirtuales.lms.notification;
 
-/** Cómo se entrega un aviso a un destinatario. */
+/**
+ * Enum: NotificationMode
+ *
+ * Cómo se entrega un aviso a un destinatario.
+ */
 public enum NotificationMode {
     /** Aviso en la campana y correo inmediato. */
     ALL,

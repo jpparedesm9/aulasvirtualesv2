@@ -14,16 +14,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
+ * Class: GiftParser
+ *
  * Formato GIFT de Moodle, analizado a mano (Moodle {@code qformat_gift}). Archivo UTF-8 (con o sin BOM); preguntas separadas por
  * líneas en blanco; las líneas que empiezan con {@code //} son comentarios; {@code $CATEGORY: ruta} fija la categoría de las siguientes.
  * Una pregunta: {@code ::título::}, {@code [html|moodle|plain|markdown]} opcional, enunciado y un bloque de respuestas entre llaves:
- * <ul>
- *   <li>{@code {}} ensayo; sin llaves, descripción;</li>
- *   <li>{@code {T}}, {@code {FALSE#mal#bien}} verdadero o falso;</li>
- *   <li>{@code {=a ~b}} opción única; {@code {~%50%a ~%50%b ~%-100%c}} (sin {@code =}) opción múltiple;</li>
- *   <li>{@code {=a =b}} respuesta corta; {@code {=x -> y}} emparejar ({@code = -> y} es un distractor);</li>
- *   <li>{@code {#3.14:0.01}}, {@code {#1..5}} o {@code {#=3.14:0.01 =%50%3.1:0.1}} numérica.</li>
- * </ul>
+ *
+ *   - {@code {}} ensayo; sin llaves, descripción;
+ *   - {@code {T}}, {@code {FALSE#mal#bien}} verdadero o falso;
+ *   - {@code {=a ~b}} opción única; {@code {~%50%a ~%50%b ~%-100%c}} (sin {@code =}) opción múltiple;
+ *   - {@code {=a =b}} respuesta corta; {@code {=x -> y}} emparejar ({@code = -> y} es un distractor);
+ *   - {@code {#3.14:0.01}}, {@code {#1..5}} o {@code {#=3.14:0.01 =%50%3.1:0.1}} numérica.
+ *
  * {@code %n%} es el porcentaje de la respuesta, {@code #} su retroalimentación y {@code ####} la retroalimentación general. Texto
  * después de las llaves: la pregunta es «palabra que falta» y las llaves se ven como {@code _____}. Escapes: {@code \= \~ \# \{ \} \:},
  * {@code \\} y {@code \n} (salto de línea).

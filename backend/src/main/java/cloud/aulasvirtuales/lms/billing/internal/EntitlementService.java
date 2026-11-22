@@ -23,14 +23,15 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 /**
+ * Class: EntitlementService
+ *
  * Derecho derivado de la suscripción vigente (spec A §3; modelo v2 en ADR-0101). PAST_DUE conserva el derecho durante la gracia; vencida,
  * cancelada o sin fila ⇒ plan FREE. El conteo de usuarios activos corre bajo la institución ({@code runAs}) porque {@code app_user} tiene RLS.
- * <ul>
- *   <li>{@code app.billing.enforce-plan=false}: el plan sigue siendo el real pero no limita nada (sin tope, IA y venta habilitadas).</li>
- *   <li>{@code app.billing.enforce-quotas=false} (por defecto): los cupos mensuales se miden y se muestran pero no cortan nada.</li>
- *   <li>Institución exenta (ADR-0103): todo sin límite, con o sin suscripción; el uso se sigue midiendo.</li>
- *   <li>La venta de cursos está disponible en todos los planes (v2); la comisión al retirar es la del plan.</li>
- * </ul>
+ *
+ * - {@code app.billing.enforce-plan=false}: el plan sigue siendo el real pero no limita nada (sin tope, IA y venta habilitadas).
+ * - {@code app.billing.enforce-quotas=false} (por defecto): los cupos mensuales se miden y se muestran pero no cortan nada.
+ * - Institución exenta (ADR-0103): todo sin límite, con o sin suscripción; el uso se sigue midiendo.
+ * - La venta de cursos está disponible en todos los planes (v2); la comisión al retirar es la del plan.
  */
 @Service
 public class EntitlementService implements Entitlements {
@@ -92,20 +93,38 @@ public class EntitlementService implements Entitlements {
         return !e.quotasEnforced() || e.exempt() || !e.quotas().recordingMinutes().exhausted();
     }
 
+    /**
+     * Function: onChanged
+     *
+     * Invalida la caché de 30 s de la institución cuando cambia su suscripción.
+     */
     @EventListener
     void onChanged(SubscriptionChanged e) { cache.invalidate(e.tenantId()); }
 
+    /**
+     * Function: invalidate
+     *
+     * Descarta el derecho en caché de la institución para que la próxima consulta lo recalcule.
+     */
     public void invalidate(UUID tenantId) { cache.invalidate(tenantId); }
 
     boolean quotasEnforced() { return enforceQuotas; }
 
-    /** Comisión fijada por el plan vigente (nulo = la global); 0 para una institución exenta. Lee en fresco, sin la caché de 30 s. */
+    /**
+     * Function: planCommissionPct
+     *
+     * Comisión fijada por el plan vigente (nulo = la global); 0 para una institución exenta. Lee en fresco, sin la caché de 30 s.
+     */
     Integer planCommissionPct(UUID tenantId) {
         if (exemptions.isExempt(tenantId)) return 0;
         return resolvePlan(tenantId, Instant.now()).plan().quotas().commissionPct();
     }
 
-    /** Cupo mensual del plan vigente para un tipo de crédito; nulo = sin límite (también para una institución exenta). */
+    /**
+     * Function: planLimit
+     *
+     * Cupo mensual del plan vigente para un tipo de crédito; nulo = sin límite (también para una institución exenta).
+     */
     Integer planLimit(UUID tenantId, CreditKind kind) {
         if (exemptions.isExempt(tenantId)) return null;
         BillingPlanStore.Quotas q = resolvePlan(tenantId, Instant.now()).plan().quotas();
@@ -121,6 +140,12 @@ public class EntitlementService implements Entitlements {
         return new Resolved(plans.byId(s.planId()).orElseThrow(), s);
     }
 
+    /**
+     * Function: compute
+     *
+     * Calcula el derecho de una institución: plan vigente (o FREE), usuarios activos, cupos del mes con sus créditos y comisión. La comisión
+     * es la del plan o, si el plan no fija una, {@code billing.withdrawal_commission_pct}. Una institución exenta recibe todo sin límite.
+     */
     Entitlement compute(UUID tenantId) {
         Instant now = Instant.now();
         // Cada llamada al store abre su propia transacción JPA al ser invocada, ya bajo runAs: así la conexión lleva app.tenant_id.
@@ -154,6 +179,8 @@ public class EntitlementService implements Entitlements {
     }
 
     /**
+     * Function: inForce
+     *
      * Vigencia por origen, con tope duro aunque el repaso falle: COUPON y MANUAL (nadie las renueva) solo valen hasta el fin del
      * periodo; PAYPAL en ACTIVE vale hasta el fin del periodo más la gracia (retraso acotado del aviso de renovación) y, si está
      * marcada para cancelar al final, solo hasta el fin del periodo. PAST_DUE vale hasta el fin del periodo más la gracia. ACTIVE

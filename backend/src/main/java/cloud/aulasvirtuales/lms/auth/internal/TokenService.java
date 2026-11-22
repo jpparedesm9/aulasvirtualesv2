@@ -23,9 +23,29 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Class: TokenService
+ *
+ * Emite, rota y revoca las credenciales de sesión. El access token es un JWT RS256 de vida corta con las claims {@code tid} (institución),
+ * {@code kind} ({@code user} o {@code platform}) y {@code locale}. El refresh token es opaco (32 bytes aleatorios en Base64 URL); en base
+ * solo se guarda su SHA-256, agrupado en una "familia" por inicio de sesión. Cada refresh rota el token: el anterior queda revocado y
+ * enlazado a su reemplazo, y presentar uno ya revocado se toma por robo y revoca toda la familia (con una ventana de gracia para carreras
+ * legítimas, ver {@link #refresh(String, String, String)}).
+ */
 @Service
 public class TokenService {
 
+    /**
+     * Class: TokenPair
+     *
+     * Par de credenciales entregado al cliente.
+     *
+     * Parameters:
+     *
+     *    accessToken      - JWT de acceso.
+     *    refreshToken     - Token de refresco en claro (solo se devuelve aquí; no se puede recuperar después).
+     *    expiresInSeconds - Vida del access token en segundos.
+     */
     public record TokenPair(String accessToken, String refreshToken, long expiresInSeconds) { }
 
     private final JwtKeys keys;
@@ -41,22 +61,72 @@ public class TokenService {
         this.accounts = accounts;
     }
 
+    /**
+     * Function: issueUserTokens
+     *
+     * Abre una sesión nueva (familia nueva de refresh tokens) para un usuario de la institución actual.
+     *
+     * Parameters:
+     *
+     *    userId    - Usuario autenticado.
+     *    locale    - Idioma que viajará en el token.
+     *    userAgent - Agente de usuario, truncado a 300 caracteres al guardarlo.
+     *    ip        - IP del cliente, truncada a 64 caracteres.
+     *
+     * Returns:
+     *
+     *    El par de tokens.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code TOKEN_INVALID} si el contexto es de plataforma (no hay institución).
+     */
     @Transactional
     public TokenPair issueUserTokens(UUID userId, String locale, String userAgent, String ip) {
         return issue(userId, locale, UUID.randomUUID(), userAgent, ip);
     }
 
+    /**
+     * Function: issuePlatformToken
+     *
+     * Parameters:
+     *
+     *    platformUserId - Administrador de plataforma.
+     *
+     * Returns:
+     *
+     *    Un access token de plataforma (claim {@code tid} igual a {@code TenantContext.PLATFORM}), sin refresh token y con su propia
+     *    duración ({@code platformTokenTtl}).
+     */
     public String issuePlatformToken(UUID platformUserId) {
         return accessToken(platformUserId, TenantContext.PLATFORM, "platform", "es", props.platformTokenTtl());
     }
 
     /**
+     * Function: refresh
+     *
+     * Rota un refresh token y emite un par nuevo en la misma familia.
+     *
      * noRollbackFor: al detectar reutilización (o perder la carrera del claim) la revocación de la familia debe
      * confirmarse aunque se lance TOKEN_INVALID. Las demás rutas que lanzan tras el claim lo dejan revocado a propósito.
      *
      * Ventana de gracia (app.auth.refresh-reuse-grace): si el token presentado se rotó hace menos de ese tiempo, es
      * casi seguro una carrera legítima (dos pestañas, prefetch, temporizador vencido) y no un robo: se responde
      * TOKEN_INVALID sin revocar la familia, para que el ganador conserve el par nuevo.
+     *
+     * Parameters:
+     *
+     *    rawRefresh - Refresh token en claro.
+     *    userAgent  - Agente de usuario del cliente.
+     *    ip         - IP del cliente.
+     *
+     * Returns:
+     *
+     *    El par de tokens nuevo.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code TOKEN_INVALID} si el token no existe, está revocado o reutilizado, caducó o su cuenta ya no está activa.
      */
     @Transactional(noRollbackFor = DomainException.class)
     public TokenPair refresh(String rawRefresh, String userAgent, String ip) {
@@ -78,7 +148,11 @@ public class TokenService {
         return pair;
     }
 
-    /** Siempre lanza TOKEN_INVALID; revoca la familia salvo que la rotación sea más reciente que la gracia. */
+    /**
+     * Function: rejectReuse
+     *
+     * Siempre lanza TOKEN_INVALID; revoca la familia salvo que la rotación sea más reciente que la gracia.
+     */
     private void rejectReuse(RefreshToken current, Instant now) {
         Instant rotatedAt = refreshTokens.findRotatedAt(current.getId()).orElse(null);
         // Dos hilos toman `now` en momentos distintos: si el ganador selló la rotación después del `now` del perdedor la diferencia sale
@@ -89,12 +163,29 @@ public class TokenService {
         throw new DomainException(ErrorCode.TOKEN_INVALID);
     }
 
+    /**
+     * Function: revoke
+     *
+     * Revoca un refresh token (cierre de sesión). Si no existe no hace nada.
+     *
+     * Parameters:
+     *
+     *    rawRefresh - Refresh token en claro.
+     */
     @Transactional
     public void revoke(String rawRefresh) {
         refreshTokens.findByTokenHash(hash(rawRefresh)).ifPresent(t -> t.revoke(null));
     }
 
-    /** Revoca todas las sesiones (todas las familias) del usuario; se usa al cambiar o restablecer la contraseña. */
+    /**
+     * Function: revokeAllForUser
+     *
+     * Revoca todas las sesiones (todas las familias) del usuario; se usa al cambiar o restablecer la contraseña.
+     *
+     * Parameters:
+     *
+     *    userId - Usuario cuyas sesiones se cierran.
+     */
     @Transactional
     public void revokeAllForUser(UUID userId) {
         refreshTokens.revokeAllForUser(userId, Instant.now());
@@ -127,6 +218,17 @@ public class TokenService {
         return keys.encoder().encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 
+    /**
+     * Function: hash
+     *
+     * Parameters:
+     *
+     *    raw - Token en claro.
+     *
+     * Returns:
+     *
+     *    SHA-256 en hexadecimal; es lo único que se guarda de un token (de refresco, de recuperación o de confirmación).
+     */
     public static String hash(String raw) {
         try {
             byte[] d = MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8));

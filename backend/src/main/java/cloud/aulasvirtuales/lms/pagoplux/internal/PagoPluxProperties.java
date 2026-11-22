@@ -7,6 +7,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 /**
+ * Class: PagoPluxProperties
+ *
  * Parámetros de PagoPlux que no son ajustes del portal. {@code hashPepper} es la pimienta del HMAC de la identificación del pagador
  * (obligatoria para activar PagoPlux); {@code requireIdentificationMatch} exige que la identificación del aviso coincida con la del
  * pedido; {@code intentTtl} es la vida de un pedido {@code PENDING}; {@code settlingRetryAfter}, la espera antes de reintentar una
@@ -30,7 +32,11 @@ public record PagoPluxProperties(@DefaultValue("") String hashPepper,
 
     public boolean hasPepper() { return hashPepper != null && !hashPepper.isBlank(); }
 
-    /** Sin la pimienta: el registro puede acabar en un log (como {@link PagoPluxConfig#toString()} con el secreto del webhook). */
+    /**
+     * Function: toString
+     *
+     * Sin la pimienta: el registro puede acabar en un log (como {@link PagoPluxConfig#toString()} con el secreto del webhook).
+     */
     @Override
     public String toString() {
         return "PagoPluxProperties[hashPepper=" + (hasPepper() ? "***" : null) + ", requireIdentificationMatch=" + requireIdentificationMatch

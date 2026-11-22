@@ -2,11 +2,26 @@ import type { ThemeOverrides, ThemeTokens } from './schema';
 
 type Plain = Record<string, unknown>;
 
+/**
+ * File: editor.ts
+ *
+ * Utilidades del editor de tema: diferencia base→actual (lo que se guarda como overrides) y acceso por ruta a los tokens.
+ */
+
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const isPlain = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Diferencia profunda base→current: solo hojas distintas (lo que se guarda como overrides). */
+/**
+ * Function: diffOverrides
+ *
+ * Diferencia profunda base→current: solo hojas distintas (lo que se guarda como overrides).
+ *
+ * Parameters:
+ *
+ *    base    - Tokens del tema de referencia.
+ *    current - Tokens editados.
+ */
 export function diffOverrides(base: ThemeTokens, current: ThemeTokens): ThemeOverrides {
   const walk = (b: Plain, c: Plain): Plain | undefined => {
     const out: Plain = {};
@@ -22,7 +37,16 @@ export function diffOverrides(base: ThemeTokens, current: ThemeTokens): ThemeOve
   return (walk(base as unknown as Plain, current as unknown as Plain) ?? {}) as ThemeOverrides;
 }
 
-/** Copia con el valor en la ruta `a.b.c`. Rechaza rutas inexistentes o que apunten a `__proto__`. */
+/**
+ * Function: setTokenAt
+ *
+ * Copia con el valor en la ruta `a.b.c`. Rechaza rutas inexistentes o que apunten a `__proto__`.
+ * No valida el valor ni la hoja final: la ruta solo debe cruzar objetos existentes.
+ *
+ * Throws:
+ *
+ *    Error si la ruta tiene un segmento vacío o prohibido (`__proto__`, `constructor`, `prototype`) o si un tramo intermedio no es un objeto.
+ */
 export function setTokenAt(tokens: ThemeTokens, path: string, value: unknown): ThemeTokens {
   const copy = structuredClone(tokens) as unknown as Plain;
   const keys = path.split('.');
@@ -37,6 +61,11 @@ export function setTokenAt(tokens: ThemeTokens, path: string, value: unknown): T
   return copy as unknown as ThemeTokens;
 }
 
+/**
+ * Function: getTokenAt
+ *
+ * Lee el valor en la ruta `a.b.c`; `undefined` si no existe.
+ */
 export function getTokenAt(tokens: ThemeTokens, path: string): unknown {
   return path.split('.').reduce<unknown>((acc, k) => (isPlain(acc) && Object.hasOwn(acc, k) ? acc[k] : undefined), tokens);
 }

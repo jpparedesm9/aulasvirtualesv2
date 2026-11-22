@@ -8,6 +8,8 @@ import java.time.Instant;
 import java.util.Locale;
 
 /**
+ * Class: AssignmentRules
+ *
  * Reglas puras de la tarea: ventana de entrega (la tardanza es {@code Window.LATE}), orden de fechas y conteo de palabras. Una fecha nula significa «sin
  * límite».
  */
@@ -25,7 +27,11 @@ final class AssignmentRules {
         return Window.OPEN;
     }
 
-    /** apertura ≤ entrega ≤ límite, con las fechas ausentes sin restricción; si no, 422. */
+    /**
+     * Function: requireDates
+     *
+     * apertura ≤ entrega ≤ límite, con las fechas ausentes sin restricción; si no, 422.
+     */
     static void requireDates(Instant openAt, Instant dueAt, Instant cutoffAt) {
         if (after(openAt, dueAt) || after(dueAt, cutoffAt) || after(openAt, cutoffAt)) throw new DomainException(ErrorCode.VALIDATION);
     }

@@ -1,6 +1,10 @@
 package cloud.aulasvirtuales.lms.certificate.internal;
 
-/** Estado de un participante frente a un tipo de certificado (spec frente C §4). */
+/**
+ * Enum: Outcome
+ *
+ * Estado de un participante frente a un tipo de certificado (spec frente C §4).
+ */
 public enum Outcome {
     /** El curso no tiene activo ese tipo. */
     NOT_ENABLED,

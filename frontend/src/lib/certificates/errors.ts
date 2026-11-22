@@ -2,7 +2,11 @@ import { isApiError } from '@/lib/api/problem';
 
 type T = (key: string) => string;
 
-/** Traduce los errores del certificado (claves de `certificates.errors.*`); el resto cae en el mensaje del servidor o en `fallback`. */
+/**
+ * Function: certificateErrorMessage
+ *
+ * Traduce los errores del certificado (claves de `certificates.errors.*`); el resto cae en el mensaje del servidor o en `fallback`.
+ */
 export function certificateErrorMessage(e: unknown, t: T, fallback: string): string {
   if (!isApiError(e)) return fallback;
   switch (e.code) {

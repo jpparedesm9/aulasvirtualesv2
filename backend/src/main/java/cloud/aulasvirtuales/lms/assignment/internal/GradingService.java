@@ -35,6 +35,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: GradingService
+ *
  * Panel de entregas y calificación (solo quien edita el curso). Calificar y devolver toman los bloqueos en el mismo orden que
  * la entrega (ítem KEY SHARE → tarea SHARE → fila de la entrega): la comparación con {@code max_points} se hace contra la
  * configuración bloqueada, así una edición simultánea que baje el máximo (409 si hay notas mayores) no puede cruzarse con una
@@ -79,6 +81,8 @@ public class GradingService {
     private record Student(UUID id, String name, String key) { }
 
     /**
+     * Function: list
+     *
      * Página del panel: los estudiantes matriculados (nunca docentes) con el estado de su entrega, ordenados por (nombre sin
      * acentos ni mayúsculas, id). Solo los que quien califica puede ver ({@code group}: ausente = todos, {@code none} = sin
      * paralelo, o un paralelo); el conjunto visible se pide una vez. {@code status}: NOT_SUBMITTED, SUBMITTED, LATE, GRADED o {@code pending} (entregadas sin
@@ -126,6 +130,8 @@ public class GradingService {
     }
 
     /**
+     * Function: grade
+     *
      * Califica (o recalifica) la entrega. 404 si el estudiante no entregó; 422 si la nota está fuera de {@code [0, maxPoints]},
      * tiene más de dos decimales o el comentario pasa de {@value #MAX_FEEDBACK} caracteres. Avisa al estudiante solo si la nota
      * cambió; publica {@link AssignmentGraded}.
@@ -151,6 +157,8 @@ public class GradingService {
     }
 
     /**
+     * Function: returnSubmission
+     *
      * Devuelve la entrega: quita nota, comentario y calificador para que el estudiante pueda reemplazarla. Idempotente; no avisa.
      * Publica {@link AssignmentReturned} solo si había nota que quitar.
      */

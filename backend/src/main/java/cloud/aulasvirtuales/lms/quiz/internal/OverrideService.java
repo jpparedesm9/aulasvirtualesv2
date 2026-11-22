@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
 /**
+ * Class: OverrideService
+ *
  * Excepciones por estudiante (spec §8): apertura, cierre, tiempo e intentos propios; cada campo nulo se hereda del cuestionario
  * ({@link QuizRules}). Todo pide {@code course:update} (403) y solo alcanza a los estudiantes del curso que quien llama ve
  * ({@code CourseGroups}): una persona que no ve, o que no es estudiante, responde 404 igual que una que no existe. Crear o cambiar exige
@@ -67,6 +69,8 @@ public class OverrideService {
     }
 
     /**
+     * Function: put
+     *
      * Crea o reemplaza entera la excepción ({@code {openAt?, closeAt?, timeLimitMinutes?, maxAttempts?}}; lo que no viene se hereda).
      * Toda vacía ⇒ 422 {@code override=empty}. La apertura efectiva debe quedar antes del cierre efectivo ({@code closeAt=beforeOpen}).
      */

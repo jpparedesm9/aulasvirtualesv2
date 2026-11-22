@@ -11,6 +11,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: MembershipPagoPluxPurpose
+ *
  * Propósito {@code MEMBERSHIP} de PagoPlux (spec 2026-11-18 §4.6): {@code ref} es el id de una {@code member_subscription} de fuente
  * {@code PAGOPLUX} creada antes (alta pública, alta con sesión o «Renovar»). {@code quote} exige la venta abierta con precio de pago y fija
  * el precio VIGENTE de la oferta; la fila debe ser de la institución del pedido y de quien paga: con sesión, una PENDING o ACTIVE suya; sin
@@ -37,7 +39,11 @@ class MembershipPagoPluxPurpose implements PaymentPurposeHandler {
     @Override
     public boolean supports(String purpose) { return PURPOSE.equals(purpose); }
 
-    /** El id en su forma canónica ({@link UUID#toString()}: minúsculas y grupos completos), sea cual sea la grafía que acepte {@link UUID#fromString}. */
+    /**
+     * Function: canonicalRef
+     *
+     * El id en su forma canónica ({@link UUID#toString()}: minúsculas y grupos completos), sea cual sea la grafía que acepte {@link UUID#fromString}.
+     */
     @Override
     public String canonicalRef(String ref) { return parse(ref).toString(); }
 
@@ -66,7 +72,11 @@ class MembershipPagoPluxPurpose implements PaymentPurposeHandler {
         return service.activatePrepaid(paid.tenantId(), parse(paid.ref()), paid.transactionId(), paid.amountCents(), paid.paidAt());
     }
 
-    /** {@code ref}: un UUID; mal formado ⇒ 422 (sin el valor en el mensaje). */
+    /**
+     * Function: parse
+     *
+     * {@code ref}: un UUID; mal formado ⇒ 422 (sin el valor en el mensaje).
+     */
     private static UUID parse(String ref) {
         if (ref == null || ref.isBlank()) throw new DomainException(ErrorCode.VALIDATION, "ref");
         try {

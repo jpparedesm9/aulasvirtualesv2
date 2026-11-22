@@ -22,6 +22,16 @@ import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
+/**
+ * Class: SecurityConfig
+ *
+ * Cadena de seguridad HTTP de la API. Es sin estado (sin sesión ni cookies) y sin CSRF, porque la autenticación es un Bearer JWT
+ * ({@code Authorization}), no una cookie. Públicas: {@code /api/public/**}, {@code /.well-known/**}, {@code /internal/**}, la salud y la
+ * documentación de la API, el login, refresh y recuperación de contraseña, el inicio y canje de SSO y los webhooks (que se autentican
+ * ellos mismos por firma o credencial). {@code /api/platform/**} exige la autoridad {@code PLATFORM_ADMIN}, o se deniega por completo si
+ * {@code app.platform.admin-api-enabled} es false. Todo lo demás exige JWT válido; la autorización fina va en {@code @PreAuthorize}
+ * (ver {@code PermissionGuard}). Los errores salen como problem+json ({@code ProblemAuthHandlers}).
+ */
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
@@ -86,6 +96,8 @@ public class SecurityConfig {
     }
 
     /**
+     * Function: bearerTokenResolver
+     *
      * Un Authorization caducado/basura no debe romper endpoints públicos (p.ej. refresh con access token vencido):
      * en ellos el Bearer se ignora. El resto de rutas lo valida como siempre.
      */

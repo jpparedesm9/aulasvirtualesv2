@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: WithdrawalStore
+ *
  * Solicitudes de retiro ({@code withdrawal}) e historial ({@code withdrawal_event}); tablas globales sin RLS. El destino cifrado nunca
  * viaja en {@link Withdrawal}: solo {@link #destinationOf} lo devuelve, para que el portal lo descifre. Las transiciones son
  * condicionadas (devuelven {@code false} si el estado ya no era el esperado) y se llaman bajo {@link #lockTenant}.
@@ -55,7 +57,11 @@ public class WithdrawalStore {
                 ts(rs, "updated_at"));
     }
 
-    /** Serializa toda escritura de retiros de la institución hasta el fin de la transacción. Primer y único bloqueo de C. */
+    /**
+     * Function: lockTenant
+     *
+     * Serializa toda escritura de retiros de la institución hasta el fin de la transacción. Primer y único bloqueo de C.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockTenant(UUID tenantId) {
         jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('withdrawal:tenant:' || :t, 0))").param("t", tenantId.toString()).query().singleRow();
@@ -89,7 +95,11 @@ public class WithdrawalStore {
                 .param("t", tenantId).param("off", (long) page * size).param("size", size).query(WithdrawalStore::map).list();
     }
 
-    /** Cola del portal: las abiertas de la más antigua a la más nueva (orden de atención); el resto, de la más nueva a la más antigua. */
+    /**
+     * Function: page
+     *
+     * Cola del portal: las abiertas de la más antigua a la más nueva (orden de atención); el resto, de la más nueva a la más antigua.
+     */
     @Transactional(readOnly = true)
     public List<Withdrawal> page(WithdrawalStatus status, UUID tenantId, int page, int size) {
         String order = status != null && status.open() ? "ASC" : "DESC";
@@ -106,7 +116,11 @@ public class WithdrawalStore {
                 .query((rs, n) -> new Counts(rs.getInt("r"), rs.getInt("a"))).single();
     }
 
-    /** Instantes de las solicitudes de la institución desde {@code since}, de la más antigua a la más nueva (límite por institución, R12). */
+    /**
+     * Function: requestTimesSince
+     *
+     * Instantes de las solicitudes de la institución desde {@code since}, de la más antigua a la más nueva (límite por institución, R12).
+     */
     @Transactional(readOnly = true)
     public List<Instant> requestTimesSince(UUID tenantId, Instant since) {
         return jdbc.sql("SELECT requested_at FROM withdrawal WHERE tenant_id = :t AND requested_at > :since ORDER BY requested_at ASC")

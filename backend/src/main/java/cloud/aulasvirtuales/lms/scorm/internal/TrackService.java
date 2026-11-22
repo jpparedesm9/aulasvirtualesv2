@@ -40,34 +40,47 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * El guardado de un módulo por {@code commit} (spec §6), en una transacción:
- * <ol>
- *   <li>bloquea el intento ({@code FOR UPDATE}, serializa los guardados); de otra persona o de otro ítem, 404; el ítem tiene que seguir
- *       vivo (publicado y visible para los estudiantes, como al lanzar): si se ocultó o se borró, 404;</li>
- *   <li>terminado y abierto después en revisión ({@code finished_at < last_launch_at}): 409 {@code SCORM_ATTEMPT_FINISHED};</li>
- *   <li>fuera de la ventana: 409 {@code SCORM_NOT_OPEN}; curso de solo lectura: 409 {@code COURSE_READ_ONLY};</li>
- *   <li>un módulo que no es un {@code SCO} del paquete del intento, o un paquete de otra actividad: 404;</li>
- *   <li>un {@code seq} menor o igual al guardado: 409 {@code SCORM_STALE_COMMIT} con {@code {seq, cmi}} del servidor (el CMI de
- *       lanzamiento, listo para recargar el módulo);</li>
- *   <li>sin los elementos que gestiona la plataforma ({@link LmsElements#accepted}), se fusiona en el {@code cmi} y se miden los topes:
- *       {@code suspend_data} de 64 KiB en UTF-8 y el {@code cmi} de 256 KiB en JSON compacto (422 {@code VALIDATION});</li>
- *   <li>se normaliza; la sesión es la que trae este guardado en {@code session_time} (si es legible; si no, la pendiente guardada) y
- *       con {@code terminate} pasa al total. {@code session_time} no se guarda en el {@code cmi} (es de solo escritura): así una
- *       sesión ya sumada nunca se vuelve a contar;</li>
- *   <li>{@code ScormGradeChanged} si la nota cambió y, si el intento queda terminado, {@link ScormAttemptFinished} y, con
- *       {@code ALL_SCOS}, el ítem hecho.</li>
- * </ol>
+ * Class: TrackService
+ *
+ * El guardado de un módulo por {@code commit} (spec §6), en una transacción, con estos pasos en orden:
+ *
+ * - Bloquea el intento ({@code FOR UPDATE}, serializa los guardados); de otra persona o de otro ítem, 404; el ítem tiene que seguir
+ *   vivo (publicado y visible para los estudiantes, como al lanzar): si se ocultó o se borró, 404.
+ * - Terminado y abierto después en revisión ({@code finished_at < last_launch_at}): 409 {@code SCORM_ATTEMPT_FINISHED}.
+ * - Fuera de la ventana: 409 {@code SCORM_NOT_OPEN}; curso de solo lectura: 409 {@code COURSE_READ_ONLY}.
+ * - Un módulo que no es un {@code SCO} del paquete del intento, o un paquete de otra actividad: 404.
+ * - Un {@code seq} menor o igual al guardado: 409 {@code SCORM_STALE_COMMIT} con {@code {seq, cmi}} del servidor (el CMI de
+ *   lanzamiento, listo para recargar el módulo).
+ * - Sin los elementos que gestiona la plataforma ({@link LmsElements#accepted}), se fusiona en el {@code cmi} y se miden los topes:
+ *   {@code suspend_data} de 64 KiB en UTF-8 y el {@code cmi} de 256 KiB en JSON compacto (422 {@code VALIDATION}).
+ * - Se normaliza; la sesión es la que trae este guardado en {@code session_time} (si es legible; si no, la pendiente guardada) y
+ *   con {@code terminate} pasa al total. {@code session_time} no se guarda en el {@code cmi} (es de solo escritura): así una
+ *   sesión ya sumada nunca se vuelve a contar.
+ * - {@code ScormGradeChanged} si la nota cambió y, si el intento queda terminado, {@link ScormAttemptFinished} y, con
+ *   {@code ALL_SCOS}, el ítem hecho.
  */
 @Service
 public class TrackService {
 
-    /** Tope del {@code cmi} fusionado, en bytes de su JSON compacto (la base tiene un respaldo más holgado). */
+    /**
+     * Constant: MAX_CMI_BYTES
+     *
+     * Tope del {@code cmi} fusionado, en bytes de su JSON compacto (la base tiene un respaldo más holgado).
+     */
     static final int MAX_CMI_BYTES = 262_144;
-    /** Tope de {@code cmi.suspend_data}, en bytes UTF-8. */
+    /**
+     * Constant: MAX_SUSPEND_DATA_BYTES
+     *
+     * Tope de {@code cmi.suspend_data}, en bytes UTF-8.
+     */
     static final int MAX_SUSPEND_DATA_BYTES = 65_536;
     static final String SUSPEND_DATA = "cmi.suspend_data";
 
-    /** Lo que responde un guardado: su {@code seq}, si el intento está terminado y la nota de la actividad (si hay). */
+    /**
+     * Class: CommitResult
+     *
+     * Lo que responde un guardado: su {@code seq}, si el intento está terminado y la nota de la actividad (si hay).
+     */
     public record CommitResult(int seq, boolean attemptFinished, @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal grade) { }
 
     /** El cuerpo ya validado. */
@@ -103,6 +116,29 @@ public class TrackService {
         this.tx = new TransactionTemplate(txManager);
     }
 
+    /**
+     * Function: commit
+     *
+     * Guarda el seguimiento de un módulo del intento de la persona autenticada, siguiendo los pasos descritos en la clase. Toda la
+     * operación ocurre en una transacción que bloquea la fila del intento.
+     *
+     * Parameters:
+     *
+     *    courseId  - Curso de la actividad.
+     *    itemId    - Actividad SCORM.
+     *    attemptId - Intento de quien guarda.
+     *    scoId     - Módulo ({@code SCO}) que reporta.
+     *    body      - Cuerpo con {@code seq}, los cambios del {@code cmi} y si el módulo terminó la sesión.
+     *
+     * Returns:
+     *
+     *    El {@code seq} aceptado, si el intento quedó terminado y la nota vigente de la actividad (si hay).
+     *
+     * Throws:
+     *
+     *    DomainException 404 si el intento, la actividad o el módulo no corresponden; 409 SCORM_ATTEMPT_FINISHED, SCORM_NOT_OPEN,
+     *    COURSE_READ_ONLY o SCORM_STALE_COMMIT; 422 VALIDATION si se superan los topes.
+     */
     public CommitResult commit(UUID courseId, UUID itemId, UUID attemptId, UUID scoId, JsonNode body) {
         Commit in = parse(body);
         return tx.execute(s -> {

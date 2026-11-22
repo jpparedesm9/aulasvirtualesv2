@@ -14,15 +14,36 @@ import { fetchBackend, getTenant, getTheme } from '@/lib/tenant/server';
 import type { MeResponse } from '@/lib/tenant/types';
 import { LazyCheckoutView } from './lazy-checkout-view';
 
-/** Lleva datos de facturación: nunca se cachea (el proxy añade además `Cache-Control: no-store`). */
+/**
+ * File: tenant/pagar/page.tsx
+ *
+ * Página de servidor de `/pagar`, el checkout único de planes, paquetes y membresía. Valida los parámetros de la URL, lee del backend lo que
+ * necesita cada propósito y entrega todo a <LazyCheckoutView>.
+ */
+
+/**
+ * Constant: dynamic
+ *
+ * Lleva datos de facturación: nunca se cachea (el proxy añade además `Cache-Control: no-store`).
+ */
 export const dynamic = 'force-dynamic';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** `<plan>:<MONTHLY|ANNUAL>` o código de paquete (el backend lo valida al cotizar); solo caracteres de código, ≤ 200 como `IntentBody`. */
+/**
+ * Constant: CODE_REF
+ *
+ * `<plan>:<MONTHLY|ANNUAL>` o código de paquete (el backend lo valida al cotizar); solo caracteres de código, ≤ 200 como `IntentBody`.
+ */
 const CODE_REF = /^[A-Za-z0-9_.:-]{1,200}$/;
-/** Regreso por defecto si la URL no trae `return` (las URL que arma la aplicación siempre lo traen). */
+/**
+ * Constant: DEFAULT_RETURN
+ *
+ * Regreso por defecto si la URL no trae `return` (las URL que arma la aplicación siempre lo traen).
+ */
 const DEFAULT_RETURN: Record<PaymentPurpose, string> = { PLAN: '/admin/billing', PACK: '/admin/billing', MEMBERSHIP: '/profile/membership' };
 /**
+ * Function: membershipMethods
+ *
  * La membresía solo se paga con PagoPlux en `/pagar` (el medio quedó fijado al crear la suscripción); disponible si la oferta está activa y
  * PagoPlux también: si no, la página lo dice antes de pedir los datos (el pedido lo rechazaría igual).
  */
@@ -35,7 +56,11 @@ type T = Awaited<ReturnType<typeof getTranslations<'pagar'>>>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const isPurpose = (v: string | undefined): v is PaymentPurpose => (PAYMENT_PURPOSES as readonly (string | undefined)[]).includes(v);
 
-/** Opciones del checkout: cualquier 4xx (producto desconocido, no a la venta, `ref` mal formada) ⇒ 404; un 5xx cae en error.tsx. */
+/**
+ * Function: loadOptions
+ *
+ * Opciones del checkout: cualquier 4xx (producto desconocido, no a la venta, `ref` mal formada) ⇒ 404; un 5xx cae en error.tsx.
+ */
 async function loadOptions(host: string, access: string, purpose: 'PLAN' | 'PACK', ref: string): Promise<CheckoutOptions> {
   const res = await fetchBackend(checkoutOptionsPath(purpose, ref), { host, accessToken: access, cache: 'no-store' });
   if (res.status >= 400 && res.status < 500) notFound();
@@ -43,7 +68,11 @@ async function loadOptions(host: string, access: string, purpose: 'PLAN' | 'PACK
   return (await res.json()) as CheckoutOptions;
 }
 
-/** Perfiles guardados del ámbito; si la lectura falla, el checkout sigue sin perfiles (nunca es un error de la página). */
+/**
+ * Function: loadProfiles
+ *
+ * Perfiles guardados del ámbito; si la lectura falla, el checkout sigue sin perfiles (nunca es un error de la página).
+ */
 async function loadProfiles(host: string, access: string, scope: ProfileScope): Promise<ProfileListing | null> {
   try {
     const res = await fetchBackend(`/api/tenant/billing-profiles?scope=${scope}`, { host, accessToken: access, cache: 'no-store' });
@@ -53,7 +82,12 @@ async function loadProfiles(host: string, access: string, scope: ProfileScope): 
   }
 }
 
-/** Fuente del plan de pago vigente (solo para explicar un cambio de plan con PayPal); sin él o si falla, `null` (texto neutro). */
+/**
+ * Function: loadCurrentPlanSource
+ *
+ * Fuente del plan de pago vigente (solo para explicar un cambio de plan con PayPal); sin él o si falla, `null` (texto neutro). El plan
+ * `FREE` o sin suscripción vigente también da `null`.
+ */
 async function loadCurrentPlanSource(host: string, access: string): Promise<SubscriptionSource | null> {
   try {
     const res = await fetchBackend('/api/tenant/billing', { host, accessToken: access, cache: 'no-store' });
@@ -69,7 +103,12 @@ function units(t: T, kind: CreditKind, n: number): string {
   return t(`summary.lines.${kind}`, { n });
 }
 
-/** Resumen de un plan o paquete con lo que incluye (spec §5.2), ya en el idioma de la persona. */
+/**
+ * Function: summaryOf
+ *
+ * Resumen de un plan o paquete con lo que incluye (spec §5.2), ya en el idioma de la persona. Un paquete es `ONE_TIME`; un plan es un
+ * prepago de un año (`PREPAID_YEAR`) o de un mes (`PREPAID_MONTH`) según su periodo.
+ */
 function summaryOf(t: T, o: CheckoutOptions): CheckoutSummary {
   const lines: string[] = [];
   if (o.pack) {
@@ -86,9 +125,14 @@ function summaryOf(t: T, o: CheckoutOptions): CheckoutSummary {
 }
 
 /**
+ * Function: PagarPage
+ *
  * Checkout único (spec §5.2): resumen, medio de pago, datos de facturación y un botón. Se llega con navegación completa (`goToCheckout`):
  * solo este documento lleva la CSP que admite el Paybox. `PLAN`/`PACK` exigen `billing:manage`; `MEMBERSHIP` admite el alta pública sin
  * sesión y, con sesión, prellena los datos y ofrece los perfiles personales.
+ *
+ * Responde 404 si `purpose` o `ref` no son válidos (en `MEMBERSHIP`, `ref` debe ser un UUID) o si la institución no existe; redirige a
+ * `/forbidden` si paga una sesión que no es de usuario de la institución. El parámetro `intent` solo se admite con forma de UUID.
  */
 export default async function PagarPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;

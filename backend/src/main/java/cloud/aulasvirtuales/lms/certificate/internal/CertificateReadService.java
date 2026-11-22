@@ -24,6 +24,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: CertificateReadService
+ *
  * Lecturas de lo emitido (spec frente C §6.5, §8): «Mis certificados» de la persona, la lista de la institución
  * ({@code certificate:manage}) y el acceso al PDF. El PDF lo ve quien lo recibió mientras esté vigente (revocado ⇒ 409), quien tiene
  * {@code certificate:issue} en el curso y, si está restringido a sus paralelos, solo para estudiantes que ve (Ruling 14), y quien tiene

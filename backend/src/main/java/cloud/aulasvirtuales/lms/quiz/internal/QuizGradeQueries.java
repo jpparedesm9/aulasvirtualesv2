@@ -28,16 +28,18 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: QuizGradeQueries
+ *
  * Los cuestionarios como fuente de notas de actividades ({@link ActivityGradeSource}, tipo {@code QUIZ}; spec §9). Cada lote es una
  * sola consulta (cuestionarios × personas × sus intentos reales); el estado y la nota se deciden en Java:
- * <ul>
- *   <li>{@code SUBMITTED}: algún intento enviado espera calificación manual;</li>
- *   <li>{@code GRADED}: hay intentos calificados y ninguno por calificar; la nota sale de {@link AttemptGrades} con el método y el
- *       {@code max_points} actuales (cambiarlos reescala);</li>
- *   <li>{@code MISSED}: sin intentos enviados y ya cerrado para la persona (su excepción o el cierre general), sin intento en curso
- *       (la tarea periódica lo enviará); sin cierre nunca es {@code MISSED};</li>
- *   <li>{@code PENDING}: el resto.</li>
- * </ul>
+ *
+ *   - {@code SUBMITTED}: algún intento enviado espera calificación manual;
+ *   - {@code GRADED}: hay intentos calificados y ninguno por calificar; la nota sale de {@link AttemptGrades} con el método y el
+ *       {@code max_points} actuales (cambiarlos reescala);
+ *   - {@code MISSED}: sin intentos enviados y ya cerrado para la persona (su excepción o el cierre general), sin intento en curso
+ *       (la tarea periódica lo enviará); sin cierre nunca es {@code MISSED};
+ *   - {@code PENDING}: el resto.
+ *
  * Los intentos de vista previa no cuentan nunca. La columna vence ({@code dueAt}/{@code cutoffAt}) en {@code close_at}; sus notas se ven
  * al terminar el intento o desde el cierre general ({@code marksVisible}); sigue abierta ({@code openUntil}) hasta el más tardío entre el
  * cierre general, los cierres de excepción y las horas límite de los intentos en curso de estudiantes matriculados, si alguno es futuro.

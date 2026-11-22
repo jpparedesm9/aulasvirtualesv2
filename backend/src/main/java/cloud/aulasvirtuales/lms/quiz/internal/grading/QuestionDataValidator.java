@@ -6,7 +6,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Valida el {@code data} de una pregunta contra los límites de la entrega; los campos se nombran {@code data.<ruta>}. */
+/**
+ * Class: QuestionDataValidator
+ *
+ * Valida el {@code data} de una pregunta contra los límites de la entrega; los campos de error se nombran {@code data.} seguido de la
+ * ruta del campo.
+ */
 public final class QuestionDataValidator {
 
     /**

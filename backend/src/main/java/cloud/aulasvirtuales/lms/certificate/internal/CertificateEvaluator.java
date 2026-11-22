@@ -23,6 +23,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: CertificateEvaluator
+ *
  * Reúne en lote lo que hace falta para decidir (ítems obligatorios vivos y completados, actividades calificables, tarea o cuestionario,
  * exoneradas en el libro o cerradas sin entrega en su módulo o en la foto del curso cerrado, asistencia, nota oficial del calificador y
  * vistos buenos) y aplica {@link CertificateRules}. Una llamada a cada puerta por evaluación, sea cual sea el número de participantes.
@@ -36,6 +38,8 @@ class CertificateEvaluator {
     static final int MAX_PENDING = 20;
 
     /**
+     * Class: ParticipantStatus
+     *
      * Estado de un participante. {@code requiredDone}/{@code pending}: obligatorios completados (una actividad calificable exonerada en el
      * libro cuenta como completada) y sin completar (los de la participación: una tarea o un cuestionario cerrados sin entrega siguen
      * pendientes aunque la aprobación los dé por resueltos), en el orden del curso (como mucho {@link #MAX_PENDING}); {@code grade}: la
@@ -60,7 +64,11 @@ class CertificateEvaluator {
         this.endorsements = endorsements;
     }
 
-    /** Un estado por usuario pedido (sin repetidos, en el orden en que llegan), evaluado a la hora {@code now}. */
+    /**
+     * Function: evaluate
+     *
+     * Un estado por usuario pedido (sin repetidos, en el orden en que llegan), evaluado a la hora {@code now}.
+     */
     @Transactional(readOnly = true)
     Map<UUID, ParticipantStatus> evaluate(CertificateConfig c, Collection<UUID> userIds, Instant now) {
         Set<UUID> users = new LinkedHashSet<>(userIds);

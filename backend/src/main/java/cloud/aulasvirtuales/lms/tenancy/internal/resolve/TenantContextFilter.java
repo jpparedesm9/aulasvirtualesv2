@@ -19,11 +19,24 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+/**
+ * Class: TenantContextFilter
+ *
+ * Primer paso de cada petición: resuelve la institución por el host (el real, vía {@link TrustedProxyResolver}) y la fija en
+ * {@code TenantContext} y en el MDC de los registros; siempre las limpia al terminar. Un host de plataforma fija el contexto de
+ * plataforma; un host desconocido (o de una institución no activa) responde 404 {@code TENANT_NOT_FOUND} sin llegar al controlador. No
+ * actúa sobre {@code /actuator}, {@code /internal/} ni {@code /api/webhooks/}: los webhooks llegan al host de la API y resuelven la
+ * institución por sí mismos. Las lecturas de la verificación pública de certificados también resuelven instituciones suspendidas.
+ */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class TenantContextFilter extends OncePerRequestFilter {
 
-    /** Verificación pública de certificados: la única ruta que también resuelve una institución suspendida (spec frente C §10). */
+    /**
+     * Constant: VERIFICATION_PREFIX
+     *
+     * Verificación pública de certificados: la única ruta que también resuelve una institución suspendida (spec frente C §10).
+     */
     static final String VERIFICATION_PREFIX = "/api/public/certificates/";
 
     private final TenantLookup lookup;
@@ -69,6 +82,8 @@ public class TenantContextFilter extends OncePerRequestFilter {
     }
 
     /**
+     * Function: isVerification
+     *
      * ¿Es una lectura (GET o HEAD) de la verificación pública? Se mira la ruta tal como llegó (sin decodificar): con trucos de ruta
      * ({@link PathTricks}) nunca lo es, para que no abra otra ruta de una institución suspendida.
      */

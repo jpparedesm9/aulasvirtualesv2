@@ -16,6 +16,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: QuizGradeUpdates
+ *
  * La nota del cuestionario de una persona tras calificar a mano o recalificar, con una sola regla para los dos caminos: la nota es la
  * de su celda del calificador (la que ve en «Mis notas»): vacía si algún intento real enviado espera calificación; si no, el método
  * sobre sus intentos calificados ({@link AttemptGrades}). Solo si cambia se publica {@link QuizGradeChanged}; y si además existe y la

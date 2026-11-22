@@ -22,6 +22,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: PlatformLoginThrottle
+ *
  * Freno del login de plataforma, en base de datos (compartido entre réplicas y persistente entre reinicios).
  * <ul>
  *   <li>Los intentos desde direcciones no reconocidas para la cuenta comparten una ventana por sujeto: pasado el umbral se
@@ -39,7 +41,11 @@ public class PlatformLoginThrottle {
 
     public enum Path { DISABLED, RECOGNISED, SHARED }
 
-    /** Por dónde se admitió el intento y qué número hace en su contador (0 con el freno desactivado). */
+    /**
+     * Class: Admission
+     *
+     * Por dónde se admitió el intento y qué número hace en su contador (0 con el freno desactivado).
+     */
     public record Admission(Path path, int count) { }
 
     private static final Logger log = LoggerFactory.getLogger(PlatformLoginThrottle.class);
@@ -57,7 +63,11 @@ public class PlatformLoginThrottle {
         this.props = props;
     }
 
-    /** Clave del sujeto: SHA-256 (hex, 64 caracteres) del login normalizado; nunca se guarda ni se registra el texto enviado. */
+    /**
+     * Function: subject
+     *
+     * Clave del sujeto: SHA-256 (hex, 64 caracteres) del login normalizado; nunca se guarda ni se registra el texto enviado.
+     */
     public static String subject(String login) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
@@ -68,7 +78,11 @@ public class PlatformLoginThrottle {
         }
     }
 
-    /** Clave de la dirección: IPv4 completa, o el /64 de una IPv6. Nulo si no es una dirección literal (nunca resuelve nombres). */
+    /**
+     * Function: clientKey
+     *
+     * Clave de la dirección: IPv4 completa, o el /64 de una IPv6. Nulo si no es una dirección literal (nunca resuelve nombres).
+     */
     public static String clientKey(String address) {
         if (address == null) return null;
         String a = address.trim();
@@ -98,10 +112,14 @@ public class PlatformLoginThrottle {
     }
 
     /**
+     * Function: admit
+     *
      * Cuenta el intento y decide si se evalúa la contraseña. Lanza {@code RATE_LIMITED} (con {@code retryAfterSeconds}) si la
      * ventana compartida del sujeto está cerrada y la dirección no es reconocida.
      *
-     * @param userId cuenta activa a la que corresponde el login, o nulo si no existe
+     * Parameters:
+     *
+     *    userId - Cuenta activa a la que corresponde el login, o nulo si no existe.
      */
     public Admission admit(UUID userId, String subject, String clientKey) {
         if (!props.enabled()) return new Admission(Path.DISABLED, 0);
@@ -137,6 +155,8 @@ public class PlatformLoginThrottle {
     }
 
     /**
+     * Function: failed
+     *
      * Contraseña incorrecta: el intento ya está contado. Solo deja un aviso por cierre (el fallo que agota el contador), con
      * identificadores y nunca con el texto enviado; los intentos rechazados después no registran nada.
      */
@@ -150,7 +170,11 @@ public class PlatformLoginThrottle {
         }
     }
 
-    /** Login correcto: la dirección queda reconocida (y su contador a cero); si entró por la ventana compartida, se libera. */
+    /**
+     * Function: succeeded
+     *
+     * Login correcto: la dirección queda reconocida (y su contador a cero); si entró por la ventana compartida, se libera.
+     */
     public void succeeded(UUID userId, String subject, String clientKey, Admission admission) {
         if (admission.path() == Path.DISABLED) return;
         if (admission.path() == Path.SHARED) {

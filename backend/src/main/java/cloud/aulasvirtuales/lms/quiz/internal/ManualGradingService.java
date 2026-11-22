@@ -20,12 +20,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
+ * Class: ManualGradingService
+ *
  * Calificar a mano una pregunta de un intento enviado (spec §8; {@code assignment:grade}, por paralelo): un ensayo o, para corregir,
  * una pregunta automática. Queda {@code manual} (recalificar ya no la toca) y en el historial ({@code MANUAL}). Cuando el intento ya no
  * tiene ensayos sin calificar pasa a {@code GRADED}. Si con eso cambia la nota del cuestionario de la persona, publica
  * {@code QuizGradeChanged} y avisa {@code quiz.graded} con esa nota, con la misma regla que recalificar ({@link QuizGradeUpdates}).
  *
- * <p>Bloqueos como el intento: {@code course_item FOR KEY SHARE} y luego la fila del intento {@code FOR UPDATE}.
+ * Bloqueos como el intento: {@code course_item FOR KEY SHARE} y luego la fila del intento {@code FOR UPDATE}.
  */
 @Service
 public class ManualGradingService {
@@ -53,6 +55,8 @@ public class ManualGradingService {
     }
 
     /**
+     * Function: grade
+     *
      * {@code {points, comment?}}: {@code points} de 0 al puntaje de la pregunta con hasta 2 decimales ({@code points=required|range|invalid});
      * {@code comment} hasta {@value #MAX_COMMENT} caracteres ({@code comment=length}; vacío lo quita). Un intento en curso ⇒ 409
      * {@code CONFLICT}; una posición inexistente o informativa ⇒ 404. Devuelve el intento como lo ve el personal.

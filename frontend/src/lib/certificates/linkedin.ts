@@ -1,3 +1,8 @@
+/**
+ * Interface: LinkedInCertification
+ *
+ * Datos de una certificación para rellenar el formulario «Añadir a LinkedIn».
+ */
 export interface LinkedInCertification {
   /** Nombre de la certificación: tipo y curso. */
   name: string;
@@ -9,7 +14,11 @@ export interface LinkedInCertification {
   code: string;
 }
 
-/** Enlace de «Añadir a LinkedIn» (perfil → licencias y certificaciones) con la certificación ya rellenada. */
+/**
+ * Function: linkedInUrl
+ *
+ * Enlace de «Añadir a LinkedIn» (perfil → licencias y certificaciones) con la certificación ya rellenada.
+ */
 export function linkedInUrl({ name, organization, issuedOn, verificationUrl, code }: LinkedInCertification): string {
   const [year, month] = issuedOn.split('-');
   const params: [string, string][] = [

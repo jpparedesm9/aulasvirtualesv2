@@ -7,9 +7,27 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
+/**
+ * Class: PasswordPolicy
+ *
+ * Valida una contraseña en claro contra las reglas de una institución. Reúne todas las reglas incumplidas en un solo error para que el
+ * usuario las corrija de una vez. Además de las reglas configurables aplica un máximo fijo de {@link #MAX_LENGTH} caracteres.
+ */
 @Component
 public class PasswordPolicy {
 
+    /**
+     * Class: PolicyRules
+     *
+     * Reglas configurables de una institución. {@link #DEFAULT} exige 8 caracteres y un dígito.
+     *
+     * Parameters:
+     *
+     *    minLength     - Longitud mínima.
+     *    requireDigit  - Exige al menos un dígito.
+     *    requireUpper  - Exige al menos una mayúscula.
+     *    requireSymbol - Exige al menos un carácter que no sea letra ni dígito.
+     */
     public record PolicyRules(int minLength, boolean requireDigit, boolean requireUpper, boolean requireSymbol) {
         public static final PolicyRules DEFAULT = new PolicyRules(8, true, false, false);
     }
@@ -22,6 +40,18 @@ public class PasswordPolicy {
         this.messages = messages;
     }
 
+    /**
+     * Function: validate
+     *
+     * Parameters:
+     *
+     *    raw   - Contraseña en claro; null se trata como vacía.
+     *    rules - Reglas de la institución.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code PASSWORD_POLICY} (422) y la lista de reglas incumplidas como argumento del mensaje.
+     */
     public void validate(String raw, PolicyRules rules) {
         List<String> broken = new ArrayList<>();
         String pwd = raw == null ? "" : raw;

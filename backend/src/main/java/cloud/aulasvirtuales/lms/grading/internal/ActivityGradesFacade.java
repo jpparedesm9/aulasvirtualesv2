@@ -17,8 +17,10 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Une las fuentes que registra cada actividad (Spring inyecta la lista): una llamada por fuente y las columnas de cada curso en el orden
- * del curso, sección y luego ítem (orden estable: dentro de una fuente se conserva el suyo). Sin E/S propia.
+ * Class: ActivityGradesFacade
+ *
+ * Une las fuentes que registra cada actividad (Spring inyecta la lista): una llamada por fuente y las columnas de cada curso en el
+ * orden del curso, sección y luego ítem (orden estable: dentro de una fuente se conserva el suyo). Sin E/S propia.
  */
 @Component
 class ActivityGradesFacade implements ActivityGrades {

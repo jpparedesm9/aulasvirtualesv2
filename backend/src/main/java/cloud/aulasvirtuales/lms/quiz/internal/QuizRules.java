@@ -7,11 +7,13 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
+ * Class: QuizRules
+ *
  * Reglas puras del cuestionario (sin Spring ni base): la ventana, el cierre, el tiempo y los intentos efectivos de una persona, y la
  * hora límite de un intento (spec §6 y §8). Una excepción ({@link Override}) reemplaza solo sus campos no nulos; los nulos se heredan
  * del cuestionario. Las usan la configuración (Tarea 7), los intentos (Tarea 8) y la nota en el calificador (Tarea 9).
  *
- * <p>Ojo: el registro anidado se llama {@code Override}; fuera de esta clase se nombra calificado ({@code QuizRules.Override}) para
+ * Ojo: el registro anidado se llama {@code Override}; fuera de esta clase se nombra calificado ({@code QuizRules.Override}) para
  * no tapar la anotación {@code java.lang.Override}.
  */
 public final class QuizRules {
@@ -53,7 +55,11 @@ public final class QuizRules {
         return o != null && o.maxAttempts() != null ? o.maxAttempts() : s.maxAttempts();
     }
 
-    /** NOT_OPEN antes de la apertura; CLOSED desde el cierre (inclusive); OPEN en el resto. */
+    /**
+     * Function: window
+     *
+     * NOT_OPEN antes de la apertura; CLOSED desde el cierre (inclusive); OPEN en el resto.
+     */
     public static Window window(Settings s, Override o, Instant now) {
         Instant open = effectiveOpen(s, o);
         Instant close = effectiveClose(s, o);
@@ -62,7 +68,11 @@ public final class QuizRules {
         return Window.OPEN;
     }
 
-    /** Hora límite de un intento = mín(inicio + límite, cierre efectivo); nula si no hay ni límite ni cierre. */
+    /**
+     * Function: deadline
+     *
+     * Hora límite de un intento = mín(inicio + límite, cierre efectivo); nula si no hay ni límite ni cierre.
+     */
     public static Instant deadline(Instant startedAt, Settings s, Override o) {
         Integer limit = effectiveTimeLimit(s, o);
         Instant byTime = limit == null ? null : startedAt.plus(Duration.ofMinutes(limit));

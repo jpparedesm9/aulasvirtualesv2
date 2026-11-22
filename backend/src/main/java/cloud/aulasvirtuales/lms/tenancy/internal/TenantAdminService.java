@@ -24,6 +24,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+/**
+ * Class: TenantAdminService
+ *
+ * Ajustes y estado de las instituciones. Los ajustes son un mapa por secciones: el formulario genérico solo admite {@code password} y
+ * {@code lockout} (objetos planos de números o booleanos); la sección {@code grading} tiene su propio endpoint y aquí solo se valida su
+ * forma. Toda modificación toma bloqueo de fila sobre la institución y descarta las cachés tras el commit.
+ */
 @Service
 @Transactional
 public class TenantAdminService implements TenantSettingsSections {
@@ -42,6 +49,27 @@ public class TenantAdminService implements TenantSettingsSections {
         this.events = events;
     }
 
+    /**
+     * Function: updateSettings
+     *
+     * Actualiza la institución en contexto. Los parámetros nulos no se modifican. La sección {@code grading} que llegue en
+     * {@code settings} se ignora y se conserva la guardada.
+     *
+     * Parameters:
+     *
+     *    name             - Nuevo nombre, o null/blanco para conservar el actual.
+     *    defaultLocale    - Idioma por defecto, o null.
+     *    supportedLocales - Idiomas admitidos (solo {@code es} y {@code en}), o null.
+     *    settings         - Mapa completo de ajustes que reemplaza al anterior, o null.
+     *
+     * Returns:
+     *
+     *    La institución con el estado aún sin confirmar.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code VALIDATION} si los idiomas o los ajustes no son válidos, o si el idioma por defecto no está entre los admitidos.
+     */
     public TenantInfo updateSettings(String name, String defaultLocale, List<String> supportedLocales, Map<String, Object> settings) {
         Tenant t = tenants.findForUpdate(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
 
@@ -75,6 +103,20 @@ public class TenantAdminService implements TenantSettingsSections {
         return resolver.toInfo(t);   // estado aún sin confirmar: no pasa por la caché
     }
 
+    /**
+     * Function: put
+     *
+     * Reemplaza una sola sección de los ajustes, conservando las demás, y valida el conjunto resultante.
+     *
+     * Parameters:
+     *
+     *    section - Nombre de la sección.
+     *    value   - Contenido de la sección.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code VALIDATION} si la sección no está permitida o su forma es inválida.
+     */
     @Override
     public void put(String section, Map<String, Object> value) {
         Tenant t = tenants.findForUpdate(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
@@ -122,14 +164,40 @@ public class TenantAdminService implements TenantSettingsSections {
                 && b.get("label") instanceof String;
     }
 
+    /**
+     * Function: listAll
+     *
+     * Parameters:
+     *
+     *    pageable - Página pedida.
+     *
+     * Returns:
+     *
+     *    Las instituciones de todos los estados, para la administración de la plataforma.
+     */
     @Transactional(readOnly = true)
     public Page<TenantInfo> listAll(Pageable pageable) {
         return tenants.findAll(pageable).map(t -> resolver.byId(t.getId()).orElseThrow());
     }
 
     /**
+     * Function: setStatus
+     *
      * Cambia el estado de la institución. Si cambia de verdad, publica {@link TenantStatusChanged} tras el commit (suspender corta sus
      * cobros: los oyentes son de cobros y membresías, que tenancy no conoce).
+     *
+     * Parameters:
+     *
+     *    tenantId - Institución.
+     *    status   - Estado nuevo.
+     *
+     * Returns:
+     *
+     *    La institución actualizada.
+     *
+     * Throws:
+     *
+     *    DomainException con {@code NOT_FOUND} si no existe.
      */
     public TenantInfo setStatus(UUID tenantId, TenantStatus status) {
         Tenant t = tenants.findById(tenantId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));

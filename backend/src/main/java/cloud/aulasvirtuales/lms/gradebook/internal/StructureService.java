@@ -38,6 +38,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
+ * Class: StructureService
+ *
  * Estructura del libro de un curso (spec frente E §4-§7): el árbol raíz → bloques/categorías → categorías → ítems. Las tareas del curso
  * aparecen solas (colocación virtual por fecha de entrega) y solo ganan fila cuando el docente las mueve o les da un porcentaje. Un curso
  * sin libro tiene la estructura por defecto (spec §5: raíz «Suma de puntos» sin hijos sobre todas sus tareas, con un id determinista):
@@ -114,6 +116,8 @@ public class StructureService {
     // ---- lectura
 
     /**
+     * Function: structure
+     *
      * Quien edita el curso, califica (tareas) o ve todas las notas puede ver la estructura; 403 al resto. La primera vez que se toca el
      * libro de un curso se crea su raíz por defecto («Suma de puntos», sin plantilla), de modo que leer también puede escribir.
      */
@@ -338,7 +342,11 @@ public class StructureService {
         return view(reload(m));
     }
 
-    /** Solo ítems {@code MANUAL} y {@code QUALITATIVE}: los de actividad están siempre publicados. Un bloque cerrado no cambia. */
+    /**
+     * Function: setPublished
+     *
+     * Solo ítems {@code MANUAL} y {@code QUALITATIVE}: los de actividad están siempre publicados. Un bloque cerrado no cambia.
+     */
     @Transactional
     public StructureView setPublished(UUID courseId, UUID id, Boolean published) {
         Model m = begin(courseId);
@@ -356,7 +364,11 @@ public class StructureService {
 
     // ---- plantilla
 
-    /** Reemplaza las categorías del curso por las de la plantilla de la institución; solo si no hay ítems manuales, celdas ni bloques cerrados. */
+    /**
+     * Function: applyTemplate
+     *
+     * Reemplaza las categorías del curso por las de la plantilla de la institución; solo si no hay ítems manuales, celdas ni bloques cerrados.
+     */
     @Transactional
     public StructureView applyTemplate(UUID courseId) {
         Model m = begin(courseId);
@@ -375,6 +387,8 @@ public class StructureService {
     }
 
     /**
+     * Function: seedNewCourse
+     *
      * Un curso recién creado recibe la plantilla de la institución, si hay una (spec §7: «se aplica a los cursos nuevos»): su raíz pasa a
      * {@code PERCENT} con los nodos de la plantilla. Lo llama {@link GradebookCourseSetup} al publicarse {@code CourseCreated}, dentro de
      * la transacción que crea el curso. Sin plantilla no escribe nada: el curso queda con la estructura por defecto, que se crea al
@@ -403,6 +417,8 @@ public class StructureService {
     // ---- reglas compartidas
 
     /**
+     * Function: release
+     *
      * Un hijo con porcentaje que sale de un padre {@code PERCENT} (porque se mueve a otro padre o se borra) dejaría a los demás sumando
      * menos de 100.00: se rechaza (422 con la suma resultante) salvo que la petición traiga el reparto nuevo del padre de origen. Un
      * hijo con 0.00 sale libremente.

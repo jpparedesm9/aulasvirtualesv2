@@ -14,11 +14,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
+ * Class: AiCapacity
+ *
  * Cupo en dos niveles: semáforo local justo (acota los hilos que tocan la BD a ≤ cap por réplica, sin conexión mientras esperan)
  * y lease global en Postgres. Sin cupo global, el hilo se aparca hasta un NOTIFY o 1 s (sondeo de seguridad) y reintenta hasta
  * agotar maxWait.
  *
- * <p>Pista de saturación (solo de este proceso, nunca autoritativa): cuando Postgres dice «no hay cupo» se recuerda la
+ * Pista de saturación (solo de este proceso, nunca autoritativa): cuando Postgres dice «no hay cupo» se recuerda la
  * generación del oyente de ese modelo; mientras no cambie (nadie liberó, aquí ni en otra réplica vía NOTIFY) y durante
  * {@link #SATURATION_HINT_MS} como mucho, {@link #looksSaturated} es true y un intento sin espera ({@code maxWait = ZERO}) no
  * abre una transacción para volver a descubrirlo. Aparte, {@link #markCooling} enfría un modelo que respondió 429 con
@@ -33,6 +35,12 @@ public class AiCapacity {
     static final long SATURATION_HINT_MS = 500;
     public static final Duration MAX_COOLING = Duration.ofSeconds(30);
 
+    /**
+     * Class: Permit
+     *
+     * Permiso de cupo obtenido con {@link #acquire}: encierra el permiso del semáforo local y el lease global. Se usa con
+     * try-with-resources; cerrarlo más de una vez es inofensivo.
+     */
     public final class Permit implements AutoCloseable {
         private final String modelKey;
         private final UUID leaseId;
@@ -50,8 +58,10 @@ public class AiCapacity {
         public long waitedMs() { return waitedMs; }
 
         /**
-         * Nunca lanza: la llamada al proveedor ya se hizo (y se pagó). Si la BD falla al liberar, el lease caduca por su TTL; el
-         * permiso local se devuelve siempre.
+         * Function: close
+         *
+         * Libera el lease y el permiso local, y despierta a quien espera ese modelo. Nunca lanza: la llamada al proveedor ya se hizo
+         * (y se pagó). Si la BD falla al liberar, el lease caduca por su TTL; el permiso local se devuelve siempre.
          */
         @Override
         public void close() {
@@ -93,11 +103,16 @@ public class AiCapacity {
     }
 
     /**
-     * No llamar dentro de una transacción abierta: el lease usa su propia conexión y el llamador retendría dos del pool.
-     * Lease con el TTL por defecto (65 s); el gateway usa la variante con {@code ttl} derivado del plazo del proveedor.
+     * Function: acquire
      *
-     * @return permiso, o null si no hubo cupo dentro de {@code maxWait} (ZERO = un intento inmediato, que no toca la BD si
-     *         {@link #looksSaturated} ya dice que no hay cupo).
+     * Pide cupo para un modelo. No llamar dentro de una transacción abierta: el lease usa su propia conexión y el llamador
+     * retendría dos del pool. Lease con el TTL por defecto (65 s); el gateway usa la variante con {@code ttl} derivado del plazo
+     * del proveedor.
+     *
+     * Returns:
+     *
+     *    Permiso, o null si no hubo cupo dentro de {@code maxWait} (ZERO = un intento inmediato, que no toca la BD si
+     *    {@link #looksSaturated} ya dice que no hay cupo).
      */
     public Permit acquire(String modelKey, int modelCap, Duration maxWait) throws InterruptedException {
         return acquire(modelKey, modelCap, maxWait, leaseTtl);
@@ -134,6 +149,8 @@ public class AiCapacity {
     }
 
     /**
+     * Function: looksSaturated
+     *
      * Pista local, sin tocar la BD: true si hace menos de {@link #SATURATION_HINT_MS} Postgres dijo que no había cupo y desde
      * entonces nadie liberó ese modelo (misma generación del oyente), o si el modelo está enfriándose tras un 429. Nunca bloquea:
      * solo sirve para saltar el modelo en la pasada de desborde.
@@ -152,14 +169,22 @@ public class AiCapacity {
         return false;
     }
 
-    /** El proveedor pidió esperar (429 + Retry-After): no se le envía nada desde esta réplica durante {@code d}, con tope de 30 s. */
+    /**
+     * Function: markCooling
+     *
+     * El proveedor pidió esperar (429 + Retry-After): no se le envía nada desde esta réplica durante {@code d}, con tope de 30 s.
+     */
     public void markCooling(String modelKey, Duration d) {
         if (d == null || d.isNegative() || d.isZero()) return;
         long until = System.nanoTime() + Math.min(d.toNanos(), MAX_COOLING.toNanos());
         coolingUntil.merge(modelKey, until, (a, b) -> b - a > 0 ? b : a);
     }
 
-    /** true mientras dura un {@link #markCooling}: el proveedor pidió esperar (no basta con que alguien libere cupo). */
+    /**
+     * Function: isCooling
+     *
+     * true mientras dura un {@link #markCooling}: el proveedor pidió esperar (no basta con que alguien libere cupo).
+     */
     public boolean isCooling(String modelKey) { return coolingRemaining(modelKey).isPositive(); }
 
     /** Lo que le queda de enfriamiento al modelo (ZERO si no está enfriándose). */
@@ -173,14 +198,24 @@ public class AiCapacity {
     public long generation(String modelKey) { return listener.generation(modelKey); }
 
     /**
+     * Function: awaitRelease
+     *
      * Aparca el hilo hasta que se libere cupo en cualquiera de esos modelos (desde la generación vista) o venza {@code millis};
-     * sin conexión a la BD mientras espera. @return true si hubo una liberación.
+     * sin conexión a la BD mientras espera.
+     *
+     * Returns:
+     *
+     *    true si hubo una liberación.
      */
     public boolean awaitRelease(Map<String, Long> seenGenerations, long millis) throws InterruptedException {
         return listener.awaitAny(seenGenerations, millis);
     }
 
-    /** Olvida el semáforo local (el catálogo cambió el cupo) y las pistas de saturación y enfriamiento del modelo. */
+    /**
+     * Function: reset
+     *
+     * Olvida el semáforo local (el catálogo cambió el cupo) y las pistas de saturación y enfriamiento del modelo.
+     */
     public void reset(String modelKey) {
         locals.remove(modelKey);
         saturated.remove(modelKey);
