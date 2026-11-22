@@ -8,7 +8,9 @@ tags: [contexto, estado, pagoplux, pasarela-local, frente-e, xapi, lti, aplazado
 
 # Estado actual
 
-## Imagen del backend en un registro — FUSIONADA EN `main` Y SUBIDA, SIN ETIQUETAR NI DESPLEGAR (2026-11-21)
+## Imagen del backend en un registro — ETIQUETADA `v2.18.0`, REGISTRO EN MARCHA, SIN DESPLEGAR (2026-11-21)
+
+**Puesta en marcha hecha el 2026-11-21 (noche) con el usuario, paso a paso (`docs/deploy.md` §6.5.5):** tokens clásicos (`write:packages` en la Mac, `read:packages` en el servidor), `docker login ghcr.io` en ambos, `IMAGE_REGISTRY_REPO` en el `.env` de producción, publicadas `v2.17.0` (en marcha en el backend; v2.17.1 y v2.17.2 fueron solo Workers) y `v2.16.0` (la de `.previous`), ambas comprobadas en el registro (marca de commit, `amd64`); ensayo de `pull` en el servidor (Docker 29.1.3) con el mismo resumen. Ensayo real de compilación hecho en la Mac (Docker Desktop volvió a alcanzar Docker Hub). **Imagen en capas** añadida (`aa4c8e18`): dependencias ~104 MB en una capa, código ~5,6 MB; dos versiones con código distinto comparten 12 de 13 capas. Etiqueta `v2.18.0` con todo esto. **Falta:** `make release TAG=v2.18.0` y el primer `deploy.sh v2.18.0`, que todavía compila en el servidor (corre el `deploy.sh` de v2.17.0).
 
 **Rama:** `worktree-registro-imagenes` (worktree `.claude/worktrees/registro-imagenes`), **fusionada en `main` por avance rápido y subida a `origin` el 2026-11-21 a pedido del usuario; sin etiqueta de versión y sin desplegar.** Decisión: [[0139-imagen-del-backend-en-un-registro]]; spec `docs/superpowers/specs/2026-11-21-registro-de-imagenes-diseno.md`; plan `docs/superpowers/plans/2026-11-21-registro-de-imagenes.md`.
 

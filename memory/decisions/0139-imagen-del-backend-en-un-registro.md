@@ -34,6 +34,10 @@ Enfoque **A: el registro es solo transporte** y el nombre local no cambia.
 - La publicación hay que hacerla a mano antes de cada despliegue; olvidarla se detecta antes de tocar nada (`deploy.sh` comprueba el registro antes del respaldo).
 
 ## No verificado
+
+> [!success] Actualización 2026-11-21 (noche)
+> La puesta en marcha se hizo: ensayo real de compilación en la Mac, tokens y sesiones en GHCR, `v2.17.0` y `v2.16.0` publicadas y comprobadas, `pull` de prueba en el servidor con el mismo resumen. Los dos primeros puntos de abajo ya no aplican. Sigue sin verse el primer despliegue con los scripts nuevos (`v2.18.0`). Ver [[estado-actual]].
+
 - **Nada se ha ejecutado contra GHCR ni contra el servidor.** Todas las pruebas (`deploy_test.sh`, `release_test.sh`) usan un `docker` y un `git` falsos.
 - **El ensayo real de compilación no se pudo hacer el 2026-11-21:** el Docker Desktop de la máquina del operador no resolvía imágenes de Docker Hub (`resolve image config for docker.io/docker/dockerfile:1` se quedó colgado; el equipo sí llegaba al registro). `FROM --platform=$BUILDPLATFORM` y las banderas `--provenance=false --sbom=false --load` no han corrido nunca de verdad. Es el primer paso del usuario, antes del primer `make release` real (`docs/deploy.md` §6.5.5); además de `java -version`, el ensayo arranca una vez la imagen `amd64` (`docker run --rm --platform linux/amd64 av-release-ensayo:local`), porque `java -version` no ejercita el jar.
 - **El cambio del `Dockerfile` se ejecuta por primera vez de verdad EN EL SERVIDOR**, en el primer despliegue de la versión que trae este cambio (corre el `deploy.sh` antiguo, que compila el `Dockerfile` nuevo). Si esa compilación fallara, aborta antes del punto de no retorno.
